@@ -30,16 +30,67 @@ func step(_ name: String, _ ok: Bool, _ detail: String = "") {
 }
 
 let env = ProcessInfo.processInfo.environment
-guard let server = env["SUSLIK_SERVER"], let user = env["SUSLIK_USER"], let password = env["SUSLIK_PASSWORD"],
-      let secret = env["SUSLIK_TOTP_SECRET"] else { print("set SUSLIK_SERVER, SUSLIK_USER, SUSLIK_PASSWORD, SUSLIK_TOTP_SECRET"); exit(2) }
 let send = CommandLine.arguments.contains("--send")
 let stepTwo = CommandLine.arguments.contains("--step2")
 let cardCheck = CommandLine.arguments.contains("--card")
+
+// --readonly with SUSLIK_SERVER and SUSLIK_TOKEN_FILE (a device token of the owner's account, 0600): reads only, and
+// prints counts and statuses, never the owner's content.
+if CommandLine.arguments.contains("--readonly") {
+  guard let server = env["SUSLIK_SERVER"], let file = env["SUSLIK_TOKEN_FILE"],
+        let token = try? String(contentsOfFile: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty
+  else { print("set SUSLIK_SERVER and SUSLIK_TOKEN_FILE"); exit(2) }
+  let api = GatewayClient(server: server, token: token)
+  let chats = (try? await api.chats()) ?? []
+  step("chats", !chats.isEmpty, "\(chats.count), \(chats.filter { $0.avatar.fileId != nil }.count) with pictures, \(chats.filter { !$0.meetingIds.isEmpty }.count) about meetings")
+  if let c = chats.first(where: { $0.avatar.fileId != nil }), let id = c.avatar.fileId {
+    let d = try? await api.fileData(fileId: id)
+    step("avatar picture", (d?.count ?? 0) > 1000, "\(d?.count ?? 0) bytes")
+  }
+  do { let f = try await api.folders(); step("folders", true, "\(f.count)") } catch { step("folders", false, "\(error)") }
+  do { let f = try await api.favourites(limit: 50); step("favourites", true, "\(f.count)") } catch { step("favourites", false, "\(error)") }
+  do {
+    let f = try await api.files(kind: .all, query: "", chatId: nil, before: nil, limit: 30)
+    step("files", true, "\(f.files.count) on the first page, more: \(f.next != nil)")
+    if let next = f.next {
+      let more = try await api.files(kind: .all, query: "", chatId: nil, before: next, limit: 30)
+      step("files, next page", Set(more.files.map(\.id)).isDisjoint(with: f.files.map(\.id)), "\(more.files.count)")
+    }
+    let photos = try await api.files(kind: .photo, query: "", chatId: nil, before: nil, limit: 30)
+    step("files, photos only", photos.files.allSatisfy { $0.kind == "photo" }, "\(photos.files.count)")
+  } catch { step("files", false, "\(error)") }
+  let carded = chats.prefix(15)
+  var cards = 0
+  for c in carded { cards += ((try? await api.messages(chatId: c.id, before: nil, limit: 50))?.messages.filter { $0.card != nil }.count ?? 0) }
+  step("cards decode in recent history", true, "\(cards) in the newest pages of \(carded.count) chats")
+  if let mid = chats.lazy.flatMap(\.meetingIds).first {
+    do {
+      let m = try await api.meeting(id: mid)
+      step("meeting detail", !m.title.isEmpty, "\(m.speakers.count) speakers, \(m.keyPoints.count) key points, \(m.actions.count) actions, start \(m.start != nil)")
+      if let pid = m.speakers.compactMap(\.person).first(where: { $0 != "owner" }) {
+        let d = try await api.dossier(pid: pid)
+        step("person dossier", d.status != "", "status \(d.status), \(d.dossier?.facts.count ?? 0) facts, \(d.contacts.count) contacts")
+      } else { step("person dossier", true, "no named person in that meeting") }
+    } catch { step("meeting detail", false, "\(error)") }
+  } else { step("meeting detail", true, "no chat about a meeting") }
+  var hello = false
+  let t = Task { for try await ev in api.events() { if case .hello = ev { hello = true; break } } }
+  for _ in 0..<50 where !hello { try await Task.sleep(nanoseconds: 100_000_000) }
+  t.cancel()
+  step("live stream hello", hello)
+  exit(0)
+}
+
+guard let server = env["SUSLIK_SERVER"], let user = env["SUSLIK_USER"], let password = env["SUSLIK_PASSWORD"],
+      let secret = env["SUSLIK_TOTP_SECRET"] else { print("set SUSLIK_SERVER, SUSLIK_USER, SUSLIK_PASSWORD, SUSLIK_TOTP_SECRET"); exit(2) }
 
 let session: Session
 do {
   session = try await GatewayClient(server: server, token: nil).login(username: user, password: password, totp: totp(secret), deviceName: "Mac check")
   step("sign in", true, "bot \(session.botName)")
+  if let out = env["SUSLIK_TOKEN_OUT"] {  // for trying --readonly with a throwaway account
+    FileManager.default.createFile(atPath: out, contents: Data(session.token.utf8), attributes: [.posixPermissions: 0o600])
+  }
 } catch { step("sign in", false, "\(error)"); exit(1) }
 
 let api = GatewayClient(server: server, token: session.token)

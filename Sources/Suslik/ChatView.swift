@@ -9,7 +9,7 @@ struct ChatView: View {
   let chat: Chat
   /// A message to bring into view and briefly highlight (from Favourites or Files).
   var focus: Int64?
-  @Binding var showFiles: Bool
+  @Binding var inspector: InspectorTarget?
   @State private var chatFiles: FilesModel
   @State private var highlighted: Int64?
   @State private var draft = ""
@@ -17,8 +17,8 @@ struct ChatView: View {
   @State private var replyTo: Message?
   @State private var dropTargeted = false
 
-  init(store: Store, chat: Chat, focus: Int64? = nil, showFiles: Binding<Bool>) {
-    self.store = store; self.chat = chat; self.focus = focus; _showFiles = showFiles
+  init(store: Store, chat: Chat, focus: Int64? = nil, inspector: Binding<InspectorTarget?>) {
+    self.store = store; self.chat = chat; self.focus = focus; _inspector = inspector
     _chatFiles = State(initialValue: FilesModel(backend: store.backend, chatId: chat.id))
   }
 
@@ -61,7 +61,8 @@ struct ChatView: View {
       .onChange(of: store.activities[chat.id]?.steps.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
     }
     .safeAreaInset(edge: .bottom) {
-      Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly || chat.isTelegram, send: send)
+      Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly || chat.isTelegram, send: send,
+               editLast: { store.takeBackLast(chat.id) })
         .padding(.horizontal, 20).padding(.bottom, 14)
         .frame(maxWidth: 900)
     }
@@ -79,16 +80,39 @@ struct ChatView: View {
       }
       return true
     }
-    .inspector(isPresented: $showFiles) {
-      FilesBrowser(store: store, model: chatFiles, compact: true)
-        .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
+    .inspector(isPresented: Binding(get: { inspector != nil }, set: { if !$0 { inspector = nil } })) {
+      Group {
+        switch inspector {
+        case .person(let pid): PersonInspector(store: store, pid: pid)
+        case .meeting(let id): MeetingInspector(store: store, id: id) { inspector = .person($0) }
+        default: FilesBrowser(store: store, model: chatFiles, compact: true)
+        }
+      }
+      .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
     }
     .toolbar {
+      if let meeting = chat.meetingIds.first {
+        ToolbarItem {
+          Button { inspector = inspector == .meeting(meeting) ? nil : .meeting(meeting) } label: {
+            Label("Meeting", systemImage: "person.2.wave.2")
+          }
+          .help("The meeting this chat is about")
+        }
+      }
       ToolbarItem {
-        Button { showFiles.toggle() } label: { Label("Files in This Chat", systemImage: "paperclip") }
+        Button { inspector = inspector == .files ? nil : .files } label: { Label("Files in This Chat", systemImage: "paperclip") }
           .help("Files in this chat")
       }
     }
+    // suslik:// links in replies: people and meetings open on the right, chats open in the list.
+    .environment(\.openURL, OpenURLAction { url in
+      switch SuslikLink(url) {
+      case .person(let pid): inspector = .person(pid); return .handled
+      case .meeting(let id): inspector = .meeting(id); return .handled
+      case .chat(let id): NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)"); return .handled
+      case nil: return .systemAction
+      }
+    })
     .navigationTitle(chat.displayTitle)
     .navigationSubtitle(store.typing.contains(chat.id) ? "typing…" : "")
     .task { await store.open(chat.id) }
@@ -248,7 +272,10 @@ struct Composer: View {
   @Binding var replyTo: Message?
   let readOnly: Bool
   let send: () -> Void
+  /// ↑ in the empty composer: the last message back for correcting.
+  let editLast: () -> (text: String, takenBack: Bool)?
   @FocusState private var focused: Bool
+  @State private var editing: Bool?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -259,6 +286,11 @@ struct Composer: View {
           Spacer()
           Button { replyTo = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
         }.font(.callout)
+      }
+      if let editing {
+        Label(editing ? "Editing your unsent message" : "Your last message, to correct: it goes as a new message",
+              systemImage: "pencil")
+          .font(.caption).foregroundStyle(.secondary)
       }
       if !files.isEmpty {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -285,6 +317,12 @@ struct Composer: View {
           .focused($focused)
           .disabled(readOnly)
           .onSubmit(sendIfReady)
+          .onKeyPress(.upArrow) {
+            guard text.isEmpty, files.isEmpty, let last = editLast() else { return .ignored }
+            text = last.text; editing = last.takenBack
+            return .handled
+          }
+          .onChange(of: text) { _, t in if t.isEmpty { editing = nil } }
           .onPasteCommand(of: [.fileURL]) { providers in
             for p in providers { _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in files.append(u) } } } }
           }

@@ -285,6 +285,18 @@ public final class Store {
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
   }
 
+  /// ↑ in an empty composer: the owner's last message back into the composer. One still waiting in this Mac's
+  /// outbox (not yet with the server, or failed) is taken back for real; one the server has is copied (the gateway
+  /// has no editing, so the corrected text goes as a new message).
+  public func takeBackLast(_ chatId: Int64) -> (text: String, takenBack: Bool)? {
+    if let p = outbox.pending(chatId: chatId).last {
+      outbox.remove(clientId: p.clientId)
+      return (p.text, true)
+    }
+    guard let m = messages[chatId]?.last(where: { !$0.fromBot && !$0.text.isEmpty }) else { return nil }
+    return (m.text, false)
+  }
+
   public func retry(clientId: String) {
     if var p = outbox.all.first(where: { $0.clientId == clientId }) { p.failed = nil; outbox.update(p) }
     Task { await flushOutbox() }

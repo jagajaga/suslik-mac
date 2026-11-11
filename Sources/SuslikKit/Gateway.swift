@@ -29,6 +29,8 @@ public protocol Backend: Sendable {
   func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?)
   /// "Chat about these": a new chat with the chosen chats' conversations as its context.
   func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat
+  func dossier(pid: String) async throws -> PersonDossier
+  func meeting(id: String) async throws -> MeetingDetail
   /// Live events until the stream ends or fails; the caller reconnects.
   func events() -> AsyncThrowingStream<LiveEvent, Error>
 }
@@ -195,6 +197,14 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     let data = try await call(try request("api/v1/files", query: q))
     let next = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["next"] as? String
     return (try decode([FileItem].self, data, key: "files"), next)
+  }
+
+  public func dossier(pid: String) async throws -> PersonDossier {
+    try decode(PersonDossier.self, try await call(try request("api/v1/people/\(pid)/dossier")))
+  }
+
+  public func meeting(id: String) async throws -> MeetingDetail {
+    try MeetingDetail.parse(try await call(try request("api/v1/meetings/v1/recordings/\(id)/detail")))
   }
 
   public func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat {

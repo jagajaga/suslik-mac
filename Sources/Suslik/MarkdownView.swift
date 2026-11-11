@@ -81,17 +81,26 @@ struct AvatarView: View {
   let avatar: Avatar
   let title: String
   let size: CGFloat
+  @Environment(\.backend) private var backend
+  @State private var picture: NSImage?
 
   var body: some View {
     ZStack {
       Circle().fill(Color(hex: avatar.color) ?? .gray)
-      if !avatar.emoji.isEmpty {
+      if let picture {
+        Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill).frame(width: size, height: size).clipShape(Circle())
+      } else if !avatar.emoji.isEmpty {
         Text(avatar.emoji).font(.system(size: size * 0.5))
       } else {
         Text(initials).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.white)
       }
     }
     .frame(width: size, height: size)
+    // The chat's picture (512×512 on its colour) once downloaded; `version` changes with every new picture.
+    .task(id: "\(avatar.fileId ?? "")-\(avatar.version)") {
+      guard let id = avatar.fileId, let backend else { picture = nil; return }
+      if let u = try? await FileCache.shared.url(fileId: id, name: "avatar-v\(avatar.version)", backend: backend) { picture = NSImage(contentsOf: u) }
+    }
   }
 
   private var initials: String {
