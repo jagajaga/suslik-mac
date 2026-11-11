@@ -24,8 +24,8 @@ public final class Store {
   @ObservationIgnored private var eventsTask: Task<Void, Never>?
   @ObservationIgnored private var outboxTask: Task<Void, Never>?
   @ObservationIgnored private var started = false
-  /// Called for a finished bot reply in a chat that is not on screen (notifications).
-  @ObservationIgnored public var onBotReply: ((Chat, Message) -> Void)?
+  /// Called for every finished bot reply, with whether its chat is the one on screen (notifications decide).
+  @ObservationIgnored public var onBotReply: ((Chat, Message, Bool) -> Void)?
   @ObservationIgnored public var visibleChatId: Int64?
 
   public init(session: Session, backend: Backend, outbox: Outbox) {
@@ -111,7 +111,11 @@ public final class Store {
         var c = chats[i]
         if c.lastMessage == nil || (c.lastMessage?.id ?? 0) <= m.id { c.lastMessage = m }
         c.updatedAt = max(c.updatedAt, m.date)
-        if m.fromBot, !m.streaming, wasStreaming, visibleChatId != m.chatId { c.unreadCount += 1; onBotReply?(c, m) }
+        if m.fromBot, !m.streaming, wasStreaming {
+          let shown = visibleChatId == m.chatId
+          if !shown { c.unreadCount += 1 }
+          onBotReply?(c, m, shown)
+        }
         chats[i] = c
         chats = sorted(chats)
       }
@@ -136,6 +140,9 @@ public final class Store {
     let ids = Set(f.chatIds)
     return chats.filter { ids.contains($0.id) }
   }
+
+  /// Chats with something unread (the Dock badge and the menu bar).
+  public var unreadChats: [Chat] { chats.filter { $0.unreadCount > 0 || $0.markedUnread } }
 
   public func unread(inFolder folderId: Int64?) -> Int {
     chats(inFolder: folderId).reduce(0) { $0 + ($1.unreadCount > 0 || $1.markedUnread ? 1 : 0) }
