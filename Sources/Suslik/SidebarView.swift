@@ -31,6 +31,11 @@ struct SidebarView: View {
             .padding(.vertical, 6)
           }
         }
+        .scrollIndicators(.never)
+        // The strip scrolls: fade its ends instead of cutting a chip at the sidebar's edge.
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.03),
+                                     .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
       }
       List(selection: $selection) {
         ForEach(visible) { chat in

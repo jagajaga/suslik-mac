@@ -70,6 +70,7 @@ struct CodeBlock: View {
         Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
           .padding(.horizontal, 12).padding(.bottom, 10)
       }
+      .scrollIndicators(.never)
     }
     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06)))
   }
