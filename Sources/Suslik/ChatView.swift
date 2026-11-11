@@ -88,7 +88,7 @@ struct ChatView: View {
         default: FilesBrowser(store: store, model: chatFiles, compact: true)
         }
       }
-      .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
+      .inspectorColumnWidth(min: 260, ideal: 300, max: 460)
     }
     .toolbar {
       if let meeting = chat.meetingIds.first {
