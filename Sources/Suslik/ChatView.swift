@@ -16,6 +16,7 @@ struct ChatView: View {
   @State private var files: [URL] = []
   @State private var replyTo: Message?
   @State private var dropTargeted = false
+  @State private var width: CGFloat = 0
 
   init(store: Store, chat: Chat, focus: Int64? = nil, inspector: Binding<InspectorTarget?>) {
     self.store = store; self.chat = chat; self.focus = focus; _inspector = inspector
@@ -24,7 +25,88 @@ struct ChatView: View {
 
   private var timeline: [Message] { store.timeline(chat.id) }
 
+  /// The panel's width, and whether the chat still has a readable width beside it (else it floats over the chat).
+  private static let panelWidth: CGFloat = 300
+  private var panelBeside: Bool { width >= 400 + ChatView.panelWidth }
+
   var body: some View {
+    HStack(spacing: 0) {
+      conversation
+      if inspector != nil && panelBeside {
+        Divider()
+        panel.frame(width: ChatView.panelWidth)
+      }
+    }
+    .overlay(alignment: .trailing) {
+      if inspector != nil && !panelBeside {
+        panel
+          .frame(width: min(ChatView.panelWidth + 20, max(240, width - 48)))
+          .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+          .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+          .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+          .shadow(color: .black.opacity(0.2), radius: 18, y: 6)
+          .padding(10)
+          .transition(.move(edge: .trailing).combined(with: .opacity))
+      }
+    }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    .animation(.snappy, value: inspector)
+    .toolbar { toolbar }
+    // suslik:// links in replies: people and meetings open on the right, chats open in the list.
+    .environment(\.openURL, OpenURLAction { url in
+      switch SuslikLink(url) {
+      case .person(let pid): inspector = .person(pid); return .handled
+      case .meeting(let id): inspector = .meeting(id); return .handled
+      case .chat(let id): NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)"); return .handled
+      case nil: return .systemAction
+      }
+    })
+    .navigationTitle(chat.displayTitle)
+    .navigationSubtitle(store.typing.contains(chat.id) ? "typing…" : "")
+    .task { await store.open(chat.id) }
+    .onReceive(NotificationCenter.default.publisher(for: .suslikDemoSend)) { n in
+      if let t = n.object as? String { draft = t; send() }
+    }
+    .onDisappear { if store.visibleChatId == chat.id { store.visibleChatId = nil } }
+  }
+
+  /// Files of this chat, a person, or a meeting; with a close button (also Esc).
+  private var panel: some View {
+    VStack(spacing: 0) {
+      HStack {
+        Spacer()
+        Button { inspector = nil } label: { Image(systemName: "xmark").font(.callout.weight(.semibold)) }
+          .buttonStyle(.borderless).foregroundStyle(.secondary).help("Close (Esc)")
+          .keyboardShortcut(.cancelAction)
+      }
+      .padding(.horizontal, 12).padding(.top, 10)
+      Group {
+        switch inspector {
+        case .person(let pid): PersonInspector(store: store, pid: pid)
+        case .meeting(let id): MeetingInspector(store: store, id: id) { inspector = .person($0) }
+        default: FilesBrowser(store: store, model: chatFiles, compact: true)
+        }
+      }
+      .frame(maxHeight: .infinity, alignment: .top)
+    }
+  }
+
+  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    if let meeting = chat.meetingIds.first {
+      ToolbarItem {
+        Button { inspector = inspector == .meeting(meeting) ? nil : .meeting(meeting) } label: {
+          Label("Meeting", systemImage: "person.2.wave.2")
+        }
+        .help("The meeting this chat is about")
+      }
+    }
+    ToolbarItem {
+      Button { inspector = inspector == .files ? nil : .files } label: { Label("Files in This Chat", systemImage: "paperclip") }
+        .help("Files in this chat")
+    }
+  }
+
+  private var conversation: some View {
     ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 14) {
@@ -80,46 +162,6 @@ struct ChatView: View {
       }
       return true
     }
-    .inspector(isPresented: Binding(get: { inspector != nil }, set: { if !$0 { inspector = nil } })) {
-      Group {
-        switch inspector {
-        case .person(let pid): PersonInspector(store: store, pid: pid)
-        case .meeting(let id): MeetingInspector(store: store, id: id) { inspector = .person($0) }
-        default: FilesBrowser(store: store, model: chatFiles, compact: true)
-        }
-      }
-      .inspectorColumnWidth(min: 260, ideal: 300, max: 460)
-    }
-    .toolbar {
-      if let meeting = chat.meetingIds.first {
-        ToolbarItem {
-          Button { inspector = inspector == .meeting(meeting) ? nil : .meeting(meeting) } label: {
-            Label("Meeting", systemImage: "person.2.wave.2")
-          }
-          .help("The meeting this chat is about")
-        }
-      }
-      ToolbarItem {
-        Button { inspector = inspector == .files ? nil : .files } label: { Label("Files in This Chat", systemImage: "paperclip") }
-          .help("Files in this chat")
-      }
-    }
-    // suslik:// links in replies: people and meetings open on the right, chats open in the list.
-    .environment(\.openURL, OpenURLAction { url in
-      switch SuslikLink(url) {
-      case .person(let pid): inspector = .person(pid); return .handled
-      case .meeting(let id): inspector = .meeting(id); return .handled
-      case .chat(let id): NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)"); return .handled
-      case nil: return .systemAction
-      }
-    })
-    .navigationTitle(chat.displayTitle)
-    .navigationSubtitle(store.typing.contains(chat.id) ? "typing…" : "")
-    .task { await store.open(chat.id) }
-    .onReceive(NotificationCenter.default.publisher(for: .suslikDemoSend)) { n in
-      if let t = n.object as? String { draft = t; send() }
-    }
-    .onDisappear { if store.visibleChatId == chat.id { store.visibleChatId = nil } }
   }
 
   private func send() {
