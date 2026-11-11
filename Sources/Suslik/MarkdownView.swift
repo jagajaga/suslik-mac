@@ -66,11 +66,10 @@ struct CodeBlock: View {
         .buttonStyle(.borderless).font(.caption)
       }
       .padding(.horizontal, 12).padding(.vertical, 6)
-      ScrollView(.horizontal) {
-        Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-          .padding(.horizontal, 12).padding(.bottom, 10)
-      }
-      .scrollIndicators(.never)
+      // Long lines wrap: nothing runs off the edge unseen (a chat is read, not edited).
+      Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 12).padding(.bottom, 10)
     }
     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06)))
   }

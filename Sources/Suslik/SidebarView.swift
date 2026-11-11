@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-/// Folders as a row of glass chips (All first, unread counts), a search field, then the chats.
+/// The chats of the selected folder, newest first, with search.
 struct SidebarView: View {
   let store: Store
   @Binding var selection: Int64?
@@ -18,25 +18,6 @@ struct SidebarView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if !store.folders.isEmpty {
-        ScrollView(.horizontal, showsIndicators: false) {
-          GlassEffectContainer(spacing: 6) {
-            HStack(spacing: 6) {
-              FolderChip(title: "All", emoji: nil, unread: store.unread(inFolder: nil), selected: folder == nil) { folder = nil }
-              ForEach(store.folders) { f in
-                FolderChip(title: f.title, emoji: f.emoji, unread: store.unread(inFolder: f.id), selected: folder == f.id) { folder = f.id }
-              }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-          }
-        }
-        .scrollIndicators(.never)
-        // The strip scrolls: fade its ends instead of cutting a chip at the sidebar's edge.
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.03),
-                                     .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
-                             startPoint: .leading, endPoint: .trailing))
-      }
       List(selection: $selection) {
         ForEach(visible) { chat in
           ChatRow(chat: chat, typing: store.typing.contains(chat.id)).tag(chat.id)
@@ -59,28 +40,42 @@ struct SidebarView: View {
   }
 }
 
-struct FolderChip: View {
-  let title: String
-  let emoji: String?
-  let unread: Int
-  let selected: Bool
-  let action: () -> Void
+/// The first column: All chats, then the AI-built folders, each with its emoji and unread count.
+struct FoldersView: View {
+  let store: Store
+  @Binding var folder: Int64?
 
   var body: some View {
-    Button(action: action) {
-      HStack(spacing: 5) {
-        if let emoji, !emoji.isEmpty { Text(emoji) }
-        Text(title).fontWeight(selected ? .semibold : .regular)
-        if unread > 0 {
-          Text("\(unread)").font(.caption2.weight(.bold)).foregroundStyle(.white)
-            .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(Capsule().fill(Color.suslikGreen))
+    List(selection: Binding(get: { folder ?? 0 }, set: { folder = $0 == 0 ? nil : $0 })) {
+      Section {
+        FolderRow(title: "All Chats", icon: "bubble.left.and.bubble.right", emoji: nil, unread: store.unread(inFolder: nil)).tag(Int64(0))
+      }
+      if !store.folders.isEmpty {
+        Section("Folders") {
+          ForEach(store.folders) { f in
+            FolderRow(title: f.title, icon: nil, emoji: f.emoji, unread: store.unread(inFolder: f.id)).tag(f.id)
+          }
         }
       }
-      .padding(.horizontal, 10).padding(.vertical, 5)
     }
-    .buttonStyle(.plain)
-    .glassEffect(selected ? .regular.tint(Color.suslikGreen.opacity(0.35)).interactive() : .regular.interactive(), in: .capsule)
+    .listStyle(.sidebar)
+  }
+}
+
+struct FolderRow: View {
+  let title: String
+  let icon: String?
+  let emoji: String?
+  let unread: Int
+
+  var body: some View {
+    HStack(spacing: 8) {
+      if let emoji, !emoji.isEmpty { Text(emoji).frame(width: 20) }
+      else if let icon { Image(systemName: icon).foregroundStyle(Color.suslikGreen).frame(width: 20) }
+      Text(title).lineLimit(1)
+      Spacer(minLength: 4)
+      if unread > 0 { Text("\(unread)").font(.callout).monospacedDigit().foregroundStyle(.secondary) }
+    }
   }
 }
 

@@ -13,6 +13,8 @@ let package = Package(
     .target(name: "SuslikKit"),
     // The macOS app (SwiftUI).
     .executableTarget(name: "Suslik", dependencies: ["SuslikKit"]),
+    // End-to-end check of the client against a real gateway (a throwaway test account).
+    .executableTarget(name: "SuslikCheck", dependencies: ["SuslikKit"]),
     .testTarget(name: "SuslikKitTests", dependencies: ["SuslikKit"]),
   ]
 )
