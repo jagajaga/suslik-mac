@@ -1,0 +1,251 @@
+import SwiftUI
+import SuslikKit
+
+/// Launch options: `--demo` runs on the in-process demo server; `--screenshot DIR` (with `--demo`) saves window
+/// captures for CI and quits; `--appearance light|dark` and `--size WxH` fix the look for those captures.
+struct LaunchOptions {
+  let demo: Bool
+  let screenshotDir: String?
+  let appearance: String?
+  let size: CGSize?
+  /// `--stress N` (with `--screenshot DIR` for its log): N rounds of switching chats, places and panels, then quit.
+  let stress: Int?
+  /// `--bench-scroll` (with `--demo`): scroll a 500-message chat and log its frame times, then quit (ScrollBench.swift);
+  /// `--bench-out FILE` for where the report goes.
+  var benchScroll = false
+  var benchOut: String?
+  /// `--captures graphs` (with `--screenshot DIR`): only the Graphs section's pictures, light and dark at two window
+  /// sizes in one run (a short run on the owner's Mac). feature: graphs
+  var captures: String?
+
+  static let current: LaunchOptions = {
+    let a = ProcessInfo.processInfo.arguments
+    func value(_ k: String) -> String? { a.firstIndex(of: k).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
+    var size: CGSize?
+    if let s = value("--size")?.split(separator: "x"), s.count == 2, let w = Double(s[0]), let h = Double(s[1]) {
+      size = CGSize(width: w, height: h)
+    }
+    return LaunchOptions(demo: a.contains("--demo"), screenshotDir: value("--screenshot"), appearance: value("--appearance"), size: size,
+                         stress: value("--stress").flatMap(Int.init), benchScroll: a.contains("--bench-scroll"), benchOut: value("--bench-out"),
+                         captures: value("--captures"))
+  }()
+}
+
+@MainActor @Observable
+final class AppModel {
+  /// The one model (the hot key, notifications and the menu bar reach the store through it).
+  static weak var shared: AppModel?
+  var store: Store?
+  var signingIn = false
+  var error: String?
+
+  init() {
+    defer { AppModel.shared = self }
+    if LaunchOptions.current.demo {
+      let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0)
+      open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: backend, persistOutbox: false)
+    } else if let s = SessionStore.load() {
+      open(s, backend: GatewayClient(server: s.server, token: s.token), persistOutbox: true)
+    }
+  }
+
+  func open(_ s: Session, backend: Backend, persistOutbox: Bool) {
+    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
+    let store = Store(session: s, backend: backend, outbox: Outbox(url: persistOutbox ? dir.appendingPathComponent("outbox.json") : nil),
+                      finishedRuns: FinishedRuns(url: persistOutbox ? dir.appendingPathComponent("thinking-steps.json") : nil))
+    store.drafts = Drafts(url: persistOutbox ? dir.appendingPathComponent("drafts.json") : nil)
+    store.changes = PendingChanges(url: persistOutbox ? dir.appendingPathComponent("pending-changes.json") : nil)
+    // feature: chats.sync.drafts
+    store.draftClock = DraftClock(url: persistOutbox ? dir.appendingPathComponent("draft-sync.json") : nil)
+    store.useComments(url: persistOutbox ? dir.appendingPathComponent("comments.json") : nil)
+    store.onBotReply = { chat, message, shown in Notifier.shared.botReplied(chat: chat, message: message, shown: shown) }
+    store.onChatRead = { Notifier.shared.chatRead($0) }
+    store.onInboxNotify = { Notifier.shared.inboxArrived($0) }
+    store.start()
+    self.store = store
+    Notifier.shared.store = store
+    DiagnosticsReporter.report(store)
+  }
+
+  func signIn(server: String, username: String, password: String, totp: String) async {
+    signingIn = true; error = nil
+    defer { signingIn = false }
+    do {
+      let device = "Mac · " + (Host.current().localizedName ?? "Suslik for macOS")
+      let s = try await GatewayClient(server: server, token: nil).login(username: username, password: password, totp: totp, deviceName: device)
+      SessionStore.save(s)
+      open(s, backend: GatewayClient(server: s.server, token: s.token), persistOutbox: true)
+    } catch {
+      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+    }
+  }
+
+  var signingOut = false
+
+  /// Revokes this Mac's token on the server first (so it is no longer valid anywhere), then forgets the session here.
+  /// Offline, the local sign-out still happens; the device stays listed until it is signed out from another one.
+  func signOut() {
+    guard let store, !signingOut else { return }
+    signingOut = true
+    Task {
+      try? await store.backend.logout()
+      store.stop()
+      self.store = nil
+      signingOut = false
+      Notifier.shared.store = nil
+      Notifier.shared.signedOut()
+      SessionStore.clear()
+    }
+  }
+}
+
+// feature: i18n.ru
+@main
+struct SuslikApp: App {
+  @State private var model = AppModel()
+  @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+  var body: some Scene {
+    WindowGroup("Suslik", id: "main") {
+      Group {
+        if let store = model.store {
+          RootView(store: store, signOut: model.signOut)
+        } else {
+          LoginView(model: model)
+        }
+      }
+      .frame(minWidth: 720, minHeight: 480)
+      .modifier(CatchOpenSettings())
+      .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil)
+    }
+    .defaultSize(LaunchOptions.current.size ?? CGSize(width: 1180, height: 780))
+    .windowToolbarStyle(.unified)
+    .commands {
+      UpdateCommands()
+      TextSizeCommands()
+      CommandGroup(replacing: .newItem) {
+        Button("New Chat") { NotificationCenter.default.post(name: .suslikNewChat, object: nil) }.keyboardShortcut("n")
+      }
+      CommandGroup(after: .textEditing) {
+        // feature: search.universal
+        Button("Search Everything…") { SearchPalette.shared.toggle(store: model.store) }.keyboardShortcut("k")
+      }
+      CommandGroup(after: .newItem) {
+        Button("Ask Суслик…") { QuickAsk.shared.show(store: model.store) }
+          // The global shortcut (Settings ▸ General) opens it from anywhere; no fixed menu shortcut to go stale.
+        Button("Chat About Chats…") { NotificationCenter.default.post(name: .suslikShow, object: "merge") }
+          .keyboardShortcut("n", modifiers: [.command, .shift])
+        Button("New Folder…") { NotificationCenter.default.post(name: .suslikNewFolder, object: nil) }
+          .keyboardShortcut("n", modifiers: [.command, .option])
+      }
+      CommandMenu("Go") {
+        Button("Favourites") { NotificationCenter.default.post(name: .suslikShow, object: "favourites") }
+          .keyboardShortcut("f", modifiers: [.command, .shift])
+        Button("Files") { NotificationCenter.default.post(name: .suslikShow, object: "files") }
+          .keyboardShortcut("o", modifiers: [.command, .shift])
+        Button("Folder Suggestions") { NotificationCenter.default.post(name: .suslikShow, object: "suggestions") }
+        Button("Archive") { NotificationCenter.default.post(name: .suslikShow, object: "archive") }
+        Divider()
+        Button("Inbox") { NotificationCenter.default.post(name: .suslikShow, object: "inbox") }
+          .keyboardShortcut("i", modifiers: [.command, .shift])
+        Button("Meetings") { NotificationCenter.default.post(name: .suslikShow, object: "meetings") }
+          .keyboardShortcut("m", modifiers: [.command, .shift])
+        Button("People") { NotificationCenter.default.post(name: .suslikShow, object: "people") }
+          .keyboardShortcut("p", modifiers: [.command, .shift])
+        // feature: graphs
+        Button("Graphs") { NotificationCenter.default.post(name: .suslikShow, object: "graphs") }
+          .keyboardShortcut("r", modifiers: [.command, .shift])
+        Button("Notes") { NotificationCenter.default.post(name: .suslikShow, object: "notes") }
+          .keyboardShortcut("e", modifiers: [.command, .shift])
+        Button("Map") { NotificationCenter.default.post(name: .suslikShow, object: "map") }
+      }
+      ChatCommands()
+      // feature: chats.folders.shortcuts
+      CommandMenu("Folders") {
+        Button("All Chats") { NotificationCenter.default.post(name: .suslikFolder, object: 0) }.keyboardShortcut("1")  // ⌘0 is View ▸ Actual Size (text size), as on every Mac
+        ForEach(1..<9) { i in
+          Button("Folder \(i)") { NotificationCenter.default.post(name: .suslikFolder, object: i) }
+            .keyboardShortcut(KeyEquivalent(Character(String(i + 1))))  // as Mail numbers its mailboxes
+        }
+      }
+    }
+    Settings {
+      SettingsView(model: model)
+    }
+    // Each tab's frame sizes the window; only Secrets lets it be resized.
+    .windowResizability(.contentSize)
+    MenuBarExtra {
+      MenuBarContent(model: model).environment(\.backend, model.store?.backend)
+    } label: {
+      let n = model.store?.unreadChats.count ?? 0
+      Image(systemName: n > 0 ? "bubble.left.and.text.bubble.right.fill" : "bubble.left.and.text.bubble.right")
+      if n > 0 { Text("\(n)") }
+    }
+    .menuBarExtraStyle(.window)
+  }
+}
+
+extension Notification.Name {
+  static let suslikNewChat = Notification.Name("suslik.newChat")
+  static let suslikSearch = Notification.Name("suslik.search")
+  static let suslikFolder = Notification.Name("suslik.folder")
+  /// "chat:<id>[:<messageId>]", "files", "favourites", "forward:<chatId>", "merge" (RootView.show).
+  static let suslikShow = Notification.Name("suslik.show")
+  static let suslikForward = Notification.Name("suslik.forward")
+  static let suslikMerge = Notification.Name("suslik.merge")
+  static let suslikChatFiles = Notification.Name("suslik.chatFiles")
+  /// Files or text shared in from outside (Dock, Open With, Services): a SharedIn.
+  static let suslikShareIn = Notification.Name("suslik.shareIn")
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    // A bare executable launched outside a bundle starts as a background app: make it a regular one with a window.
+    NSApp.setActivationPolicy(.regular)
+    NSApp.activate()
+    _ = Updates.shared  // starts Sparkle: its scheduled check, and the menu item's state
+    if !LaunchOptions.current.demo { Notifier.shared.requestPermission() }
+    HotKey.pressed = { QuickAsk.shared.toggle(store: AppModel.shared?.store) }
+    NSApp.servicesProvider = self
+    NSUpdateDynamicServices()
+    if LaunchOptions.current.screenshotDir == nil { HotKey.register() }
+    if let dir = LaunchOptions.current.screenshotDir { Screenshots.run(into: dir) }
+    else if LaunchOptions.current.benchScroll, LaunchOptions.current.demo { ScrollBench.run() }
+    NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+      MainActor.assumeIsolated { DiagnosticsReporter.report(AppModel.shared?.store) }
+    }
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+  /// suslik:// links (other apps, the browser, `open suslik://…`) go where they point; files dropped on the Dock icon or
+  /// opened with Suslik (Finder ▸ Open With) make a new chat with them in its composer.
+  @MainActor func application(_ application: NSApplication, open urls: [URL]) {
+    for u in urls where u.scheme?.lowercased() == "suslik" { DeepLinks.open(u.absoluteString) }
+    SharedIn.post(files: urls.filter(\.isFileURL), text: "")
+  }
+
+  /// Services ▸ "New Suslik Chat" from Finder (files) or any app (selected text).
+  @MainActor @objc func newChatWithSelection(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+    let files = (pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    let text = files.isEmpty ? (pboard.string(forType: .string) ?? "") : ""
+    SharedIn.post(files: files, text: text)
+  }
+}
+
+// feature: share_in
+/// Something shared into Suslik from outside the app; RootView opens a new chat with it.
+struct SharedIn {
+  let files: [URL]
+  let text: String
+
+  @MainActor static func post(files: [URL], text: String) {
+    guard !files.isEmpty || !text.isEmpty else { return }
+    NSApp.activate()
+    MainWindow.open?()
+    // The window may be opening: let RootView subscribe first.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+      NotificationCenter.default.post(name: .suslikShareIn, object: SharedIn(files: files, text: text))
+    }
+  }
+}

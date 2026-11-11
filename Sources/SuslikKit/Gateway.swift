@@ -1,0 +1,191 @@
+import Foundation
+
+public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
+  public var status: Int
+  public var message: String
+  public init(status: Int, message: String) { self.status = status; self.message = message }
+  public var errorDescription: String? { message }
+  /// No answer at all (offline, DNS, timeout): the outbox keeps the message and retries.
+  public var isNetwork: Bool { status == 0 }
+}
+
+/// Everything the app asks the server for. `GatewayClient` talks to suslik-gateway; `DemoBackend` is the
+/// in-process demo used by `--demo` launches, screenshots and UI tests.
+public protocol Backend: Sendable {
+  func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session
+  func chats() async throws -> [Chat]
+  func folders() async throws -> [Folder]
+  func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
+  func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message
+  func createChat(title: String?) async throws -> Chat
+  func markRead(chatId: Int64, messageId: Int64) async throws
+  func upload(fileURL: URL, mimeType: String) async throws -> Attachment
+  func fileData(fileId: String) async throws -> Data
+  /// Live events until the stream ends or fails; the caller reconnects.
+  func events() -> AsyncThrowingStream<LiveEvent, Error>
+}
+
+public final class GatewayClient: Backend, @unchecked Sendable {
+  public let base: URL
+  private let token: String?
+  private let session: URLSession
+
+  public init(server: String, token: String?) {
+    base = URL(string: server.hasSuffix("/") ? String(server.dropLast()) : server)!
+    self.token = token
+    let cfg = URLSessionConfiguration.default
+    cfg.timeoutIntervalForRequest = 30
+    cfg.waitsForConnectivity = false
+    session = URLSession(configuration: cfg)
+  }
+
+  private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: Any? = nil) throws -> URLRequest {
+    var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+    if !query.isEmpty { comps.queryItems = query }
+    var r = URLRequest(url: comps.url!)
+    r.httpMethod = method
+    if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    if let json {
+      r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      r.httpBody = try JSONSerialization.data(withJSONObject: json)
+    }
+    return r
+  }
+
+  private func call(_ r: URLRequest) async throws -> Data {
+    let (data, resp): (Data, URLResponse)
+    do { (data, resp) = try await session.data(for: r) } catch { throw GatewayError(status: 0, message: error.localizedDescription) }
+    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+    guard (200..<300).contains(code) else {
+      let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+      throw GatewayError(status: code, message: msg ?? "HTTP \(code)")
+    }
+    return data
+  }
+
+  private func decode<T: Decodable>(_ t: T.Type, _ data: Data, key: String? = nil) throws -> T {
+    if let key {
+      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+      let sub = try JSONSerialization.data(withJSONObject: obj[key] ?? [])
+      return try JSONDecoder().decode(T.self, from: sub)
+    }
+    return try JSONDecoder().decode(T.self, from: data)
+  }
+
+  public func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session {
+    let data = try await call(try request("api/v1/auth/login", method: "POST", json: [
+      "username": username.trimmingCharacters(in: .whitespaces), "password": password,
+      "totp": totp.replacingOccurrences(of: " ", with: ""), "deviceName": deviceName,
+    ]))
+    let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+    guard let t = obj["token"] as? String else { throw GatewayError(status: 500, message: "No token in the answer") }
+    let owner = (obj["owner"] as? [String: Any])?["name"] as? String ?? ""
+    let bot = (obj["bot"] as? [String: Any])?["name"] as? String ?? "Суслик"
+    return Session(server: base.absoluteString, token: t, ownerName: owner, botName: bot)
+  }
+
+  public func chats() async throws -> [Chat] { try decode([Chat].self, try await call(try request("api/v1/chats")), key: "chats") }
+
+  public func folders() async throws -> [Folder] {
+    do { return try decode([Folder].self, try await call(try request("api/v1/folders")), key: "folders") }
+    catch let e as GatewayError where e.status == 501 || e.status == 404 { return [] }
+  }
+
+  private func page(_ data: Data) throws -> ([Message], Bool) {
+    let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+    let msgs: [Message] = try decode([Message].self, data, key: "messages")
+    return (msgs, obj["hasMore"] as? Bool ?? false)
+  }
+
+  public func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool) {
+    var q = [URLQueryItem(name: "limit", value: String(limit))]
+    if let before { q.append(URLQueryItem(name: "before", value: String(before))) }
+    let (m, more) = try page(try await call(try request("api/v1/chats/\(chatId)/messages", query: q)))
+    return (m.map { var x = $0; x.chatId = chatId; return x }, more)
+  }
+
+  public func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool) {
+    let q = [URLQueryItem(name: "after", value: String(after)), URLQueryItem(name: "limit", value: String(limit))]
+    let (m, more) = try page(try await call(try request("api/v1/chats/\(chatId)/messages", query: q)))
+    return (m.map { var x = $0; x.chatId = chatId; return x }, more)
+  }
+
+  public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message {
+    var body: [String: Any] = ["clientId": clientId, "text": text, "attachments": fileIds]
+    if let replyTo {
+      var r: [String: Any] = ["messageId": replyTo.messageId]
+      if let q = replyTo.quote, !q.isEmpty { r["quote"] = q }
+      body["replyTo"] = r
+    }
+    var m = try decode(Message.self, try await call(try request("api/v1/chats/\(chatId)/messages", method: "POST", json: body)))
+    m.chatId = chatId
+    return m
+  }
+
+  public func createChat(title: String?) async throws -> Chat {
+    var body: [String: Any] = [:]
+    if let title { body["title"] = title }
+    return try decode(Chat.self, try await call(try request("api/v1/chats", method: "POST", json: body)))
+  }
+
+  public func markRead(chatId: Int64, messageId: Int64) async throws {
+    _ = try await call(try request("api/v1/chats/\(chatId)/read", method: "POST", json: ["messageId": messageId]))
+  }
+
+  /// Resumable upload (POST /api/v1/uploads, then PATCH chunks with Upload-Offset), as the Android app does.
+  public func upload(fileURL: URL, mimeType: String) async throws -> Attachment {
+    let data = try Data(contentsOf: fileURL)
+    let created = try await call(try request("api/v1/uploads", method: "POST", json: [
+      "name": fileURL.lastPathComponent, "mimeType": mimeType, "size": data.count, "width": 0, "height": 0, "duration": 0,
+    ]))
+    let obj = try JSONSerialization.jsonObject(with: created) as? [String: Any] ?? [:]
+    guard let id = obj["fileId"] as? String else { throw GatewayError(status: 500, message: "No file id") }
+    let chunk = 4 << 20
+    var offset = 0
+    while offset < data.count {
+      let end = min(offset + chunk, data.count)
+      var r = try request("api/v1/uploads/\(id)", method: "PATCH")
+      r.setValue(String(offset), forHTTPHeaderField: "Upload-Offset")
+      r.setValue("application/offset+octet-stream", forHTTPHeaderField: "Content-Type")
+      r.httpBody = data.subdata(in: offset..<end)
+      let st = try JSONSerialization.jsonObject(with: try await call(r)) as? [String: Any] ?? [:]
+      offset = (st["offset"] as? NSNumber)?.intValue ?? end
+    }
+    return Attachment(fileId: id, name: obj["name"] as? String ?? fileURL.lastPathComponent, mimeType: mimeType, size: Int64(data.count))
+  }
+
+  public func fileData(fileId: String) async throws -> Data { try await call(try request("api/v1/files/\(fileId)")) }
+
+  public func events() -> AsyncThrowingStream<LiveEvent, Error> {
+    let req: URLRequest
+    do {
+      var http = try request("api/v1/events")
+      var comps = URLComponents(url: http.url!, resolvingAgainstBaseURL: false)!
+      comps.scheme = comps.scheme == "http" ? "ws" : "wss"
+      http.url = comps.url
+      req = http
+    } catch { return AsyncThrowingStream { $0.finish(throwing: error) } }
+    let task = session.webSocketTask(with: req)
+    return AsyncThrowingStream { cont in
+      task.resume()
+      @Sendable func receive() {
+        task.receive { result in
+          switch result {
+          case .failure(let e): cont.finish(throwing: e)
+          case .success(let msg):
+            let data: Data? = switch msg {
+            case .string(let s): s.data(using: .utf8)
+            case .data(let d): d
+            @unknown default: nil
+            }
+            if let data, let ev = LiveEvent.decode(data) { cont.yield(ev) }
+            receive()
+          }
+        }
+      }
+      receive()
+      cont.onTermination = { _ in task.cancel(with: .goingAway, reason: nil) }
+    }
+  }
+}

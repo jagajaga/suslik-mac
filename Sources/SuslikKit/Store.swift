@@ -1,0 +1,248 @@
+import Foundation
+import Observation
+
+/// The app's state: chats, folders, messages of opened chats, the bot's thinking steps, the live connection.
+/// One per signed-in account; the views observe it.
+@MainActor @Observable
+public final class Store {
+  public private(set) var chats: [Chat] = []
+  public private(set) var folders: [Folder] = []
+  public private(set) var messages: [Int64: [Message]] = [:]
+  public private(set) var hasOlder: [Int64: Bool] = [:]
+  public private(set) var activities: [Int64: Activity] = [:]
+  public private(set) var typing: Set<Int64> = []
+  public private(set) var live = false
+  public private(set) var botConnected = true
+  public private(set) var lastError: String?
+  public let session: Session
+
+  @ObservationIgnored public let backend: Backend
+  @ObservationIgnored public let outbox: Outbox
+  @ObservationIgnored private var eventsTask: Task<Void, Never>?
+  @ObservationIgnored private var outboxTask: Task<Void, Never>?
+  @ObservationIgnored private var started = false
+  /// Called for a finished bot reply in a chat that is not on screen (notifications).
+  @ObservationIgnored public var onBotReply: ((Chat, Message) -> Void)?
+  @ObservationIgnored public var visibleChatId: Int64?
+
+  public init(session: Session, backend: Backend, outbox: Outbox) {
+    self.session = session
+    self.backend = backend
+    self.outbox = outbox
+  }
+
+  // MARK: lifecycle
+
+  public func start() {
+    guard !started else { return }
+    started = true
+    Task { await refresh() }
+    eventsTask = Task { await runEvents() }
+    outboxTask = Task { await runOutbox() }
+  }
+
+  public func stop() {
+    eventsTask?.cancel(); outboxTask?.cancel(); started = false
+  }
+
+  public func refresh() async {
+    do {
+      let list = try await backend.chats()
+      chats = sorted(list)
+      lastError = nil
+    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+    if let f = try? await backend.folders() { folders = f.sorted { $0.position < $1.position } }
+  }
+
+  private func sorted(_ list: [Chat]) -> [Chat] {
+    list.filter { !$0.archived }.sorted { a, b in
+      if a.pinned != b.pinned { return a.pinned }
+      return a.updatedAt > b.updatedAt
+    }
+  }
+
+  /// The live stream, reconnecting with backoff; every (re)connect catches up the chats it holds.
+  private func runEvents() async {
+    var delay: UInt64 = 1
+    while !Task.isCancelled {
+      do {
+        for try await ev in backend.events() {
+          if case .hello = ev { live = true; delay = 1; await catchUp() }
+          apply(ev)
+        }
+      } catch {}
+      live = false
+      try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+      delay = min(delay * 2, 30)
+    }
+  }
+
+  private func catchUp() async {
+    await refresh()
+    for chatId in messages.keys {
+      let held = messages[chatId] ?? []
+      var after = Merge.cursor(held)
+      for _ in 0..<10 {
+        guard let page = try? await backend.messages(chatId: chatId, after: after, limit: 100) else { break }
+        messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
+        guard page.hasMore, let last = page.messages.last else { break }
+        after = last.id
+      }
+    }
+  }
+
+  public func apply(_ ev: LiveEvent) {
+    switch ev {
+    case .hello(let c), .status(let c): botConnected = c
+    case .chat(let chat):
+      var list = chats.filter { $0.id != chat.id }
+      list.append(chat)
+      chats = sorted(list)
+    case .chatDeleted(let id):
+      chats.removeAll { $0.id == id }; messages[id] = nil
+    case .message(let m):
+      if let cid = m.clientId { outbox.remove(clientId: cid) }
+      let wasStreaming = messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true
+      if messages[m.chatId] != nil { messages[m.chatId] = Merge.apply([m], to: messages[m.chatId] ?? []) }
+      if let i = chats.firstIndex(where: { $0.id == m.chatId }) {
+        var c = chats[i]
+        if c.lastMessage == nil || (c.lastMessage?.id ?? 0) <= m.id { c.lastMessage = m }
+        c.updatedAt = max(c.updatedAt, m.date)
+        if m.fromBot, !m.streaming, wasStreaming, visibleChatId != m.chatId { c.unreadCount += 1; onBotReply?(c, m) }
+        chats[i] = c
+        chats = sorted(chats)
+      }
+    case .messagesDeleted(let chatId, let ids):
+      messages[chatId]?.removeAll { ids.contains($0.id) }
+    case .typing(let chatId, let active):
+      if active { typing.insert(chatId) } else { typing.remove(chatId) }
+    case .activity(let a):
+      activities[a.chatId] = a.active || a.phase != "done" ? a : (a.thoughtMs != nil ? a : nil)
+    case .folders(let f):
+      folders = f.sorted { $0.position < $1.position }
+    case .unknown: break
+    }
+  }
+
+  // MARK: chats
+
+  public func chat(_ id: Int64) -> Chat? { chats.first { $0.id == id } }
+
+  public func chats(inFolder folderId: Int64?) -> [Chat] {
+    guard let folderId, let f = folders.first(where: { $0.id == folderId }) else { return chats }
+    let ids = Set(f.chatIds)
+    return chats.filter { ids.contains($0.id) }
+  }
+
+  public func unread(inFolder folderId: Int64?) -> Int {
+    chats(inFolder: folderId).reduce(0) { $0 + ($1.unreadCount > 0 || $1.markedUnread ? 1 : 0) }
+  }
+
+  public func open(_ chatId: Int64) async {
+    visibleChatId = chatId
+    if messages[chatId] == nil {
+      do {
+        let page = try await backend.messages(chatId: chatId, before: nil, limit: 50)
+        messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
+        hasOlder[chatId] = page.hasMore
+      } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+    }
+    if let last = messages[chatId]?.last(where: { $0.id > 0 }) {
+      try? await backend.markRead(chatId: chatId, messageId: last.id)
+      if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
+    }
+  }
+
+  public func loadOlder(_ chatId: Int64) async {
+    guard hasOlder[chatId] == true, let first = messages[chatId]?.first(where: { $0.id > 0 }) else { return }
+    if let page = try? await backend.messages(chatId: chatId, before: first.id, limit: 50) {
+      messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
+      hasOlder[chatId] = page.hasMore
+    }
+  }
+
+  /// What a chat shows: the server's messages plus the ones still waiting in the outbox.
+  public func timeline(_ chatId: Int64) -> [Message] {
+    let held = messages[chatId] ?? []
+    let heldIds = Set(held.compactMap(\.clientId))
+    let waiting = outbox.pending(chatId: chatId).filter { !heldIds.contains($0.clientId) }.map(\.localMessage)
+    return held + waiting
+  }
+
+  public func newChat() async -> Chat? {
+    do {
+      let c = try await backend.createChat(title: nil)
+      apply(.chat(c))
+      messages[c.id] = []
+      return c
+    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
+  }
+
+  // MARK: sending
+
+  public func send(chatId: Int64, text: String, files: [URL] = [], replyTo: ReplyTo? = nil) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty || !files.isEmpty else { return }
+    Task {
+      var ids: [String] = []
+      for f in files {
+        do { ids.append(try await backend.upload(fileURL: f, mimeType: Mime.of(f)).fileId) }
+        catch { lastError = "Could not upload \(f.lastPathComponent): \((error as? GatewayError)?.message ?? error.localizedDescription)"; return }
+      }
+      outbox.add(PendingSend(chatId: chatId, text: trimmed, fileIds: ids, replyTo: replyTo))
+      messages[chatId] = messages[chatId] ?? []
+      await flushOutbox()
+    }
+  }
+
+  private func runOutbox() async {
+    while !Task.isCancelled {
+      await flushOutbox()
+      try? await Task.sleep(nanoseconds: 5_000_000_000)
+    }
+  }
+
+  public func flushOutbox() async {
+    for var p in outbox.nextPerChat() {
+      do {
+        let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo)
+        outbox.remove(clientId: p.clientId)
+        apply(.message(m))
+      } catch let e as GatewayError where !e.isNetwork && e.status < 500 {
+        p.failed = e.message; outbox.update(p); messages[p.chatId] = messages[p.chatId] ?? []
+      } catch {
+        p.attempts += 1; outbox.update(p)
+      }
+    }
+  }
+
+  public func retry(clientId: String) {
+    if var p = outbox.all.first(where: { $0.clientId == clientId }) { p.failed = nil; outbox.update(p) }
+    Task { await flushOutbox() }
+  }
+}
+
+public enum Mime {
+  public static func of(_ url: URL) -> String {
+    switch url.pathExtension.lowercased() {
+    case "png": "image/png"
+    case "jpg", "jpeg": "image/jpeg"
+    case "gif": "image/gif"
+    case "heic": "image/heic"
+    case "webp": "image/webp"
+    case "pdf": "application/pdf"
+    case "txt", "md": "text/plain"
+    case "csv": "text/csv"
+    case "json": "application/json"
+    case "zip": "application/zip"
+    case "mp4": "video/mp4"
+    case "mov": "video/quicktime"
+    case "mp3": "audio/mpeg"
+    case "m4a": "audio/mp4"
+    case "doc": "application/msword"
+    case "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    case "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    default: "application/octet-stream"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+.build/
+build/
+*.xcodeproj/xcuserdata
+.DS_Store
+/out/
+# Keys, tokens and local config never go in the repo.
+keys/
+*.token
+*.key
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.p8
+local.properties
