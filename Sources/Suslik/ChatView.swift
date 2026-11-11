@@ -45,7 +45,8 @@ struct ChatView: View {
           .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
           .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
           .shadow(color: .black.opacity(0.2), radius: 18, y: 6)
-          .padding(10)
+          .padding([.top, .trailing], 10)
+          .padding(.bottom, 78)  // the composer stays in reach below it
           .transition(.move(edge: .trailing).combined(with: .opacity))
       }
     }
