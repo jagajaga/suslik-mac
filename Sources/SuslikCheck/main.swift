@@ -34,6 +34,7 @@ guard let server = env["SUSLIK_SERVER"], let user = env["SUSLIK_USER"], let pass
       let secret = env["SUSLIK_TOTP_SECRET"] else { print("set SUSLIK_SERVER, SUSLIK_USER, SUSLIK_PASSWORD, SUSLIK_TOTP_SECRET"); exit(2) }
 let send = CommandLine.arguments.contains("--send")
 let stepTwo = CommandLine.arguments.contains("--step2")
+let cardCheck = CommandLine.arguments.contains("--card")
 
 let session: Session
 do {
@@ -47,11 +48,13 @@ do { let f = try await api.folders(); step("folders", true, "\(f.count)") } catc
 
 var hello = false
 var reply: Message?
+var carded: Message?
 let stream = api.events()
 let listener = Task {
   for try await ev in stream {
     switch ev {
     case .hello: hello = true
+    case .message(let m) where m.fromBot && !m.streaming && m.card != nil: carded = m
     case .message(let m) where m.fromBot && !m.streaming && m.text.contains("OK"): reply = m
     default: break
     }
@@ -101,6 +104,26 @@ if stepTwo {
   let merged = try await api.mergeChats([chat.id, other.id], clientKey: key)
   let again = try await api.mergeChats([chat.id, other.id], clientKey: key)
   step("chat about these", Set(merged.sourceChatIds) == [chat.id, other.id] && again.id == merged.id, "chat \(merged.id) \"\(merged.displayTitle)\"")
+}
+if cardCheck {
+  // Ask the bot for a card (its suslik_card tool), answer it from here, and see it frozen with the answer.
+  guard let chat = try await api.chats().first else { step("card check needs a chat", false); exit(1) }
+  _ = try await api.send(chatId: chat.id, clientId: UUID().uuidString, text: """
+    Test of the Mac app's cards: use your suslik_card tool to show me a buttons card titled "Mac card check"     with two options, Yes (id yes, primary) and No (id no). Say nothing else.
+    """, fileIds: [], replyTo: nil)
+  for _ in 0..<1800 where carded == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+  guard let m = carded, let card = m.card else { step("card arrives", false, "no card in 180 s"); exit(1) }
+  step("card arrives", card.isOpen, "\(card.kind) \"\(card.title)\" options \(card.options.map(\.id))")
+  let opt = card.options.first { $0.id == "yes" } ?? card.options[0]
+  let r = try await api.answerCard(chatId: chat.id, cardId: card.id, clientId: UUID().uuidString,
+                                   reply: CardReply(action: "option", option: opt.id), card: card)
+  step("card answered", !r.card.isOpen && r.card.answer?.option == opt.id, "answer \"\(r.message.text)\" via \(r.card.answer?.via ?? "-")")
+  do {
+    _ = try await api.answerCard(chatId: chat.id, cardId: card.id, clientId: UUID().uuidString, reply: CardReply(action: "option", option: opt.id), card: card)
+    step("second answer refused", false)
+  } catch let e as GatewayError { step("second answer refused", e.status == 409, "\(e.status)") }
+  let page = try await api.messages(chatId: chat.id, before: nil, limit: 10)
+  step("history keeps the frozen card", page.messages.first { $0.id == m.id }?.card?.isOpen == false)
 }
 listener.cancel()
 print("done")

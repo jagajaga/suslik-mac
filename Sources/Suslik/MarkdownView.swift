@@ -1,5 +1,6 @@
 import QuickLook
 import SwiftUI
+import UniformTypeIdentifiers
 import SuslikKit
 
 /// A bot reply: Markdown blocks (headings, lists, quotes, code with a copy button) with inline styling.
@@ -135,8 +136,9 @@ struct AttachmentsView: View {
 
   private func tile(_ a: Attachment) -> some View {
     HStack(spacing: 10) {
-      FileThumbnail(fileId: a.fileId, name: a.name, kind: "document", backend: store.backend, size: CGSize(width: 36, height: 44))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+      // The Finder's icon for the file's type: a page thumbnail at this size is a blank white square.
+      Image(nsImage: NSWorkspace.shared.icon(for: UTType(mimeType: a.mimeType) ?? UTType(filenameExtension: (a.name as NSString).pathExtension) ?? .data))
+        .resizable().frame(width: 36, height: 36)
       VStack(alignment: .leading, spacing: 1) {
         Text(a.name).lineLimit(1).truncationMode(.middle)
         Text(a.missing ? "No longer on the server" : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))

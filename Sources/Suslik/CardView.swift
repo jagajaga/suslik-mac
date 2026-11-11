@@ -43,7 +43,29 @@ struct CardView: View {
 
   // MARK: kinds
 
-  private var buttons: some View {
+  @ViewBuilder private var buttons: some View {
+    if !open {
+      // Answered: the options as they were, the chosen one filled; nothing to press but links.
+      FlowRow(spacing: 8) {
+        ForEach(card.options) { o in
+          let chosen = card.answer?.option == o.id
+          HStack(spacing: 5) {
+            if chosen { Image(systemName: "checkmark") }
+            Text(o.label)
+          }
+          .font(.callout.weight(chosen ? .semibold : .regular))
+          .foregroundStyle(chosen ? Color.white : Color.secondary)
+          .padding(.horizontal, 12).padding(.vertical, 5)
+          .background(Capsule().fill(chosen ? Color.suslikGreen : Color.clear))
+          .overlay(Capsule().strokeBorder(chosen ? Color.clear : Color.primary.opacity(0.15)))
+        }
+      }
+    } else {
+      openButtons
+    }
+  }
+
+  private var openButtons: some View {
     FlowRow(spacing: 8) {
       ForEach(card.options) { o in
         let chosen = card.answer?.option == o.id
@@ -58,6 +80,7 @@ struct CardView: View {
           .padding(.horizontal, 4)
         }
         .modifier(OptionStyle(style: o.style, chosen: chosen, open: open))
+        .buttonBorderShape(.capsule)
         .disabled((!open || sending) && o.url == nil)
       }
     }
@@ -92,8 +115,8 @@ struct CardView: View {
         Text("\(checked.count) of \(card.items.count) selected").font(.callout).foregroundStyle(.secondary)
         Spacer()
         if open {
-          Button("Select All") { checked = Set(card.items.map(\.id)) }.buttonStyle(.link)
-          Button("None") { checked = [] }.buttonStyle(.link)
+          Button("Select All") { checked = Set(card.items.map(\.id)) }.buttonStyle(.borderless).foregroundStyle(Color.suslikGreen)
+          Button("None") { checked = [] }.buttonStyle(.borderless).foregroundStyle(Color.suslikGreen)
         }
       }
       ScrollView {
@@ -163,7 +186,7 @@ struct CardView: View {
     if open {
       HStack(spacing: 8) {
         if card.kind == "form" || card.kind == "confirm" || card.cancel != nil {
-          Button(card.cancelLabel) { send(CardReply(action: "cancel")) }.buttonStyle(.glass)
+          Button(card.cancelLabel) { send(CardReply(action: "cancel")) }.buttonStyle(.bordered).tint(.primary)
         }
         Button {
           send(CardReply(action: "submit", option: card.kind == "choice" ? option : nil, selected: card.items.filter { checked.contains($0.id) }.map(\.id),
@@ -174,7 +197,7 @@ struct CardView: View {
             Text(card.kind == "checklist" ? "\(card.submitLabel) \(checked.count)" : card.submitLabel)
           }
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.borderedProminent)
         .tint(card.danger ? .red : .suslikGreen)
       }
       .disabled(sending)
@@ -219,9 +242,10 @@ private struct OptionStyle: ViewModifier {
   let open: Bool
   func body(content: Content) -> some View {
     if (open && style != "default") || chosen {
-      content.buttonStyle(.glassProminent).tint(style == "danger" ? .red : .suslikGreen)
+      content.buttonStyle(.borderedProminent).tint(style == "danger" ? .red : .suslikGreen)
     } else {
-      content.buttonStyle(.glass).opacity(open ? 1 : 0.55)
+      // Neutral: the app-wide green tint would otherwise paint every option like the primary one.
+      content.buttonStyle(.bordered).tint(.primary)
     }
   }
 }

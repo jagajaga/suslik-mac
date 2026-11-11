@@ -96,7 +96,10 @@ struct FavouritesList: View {
         ContentUnavailableView("No favourites", systemImage: "star", description: Text("Right-click a message and choose Add to Favourites."))
       }
     }
-    .task { await store.loadFavourites() }
+    .task {
+      await store.loadFavourites()
+      if selection == nil { selection = store.favourites.first?.id }  // like Mail: the newest one is open
+    }
   }
 
   private func preview(_ m: Message) -> String {
