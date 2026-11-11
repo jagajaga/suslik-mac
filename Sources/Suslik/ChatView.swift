@@ -7,10 +7,20 @@ import SuslikKit
 struct ChatView: View {
   let store: Store
   let chat: Chat
+  /// A message to bring into view and briefly highlight (from Favourites or Files).
+  var focus: Int64?
+  @Binding var showFiles: Bool
+  @State private var chatFiles: FilesModel
+  @State private var highlighted: Int64?
   @State private var draft = ""
   @State private var files: [URL] = []
   @State private var replyTo: Message?
   @State private var dropTargeted = false
+
+  init(store: Store, chat: Chat, focus: Int64? = nil, showFiles: Binding<Bool>) {
+    self.store = store; self.chat = chat; self.focus = focus; _showFiles = showFiles
+    _chatFiles = State(initialValue: FilesModel(backend: store.backend, chatId: chat.id))
+  }
 
   private var timeline: [Message] { store.timeline(chat.id) }
 
@@ -24,6 +34,8 @@ struct ChatView: View {
           }
           ForEach(timeline) { m in
             MessageRow(message: m, chat: chat, store: store, onReply: { replyTo = m })
+              .padding(highlighted == m.id ? 6 : 0)
+              .background(RoundedRectangle(cornerRadius: 14).fill(Color.suslikGreen.opacity(highlighted == m.id ? 0.12 : 0)))
               .id(m.id)
           }
           if let a = store.activities[chat.id], a.active, a.phase != "answering" {
@@ -37,7 +49,15 @@ struct ChatView: View {
         .frame(maxWidth: .infinity)
       }
       .defaultScrollAnchor(.bottom)
-      .onChange(of: timeline.last?.text) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+      .onChange(of: timeline.last?.text) { _, _ in if highlighted == nil { proxy.scrollTo("bottom", anchor: .bottom) } }
+      .task(id: store.messages[chat.id]?.count ?? -1) {
+        guard let focus, highlighted == nil, store.messages[chat.id]?.contains(where: { $0.id == focus }) == true else { return }
+        highlighted = focus
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        withAnimation { proxy.scrollTo(focus, anchor: .center) }
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        withAnimation(.easeOut(duration: 0.6)) { highlighted = -1 }
+      }
       .onChange(of: store.activities[chat.id]?.steps.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
     }
     .safeAreaInset(edge: .bottom) {
@@ -58,6 +78,16 @@ struct ChatView: View {
         }
       }
       return true
+    }
+    .inspector(isPresented: $showFiles) {
+      FilesBrowser(store: store, model: chatFiles, compact: true)
+        .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
+    }
+    .toolbar {
+      ToolbarItem {
+        Button { showFiles.toggle() } label: { Label("Files in This Chat", systemImage: "paperclip") }
+          .help("Files in this chat")
+      }
     }
     .navigationTitle(chat.displayTitle)
     .navigationSubtitle(store.typing.contains(chat.id) ? "typing…" : "")
@@ -92,6 +122,7 @@ struct MessageRow: View {
           MarkdownView(text: message.text)
             .textSelection(.enabled)
           if message.streaming { StreamingCaret() }
+          if let card = message.card, !message.streaming { CardView(card: card, chatId: chat.id, store: store).id(card.id + card.state) }
         } else if !message.text.isEmpty {
           Text(Markdown.inline(message.text))
             .textSelection(.enabled)
@@ -100,7 +131,7 @@ struct MessageRow: View {
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.suslikGreen))
         }
         Meta(message: message, store: store)
-          .opacity(hover || message.delivery == "failed" || message.delivery == "sending" ? 1 : 0.0)
+          .opacity(hover || message.favourite || message.delivery == "failed" || message.delivery == "sending" ? 1 : 0.0)
       }
       .frame(maxWidth: message.fromBot ? .infinity : 620, alignment: message.fromBot ? .leading : .trailing)
       if message.fromBot { Spacer(minLength: 0) }
@@ -111,6 +142,13 @@ struct MessageRow: View {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.text, forType: .string)
       }
       Button("Reply", action: onReply)
+      if message.id > 0 {
+        Button("Forward…") { NotificationCenter.default.post(name: .suslikForward, object: message) }
+        Divider()
+        Button(message.favourite ? "Remove from Favourites" : "Add to Favourites") {
+          Task { await store.setFavourite(message, !message.favourite) }
+        }
+      }
     }
   }
 }
@@ -120,6 +158,7 @@ struct Meta: View {
   let store: Store
   var body: some View {
     HStack(spacing: 6) {
+      if message.favourite { Image(systemName: "star.fill").foregroundStyle(.yellow).help("In Favourites") }
       Text(Date(timeIntervalSince1970: message.date).formatted(date: .omitted, time: .shortened))
       switch message.delivery {
       case "sending": Image(systemName: "clock")

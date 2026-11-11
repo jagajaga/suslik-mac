@@ -33,6 +33,7 @@ let env = ProcessInfo.processInfo.environment
 guard let server = env["SUSLIK_SERVER"], let user = env["SUSLIK_USER"], let password = env["SUSLIK_PASSWORD"],
       let secret = env["SUSLIK_TOTP_SECRET"] else { print("set SUSLIK_SERVER, SUSLIK_USER, SUSLIK_PASSWORD, SUSLIK_TOTP_SECRET"); exit(2) }
 let send = CommandLine.arguments.contains("--send")
+let stepTwo = CommandLine.arguments.contains("--step2")
 
 let session: Session
 do {
@@ -68,6 +69,38 @@ if send {
   step("streamed reply", reply != nil, reply.map { "\"\($0.text.prefix(40))\"" } ?? "no reply in 120 s")
   let page = try await api.messages(chatId: chat.id, after: 0, limit: 50)
   step("catch-up page", page.messages.count >= 2, "\(page.messages.count) messages")
+}
+if stepTwo {
+  // Files, favourites, forwarding (a send with an existing file id) and "chat about these" against the real API.
+  let chats = try await api.chats()
+  guard let chat = chats.first else { step("step 2 needs a chat (run --send first)", false); exit(1) }
+  let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("suslik-check-\(Int(Date().timeIntervalSince1970)).txt")
+  try Data("Suslik Mac check file\n".utf8).write(to: tmp)
+  let file = try await api.upload(fileURL: tmp, mimeType: "text/plain")
+  step("upload", !file.fileId.isEmpty, file.fileId)
+  let sent = try await api.send(chatId: chat.id, clientId: UUID().uuidString, text: "Check file (no reply needed)", fileIds: [file.fileId], replyTo: nil)
+  step("send with a file", sent.attachments.map(\.fileId) == [file.fileId], "message \(sent.id)")
+  let all = try await api.files(kind: .all, query: "", chatId: nil, before: nil, limit: 20)
+  step("files, all", all.files.contains { $0.fileId == file.fileId }, "\(all.files.count) files, next \(all.next ?? "-")")
+  let docs = try await api.files(kind: .document, query: "suslik-check", chatId: chat.id, before: nil, limit: 20)
+  step("files, kind + name + chat", docs.files.contains { $0.fileId == file.fileId && $0.chatId == chat.id && $0.from == "owner" })
+  let photos = try await api.files(kind: .photo, query: "", chatId: chat.id, before: nil, limit: 20)
+  step("files, photo filter leaves the text out", !photos.files.contains { $0.fileId == file.fileId })
+  let bytes = try await api.fileData(fileId: file.fileId)
+  step("file download", String(decoding: bytes, as: UTF8.self) == "Suslik Mac check file\n", "\(bytes.count) bytes")
+  let starred = try await api.setFavourite(chatId: chat.id, messageId: sent.id, on: true)
+  let favs = try await api.favourites(limit: 50)
+  step("favourite on", starred.favourite && favs.contains { $0.chatId == chat.id && $0.message.id == sent.id })
+  let unstarred = try await api.setFavourite(chatId: chat.id, messageId: sent.id, on: false)
+  let favs2 = try await api.favourites(limit: 50)
+  step("favourite off", !unstarred.favourite && !favs2.contains { $0.message.id == sent.id })
+  let other = try await api.createChat(title: "Mac check, forward target")
+  let fwd = try await api.send(chatId: other.id, clientId: UUID().uuidString, text: sent.text, fileIds: sent.attachments.map(\.fileId), replyTo: nil)
+  step("forward (send the same file to another chat)", fwd.attachments.map(\.fileId) == [file.fileId], "chat \(other.id)")
+  let key = "mac-check-\(chat.id)-\(other.id)"
+  let merged = try await api.mergeChats([chat.id, other.id], clientKey: key)
+  let again = try await api.mergeChats([chat.id, other.id], clientKey: key)
+  step("chat about these", Set(merged.sourceChatIds) == [chat.id, other.id] && again.id == merged.id, "chat \(merged.id) \"\(merged.displayTitle)\"")
 }
 listener.cancel()
 print("done")

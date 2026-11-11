@@ -22,6 +22,13 @@ public protocol Backend: Sendable {
   func markRead(chatId: Int64, messageId: Int64) async throws
   func upload(fileURL: URL, mimeType: String) async throws -> Attachment
   func fileData(fileId: String) async throws -> Data
+  /// Answers a card; returns it frozen with the answer and the owner's answer message.
+  func answerCard(chatId: Int64, cardId: String, clientId: String, reply: CardReply, card: Card) async throws -> (card: Card, message: Message)
+  func setFavourite(chatId: Int64, messageId: Int64, on: Bool) async throws -> Message
+  func favourites(limit: Int) async throws -> [Favourite]
+  func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?)
+  /// "Chat about these": a new chat with the chosen chats' conversations as its context.
+  func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat
   /// Live events until the stream ends or fails; the caller reconnects.
   func events() -> AsyncThrowingStream<LiveEvent, Error>
 }
@@ -156,6 +163,45 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   }
 
   public func fileData(fileId: String) async throws -> Data { try await call(try request("api/v1/files/\(fileId)")) }
+
+  public func answerCard(chatId: Int64, cardId: String, clientId: String, reply: CardReply, card: Card) async throws -> (card: Card, message: Message) {
+    var body = reply.json(for: card)
+    body["clientId"] = clientId
+    let data = try await call(try request("api/v1/chats/\(chatId)/cards/\(cardId)/answer", method: "POST", json: body))
+    var m = try decode(Message.self, data, key: "message")
+    m.chatId = chatId
+    return (try decode(Card.self, data, key: "card"), m)
+  }
+
+  public func setFavourite(chatId: Int64, messageId: Int64, on: Bool) async throws -> Message {
+    let data = try await call(try request("api/v1/chats/\(chatId)/messages/\(messageId)/favourite", method: on ? "POST" : "DELETE"))
+    var m = try decode(Message.self, data, key: "message")
+    m.chatId = chatId
+    return m
+  }
+
+  public func favourites(limit: Int) async throws -> [Favourite] {
+    try decode([Favourite].self, try await call(try request("api/v1/favourites", query: [URLQueryItem(name: "limit", value: String(limit))])),
+               key: "favourites")
+  }
+
+  public func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?) {
+    var q = [URLQueryItem(name: "limit", value: String(limit))]
+    if kind != .all { q.append(URLQueryItem(name: "kind", value: kind.rawValue)) }
+    let trimmed = query.trimmingCharacters(in: .whitespaces)
+    if !trimmed.isEmpty { q.append(URLQueryItem(name: "q", value: trimmed)) }
+    if let chatId { q.append(URLQueryItem(name: "chatId", value: String(chatId))) }
+    if let before { q.append(URLQueryItem(name: "before", value: before)) }
+    let data = try await call(try request("api/v1/files", query: q))
+    let next = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["next"] as? String
+    return (try decode([FileItem].self, data, key: "files"), next)
+  }
+
+  public func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat {
+    let lang = Locale.current.language.languageCode?.identifier == "ru" ? "ru" : "en"
+    return try decode(Chat.self, try await call(try request("api/v1/chats/merge", method: "POST",
+                                                            json: ["chatIds": chatIds, "lang": lang, "clientKey": clientKey])))
+  }
 
   public func events() -> AsyncThrowingStream<LiveEvent, Error> {
     let req: URLRequest

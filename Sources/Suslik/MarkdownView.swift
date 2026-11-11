@@ -97,23 +97,68 @@ struct AvatarView: View {
   }
 }
 
+/// A message's files: pictures as pictures, other files as tiles with Quick Look's thumbnail. Click for Quick Look.
 struct AttachmentsView: View {
   let attachments: [Attachment]
   let store: Store
+  @State private var preview: URL?
+  @State private var items: [URL] = []
+
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(attachments) { a in
-        HStack(spacing: 8) {
-          Image(systemName: a.isImage ? "photo" : a.mimeType == "application/pdf" ? "doc.richtext" : "doc")
-            .font(.title3).foregroundStyle(Color.suslikGreen)
-          VStack(alignment: .leading, spacing: 1) {
-            Text(a.name).lineLimit(1)
-            Text(ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary)
-          }
+        Button { open(a) } label: {
+          if a.isImage && !a.missing { picture(a) } else { tile(a) }
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .glassEffect(.regular, in: .rect(cornerRadius: 12))
+        .buttonStyle(.plain)
+        .disabled(a.missing)
+        .contextMenu {
+          Button("Quick Look") { open(a) }
+          Button("Open") { Task { if let u = try? await url(a) { NSWorkspace.shared.open(u) } } }
+          Button("Show in Finder") { Task { if let u = try? await url(a) { NSWorkspace.shared.activateFileViewerSelecting([u]) } } }
+          Button("Share…") { Task { if let u = try? await url(a) { FileActions.share([u]) } } }
+        }
       }
+    }
+    .quickLookPreview($preview, in: items)
+  }
+
+  private func picture(_ a: Attachment) -> some View {
+    let w: CGFloat = 320
+    let h: CGFloat = a.width > 0 && a.height > 0 ? min(360, w * CGFloat(a.height) / CGFloat(a.width)) : 200
+    return FileThumbnail(fileId: a.fileId, name: a.name, kind: "photo", backend: store.backend, size: CGSize(width: w, height: h))
+      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+      .help(a.name)
+  }
+
+  private func tile(_ a: Attachment) -> some View {
+    HStack(spacing: 10) {
+      FileThumbnail(fileId: a.fileId, name: a.name, kind: "document", backend: store.backend, size: CGSize(width: 36, height: 44))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+      VStack(alignment: .leading, spacing: 1) {
+        Text(a.name).lineLimit(1).truncationMode(.middle)
+        Text(a.missing ? "No longer on the server" : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 6)
+    .frame(maxWidth: 320, alignment: .leading)
+    .glassEffect(.regular, in: .rect(cornerRadius: 12))
+    .opacity(a.missing ? 0.5 : 1)
+  }
+
+  private func url(_ a: Attachment) async throws -> URL {
+    try await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: store.backend)
+  }
+
+  private func open(_ a: Attachment) {
+    Task {
+      var urls: [URL] = []
+      for x in attachments where !x.missing { if let u = try? await url(x) { urls.append(u) } }
+      guard let u = try? await url(a) else { NSSound.beep(); return }
+      items = urls
+      preview = u
     }
   }
 }

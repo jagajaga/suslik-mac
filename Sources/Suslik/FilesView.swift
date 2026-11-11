@@ -1,0 +1,334 @@
+import AppKit
+import QuickLookThumbnailing
+import SwiftUI
+import SuslikKit
+
+/// Downloaded files, kept in ~/Library/Caches/Suslik/files/<fileId>/<name> so Quick Look, Open, Share and Zip get
+/// a real file with its real name. One download per file at a time.
+@MainActor
+final class FileCache {
+  static let shared = FileCache()
+  private var inflight: [String: Task<URL, Error>] = [:]
+  private let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Suslik/files", isDirectory: true)
+
+  func url(fileId: String, name: String, backend: Backend) async throws -> URL {
+    let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+    let dest = root.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(safe.isEmpty ? "file" : safe)
+    if FileManager.default.fileExists(atPath: dest.path) { return dest }
+    if let t = inflight[fileId] { return try await t.value }
+    let t = Task<URL, Error> {
+      let data = try await backend.fileData(fileId: fileId)
+      try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try data.write(to: dest, options: .atomic)
+      return dest
+    }
+    inflight[fileId] = t
+    defer { inflight[fileId] = nil }
+    return try await t.value
+  }
+
+  func urls(_ files: [FileItem], backend: Backend) async throws -> [URL] {
+    var out: [URL] = []
+    for f in files { out.append(try await url(fileId: f.fileId, name: f.name, backend: backend)) }
+    return out
+  }
+}
+
+enum FileActions {
+  /// Asks where to save, then zips the files there (Finder's own "Compress" format).
+  @MainActor static func saveZip(_ urls: [URL], suggested: String) {
+    guard !urls.isEmpty else { return }
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = suggested + ".zip"
+    panel.allowedContentTypes = [.zip]
+    guard panel.runModal() == .OK, let dest = panel.url else { return }
+    let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      .appendingPathComponent(suggested, isDirectory: true)
+    try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+    var used = Set<String>()
+    for u in urls {
+      var name = u.lastPathComponent
+      var n = 2
+      while used.contains(name) { name = "\(u.deletingPathExtension().lastPathComponent) \(n).\(u.pathExtension)"; n += 1 }
+      used.insert(name)
+      try? FileManager.default.copyItem(at: u, to: staging.appendingPathComponent(name))
+    }
+    try? FileManager.default.removeItem(at: dest)
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+    p.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", staging.path, dest.path]
+    try? p.run(); p.waitUntilExit()
+    NSWorkspace.shared.activateFileViewerSelecting([dest])
+  }
+
+  @MainActor static func share(_ urls: [URL]) {
+    guard !urls.isEmpty, let window = NSApp.keyWindow, let view = window.contentView else { return }
+    let mouse = window.mouseLocationOutsideOfEventStream
+    let p = view.convert(mouse, from: nil)
+    NSSharingServicePicker(items: urls).show(relativeTo: NSRect(x: p.x, y: p.y, width: 1, height: 1), of: view, preferredEdge: .minY)
+  }
+}
+
+/// A file's picture: the image itself, or Quick Look's thumbnail of the document, or its kind's symbol meanwhile.
+struct FileThumbnail: View {
+  let fileId: String
+  let name: String
+  let kind: String
+  let backend: Backend
+  var size: CGSize = CGSize(width: 160, height: 120)
+  @State private var image: NSImage?
+
+  var body: some View {
+    ZStack {
+      Rectangle().fill(Color.primary.opacity(0.05))
+      if let image {
+        Image(nsImage: image).resizable().aspectRatio(contentMode: kind == "photo" ? .fill : .fit)
+          .padding(kind == "photo" ? 0 : 10)
+      } else {
+        Image(systemName: FileThumbnail.symbol(kind: kind, name: name)).font(.system(size: 30)).foregroundStyle(Color.suslikGreen.opacity(0.8))
+      }
+    }
+    .frame(width: size.width, height: size.height)
+    .clipped()
+    .task(id: fileId) { await load() }
+  }
+
+  static func symbol(kind: String, name: String) -> String {
+    switch kind {
+    case "photo": "photo"
+    case "video": "film"
+    case "audio", "voice": "waveform"
+    default: name.lowercased().hasSuffix(".pdf") ? "doc.richtext" : "doc.text"
+    }
+  }
+
+  private func load() async {
+    guard let url = try? await FileCache.shared.url(fileId: fileId, name: name, backend: backend) else { return }
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    let req = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
+    if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { image = rep.nsImage }
+    else if kind == "photo" { image = NSImage(contentsOf: url) }
+  }
+}
+
+/// Every file in the owner's chats, or one chat's: a grid with kind filter, name search, Quick Look (Space or
+/// double-click), Open, Share, Save as Zip, and "Show in Chat".
+struct FilesBrowser: View {
+  let store: Store
+  @Bindable var model: FilesModel
+  /// The inspector's narrow version (one chat, no chat names).
+  var compact = false
+  @State private var selection: Set<String> = []
+  @State private var preview: URL?
+  @State private var previewItems: [URL] = []
+  @State private var busy = false
+  @FocusState private var gridFocused: Bool
+
+  private var selected: [FileItem] { model.items.filter { selection.contains($0.id) } }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Picker("Kind", selection: $model.kind) {
+          ForEach(FileKind.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        .frame(maxWidth: compact ? .infinity : 420)
+        if !compact {
+          Spacer()
+          TextField("Search file names", text: $model.query).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+        }
+      }
+      .padding(.horizontal, 16).padding(.vertical, 10)
+      if compact {
+        TextField("Search file names", text: $model.query).textFieldStyle(.roundedBorder).padding(.horizontal, 16).padding(.bottom, 8)
+      }
+      Divider()
+      ScrollView {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 120 : 160, maximum: 220), spacing: 14)], spacing: 16) {
+          ForEach(model.items) { f in
+            FileTile(file: f, backend: store.backend, selected: selection.contains(f.id), showChat: !compact && model.chatId == nil)
+              .onTapGesture(count: 2) { quickLook(f) }
+              .simultaneousGesture(TapGesture().onEnded { tap(f) })
+              .contextMenu { menu(for: f) }
+              .onAppear { if f.id == model.items.last?.id { Task { await model.loadMore() } } }
+          }
+        }
+        .padding(16)
+      }
+      .focusable()
+      .focusEffectDisabled()
+      .focused($gridFocused)
+      .onKeyPress(.space) {
+        if let f = selected.first { quickLook(f); return .handled }
+        return .ignored
+      }
+      .overlay {
+        if model.items.isEmpty && !model.loading {
+          ContentUnavailableView(model.query.isEmpty ? "No files yet" : "No files match",
+                                 systemImage: model.query.isEmpty ? "folder" : "magnifyingglass",
+                                 description: Text(model.error ?? (model.query.isEmpty ? "Files you and the bot send show up here." : "Try another name or kind.")))
+        }
+      }
+      if !selection.isEmpty {
+        Divider()
+        HStack(spacing: 10) {
+          Text("\(selection.count) selected").foregroundStyle(.secondary)
+          Spacer()
+          if busy { ProgressView().controlSize(.small) }
+          Button { Task { await withFiles(selected) { FileActions.share($0) } } } label: { Label("Share", systemImage: "square.and.arrow.up") }
+          Button { Task { await withFiles(selected) { FileActions.saveZip($0, suggested: zipName) } } } label: {
+            Label("Save as Zip", systemImage: "archivebox")
+          }
+          .buttonStyle(.glassProminent)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+      }
+    }
+    .quickLookPreview($preview, in: previewItems)
+    .task(id: "\(model.kind.rawValue)|\(model.query)|\(model.chatId ?? 0)") {
+      try? await Task.sleep(nanoseconds: 200_000_000)  // typing in the search field: one request, not one per key
+      guard !Task.isCancelled else { return }
+      selection = []
+      await model.reload()
+    }
+  }
+
+  private var zipName: String {
+    if let id = model.chatId, let c = store.chat(id) { return "\(c.displayTitle) files" }
+    return "Suslik files"
+  }
+
+  private func tap(_ f: FileItem) {
+    gridFocused = true
+    if NSEvent.modifierFlags.contains(.command) {
+      if selection.contains(f.id) { selection.remove(f.id) } else { selection.insert(f.id) }
+    } else if NSEvent.modifierFlags.contains(.shift), let anchor = model.items.firstIndex(where: { selection.contains($0.id) }),
+              let i = model.items.firstIndex(of: f) {
+      selection.formUnion(model.items[min(anchor, i)...max(anchor, i)].map(\.id))
+    } else {
+      selection = [f.id]
+    }
+  }
+
+  private func quickLook(_ f: FileItem) {
+    Task {
+      let group = selection.count > 1 && selection.contains(f.id) ? selected : [f]
+      await withFiles(group) { urls in
+        previewItems = urls
+        preview = urls[group.firstIndex(of: f) ?? 0]
+      }
+    }
+  }
+
+  @ViewBuilder private func menu(for f: FileItem) -> some View {
+    let group = selection.contains(f.id) ? selected : [f]
+    Button("Quick Look") { quickLook(f) }
+    Button("Open") { Task { await withFiles([f]) { NSWorkspace.shared.open($0[0]) } } }
+    Button("Show in Finder") { Task { await withFiles(group) { NSWorkspace.shared.activateFileViewerSelecting($0) } } }
+    Divider()
+    Button("Share…") { Task { await withFiles(group) { FileActions.share($0) } } }
+    Button(group.count > 1 ? "Save \(group.count) Files as Zip…" : "Save as Zip…") {
+      Task { await withFiles(group) { FileActions.saveZip($0, suggested: zipName) } }
+    }
+    if !compact {
+      Divider()
+      Button("Show in Chat") { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(f.chatId):\(f.messageId)") }
+    }
+  }
+
+  private func withFiles(_ files: [FileItem], _ action: @escaping ([URL]) -> Void) async {
+    busy = true; defer { busy = false }
+    do { action(try await FileCache.shared.urls(files, backend: store.backend)) }
+    catch { NSSound.beep() }
+  }
+}
+
+struct FileTile: View {
+  let file: FileItem
+  let backend: Backend
+  let selected: Bool
+  let showChat: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      FileThumbnail(fileId: file.fileId, name: file.name, kind: file.kind, backend: backend, size: CGSize(width: 200, height: 130))
+        .frame(maxWidth: .infinity)
+        .frame(height: 118)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(selected ? Color.suslikGreen : Color.primary.opacity(0.08), lineWidth: selected ? 3 : 1))
+      Text(file.name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+      Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+    .padding(6)
+    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Color.suslikGreen.opacity(0.12) : .clear))
+    .contentShape(Rectangle())
+    .opacity(file.missing ? 0.45 : 1)
+    .help(file.missing ? "This file is no longer on the server" : file.name)
+  }
+
+  private var subtitle: String {
+    var parts: [String] = []
+    if showChat, !file.chatTitle.isEmpty { parts.append(file.chatTitle) }
+    parts.append(Dates.short(file.date))
+    if file.size > 0 { parts.append(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)) }
+    return parts.joined(separator: " · ")
+  }
+}
+
+/// The Files place's middle column: kinds, then chats that have files.
+struct FilesFilterList: View {
+  let store: Store
+  @Bindable var model: FilesModel
+
+  var body: some View {
+    List {
+      Section("Kind") {
+        ForEach(FileKind.allCases) { k in
+          row(k.title, icon: icon(k), on: model.kind == k) { model.kind = k }
+        }
+      }
+      Section("Chat") {
+        row("All Chats", icon: "bubble.left.and.bubble.right", on: model.chatId == nil) { model.chatId = nil }
+        ForEach(store.chats) { c in
+          Button { model.chatId = c.id } label: {
+            HStack(spacing: 8) {
+              AvatarView(avatar: c.avatar, title: c.displayTitle, size: 20)
+              Text(c.displayTitle).lineLimit(1)
+              Spacer()
+              if model.chatId == c.id { Image(systemName: "checkmark").foregroundStyle(Color.suslikGreen) }
+            }
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        }
+      }
+    }
+    .listStyle(.sidebar)
+  }
+
+  private func icon(_ k: FileKind) -> String {
+    switch k {
+    case .all: "square.grid.2x2"
+    case .photo: "photo"
+    case .video: "film"
+    case .document: "doc.text"
+    case .audio: "waveform"
+    }
+  }
+
+  private func row(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        Image(systemName: icon).foregroundStyle(Color.suslikGreen).frame(width: 20)
+        Text(title)
+        Spacer()
+        if on { Image(systemName: "checkmark").foregroundStyle(Color.suslikGreen) }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+}

@@ -1,0 +1,107 @@
+import SwiftUI
+import SuslikKit
+
+/// Pick chats: where to forward a message, or which chats a new "chat about these" should know.
+struct ChatPickerSheet: View {
+  let store: Store
+  let title: String
+  let subtitle: String?
+  let action: String
+  var minimum = 1
+  var maximum = 10
+  var initial: Set<Int64> = []
+  var excluded: Set<Int64> = []
+  let done: ([Int64]) -> Void
+  @Environment(\.dismiss) private var dismiss
+  @State private var selected: Set<Int64> = []
+  @State private var search = ""
+
+  private var chats: [Chat] {
+    let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+    return store.chats.filter { !excluded.contains($0.id) && !$0.readOnly && (q.isEmpty || $0.displayTitle.lowercased().contains(q)) }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title).font(.title3.weight(.semibold))
+        if let subtitle { Text(subtitle).foregroundStyle(.secondary).lineLimit(2) }
+      }
+      TextField("Search chats", text: $search).textFieldStyle(.roundedBorder)
+      List(chats) { c in
+        Button { toggle(c.id) } label: {
+          HStack(spacing: 10) {
+            Image(systemName: selected.contains(c.id) ? "checkmark.circle.fill" : "circle")
+              .font(.title3).foregroundStyle(selected.contains(c.id) ? Color.suslikGreen : .secondary)
+            AvatarView(avatar: c.avatar, title: c.displayTitle, size: 28)
+            Text(c.displayTitle).lineLimit(1)
+            Spacer()
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!selected.contains(c.id) && selected.count >= maximum)
+      }
+      .listStyle(.inset)
+      .clipShape(RoundedRectangle(cornerRadius: 10))
+      HStack {
+        Text(selected.isEmpty ? (minimum > 1 ? "Pick \(minimum) or more" : "Pick a chat") : "\(selected.count) selected")
+          .foregroundStyle(.secondary)
+        Spacer()
+        Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(action) { done(store.chats.map(\.id).filter(selected.contains)); dismiss() }
+          .buttonStyle(.glassProminent)
+          .keyboardShortcut(.defaultAction)
+          .disabled(selected.count < minimum)
+      }
+    }
+    .padding(20)
+    .frame(width: 440, height: 520)
+    .onAppear { selected = initial }
+  }
+
+  private func toggle(_ id: Int64) {
+    if selected.contains(id) { selected.remove(id) } else if selected.count < maximum { selected.insert(id) }
+  }
+}
+
+/// Starred messages, newest star first; picking one opens its chat at that message.
+struct FavouritesList: View {
+  let store: Store
+  @Binding var selection: String?
+
+  var body: some View {
+    List(selection: $selection) {
+      ForEach(store.favourites) { f in
+        VStack(alignment: .leading, spacing: 4) {
+          HStack(spacing: 6) {
+            if let c = store.chat(f.chatId) { AvatarView(avatar: c.avatar, title: c.displayTitle, size: 18) }
+            Text(f.chatTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Spacer()
+            Text(Dates.short(f.message.date)).font(.caption).foregroundStyle(.secondary)
+          }
+          Text(preview(f.message)).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+        }
+        .padding(.vertical, 4)
+        .tag(f.id)
+        .contextMenu {
+          Button("Remove from Favourites") { Task { await store.setFavourite(f.message, false) } }
+          Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f.message.text, forType: .string) }
+        }
+      }
+    }
+    .listStyle(.sidebar)
+    .overlay {
+      if store.favourites.isEmpty {
+        ContentUnavailableView("No favourites", systemImage: "star", description: Text("Right-click a message and choose Add to Favourites."))
+      }
+    }
+    .task { await store.loadFavourites() }
+  }
+
+  private func preview(_ m: Message) -> String {
+    let text = Markdown.preview(m.text, limit: 220)
+    let body = text.isEmpty ? (m.attachments.first.map { "📎 " + $0.name } ?? "") : text
+    return m.fromBot ? body : "You: " + body
+  }
+}

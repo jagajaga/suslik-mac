@@ -14,6 +14,9 @@ public final class Store {
   public private(set) var live = false
   public private(set) var botConnected = true
   public private(set) var lastError: String?
+  public private(set) var favourites: [Favourite] = []
+  /// Cards being answered right now (their buttons show progress and do not take a second tap).
+  public private(set) var answering: Set<String> = []
   public let session: Session
 
   @ObservationIgnored public let backend: Backend
@@ -216,9 +219,111 @@ public final class Store {
     }
   }
 
+  // MARK: cards, favourites, forwarding, merging
+
+  public func answer(card: Card, in chatId: Int64, with reply: CardReply) async -> String? {
+    if let p = card.problem(with: reply) { return p }
+    guard !answering.contains(card.id) else { return nil }
+    answering.insert(card.id); defer { answering.remove(card.id) }
+    let clientId = "card-\(card.id)-\(UUID().uuidString.prefix(8))"
+    do {
+      let r = try await backend.answerCard(chatId: chatId, cardId: card.id, clientId: clientId, reply: reply, card: card)
+      if let i = messages[chatId]?.firstIndex(where: { $0.card?.id == card.id }) { messages[chatId]?[i].card = r.card }
+      apply(.message(r.message))
+      return nil
+    } catch let e as GatewayError where e.status == 409 {
+      // Answered first somewhere else (another device, Telegram): show the card as it is now.
+      await reload(chatId)
+      return nil
+    } catch { return (error as? GatewayError)?.message ?? error.localizedDescription }
+  }
+
+  /// The chat's newest page again, merged over what is held.
+  public func reload(_ chatId: Int64) async {
+    if let page = try? await backend.messages(chatId: chatId, before: nil, limit: 50) {
+      messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
+    }
+  }
+
+  public func setFavourite(_ m: Message, _ on: Bool) async {
+    guard m.id > 0 else { return }
+    do {
+      let updated = try await backend.setFavourite(chatId: m.chatId, messageId: m.id, on: on)
+      if let i = messages[m.chatId]?.firstIndex(where: { $0.id == m.id }) { messages[m.chatId]?[i].favourite = updated.favourite }
+      await loadFavourites()
+    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+  }
+
+  public func loadFavourites() async {
+    do { favourites = try await backend.favourites(limit: 200) }
+    catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+  }
+
+  /// Sends a copy of a message (its text and files) to other chats, through the outbox like any send.
+  public func forward(_ m: Message, to chatIds: [Int64]) {
+    for id in chatIds {
+      outbox.add(PendingSend(chatId: id, text: m.text, fileIds: m.attachments.filter { !$0.missing }.map(\.fileId), replyTo: nil))
+      messages[id] = messages[id] ?? []
+    }
+    Task { await flushOutbox() }
+  }
+
+  /// "Chat about these": one new chat that knows the chosen chats. The same choice twice gives the same chat.
+  public func merge(_ chatIds: [Int64]) async -> Chat? {
+    let key = "merge-" + chatIds.sorted().map(String.init).joined(separator: "-")
+    do {
+      let c = try await backend.mergeChats(chatIds, clientKey: key)
+      apply(.chat(c))
+      return c
+    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
+  }
+
   public func retry(clientId: String) {
     if var p = outbox.all.first(where: { $0.clientId == clientId }) { p.failed = nil; outbox.update(p) }
     Task { await flushOutbox() }
+  }
+}
+
+/// Files: every file in the owner's chats, or one chat's, filtered by kind and name, a page at a time.
+@MainActor @Observable
+public final class FilesModel {
+  public var kind: FileKind = .all
+  public var query = ""
+  public var chatId: Int64?
+  public private(set) var items: [FileItem] = []
+  public private(set) var loading = false
+  public private(set) var error: String?
+  @ObservationIgnored private var next: String?
+  @ObservationIgnored private var generation = 0
+  @ObservationIgnored private let backend: Backend
+
+  public init(backend: Backend, chatId: Int64? = nil) { self.backend = backend; self.chatId = chatId }
+
+  public var hasMore: Bool { next != nil }
+
+  /// From the top, for the current filters. A reload started later wins over an earlier one still running.
+  public func reload() async {
+    generation += 1
+    let g = generation
+    loading = true
+    defer { if g == generation { loading = false } }
+    do {
+      let page = try await backend.files(kind: kind, query: query, chatId: chatId, before: nil, limit: 60)
+      guard g == generation else { return }
+      items = page.files; next = page.next; error = nil
+    } catch { if g == generation { self.error = (error as? GatewayError)?.message ?? error.localizedDescription } }
+  }
+
+  public func loadMore() async {
+    guard let before = next, !loading else { return }
+    let g = generation
+    loading = true
+    defer { loading = false }
+    if let page = try? await backend.files(kind: kind, query: query, chatId: chatId, before: before, limit: 60), g == generation {
+      let seen = Set(items.map(\.id))
+      items += page.files.filter { !seen.contains($0.id) }
+      next = page.next
+    }
   }
 }
 

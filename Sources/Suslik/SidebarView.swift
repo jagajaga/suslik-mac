@@ -5,12 +5,12 @@ import SuslikKit
 struct SidebarView: View {
   let store: Store
   @Binding var selection: Int64?
-  @Binding var folder: Int64?
+  @Binding var place: Place
   @Binding var search: String
   @FocusState private var searchFocused: Bool
 
   private var visible: [Chat] {
-    let list = store.chats(inFolder: folder)
+    let list = store.chats(inFolder: place.folderId)
     let q = search.trimmingCharacters(in: .whitespaces).lowercased()
     guard !q.isEmpty else { return list }
     return list.filter { $0.displayTitle.lowercased().contains(q) || ($0.lastMessage?.text.lowercased().contains(q) ?? false) }
@@ -21,6 +21,10 @@ struct SidebarView: View {
       List(selection: $selection) {
         ForEach(visible) { chat in
           ChatRow(chat: chat, typing: store.typing.contains(chat.id)).tag(chat.id)
+            .contextMenu {
+              Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
+              Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
+            }
         }
       }
       .listStyle(.sidebar)
@@ -33,27 +37,25 @@ struct SidebarView: View {
     .searchable(text: $search, placement: .sidebar, prompt: "Search chats")
     .searchFocused($searchFocused)
     .onReceive(NotificationCenter.default.publisher(for: .suslikSearch)) { _ in searchFocused = true }
-    .onReceive(NotificationCenter.default.publisher(for: .suslikFolder)) { n in
-      guard let i = n.object as? Int else { return }
-      folder = i == 0 ? nil : store.folders.indices.contains(i - 1) ? store.folders[i - 1].id : folder
-    }
   }
 }
 
-/// The first column: All chats, then the AI-built folders, each with its emoji and unread count.
+/// The first column: All chats, Favourites, Files, then the AI-built folders, each with its emoji and unread count.
 struct FoldersView: View {
   let store: Store
-  @Binding var folder: Int64?
+  @Binding var place: Place
 
   var body: some View {
-    List(selection: Binding(get: { folder ?? 0 }, set: { folder = $0 == 0 ? nil : $0 })) {
+    List(selection: Binding<Place?>(get: { place }, set: { if let p = $0 { place = p } })) {
       Section {
-        FolderRow(title: "All Chats", icon: "bubble.left.and.bubble.right", emoji: nil, unread: store.unread(inFolder: nil)).tag(Int64(0))
+        FolderRow(title: "All Chats", icon: "bubble.left.and.bubble.right", emoji: nil, unread: store.unread(inFolder: nil)).tag(Place.all)
+        FolderRow(title: "Favourites", icon: "star", emoji: nil, unread: 0).tag(Place.favourites)
+        FolderRow(title: "Files", icon: "folder", emoji: nil, unread: 0).tag(Place.files)
       }
       if !store.folders.isEmpty {
         Section("Folders") {
           ForEach(store.folders) { f in
-            FolderRow(title: f.title, icon: nil, emoji: f.emoji, unread: store.unread(inFolder: f.id)).tag(f.id)
+            FolderRow(title: f.title, icon: nil, emoji: f.emoji, unread: store.unread(inFolder: f.id)).tag(Place.folder(f.id))
           }
         }
       }
