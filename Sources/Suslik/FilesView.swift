@@ -77,22 +77,24 @@ struct FileThumbnail: View {
   let name: String
   let kind: String
   let backend: Backend
+  /// The pixel size asked of Quick Look; the view itself fills whatever frame its parent gives it.
   var size: CGSize = CGSize(width: 160, height: 120)
   @State private var image: NSImage?
 
   var body: some View {
-    ZStack {
-      Rectangle().fill(Color.primary.opacity(0.05))
-      if let image {
-        Image(nsImage: image).resizable().aspectRatio(contentMode: kind == "photo" ? .fill : .fit)
-          .padding(kind == "photo" ? 0 : 10)
-      } else {
-        Image(systemName: FileThumbnail.symbol(kind: kind, name: name)).font(.system(size: 30)).foregroundStyle(Color.suslikGreen.opacity(0.8))
+    // The background takes the parent's size; the picture is drawn over it and clipped to it, so an aspect-filled
+    // photo can never be wider than its cell.
+    Rectangle().fill(Color.primary.opacity(0.05))
+      .overlay {
+        if let image {
+          Image(nsImage: image).resizable().aspectRatio(contentMode: kind == "photo" ? .fill : .fit)
+            .padding(kind == "photo" ? 0 : 10)
+        } else {
+          Image(systemName: FileThumbnail.symbol(kind: kind, name: name)).font(.system(size: 30)).foregroundStyle(Color.suslikGreen.opacity(0.8))
+        }
       }
-    }
-    .frame(width: size.width, height: size.height)
-    .clipped()
-    .task(id: fileId) { await load() }
+      .clipped()
+      .task(id: fileId) { await load() }
   }
 
   static func symbol(kind: String, name: String) -> String {
@@ -130,21 +132,21 @@ struct FilesBrowser: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 10) {
-        Picker("Kind", selection: $model.kind) {
-          ForEach(FileKind.allCases) { Text($0.title).tag($0) }
+      // Segments and a search field when they fit; a kind menu beside the field when not. Nothing is cut.
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 10) {
+          Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+          Spacer(minLength: 8)
+          search.frame(width: 200)
         }
-        .pickerStyle(.segmented).labelsHidden()
-        .frame(maxWidth: compact ? .infinity : 420)
-        if !compact {
-          Spacer()
-          TextField("Search file names", text: $model.query).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+        HStack(spacing: 10) {
+          Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
+            .pickerStyle(.menu).labelsHidden().fixedSize()
+          search.frame(minWidth: 120, maxWidth: .infinity)
         }
       }
       .padding(.horizontal, 16).padding(.vertical, 10)
-      if compact {
-        TextField("Search file names", text: $model.query).textFieldStyle(.roundedBorder).padding(.horizontal, 16).padding(.bottom, 8)
-      }
       Divider()
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 120 : 160, maximum: 220), spacing: 14)], spacing: 16) {
@@ -194,6 +196,10 @@ struct FilesBrowser: View {
       selection = []
       await model.reload()
     }
+  }
+
+  private var search: some View {
+    TextField("Search file names", text: $model.query).textFieldStyle(.roundedBorder)
   }
 
   private var zipName: String {
@@ -254,7 +260,7 @@ struct FileTile: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      FileThumbnail(fileId: file.fileId, name: file.name, kind: file.kind, backend: backend, size: CGSize(width: 200, height: 130))
+      FileThumbnail(fileId: file.fileId, name: file.name, kind: file.kind, backend: backend, size: CGSize(width: 220, height: 130))
         .frame(maxWidth: .infinity)
         .frame(height: 118)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

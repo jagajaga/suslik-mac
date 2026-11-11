@@ -1,0 +1,61 @@
+name: Crash hunt
+# Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the
+# person and meeting panels, quick ask, the menu bar window) many times and keeps every crash report. On the Mac builder
+# suslik-mac, in its logged-in screen session (scripts/screen-session.sh; why in looks.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many launches
+        default: "12"
+jobs:
+  hunt:
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Build directory (kept on this runner, scripts/ci-scratch.sh)
+        run: scripts/ci-scratch.sh debuginfo >> "$GITHUB_ENV"
+      - name: Bundle (with debug info, for readable crash reports)
+        run: |
+          touch "$RUNNER_TEMP/started"   # crash reports newer than this are this job's
+          SWIFT_BUILD_FLAGS="-Xswiftc -g" SUSLIK_DSYM=1 scripts/bundle.sh   # the debug info as out/Suslik.dSYM
+      - name: Launch the flow again and again
+        run: |
+          n=${{ github.event.inputs.runs || '12' }}
+          looks=(light dark); sizes=(1180x780 900x640)
+          for i in $(seq 1 $n); do
+            look=${looks[$((i % 2))]}; size=${sizes[$(((i / 2) % 2))]}
+            d="out/hunt/$i-$look-$size"
+            mkdir -p "$d"
+            scripts/screen-session.sh "$PWD/out/Suslik.app/Contents/MacOS/Suslik" --demo --appearance "$look" --size "$size" --screenshot "$PWD/$d" --stress 40 & pid=$!
+            # A round takes about 6 s on suslik-mac (150 s stopped its first runs between rounds 20 and 30): 300 s for 40.
+            until [ -e "$d/log.txt" ] || ! kill -0 $pid 2>/dev/null; do sleep 1; done   # its turn in the screen session
+            for t in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done; pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true
+            echo "run $i ($look $size): $(tail -1 $d/log.txt 2>/dev/null)"
+            sleep 2
+          done
+      - name: Crash reports
+        if: always()
+        run: |
+          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: suslik-mac has two runners
+          mkdir -p out/hunt/crashes
+          # This job's reports: newer than its start, of the app in this checkout (not the other runner's).
+          for r in $(sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Suslik*' -newer "$RUNNER_TEMP/started" 2>/dev/null); do
+            if sudo grep -q "$PWD/out/Suslik.app" "$r"; then sudo cp "$r" out/hunt/crashes/; fi
+          done
+          sudo chown -R "$(id -un)" out/hunt/crashes
+          ls -1 out/hunt/crashes   # names only: no owner column (the runner account)
+          for f in out/hunt/crashes/*.ips; do [ -f "$f" ] || continue; echo "== $f"; done
+          log show --last 90m --style compact --predicate 'process == "Suslik" AND (eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "Update Constraints")' 2>/dev/null | tail -40 > out/hunt/exceptions.txt || true
+          cat out/hunt/exceptions.txt
+          cp -R out/Suslik.app out/hunt/ 2>/dev/null || true
+          cp -R out/Suslik.dSYM out/hunt/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crash-hunt-${{ github.sha }}
+          path: out/hunt

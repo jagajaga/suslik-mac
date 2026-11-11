@@ -138,6 +138,7 @@ struct AttachmentsView: View {
     let w: CGFloat = 320
     let h: CGFloat = a.width > 0 && a.height > 0 ? min(360, w * CGFloat(a.height) / CGFloat(a.width)) : 200
     return FileThumbnail(fileId: a.fileId, name: a.name, kind: "photo", backend: store.backend, size: CGSize(width: w, height: h))
+      .frame(width: w, height: h)
       .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
       .help(a.name)
