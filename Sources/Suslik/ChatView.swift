@@ -52,7 +52,6 @@ struct ChatView: View {
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     .animation(.snappy, value: inspector)
-    .toolbar { toolbar }
     // suslik:// links in replies: people and meetings open on the right, chats open in the list.
     .environment(\.openURL, OpenURLAction { url in
       switch SuslikLink(url) {
@@ -89,21 +88,6 @@ struct ChatView: View {
         }
       }
       .frame(maxHeight: .infinity, alignment: .top)
-    }
-  }
-
-  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-    if let meeting = chat.meetingIds.first {
-      ToolbarItem {
-        Button { inspector = inspector == .meeting(meeting) ? nil : .meeting(meeting) } label: {
-          Label("Meeting", systemImage: "person.2.wave.2")
-        }
-        .help("The meeting this chat is about")
-      }
-    }
-    ToolbarItem {
-      Button { inspector = inspector == .files ? nil : .files } label: { Label("Files in This Chat", systemImage: "paperclip") }
-        .help("Files in this chat")
     }
   }
 
