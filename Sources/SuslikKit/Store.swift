@@ -225,8 +225,10 @@ public final class Store {
     chats(inFolder: folderId).reduce(0) { $0 + ($1.unreadCount > 0 || $1.markedUnread ? 1 : 0) }
   }
 
-  public func open(_ chatId: Int64) async {
-    visibleChatId = chatId
+  /// [markRead] false: a preview (Suggestions): the messages load, but nothing is marked read and replies arriving in it
+  /// stay unread (owner: never mark read what he has not read).
+  public func open(_ chatId: Int64, markRead: Bool = true) async {
+    if markRead { visibleChatId = chatId }
     if messages[chatId] == nil {
       do {
         let page = try await backend.messages(chatId: chatId, before: nil, limit: 50)
@@ -236,7 +238,7 @@ public final class Store {
     } else {
       await recheck(chatId)
     }
-    if let last = messages[chatId]?.last(where: { $0.id > 0 }) {
+    if markRead, let last = messages[chatId]?.last(where: { $0.id > 0 }) {
       try? await backend.markRead(chatId: chatId, messageId: last.id)
       if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
       if let i = archived.firstIndex(where: { $0.id == chatId }) { archived[i].unreadCount = 0; archived[i].markedUnread = false }

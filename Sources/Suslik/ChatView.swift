@@ -48,8 +48,11 @@ struct ChatView: View {
   @State private var previewItems: [URL] = []
   @AppStorage(TextSize.key) private var textScale = 1.0
 
-  init(store: Store, chat: Chat, focus: Int64? = nil, inspector: Binding<InspectorTarget?>) {
-    self.store = store; self.chat = chat; self.focus = focus; _inspector = inspector
+  /// [preview]: shown beside a suggestion: nothing in it is marked read.
+  let previewOnly: Bool
+
+  init(store: Store, chat: Chat, focus: Int64? = nil, inspector: Binding<InspectorTarget?>, previewOnly: Bool = false) {
+    self.store = store; self.chat = chat; self.focus = focus; _inspector = inspector; self.previewOnly = previewOnly
     let saved = store.drafts[chat.id]
     _draft = State(initialValue: saved?.text ?? "")
     _files = State(initialValue: saved?.files ?? [])
@@ -91,7 +94,7 @@ struct ChatView: View {
     })
     .navigationTitle(chat.displayTitle)
     .navigationSubtitle(store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…" : "")
-    .task { await store.open(chat.id) }
+    .task { await store.open(chat.id, markRead: !previewOnly) }
     // Files shared in from Finder, the Dock or Services: into this composer, waiting for his words.
     .task(id: store.incoming[chat.id]?.files.count ?? -1) {
       guard let shared = store.incoming[chat.id] else { return }
@@ -127,7 +130,7 @@ struct ChatView: View {
       Task {
         await store.recheck(chat.id)
         // He is looking at it now: what came while he was away is read (the menu bar and Dock counts drop).
-        if let c = store.chat(chat.id), c.unreadCount > 0 || c.markedUnread { await store.setUnread(chat.id, false) }
+        if !previewOnly, let c = store.chat(chat.id), c.unreadCount > 0 || c.markedUnread { await store.setUnread(chat.id, false) }
       }
     }
     .onChange(of: currentDraft) { _, d in store.drafts.set(d, for: chat.id) }
