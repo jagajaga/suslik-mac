@@ -334,6 +334,12 @@ struct Composer: View {
           .focused($focused)
           .disabled(readOnly)
           .onSubmit(sendIfReady)
+          // Shift-Return: a new line where the cursor is (as in Slack and Telegram); Return sends, ⌥-Return also breaks.
+          .onKeyPress(.return, phases: .down) { press in
+            guard press.modifiers.contains(.shift) else { return .ignored }
+            NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
+            return .handled
+          }
           .onKeyPress(.upArrow) {
             guard text.isEmpty, files.isEmpty, let last = editLast() else { return .ignored }
             text = last.text; editing = last.takenBack
