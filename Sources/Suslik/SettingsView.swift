@@ -11,7 +11,7 @@ struct SettingsView: View {
   var body: some View {
     TabView(selection: $router.tab) {
       Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
-      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(330) }
+      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(470) }
       Tab("Notifications", systemImage: "bell.badge", value: SettingsTab.notifications) { NotificationSettings().page(360) }
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
       Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
@@ -154,6 +154,7 @@ private struct GeneralSettings: View {
         LabeledContent("Search chats", value: "⌘ K")
         LabeledContent("Export the chat", value: "⇧⌘ E")
       }
+      UpdateSettingsSection()
       if mirrorAvailable {
         Section {
           Toggle("Copy chats to Telegram", isOn: Binding(get: { mirrorOn }, set: { on in Task { await setMirror(on) } }))
