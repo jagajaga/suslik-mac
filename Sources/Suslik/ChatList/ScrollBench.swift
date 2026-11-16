@@ -39,6 +39,7 @@ enum ScrollBench {
         waited += 1
       }
       let loaded = CACurrentMediaTime() - opened
+      print("bench: \(ChatListController.current?.rowCount ?? 0) rows in the list after \(Int(loaded * 1000)) ms")
       try? await Task.sleep(nanoseconds: 800_000_000)
       guard let list = ChatListController.current else { write("no chat list on screen", to: out); NSApp.terminate(nil); return }
       let r = Runner(list: list, view: w.contentView!, loaded: loaded, rows: list.rowCount, out: out)
@@ -83,6 +84,14 @@ enum ScrollBench {
       let l = view.displayLink(target: self, selector: #selector(tick(_:)))
       l.add(to: .main, forMode: .common)
       link = l
+      // Without a screen session the display link never ticks: say so instead of waiting for ever.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, self.intervals.allSatisfy(\.isEmpty) else { return }
+          ScrollBench.write("Suslik scroll benchmark: the display link did not tick in 10 s (no screen session?); rows \(self.rows), loaded in \(self.ms(self.loaded)) ms\n", to: self.out)
+          NSApp.terminate(nil)
+        }
+      }
     }
 
     @objc private func tick(_ l: CADisplayLink) {

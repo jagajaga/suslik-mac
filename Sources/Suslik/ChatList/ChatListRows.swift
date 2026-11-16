@@ -161,6 +161,7 @@ final class MessageRowView: ChatRowView {
   /// Time spent placing items in this kind of row (the benchmark reports it).
   nonisolated(unsafe) static var setupTime: CFTimeInterval = 0
   nonisolated(unsafe) static var setups = 0
+  nonisolated(unsafe) static var slowest: CFTimeInterval = 0
 
   required init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -189,8 +190,10 @@ final class MessageRowView: ChatRowView {
       highlight.layer?.removeAllAnimations()
     }
     place(it)
-    MessageRowView.setupTime += CACurrentMediaTime() - start
+    let took = CACurrentMediaTime() - start
+    MessageRowView.setupTime += took
     MessageRowView.setups += 1
+    MessageRowView.slowest = max(MessageRowView.slowest, took)
   }
 
   override func updateLayout(size: NSSize, transition: ContainedViewLayoutTransition) {
