@@ -131,7 +131,9 @@ struct InboxDetail: View {
           }
         }
         if !item.body.isEmpty { MarkdownView(text: item.body) }
-        HStack(spacing: 8) {
+        // On a second row where they do not fit side by side: never cut ("Open Me…", "Remind in 10…" at 900 wide,
+        // Looks run 43961059552, 25-inbox).
+        FlowRow(spacing: 8) {
           Button { Task { busy = true; await sections.open(item); busy = false } } label: { Label(openTitle, systemImage: openIcon) }
             .buttonStyle(.borderedProminent)
           ForEach(item.actions) { a in
