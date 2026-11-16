@@ -28,6 +28,12 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func removeChat(_ chatId: Int64, fromFolder folderId: Int64) async throws -> Folder
   /// Accepts or dismisses a suggestion; a dismissed one never comes back.
   func decideSuggestion(id: Int64, accept: Bool) async throws -> FolderView
+  /// Accepts or dismisses one chat of an "add" suggestion (nil: all of it); a dismissed chat is never suggested for
+  /// that folder again.
+  func decideSuggestion(id: Int64, accept: Bool, chatId: Int64?) async throws -> FolderView
+  /// Find Similar: asks the server which other chats belong in this folder; they come back (and stay) as pending
+  /// "add" suggestions for it.
+  func similarChats(folderId: Int64) async throws -> [FolderSuggestion]
   func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   /// [prompt]: what the bot gets instead of [text] (comments on selected text); the bubble shows [text].
@@ -162,7 +168,16 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   }
 
   public func decideSuggestion(id: Int64, accept: Bool) async throws -> FolderView {
-    try view(try await call(try request("api/v1/folders/suggestions/\(id)/\(accept ? "accept" : "dismiss")", method: "POST")))
+    try await decideSuggestion(id: id, accept: accept, chatId: nil)
+  }
+
+  public func decideSuggestion(id: Int64, accept: Bool, chatId: Int64?) async throws -> FolderView {
+    let body: [String: Any] = chatId.map { ["chatId": $0] } ?? [:]
+    return try view(try await call(try request("api/v1/folders/suggestions/\(id)/\(accept ? "accept" : "dismiss")", method: "POST", json: body)))
+  }
+
+  public func similarChats(folderId: Int64) async throws -> [FolderSuggestion] {
+    try decode([FolderSuggestion].self, try await call(try request("api/v1/folders/\(folderId)/similar", method: "POST", json: [String: Any]())), key: "suggestions")
   }
 
   private func page(_ data: Data) throws -> ([Message], Bool) {
@@ -390,6 +405,11 @@ public struct FileMeta: Equatable, Sendable {
 
 /// Defaults for backends that do not have these (test stubs): "not here", as a server without the feature answers.
 public extension Backend {
+  func decideSuggestion(id: Int64, accept: Bool, chatId: Int64?) async throws -> FolderView {
+    if chatId != nil { throw GatewayError(status: 501, message: "Deciding one chat is not supported here") }
+    return try await decideSuggestion(id: id, accept: accept)
+  }
+  func similarChats(folderId: Int64) async throws -> [FolderSuggestion] { throw GatewayError(status: 501, message: "Find Similar is not enabled") }
   func speech(chatId: Int64, messageId: Int64) async throws -> Data { throw GatewayError(status: 501, message: "Read aloud is not enabled") }
   func widgetDocument(chatId: Int64, widgetId: String) async throws -> String { throw GatewayError(status: 501, message: "Widgets are not enabled") }
   func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message {

@@ -6,11 +6,14 @@ import SuslikKit
 enum FolderSheetMode: Identifiable {
   case new(chatIds: [Int64])
   case edit(Folder, emojiFirst: Bool)
+  /// New Folder… on a suggestion's decision bar: a folder with its chat, then Find Similar for it.
+  case review(SuggestionItem, name: String, emoji: String)
 
   var id: String {
     switch self {
     case .new(let ids): "new-\(ids)"
     case .edit(let f, let e): "edit-\(f.id)-\(e)"
+    case .review(let item, _, _): "review-\(item.id)"
     }
   }
 }
@@ -29,12 +32,19 @@ struct FolderSheet: View {
 
   static let quickEmoji = ["📁", "💼", "🏠", "✈️", "💰", "🧠", "📚", "🎓", "❤️", "🛒", "🗓️", "🎲", "🛠️", "📬", "🎬", "⚽️"]
 
-  private var isNew: Bool { if case .new = mode { true } else { false } }
+  private var isNew: Bool { if case .edit = mode { false } else { true } }
   private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text(isNew ? "New Folder" : "Rename Folder").font(.headline)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(isNew ? "New Folder" : "Rename Folder").font(.headline)
+        if case .review(let item, _, _) = mode {
+          Text(item.kind == .create ? "With the chats Суслик picked. It then looks for more chats like them."
+                                    : "With \u{201C}\(item.chatTitle)\u{201D}. Суслик then looks for similar chats to add.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+      }
       HStack(spacing: 10) {
         TextField("", text: $emoji)
           .font(.title2)
@@ -86,6 +96,7 @@ struct FolderSheet: View {
     .onAppear {
       switch mode {
       case .new: name = ""; emoji = "📁"; focus = .name
+      case .review(_, let n, let e): name = n; emoji = e; focus = .name
       case .edit(let f, let emojiFirst): name = f.title; emoji = f.emoji; focus = emojiFirst ? .emoji : .name
       }
     }
@@ -99,6 +110,8 @@ struct FolderSheet: View {
       Task { if let f = await store.createFolder(title: t, emoji: e, chatIds: ids) { created(f) } }
     case .edit(let f, _):
       Task { await store.updateFolder(f.id, title: t == f.title ? nil : t, emoji: e == f.emoji || e.isEmpty ? nil : e) }
+    case .review(let item, _, _):
+      Task { await store.newFolder(title: t, emoji: e, for: item) }
     }
     dismiss()
   }
@@ -147,43 +160,6 @@ struct SuggestionRow: View {
       Spacer(minLength: 0)
     }
     .padding(.vertical, 6)
-  }
-}
-
-/// The middle column for "Suggestions": every pending one, newest last, as the server lists them.
-struct SuggestionsList: View {
-  let store: Store
-
-  var body: some View {
-    List {
-      ForEach(store.suggestions) { s in SuggestionRow(store: store, suggestion: s) }
-    }
-    .listStyle(.inset)
-    .overlay {
-      if store.suggestions.isEmpty {
-        ContentUnavailableView("No Suggestions", systemImage: "sparkles",
-                               description: Text("Суслик has nothing to ask about your folders right now."))
-      }
-    }
-  }
-}
-
-/// The detail column for "Suggestions": how folders come about (the owner asked whether they are automatic).
-struct SuggestionsExplainer: View {
-  var body: some View {
-    ContentUnavailableView {
-      Label("Folders Sort Themselves", systemImage: "sparkles")
-    } description: {
-      Text("""
-        Суслик puts your chats into folders as they change, and a chat can be in several. \
-        When it is not sure, it asks here first.
-
-        Your own changes always win: folders you make, rename or reorder, and chats you add \
-        or take out stay as you left them.
-        """)
-    } actions: {
-      Button("New Folder…") { NotificationCenter.default.post(name: .suslikNewFolder, object: nil) }
-    }
   }
 }
 

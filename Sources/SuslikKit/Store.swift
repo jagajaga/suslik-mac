@@ -8,9 +8,13 @@ public final class Store {
   public internal(set) var chats: [Chat] = []
   /// Archived chats, newest first (the Archive place); `chats` holds the others.
   public internal(set) var archived: [Chat] = []
-  public private(set) var folders: [Folder] = []
+  public internal(set) var folders: [Folder] = []
   /// The AI's pending folder suggestions (accept or dismiss).
-  public private(set) var suggestions: [FolderSuggestion] = []
+  public internal(set) var suggestions: [FolderSuggestion] = []
+  /// The row selected on the Suggestions page (a `SuggestionItem` id): its chat is on screen with the decision bar.
+  public var reviewSelection: String?
+  /// The last Find Similar (after New Folder… on the Suggestions page), shown above the list while it runs.
+  public internal(set) var similarSearch: SimilarSearch?
   /// A folder change the server turned down (shown once, then cleared by the view).
   public var folderError: String?
   public internal(set) var messages: [Int64: [Message]] = [:]
@@ -314,7 +318,7 @@ public final class Store {
   @ObservationIgnored private var nextLocalFolderId: Int64 = -1
 
   /// Makes the local change, then the server call; if the call fails, the server's folders replace the guess.
-  private func optimistically(_ change: () -> Void, _ call: () async throws -> Void) async -> Bool {
+  func optimistically(_ change: () -> Void, _ call: () async throws -> Void) async -> Bool {
     let before = (folders, suggestions)
     change()
     do { try await call(); return true } catch {
@@ -414,23 +418,27 @@ public final class Store {
   /// Accepts or dismisses a suggestion: it leaves the list at once; an accepted "add" or "merge" shows in the
   /// folders at once too (a new folder appears when the server has made it).
   public func decide(_ suggestion: FolderSuggestion, accept: Bool) async {
-    _ = await optimistically({
-      suggestions.removeAll { $0.id == suggestion.id }
-      guard accept else { return }
-      switch suggestion.kind {
-      case .add:
-        if let i = folders.firstIndex(where: { $0.id == suggestion.folderId }) {
-          folders[i].chatIds += suggestion.chatIds.filter { !folders[i].chatIds.contains($0) }
-        }
-      case .merge:
-        guard let from = folders.first(where: { $0.id == suggestion.fromId }),
-              let i = folders.firstIndex(where: { $0.id == suggestion.intoId }) else { return }
-        folders[i].chatIds += from.chatIds.filter { !folders[i].chatIds.contains($0) }
-        folders.removeAll { $0.id == from.id }
-        suggestions.removeAll { $0.folderIds.contains(from.id) }
-      case .create, .other: break
+    _ = await optimistically({ decideLocally(suggestion, accept: accept) },
+                             { apply(.folders(try await backend.decideSuggestion(id: suggestion.id, accept: accept))) })
+  }
+
+  /// The local half of `decide`: what the lists look like once the server agrees.
+  func decideLocally(_ suggestion: FolderSuggestion, accept: Bool) {
+    suggestions.removeAll { $0.id == suggestion.id }
+    guard accept else { return }
+    switch suggestion.kind {
+    case .add:
+      if let i = folders.firstIndex(where: { $0.id == suggestion.folderId }) {
+        folders[i].chatIds += suggestion.chatIds.filter { !folders[i].chatIds.contains($0) }
       }
-    }, { apply(.folders(try await backend.decideSuggestion(id: suggestion.id, accept: accept))) })
+    case .merge:
+      guard let from = folders.first(where: { $0.id == suggestion.fromId }),
+            let i = folders.firstIndex(where: { $0.id == suggestion.intoId }) else { return }
+      folders[i].chatIds += from.chatIds.filter { !folders[i].chatIds.contains($0) }
+      folders.removeAll { $0.id == from.id }
+      suggestions.removeAll { $0.folderIds.contains(from.id) }
+    case .create, .other: break
+    }
   }
 
   // MARK: sending
