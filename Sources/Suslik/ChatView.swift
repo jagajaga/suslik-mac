@@ -51,6 +51,8 @@ struct ChatView: View {
   @State private var preview: URL?
   @State private var previewItems: [URL] = []
   @AppStorage(TextSize.key) private var textScale = 1.0
+  /// When the window's "working · N min" was last worked out.
+  @State private var subtitleClock = Date()
 
   /// [preview]: shown beside a suggestion: nothing in it is marked read.
   let previewOnly: Bool
@@ -99,7 +101,15 @@ struct ChatView: View {
     })
     .navigationTitle(chat.displayTitle)
     .navigationSubtitle(ConnectionStatus.text(live: store.live, bot: store.botConnected)
-      ?? (store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…" : ""))
+      ?? (store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…"
+          : store.backgroundSubtitle(chat.id, now: subtitleClock.timeIntervalSince1970 * 1000) ?? ""))
+    // "working · 6 min" counts on while a background task runs.
+    .task(id: store.runningBackground(chat.id).first?.id) {
+      while !Task.isCancelled, !store.runningBackground(chat.id).isEmpty {
+        subtitleClock = Date()
+        try? await Task.sleep(nanoseconds: 15_000_000_000)
+      }
+    }
     .task { await store.open(chat.id, markRead: !previewOnly, shownUpTo: focus) }
     // Files shared in from Finder, the Dock or Services: into this composer, waiting for his words.
     .task(id: store.incoming[chat.id]?.files.count ?? -1) {
@@ -200,7 +210,10 @@ struct ChatView: View {
   private var listConfig: ChatListConfig {
     var c = ChatListConfig(chat: chat)
     let messages = timeline
-    c.entries = Timeline.entries(messages, firstUnread: firstUnread)
+    // Finished background tasks go where they finished; running ones are cards at the end (feature: chat.background_work).
+    let work = store.backgroundTasks(chat.id)
+    c.entries = Timeline.attach(work, to: Timeline.entries(messages, firstUnread: firstUnread))
+    c.background = work.filter(\.isRunning)
     c.lastReply = messages.last(where: { $0.fromBot && $0.id > 0 })?.id
     c.hasOlder = store.hasOlder[chat.id] == true
     c.loadingOlder = store.loadingOlder.contains(chat.id)
@@ -474,21 +487,61 @@ struct StreamingCaret: View {
 /// "Thinking…" with the bot's current steps (memory, notes, browsing), as in the Android app.
 struct ThinkingView: View {
   let activity: Activity
+
+  var body: some View {
+    ActivityCard(headline: activity.steps.last(where: { $0.status == "running" })?.label ?? String(localized: "Thinking…"),
+                 steps: activity.steps)
+  }
+}
+
+/// The card of work going on, at the end of the chat: a spinner, what it is doing, the steps behind a disclosure.
+/// The bot's turn ("Thinking…") and its background tasks are this one card; [title] and [trailing] are a task's.
+struct ActivityCard<Trailing: View>: View {
+  var title: String? = nil
+  let headline: String
+  /// Quiet text at the end of the headline's line (a task's model).
+  var detail: String? = nil
+  let steps: [ActivityStep]
+  @ViewBuilder var trailing: Trailing
   @State private var expanded = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-        HStack(spacing: 8) {
-          ProgressView().controlSize(.small)
-          Text(activity.steps.last(where: { $0.status == "running" })?.label ?? String(localized: "Thinking…")).lineLimit(1)
-          Spacer()
-          Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
+      HStack(spacing: 8) {
+        Button(action: toggle) {
+          HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            VStack(alignment: .leading, spacing: 2) {
+              // A task's title may take two lines in a narrow window; what it does now keeps its one.
+              if let title { Text(title).fontWeight(.semibold).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+              if let detail {
+                // The model goes first when the line is short of room.
+                ViewThatFits(in: .horizontal) {
+                  HStack(spacing: 8) {
+                    Text(headline).lineLimit(1).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Text(detail).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                  }
+                  Text(headline).lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary)
+                }
+              } else {
+                Text(headline).lineLimit(1).foregroundStyle(title == nil ? .primary : .secondary)
+              }
+            }
+            Spacer(minLength: 0)
+          }
+          .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        trailing
+        Button(action: toggle) {
+          Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(expanded ? "Hide the steps" : "Show the steps")
       }
-      .buttonStyle(.plain)
       if expanded {
-        ForEach(activity.steps) { s in
+        ForEach(steps) { s in
           HStack(alignment: .top, spacing: 8) {
             Image(systemName: s.status == "done" ? "checkmark.circle.fill" : s.status == "failed" ? "xmark.circle" : "circle.dotted")
               .foregroundStyle(s.status == "done" ? Color.accentColor : .secondary)
@@ -504,6 +557,14 @@ struct ThinkingView: View {
     .padding(12)
     .frame(maxWidth: 520, alignment: .leading)
     .glassEffect(.regular, in: .rect(cornerRadius: 16))
+  }
+
+  private func toggle() { withAnimation(.snappy) { expanded.toggle() } }
+}
+
+extension ActivityCard where Trailing == EmptyView {
+  init(title: String? = nil, headline: String, detail: String? = nil, steps: [ActivityStep]) {
+    self.init(title: title, headline: headline, detail: detail, steps: steps) { EmptyView() }
   }
 }
 

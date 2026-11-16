@@ -106,13 +106,18 @@ final class TopItem: TableRowItem {
   override func viewClass() -> AnyClass { TopRowView.self }
 }
 
-/// The end of the list: the bot's "Thinking…" while it works, and the list's bottom padding.
+/// The end of the list: the bot's background tasks at work and its "Thinking…" while it works, and the list's bottom
+/// padding.
 final class BottomItem: TableRowItem {
   var activity: Activity?
+  /// Running background tasks (feature: chat.background_work).
+  var background: [BackgroundWork] = []
+  weak var store: Store?
   var thinkingHeight: CGFloat = 0
+  var hasCards: Bool { activity != nil || !background.isEmpty }
   override var height: CGFloat {
     let pad = 16 - ListMetrics.gapBelow
-    return activity == nil ? pad : ListMetrics.entrySpacing - ListMetrics.gapBelow + thinkingHeight + 16
+    return !hasCards ? pad : ListMetrics.entrySpacing - ListMetrics.gapBelow + thinkingHeight + 16
   }
   override var backdorColor: NSColor { .clear }
   override func viewClass() -> AnyClass { BottomRowView.self }
@@ -463,9 +468,9 @@ final class BottomRowView: ChatRowView {
     guard let b = item as? BottomItem else { return }
     shown = b
     needsLayout = true
-    if let a = b.activity {
+    if b.hasCards {
       let frame = cardFrame(b)
-      let part = ThinkingPart(activity: a) { [weak b] h in
+      let part = ThinkingPart(activity: b.activity, background: b.background, store: b.store) { [weak b] h in
         guard let b, abs(h - b.thinkingHeight) > 0.5 else { return }
         b.thinkingHeight = ceil(h)
         (b.table?.superview as? ChatListContainer)?.controller?.bottomChanged()

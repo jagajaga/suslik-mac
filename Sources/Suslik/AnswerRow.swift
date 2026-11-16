@@ -241,22 +241,36 @@ struct ThoughtLine: View {
   }
 }
 
-/// A finished turn's steps: what the bot did, in order (Android SusThinkingSheet).
+/// A finished turn's steps: what the bot did, in order (Android SusThinkingSheet). A finished background task's too,
+/// with what it reported ([note]).
 struct StepsList: View {
-  let run: FinishedRun
+  let title: String
+  let subtitle: String
+  var note: String? = nil
+  let steps: [ActivityStep]
+
+  init(run: FinishedRun) {
+    title = run.thoughtFor
+    subtitle = [run.stepsCount, run.startedAt > 0 ? Date(timeIntervalSince1970: run.startedAt / 1000).formatted(date: .omitted, time: .shortened) : nil]
+      .compactMap { $0 }.joined(separator: " · ")
+    steps = run.steps
+  }
+
+  init(title: String, subtitle: String, note: String?, steps: [ActivityStep]) {
+    self.title = title; self.subtitle = subtitle; self.note = note; self.steps = steps
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(run.thoughtFor).font(.headline)
-        Text([run.stepsCount, run.startedAt > 0 ? Date(timeIntervalSince1970: run.startedAt / 1000).formatted(date: .omitted, time: .shortened) : nil]
-          .compactMap { $0 }.joined(separator: " · "))
-          .font(.caption).foregroundStyle(.secondary)
+        Text(title).font(.headline)
+        Text(subtitle).font(.caption).foregroundStyle(.secondary)
       }
+      if let note, !note.isEmpty { Text(note).font(.callout).fixedSize(horizontal: false, vertical: true) }
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 8) {
-          ForEach(run.steps) { s in StepRow(step: s) }
+          ForEach(steps) { s in StepRow(step: s) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }

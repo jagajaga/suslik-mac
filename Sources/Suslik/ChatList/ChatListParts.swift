@@ -40,6 +40,8 @@ final class RowModel {
   var isLastReply: Bool
   var hover = false
   var stepsOpen = false
+  /// Background tasks that finished after this message: their lines go under it.
+  var background: [BackgroundWork] = []
   @ObservationIgnored var actions = ChatListActions()
   @ObservationIgnored var environment = ChatEnvironment()
   /// The height a part laid out at, when it is not what was measured (a popover opened, a card answered).
@@ -66,6 +68,8 @@ enum RowPart: Hashable {
   case sources([SourceLink])
   case answer
   case meta
+  /// A background task that finished here (feature: chat.background_work).
+  case background(BackgroundWork)
 
   /// What its height depends on, besides the width (the same key: measured once).
   var key: String {
@@ -80,6 +84,7 @@ enum RowPart: Hashable {
     case .sources(let s): "so\(s.hashValue)"
     case .answer: "an"
     case .meta: "me"
+    case .background(let w): "bg\(w.id):\(w.status):\(w.title.hashValue):\(w.error?.hashValue ?? 0)"
     }
   }
 }
@@ -113,6 +118,7 @@ extension RowModel {
         if !m.streaming, m.id > 0 { out.append(.answer) }
       }
       if !m.fromBot || m.streaming || m.id <= 0 { out.append(.meta) }
+      out += background.map { .background($0) }
     }
     return out
   }
@@ -143,20 +149,28 @@ struct RowPartsView: View {
 
   var body: some View {
     let m = model.message
+    let parts = model.parts(edge)
+    let own = parts.filter { if case .background = $0 { false } else { true } }
     let column = VStack(alignment: m.fromBot ? .leading : .trailing, spacing: 6) {
-      ForEach(model.parts(edge), id: \.self) { part in view(part) }
+      ForEach(own, id: \.self) { part in view(part) }
     }
-    Group {
-      if m.fromBot {
-        HStack(alignment: .top) {
-          column.frame(maxWidth: .infinity, alignment: .leading)
-          Spacer(minLength: 0)
+    VStack(alignment: .leading, spacing: 6) {
+      if !own.isEmpty {
+        if m.fromBot {
+          HStack(alignment: .top) {
+            column.frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+          }
+        } else {
+          HStack(alignment: .top) {
+            Spacer(minLength: 80)
+            column.frame(maxWidth: 620, alignment: .trailing)
+          }
         }
-      } else {
-        HStack(alignment: .top) {
-          Spacer(minLength: 80)
-          column.frame(maxWidth: 620, alignment: .trailing)
-        }
+      }
+      // Finished background tasks are the bot's: at the bot's side, whoever wrote the message above them.
+      ForEach(parts.filter { if case .background = $0 { true } else { false } }, id: \.self) { part in
+        view(part).frame(maxWidth: .infinity, alignment: .leading)
       }
     }
     .fixedSize(horizontal: false, vertical: true)
@@ -201,6 +215,8 @@ struct RowPartsView: View {
     case .meta:
       Meta(message: m, store: store)
         .opacity(model.hover || m.favourite || m.delivery == "failed" || m.delivery == "sending" ? 1 : 0)
+    case .background(let w):
+      BackgroundLine(work: w)
     }
   }
 }
@@ -213,14 +229,21 @@ private struct OpenURLFromChat: ViewModifier {
   }
 }
 
-/// "Thinking…" under the last message while the bot works, reporting its height when its steps open.
+/// The cards under the last message: the bot's background tasks still at work, then "Thinking…" while it works on a
+/// turn; reporting their height when steps open.
 struct ThinkingPart: View {
-  let activity: Activity
+  var activity: Activity?
+  /// Running background tasks (feature: chat.background_work).
+  var background: [BackgroundWork] = []
+  var store: Store? = nil
   var measuring = false
   var report: (CGFloat) -> Void = { _ in }
 
   var body: some View {
-    ThinkingView(activity: activity)
+    VStack(alignment: .leading, spacing: ListMetrics.entrySpacing) {
+      ForEach(background) { w in BackgroundCard(work: w, store: store) }
+      if let activity { ThinkingView(activity: activity) }
+    }
       .frame(maxWidth: .infinity, alignment: .leading)
       .fixedSize(horizontal: false, vertical: true)
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { report($0) }
@@ -255,8 +278,8 @@ final class PartsMeasure {
     if !key.isEmpty { cache[key] = ceil(height) }
   }
 
-  func thinking(_ activity: Activity, width: CGFloat) -> CGFloat {
-    host.rootView = AnyView(ThinkingPart(activity: activity, measuring: true))
+  func thinking(_ activity: Activity?, background: [BackgroundWork] = [], width: CGFloat) -> CGFloat {
+    host.rootView = AnyView(ThinkingPart(activity: activity, background: background, measuring: true))
     return ceil(host.sizeThatFits(in: CGSize(width: width, height: 10_000)).height)
   }
 }

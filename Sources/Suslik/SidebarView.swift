@@ -50,6 +50,7 @@ struct SidebarView: View {
         Section {
           ForEach(visible) { chat in
             ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
+                    background: store.isWorkingInBackground(chat.id),
                     draft: selection == chat.id ? nil : store.drafts[chat.id]).tag(chat.id)
               // Drag a chat onto a folder in the first column to put it there.
               .draggable(chat.dragURL) {
@@ -273,6 +274,8 @@ struct ChatRow: View {
   let chat: Chat
   let typing: Bool
   var thinking = false
+  /// The bot runs a task in the background for this chat (feature: chat.background_work).
+  var background = false
   /// What he has typed here and not sent (shown as Mail shows a draft, in red).
   var draft: ChatDraft? = nil
 
@@ -305,6 +308,7 @@ struct ChatRow: View {
           Group {
             if thinking { Text("thinking…").foregroundStyle(Color.accentColor) }
             else if typing { Text("typing…").foregroundStyle(Color.accentColor) }
+            else if background { Text("working in background…").foregroundStyle(Color.accentColor) }
             else if let draft { Text("Draft: ").foregroundStyle(.red) + Text(draft.preview).foregroundStyle(.secondary) }
             else { previewText.foregroundStyle(.secondary) }
           }

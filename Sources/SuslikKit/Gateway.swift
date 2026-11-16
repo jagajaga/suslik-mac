@@ -65,6 +65,12 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func widgetDocument(chatId: Int64, widgetId: String) async throws -> String
   /// A widget's result the owner confirmed, sent to the chat as his message (POST .../widgets/:widgetId/result).
   func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message
+  /// Background work running now or finished in the last day, every chat (GET /api/v1/background).
+  func backgroundWork() async throws -> [BackgroundWork]
+  /// A chat's newest background tasks of any age (GET /api/v1/chats/:id/background).
+  func backgroundWork(chatId: Int64) async throws -> [BackgroundWork]
+  /// Stop a running task and its helpers (POST /api/v1/background/:id/cancel).
+  func cancelBackground(id: String) async throws -> BackgroundWork
   /// Live events until the stream ends or fails; the caller reconnects.
   func events() -> AsyncThrowingStream<LiveEvent, Error>
 }
@@ -184,6 +190,18 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     let msgs: [Message] = try decode([Message].self, data, key: "messages")
     return (msgs, obj["hasMore"] as? Bool ?? false)
+  }
+
+  public func backgroundWork() async throws -> [BackgroundWork] {
+    try decode([BackgroundWork].self, try await call(try request("api/v1/background")), key: "items")
+  }
+
+  public func backgroundWork(chatId: Int64) async throws -> [BackgroundWork] {
+    try decode([BackgroundWork].self, try await call(try request("api/v1/chats/\(chatId)/background")), key: "items")
+  }
+
+  public func cancelBackground(id: String) async throws -> BackgroundWork {
+    try decode(BackgroundWork.self, try await call(try request("api/v1/background/\(id)/cancel", method: "POST", json: [String: Any]())), key: "item")
   }
 
   public func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool) {
@@ -411,6 +429,9 @@ public extension Backend {
   }
   func similarChats(folderId: Int64) async throws -> [FolderSuggestion] { throw GatewayError(status: 501, message: "Find Similar is not enabled") }
   func speech(chatId: Int64, messageId: Int64) async throws -> Data { throw GatewayError(status: 501, message: "Read aloud is not enabled") }
+  func backgroundWork() async throws -> [BackgroundWork] { [] }
+  func backgroundWork(chatId: Int64) async throws -> [BackgroundWork] { [] }
+  func cancelBackground(id: String) async throws -> BackgroundWork { throw GatewayError(status: 501, message: "Background work is not enabled") }
   func widgetDocument(chatId: Int64, widgetId: String) async throws -> String { throw GatewayError(status: 501, message: "Widgets are not enabled") }
   func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message {
     throw GatewayError(status: 501, message: "Widgets are not enabled")

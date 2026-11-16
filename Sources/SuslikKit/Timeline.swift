@@ -6,6 +6,8 @@ public struct TimelineEntry: Identifiable, Hashable, Sendable {
   public let message: Message
   public let day: String?
   public let unread: Bool
+  /// Background tasks that finished after this message (and before the next): their one-line rows go under it.
+  public var background: [BackgroundWork] = []
   public var id: Int64 { message.id }
 }
 

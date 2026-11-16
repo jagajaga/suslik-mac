@@ -139,8 +139,8 @@ features:
     mac: done
   - id: chat.background_work
     title: "Background work: live cards for tasks the bot runs in the background (title, model, elapsed, current step, steps, Stop; Done/Failed row); chat list says working in background"
-    android: missing
-    mac: missing
+    android: done
+    mac: done
   - id: chat.markdown
     title: "Markdown: headings, lists, quotes, links, bold/italic, inline code"
     android: done
@@ -206,6 +206,11 @@ features:
     android: done
     mac: done
     android_notes: "swipe to reply"
+  - id: chat.mentions
+    title: "@-mentions in the composer: people, meetings (at a moment), chats, files, notes, folders, inbox; links in sent messages; the bot gets each one looked up"
+    android: missing
+    mac: missing
+    notes: "contract docs/MENTIONS.md; picker GET /api/v1/mentions, send/history Message.mentions"
   - id: chat.comments.selection
     title: "Comment on selected text; comments tray sent with the next message"
     android: done

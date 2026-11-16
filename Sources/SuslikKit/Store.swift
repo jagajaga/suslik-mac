@@ -25,6 +25,8 @@ public final class Store {
   public internal(set) var messages: [Int64: [Message]] = [:]
   public internal(set) var hasOlder: [Int64: Bool] = [:]
   public private(set) var activities: [Int64: Activity] = [:]
+  /// Background work by id (the chats' tasks and their helpers), from the live stream and the gateway's snapshots.
+  public private(set) var background: [String: BackgroundWork] = [:]
   public private(set) var typing: Set<Int64> = []
   public private(set) var live = false
   public private(set) var botConnected = true
@@ -144,6 +146,7 @@ public final class Store {
 
   private func catchUp() async {
     await refresh()
+    await loadBackground()
     // The open chat's newest messages again: one can change after a newer one exists (files added to an earlier reply).
     if let open = visibleChatId { await recheck(open) }
     for chatId in messages.keys {
@@ -177,6 +180,7 @@ public final class Store {
       place(list)
     case .chatDeleted(let id):
       chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
+      background = background.filter { $0.value.chatId != id }
       finishedRuns.forget(chatId: id)
     case .message(let m):
       if let cid = m.clientId { outbox.remove(clientId: cid) }
@@ -206,6 +210,8 @@ public final class Store {
     case .activity(let a):
       activities[a.chatId] = a.active || a.phase != "done" ? a : (a.thoughtMs != nil ? a : nil)
       if let run = FinishedRun(a), finishedRuns.add(run) { runsVersion += 1 }
+    case .background(let w):
+      if background[w.id] != w { background[w.id] = w }
     case .folders(let v):
       folders = v.folders.sorted { $0.position < $1.position }
       suggestions = v.suggestions
@@ -266,12 +272,64 @@ public final class Store {
     } else {
       await recheck(chatId)
     }
+    // Its background tasks, finished ones of any age too (their rows stay in the conversation).
+    Task { await loadBackground(chatId: chatId) }
     if markRead, let last = messages[chatId]?.last(where: { $0.id > 0 }) {
       try? await backend.markRead(chatId: chatId, messageId: last.id)
       if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
       if let i = archived.firstIndex(where: { $0.id == chatId }) { archived[i].unreadCount = 0; archived[i].markedUnread = false }
       onChatRead?(chatId)
     }
+  }
+
+  // MARK: background work (feature: chat.background_work)
+
+  /// Everything running, and what finished in the last day (on start and every reconnect).
+  public func loadBackground() async {
+    guard let list = try? await backend.backgroundWork() else { return }
+    merge(list)
+  }
+
+  /// A chat's tasks of any age (when it opens).
+  public func loadBackground(chatId: Int64) async {
+    guard let list = try? await backend.backgroundWork(chatId: chatId) else { return }
+    merge(list)
+  }
+
+  func merge(_ list: [BackgroundWork]) {
+    var next = background
+    for w in list { next[w.id] = w }
+    if next != background { background = next }
+  }
+
+  /// The chat's tasks (not their helpers), oldest first.
+  public func backgroundTasks(_ chatId: Int64) -> [BackgroundWork] {
+    background.values.filter { $0.chatId == chatId && $0.isTask }.sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
+  }
+
+  /// The tasks still at work: their cards at the end of the chat.
+  public func runningBackground(_ chatId: Int64) -> [BackgroundWork] { backgroundTasks(chatId).filter(\.isRunning) }
+
+  /// "working in background…" in the chat list: what this Mac has seen of its tasks, else the chat's own count.
+  public func isWorkingInBackground(_ chatId: Int64) -> Bool {
+    let tasks = backgroundTasks(chatId)
+    if !tasks.isEmpty { return tasks.contains(where: \.isRunning) }
+    return (chat(chatId)?.backgroundRunning ?? 0) > 0
+  }
+
+  /// The chat window's subtitle while a task runs: "working · 6 min" (since the earliest one started).
+  public func backgroundSubtitle(_ chatId: Int64, now: Double = Date().timeIntervalSince1970 * 1000) -> String? {
+    guard let first = runningBackground(chatId).first else { return nil }
+    return String(localized: "working · \(BackgroundWork.duration(seconds: first.elapsed(now: now)))")
+  }
+
+  /// Stop: nil when the gateway took it (the task's event then says it stopped), else why not.
+  public func cancelBackground(_ id: String) async -> String? {
+    do {
+      let w = try await backend.cancelBackground(id: id)
+      merge([w])
+      return nil
+    } catch { return (error as? GatewayError)?.message ?? error.localizedDescription }
   }
 
   /// "Mark as Read" from a notification: read up to [messageId] (or the chat's last message) without opening it.

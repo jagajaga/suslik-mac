@@ -12,6 +12,8 @@ struct ChatListConfig {
   var loadingOlder = false
   /// The bot's steps while it works ("Thinking…" at the end).
   var thinking: Activity?
+  /// Background tasks at work: their cards at the end, above "Thinking…" (feature: chat.background_work).
+  var background: [BackgroundWork] = []
   /// The messages picked in Select mode (nil when not selecting).
   var selected: Set<Int64>?
   var highlighted: Int64?
@@ -213,6 +215,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
 
   private func model(_ e: TimelineEntry, _ c: ChatListConfig) -> RowModel {
     let m = RowModel(message: e.message, chat: c.chat, store: store, isLastReply: e.id == c.lastReply)
+    m.background = e.background
     wire(m)
     return m
   }
@@ -312,6 +315,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     }
     it.entry = e
     it.model.message = e.message
+    it.model.background = e.background
     it.model.isLastReply = last
     it.model.chat = c.chat
     wire(it.model)
@@ -470,10 +474,12 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       restore(anchor)
     }
     let shown = c.thinking.flatMap { $0.active && $0.phase != "answering" ? $0 : nil }
-    if shown?.steps != bottomItem.activity?.steps || (shown == nil) != (bottomItem.activity == nil) {
+    if shown?.steps != bottomItem.activity?.steps || (shown == nil) != (bottomItem.activity == nil) || c.background != bottomItem.background {
       let width = ListMetrics(rowWidth: table.frame.width, selecting: false).contentWidth
       bottomItem.activity = shown
-      if let shown { bottomItem.thinkingHeight = PartsMeasure.shared.thinking(shown, width: width) }
+      bottomItem.background = c.background
+      bottomItem.store = store
+      if bottomItem.hasCards { bottomItem.thinkingHeight = PartsMeasure.shared.thinking(shown, background: c.background, width: width) }
       let anchor = captureAnchor()
       table.noteHeightOfRow(table.count - 1, false)
       restore(anchor)
