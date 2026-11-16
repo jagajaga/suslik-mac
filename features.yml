@@ -93,17 +93,21 @@ features:
     mac: done
   - id: chats.folders.suggestions.review
     title: "Review a suggestion chat by chat: open the chat, accept or dismiss one chat, choose another folder, make a new folder"
-    android: partial
+    android: done
     mac: done
-    android_notes: "Accept/Dismiss of the whole suggestion only"
+    android_notes: "Suggestions list, one row per chat; a tap opens the chat (not marked read) with a bar Add / Folder ▾ / Dismiss / New…; the next one opens after"
     mac_notes: "Suggestions list, one row per chat; the chat opens beside it with Add / Choose Another Folder / Dismiss / New Folder…; ↑↓ ⏎ ⌫"
-    deferred: "Android: parity work item 3 (next)"
   - id: chats.folders.similar
     title: "Find chats similar to a folder and add them (POST /api/v1/folders/:id/similar)"
+    android: done
+    mac: done
+    notes: "gateway POST /api/v1/folders/:id/similar (deployed); both: New Folder… in the review then Find Similar, and the folder menu"
+  - id: chats.folders.suggestions.multiselect
+    title: "Select several suggestions: accept all, move to a folder, new folder with these, dismiss; drag onto a folder"
     android: missing
     mac: done
-    notes: "gateway POST /api/v1/folders/:id/similar (deployed); Mac: New Folder… then Find Similar, and the folder menu"
-    deferred: "Android: parity work item 9 (next)"
+    deferred: "Android: in progress"
+    mac_notes: "⌘-click / ⇧-click / ⌘A; N Suggestions Selected panel, context menu, ⏎ ⌫; rows drag onto a sidebar folder; the count is rows, not suggestions"
   - id: chats.multiselect
     title: "Select several chats: chat about these, read/unread, pin, mute, folder, archive, delete"
     android: done
@@ -233,9 +237,10 @@ features:
     mac: done
   - id: chat.export
     title: "Export a chat or a message as text or picture"
-    android: partial
+    android: done
     mac: partial
-    notes: "both: whole chat as Markdown only; no single message, no picture export"
+    notes: "both: whole chat as Markdown; Android: a message's menu Export, as Markdown or as a picture of the bubble; Mac: no single message, no picture"
+    deferred: "Mac: a single message, and as a picture"
   - id: chat.text_size
     title: "Change the chat text size"
     android: done
@@ -252,17 +257,17 @@ features:
     mac: done
   - id: chat.edit_last
     title: "Edit or take back the last message"
-    android: partial
+    android: done
     mac: done
-    android_notes: "only unsent or failed messages can be edited / resent"
+    android_notes: "\"Edit last message\" in the chat's ⋮ menu and ↑ on a keyboard: takes back an unsent message or copies the last sent one; failed ones edit in place"
     mac_notes: "Up arrow takes back an unsent message or copies the last sent one to resend"
-    deferred: "Android: parity work item 6"
   - id: chat.inspector
     title: "Panel about the chat: its person, meeting, files, skill"
-    android: missing
+    android: partial
     mac: done
+    android_notes: "chat info page from the header tap: person, meetings, source chats of a merged chat, folders, rename; Files tab; no skill"
     mac_notes: "inspector column (person, meeting, files, skill)"
-    deferred: "Android: parity work item 4 (chat info page from the header tap)"
+    deferred: "Android: a skill's page from the chat's info page"
   - id: chat.newline_key
     title: "Shift-Return makes a new line in the message box"
     android: n/a
@@ -270,16 +275,14 @@ features:
     android_notes: "the soft keyboard's Enter already makes a new line"
   - id: connection.status
     title: "Shows when the live connection is down (\"Connecting…\") and when the bot is offline"
-    android: partial
+    android: done
     mac: done
-    android_notes: "connecting / waiting for network in the chat subtitle; no bot-offline state"
-    deferred: "Android: parity work item 7"
+    android_notes: "in the chat subtitle: connecting / waiting for network, and \"Bot offline\" from the gateway's hello/status events"
   - id: app.badge
     title: "App icon badge with the number of unread chats"
-    android: partial
+    android: done
     mac: done
-    android_notes: "launcher badge comes from the notification's message count, not unread chats"
-    deferred: "Android: parity work item 8"
+    android_notes: "the chat notifications' numbers add up to the unread (unmuted) chats; a launcher shows a badge only while a notification is up"
   - id: files
     title: "Files: every file, filters, open, share, select, zip, show in chat"
     android: done
@@ -391,17 +394,15 @@ features:
     mac_notes: "Sparkle from the gateway's appcast"
   - id: i18n.ru
     title: "Russian UI"
-    android: partial
+    android: done
     mac: done
-    android_notes: "Suslik's own strings are RU/EN, Telegram X's strings English only (no values-ru)"
-    deferred: "Android: parity work item 5"
+    android_notes: "Suslik's own strings RU/EN; Telegram X's from its Russian pack (values-ru, 62 Suslik-changed strings stay English: scripts/ru-english-only.txt)"
   - id: share_in
     title: "Share files and text from other apps into a new chat"
-    android: partial
+    android: done
     mac: done
-    android_notes: "Telegram X's share picker of existing chats, no New chat target"
+    android_notes: "share picker: a New chat row above the chats; the files go into the new chat's composer, the text into its field"
     mac_notes: "Dock drop, Open With, Services"
-    deferred: "Android: parity work item 2"
   - id: quick_ask
     title: "Ask from anywhere: global shortcut opens a floating panel, sending makes a new chat"
     android: n/a

@@ -142,8 +142,9 @@ struct FoldersView: View {
         FolderRow(title: String(localized: "Archive"), icon: "archivebox", emoji: nil, unread: 0).tag(Place.archive)
         FolderRow(title: String(localized: "Favourites"), icon: "star", emoji: nil, unread: 0).tag(Place.favourites)
         FolderRow(title: String(localized: "Files"), icon: "folder", emoji: nil, unread: 0).tag(Place.files)
-        if !store.suggestions.isEmpty || place == .suggestions {
-          FolderRow(title: String(localized: "Suggestions"), icon: "sparkles", emoji: nil, unread: store.suggestions.count).tag(Place.suggestions)
+        // The number is the rows of the Suggestions page (a suggestion about several chats is a row per chat).
+        if store.reviewCount > 0 || place == .suggestions {
+          FolderRow(title: String(localized: "Suggestions"), icon: "sparkles", emoji: nil, unread: store.reviewCount).tag(Place.suggestions)
             .help("Folder changes Суслик suggests")
         }
       }
@@ -153,9 +154,10 @@ struct FoldersView: View {
           FolderRow(title: f.title, icon: nil, emoji: f.emoji, unread: store.unread(inFolder: f.id), dropTarget: dropTarget == f.id)
             .tag(Place.folder(f.id))
             .dropDestination(for: URL.self) { urls, _ in
+              // A chat from the chat list is added; a row from Suggestions is answered too (Store.drop).
               let ids = urls.compactMap { if case .chat(let id, _)? = SuslikLink($0) { id } else { nil } }
               guard !ids.isEmpty else { return false }
-              Task { await store.add(ids, to: f.id) }
+              Task { await store.drop(urls, onFolder: f.id) }
               return true
             } isTargeted: { on in
               if on { dropTarget = f.id } else if dropTarget == f.id { dropTarget = nil }
@@ -167,7 +169,7 @@ struct FoldersView: View {
               Button("Find Similar Chats") {
                 // Its finds come up on top of Suggestions, to go through with each chat open.
                 place = .suggestions
-                Task { _ = await store.findSimilar(folderId: f.id); store.reviewSelection = store.reviewItems.first?.id }
+                Task { _ = await store.findSimilar(folderId: f.id); store.pick(Set(store.reviewItems.prefix(1).map(\.id))) }
               }
               .disabled(f.id <= 0)
               Divider()

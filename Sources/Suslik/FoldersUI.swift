@@ -8,12 +8,15 @@ enum FolderSheetMode: Identifiable {
   case edit(Folder, emojiFirst: Bool)
   /// New Folder… on a suggestion's decision bar: a folder with its chat, then Find Similar for it.
   case review(SuggestionItem, name: String, emoji: String)
+  /// New Folder with These… on several selected suggestions: a folder with their chats, then Find Similar for it.
+  case reviewBatch([SuggestionItem], emoji: String)
 
   var id: String {
     switch self {
     case .new(let ids): "new-\(ids)"
     case .edit(let f, let e): "edit-\(f.id)-\(e)"
     case .review(let item, _, _): "review-\(item.id)"
+    case .reviewBatch(let items, _): "review-batch-\(items.map(\.id))"
     }
   }
 }
@@ -43,6 +46,10 @@ struct FolderSheet: View {
         if case .review(let item, _, _) = mode {
           Text(item.kind == .create ? "With the chats Суслик picked. It then looks for more chats like them."
                                     : "With \u{201C}\(item.chatTitle)\u{201D}. Суслик then looks for similar chats to add.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if case .reviewBatch(let items, _) = mode {
+          Text("With the selected chats (\(SuggestionBatch(items).chatIds.count)). Суслик then looks for similar chats to add.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -98,6 +105,7 @@ struct FolderSheet: View {
       switch mode {
       case .new: name = ""; emoji = "📁"; focus = .name
       case .review(_, let n, let e): name = n; emoji = e; focus = .name
+      case .reviewBatch(_, let e): name = ""; emoji = e; focus = .name
       case .edit(let f, let emojiFirst): name = f.title; emoji = f.emoji; focus = emojiFirst ? .emoji : .name
       }
     }
@@ -113,6 +121,8 @@ struct FolderSheet: View {
       Task { await store.updateFolder(f.id, title: t == f.title ? nil : t, emoji: e == f.emoji || e.isEmpty ? nil : e) }
     case .review(let item, _, _):
       Task { await store.newFolder(title: t, emoji: e, for: item) }
+    case .reviewBatch(let items, _):
+      Task { await store.newFolder(title: t, emoji: e, for: items) }
     }
     dismiss()
   }
