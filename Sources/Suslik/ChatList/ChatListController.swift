@@ -130,6 +130,20 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     observers.append(NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: table.clipView, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.scrolled() }
     })
+    // Following the end means staying at it whenever the rows' height changes, whoever changed it: the table measures
+    // rows again by itself when its width settles (a wide window's columns find their widths after the chat has its
+    // rows), and nothing brought the end back then. At 1728 the last reply's action row sat under the composer and a
+    // chat with two pictures stopped 150 points short (Looks run 43953860867, 14-answers and 15-suggestions).
+    table.view.postsFrameChangedNotifications = true
+    observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: table.view, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.heightChanged() }
+    })
+    // And whenever the view itself has a new size. The scroll view resizes its clip view after the container was laid
+    // out (the snap there still measured the old height), and says so only here.
+    table.clipView.postsFrameChangedNotifications = true
+    observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: table.clipView, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.viewResized() }
+    })
     observers.append(NotificationCenter.default.addObserver(forName: ChatImages.loadedNotification, object: nil, queue: .main) { [weak self] n in
       let id = n.object as? String
       MainActor.assumeIsolated { if let id { self?.imageLoaded(id) } }
@@ -606,6 +620,30 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     programmatic -= 1
   }
 
+  private var lastHeight: CGFloat = 0
+  private var snapping = false
+
+  /// The rows together have a new height.
+  private func heightChanged() {
+    let h = table.view.frame.height
+    guard abs(h - lastHeight) > 0.5 else { return }
+    lastHeight = h
+    guard following, !snapping, pending == nil else { return }
+    snapping = true
+    defer { snapping = false }
+    snapToEnd()
+  }
+
+  /// The list's view has a new size (the window made shorter, the chat given its final height a moment after its
+  /// rows): a list at its end stays at its end.
+  private func viewResized() {
+    clipSize = table.clipView.bounds.size
+    guard following, !snapping, pending == nil else { return }
+    snapping = true
+    defer { snapping = false }
+    snapToEnd()
+  }
+
   /// At the end, unless he is scrolling himself.
   private func snapToEnd() {
     guard !table.liveScrolling, !table.clipView.isAnimateScrolling else { return }
@@ -613,10 +651,28 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     set(maxY)
   }
 
+  private var clipSize: CGSize = .zero
+  private var unfollowed = ""
+
   private func scrolled() {
+    // A new size of the view is not him scrolling: a list at its end stays at its end (the window made shorter, or the
+    // chat given its final height a moment after its rows). Read as scrolling away, it left the last lines under the
+    // composer: 30 points of the last reply at 1728, 300 of a chat under the review bar (Looks run 43961059552,
+    // 14-answers and 15-suggestions).
+    let size = table.clipView.bounds.size
+    let resized = clipSize != .zero && (abs(size.height - clipSize.height) > 0.5 || abs(size.width - clipSize.width) > 0.5)
+    clipSize = size
+    if resized, following, programmatic == 0 { snapToEnd() }
     let b = table.clipView.bounds
     let distance = table.view.frame.height + table.contentInsets.bottom - b.maxY
-    if programmatic == 0, !table.clipView.isAnimateScrolling { following = distance <= 2 }
+    if programmatic == 0, !resized, !table.clipView.isAnimateScrolling {
+      if following, distance > 2, LaunchOptions.current.screenshotDir != nil {
+        // The capture runs' log: what moved the list off its end.
+        let stack = Thread.callStackSymbols.dropFirst(1).prefix(16).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ").prefix(70) }
+        unfollowed = "fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) event=\(NSApp.currentEvent.map { "\($0.type.rawValue)" } ?? "-") by: \(stack.joined(separator: " < "))"
+      }
+      following = distance <= 2
+    }
     let e = ScrollEdges(top: b.minY + table.contentInsets.top < 120, bottom: distance <= 60)
     if e != edges {
       edges = e
@@ -664,6 +720,17 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       set(y)
       scrolled()
     }
+  }
+
+  /// For the capture runs' log: where the list stands (is it at its end, does the last row hold what it draws).
+  var looksState: String {
+    let b = table.clipView.bounds
+    let distance = table.view.frame.height + table.contentInsets.bottom - b.maxY
+    var last = ""
+    if let it = items.last, let v = table.viewNecessary(at: it.index) as? MessageRowView {
+      last = " lastRow=\(Int(it.geometry.height)) bottom=\(it.geometry.bottom.map { "\(Int($0.height))" } ?? "-") fits=\(v.bottomFittingHeight.map { "\(Int($0))" } ?? "-") text=\(it.geometry.text.map { "\(Int($0.height))" } ?? "-")"
+    }
+    return "list chat=\(config?.chat.id ?? 0) following=\(following) fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) inset=\(Int(table.contentInsets.bottom)) width=\(Int(table.frame.width)) pending=\(pending != nil) busy=\(busy)\(last)\(following || unfollowed.isEmpty ? "" : " UNFOLLOWED \(unfollowed)")"
   }
 
   /// The benchmark's own scrolling: to [y], as a wheel would move it (not following the end).

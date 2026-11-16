@@ -119,7 +119,7 @@ struct SidebarView: View {
       guard !Task.isCancelled else { return }
       await found?.run(query)
     }
-    .searchable(text: $search, placement: .sidebar, prompt: "Search chats and messages")
+    .searchable(text: $search, placement: .sidebar, prompt: "Search Chats")  // short: the longer "chats and messages" was cut in the field at 900 wide
     .searchFocused($searchFocused)
     .onReceive(NotificationCenter.default.publisher(for: .suslikSearch)) { _ in searchFocused = true }
   }

@@ -31,14 +31,28 @@ enum SectionPlace: String, CaseIterable, Hashable {
 enum RecordingTab: String, CaseIterable, Identifiable {
   case summary, transcript, people, notes
   var id: String { rawValue }
-  var title: String { rawValue.capitalized }
+  var title: String {
+    switch self {
+    case .summary: String(localized: "Summary")
+    case .transcript: String(localized: "Transcript")
+    case .people: String(localized: "People")
+    case .notes: String(localized: "Notes")
+    }
+  }
 }
 
 /// The person page's tabs.
 enum PersonTab: String, CaseIterable, Identifiable {
   case overview, meetings, chats, notes
   var id: String { rawValue }
-  var title: String { rawValue.capitalized }
+  var title: String {
+    switch self {
+    case .overview: String(localized: "Overview")
+    case .meetings: String(localized: "Meetings")
+    case .chats: String(localized: "Chats")
+    case .notes: String(localized: "Notes")
+    }
+  }
 }
 
 /// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
@@ -380,8 +394,8 @@ enum When {
   /// "Today", "Yesterday", "Mon, Nov 11".
   static func day(_ d: Date) -> String {
     let cal = Calendar.current
-    if cal.isDateInToday(d) { return "Today" }
-    if cal.isDateInYesterday(d) { return "Yesterday" }
+    if cal.isDateInToday(d) { return String(localized: "Today") }
+    if cal.isDateInYesterday(d) { return String(localized: "Yesterday") }
     let sameYear = cal.isDate(d, equalTo: Date(), toGranularity: .year)
     return sameYear ? d.formatted(.dateTime.weekday(.wide).month(.wide).day()) : d.formatted(.dateTime.year().month(.wide).day())
   }
