@@ -179,6 +179,25 @@ public final class Store {
     return held + waiting
   }
 
+  /// Files (and text) shared into Suslik from elsewhere (the Dock icon, Open With, Services), waiting in the composer of
+  /// the chat they opened, unsent: the owner adds his words and sends (owner, 2026-11-16: share files into a new chat).
+  public var incoming: [Int64: (files: [URL], text: String)] = [:]
+
+  /// A new chat with [files] and [text] put in its composer. The files are copied first: a screenshot's thumbnail or
+  /// another app's temporary file can be gone by the time he presses Send.
+  public func shareIntoNewChat(files: [URL], text: String = "") async -> Chat? {
+    let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Suslik/shared/\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let kept: [URL] = files.map { u in
+      let dest = dir.appendingPathComponent(u.lastPathComponent)
+      return (try? FileManager.default.copyItem(at: u, to: dest)) != nil ? dest : u
+    }
+    guard let c = await newChat() else { return nil }
+    incoming[c.id] = (kept, text)
+    return c
+  }
+
   public func newChat() async -> Chat? {
     do {
       let c = try await backend.createChat(title: nil)

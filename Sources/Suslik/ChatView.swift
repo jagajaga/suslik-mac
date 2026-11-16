@@ -37,6 +37,13 @@ struct ChatView: View {
     .navigationTitle(chat.displayTitle)
     .navigationSubtitle(store.typing.contains(chat.id) ? "typing…" : "")
     .task { await store.open(chat.id) }
+    // Files shared in from Finder, the Dock or Services: into this composer, waiting for his words.
+    .task(id: store.incoming[chat.id]?.files.count ?? -1) {
+      guard let shared = store.incoming[chat.id] else { return }
+      store.incoming[chat.id] = nil
+      files.append(contentsOf: shared.files)
+      if !shared.text.isEmpty { draft = draft.isEmpty ? shared.text : draft + "\n" + shared.text }
+    }
     .onReceive(NotificationCenter.default.publisher(for: .suslikDemoSend)) { n in
       if let t = n.object as? String { draft = t; send() }
     }
