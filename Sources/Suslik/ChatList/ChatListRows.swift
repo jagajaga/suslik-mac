@@ -137,12 +137,35 @@ final class FillView: NSView {
 
 /// A row view whose content lays out in a top-down coordinate space, outside Telegram's theme.
 class ChatRowView: TableRowView {
+  /// Everything a row shows lives in here, never directly in the row view. TGUIKit's table has no columns, and AppKit's
+  /// default accessibility parent of a row view's direct subview is a cell mock for column 0: asking for it threw
+  /// "index 0 beyond bounds for empty array" and crashed the app (2026-11-16: a text view clearing its selection in
+  /// 0.1.88; a widget's web view registering with accessibility as it moved into a window in 0.1.92). This container
+  /// answers with the row itself, so nothing inside ever asks the table for a cell.
+  private var content: RowContentView?
+
   required init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     // TGUIKit gives rows its own theme's appearance: the chat follows the system's.
     appearance = nil
+    let c = RowContentView(frame: bounds)
+    c.autoresizingMask = [.width, .height]
+    super.addSubview(c)
+    content = c
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  override func addSubview(_ view: NSView) {
+    if let content, view !== content { content.addSubview(view) } else { super.addSubview(view) }
+  }
+
+  override func addSubview(_ view: NSView, positioned place: NSWindow.OrderingMode, relativeTo other: NSView?) {
+    if let content, view !== content { content.addSubview(view, positioned: place, relativeTo: other) }
+    else { super.addSubview(view, positioned: place, relativeTo: other) }
+  }
+
+  /// For tests: the views a row shows.
+  var contentSubviews: [NSView] { content?.subviews ?? subviews }
   override var isFlipped: Bool { true }
   override func updateColors() { layer?.backgroundColor = .clear }
 }
@@ -453,4 +476,12 @@ final class BottomRowView: ChatRowView {
       host?.isHidden = true
     }
   }
+}
+
+/// A chat row's content (see ChatRowView): flipped like the row, and its accessibility parent is the row, never a cell
+/// of the column-less table.
+final class RowContentView: NSView {
+  override var isFlipped: Bool { true }
+  override func accessibilityParent() -> Any? { superview }
+  override func isAccessibilityElement() -> Bool { false }
 }
