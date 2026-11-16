@@ -334,11 +334,134 @@ public extension Store {
     list.sorted { $0.id < $1.id }.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
   }
 
+  // MARK: several chats at once
+  // feature: chats.multiselect
+
+  /// A change to several selected chats: all shown at once, the server asked for each together, and each one it
+  /// refuses put back (the others keep the change).
+  func update(_ ids: [Int64], _ patch: ChatPatch) async {
+    let before = ids.compactMap { chat($0) }
+    guard !before.isEmpty else { return }
+    replace(before.map { patch.applied(to: $0) })
+    let backend = backend
+    let results = await withTaskGroup(of: (Int64, Result<Chat, Error>).self) { g in
+      for c in before {
+        g.addTask {
+          do { return (c.id, .success(try await backend.updateChat(chatId: c.id, patch: patch))) } catch { return (c.id, .failure(error)) }
+        }
+      }
+      var out: [(Int64, Result<Chat, Error>)] = []
+      for await r in g { out.append(r) }
+      return out
+    }
+    var refused: [Chat] = []
+    var lastFailure: Error?
+    for (id, r) in results {
+      switch r {
+      case .success(let after): apply(.chat(after))
+      case .failure(let e):
+        lastFailure = e
+        if let was = before.first(where: { $0.id == id }), let now = chat(id), now == patch.applied(to: was) { refused.append(was) }
+      }
+    }
+    if !refused.isEmpty { replace(refused) }
+    if let lastFailure { lastError = Self.batchError(lastFailure, failed: results.count(where: { if case .failure = $0.1 { true } else { false } }), of: before.count) }
+  }
+
+  /// Mark as Read or as Unread for several chats (Mail's ⇧⌘U on a selection).
+  func setUnread(_ ids: [Int64], _ on: Bool) async {
+    if on { await update(ids, ChatPatch(markedUnread: true)); return }
+    let before = ids.compactMap { chat($0) }.filter { $0.unreadCount > 0 || $0.markedUnread }
+    guard !before.isEmpty else { return }
+    replace(before.map { var c = $0; c.unreadCount = 0; c.markedUnread = false; return c })
+    // Read up to its last message; a chat without one only loses its unread mark.
+    let byMessage = before.filter { ($0.lastMessage?.id ?? 0) > 0 }
+    let byPatch = before.filter { ($0.lastMessage?.id ?? 0) <= 0 }.map(\.id)
+    let backend = backend
+    let failed = await withTaskGroup(of: Int64?.self) { g in
+      for c in byMessage {
+        let last = c.lastMessage?.id ?? 0
+        g.addTask { do { try await backend.markRead(chatId: c.id, messageId: last); return nil } catch { return c.id } }
+      }
+      var out: [Int64] = []
+      for await r in g { if let r { out.append(r) } }
+      return out
+    }
+    if !failed.isEmpty {
+      // Put back only what nothing else has changed since (a new message, read elsewhere).
+      let back = before.filter { b in failed.contains(b.id) && chat(b.id).map { $0.unreadCount == 0 && !$0.markedUnread && $0.lastMessage == b.lastMessage } == true }
+      if !back.isEmpty { replace(back) }
+      lastError = before.count == 1 ? "Could not mark the chat as read" : "Could not mark \(failed.count) of \(before.count) chats as read"
+    }
+    if !byPatch.isEmpty { await update(byPatch, ChatPatch(markedUnread: false)) }
+  }
+
+  func setPinned(_ ids: [Int64], _ on: Bool) async { await update(ids, ChatPatch(pinned: on)) }
+  func setMuted(_ ids: [Int64], _ on: Bool) async { await update(ids, ChatPatch(muted: on)) }
+  func setArchived(_ ids: [Int64], _ on: Bool) async { await update(ids, ChatPatch(archived: on)) }
+
+  /// Deletes several chats: gone at once, and each the server refuses comes back with its messages.
+  func deleteChats(_ ids: [Int64]) async {
+    let before = ids.compactMap { chat($0) }
+    guard !before.isEmpty else { return }
+    let gone = Set(before.map(\.id))
+    let held = messages.filter { gone.contains($0.key) }
+    chats.removeAll { gone.contains($0.id) }; archived.removeAll { gone.contains($0.id) }
+    for id in gone { messages[id] = nil; drafts.remove(id); localNew.remove(id) }
+    let backend = backend
+    let failed = await withTaskGroup(of: (Int64, Error)?.self) { g in
+      for id in gone { g.addTask { do { try await backend.deleteChat(chatId: id); return nil } catch { return (id, error) } } }
+      var out: [(Int64, Error)] = []
+      for await r in g { if let r { out.append(r) } }
+      return out
+    }
+    guard let first = failed.first else { return }
+    let back = Set(failed.map(\.0))
+    place(chats + archived + before.filter { back.contains($0.id) })
+    for id in back { messages[id] = held[id] }
+    lastError = Self.batchError(first.1, failed: failed.count, of: before.count)
+  }
+
+  /// "Could not change 2 of 5 chats: <the server's words>", or just its words when there was one chat.
+  private static func batchError(_ e: Error, failed: Int, of total: Int) -> String {
+    let words = (e as? GatewayError)?.message ?? e.localizedDescription
+    return total <= 1 ? words : "Could not change \(failed) of \(total) chats: \(words)"
+  }
+
+  private func replace(_ list: [Chat]) {
+    let ids = Set(list.map(\.id))
+    place((chats + archived).filter { !ids.contains($0.id) } + list)
+  }
+
   private func replace(_ c: Chat) { place((chats + archived).filter { $0.id != c.id } + [c]) }
 
   private func refreshLastMessage(_ chatId: Int64) {
     guard var c = chat(chatId), let held = messages[chatId] else { return }
     c.lastMessage = held.last(where: { $0.id > 0 })
     replace(c)
+  }
+}
+
+// feature: chats.multiselect
+/// What several selected chats have in common, for the labels of the actions on them (Mail's rule: Pin pins them all
+/// unless every one is pinned already, and so on).
+public struct ChatSelection: Sendable {
+  public let chats: [Chat]
+  public init(_ chats: [Chat]) { self.chats = chats }
+
+  public var ids: [Int64] { chats.map(\.id) }
+  public var count: Int { chats.count }
+  public var anyUnread: Bool { chats.contains { $0.unreadCount > 0 || $0.markedUnread } }
+  public var allPinned: Bool { !chats.isEmpty && chats.allSatisfy(\.pinned) }
+  public var allMuted: Bool { !chats.isEmpty && chats.allSatisfy(\.muted) }
+  public var allArchived: Bool { !chats.isEmpty && chats.allSatisfy(\.archived) }
+  /// "Chat about these" takes 2 to 10 chats (POST /api/v1/chats/merge).
+  public var canMerge: Bool { (2...10).contains(chats.count) }
+
+  /// The chat to show once [removed] leave [list]: the first one after the last of them, else the one before the first.
+  public static func next(after removed: Set<Int64>, in list: [Int64]) -> Int64? {
+    guard let last = list.lastIndex(where: { removed.contains($0) }) else { return nil }
+    if let after = list[(last + 1)...].first(where: { !removed.contains($0) }) { return after }
+    return list.prefix(upTo: last).last { !removed.contains($0) }
   }
 }

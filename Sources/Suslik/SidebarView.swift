@@ -4,7 +4,10 @@ import SuslikKit
 /// The chats of the selected folder, newest first, with search.
 struct SidebarView: View {
   let store: Store
+  /// The chat in the detail column: the one clicked last.
   @Binding var selection: Int64?
+  /// Every chat selected (⌘-click, ⇧-click, ⌘A); two or more are acted on together. feature: chats.multiselect
+  @Binding var chosen: Set<Int64>
   @Binding var place: Place
   @Binding var search: String
   @FocusState private var searchFocused: Bool
@@ -24,7 +27,7 @@ struct SidebarView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      List(selection: $selection) {
+      List(selection: $chosen) {
         if let f = place.folderId, search.isEmpty {
           let pending = store.suggestions(about: f)
           if !pending.isEmpty {
@@ -42,14 +45,6 @@ struct SidebarView: View {
                 Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
                   .padding(6)
               }
-              .contextMenu {
-                ChatActionButtons(chat: chat)
-                Divider()
-                ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
-                Divider()
-                Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
-                Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
-              }
           }
         } header: {
           if !query.isEmpty && !visible.isEmpty { Text("Chats") }
@@ -64,7 +59,35 @@ struct SidebarView: View {
         }
       }
       .listStyle(.sidebar)
-      .onDeleteCommand { if let id = selection { ChatAction(chatId: id, kind: .delete).post() } }
+      // Finder's rule: a right-click on a selected row acts on the whole selection, on another row on that row alone.
+      .contextMenu(forSelectionType: Int64.self) { ids in
+        if ids.count > 1 {
+          ChatsActionButtons(store: store, selection: ChatSelection(visible.filter { ids.contains($0.id) }))
+        } else if let id = ids.first, let chat = store.chat(id) {
+          ChatActionButtons(chat: chat)
+          Divider()
+          ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
+          Divider()
+          Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
+          Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
+        }
+      }
+      .onDeleteCommand {
+        let picked = visible.filter { chosen.contains($0.id) }.map(\.id)
+        if picked.count > 1 { ChatsAction(ids: picked, kind: .delete).post() }
+        else if let id = selection { ChatAction(chatId: id, kind: .delete).post() }
+      }
+      .onChange(of: chosen) { old, new in
+        // The detail column follows the chat clicked last (⌘-click adds one), or the first still selected.
+        let added = new.subtracting(old)
+        if new.isEmpty { selection = nil }
+        else if added.count == 1 { selection = added.first }
+        else if selection.map({ !new.contains($0) }) ?? true { selection = visible.first { new.contains($0.id) }?.id ?? new.first }
+      }
+      .onChange(of: selection, initial: true) { _, id in
+        // Picked elsewhere (a link, a notification, New Chat, the next chat after a delete): that chat alone.
+        if let id { if !chosen.contains(id) { chosen = [id] } } else if !chosen.isEmpty { chosen = [] }
+      }
       .overlay {
         if visible.isEmpty && hits.isEmpty {
           if !query.isEmpty && found?.loading == true { ProgressView() }
