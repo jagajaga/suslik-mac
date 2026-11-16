@@ -245,6 +245,7 @@ final class MessageRowView: ChatRowView {
       textView.delegate = it.list
       textView.actions = m.id > 0 ? it.list?.textActions(for: m) : nil
       textView.open = it.list?.openURL
+      textView.fileURL = { [weak it] id in await it?.list?.fileURL(id) }
       textView.messageMenu = { [weak it] in it.flatMap { $0.list?.menuItems(for: $0) } ?? [] }
     } else {
       textView.isHidden = true

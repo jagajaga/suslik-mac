@@ -164,6 +164,9 @@ final class MessageTextView: NSTextView {
   var open: ((URL) -> Void)?
   /// The message's own menu (Copy, Reply, Forward…), after the text's items (the chat list's rows).
   var messageMenu: (() -> [NSMenuItem])?
+  /// The file behind an inline picture (its file id), downloaded: for Show in Finder and Save As… on a right-click.
+  var fileURL: ((String) async -> URL?)?
+  private var imageAtClick: String?
   /// Drops go to the chat around the text (files onto the chat), not into the text.
   var refusesDrops = false
 
@@ -308,6 +311,16 @@ final class MessageTextView: NSTextView {
     return s.substring(with: selectedRange())
   }
 
+  @objc private func showImageInFinder() {
+    guard let id = imageAtClick, let fileURL else { return }
+    Task { @MainActor in if let u = await fileURL(id) { FileActions.showInFinder([u]) } else { NSSound.beep() } }
+  }
+
+  @objc private func saveImageAs() {
+    guard let id = imageAtClick, let fileURL else { return }
+    Task { @MainActor in if let u = await fileURL(id) { FileActions.saveAs([u]) } else { NSSound.beep() } }
+  }
+
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = super.menu(for: event) ?? NSMenu()
     // Only reading actions: a message is not edited here.
@@ -328,6 +341,20 @@ final class MessageTextView: NSTextView {
         window.target = self
         codeLanguage = storage.attribute(.suslikCode, at: i, effectiveRange: nil) as? String ?? ""
         menu.insertItem(window, at: 1)
+        menu.insertItem(.separator(), at: 2)
+      }
+      // Right-click on a picture: show it in the Finder (saved to Downloads) or save it where he says.
+      imageAtClick = nil
+      if i < storage.length, fileURL != nil, let a = storage.attribute(.attachment, at: i, effectiveRange: nil) as? FittedImageAttachment, !a.fileId.isEmpty {
+        imageAtClick = a.fileId
+        let show = NSMenuItem(title: String(localized: "Show in Finder"), action: #selector(showImageInFinder), keyEquivalent: "")
+        show.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        show.target = self
+        let save = NSMenuItem(title: String(localized: "Save As…"), action: #selector(saveImageAs), keyEquivalent: "")
+        save.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: nil)
+        save.target = self
+        menu.insertItem(show, at: 0)
+        menu.insertItem(save, at: 1)
         menu.insertItem(.separator(), at: 2)
       }
       // Right-click in a table: copy it as Markdown, or open it whole.

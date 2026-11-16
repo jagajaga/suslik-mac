@@ -11,9 +11,9 @@ import glob, json, sys
 keys = set()
 for f in glob.glob(sys.argv[1] + "/**/*.stringsdata", recursive=True):
     if "Tests" in f or "SuslikCheck" in f: continue
-    for arr in json.load(open(f)).get("tables", {}).values():
+    for arr in json.load(open(f, encoding="utf-8")).get("tables", {}).values():
         keys.update(e["key"] for e in arr)
-json.dump(sorted(keys), open(sys.argv[2], "w"), ensure_ascii=False)
+json.dump(sorted(keys), open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
 print(len(keys), "strings in the code")
 PY
 python3 scripts/strings-ru.py "$T/keys.json" Sources/Suslik/Resources/Localizable.xcstrings

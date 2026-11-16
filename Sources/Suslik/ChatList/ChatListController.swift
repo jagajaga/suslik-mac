@@ -149,6 +149,12 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     textCheck?.cancel()
   }
 
+  /// An inline picture's file, downloaded (Show in Finder, Save As…): named as its message names it.
+  func fileURL(_ id: String) async -> URL? {
+    let name = table.allItems.lazy.compactMap { ($0 as? MessageItem)?.message.attachments.first { $0.fileId == id }?.name }.first
+    return try? await FileCache.shared.url(fileId: id, name: name ?? "\(id).png", backend: store.backend)
+  }
+
   var openURL: ((URL) -> Void)? {
     guard let open = environment.openURL else { return { NSWorkspace.shared.open($0) } }
     return { url in open(url) }
