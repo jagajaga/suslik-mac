@@ -387,3 +387,12 @@ public struct FileMeta: Equatable, Sendable {
     return m
   }
 }
+
+/// Defaults for backends that do not have these (test stubs): "not here", as a server without the feature answers.
+public extension Backend {
+  func speech(chatId: Int64, messageId: Int64) async throws -> Data { throw GatewayError(status: 501, message: "Read aloud is not enabled") }
+  func widgetDocument(chatId: Int64, widgetId: String) async throws -> String { throw GatewayError(status: 501, message: "Widgets are not enabled") }
+  func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message {
+    throw GatewayError(status: 501, message: "Widgets are not enabled")
+  }
+}
