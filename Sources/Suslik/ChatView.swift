@@ -71,6 +71,7 @@ struct ChatView: View {
           ForEach(timeline) { m in
             MessageRow(message: m, chat: chat, store: store, onReply: { replyTo = m; replyQuote = nil },
                        onComment: { editing = $0 }, onQuote: { msg, q in replyTo = msg; replyQuote = q })
+              .equatable()
               .padding(highlighted == m.id ? 6 : 0)
               .background(RoundedRectangle(cornerRadius: 14).fill(Color.accentColor.opacity(highlighted == m.id ? 0.12 : 0)))
               .id(m.id)
@@ -133,7 +134,14 @@ struct ChatView: View {
   }
 }
 
-struct MessageRow: View {
+/// Equatable by what it shows: while the bot streams, only the growing reply is redrawn, not every message above it
+/// (its closures made SwiftUI rebuild and re-parse every row on every word: the lag the owner saw, 2026-11-16).
+struct MessageRow: View, Equatable {
+  nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
+    // Not the whole chat: its last-message preview changes with every streamed word.
+    a.message == b.message && a.chat.id == b.chat.id && a.chat.displayTitle == b.chat.displayTitle
+  }
+
   let message: Message
   let chat: Chat
   let store: Store
