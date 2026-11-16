@@ -1,6 +1,7 @@
 import SwiftUI
 import SuslikKit
 
+// feature: skills
 /// A learned skill, from a "💾 Learned" notice: what changed (added lines marked, removed ones struck through), then the
 /// whole skill.
 struct SkillView: View {
@@ -86,6 +87,7 @@ struct SkillView: View {
   }
 }
 
+// feature: chat.meeting_context
 /// Over a chat made from others or about meetings: "From 2 chats" or "2 meetings · Nov 11", a menu of them to open
 /// (as the phone's pinned bar).
 struct ChatContextBar: View {

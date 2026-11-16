@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 
+// feature: chat.voice
 /// Voice notes as Ogg Opus (RFC 7845), as the Android app records them: the gateway classifies `audio/ogg` as a voice
 /// note and the Telegram mirror sends it as a voice. AVFoundation encodes and decodes raw Opus packets but cannot read
 /// or write the Ogg container, so the pages are built and parsed here.

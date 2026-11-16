@@ -1,0 +1,406 @@
+# Suslik feature registry: the one list of user-visible features and where each app stands.
+#
+# Rule: a feature lands on both apps, or this file says why not.
+#   - status per platform: done | partial | missing | n/a   (n/a = makes no sense there, e.g. a Mac-only shortcut)
+#   - done/partial on one platform and missing on the other needs `deferred: <reason>` (CI fails otherwise)
+#   - each app marks the code that implements a feature with a comment `// feature: <id>`; every done/partial
+#     feature needs at least one marker, and every marker must name a done/partial id (CI fails otherwise)
+#
+# Home: jagajaga/suslik-gateway (both apps depend on the gateway; it is the one repo both sides already change for
+# a cross-app feature). The apps keep a vendored copy (features.yml + scripts/features.py) so their CI runs offline;
+# refresh with their scripts/sync-features.sh. Change a feature here first, then sync each app in the same PR pair.
+#
+# Format (parsed by scripts/features.py, Python standard library only): a `features:` list of flat maps.
+#   id        lowercase dotted words, stable; never reuse a removed id
+#   title     one line, what the user sees
+#   android, mac              status
+#   notes, android_notes, mac_notes   optional, one line each
+#   deferred  why one side does not have it (yet); a work item or a reason it will not come
+#
+# Tools: python3 scripts/features.py lint | report | check --platform android|mac   (docs/FEATURES.md)
+version: 1
+features:
+  - id: auth.sign_in
+    title: "Sign in to the gateway (server, user, password, TOTP); demo mode"
+    android: done
+    mac: done
+    notes: "Mac demo is the --demo launch flag, not a login-screen button"
+  - id: auth.passkeys
+    title: "Passkeys: list, add and remove the account's passkeys"
+    android: done
+    mac: partial
+    mac_notes: "list and remove only; adding a passkey is done on the phone"
+  - id: chats.list
+    title: "Chat list: previews, times, unread counts and dots, open a chat"
+    android: done
+    mac: done
+  - id: chats.new
+    title: "Start a new chat with the bot"
+    android: done
+    mac: done
+  - id: chats.search
+    title: "Search chats by title and message text"
+    android: done
+    mac: done
+  - id: chats.archive
+    title: "Archive and unarchive chats; archived list"
+    android: done
+    mac: done
+    notes: "Mac: Archive place in the sidebar, Ctrl-Cmd-A"
+  - id: chats.actions
+    title: "Per-chat menu: pin, rename, mute, mark read/unread, archive, delete"
+    android: done
+    mac: done
+  - id: chats.picture
+    title: "The chat's picture: generate a new one or use an emoji only, from the chat menu"
+    android: done
+    mac: done
+  - id: chats.merge
+    title: "Select 2-10 chats and start a chat about them"
+    android: done
+    mac: done
+    notes: "Mac: Shift-Cmd-N"
+  - id: chats.telegram
+    title: "Telegram-origin chats appear (marked) and are writable from the app"
+    android: done
+    mac: done
+  - id: chats.folders
+    title: "AI chat folders: switch between All chats and the server's folders, per-organisation folders included"
+    android: done
+    mac: done
+    notes: "clients show whatever folders the gateway builds (src/folders.js)"
+  - id: chats.folders.manage
+    title: "Make, rename, reorder and delete folders; move chats between them"
+    android: done
+    mac: done
+    android_notes: "Telegram X folder screens + folder sheet"
+    mac_notes: "folder sheet with emoji, drag to reorder, drop chats on a folder"
+  - id: chats.folders.shortcuts
+    title: "Quick switching between folders"
+    android: done
+    mac: done
+    android_notes: "glass dropdown left of search"
+    mac_notes: "Cmd-1 All Chats, Cmd-2..9 folders, Cmd-0 stays Actual Size"
+  - id: chats.folders.suggestions
+    title: "Folder suggestions: banner / place listing the server's suggested moves, accept or dismiss a whole suggestion"
+    android: done
+    mac: done
+  - id: chats.folders.suggestions.review
+    title: "Review a suggestion chat by chat: open the chat, accept or dismiss one chat, choose another folder, make a new folder"
+    android: partial
+    mac: done
+    android_notes: "Accept/Dismiss of the whole suggestion only"
+    mac_notes: "Suggestions list, one row per chat; the chat opens beside it with Add / Choose Another Folder / Dismiss / New Folder…; ↑↓ ⏎ ⌫"
+    deferred: "Android: parity work item 3 (next)"
+  - id: chats.folders.similar
+    title: "Find chats similar to a folder and add them (POST /api/v1/folders/:id/similar)"
+    android: missing
+    mac: done
+    notes: "gateway POST /api/v1/folders/:id/similar (deployed); Mac: New Folder… then Find Similar, and the folder menu"
+    deferred: "Android: parity work item 9 (next)"
+  - id: chat.stream
+    title: "Live streamed replies; catch-up of replies missed while away; open-chat recheck"
+    android: done
+    mac: done
+  - id: chat.outbox
+    title: "Offline outbox: send while offline, delivery state, failed send with resend / delete"
+    android: done
+    mac: done
+  - id: chat.drafts
+    title: "Per-chat drafts kept when leaving a chat (text, files, reply)"
+    android: done
+    mac: done
+  - id: chat.reading_position
+    title: "Open at the first unread; unread separator; new text does not pull the view while reading above"
+    android: done
+    mac: done
+    mac_notes: "scroll-down button with count"
+  - id: chat.thinking
+    title: "Thinking steps: live activity while the bot works; finished runs viewable (Show Steps)"
+    android: done
+    mac: done
+  - id: chat.markdown
+    title: "Markdown: headings, lists, quotes, links, bold/italic, inline code"
+    android: done
+    mac: done
+  - id: chat.code
+    title: "Code blocks in monospace at the real width, plus a code viewer"
+    android: done
+    mac: done
+  - id: chat.tables
+    title: "Tables at the bubble's real width, plus a full table viewer"
+    android: done
+    mac: done
+  - id: chat.long_messages
+    title: "A long message (up to 100k characters) is one message, wrapped at the right height"
+    android: done
+    mac: done
+    mac_notes: "the 100k limit is not checked separately"
+  - id: chat.images
+    title: "Pictures in messages whole and sharp; open full size"
+    android: done
+    mac: done
+  - id: chat.files
+    title: "Bot files in chats: file rows with type icons; open, save, share"
+    android: done
+    mac: done
+  - id: chat.attach
+    title: "Send files and pictures; several files as one message with a caption"
+    android: done
+    mac: done
+    mac_notes: "+ button and drag and drop"
+  - id: chat.paste
+    title: "Paste pictures and files into the composer"
+    android: done
+    mac: done
+  - id: chat.voice
+    title: "Record and send voice messages (ogg/opus); play voice"
+    android: done
+    mac: done
+  - id: chat.read_aloud
+    title: "Read a reply aloud (gateway TTS); voice settings"
+    android: done
+    mac: done
+    mac_notes: "gateway TTS or the system voice"
+  - id: chat.sources
+    title: "Sources under an answer (discs + list)"
+    android: done
+    mac: done
+  - id: chat.answer_row
+    title: "Action row under bot answers: copy, reply, read aloud, share, favourite, forward, steps, select, delete"
+    android: done
+    mac: done
+    notes: "neither has retry / regenerate"
+  - id: chat.cards
+    title: "Interactive cards: options, checklists, pay/confirm; answered cards frozen"
+    android: done
+    mac: done
+  - id: chat.widgets
+    title: "Mini-apps (widgets) inside messages"
+    android: done
+    mac: done
+  - id: chat.reply
+    title: "Reply to a message with a quote; reply with a quote of a selection"
+    android: done
+    mac: done
+    android_notes: "swipe to reply"
+  - id: chat.comments.selection
+    title: "Comment on selected text; comments tray sent with the next message"
+    android: done
+    mac: done
+  - id: chat.selection.text
+    title: "Select text inside a message: handles, word snap, copy / share / select all"
+    android: done
+    mac: done
+  - id: chat.selection.document
+    title: "Select across a whole message as one document (all parts, pictures included)"
+    android: partial
+    mac: done
+    android_notes: "selection stays inside one text block; no cross-part or picture selection"
+    deferred: "Android: parity work item 1"
+  - id: chat.message_actions
+    title: "Message menu: copy, forward, favourite, delete, select several"
+    android: done
+    mac: done
+    mac_notes: "context menu, Select mode Shift-Cmd-L, Cmd-click"
+  - id: chat.find
+    title: "Find inside the open chat and step through the matches"
+    android: done
+    mac: done
+    android_notes: "Telegram X chat search (SearchChatMessages)"
+    mac_notes: "Cmd-F find bar, Cmd-G / Shift-Cmd-G"
+  - id: chat.forward
+    title: "Forward messages to another chat or a new chat"
+    android: done
+    mac: done
+  - id: chat.favourites
+    title: "Favourite messages; Favourites list"
+    android: done
+    mac: done
+  - id: chat.export
+    title: "Export a chat or a message as text or picture"
+    android: partial
+    mac: partial
+    notes: "both: whole chat as Markdown only; no single message, no picture export"
+  - id: chat.text_size
+    title: "Change the chat text size"
+    android: done
+    mac: done
+    android_notes: "two-finger pinch"
+    mac_notes: "Cmd-+ / Cmd-- / Cmd-0"
+  - id: chat.skill_notices
+    title: "\"Learned\" notices with tappable skill names"
+    android: done
+    mac: done
+  - id: chat.meeting_context
+    title: "Meeting chats: discuss a meeting in a chat, Open the meeting, meeting bar"
+    android: done
+    mac: done
+  - id: chat.edit_last
+    title: "Edit or take back the last message"
+    android: partial
+    mac: done
+    android_notes: "only unsent or failed messages can be edited / resent"
+    mac_notes: "Up arrow takes back an unsent message or copies the last sent one to resend"
+    deferred: "Android: parity work item 6"
+  - id: chat.inspector
+    title: "Panel about the chat: its person, meeting, files, skill"
+    android: missing
+    mac: done
+    mac_notes: "inspector column (person, meeting, files, skill)"
+    deferred: "Android: parity work item 4 (chat info page from the header tap)"
+  - id: chat.newline_key
+    title: "Shift-Return makes a new line in the message box"
+    android: n/a
+    mac: done
+    android_notes: "the soft keyboard's Enter already makes a new line"
+  - id: connection.status
+    title: "Shows when the live connection is down (\"Connecting…\") and when the bot is offline"
+    android: partial
+    mac: done
+    android_notes: "connecting / waiting for network in the chat subtitle; no bot-offline state"
+    deferred: "Android: parity work item 7"
+  - id: app.badge
+    title: "App icon badge with the number of unread chats"
+    android: partial
+    mac: done
+    android_notes: "launcher badge comes from the notification's message count, not unread chats"
+    deferred: "Android: parity work item 8"
+  - id: files
+    title: "Files: every file, filters, open, share, select, zip, show in chat"
+    android: done
+    mac: done
+  - id: inbox
+    title: "Inbox of bot notifications: unread, dismiss, mark read, reply, buttons"
+    android: done
+    mac: done
+  - id: meetings
+    title: "Meetings list (Meeting Sync recordings) with summaries"
+    android: done
+    mac: done
+  - id: meetings.recording
+    title: "Recording page: summary, key points, transcript, player, people, notes"
+    android: done
+    mac: done
+  - id: meetings.upload
+    title: "Upload meeting recordings from this device"
+    android: done
+    mac: missing
+    android_notes: "watches the recorder folder, resumable upload"
+    deferred: "Mac: no recorder folder to watch; uploading a picked audio file is possible but not asked for"
+  - id: meetings.map
+    title: "Map of meetings and places"
+    android: done
+    mac: done
+  - id: people
+    title: "People list with voices to name"
+    android: done
+    mac: done
+  - id: people.person
+    title: "Person page: info / dossier, meetings, chats mentioning them, notes"
+    android: done
+    mac: done
+  - id: people.voices
+    title: "Name voices: naming sheet, person picker, not this person, merge, progress"
+    android: done
+    mac: partial
+    mac_notes: "no \"not this person\", no merge"
+  - id: cache.offline
+    title: "People and Meetings open from the copy on the device and refresh in the background"
+    android: done
+    mac: missing
+    android_notes: "SusCache with an Updating / Couldn't update pill"
+    deferred: "Mac: sections load from the gateway each time; work item for the Mac"
+  - id: notes
+    title: "Notes (Obsidian vault): folders, search, today, note view, wiki-links, Linked from"
+    android: done
+    mac: done
+  - id: skills
+    title: "Skill pages: what changed and the whole skill (suslik://skill)"
+    android: done
+    mac: done
+  - id: settings
+    title: "Settings: account, server, sign out, one place for the rest"
+    android: done
+    mac: done
+    mac_notes: "Settings window with tabs"
+  - id: settings.devices
+    title: "Signed-in devices; sign a device out"
+    android: done
+    mac: done
+  - id: settings.notifications
+    title: "Notification settings and push status"
+    android: done
+    mac: done
+  - id: settings.appearance
+    title: "Themes and chat appearance"
+    android: done
+    mac: missing
+    android_notes: "Telegram X theme pages"
+    deferred: "Mac follows the system light / dark appearance; a theme picker is not planned"
+  - id: settings.storage
+    title: "Storage and cache usage; clear"
+    android: done
+    mac: done
+  - id: settings.diagnostics
+    title: "Diagnostics reported to the gateway"
+    android: done
+    mac: done
+  - id: settings.telegram_mirror
+    title: "\"Copy chats to Telegram\" switch"
+    android: done
+    mac: done
+  - id: settings.secrets
+    title: "Secrets vault (cards, passwords) entered on the device"
+    android: done
+    mac: done
+    mac_notes: "Secure Enclave, not yet tried on a real secret"
+  - id: notify.push
+    title: "Notifications for new replies"
+    android: done
+    mac: done
+    android_notes: "Google push + background connection"
+    mac_notes: "local notifications from the live connection (no APNs)"
+  - id: notify.actions
+    title: "Reply and Mark as read from a notification; tapping opens at the first reply"
+    android: done
+    mac: done
+  - id: deeplinks
+    title: "suslik:// links open chats, meetings, people, notes, inbox items, skills"
+    android: done
+    mac: done
+  - id: updates
+    title: "In-app updates: check, download, install"
+    android: done
+    mac: done
+    android_notes: "own updater"
+    mac_notes: "Sparkle from the gateway's appcast"
+  - id: i18n.ru
+    title: "Russian UI"
+    android: partial
+    mac: done
+    android_notes: "Suslik's own strings are RU/EN, Telegram X's strings English only (no values-ru)"
+    deferred: "Android: parity work item 5"
+  - id: share_in
+    title: "Share files and text from other apps into a new chat"
+    android: partial
+    mac: done
+    android_notes: "Telegram X's share picker of existing chats, no New chat target"
+    mac_notes: "Dock drop, Open With, Services"
+    deferred: "Android: parity work item 2"
+  - id: quick_ask
+    title: "Ask from anywhere: global shortcut opens a floating panel, sending makes a new chat"
+    android: n/a
+    mac: done
+    notes: "Mac only (configurable, can be switched off)"
+  - id: menu_bar
+    title: "Menu bar item: unread count, recent chats"
+    android: n/a
+    mac: done
+    notes: "Mac only"
+  - id: look.glass
+    title: "The platform look: liquid glass on Android, native macOS look on the Mac"
+    android: done
+    mac: done
+    notes: "design systems differ by platform on purpose"
+

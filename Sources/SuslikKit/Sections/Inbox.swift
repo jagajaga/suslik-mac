@@ -1,5 +1,6 @@
 import Foundation
 
+// feature: inbox
 /// One of the bot's notifications (GET /api/v1/inbox, gateway src/inbox.js): what happened, where it leads (`target`, a
 /// suslik:// or https:// link) or the chat it starts (`chatId`, made on first open, reply or action), up to 3 buttons.
 public struct InboxItem: Hashable, Sendable, Identifiable {

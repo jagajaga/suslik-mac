@@ -1,6 +1,7 @@
 import SwiftUI
 import SuslikKit
 
+// feature: inbox
 /// The bot's notifications, newest first, as Mail lists messages: an unread dot, the title, two lines of the body,
 /// the time. Swipe or ⌫ dismisses; selecting one reads it.
 struct InboxList: View {

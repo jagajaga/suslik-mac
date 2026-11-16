@@ -1,6 +1,7 @@
 import SwiftUI
 import SuslikKit
 
+// feature: chat.forward
 /// Pick chats: where to forward a message, or which chats a new "chat about these" should know.
 struct ChatPickerSheet: View {
   let store: Store
@@ -83,6 +84,7 @@ struct ChatPickerSheet: View {
   }
 }
 
+// feature: chat.favourites
 /// Starred messages, newest star first; picking one opens its chat at that message.
 struct FavouritesList: View {
   let store: Store

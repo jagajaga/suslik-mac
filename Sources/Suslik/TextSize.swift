@@ -21,6 +21,7 @@ extension EnvironmentValues {
   }
 }
 
+// feature: chat.text_size
 /// The View menu's text size items.
 struct TextSizeCommands: Commands {
   @AppStorage(TextSize.key) private var scale = 1.0

@@ -26,6 +26,7 @@ public struct WidgetInfo: Hashable, Sendable, Identifiable {
   public var inlineHeight: Int { min(1200, max(120, height ?? WidgetInfo.defaultHeight)) }
 }
 
+// feature: chat.widgets
 /// The sandbox rules of a widget's page (the Android app's sus WidgetPolicy, word for word where it can be), without
 /// WebKit so tests pin them. The document is bot-generated and may carry untrusted content: no network, no files, no
 /// storage but its own, and nothing it does reaches the chat without the owner's click.

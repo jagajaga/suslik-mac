@@ -2,6 +2,7 @@ import AppKit
 import Sparkle
 import SwiftUI
 
+// feature: updates
 /// Updates through Sparkle 2: its standard window, Suslik ▸ Check for Updates…, and the two switches in
 /// Settings ▸ General (Sparkle keeps both in the app's defaults). The feed and the public key are in Info.plist
 /// (scripts/bundle.sh); CI publishes each build of main to the gateway, which lists it in the appcast.

@@ -1,6 +1,7 @@
 import SwiftUI
 import SuslikKit
 
+// feature: chats.list
 /// The chats of the selected folder, newest first, with search.
 struct SidebarView: View {
   let store: Store
@@ -88,6 +89,7 @@ struct SidebarView: View {
   }
 }
 
+// feature: chats.folders
 /// The first column: All chats, Favourites, Files, the AI's suggestions, then the folders, each with its emoji and
 /// unread count. Folders are made with + (or File > New Folder), renamed and deleted from their context menu, dragged
 /// to reorder, and take chats dropped on them, as Mail's and Finder's sidebars do.
@@ -225,6 +227,7 @@ struct FolderRow: View {
   }
 }
 
+// feature: chats.list
 struct ChatRow: View {
   let chat: Chat
   let typing: Bool
@@ -245,6 +248,7 @@ struct ChatRow: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack {
           Text(chat.displayTitle).font(.headline.weight(unread ? .bold : .semibold)).lineLimit(1)
+          // feature: chats.telegram
           if chat.isTelegram {
             Image(systemName: "paperplane.fill").font(.caption2).foregroundStyle(.secondary)
               .help("A Telegram chat").accessibilityLabel("Telegram")

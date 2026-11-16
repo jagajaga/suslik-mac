@@ -1,5 +1,6 @@
 import Foundation
 
+// feature: chat.comments.selection
 /// A comment on a selected fragment of a message (owner: "give comments on selected text and send them when I finish").
 /// Pending per chat on this Mac until they go out as one message: its bubble is `displayText`, the bot gets `prompt`.
 /// The two texts are the Android app's (TextComments.java), word for word, so the bot and the Telegram copy see the same.

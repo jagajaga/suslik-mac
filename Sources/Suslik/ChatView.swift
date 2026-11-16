@@ -290,6 +290,7 @@ struct ChatView: View {
 
   // MARK: reading position
 
+  // feature: chat.reading_position
   /// Where the chat opens: at the first reply he has not read (under "New Messages"), else at the end.
   private func place() {
     guard store.messages[chat.id] != nil else { return }
@@ -415,6 +416,7 @@ struct Meta: View {
   }
 }
 
+// feature: chat.reply
 struct ReplyHeader: View {
   let reply: ReplyTo
   let chat: Chat
@@ -450,6 +452,7 @@ struct StreamingCaret: View {
   }
 }
 
+// feature: chat.thinking
 /// "Thinking…" with the bot's current steps (memory, notes, browsing), as in the Android app.
 struct ThinkingView: View {
   let activity: Activity
@@ -553,6 +556,7 @@ struct Composer: View {
           .focused($focused)
           .disabled(readOnly)
           .onSubmit(sendIfReady)
+          // feature: chat.newline_key
           // Shift-Return: a new line where the cursor is (as in Slack and Telegram); Return sends, ⌥-Return also breaks.
           .onKeyPress(.return, phases: .down) { press in
             guard press.modifiers.contains(.shift) else { return .ignored }
@@ -596,6 +600,7 @@ struct Composer: View {
 
   private func sendIfReady() { if canSend { send() } }
 
+  // feature: chat.attach
   private func pickFiles() {
     let p = NSOpenPanel()
     p.allowsMultipleSelection = true
@@ -646,6 +651,7 @@ struct CommentEditor: View {
   }
 }
 
+// feature: chat.comments.selection
 /// The comments waiting to go with the next message: a count, then each fragment and comment (click to edit, × removes).
 struct CommentsTray: View {
   let comments: [TextComment]

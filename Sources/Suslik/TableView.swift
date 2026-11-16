@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import SuslikKit
 
+// feature: chat.tables
 /// A Markdown table in a reply (owner, 2026-11-11: "fix monospace things, they always поехавшие"): real columns, aligned
 /// as the bot asked, when the table fits the reply's width; otherwise each row stacked ("Header: value") so nothing is
 /// cut or squeezed, with Open Table for the whole table in a window of its own.
@@ -140,6 +141,7 @@ enum AuxWindow {
   static var front: NSWindow? { open.last }
 }
 
+// feature: chat.tables
 /// The whole table: a real Table (columns sized by hand, sorted by a click on a header), Copy as Markdown in the toolbar.
 struct TableWindow: View {
   let table: MarkdownTable
@@ -222,6 +224,7 @@ extension TableWindow.TableRow {
   subscript(sortKey c: Int) -> TableWindow.SortKey { key(c) }
 }
 
+// feature: chat.code
 /// A code block whole, as written: monospaced, never wrapped, scrolled sideways, with Copy (code lines that wrap in the
 /// chat lose their shape; this is where they keep it).
 struct CodeWindow: View {
