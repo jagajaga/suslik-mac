@@ -130,6 +130,14 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     observers.append(NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: table.clipView, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.scrolled() }
     })
+    // Following the end means staying at it whenever the rows' height changes, whoever changed it: the table measures
+    // rows again by itself when its width settles (a wide window's columns find their widths after the chat has its
+    // rows), and nothing brought the end back then. At 1728 the last reply's action row sat under the composer and a
+    // chat with two pictures stopped 150 points short (Looks run 43953860867, 14-answers and 15-suggestions).
+    table.view.postsFrameChangedNotifications = true
+    observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: table.view, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.heightChanged() }
+    })
     observers.append(NotificationCenter.default.addObserver(forName: ChatImages.loadedNotification, object: nil, queue: .main) { [weak self] n in
       let id = n.object as? String
       MainActor.assumeIsolated { if let id { self?.imageLoaded(id) } }
@@ -604,6 +612,20 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     table.clipView.updateBounds(to: NSPoint(x: 0, y: y))
     table.reflectScrolledClipView(table.clipView)
     programmatic -= 1
+  }
+
+  private var lastHeight: CGFloat = 0
+  private var snapping = false
+
+  /// The rows together have a new height.
+  private func heightChanged() {
+    let h = table.view.frame.height
+    guard abs(h - lastHeight) > 0.5 else { return }
+    lastHeight = h
+    guard following, !snapping, pending == nil else { return }
+    snapping = true
+    defer { snapping = false }
+    snapToEnd()
   }
 
   /// At the end, unless he is scrolling himself.
