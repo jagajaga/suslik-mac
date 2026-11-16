@@ -72,6 +72,53 @@ enum FileActions {
     NSWorkspace.shared.activateFileViewerSelecting([dest])
   }
 
+  /// "Show in Finder" for a chat's file (owner, 2026-11-16: "show file in folder or save as"): the cached copy lives in
+  /// ~/Library/Caches, which is no place to show him, so the file goes to Downloads first (as Telegram and Messages
+  /// do) and the Finder shows it there. A file already saved there unchanged is shown again rather than copied twice.
+  @MainActor static func showInFinder(_ urls: [URL]) {
+    let saved = urls.compactMap { try? saveToDownloads($0) }
+    guard !saved.isEmpty else { NSSound.beep(); return }
+    NSWorkspace.shared.activateFileViewerSelecting(saved)
+  }
+
+  /// [file] copied into [folder] (Downloads by default) under its own name, "name 2.ext" if a different file has it.
+  nonisolated static func saveToDownloads(_ file: URL, folder: URL? = nil) throws -> URL {
+    let fm = FileManager.default
+    let dir = folder ?? fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    let base = file.deletingPathExtension().lastPathComponent, ext = file.pathExtension
+    var n = 1
+    while true {
+      let name = n == 1 ? file.lastPathComponent : (ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
+      let dest = dir.appendingPathComponent(name)
+      if !fm.fileExists(atPath: dest.path) { try fm.copyItem(at: file, to: dest); return dest }
+      if fm.contentsEqual(atPath: dest.path, andPath: file.path) { return dest }
+      n += 1
+    }
+  }
+
+  /// Asks where to save [file] (one file; several go to a folder the owner picks), then saves a copy there.
+  @MainActor static func saveAs(_ urls: [URL]) {
+    guard !urls.isEmpty else { return }
+    if urls.count == 1, let u = urls.first {
+      let panel = NSSavePanel()
+      panel.nameFieldStringValue = u.lastPathComponent
+      panel.canCreateDirectories = true
+      guard panel.runModal() == .OK, let dest = panel.url else { return }
+      do {
+        if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+        try FileManager.default.copyItem(at: u, to: dest)
+      } catch { NSAlert(error: error).runModal() }
+    } else {
+      let panel = NSOpenPanel()
+      panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+      panel.prompt = String(localized: "Save Here")
+      panel.message = String(localized: "Choose where to save \(urls.count) files")
+      guard panel.runModal() == .OK, let dir = panel.url else { return }
+      for u in urls { _ = try? saveToDownloads(u, folder: dir) }
+    }
+  }
+
   @MainActor static func share(_ urls: [URL]) {
     guard !urls.isEmpty, let window = NSApp.keyWindow, let view = window.contentView else { return }
     let mouse = window.mouseLocationOutsideOfEventStream
@@ -257,7 +304,10 @@ struct FilesBrowser: View {
     let group = selection.contains(f.id) ? selected : [f]
     Button("Quick Look") { quickLook(f) }
     Button("Open") { Task { await withFiles([f]) { NSWorkspace.shared.open($0[0]) } } }
-    Button("Show in Finder") { Task { await withFiles(group) { NSWorkspace.shared.activateFileViewerSelecting($0) } } }
+    Button("Show in Finder") { Task { await withFiles(group) { FileActions.showInFinder($0) } } }
+    Button(group.count > 1 ? String(localized: "Save \(group.count) Files…") : String(localized: "Save As…")) {
+      Task { await withFiles(group) { FileActions.saveAs($0) } }
+    }
     Divider()
     Button("Share…") { Task { await withFiles(group) { FileActions.share($0) } } }
     Button(group.count > 1 ? String(localized: "Save \(group.count) Files as Zip…") : String(localized: "Save as Zip…")) {
