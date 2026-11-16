@@ -714,6 +714,17 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     }
   }
 
+  /// For the capture runs' log: where the list stands (is it at its end, does the last row hold what it draws).
+  var looksState: String {
+    let b = table.clipView.bounds
+    let distance = table.view.frame.height + table.contentInsets.bottom - b.maxY
+    var last = ""
+    if let it = items.last, let v = table.viewNecessary(at: it.index) as? MessageRowView {
+      last = " lastRow=\(Int(it.geometry.height)) bottom=\(it.geometry.bottom.map { "\(Int($0.height))" } ?? "-") fits=\(v.bottomFittingHeight.map { "\(Int($0))" } ?? "-") text=\(it.geometry.text.map { "\(Int($0.height))" } ?? "-")"
+    }
+    return "list chat=\(config?.chat.id ?? 0) following=\(following) fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) inset=\(Int(table.contentInsets.bottom)) width=\(Int(table.frame.width)) pending=\(pending != nil) busy=\(busy)\(last)"
+  }
+
   /// The benchmark's own scrolling: to [y], as a wheel would move it (not following the end).
   func benchScroll(to y: CGFloat) {
     following = false
