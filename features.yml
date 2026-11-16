@@ -98,6 +98,14 @@ features:
     mac: done
     notes: "gateway POST /api/v1/folders/:id/similar (deployed); Mac: New Folder… then Find Similar, and the folder menu"
     deferred: "Android: parity work item 9 (next)"
+  - id: chats.multiselect
+    title: "Select several chats: chat about these, read/unread, pin, mute, folder, archive, delete"
+    android: done
+    mac: done
+  - id: inbox.multiselect
+    title: "Select several Inbox notifications: mark read, dismiss; mark all as read"
+    android: done
+    mac: done
   - id: chat.stream
     title: "Live streamed replies; catch-up of replies missed while away; open-chat recheck"
     android: done
