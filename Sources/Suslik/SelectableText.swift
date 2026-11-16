@@ -58,7 +58,8 @@ struct SelectableText: NSViewRepresentable {
     container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
     layout.ensureLayout(for: container)
     let used = layout.usedRect(for: container)
-    return CGSize(width: proposal.width == nil ? ceil(used.width) : width, height: ceil(used.height))
+    // As wide as the text needs (a short message is a short bubble), never wider than offered.
+    return CGSize(width: min(width, ceil(used.width) + 1), height: ceil(used.height))
   }
 
   /// SwiftUI's styled text (bold, italic, code, strikethrough, links) as AppKit attributes at [font].
