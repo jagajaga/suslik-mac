@@ -86,6 +86,7 @@ private struct FolderNode: View {
   let folder: NoteFolder
   @State private var open = false
   @State private var listing: NoteListing?
+  @State private var loading = false
 
   var body: some View {
     DisclosureGroup(isExpanded: $open) {
@@ -94,17 +95,28 @@ private struct FolderNode: View {
         ForEach(listing.notes) { n in
           Label(n.title, systemImage: n.dir.hasPrefix("Daily") ? "calendar" : n.personId != nil ? "person.crop.circle" : "doc.text").lineLimit(1).tag(n.path)
         }
-      } else {
+      } else if loading {
         ProgressView().controlSize(.small)
       }
     } label: {
       Label(folder.name, systemImage: "folder").badge(folder.count)
     }
-    .task(id: open) {
-      guard open, listing == nil else { return }
-      listing = try? await sections.backend.notes(dir: folder.path)
+    // Fetched whenever it is open, however it came to be: by a click, or by itself because the note being read is in
+    // it. (A task keyed on `open` did not start again for a folder opened as it appeared: its spinner turned for good.
+    // Looks run 43953860867, 30-note, the Projects folder.)
+    .onChange(of: open, initial: true) { _, isOpen in if isOpen { load() } }
+    .onAppear {
+      if let p = sections.notePath, p.hasPrefix(folder.path + "/") { open = true; load() }
     }
-    .onAppear { if let p = sections.notePath, p.hasPrefix(folder.path + "/") { open = true } }
+  }
+
+  private func load() {
+    guard listing == nil, !loading else { return }
+    loading = true
+    Task {
+      listing = try? await sections.backend.notes(dir: folder.path)
+      loading = false
+    }
   }
 }
 
