@@ -11,6 +11,9 @@ struct ChatView: View {
   var focus: Int64?
   @Binding var inspector: InspectorTarget?
   @State private var highlighted: Int64?
+  /// Whether the end of the chat is in view: new text follows it only then (owner, 2026-11-16: "when new text is
+  /// appearing, don't block the scroll"), as in Messages.
+  @State private var atBottom = true
   @State private var draft = ""
   @State private var files: [URL] = []
   @State private var replyTo: Message?
@@ -86,8 +89,11 @@ struct ChatView: View {
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
       }
-      .defaultScrollAnchor(.bottom)
-      .onChange(of: timeline.last?.text) { _, _ in if highlighted == nil { proxy.scrollTo("bottom", anchor: .bottom) } }
+      .defaultScrollAnchor(.bottom, for: .initialOffset)  // opens at the end; growth does not pull the view down
+      .onScrollGeometryChange(for: Bool.self) { g in
+        g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 60
+      } action: { _, bottom in atBottom = bottom }
+      .onChange(of: timeline.last?.text) { _, _ in if highlighted == nil, atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
       .task(id: store.messages[chat.id]?.count ?? -1) {
         guard let focus, highlighted == nil, store.messages[chat.id]?.contains(where: { $0.id == focus }) == true else { return }
         highlighted = focus
@@ -96,7 +102,7 @@ struct ChatView: View {
         try? await Task.sleep(nanoseconds: 2_500_000_000)
         withAnimation(.easeOut(duration: 0.6)) { highlighted = -1 }
       }
-      .onChange(of: store.activities[chat.id]?.steps.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+      .onChange(of: store.activities[chat.id]?.steps.count) { _, _ in if atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
     }
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: 6) {
@@ -128,6 +134,7 @@ struct ChatView: View {
   }
 
   private func send() {
+    atBottom = true  // his own message: follow it to the end
     let r = replyTo.map { ReplyTo(messageId: $0.id, quote: replyQuote) }
     store.send(chatId: chat.id, text: draft, files: files, replyTo: r)
     draft = ""; files = []; replyTo = nil; replyQuote = nil
