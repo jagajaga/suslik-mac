@@ -69,13 +69,34 @@ struct SelectableText: NSViewRepresentable {
 
   /// As wide as the text needs (a short message is a short bubble), never wider than offered; as tall as laid out.
   static func fit(_ v: MessageTextView, proposal: ProposedViewSize) -> CGSize? {
+    guard let storage = v.textStorage else { return nil }
     let width = proposal.width.map { $0.isFinite ? $0 : 10_000 } ?? 10_000
-    guard let container = v.textContainer, let layout = v.layoutManager else { return nil }
-    container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-    layout.ensureLayout(for: container)
-    let used = layout.usedRect(for: container)
+    // Measured on a copy: SwiftUI asks at several trial widths, and resizing the visible text for each left it wrapped
+    // at whichever came last (lines past the bubble's edge, a bubble far too tall: owner, 2026-11-16). The view wraps
+    // at its real width in MessageTextView.setFrameSize.
+    let used = SelectableText.measure(storage, width: width)
     return CGSize(width: min(width, ceil(used.width) + 1), height: ceil(used.height))
   }
+
+  /// The laid-out size of [text] at [width] (cached: scrolling asks again and again for the same sizes).
+  static func measure(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+    // Pictures change the height when they load, not the text: those are measured every time.
+    let cacheable = !text.string.contains("\u{FFFC}")
+    let key = "\(text.string.hashValue)|\(text.length)|\(Int(width))" as NSString
+    if cacheable, let hit = sizes.object(forKey: key) { return hit.sizeValue }
+    let storage = NSTextStorage(attributedString: text)
+    let layout = NSLayoutManager()
+    let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = 0
+    layout.addTextContainer(container)
+    storage.addLayoutManager(layout)
+    layout.ensureLayout(for: container)
+    let size = layout.usedRect(for: container).size
+    if cacheable { sizes.setObject(NSValue(size: size), forKey: key) }
+    return size
+  }
+
+  nonisolated(unsafe) private static let sizes: NSCache<NSString, NSValue> = { let c = NSCache<NSString, NSValue>(); c.countLimit = 4000; return c }()
 
   /// SwiftUI's styled text (bold, italic, code, strikethrough, links) as AppKit attributes at [font]; [marker] ("•",
   /// "3.") with a hanging indent as wide as [markerWidthOf] (the widest marker of its list) needs.
@@ -115,6 +136,14 @@ struct SelectableText: NSViewRepresentable {
 }
 
 final class MessageTextView: NSTextView {
+  /// Wraps at the width SwiftUI finally gave the view.
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    if let c = textContainer, abs(c.containerSize.width - newSize.width) > 0.5 {
+      c.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
+    }
+  }
+
   var actions: TextActions?
   var open: ((URL) -> Void)?
 
