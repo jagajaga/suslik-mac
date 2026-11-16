@@ -177,7 +177,7 @@ enum DocumentTable {
       }
     }
     out.append(NSAttributedString(string: "\n"))
-    out.append(DocumentLinks.linkLine("Open Table", symbol: "tablecells", url: DocumentLinks.table(t), font: font))
+    out.append(DocumentLinks.linkLine(String(localized: "Open Table"), symbol: "tablecells", url: DocumentLinks.table(t), font: font))
     return out
   }
 }

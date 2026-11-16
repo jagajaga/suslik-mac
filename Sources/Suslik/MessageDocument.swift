@@ -142,7 +142,7 @@ struct MessageDocument: View {
         // Long code wraps here and loses its shape: the whole of it, unwrapped, in a window of its own.
         if DocumentLinks.isLong(code) {
           newline()
-          out.append(DocumentLinks.linkLine("Open in Window", symbol: "macwindow", url: DocumentLinks.code(language: lang, code: code), font: body))
+          out.append(DocumentLinks.linkLine(String(localized: "Open in Window"), symbol: "macwindow", url: DocumentLinks.code(language: lang, code: code), font: body))
         }
       case .table(let t):
         out.append(DocumentTable.build(t, font: body, color: color, width: width))
