@@ -27,6 +27,7 @@ extension FocusedValues {
   @Entry var shownChat: Chat?
 }
 
+// feature: chats.actions
 /// The actions on a chat, as Mail and Messages offer them on a conversation.
 struct ChatActionButtons: View {
   let chat: Chat

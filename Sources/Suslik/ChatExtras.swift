@@ -28,6 +28,7 @@ struct DaySeparator: View {
   }
 }
 
+// feature: chat.reading_position
 /// The line above the first reply he has not read.
 struct UnreadSeparator: View {
   var body: some View {
@@ -42,6 +43,7 @@ struct UnreadSeparator: View {
   private var line: some View { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(height: 1) }
 }
 
+// feature: chat.find
 /// ⌘F in a chat, like Safari's find bar: the words, how many, previous and next, Done.
 struct FindBar: View {
   @Bindable var find: FindModel
@@ -92,6 +94,7 @@ struct SelectionMark: View {
   }
 }
 
+// feature: chat.message_actions
 /// In place of the composer while messages are picked: what to do with them.
 struct SelectionBar: View {
   let count: Int

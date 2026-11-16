@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import SuslikKit
 
+// feature: chat.selection.document
 /// A whole message as ONE text document (owner, 2026-11-16: "I can select only one paragraph, I must be able to select
 /// anything, also with images"): its pictures, then every Markdown block — headings, paragraphs, lists with hanging
 /// indents, quotes, code — in a single AppKit text view, as Mail and Notes draw a message. A selection runs across
@@ -167,6 +168,7 @@ extension NSAttributedString.Key {
   static let suslikRule = NSAttributedString.Key("suslikRule")
 }
 
+// feature: chat.images
 /// A picture that fits the text's width (never cropped, never wider than itself or 560 pt, never taller than 640 pt).
 final class FittedImageAttachment: NSTextAttachment {
   var fileId = ""
@@ -183,6 +185,7 @@ final class FittedImageAttachment: NSTextAttachment {
   }
 }
 
+// feature: chat.long_messages
 /// The text view of a MessageDocument (selection menu, links, quote bars, rules, code copy, picture double-click).
 struct DocumentText: NSViewRepresentable {
   let document: NSAttributedString

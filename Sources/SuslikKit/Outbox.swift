@@ -1,5 +1,6 @@
 import Foundation
 
+// feature: chat.attach
 /// Messages typed while the server could not be reached (as the Android app's Outbox): kept on disk, shown in the
 /// chat as "sending", sent in order per chat when the connection is back. The server is idempotent per clientId,
 /// so a retry after an answer was lost never makes a duplicate.
@@ -50,6 +51,7 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
+// feature: chat.outbox
 public final class Outbox: @unchecked Sendable {
   private let url: URL?
   private let lock = NSLock()

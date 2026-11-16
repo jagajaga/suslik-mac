@@ -295,6 +295,7 @@ struct ChatView: View {
 
   // MARK: reading position
 
+  // feature: chat.reading_position
   /// Where the chat opens: at the first reply he has not read (under "New Messages"), else at the end.
   private func place(_ proxy: ScrollViewProxy) {
     guard store.messages[chat.id] != nil else { return }
@@ -381,6 +382,7 @@ struct ChatView: View {
   }
 }
 
+// feature: chat.message_actions
 /// Equatable by what it shows: while the bot streams, only the growing reply is redrawn, not every message above it
 /// (its closures made SwiftUI rebuild and re-parse every row on every word: the lag the owner saw, 2026-11-16).
 struct MessageRow: View, Equatable {
@@ -484,6 +486,7 @@ struct MessageRow: View, Equatable {
   }
 }
 
+// feature: chat.outbox
 struct Meta: View {
   let message: Message
   let store: Store
@@ -513,6 +516,7 @@ struct Meta: View {
   }
 }
 
+// feature: chat.reply
 struct ReplyHeader: View {
   let reply: ReplyTo
   let chat: Chat
@@ -548,6 +552,7 @@ struct StreamingCaret: View {
   }
 }
 
+// feature: chat.thinking
 /// "Thinking…" with the bot's current steps (memory, notes, browsing), as in the Android app.
 struct ThinkingView: View {
   let activity: Activity
@@ -651,6 +656,7 @@ struct Composer: View {
           .focused($focused)
           .disabled(readOnly)
           .onSubmit(sendIfReady)
+          // feature: chat.newline_key
           // Shift-Return: a new line where the cursor is (as in Slack and Telegram); Return sends, ⌥-Return also breaks.
           .onKeyPress(.return, phases: .down) { press in
             guard press.modifiers.contains(.shift) else { return .ignored }
@@ -694,6 +700,7 @@ struct Composer: View {
 
   private func sendIfReady() { if canSend { send() } }
 
+  // feature: chat.attach
   private func pickFiles() {
     let p = NSOpenPanel()
     p.allowsMultipleSelection = true
@@ -744,6 +751,7 @@ struct CommentEditor: View {
   }
 }
 
+// feature: chat.comments.selection
 /// The comments waiting to go with the next message: a count, then each fragment and comment (click to edit, × removes).
 struct CommentsTray: View {
   let comments: [TextComment]

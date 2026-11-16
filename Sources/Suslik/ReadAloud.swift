@@ -2,6 +2,7 @@ import AVFoundation
 import SwiftUI
 import SuslikKit
 
+// feature: chat.read_aloud
 /// Read aloud (Android SusReadAloud): one reply at a time, in the server's voice (POST /api/v1/tts, MP3), or the Mac's
 /// own voice when the server refuses (not the owner, the day's limit, no key, offline). Play, pause, stop, progress.
 @MainActor @Observable

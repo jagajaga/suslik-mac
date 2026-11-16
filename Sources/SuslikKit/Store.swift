@@ -116,6 +116,7 @@ public final class Store {
   /// New chats made on this Mac that the server does not list yet (it lists a chat from its first message on).
   @ObservationIgnored var localNew: Set<Int64> = []
 
+  // feature: chat.stream
   /// The live stream, reconnecting with backoff; every (re)connect catches up the chats it holds.
   private func runEvents() async {
     var delay: UInt64 = 1
@@ -271,6 +272,7 @@ public final class Store {
   /// the chat they opened, unsent: the owner adds his words and sends (owner, 2026-11-16: share files into a new chat).
   public var incoming: [Int64: (files: [URL], text: String)] = [:]
 
+  // feature: share_in
   /// A new chat with [files] and [text] put in its composer. The files are copied first: a screenshot's thumbnail or
   /// another app's temporary file can be gone by the time he presses Send.
   public func shareIntoNewChat(files: [URL], text: String = "") async -> Chat? {
@@ -286,6 +288,7 @@ public final class Store {
     return c
   }
 
+  // feature: chats.new
   public func newChat() async -> Chat? {
     // One empty new chat at a time (as Messages keeps one "New Message"): an untouched one is reused.
     if let empty = chats.first(where: { localNew.contains($0.id) && (messages[$0.id]?.isEmpty ?? true) && outbox.pending(chatId: $0.id).isEmpty
@@ -619,6 +622,7 @@ public final class Store {
     return c
   }
 
+  // feature: chats.merge
   /// "Chat about these": one new chat that knows the chosen chats. The same choice twice gives the same chat.
   public func merge(_ chatIds: [Int64]) async -> Chat? {
     let key = "merge-" + chatIds.sorted().map(String.init).joined(separator: "-")
@@ -629,6 +633,7 @@ public final class Store {
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
   }
 
+  // feature: chat.edit_last
   /// ↑ in an empty composer: the owner's last message back into the composer. One still waiting in this Mac's
   /// outbox (not yet with the server, or failed) is taken back for real; one the server has is copied (the gateway
   /// has no editing, so the corrected text goes as a new message).
@@ -666,6 +671,7 @@ public final class Store {
   }
 }
 
+// feature: files
 /// Files: every file in the owner's chats, or one chat's, filtered by kind and name, a page at a time.
 @MainActor @Observable
 public final class FilesModel {

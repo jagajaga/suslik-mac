@@ -3,6 +3,7 @@ import AVFoundation
 import SwiftUI
 import SuslikKit
 
+// feature: settings
 /// Suslik ▸ Settings… (⌘,): a standard macOS settings window, one tab per page (the phone's Settings pages).
 struct SettingsView: View {
   @Bindable var model: AppModel
@@ -56,6 +57,7 @@ private func ago(_ t: TimeInterval) -> String {
 
 // MARK: Account
 
+// feature: auth.passkeys
 private struct AccountSettings: View {
   @Bindable var model: AppModel
   @State private var confirming = false
@@ -174,6 +176,7 @@ private struct GeneralSettings: View {
     }
   }
 
+  // feature: settings.telegram_mirror
   private func setMirror(_ on: Bool) async {
     guard let backend = model.store?.backend else { return }
     let before = mirrorOn
@@ -187,6 +190,7 @@ private struct GeneralSettings: View {
 
 // MARK: Notifications
 
+// feature: settings.notifications
 private struct NotificationSettings: View {
   @Bindable private var prefs = Prefs.shared
   @State private var status: UNAuthorizationStatusView = .unknown
@@ -251,6 +255,7 @@ private enum UNAuthorizationStatusView: Equatable {
 
 // MARK: Devices
 
+// feature: settings.devices
 private struct DevicesSettings: View {
   @Bindable var model: AppModel
   @State private var devices: [DeviceInfo] = []
@@ -365,6 +370,7 @@ final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
   }
 }
 
+// feature: chat.read_aloud
 private struct ReadAloudSettings: View {
   @Bindable var model: AppModel
   @Bindable private var prefs = Prefs.shared
@@ -467,6 +473,7 @@ private struct ReadAloudSettings: View {
 
 // MARK: Storage
 
+// feature: settings.storage
 private struct StorageSettings: View {
   @Bindable private var prefs = Prefs.shared
   @State private var size: Int64?

@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
 
+// feature: chat.markdown
 /// A bot reply: Markdown blocks (headings, lists, quotes, code with a copy button) with inline styling.
 struct MarkdownView: View {
   let text: String
@@ -53,6 +54,7 @@ struct MarkdownView: View {
   }
 }
 
+// feature: chat.code
 struct CodeBlock: View {
   let language: String
   let code: String
@@ -132,6 +134,7 @@ struct AvatarView: View {
   }
 }
 
+// feature: chat.files
 /// A message's files: pictures as pictures, other files as tiles with Quick Look's thumbnail. Click for Quick Look.
 struct AttachmentsView: View {
   let attachments: [Attachment]
@@ -203,6 +206,7 @@ extension Color {
   }
 }
 
+// feature: chat.images
 /// A picture in the chat, whole (owner, 2026-11-16: "Images must not be cut in the chat"): the image file itself at
 /// its own proportions, scaled to fit, never cropped and never a blurry thumbnail. Its shape is known once it is
 /// loaded (bot files often come without a size); until then a placeholder of the size given, or 4:3.

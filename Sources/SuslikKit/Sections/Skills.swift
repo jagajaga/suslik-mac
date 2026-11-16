@@ -1,5 +1,6 @@
 import Foundation
 
+// feature: chat.skill_notices
 /// The bot's "💾 Learned: updated `name`" notices (sus core SkillNotice.java): each skill named becomes a link to its
 /// page at the change the notice announced.
 public enum SkillNotice {
@@ -34,6 +35,7 @@ public enum SkillNotice {
   }
 }
 
+// feature: skills
 /// A learned skill as GET /api/v1/skills/:name?at= gives it (owner only): the whole skill, and the change asked about.
 public struct SkillPage: Hashable, Sendable {
   public enum Line: Hashable, Sendable {

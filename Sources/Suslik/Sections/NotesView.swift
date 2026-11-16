@@ -1,6 +1,7 @@
 import SwiftUI
 import SuslikKit
 
+// feature: notes
 /// The owner's vault: Today's daily note, the folders (open them in place, as in Notes), the recently read, search.
 struct NotesList: View {
   @Bindable var sections: Sections

@@ -18,6 +18,7 @@ extension EnvironmentValues {
   }
 }
 
+// feature: chat.selection.text
 /// Message text drawn by AppKit's text view, as in Mail and Notes: real selection (drag, double-click a word, ⌘A in the
 /// block), the system's menu for it (Copy, Look Up, Translate, Share, Services) and Suslik's own Comment… and Reply with
 /// Quote (owner, 2026-11-16: "I don't see all the possibilities when I select the text, so I can comment parts").

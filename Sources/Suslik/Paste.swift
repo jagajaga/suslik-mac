@@ -1,6 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
+// feature: chat.paste
 /// ⌘V in the composer of something that is not text (Android SusPaste): files copied in Finder are attached as they are,
 /// a picture (a screenshot taken with ⌃⇧⌘4, an image copied from Preview or a web page) is written to a PNG and
 /// attached. Text, and pictures that come with text (a cell from Numbers), paste as text, as usual.

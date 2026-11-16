@@ -21,6 +21,7 @@ enum MainWindow {
   }
 }
 
+// feature: quick_ask
 /// ⌥Space from anywhere: a system-wide hot key (Carbon's, which needs no Accessibility permission).
 @MainActor
 /// The global "Ask Суслик" shortcut: ⌥Space by default, changeable and switchable off in Settings ▸ General (owner,
@@ -175,6 +176,7 @@ final class QuickAskPanel: NSPanel {
   override func cancelOperation(_ sender: Any?) { orderOut(nil) }
 }
 
+// feature: quick_ask
 /// The quick-ask panel: ask from anywhere, watch the answer stream in, open it in the app with ⌘↩.
 @MainActor
 final class QuickAsk {
@@ -308,6 +310,7 @@ struct QuickAskView: View {
   }
 }
 
+// feature: menu_bar
 /// The menu bar window: unread chats first, then recent ones; Ask (⌥Space), Open Suslik, Quit.
 struct MenuBarContent: View {
   let model: AppModel

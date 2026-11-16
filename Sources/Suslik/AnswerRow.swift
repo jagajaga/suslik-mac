@@ -19,6 +19,7 @@ extension EnvironmentValues {
   }
 }
 
+// feature: chat.answer_row
 /// The row under a finished bot reply (Android SusAnswerRow, ChatGPT's and Mail's hover actions): Copy, Reply, Read
 /// Aloud, Share, ⋯, the sources it read, and the time on the right. Shown while the pointer is over the reply, and
 /// always under the newest one.
@@ -182,6 +183,7 @@ struct SourceChips: View {
   }
 }
 
+// feature: chat.sources
 /// The sources popover of the answer row.
 struct SourcesList: View {
   let sources: [SourceLink]

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 
+// feature: chats.actions
 /// What PATCH /api/v1/chats/:id changes; nil fields are left as they are.
 public struct ChatPatch: Hashable, Sendable {
   public var title: String?
@@ -59,6 +60,7 @@ public struct ChatDraft: Codable, Hashable, Sendable {
   }
 }
 
+// feature: chat.drafts
 /// Drafts per chat, on this Mac only (Application Support/Suslik/drafts.json); nil url keeps them in memory.
 @MainActor @Observable
 public final class Drafts {
@@ -94,6 +96,7 @@ public final class Drafts {
 
 // MARK: search
 
+// feature: chats.search
 public enum Search {
   /// GET /api/v1/search → {"messages": [message…]}, newest first.
   public static func parse(_ data: Data) throws -> [Message] {
@@ -153,6 +156,7 @@ public final class SearchModel {
   }
 }
 
+// feature: chat.find
 /// ⌘F in a chat: every message that matches, oldest first, and which one is shown (it starts at the newest).
 @MainActor @Observable
 public final class FindModel {
@@ -228,6 +232,7 @@ public extension Merge {
 // MARK: actions
 
 public extension Store {
+  // feature: chat.stream
   /// The chat's newest held messages fetched again, what differs applied.
   func recheck(_ chatId: Int64) async {
     guard let held = messages[chatId], let upTo = held.last(where: { $0.id > 0 })?.id else { return }
@@ -260,6 +265,7 @@ public extension Store {
   func rename(_ chatId: Int64, to title: String) async { await update(chatId, ChatPatch(title: title)) }
   func setPinned(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(pinned: on)) }
   func setMuted(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(muted: on)) }
+  // feature: chats.archive
   func setArchived(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(archived: on)) }
 
   /// Mark as Unread (the unread dot until he opens it) or as Read (everything in it read).
@@ -315,6 +321,7 @@ public extension Store {
     return messages[chatId]?.contains(where: { $0.id == messageId }) == true
   }
 
+  // feature: chat.forward
   /// Several messages forwarded in their order (each a copy of its text and files).
   func forward(_ list: [Message], to chatIds: [Int64]) {
     let now = Date().timeIntervalSince1970

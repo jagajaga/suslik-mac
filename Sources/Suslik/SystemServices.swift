@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
 
+// feature: deeplinks
 /// suslik:// links from other apps, notifications, the bot's inbox and replies: Settings opens here, everything else
 /// goes to the main window as a `.suslikShow` target (RootView.show and the sections).
 @MainActor
@@ -66,6 +67,7 @@ struct CatchOpenSettings: ViewModifier {
 
 // MARK: diagnostics
 
+// feature: settings.diagnostics
 /// What this Mac tells the server about itself (version, system, notifications), on launch and on every activation
 /// when it changed (the gateway's diagnostics, as the phone's SusDiagnostics).
 @MainActor
@@ -121,6 +123,7 @@ enum DiagnosticsReporter {
 
 // MARK: cache
 
+// feature: settings.storage
 /// ~/Library/Caches/Suslik: downloaded files and pictures (chats and messages live on the server).
 enum CacheInfo {
   static var root: URL {
@@ -159,6 +162,7 @@ struct FocusedChat {
   let chat: Chat
 }
 
+// feature: chats.picture
 /// Chat ▸ Export as Markdown…, New Picture, Use Emoji Only (in ChatCommands' Chat menu).
 struct ChatToolButtons: View {
   let chat: Chat?
@@ -181,6 +185,7 @@ struct ChatToolButtons: View {
 
 @MainActor
 enum ChatTools {
+  // feature: chat.export
   /// GET /chats/:id/export, then a save panel with the server's file name.
   static func export(_ f: FocusedChat) {
     Task {

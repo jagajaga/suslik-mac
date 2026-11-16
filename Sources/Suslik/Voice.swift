@@ -2,6 +2,7 @@ import AVFoundation
 import SwiftUI
 import SuslikKit
 
+// feature: chat.voice
 /// Voice messages from the composer: hold the microphone button to talk (let go to send, drag away to cancel) or click
 /// it to start and click again to stop. Recorded as 48 kHz mono PCM, then made into Ogg/Opus, the voice-note format the
 /// gateway and the Telegram mirror take as a voice (and the Android app records).
