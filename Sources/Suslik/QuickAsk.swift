@@ -263,7 +263,7 @@ struct QuickAskView: View {
           .fixedSize(horizontal: false, vertical: true)
           Divider()
           HStack {
-            Text(store.chat(chatId)?.displayTitle ?? "New chat").foregroundStyle(.secondary).lineLimit(1)
+            Text(store.chat(chatId)?.displayTitle ?? String(localized: "New chat")).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
             Button("New Question") { self.chatId = nil; text = ""; focused = true }.keyboardShortcut("n")
             Button("Open in Suslik") { open() }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)

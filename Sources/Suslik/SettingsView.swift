@@ -1,73 +1,545 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 import SuslikKit
 
-/// Suslik ▸ Settings… (⌘,): the account and the app's shortcuts, as a standard macOS settings window.
+/// Suslik ▸ Settings… (⌘,): a standard macOS settings window, one tab per page (the phone's Settings pages).
 struct SettingsView: View {
   @Bindable var model: AppModel
+  @Bindable private var router = SettingsRouter.shared
 
   var body: some View {
-    TabView {
-      Tab("Account", systemImage: "person.crop.circle") { AccountSettings(model: model) }
-      Tab("General", systemImage: "gearshape") { GeneralSettings() }
+    TabView(selection: $router.tab) {
+      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
+      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(330) }
+      Tab("Notifications", systemImage: "bell.badge", value: SettingsTab.notifications) { NotificationSettings().page(360) }
+      Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
+      Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
+      Tab("Storage", systemImage: "internaldrive", value: SettingsTab.storage) { StorageSettings().page(300) }
+      Tab("Secrets", systemImage: "lock.shield", value: SettingsTab.secure) {
+        Group {
+          if let backend = model.store?.backend { SecureSettings(backend: backend).id(model.store?.session.token) }
+          else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
+        }
+        .page(560)
+      }
+      Tab("Advanced", systemImage: "gearshape.2", value: SettingsTab.advanced) { AdvancedSettings(model: model).page(400) }
     }
-    .frame(width: 460)
-    .scenePadding()
+    .frame(width: 640)
   }
 }
+
+private extension View {
+  /// A settings page of this height (the window takes each tab's height, as System Settings' panes do).
+  func page(_ height: CGFloat) -> some View { formStyle(.grouped).frame(height: height) }
+}
+
+/// What a page reports while it loads from the server, or why it could not.
+private struct LoadState: View {
+  let loading: Bool
+  let error: String?
+  var body: some View {
+    if let error {
+      Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+    } else if loading {
+      HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(.secondary) }
+    }
+  }
+}
+
+private func message(_ error: Error) -> String { (error as? GatewayError)?.message ?? error.localizedDescription }
+
+private func ago(_ t: TimeInterval) -> String {
+  let d = Date(timeIntervalSince1970: t)
+  return Date().timeIntervalSince(d) < 90 ? String(localized: "now") : d.formatted(.relative(presentation: .named, unitsStyle: .wide))
+}
+
+// MARK: Account
 
 private struct AccountSettings: View {
   @Bindable var model: AppModel
   @State private var confirming = false
+  @State private var passkeys: [Passkey] = []
+  @State private var loading = true
+  @State private var error: String?
+  @State private var removing: Passkey?
 
   var body: some View {
     Form {
       if let store = model.store {
-        LabeledContent("Signed in as", value: store.session.ownerName.isEmpty ? "—" : store.session.ownerName)
-        LabeledContent("Assistant", value: store.session.botName.isEmpty ? "—" : store.session.botName)
-        LabeledContent("Server", value: store.session.server)
-        LabeledContent("Status") {
-          Text(!store.live ? "Connecting…" : store.botConnected ? "Connected" : "Assistant offline")
-            .foregroundStyle(!store.live || !store.botConnected ? .secondary : .primary)
+        Section {
+          LabeledContent("Signed in as", value: store.session.ownerName.isEmpty ? "—" : store.session.ownerName)
+          LabeledContent("Assistant", value: store.session.botName.isEmpty ? "—" : store.session.botName)
+          LabeledContent("Server", value: store.session.server)
+          LabeledContent("Status") {
+            Text(!store.live ? "Connecting…" : store.botConnected ? "Connected" : "Assistant offline")
+              .foregroundStyle(!store.live || !store.botConnected ? .secondary : .primary)
+          }
+        }
+        Section {
+          ForEach(passkeys) { p in
+            HStack {
+              Image(systemName: "person.badge.key").foregroundStyle(.secondary).frame(width: 22)
+              VStack(alignment: .leading, spacing: 1) {
+                Text(p.name.isEmpty ? String(localized: "Passkey") : p.name)
+                Text("Added \(Date(timeIntervalSince1970: p.createdAt).formatted(date: .abbreviated, time: .omitted))")
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+              Spacer()
+              Button("Remove…") { removing = p }
+            }
+          }
+          if passkeys.isEmpty && !loading && error == nil { Text("No passkeys.").foregroundStyle(.secondary) }
+          LoadState(loading: loading && passkeys.isEmpty, error: error)
+        } header: {
+          Text("Passkeys")
+        } footer: {
+          Text("Add a passkey on your phone to sign in there without a password. Remove the ones you no longer use here.")
+            .font(.caption).foregroundStyle(.secondary)
         }
         Section {
           HStack {
             Spacer()
-            Button("Sign Out…", role: .destructive) { confirming = true }
+            if model.signingOut { ProgressView().controlSize(.small) }
+            Button("Sign Out…", role: .destructive) { confirming = true }.disabled(model.signingOut)
           }
         }
       } else {
         Text("Not signed in.").foregroundStyle(.secondary)
       }
     }
-    .formStyle(.grouped)
+    .task(id: model.store?.session.token) { await load() }
     .confirmationDialog("Sign out of Suslik on this Mac?", isPresented: $confirming) {
       Button("Sign Out", role: .destructive) { model.signOut() }
     } message: {
-      Text("You sign in again with your password and authenticator code.")
+      Text("This Mac is signed out on the server too. You sign in again with your password and authenticator code.")
+    }
+    .confirmationDialog("Remove this passkey?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { p in
+      Button("Remove", role: .destructive) { Task { await remove(p) } }
+    } message: { p in
+      Text("“\(p.name)” can no longer be used to sign in.")
+    }
+  }
+
+  private func load() async {
+    guard let backend = model.store?.backend else { return }
+    loading = true
+    defer { loading = false }
+    do { passkeys = try await backend.passkeys(); error = nil } catch { self.error = message(error) }
+  }
+
+  private func remove(_ p: Passkey) async {
+    guard let backend = model.store?.backend else { return }
+    do { try await backend.removePasskey(id: p.id); passkeys.removeAll { $0.id == p.id } } catch { self.error = message(error) }
+  }
+}
+
+// MARK: General
+
+private struct GeneralSettings: View {
+  @Bindable var model: AppModel
+  @State private var quickAsk = HotKey.enabled
+  /// What the server last said, kept here so the switch is there as soon as the page opens (as on the phone).
+  @AppStorage("server.telegramMirror.available") private var mirrorAvailable = false
+  @AppStorage("server.telegramMirror.enabled") private var mirrorOn = true
+  @State private var error: String?
+
+  var body: some View {
+    Form {
+      Section("Shortcuts") {
+        Toggle("Ask Суслик from anywhere", isOn: Binding(get: { quickAsk }, set: { quickAsk = $0; HotKey.enabled = $0 }))
+        LabeledContent("Shortcut") { ShortcutRecorder() }
+          .disabled(!quickAsk)
+        LabeledContent("New chat", value: "⌘ N")
+        LabeledContent("Search chats", value: "⌘ K")
+        LabeledContent("Export the chat", value: "⇧⌘ E")
+      }
+      if mirrorAvailable {
+        Section {
+          Toggle("Copy chats to Telegram", isOn: Binding(get: { mirrorOn }, set: { on in Task { await setMirror(on) } }))
+          if let error { Text(error).font(.caption).foregroundStyle(.red) }
+        } header: {
+          Text("Chats")
+        } footer: {
+          Text("Every Суслик chat also appears as a topic in your Telegram chat with the bot, with your messages and the replies. You can continue a chat there.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
+    }
+    .task(id: model.store?.session.token) {
+      guard let backend = model.store?.backend, let s = try? await backend.serverSettings() else { return }
+      mirrorAvailable = s.telegramMirror.available
+      mirrorOn = s.telegramMirror.enabled
+    }
+  }
+
+  private func setMirror(_ on: Bool) async {
+    guard let backend = model.store?.backend else { return }
+    let before = mirrorOn
+    mirrorOn = on
+    do {
+      let s = try await backend.setTelegramMirror(on)
+      mirrorAvailable = s.telegramMirror.available; mirrorOn = s.telegramMirror.enabled; error = nil
+    } catch { mirrorOn = before; self.error = message(error) }
+  }
+}
+
+// MARK: Notifications
+
+private struct NotificationSettings: View {
+  @Bindable private var prefs = Prefs.shared
+  @State private var status: UNAuthorizationStatusView = .unknown
+
+  var body: some View {
+    Form {
+      Section {
+        LabeledContent("Notifications") {
+          HStack {
+            Text(status.text).foregroundStyle(status == .on ? .primary : .secondary)
+            Button("Open Notification Settings…") {
+              if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }
+            }
+          }
+        }
+      } footer: {
+        Text("Banners, sounds and the lock screen are set in System Settings. Chats you muted are never notified.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Section {
+        Toggle(isOn: $prefs.notificationPreview) {
+          Text("Show reply text in notifications")
+          Text("Off: a notification only says “New reply”, so nothing of the answer shows on screen.")
+        }
+        Toggle(isOn: $prefs.soundsInOpenChat) {
+          Text("Sounds in the open chat")
+          Text("A soft sound when a reply finishes in the chat you are looking at.")
+        }
+      }
+    }
+    .task {
+      await Notifier.shared.refreshStatus()
+      status = UNAuthorizationStatusView(Notifier.shared)
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      Task { await Notifier.shared.refreshStatus(); status = UNAuthorizationStatusView(Notifier.shared) }
     }
   }
 }
 
-private struct GeneralSettings: View {
-  @State private var quickAsk = HotKey.enabled
+private enum UNAuthorizationStatusView: Equatable {
+  case on, off, notAsked, unknown
+
+  @MainActor init(_ n: Notifier) {
+    switch n.authorization {
+    case .authorized, .provisional, .ephemeral: self = n.alertsOn ? .on : .off
+    case .denied: self = .off
+    case .notDetermined: self = LaunchOptions.current.demo ? .on : .notAsked
+    @unknown default: self = .unknown
+    }
+  }
+
+  var text: LocalizedStringKey {
+    switch self {
+    case .on: "Allowed"
+    case .off: "Off in System Settings"
+    case .notAsked: "Not asked yet"
+    case .unknown: "—"
+    }
+  }
+}
+
+// MARK: Devices
+
+private struct DevicesSettings: View {
+  @Bindable var model: AppModel
+  @State private var devices: [DeviceInfo] = []
+  @State private var loading = true
+  @State private var error: String?
+  @State private var revoking: DeviceInfo?
+
   var body: some View {
     Form {
-      Toggle("Ask Суслик from anywhere", isOn: Binding(get: { quickAsk }, set: { quickAsk = $0; HotKey.enabled = $0 }))
-      LabeledContent("Shortcut") { ShortcutRecorder() }
-        .disabled(!quickAsk)
-      LabeledContent("New chat", value: "⌘ N")
-      LabeledContent("Search chats", value: "⌘ K")
       Section {
-        HStack {
-          Text("Notifications")
-          Spacer()
-          Button("Open Notification Settings…") {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }
+        ForEach(devices) { d in
+          HStack(spacing: 10) {
+            Image(systemName: icon(d)).font(.title2).foregroundStyle(.secondary).frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+              HStack(spacing: 6) {
+                Text(d.name.isEmpty ? String(localized: "Device") : d.name).lineLimit(1)
+                if d.current {
+                  Text("This Mac").font(.caption.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.accentColor.opacity(0.18))).foregroundStyle(Color.accentColor)
+                }
+              }
+              Text(detail(d)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if !d.current { Button("Sign Out…") { revoking = d } }
           }
+          .padding(.vertical, 2)
+        }
+        LoadState(loading: loading && devices.isEmpty, error: error)
+      } header: {
+        Text("Signed-in devices")
+      } footer: {
+        Text("Signing a device out ends its session at once; it signs in again with your password and code.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .task(id: model.store?.session.token) { await load() }
+    .confirmationDialog("Sign this device out?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), presenting: revoking) { d in
+      Button("Sign Out", role: .destructive) { Task { await revoke(d) } }
+    } message: { d in
+      Text("“\(d.name)” stops getting your chats until it signs in again.")
+    }
+  }
+
+  private func icon(_ d: DeviceInfo) -> String {
+    let n = d.name.lowercased()
+    if n.hasPrefix("mac") || n.contains("macbook") || n.contains("imac") { return "laptopcomputer" }
+    if n.contains("tab") || n.contains("ipad") { return "ipad.landscape" }
+    return "iphone"
+  }
+
+  private func detail(_ d: DeviceInfo) -> String {
+    let seen = d.current ? String(localized: "Active now") : d.lastSeenAt.map { String(localized: "Last seen \(ago($0))") } ?? ""
+    let since = Date(timeIntervalSince1970: d.createdAt).formatted(date: .abbreviated, time: .omitted)
+    let how: String = switch d.method {
+    case "passkey": String(localized: "signed in \(since) with a passkey")
+    default: String(localized: "signed in \(since)")
+    }
+    return seen.isEmpty ? how : "\(seen) · \(how)"
+  }
+
+  private func load() async {
+    guard let backend = model.store?.backend else { return }
+    loading = true
+    defer { loading = false }
+    do { devices = try await backend.devices(); error = nil } catch { self.error = message(error) }
+  }
+
+  private func revoke(_ d: DeviceInfo) async {
+    guard let backend = model.store?.backend else { return }
+    do { try await backend.revokeDevice(id: d.id); devices.removeAll { $0.id == d.id } } catch { self.error = message(error) }
+  }
+}
+
+// MARK: Read Aloud
+
+/// Plays voice samples: one at a time, the row that plays shows it.
+@MainActor @Observable
+final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
+  static let shared = SamplePlayer()
+  private(set) var playing: String?
+  private(set) var loading: String?
+  @ObservationIgnored private var player: AVAudioPlayer?
+  @ObservationIgnored private let speech = AVSpeechSynthesizer()
+
+  func play(_ id: String, data: () async throws -> Data) async throws {
+    stop()
+    loading = id
+    defer { if loading == id { loading = nil } }
+    let d = try await data()
+    let p = try AVAudioPlayer(data: d)
+    p.delegate = self
+    player = p
+    playing = id
+    p.play()
+  }
+
+  func speak(_ text: String) {
+    stop()
+    let u = AVSpeechUtterance(string: text)
+    if let v = AVSpeechSynthesisVoice(language: Locale.current.language.languageCode?.identifier == "ru" ? "ru-RU" : nil) { u.voice = v }
+    speech.speak(u)
+  }
+
+  func stop() {
+    player?.stop(); player = nil; playing = nil
+    if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+  }
+
+  nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    Task { @MainActor in SamplePlayer.shared.playing = nil }
+  }
+}
+
+private struct ReadAloudSettings: View {
+  @Bindable var model: AppModel
+  @Bindable private var prefs = Prefs.shared
+  @State private var player = SamplePlayer.shared
+  @State private var info: TTSInfo?
+  @State private var loading = true
+  @State private var error: String?
+
+  private var russian: Bool { Locale.current.language.languageCode?.identifier == "ru" }
+
+  var body: some View {
+    Form {
+      Section {
+        Picker("Voice", selection: $prefs.readAloud.engine) {
+          Text("ElevenLabs").tag(TTSEngine.elevenLabs)
+          Text("System voice").tag(TTSEngine.system)
+        }
+        .pickerStyle(.radioGroup)
+      } footer: {
+        Text("ElevenLabs reads answers in a natural voice, Russian and English alike, through your server. Without a connection, or if it fails, the Mac's own voice reads instead.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      if prefs.readAloud.engine == .elevenLabs {
+        Section {
+          if let info, !info.voices.isEmpty {
+            ForEach(info.voices) { v in voiceRow(v, chosen: prefs.readAloud.voice(in: info) == v.id) }
+          }
+          LoadState(loading: loading && info == nil, error: error)
+        } header: {
+          Text("ElevenLabs voice")
+        } footer: {
+          if let info, info.limits.perDay > 0 {
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Click a voice to hear it.").font(.caption).foregroundStyle(.secondary)
+              ProgressView(value: info.usedFraction)
+              Text("Today: \(info.usedToday.formatted()) of \(info.limits.perDay.formatted()) characters")
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+          }
+        }
+      } else {
+        Section {
+          HStack {
+            Button("Hear a Sample") { player.speak(String(localized: "This is how I read answers aloud.")) }
+            Spacer()
+            Button("Spoken Content Settings…") {
+              if let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent") { NSWorkspace.shared.open(url) }
+            }
+          }
+        } footer: {
+          Text("The voice, its speed and language are set in System Settings ▸ Accessibility ▸ Spoken Content.")
+            .font(.caption).foregroundStyle(.secondary)
         }
       }
     }
-    .formStyle(.grouped)
+    .task(id: model.store?.session.token) { await load() }
+    .onDisappear { player.stop() }
+  }
+
+  private func voiceRow(_ v: TTSInfo.Voice, chosen: Bool) -> some View {
+    Button { pick(v) } label: {
+      HStack(spacing: 10) {
+        Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+          .font(.title3).foregroundStyle(chosen ? Color.accentColor : .secondary)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(v.name)
+          Text(v.about(russian: russian)).font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer()
+        if player.loading == v.id { ProgressView().controlSize(.small) }
+        else { Image(systemName: player.playing == v.id ? "speaker.wave.2.fill" : "speaker.wave.2").foregroundStyle(.secondary) }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(chosen ? .isSelected : [])
+  }
+
+  private func pick(_ v: TTSInfo.Voice) {
+    prefs.readAloud.voiceId = v.id
+    prefs.readAloud.voiceName = v.name
+    guard let backend = model.store?.backend else { return }
+    if player.playing == v.id { player.stop(); return }
+    Task {
+      do {
+        try await player.play(v.id) { try await backend.ttsPreview(voice: v.id) }
+        if let i = try? await backend.ttsInfo() { info = i }  // today's count went up
+      } catch { self.error = message(error) }
+    }
+  }
+
+  private func load() async {
+    guard let backend = model.store?.backend else { return }
+    loading = true
+    defer { loading = false }
+    do { info = try await backend.ttsInfo(); error = nil }
+    catch { self.error = String(localized: "ElevenLabs is not available: \(message(error))") }
+  }
+}
+
+// MARK: Storage
+
+private struct StorageSettings: View {
+  @Bindable private var prefs = Prefs.shared
+  @State private var size: Int64?
+  @State private var confirming = false
+
+  var body: some View {
+    Form {
+      Section {
+        LabeledContent("Used on this Mac") {
+          HStack {
+            Text(size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…").monospacedDigit()
+            Button("Clear Cache…") { confirming = true }.disabled(size == 0)
+          }
+        }
+      } footer: {
+        Text("Downloaded files and pictures kept on this Mac. Chats and messages live on your server and are not affected.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Section {
+        Picker("Download files automatically", selection: $prefs.autoDownload) {
+          Text("Always").tag(AutoDownload.always)
+          ForEach(AutoDownload.limits, id: \.self) { mb in Text("Up to \(mb) MB").tag(AutoDownload.upTo(mb)) }
+          Text("Never").tag(AutoDownload.never)
+        }
+      } footer: {
+        Text("Pictures larger than the limit, and all of them when it is Never, wait for a click.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .task { size = await CacheInfo.size() }
+    .confirmationDialog("Remove downloaded files from this Mac?", isPresented: $confirming) {
+      Button("Clear Cache", role: .destructive) { Task { await CacheInfo.clear(); size = await CacheInfo.size() } }
+    } message: {
+      Text("They stay on your server and download again when you open them.")
+    }
+  }
+}
+
+// MARK: Advanced
+
+private struct AdvancedSettings: View {
+  @Bindable var model: AppModel
+  @State private var report: Diagnostics?
+  @State private var sent = false
+
+  var body: some View {
+    Form {
+      Section {
+        LabeledContent("Version", value: DiagnosticsReporter.appVersion)
+        LabeledContent("Mac", value: DiagnosticsReporter.macModel)
+      }
+      Section {
+        if let report {
+          LabeledContent("Notifications allowed", value: report.notificationsPermission ? String(localized: "Yes") : String(localized: "No"))
+          LabeledContent("Replies arrive", value: String(localized: "Over the live connection"))
+          LabeledContent("Cache", value: ByteCountFormatter.string(fromByteCount: cacheBytes(report), countStyle: .file))
+        }
+        HStack {
+          Spacer()
+          if sent { Label("Sent", systemImage: "checkmark").foregroundStyle(.secondary) }
+          Button("Send Now") { DiagnosticsReporter.report(model.store, force: true); sent = true }.disabled(model.store == nil)
+        }
+      } header: {
+        Text("Diagnostics")
+      } footer: {
+        Text("Suslik tells your server its version, the Mac's system and whether notifications can reach this Mac, so problems can be seen from there. Nothing from your chats is sent.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .task { report = await DiagnosticsReporter.current() }
+  }
+
+  private func cacheBytes(_ d: Diagnostics) -> Int64 {
+    if case .number(let n) = d.files["cacheBytes"] { return Int64(n) }
+    return 0
   }
 }

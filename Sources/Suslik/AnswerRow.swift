@@ -124,10 +124,10 @@ private extension SourceLink.Kind {
 
   var name: String {
     switch self {
-    case .meeting: "Meeting"
-    case .inbox: "Email"
-    case .note: "Note"
-    case .person: "Person"
+    case .meeting: String(localized: "Meeting")
+    case .inbox: String(localized: "Email")
+    case .note: String(localized: "Note")
+    case .person: String(localized: "Person")
     }
   }
 }

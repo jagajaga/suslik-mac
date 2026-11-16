@@ -11,6 +11,8 @@ struct ChatPickerSheet: View {
   var maximum = 10
   var initial: Set<Int64> = []
   var excluded: Set<Int64> = []
+  /// A "New Chat" row first (forwarding): picking it makes a chat and sends there.
+  var newChat: (() -> Void)?
   let done: ([Int64]) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var selected: Set<Int64> = []
@@ -28,24 +30,25 @@ struct ChatPickerSheet: View {
         if let subtitle { Text(subtitle).foregroundStyle(.secondary).lineLimit(2) }
       }
       TextField("Search chats", text: $search).textFieldStyle(.roundedBorder)
-      List(chats) { c in
-        Button { toggle(c.id) } label: {
-          HStack(spacing: 10) {
-            Image(systemName: selected.contains(c.id) ? "checkmark.circle.fill" : "circle")
-              .font(.title3).foregroundStyle(selected.contains(c.id) ? Color.accentColor : .secondary)
-            AvatarView(avatar: c.avatar, title: c.displayTitle, size: 28)
-            Text(c.displayTitle).lineLimit(1)
-            Spacer()
+      List {
+        if let newChat {
+          Button { newChat(); dismiss() } label: {
+            HStack(spacing: 10) {
+              Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Color.accentColor)
+              Image(systemName: "square.and.pencil").frame(width: 28, height: 28).foregroundStyle(.secondary)
+              Text("New Chat").lineLimit(1)
+              Spacer()
+            }
+            .contentShape(Rectangle())
           }
-          .contentShape(Rectangle())
+          .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
-        .disabled(!selected.contains(c.id) && selected.count >= maximum)
+        ForEach(chats) { c in row(c) }
       }
       .listStyle(.inset)
       .clipShape(RoundedRectangle(cornerRadius: 10))
       HStack {
-        Text(selected.isEmpty ? (minimum > 1 ? "Pick \(minimum) or more" : "Pick a chat") : "\(selected.count) selected")
+        Text(selected.isEmpty ? (minimum > 1 ? String(localized: "Pick \(minimum) or more") : String(localized: "Pick a chat")) : String(localized: "\(selected.count) selected"))
           .foregroundStyle(.secondary)
         Spacer()
         Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -58,6 +61,21 @@ struct ChatPickerSheet: View {
     .padding(20)
     .frame(width: 440, height: 520)
     .onAppear { selected = initial }
+  }
+
+  private func row(_ c: Chat) -> some View {
+        Button { toggle(c.id) } label: {
+          HStack(spacing: 10) {
+            Image(systemName: selected.contains(c.id) ? "checkmark.circle.fill" : "circle")
+              .font(.title3).foregroundStyle(selected.contains(c.id) ? Color.accentColor : .secondary)
+            AvatarView(avatar: c.avatar, title: c.displayTitle, size: 28)
+            Text(c.displayTitle).lineLimit(1)
+            Spacer()
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!selected.contains(c.id) && selected.count >= maximum)
   }
 
   private func toggle(_ id: Int64) {
@@ -136,6 +154,6 @@ struct FavouritesList: View {
   private func preview(_ m: Message) -> String {
     let text = Markdown.preview(m.text, limit: 220)
     let body = text.isEmpty ? (m.attachments.first.map { "📎 " + $0.name } ?? "") : text
-    return m.fromBot ? body : "You: " + body
+    return m.fromBot ? body : String(localized: "You: \(body)")
   }
 }

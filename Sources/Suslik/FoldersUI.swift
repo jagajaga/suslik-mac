@@ -121,10 +121,10 @@ struct SuggestionRow: View {
 
   private var accept: String {
     switch suggestion.kind {
-    case .create: "Create"
-    case .add: "Add"
-    case .merge: "Merge"
-    case .other: "Accept"
+    case .create: String(localized: "Create")
+    case .add: String(localized: "Add")
+    case .merge: String(localized: "Merge")
+    case .other: String(localized: "Accept")
     }
   }
 

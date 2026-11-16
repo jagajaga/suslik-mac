@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "Suslik",
+  defaultLocalization: "en",
   platforms: [.macOS(.v26)],
   products: [
     .executable(name: "Suslik", targets: ["Suslik"]),
@@ -12,7 +13,8 @@ let package = Package(
     // Gateway client, models, live events, outbox, markdown: no UI, unit-tested.
     .target(name: "SuslikKit"),
     // The macOS app (SwiftUI).
-    .executableTarget(name: "Suslik", dependencies: ["SuslikKit"]),
+    // Localizable.xcstrings: English and Russian (scripts/strings-ru.py), copied into Suslik.app by scripts/bundle.sh.
+    .executableTarget(name: "Suslik", dependencies: ["SuslikKit"], resources: [.process("Resources")]),
     // End-to-end check of the client against a real gateway (a throwaway test account).
     .executableTarget(name: "SuslikCheck", dependencies: ["SuslikKit"]),
     .testTarget(name: "SuslikKitTests", dependencies: ["SuslikKit"]),

@@ -39,6 +39,10 @@ public final class Store {
   @ObservationIgnored public var visibleChatId: Int64?
   /// Whether the app is the one in front (set by the app): a reply in the chat on screen is read only then.
   @ObservationIgnored public var appActive = true
+  /// A chat was read (here or elsewhere): its notifications are cleared.
+  @ObservationIgnored public var onChatRead: ((Int64) -> Void)?
+  /// A new inbox item (its id), for the system notification (onInbox is the Inbox section's).
+  @ObservationIgnored public var onInboxNotify: ((String) -> Void)?
   /// Called with the id of every new inbox item from the live stream (the Inbox fetches it).
   @ObservationIgnored public var onInbox: ((String) -> Void)?
 
@@ -148,6 +152,10 @@ public final class Store {
     switch ev {
     case .hello(let c), .status(let c): botConnected = c
     case .chat(var chat):
+      // Read here or on another device: its notifications go.
+      if let held = self.chat(chat.id), chat.lastReadId > held.lastReadId {
+        onChatRead?(chat.id)
+      }
       // The chat on screen while he uses the app: an unread count from the server is a reply he is reading now (its
       // "read" may still be on its way): read, and the server is told (owner, 2026-11-16: the menu bar kept "1").
       if chat.id == visibleChatId, appActive, chat.unreadCount > 0, let last = chat.lastMessage?.id, last > 0 {
@@ -191,7 +199,7 @@ public final class Store {
     case .folders(let v):
       folders = v.folders.sorted { $0.position < $1.position }
       suggestions = v.suggestions
-    case .inbox(let id): onInbox?(id)
+    case .inbox(let id): onInbox?(id); onInboxNotify?(id)
     case .unknown: break
     }
   }
@@ -228,7 +236,18 @@ public final class Store {
       try? await backend.markRead(chatId: chatId, messageId: last.id)
       if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
       if let i = archived.firstIndex(where: { $0.id == chatId }) { archived[i].unreadCount = 0; archived[i].markedUnread = false }
+      onChatRead?(chatId)
     }
+  }
+
+  /// "Mark as Read" from a notification: read up to [messageId] (or the chat's last message) without opening it.
+  public func markRead(chatId: Int64, upTo messageId: Int64? = nil) async {
+    guard let id = messageId ?? chat(chatId)?.lastMessage?.id ?? messages[chatId]?.last(where: { $0.id > 0 })?.id else { return }
+    do {
+      try await backend.markRead(chatId: chatId, messageId: id)
+      if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
+      onChatRead?(chatId)
+    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
   }
 
   public func loadOlder(_ chatId: Int64) async {
@@ -591,6 +610,13 @@ public final class Store {
       messages[id] = messages[id] ?? []
     }
     Task { await flushOutbox() }
+  }
+
+  /// Forwarded into a chat made for them.
+  public func forwardToNewChat(_ list: [Message]) async -> Chat? {
+    guard let c = await newChat() else { return nil }
+    forward(list, to: [c.id])
+    return c
   }
 
   /// "Chat about these": one new chat that knows the chosen chats. The same choice twice gives the same chat.

@@ -169,7 +169,7 @@ struct AttachmentsView: View {
         .resizable().frame(width: 36, height: 36)
       VStack(alignment: .leading, spacing: 1) {
         Text(a.name).lineLimit(1).truncationMode(.middle)
-        Text(a.missing ? "No longer on the server" : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))
+        Text(a.missing ? String(localized: "No longer on the server") : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))
           .font(.caption).foregroundStyle(.secondary)
       }
     }
@@ -214,6 +214,8 @@ struct ChatImage: View {
   static let maxHeight: CGFloat = 640
   @State private var image: NSImage?
   @State private var failed = false
+  /// Not downloaded by itself (Settings ▸ Storage ▸ Download files automatically): waits for a click.
+  @State private var held = false
 
   private var aspect: CGFloat {
     if let s = image?.size, s.width > 0, s.height > 0 { return s.width / s.height }
@@ -237,7 +239,15 @@ struct ChatImage: View {
         Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
       } else {
         Rectangle().fill(Color.primary.opacity(0.06))
-          .overlay { if failed { Image(systemName: "photo").font(.title).foregroundStyle(.secondary) } else { ProgressView().controlSize(.small) } }
+          .overlay {
+            if held {
+              Button { held = false; Task { await load(force: true) } } label: {
+                Label(attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: attachment.size, countStyle: .file) : String(localized: "Download"),
+                      systemImage: "arrow.down.circle")
+              }
+              .buttonStyle(.bordered)
+            } else if failed { Image(systemName: "photo").font(.title).foregroundStyle(.secondary) } else { ProgressView().controlSize(.small) }
+          }
       }
     }
     .frame(maxWidth: s.width)
@@ -247,8 +257,12 @@ struct ChatImage: View {
     .task(id: attachment.fileId) { await load() }
   }
 
-  private func load() async {
+  private func load(force: Bool = false) async {
     guard image == nil else { return }
+    if !force, !FileCache.shared.has(fileId: attachment.fileId, name: attachment.name), !Prefs.shared.autoDownload.allows(size: attachment.size) {
+      held = true
+      return
+    }
     guard let url = try? await FileCache.shared.url(fileId: attachment.fileId, name: attachment.name, backend: backend),
           let img = NSImage(contentsOf: url) else { failed = true; return }
     // The point size of the picture at the screen's scale (a 2x screenshot draws at half its pixel width, as in Preview).

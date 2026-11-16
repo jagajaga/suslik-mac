@@ -13,7 +13,7 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
 
 /// Everything the app asks the server for. `GatewayClient` talks to suslik-gateway; `DemoBackend` is the
 /// in-process demo used by `--demo` launches, screenshots and UI tests.
-public protocol Backend: SectionsBackend {
+public protocol Backend: SectionsBackend, AccountBackend {
   func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session
   func chats() async throws -> [Chat]
   /// The folders and the AI's pending suggestions about them.
@@ -77,7 +77,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     session = URLSession(configuration: cfg)
   }
 
-  private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: Any? = nil) throws -> URLRequest {
+  func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: Any? = nil) throws -> URLRequest {
     var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
     if !query.isEmpty { comps.queryItems = query }
     var r = URLRequest(url: comps.url!)
@@ -101,7 +101,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return data
   }
 
-  private func decode<T: Decodable>(_ t: T.Type, _ data: Data, key: String? = nil) throws -> T {
+  func decode<T: Decodable>(_ t: T.Type, _ data: Data, key: String? = nil) throws -> T {
     if let key {
       let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
       let sub = try JSONSerialization.data(withJSONObject: obj[key] ?? [])

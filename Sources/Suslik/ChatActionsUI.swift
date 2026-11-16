@@ -75,6 +75,8 @@ struct ChatCommands: Commands {
         .keyboardShortcut("l", modifiers: [.command, .shift])
       }
       .disabled(chat == nil)
+      Divider()
+      ChatToolButtons(chat: chat)
     }
     CommandGroup(replacing: .textEditing) {
       Menu("Find") {

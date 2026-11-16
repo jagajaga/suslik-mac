@@ -1,0 +1,220 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import SuslikKit
+
+/// suslik:// links from other apps, notifications, the bot's inbox and replies: Settings opens here, everything else
+/// goes to the main window as a `.suslikShow` target (RootView.show and the sections).
+@MainActor
+enum DeepLinks {
+  /// A suslik:// link, or an https:// one (opened in the browser).
+  static func open(_ s: String) {
+    if let link = DeepLink(string: s) { route(link) }
+    else if let u = URL(string: s), u.scheme == "https" || u.scheme == "http" { NSWorkspace.shared.open(u) }
+  }
+
+  static func route(_ link: DeepLink) {
+    if case .settings(let page) = link { SettingsRouter.shared.open(page: page); return }
+    MainWindow.show()
+    // The window may be opening: let RootView subscribe first.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+      NotificationCenter.default.post(name: .suslikShow, object: link.showTarget)
+    }
+  }
+}
+
+/// The Settings window's tabs; suslik://settings/<page> picks one (the phone's page names map onto them).
+enum SettingsTab: String, CaseIterable, Hashable {
+  case account, general, notifications, devices, readAloud, storage, secure, advanced
+
+  init(page: String?) {
+    switch page?.lowercased() {
+    case "passkeys", "account": self = .account
+    case "devices": self = .devices
+    case "notifications": self = .notifications
+    case "read-aloud", "readaloud", "tts": self = .readAloud
+    case "storage": self = .storage
+    case let p? where p.hasPrefix("secure"): self = .secure
+    case "updates", "advanced", "diagnostics": self = .advanced
+    case "interface", "themes", "general", "chats": self = .general
+    default: self = .account
+    }
+  }
+}
+
+@MainActor @Observable
+final class SettingsRouter {
+  static let shared = SettingsRouter()
+  var tab: SettingsTab = .account
+  /// SwiftUI's openSettings, kept by the main window's content.
+  @ObservationIgnored var openSettings: (() -> Void)?
+
+  func open(page: String?) {
+    if page != nil { tab = SettingsTab(page: page) }
+    NSApp.activate()
+    openSettings?()
+  }
+}
+
+/// Keeps the scene's openSettings action where AppKit callbacks (deep links) can reach it.
+struct CatchOpenSettings: ViewModifier {
+  @Environment(\.openSettings) private var openSettings
+  func body(content: Content) -> some View {
+    content.onAppear { SettingsRouter.shared.openSettings = { openSettings() } }
+  }
+}
+
+// MARK: diagnostics
+
+/// What this Mac tells the server about itself (version, system, notifications), on launch and on every activation
+/// when it changed (the gateway's diagnostics, as the phone's SusDiagnostics).
+@MainActor
+enum DiagnosticsReporter {
+  private static var gate = DiagnosticsGate()
+  private static var sending = false
+
+  static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
+  static var appBuild: Int? {
+    (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?.split(separator: ".").last.flatMap { Int($0) }
+  }
+
+  static var macModel: String {
+    var size = 0
+    sysctlbyname("hw.model", nil, &size, nil, 0)
+    var buf = [CChar](repeating: 0, count: max(size, 1))
+    sysctlbyname("hw.model", &buf, &size, nil, 0)
+    let hw = String(cString: buf)
+    let v = ProcessInfo.processInfo.operatingSystemVersion
+    return "\(hw.isEmpty ? "Mac" : hw) · macOS \(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")
+  }
+
+  static func collect(cacheBytes: Int64) -> Diagnostics {
+    let n = Notifier.shared
+    let auto: String = switch Prefs.shared.autoDownload {
+    case .always: "always"
+    case .never: "never"
+    case .upTo(let mb): "upTo\(mb)MB"
+    }
+    return Diagnostics(appVersionName: appVersion, appVersionCode: appBuild, model: macModel,
+                       notificationsPermission: n.authorization == .authorized || n.authorization == .provisional,
+                       notificationsEnabled: n.alertsOn, backgroundConnection: true,
+                       files: ["platform": .string("macOS"), "autoDownloadMode": .string(auto), "cacheBytes": .number(Double(cacheBytes))])
+  }
+
+  /// The report as it would go now (Settings ▸ Advanced shows it).
+  static func current() async -> Diagnostics {
+    await Notifier.shared.refreshStatus()
+    return collect(cacheBytes: await CacheInfo.size())
+  }
+
+  static func report(_ store: Store?, force: Bool = false) {
+    guard let store, !sending else { return }
+    sending = true
+    Task {
+      defer { sending = false }
+      let d = await current()
+      guard force || gate.due(d) else { return }
+      if (try? await store.backend.reportDiagnostics(d)) != nil { gate.sent(d) }
+    }
+  }
+}
+
+// MARK: cache
+
+/// ~/Library/Caches/Suslik: downloaded files and pictures (chats and messages live on the server).
+enum CacheInfo {
+  static var root: URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik", isDirectory: true)
+  }
+
+  static func size() async -> Int64 { await Task.detached(priority: .utility) { sizeNow() }.value }
+
+  nonisolated static func sizeNow() -> Int64 {
+    var total: Int64 = 0
+    let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
+    guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys) else { return 0 }
+    while let u = e.nextObject() as? URL {
+      guard let v = try? u.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
+      total += Int64(v.totalFileAllocatedSize ?? 0)
+    }
+    return total
+  }
+
+  /// Removes the downloaded files (not files shared into a chat and still waiting in its composer).
+  static func clear() async {
+    await Task.detached(priority: .utility) {
+      let fm = FileManager.default
+      for u in (try? fm.contentsOfDirectory(at: CacheInfo.root, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent != "shared" {
+        try? fm.removeItem(at: u)
+      }
+    }.value
+  }
+}
+
+// MARK: the Chat menu
+
+/// A chat and the store it lives in, for the Chat menu's tools.
+struct FocusedChat {
+  let store: Store
+  let chat: Chat
+}
+
+/// Chat ▸ Export as Markdown…, New Picture, Use Emoji Only (in ChatCommands' Chat menu).
+struct ChatToolButtons: View {
+  let chat: Chat?
+
+  private var focused: FocusedChat? {
+    guard let chat, let store = AppModel.shared?.store else { return nil }
+    return FocusedChat(store: store, chat: store.chat(chat.id) ?? chat)
+  }
+
+  var body: some View {
+    Button("Export as Markdown…") { if let focused { ChatTools.export(focused) } }
+      .keyboardShortcut("e", modifiers: [.command, .shift])
+      .disabled(chat == nil)
+    Button("New Picture") { if let focused { ChatTools.newPicture(focused) } }
+      .disabled(chat == nil || chat?.readOnly == true)
+    Button("Use Emoji Only") { if let focused { ChatTools.emojiOnly(focused) } }
+      .disabled(chat?.avatar.fileId == nil)
+  }
+}
+
+@MainActor
+enum ChatTools {
+  /// GET /chats/:id/export, then a save panel with the server's file name.
+  static func export(_ f: FocusedChat) {
+    Task {
+      do {
+        let e = try await f.store.backend.exportChat(chatId: f.chat.id)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = e.filename
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try Data(e.markdown.utf8).write(to: url, options: .atomic)
+      } catch { fail(String(localized: "The chat could not be exported"), error) }
+    }
+  }
+
+  static func newPicture(_ f: FocusedChat) {
+    Task {
+      do { try await f.store.backend.regenerateAvatar(chatId: f.chat.id) }
+      catch { fail(String(localized: "No new picture"), error) }
+    }
+  }
+
+  static func emojiOnly(_ f: FocusedChat) {
+    Task {
+      do { try await f.store.backend.useEmojiAvatar(chatId: f.chat.id) }
+      catch { fail(String(localized: "The picture was not changed"), error) }
+    }
+  }
+
+  static func fail(_ title: String, _ error: Error) {
+    let a = NSAlert()
+    a.messageText = title
+    a.informativeText = (error as? GatewayError)?.message ?? error.localizedDescription
+    a.alertStyle = .warning
+    a.runModal()
+  }
+}

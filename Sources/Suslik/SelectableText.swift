@@ -190,10 +190,10 @@ final class MessageTextView: NSTextView {
       }
     }
     if !selected.isEmpty, actions != nil {
-      let comment = NSMenuItem(title: "Comment…", action: #selector(commentOnSelection), keyEquivalent: "")
+      let comment = NSMenuItem(title: String(localized: "Comment…"), action: #selector(commentOnSelection), keyEquivalent: "")
       comment.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
       comment.target = self
-      let quote = NSMenuItem(title: "Reply with Quote", action: #selector(replyWithQuote), keyEquivalent: "")
+      let quote = NSMenuItem(title: String(localized: "Reply with Quote"), action: #selector(replyWithQuote), keyEquivalent: "")
       quote.image = NSImage(systemSymbolName: "arrowshape.turn.up.left", accessibilityDescription: nil)
       quote.target = self
       menu.insertItem(comment, at: 0)

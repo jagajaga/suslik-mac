@@ -135,14 +135,14 @@ struct InboxDetail: View {
   }
 
   private var openTitle: String {
-    guard let t = item.target, let url = URL(string: t) else { return "Open Chat" }
+    guard let t = item.target, let url = URL(string: t) else { return String(localized: "Open Chat") }
     switch SuslikLink(url) {
-    case .meeting: return "Open Meeting"
-    case .person: return "Open Person"
-    case .note: return "Open Note"
-    case .chat: return "Open Chat"
-    case .skill: return "Open Skill"
-    case .inbox, nil: return url.scheme?.hasPrefix("http") == true ? "Open Link" : "Open"
+    case .meeting: return String(localized: "Open Meeting")
+    case .person: return String(localized: "Open Person")
+    case .note: return String(localized: "Open Note")
+    case .chat: return String(localized: "Open Chat")
+    case .skill: return String(localized: "Open Skill")
+    case .inbox, nil: return url.scheme?.hasPrefix("http") == true ? String(localized: "Open Link") : String(localized: "Open")
     }
   }
 

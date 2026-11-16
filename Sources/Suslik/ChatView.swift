@@ -77,6 +77,7 @@ struct ChatView: View {
         if let target = SourceLink(url: url, title: "")?.showTarget {
           NotificationCenter.default.post(name: .suslikShow, object: target); return .handled
         }
+        if let link = DeepLink(url) { DeepLinks.route(link); return .handled }
         return .systemAction
       }
     })
@@ -494,7 +495,7 @@ struct Meta: View {
       case "sending": Image(systemName: "clock")
       case "waiting": Label("waiting for the bot", systemImage: "hourglass")
       case "failed":
-        Label(message.deliveryError?.error ?? "Not sent", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+        Label(message.deliveryError?.error ?? String(localized: "Not sent"), systemImage: "exclamationmark.circle").foregroundStyle(.red)
         if let cid = message.clientId {
           Button("Resend") { store.retry(clientId: cid) }.buttonStyle(.link)
           Button("Delete") { store.discard(clientId: cid) }.buttonStyle(.link).help("Give up on this message")
@@ -557,7 +558,7 @@ struct ThinkingView: View {
       Button { withAnimation(.snappy) { expanded.toggle() } } label: {
         HStack(spacing: 8) {
           ProgressView().controlSize(.small)
-          Text(activity.steps.last(where: { $0.status == "running" })?.label ?? "Thinking…").lineLimit(1)
+          Text(activity.steps.last(where: { $0.status == "running" })?.label ?? String(localized: "Thinking…")).lineLimit(1)
           Spacer()
           Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
         }
@@ -755,7 +756,7 @@ struct CommentsTray: View {
       Button { withAnimation(.snappy) { open.toggle() } } label: {
         HStack(spacing: 6) {
           Image(systemName: "text.bubble")
-          Text(comments.count == 1 ? "1 comment" : "\(comments.count) comments").fontWeight(.semibold)
+          Text("\(comments.count) comments").fontWeight(.semibold)
           Text("· sent with your next message").foregroundStyle(.secondary)
           Spacer()
           Image(systemName: open ? "chevron.down" : "chevron.up").foregroundStyle(.secondary)

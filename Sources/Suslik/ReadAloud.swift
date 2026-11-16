@@ -48,9 +48,12 @@ final class ReadAloud: NSObject {
     phase = .loading
     progress = 0
     let text = Markdown.speechText(m.text)
+    // Settings ▸ Read Aloud: the Mac's own voice, or ElevenLabs in the chosen voice.
+    let choice = Prefs.shared.readAloud
+    if choice.engine == .system { speakWithMac(text); return }
     loading = Task {
       do {
-        let data = try await backend.speech(chatId: m.chatId, messageId: m.id)
+        let data = try await backend.speech(chatId: m.chatId, messageId: m.id, voice: choice.voiceId)
         guard !Task.isCancelled, self.messageId == m.id else { return }
         let p = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.mp3.rawValue)
         p.delegate = self
@@ -166,10 +169,10 @@ struct ReadAloudButton: View {
 
   private func help(_ phase: ReadAloud.Phase) -> String {
     switch phase {
-    case .idle: "Read Aloud"
-    case .loading: "Getting the voice… (click to cancel)"
-    case .playing: (reader.usingSystemVoice ? "Reading with the Mac's voice. " : "") + "Pause (⌥-click to stop)"
-    case .paused: "Resume (⌥-click to stop)"
+    case .idle: String(localized: "Read Aloud")
+    case .loading: String(localized: "Getting the voice… (click to cancel)")
+    case .playing: (reader.usingSystemVoice ? String(localized: "Reading with the Mac's voice. ") : "") + String(localized: "Pause (⌥-click to stop)")
+    case .paused: String(localized: "Resume (⌥-click to stop)")
     }
   }
 }

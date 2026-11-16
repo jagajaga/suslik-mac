@@ -151,7 +151,7 @@ struct CardView: View {
     Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
       ForEach(card.fields) { f in
         GridRow {
-          Text(f.label + (f.required ? "" : " (optional)")).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+          Text(f.required ? f.label : String(localized: "\(f.label) (optional)")).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
           field(f)
         }
       }
@@ -194,7 +194,7 @@ struct CardView: View {
         } label: {
           HStack(spacing: 6) {
             if sending { ProgressView().controlSize(.small) }
-            Text(card.kind == "checklist" ? "\(card.submitLabel) \(checked.count)" : card.submitLabel)
+            Text(verbatim: card.kind == "checklist" ? "\(card.submitLabel) \(checked.count)" : card.submitLabel)
           }
         }
         .buttonStyle(.borderedProminent)

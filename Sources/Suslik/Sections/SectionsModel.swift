@@ -8,11 +8,11 @@ enum SectionPlace: String, CaseIterable, Hashable {
 
   var title: String {
     switch self {
-    case .inbox: "Inbox"
-    case .meetings: "Meetings"
-    case .people: "People"
-    case .notes: "Notes"
-    case .map: "Map"
+    case .inbox: String(localized: "Inbox")
+    case .meetings: String(localized: "Meetings")
+    case .people: String(localized: "People")
+    case .notes: String(localized: "Notes")
+    case .map: String(localized: "Map")
     }
   }
 
@@ -55,8 +55,8 @@ final class Sections {
 
   static func message(_ e: Error) -> String {
     if let g = e as? GatewayError {
-      if g.status == 403 { return "Only the owner can see this." }
-      if g.status == 501 || g.status == 503 { return "This is not set up on the server." }
+      if g.status == 403 { return String(localized: "Only the owner can see this.") }
+      if g.status == 501 || g.status == 503 { return String(localized: "This is not set up on the server.") }
       return g.message
     }
     return e.localizedDescription

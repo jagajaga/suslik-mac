@@ -103,12 +103,12 @@ struct FoldersView: View {
   var body: some View {
     List(selection: Binding<Place?>(get: { place }, set: { if let p = $0 { place = p } })) {
       Section {
-        FolderRow(title: "All Chats", icon: "bubble.left.and.bubble.right", emoji: nil, unread: store.unread(inFolder: nil)).tag(Place.all)
-        FolderRow(title: "Archive", icon: "archivebox", emoji: nil, unread: 0).tag(Place.archive)
-        FolderRow(title: "Favourites", icon: "star", emoji: nil, unread: 0).tag(Place.favourites)
-        FolderRow(title: "Files", icon: "folder", emoji: nil, unread: 0).tag(Place.files)
+        FolderRow(title: String(localized: "All Chats"), icon: "bubble.left.and.bubble.right", emoji: nil, unread: store.unread(inFolder: nil)).tag(Place.all)
+        FolderRow(title: String(localized: "Archive"), icon: "archivebox", emoji: nil, unread: 0).tag(Place.archive)
+        FolderRow(title: String(localized: "Favourites"), icon: "star", emoji: nil, unread: 0).tag(Place.favourites)
+        FolderRow(title: String(localized: "Files"), icon: "folder", emoji: nil, unread: 0).tag(Place.files)
         if !store.suggestions.isEmpty || place == .suggestions {
-          FolderRow(title: "Suggestions", icon: "sparkles", emoji: nil, unread: store.suggestions.count).tag(Place.suggestions)
+          FolderRow(title: String(localized: "Suggestions"), icon: "sparkles", emoji: nil, unread: store.suggestions.count).tag(Place.suggestions)
             .help("Folder changes Суслик suggests")
         }
       }
@@ -232,7 +232,7 @@ struct ChatRow: View {
       // Unread as in Mail and Messages: a dot before the row (grey when muted), not a count bubble.
       Circle().fill(unread ? (chat.muted ? Color.secondary : Color.accentColor) : Color.clear)
         .frame(width: 8, height: 8)
-        .accessibilityLabel(unread ? "Unread" : "")
+        .accessibilityLabel(unread ? String(localized: "Unread") : "")
       AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 40)
         .padding(.trailing, 4)
       VStack(alignment: .leading, spacing: 2) {
@@ -273,7 +273,7 @@ struct ChatRow: View {
       t = t + Text(Image(systemName: photos ? "photo" : "doc")) + Text(" ")
       if m.text.isEmpty {
         let n = m.attachments.count
-        return t + Text(photos ? (n == 1 ? "Photo" : "\(n) photos") : (n == 1 ? a.name : "\(n) files"))
+        return t + Text(photos ? String(localized: "\(n) photos") : (n == 1 ? a.name : String(localized: "\(n) files")))
       }
     }
     return t + Text(Markdown.preview(m.text))
