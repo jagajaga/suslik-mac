@@ -1,4 +1,6 @@
 import Foundation
+import AVFoundation
+import ImageIO
 
 public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var status: Int
@@ -50,6 +52,13 @@ public protocol Backend: Sendable {
   func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat
   func dossier(pid: String) async throws -> PersonDossier
   func meeting(id: String) async throws -> MeetingDetail
+  /// Read aloud (POST /api/v1/tts, owner only): the reply's speech as MP3. Throws when the server refuses (not the owner,
+  /// over the day's limit, no key): the app then speaks with the Mac's own voice.
+  func speech(chatId: Int64, messageId: Int64) async throws -> Data
+  /// A widget's HTML document (GET /api/v1/chats/:id/widgets/:widgetId).
+  func widgetDocument(chatId: Int64, widgetId: String) async throws -> String
+  /// A widget's result the owner confirmed, sent to the chat as his message (POST .../widgets/:widgetId/result).
+  func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message
   /// Live events until the stream ends or fails; the caller reconnects.
   func events() -> AsyncThrowingStream<LiveEvent, Error>
 }
@@ -220,8 +229,11 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   /// Resumable upload (POST /api/v1/uploads, then PATCH chunks with Upload-Offset), as the Android app does.
   public func upload(fileURL: URL, mimeType: String) async throws -> Attachment {
     let data = try Data(contentsOf: fileURL)
+    // A picture's size and a recording's length go with it, so other devices lay the message out before downloading.
+    let meta = FileMeta.of(fileURL, mimeType: mimeType)
     let created = try await call(try request("api/v1/uploads", method: "POST", json: [
-      "name": fileURL.lastPathComponent, "mimeType": mimeType, "size": data.count, "width": 0, "height": 0, "duration": 0,
+      "name": fileURL.lastPathComponent, "mimeType": mimeType, "size": data.count, "width": meta.width, "height": meta.height,
+      "duration": meta.duration,
     ]))
     let obj = try JSONSerialization.jsonObject(with: created) as? [String: Any] ?? [:]
     guard let id = obj["fileId"] as? String else { throw GatewayError(status: 500, message: "No file id") }
@@ -236,10 +248,34 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       let st = try JSONSerialization.jsonObject(with: try await call(r)) as? [String: Any] ?? [:]
       offset = (st["offset"] as? NSNumber)?.intValue ?? end
     }
-    return Attachment(fileId: id, name: obj["name"] as? String ?? fileURL.lastPathComponent, mimeType: mimeType, size: Int64(data.count))
+    var a = Attachment(fileId: id, name: obj["name"] as? String ?? fileURL.lastPathComponent, mimeType: mimeType, size: Int64(data.count),
+                       width: meta.width, height: meta.height)
+    a.duration = meta.duration
+    return a
   }
 
   public func fileData(fileId: String) async throws -> Data { try await call(try request("api/v1/files/\(fileId)")) }
+
+  public func speech(chatId: Int64, messageId: Int64) async throws -> Data {
+    var r = try request("api/v1/tts", method: "POST", json: ["chatId": chatId, "messageId": messageId])
+    r.timeoutInterval = 120
+    return try await call(r)
+  }
+
+  public func widgetDocument(chatId: Int64, widgetId: String) async throws -> String {
+    let id = widgetId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? widgetId
+    let obj = try JSONSerialization.jsonObject(with: try await call(try request("api/v1/chats/\(chatId)/widgets/\(id)"))) as? [String: Any]
+    guard let html = obj?["html"] as? String else { throw GatewayError(status: 500, message: "No document in the answer") }
+    return html
+  }
+
+  public func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message {
+    let id = widgetId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? widgetId
+    let data = try await call(try request("api/v1/chats/\(chatId)/widgets/\(id)/result", method: "POST", json: ["text": text, "clientId": clientId]))
+    var m = try decode(Message.self, data, key: "message")
+    m.chatId = chatId
+    return m
+  }
 
   public func answerCard(chatId: Int64, cardId: String, clientId: String, reply: CardReply, card: Card) async throws -> (card: Card, message: Message) {
     var body = reply.json(for: card)
@@ -325,5 +361,29 @@ public extension Backend {
   /// An ordinary message (no prompt for the bot).
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message {
     try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: nil)
+  }
+}
+
+/// What the upload announces besides name and size: a picture's pixel size, a recording's whole seconds.
+public struct FileMeta: Equatable, Sendable {
+  public var width = 0
+  public var height = 0
+  public var duration = 0
+
+  public static func of(_ url: URL, mimeType: String) -> FileMeta {
+    var m = FileMeta()
+    if mimeType.hasPrefix("image/"), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+       let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+      let w = (p[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+      let h = (p[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+      // EXIF orientations 5-8 are turned a quarter: the picture shows the other way round.
+      let turned = ((p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+      (m.width, m.height) = turned ? (h, w) : (w, h)
+    } else if mimeType == "audio/ogg", let d = try? Data(contentsOf: url), let s = OggOpus.duration(ofOgg: d) {
+      m.duration = Int(s.rounded())
+    } else if mimeType.hasPrefix("audio/") || mimeType.hasPrefix("video/"), let f = try? AVAudioFile(forReading: url) {
+      m.duration = Int((Double(f.length) / f.processingFormat.sampleRate).rounded())
+    }
+    return m
   }
 }
