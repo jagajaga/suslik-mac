@@ -28,3 +28,21 @@ import Testing
     #expect(own.isEmpty, "Use SelectionSummary for a selection's detail column:\n\(own.joined(separator: "\n"))")
   }
 }
+
+/// The floating panels (Ask Суслик, the ⌘K search) are one card: `floatingCard()`. This fails when one builds its own
+/// glass card. feature: search.universal
+@Suite struct FloatingCardGuardTests {
+  @Test func everyFloatingPanelUsesTheSharedCard() throws {
+    var own: [String] = []
+    for f in SelectionSummaryGuardTests.swiftFiles() {
+      let lines = try String(contentsOf: f, encoding: .utf8).components(separatedBy: "\n")
+      for (i, l) in lines.enumerated() where l.contains(".glassEffect(.regular, in: .rect(cornerRadius: 26))") || l.contains("glassEffect(.regular, in: .rect(cornerRadius: 26))") {
+        if !(f.lastPathComponent == "QuickAsk.swift" && lines[max(0, i - 1)].contains("func floatingCard")) { own.append("\(f.lastPathComponent):\(i + 1)") }
+      }
+      if ["QuickAsk.swift", "SearchPalette.swift"].contains(f.lastPathComponent) {
+        #expect(lines.contains { $0.contains(".floatingCard()") }, "\(f.lastPathComponent) should use floatingCard()")
+      }
+    }
+    #expect(own.isEmpty, "Use floatingCard() for a floating panel's card:\n\(own.joined(separator: "\n"))")
+  }
+}

@@ -228,7 +228,28 @@ public final class Store {
 
   /// [markRead] false: a preview (Suggestions): the messages load, but nothing is marked read and replies arriving in it
   /// stay unread (owner: never mark read what he has not read).
-  public func open(_ chatId: Int64, markRead: Bool = true) async {
+  /// [shownUpTo]: opened at an older message (a search hit, Show in Chat): read only as far as that message, the rest
+  /// when he scrolls down to it (ChatView calls this again without it). feature: search.universal
+  public func open(_ chatId: Int64, markRead: Bool = true, shownUpTo: Int64? = nil) async {
+    if let shown = shownUpTo, markRead {
+      if messages[chatId] == nil {
+        do {
+          let page = try await backend.messages(chatId: chatId, before: nil, limit: 50)
+          messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
+          hasOlder[chatId] = page.hasMore
+        } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+      }
+      let last = messages[chatId]?.last(where: { $0.id > 0 })?.id ?? 0
+      if shown < last {
+        if let held = chat(chatId), shown > held.lastReadId {
+          try? await backend.markRead(chatId: chatId, messageId: shown)
+          let left = messages[chatId]?.filter { $0.id > shown && $0.fromBot && !$0.streaming }.count ?? 0
+          for i in chats.indices where chats[i].id == chatId { chats[i].lastReadId = shown; chats[i].unreadCount = min(chats[i].unreadCount, left) }
+          for i in archived.indices where archived[i].id == chatId { archived[i].lastReadId = shown; archived[i].unreadCount = min(archived[i].unreadCount, left) }
+        }
+        return
+      }
+    }
     if markRead { visibleChatId = chatId }
     if messages[chatId] == nil {
       do {

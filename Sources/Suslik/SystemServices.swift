@@ -11,6 +11,8 @@ enum DeepLinks {
   /// A suslik:// link, or an https:// one (opened in the browser).
   static func open(_ s: String) {
     if let link = DeepLink(string: s) { route(link) }
+    // Links only the search hands out (suslik://file, folder, chat/new ...): feature: search.universal
+    else if let link = SuslikLink(string: s) { SearchPalette.route(link) }
     else if let u = URL(string: s), u.scheme == "https" || u.scheme == "http" { NSWorkspace.shared.open(u) }
   }
 
@@ -35,9 +37,9 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case "notifications": self = .notifications
     case "read-aloud", "readaloud", "tts": self = .readAloud
     case "storage": self = .storage
-    case let p? where p.hasPrefix("secure"): self = .secure
+    case let p? where p.hasPrefix("secure") || p == "secrets": self = .secure
     case "updates", "advanced", "diagnostics": self = .advanced
-    case "interface", "themes", "general", "chats": self = .general
+    case "interface", "themes", "general", "chats", "appearance": self = .general
     default: self = .account
     }
   }

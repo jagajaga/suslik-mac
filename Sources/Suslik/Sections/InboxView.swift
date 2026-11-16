@@ -181,7 +181,7 @@ struct InboxDetail: View {
     case .note: return String(localized: "Open Note")
     case .chat: return String(localized: "Open Chat")
     case .skill: return String(localized: "Open Skill")
-    case .inbox, nil: return url.scheme?.hasPrefix("http") == true ? String(localized: "Open Link") : String(localized: "Open")
+    default: return url.scheme?.hasPrefix("http") == true ? String(localized: "Open Link") : String(localized: "Open")
     }
   }
 
