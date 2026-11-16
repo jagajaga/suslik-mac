@@ -618,7 +618,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     guard let id = r.message else {
       pending = nil
       following = true
-      scrollTo(maxY, animated: r.animated)
+      scrollTo(maxY, animated: r.animated, toEnd: true)
       return
     }
     guard let item = table.item(stableId: AnyHashable(id)), item.index > 0 else { return }
@@ -635,11 +635,18 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     scrollTo(y, animated: r.animated)
   }
 
-  private func scrollTo(_ y: CGFloat, animated: Bool) {
+  /// [toEnd]: the end is what was asked for, wherever it is once the scroll gets there. His own message scrolls to the
+  /// end smoothly, and the bot's activity card and the first words of its reply arrive while that scroll is on its way:
+  /// stopping where the end was left the reply growing under the composer, no longer followed.
+  private func scrollTo(_ y: CGFloat, animated: Bool, toEnd: Bool = false) {
     let y = min(max(-table.contentInsets.top, y), maxY).rounded()
     if animated {
       table.clipView.scroll(to: NSPoint(x: 0, y: y), animated: true) { [weak self] _ in
-        MainActor.assumeIsolated { self?.scrolled() }
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          if toEnd, self.following { self.snapToEnd() }
+          self.scrolled()
+        }
       }
     } else {
       set(y)
