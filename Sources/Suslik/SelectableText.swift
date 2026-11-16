@@ -233,8 +233,16 @@ final class MessageTextView: NSTextView {
     isRichText = true
     importsGraphics = false
     drawsBackground = false
-    linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
+    linkTextAttributes = MessageTextView.linkLook(onBubble: !shown.spec.fromBot)
     needsDisplay = true
+  }
+
+  /// How a link is drawn: in the accent colour in a reply; white and underlined in his own bubble, which is the accent
+  /// colour itself (a link he sent was blue on blue: two blank lines in the bubble, Looks run 43953860867,
+  /// 44-long-message).
+  static func linkLook(onBubble: Bool) -> [NSAttributedString.Key: Any] {
+    onBubble ? [.foregroundColor: NSColor.white, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
+             : [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
   }
 
   /// A selection made in the text shown before: cleared now on screen, or once back in a window. Only an actual
