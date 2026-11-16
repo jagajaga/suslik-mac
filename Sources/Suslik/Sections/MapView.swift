@@ -82,7 +82,9 @@ struct MeetingsMap: View {
           .padding(14)
           .frame(maxWidth: 420)
           .glassEffect(.regular, in: .rect(cornerRadius: 16))
-          .padding(16)
+          // Above MapKit's own row along the bottom (the Maps mark and Legal on the left, the zoom buttons on the right),
+          // which the card covered (Looks run 43967703110, 31-map at 900).
+          .padding([.horizontal, .top], 16).padding(.bottom, 40)
         }
       }
       .navigationTitle("Map")
