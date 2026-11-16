@@ -116,6 +116,17 @@ struct InboxDetail: View {
   @State private var reply = ""
   @State private var busy = false
 
+  private func when(_ style: Date.FormatStyle.DateStyle) -> some View {
+    Text(Date(timeIntervalSince1970: item.createdAt).formatted(date: style, time: .shortened)).lineLimit(1)
+  }
+
+  @ViewBuilder private func important(dot: Bool) -> some View {
+    if item.high {
+      if dot { Text("·") }
+      Label("Important", systemImage: "exclamationmark.circle.fill").foregroundStyle(.red).lineLimit(1)
+    }
+  }
+
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
@@ -123,9 +134,13 @@ struct InboxDetail: View {
           Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 52, emoji: true)
           VStack(alignment: .leading, spacing: 4) {
             Text(item.title).font(.title2.weight(.semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-              Text(Date(timeIntervalSince1970: item.createdAt).formatted(date: .complete, time: .shortened))
-              if item.high { Text("·"); Label("Important", systemImage: "exclamationmark.circle.fill").foregroundStyle(.red) }
+            // The whole date where it fits on one line, a shorter one where not, and "Important" under it last: wrapped,
+            // the date took two lines and left the dot alone between them (Looks run 43967703110, 25-inbox at 900,
+            // English and Russian).
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: 6) { when(.complete); important(dot: true) }
+              HStack(spacing: 6) { when(.abbreviated); important(dot: true) }
+              VStack(alignment: .leading, spacing: 2) { when(.abbreviated); important(dot: false) }
             }
             .font(.callout).foregroundStyle(.secondary)
           }
