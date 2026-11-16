@@ -348,7 +348,7 @@ struct Badge: View {
   var body: some View {
     ZStack {
       if emoji {
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill((Color(hex: color) ?? .gray).opacity(0.22))
+        Badge.tile(size).fill((Color(hex: color) ?? .gray).opacity(0.22))
         Text(text).font(.system(size: size * 0.52))
       } else {
         Circle().fill(Color(hex: color) ?? .gray)
@@ -357,6 +357,9 @@ struct Badge: View {
     }
     .frame(width: size, height: size)
   }
+
+  /// The shape of an emoji badge of [size] (a stack of them rings each in this shape: `selectionStackIcon(in:)`).
+  static func tile(_ size: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous) }
 
   /// A stable colour for a person or voice id.
   static func color(_ id: String) -> String {

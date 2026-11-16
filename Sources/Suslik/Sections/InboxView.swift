@@ -205,7 +205,7 @@ struct InboxSelection: View {
     let picked = sections.inbox.filter { ids.contains($0.id) }
     SelectionSummary(title: String(localized: "\(picked.count) Notifications Selected"), lines: picked.map(\.title)) {
       ForEach(picked.prefix(5)) { item in
-        Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 54, emoji: true).selectionStackIcon()
+        Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 54, emoji: true).selectionStackIcon(in: Badge.tile(54))
       }
     } actions: {
       HStack(spacing: 10) {
