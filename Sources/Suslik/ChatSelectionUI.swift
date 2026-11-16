@@ -107,6 +107,42 @@ struct ChatsFolderMenu: View {
   }
 }
 
+/// Add to Folder among the detail column's buttons: a button as wide as its neighbours, its symbol and words set as
+/// theirs, that opens the folders as a menu. (SwiftUI's Menu as a button keeps a narrower size of its own in the grid
+/// and sets the symbol against the words: Looks run 43949826956, 34-chats-selected.)
+struct ChatsFolderButton: View {
+  let store: Store
+  let ids: [Int64]
+
+  var body: some View {
+    Button { menu().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) } label: {
+      HStack(spacing: 6) {
+        Label("Add to Folder", systemImage: "folder.badge.plus")
+        Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+      }
+      .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.bordered).controlSize(.large)
+  }
+
+  /// The same items as ChatsFolderMenu: every folder (checked and dimmed when all the chats are in it), then a new one.
+  private func menu() -> NSMenu {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    let folders = store.folders.filter { $0.id > 0 }
+    for f in folders {
+      let all = ids.allSatisfy { f.chatIds.contains($0) }
+      let item = ClosureMenuItem("\(f.emoji) \(f.title)") { ChatsAction(ids: ids, kind: .folder(f.id)).post() }
+      item.state = all ? .on : .off
+      item.isEnabled = !all
+      menu.addItem(item)
+    }
+    if !folders.isEmpty { menu.addItem(.separator()) }
+    menu.addItem(ClosureMenuItem(String(localized: "New Folder with These Chats…")) { ChatsAction(ids: ids, kind: .newFolder).post() })
+    return menu
+  }
+}
+
 /// The detail column while several chats are selected: how many, which, and what can be done with them.
 struct ChatsSelectedView: View {
   let store: Store
@@ -127,8 +163,7 @@ struct ChatsSelectedView: View {
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 210), spacing: 8)], spacing: 8) {
         let items = ChatsActionItem.all(selection)
         ForEach(items.prefix(3)) { item in button(item) }
-        ChatsFolderMenu(store: store, ids: selection.ids)
-          .menuStyle(.button).buttonStyle(.bordered).controlSize(.large)
+        ChatsFolderButton(store: store, ids: selection.ids)
         ForEach(items.suffix(2)) { item in button(item) }
       }
       .frame(maxWidth: 660)
