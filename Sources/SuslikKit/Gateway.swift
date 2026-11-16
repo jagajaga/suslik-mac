@@ -31,6 +31,13 @@ public protocol Backend: Sendable {
   /// [prompt]: what the bot gets instead of [text] (comments on selected text); the bubble shows [text].
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message
   func createChat(title: String?) async throws -> Chat
+  /// PATCH /api/v1/chats/:id (rename, archive, pin, mute, mark unread); the chat as it is now.
+  func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat
+  func deleteChat(chatId: Int64) async throws
+  /// Messages whose text contains [query], newest first; in one chat when [chatId] is given.
+  func search(query: String, chatId: Int64?, limit: Int) async throws -> [Message]
+  /// The ids actually deleted.
+  func deleteMessages(chatId: Int64, ids: [Int64]) async throws -> [Int64]
   func markRead(chatId: Int64, messageId: Int64) async throws
   func upload(fileURL: URL, mimeType: String) async throws -> Attachment
   func fileData(fileId: String) async throws -> Data
@@ -185,6 +192,25 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     var body: [String: Any] = [:]
     if let title { body["title"] = title }
     return try decode(Chat.self, try await call(try request("api/v1/chats", method: "POST", json: body)))
+  }
+
+  public func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat {
+    try decode(Chat.self, try await call(try request("api/v1/chats/\(chatId)", method: "PATCH", json: patch.json)))
+  }
+
+  public func deleteChat(chatId: Int64) async throws {
+    _ = try await call(try request("api/v1/chats/\(chatId)", method: "DELETE"))
+  }
+
+  public func search(query: String, chatId: Int64?, limit: Int) async throws -> [Message] {
+    var q = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))]
+    if let chatId { q.append(URLQueryItem(name: "chatId", value: String(chatId))) }
+    return try Search.parse(try await call(try request("api/v1/search", query: q)))
+  }
+
+  public func deleteMessages(chatId: Int64, ids: [Int64]) async throws -> [Int64] {
+    let data = try await call(try request("api/v1/chats/\(chatId)/messages/delete", method: "POST", json: ["messageIds": ids]))
+    return ((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["deleted"] as? [NSNumber])?.map(\.int64Value) ?? []
   }
 
   public func markRead(chatId: Int64, messageId: Int64) async throws {

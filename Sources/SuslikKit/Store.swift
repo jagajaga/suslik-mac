@@ -5,22 +5,28 @@ import Observation
 /// One per signed-in account; the views observe it.
 @MainActor @Observable
 public final class Store {
-  public private(set) var chats: [Chat] = []
+  public internal(set) var chats: [Chat] = []
+  /// Archived chats, newest first (the Archive place); `chats` holds the others.
+  public internal(set) var archived: [Chat] = []
   public private(set) var folders: [Folder] = []
   /// The AI's pending folder suggestions (accept or dismiss).
   public private(set) var suggestions: [FolderSuggestion] = []
   /// A folder change the server turned down (shown once, then cleared by the view).
   public var folderError: String?
-  public private(set) var messages: [Int64: [Message]] = [:]
-  public private(set) var hasOlder: [Int64: Bool] = [:]
+  public internal(set) var messages: [Int64: [Message]] = [:]
+  public internal(set) var hasOlder: [Int64: Bool] = [:]
   public private(set) var activities: [Int64: Activity] = [:]
   public private(set) var typing: Set<Int64> = []
   public private(set) var live = false
   public private(set) var botConnected = true
-  public private(set) var lastError: String?
+  public internal(set) var lastError: String?
   public private(set) var favourites: [Favourite] = []
   /// Cards being answered right now (their buttons show progress and do not take a second tap).
   public private(set) var answering: Set<String> = []
+  /// Chats whose earlier page is being fetched (scrolling to the top asks once).
+  public internal(set) var loadingOlder: Set<Int64> = []
+  /// What is typed but not sent, per chat (kept across chat switches and restarts).
+  @ObservationIgnored public var drafts = Drafts(url: nil)
   public let session: Session
 
   @ObservationIgnored public let backend: Backend
@@ -54,8 +60,13 @@ public final class Store {
 
   public func refresh() async {
     do {
-      let list = try await backend.chats()
-      chats = sorted(list)
+      var list = try await backend.chats()
+      // A chat made here stays until its first message: the server lists only chats with messages.
+      let listed = Set(list.map(\.id))
+      list += chats.filter { localNew.contains($0.id) && !listed.contains($0.id) }
+      localNew.formIntersection(chats.map(\.id))
+      localNew.subtract(listed)
+      place(list)
       lastError = nil
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
     if let v = try? await backend.folders() { apply(.folders(v)) }
@@ -67,6 +78,15 @@ public final class Store {
       return a.updatedAt > b.updatedAt
     }
   }
+
+  /// [list] (every chat, archived or not) into `chats` and `archived`.
+  func place(_ list: [Chat]) {
+    chats = sorted(list)
+    archived = list.filter(\.archived).sorted { $0.updatedAt > $1.updatedAt }
+  }
+
+  /// New chats made on this Mac that the server does not list yet (it lists a chat from its first message on).
+  @ObservationIgnored var localNew: Set<Int64> = []
 
   /// The live stream, reconnecting with backoff; every (re)connect catches up the chats it holds.
   private func runEvents() async {
@@ -86,6 +106,8 @@ public final class Store {
 
   private func catchUp() async {
     await refresh()
+    // The open chat's newest messages again: one can change after a newer one exists (files added to an earlier reply).
+    if let open = visibleChatId { await recheck(open) }
     for chatId in messages.keys {
       let held = messages[chatId] ?? []
       var after = Merge.cursor(held)
@@ -102,11 +124,11 @@ public final class Store {
     switch ev {
     case .hello(let c), .status(let c): botConnected = c
     case .chat(let chat):
-      var list = chats.filter { $0.id != chat.id }
+      var list = (chats + archived).filter { $0.id != chat.id }
       list.append(chat)
-      chats = sorted(list)
+      place(list)
     case .chatDeleted(let id):
-      chats.removeAll { $0.id == id }; messages[id] = nil
+      chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
     case .message(let m):
       if let cid = m.clientId { outbox.remove(clientId: cid) }
       let wasStreaming = messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true
@@ -122,6 +144,9 @@ public final class Store {
         }
         chats[i] = c
         chats = sorted(chats)
+      } else if let i = archived.firstIndex(where: { $0.id == m.chatId }) {
+        if (archived[i].lastMessage?.id ?? 0) <= m.id { archived[i].lastMessage = m }
+        archived[i].updatedAt = max(archived[i].updatedAt, m.date)
       }
     case .messagesDeleted(let chatId, let ids):
       messages[chatId]?.removeAll { ids.contains($0.id) }
@@ -138,7 +163,7 @@ public final class Store {
 
   // MARK: chats
 
-  public func chat(_ id: Int64) -> Chat? { chats.first { $0.id == id } }
+  public func chat(_ id: Int64) -> Chat? { chats.first { $0.id == id } ?? archived.first { $0.id == id } }
 
   public func chats(inFolder folderId: Int64?) -> [Chat] {
     guard let folderId, let f = folders.first(where: { $0.id == folderId }) else { return chats }
@@ -161,15 +186,19 @@ public final class Store {
         messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
         hasOlder[chatId] = page.hasMore
       } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+    } else {
+      await recheck(chatId)
     }
     if let last = messages[chatId]?.last(where: { $0.id > 0 }) {
       try? await backend.markRead(chatId: chatId, messageId: last.id)
       if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
+      if let i = archived.firstIndex(where: { $0.id == chatId }) { archived[i].unreadCount = 0; archived[i].markedUnread = false }
     }
   }
 
   public func loadOlder(_ chatId: Int64) async {
-    guard hasOlder[chatId] == true, let first = messages[chatId]?.first(where: { $0.id > 0 }) else { return }
+    guard hasOlder[chatId] == true, !loadingOlder.contains(chatId), let first = messages[chatId]?.first(where: { $0.id > 0 }) else { return }
+    loadingOlder.insert(chatId); defer { loadingOlder.remove(chatId) }
     if let page = try? await backend.messages(chatId: chatId, before: first.id, limit: 50) {
       messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
       hasOlder[chatId] = page.hasMore
@@ -204,8 +233,14 @@ public final class Store {
   }
 
   public func newChat() async -> Chat? {
+    // One empty new chat at a time (as Messages keeps one "New Message"): an untouched one is reused.
+    if let empty = chats.first(where: { localNew.contains($0.id) && (messages[$0.id]?.isEmpty ?? true) && outbox.pending(chatId: $0.id).isEmpty
+                                        && incoming[$0.id] == nil && drafts[$0.id] == nil }) {
+      return empty
+    }
     do {
       let c = try await backend.createChat(title: nil)
+      localNew.insert(c.id)
       apply(.chat(c))
       messages[c.id] = []
       return c
