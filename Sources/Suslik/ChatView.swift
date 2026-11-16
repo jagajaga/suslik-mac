@@ -98,7 +98,8 @@ struct ChatView: View {
       }
     })
     .navigationTitle(chat.displayTitle)
-    .navigationSubtitle(store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…" : "")
+    .navigationSubtitle(ConnectionStatus.text(live: store.live, bot: store.botConnected)
+      ?? (store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…" : ""))
     .task { await store.open(chat.id, markRead: !previewOnly, shownUpTo: focus) }
     // Files shared in from Finder, the Dock or Services: into this composer, waiting for his words.
     .task(id: store.incoming[chat.id]?.files.count ?? -1) {
