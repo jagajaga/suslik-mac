@@ -663,28 +663,28 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     let a = actions
     var out: [NSMenuItem] = []
     func item(_ title: String, _ run: @escaping () -> Void) { out.append(ClosureMenuItem(title, run)) }
-    item("Copy") { Pasteboard.copy(m.text) }
-    item("Reply") { a.reply(m) }
+    item(String(localized: "Copy")) { Pasteboard.copy(m.text) }
+    item(String(localized: "Reply")) { a.reply(m) }
     if m.fromBot, m.id > 0, !m.text.isEmpty {
       let idle = ReadAloud.shared.phase(of: m) == .idle
       let backend = store.backend
-      item(idle ? "Read Aloud" : "Stop Reading") { if idle { ReadAloud.shared.start(m, backend: backend) } else { ReadAloud.shared.stop() } }
+      item(idle ? String(localized: "Read Aloud") : String(localized: "Stop Reading")) { if idle { ReadAloud.shared.start(m, backend: backend) } else { ReadAloud.shared.stop() } }
     }
     if m.id > 0 {
-      item("Forward…") { NotificationCenter.default.post(name: .suslikForward, object: m) }
+      item(String(localized: "Forward…")) { NotificationCenter.default.post(name: .suslikForward, object: m) }
       out.append(.separator())
       let store = self.store
-      item(m.favourite ? "Remove from Favourites" : "Add to Favourites") { Task { await store.setFavourite(m, !m.favourite) } }
+      item(m.favourite ? String(localized: "Remove from Favourites") : String(localized: "Add to Favourites")) { Task { await store.setFavourite(m, !m.favourite) } }
       if m.fromBot, store.finishedRun(chatId: m.chatId, messageId: m.id) != nil {
-        item("Show Steps") { [weak it] in it?.model.stepsOpen = true }
+        item(String(localized: "Show Steps")) { [weak it] in it?.model.stepsOpen = true }
       }
       if !environment.messageActions.isEmpty {
         out.append(.separator())
         for x in environment.messageActions { item(x.title) { x.run(m) } }
       }
       out.append(.separator())
-      item("Select Messages") { a.select(m) }
-      item("Delete…") { a.delete(m) }
+      item(String(localized: "Select Messages")) { a.select(m) }
+      item(String(localized: "Delete…")) { a.delete(m) }
     }
     return out
   }

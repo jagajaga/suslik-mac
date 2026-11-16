@@ -255,7 +255,7 @@ final class MessageRowView: ChatRowView {
     guard let it = shown, let list = it.list else { return }
     if let picked = list.picked {
       let on = picked.contains(it.message.id)
-      mark.image = NSImage(systemSymbolName: on ? "checkmark.circle.fill" : "circle", accessibilityDescription: on ? "Selected" : "Not selected")
+      mark.image = NSImage(systemSymbolName: on ? "checkmark.circle.fill" : "circle", accessibilityDescription: on ? String(localized: "Selected") : String(localized: "Not selected"))
       mark.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
     }
     let on = list.highlighted == it.message.id
@@ -316,7 +316,7 @@ final class MessageRowView: ChatRowView {
 
 /// "New Messages" between two accent lines.
 final class UnreadLineView: NSView {
-  private let label = NSTextField(labelWithString: "New Messages")
+  private let label = NSTextField(labelWithString: String(localized: "New Messages"))
   private let left = FillView(), right = FillView()
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -339,7 +339,7 @@ final class UnreadLineView: NSView {
 }
 
 final class TopRowView: ChatRowView {
-  private let button = NSButton(title: "Load earlier messages", target: nil, action: nil)
+  private let button = NSButton(title: String(localized: "Load earlier messages"), target: nil, action: nil)
   private let spinner = NSProgressIndicator()
   private weak var top: TopItem?
 
