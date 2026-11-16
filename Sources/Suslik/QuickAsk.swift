@@ -170,7 +170,7 @@ struct ShortcutRecorder: View {
 }
 
 /// A panel that takes the keyboard without bringing the whole app forward (Spotlight's kind).
-final class QuickAskPanel: NSPanel {
+class QuickAskPanel: NSPanel {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
   override func cancelOperation(_ sender: Any?) { orderOut(nil) }
@@ -274,9 +274,7 @@ struct QuickAskView: View {
           .padding(.horizontal, 16).padding(.vertical, 10)
         }
       }
-      .glassEffect(.regular, in: .rect(cornerRadius: 26))
-      .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
-      .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
+      .floatingCard()
       .padding(20)
       Spacer(minLength: 0)
     }
@@ -400,5 +398,14 @@ struct MenuChatRow: View {
     .buttonStyle(.plain)
     .padding(.horizontal, 4)
     .onHover { hover = $0 }
+  }
+}
+
+extension View {
+  /// The glass card of the app's floating panels (Ask Суслик, the ⌘K search): one look for both.
+  func floatingCard() -> some View {
+    glassEffect(.regular, in: .rect(cornerRadius: 26))
+      .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
+      .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
   }
 }

@@ -29,6 +29,10 @@ struct ChatView: View {
   /// When it was placed: the first moments' scrolling is the chat settling, not him reaching the top.
   @State private var placedAt = Date.distantFuture
   @State private var atBottom = true
+  /// Opened at an older message (a search hit): read only up to it until he scrolls down to the end (owner: never mark
+  /// read what he has not seen). feature: search.universal
+  @State private var readingPart = false
+  @State private var jumped = false
   /// The newest message he has seen at the bottom (the count on the scroll-down button is what came after).
   @State private var seenUpTo: Int64 = 0
   @State private var keepSeen = false
@@ -59,6 +63,7 @@ struct ChatView: View {
     _replyQuote = State(initialValue: saved?.replyQuote)
     _draftReplyId = State(initialValue: saved?.replyTo)
     _unreadAfter = State(initialValue: chat.unreadCount > 0 ? chat.lastReadId : nil)
+    _readingPart = State(initialValue: focus != nil && !previewOnly)
   }
 
   private var timeline: [Message] { store.timeline(chat.id) }
@@ -79,10 +84,10 @@ struct ChatView: View {
     .environment(\.openURL, OpenURLAction { url in
       switch SuslikLink(url) {
       case .person(let pid): inspector = .person(pid); return .handled
-      case .meeting(let id): inspector = .meeting(id); return .handled
-      case .chat(let id): NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)"); return .handled
+      case .meeting(let id, nil): inspector = .meeting(id); return .handled
       case .skill(let name, let at): inspector = .skill(name, at); return .handled
-      case .note, .inbox: NotificationCenter.default.post(name: .suslikShow, object: SuslikLink(url)!.showTarget); return .handled
+      case .settings(let page): SettingsRouter.shared.open(page: page); return .handled
+      case let link?: NotificationCenter.default.post(name: .suslikShow, object: link.showTarget); return .handled
       case nil:
         // Notes and mail open in their own places (RootView's sections).
         if let target = SourceLink(url: url, title: "")?.showTarget {
@@ -94,7 +99,7 @@ struct ChatView: View {
     })
     .navigationTitle(chat.displayTitle)
     .navigationSubtitle(store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…" : "")
-    .task { await store.open(chat.id, markRead: !previewOnly) }
+    .task { await store.open(chat.id, markRead: !previewOnly, shownUpTo: focus) }
     // Files shared in from Finder, the Dock or Services: into this composer, waiting for his words.
     .task(id: store.incoming[chat.id]?.files.count ?? -1) {
       guard let shared = store.incoming[chat.id] else { return }
@@ -130,7 +135,7 @@ struct ChatView: View {
       Task {
         await store.recheck(chat.id)
         // He is looking at it now: what came while he was away is read (the menu bar and Dock counts drop).
-        if !previewOnly, let c = store.chat(chat.id), c.unreadCount > 0 || c.markedUnread { await store.setUnread(chat.id, false) }
+        if !previewOnly, !readingPart, let c = store.chat(chat.id), c.unreadCount > 0 || c.markedUnread { await store.setUnread(chat.id, false) }
       }
     }
     .onChange(of: currentDraft) { _, d in store.drafts.set(d, for: chat.id) }
@@ -223,10 +228,18 @@ struct ChatView: View {
       dropFiles: { files.append(contentsOf: $0) })
   }
 
+  /// He reached the end after opening at an older message: now the whole chat is read, as a normal open reads it.
+  private func readToEnd() {
+    guard readingPart, jumped else { return }
+    readingPart = false
+    Task { await store.open(chat.id, markRead: true) }
+  }
+
   /// The list scrolled to (or away from) its top or its end.
   private func edgesChanged(_ new: ScrollEdges) {
     if new.bottom != atBottom {
       atBottom = new.bottom
+      if new.bottom { readToEnd() }
       if new.bottom { keepSeen = false } else if !keepSeen { seenUpTo = timeline.last(where: { $0.id > 0 })?.id ?? 0 }
     }
     // At the top: the earlier page comes by itself (the button stays for when it does not).
@@ -332,6 +345,12 @@ struct ChatView: View {
     try? await Task.sleep(nanoseconds: 150_000_000)
     scrollRequest = ScrollRequest(message: id, anchor: .center)
     guard fade else { return }
+    if id == focus {
+      // The whole rest of the chat fits under the message: he sees it all, so it is all read.
+      try? await Task.sleep(nanoseconds: 600_000_000)
+      jumped = true
+      if atBottom { readToEnd() }
+    }
     try? await Task.sleep(nanoseconds: 2_500_000_000)
     if highlighted == id { withAnimation(.easeOut(duration: 0.6)) { highlighted = nil } }
   }

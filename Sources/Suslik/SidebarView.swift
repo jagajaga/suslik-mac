@@ -37,6 +37,16 @@ struct SidebarView: View {
             }
           }
         }
+        if !query.isEmpty {
+          // The list filters chats; everything else (people, meetings, files, notes...) is the ⌘K search's.
+          // feature: search.universal
+          Button { SearchPalette.shared.show(store: store, query: query) } label: {
+            Label("Search everything for “\(query)”", systemImage: "sparkle.magnifyingglass")
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(Color.accentColor)
+          .help("People, meetings, files, notes and more (⌘K)")
+        }
         Section {
           ForEach(visible) { chat in
             ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
@@ -143,7 +153,7 @@ struct FoldersView: View {
           FolderRow(title: f.title, icon: nil, emoji: f.emoji, unread: store.unread(inFolder: f.id), dropTarget: dropTarget == f.id)
             .tag(Place.folder(f.id))
             .dropDestination(for: URL.self) { urls, _ in
-              let ids = urls.compactMap { if case .chat(let id) = SuslikLink($0) { id } else { nil } }
+              let ids = urls.compactMap { if case .chat(let id, _)? = SuslikLink($0) { id } else { nil } }
               guard !ids.isEmpty else { return false }
               Task { await store.add(ids, to: f.id) }
               return true

@@ -174,6 +174,8 @@ final class Sections {
   var summaries: [String: String] = [:]
   var meetingSelection: Set<String> = []
   var recordingTab: RecordingTab = .summary
+  /// A moment to open a recording at (a search hit in its transcript): the transcript, played from there. feature: search.universal
+  var meetingSeek: MeetingSeek?
   /// A moment to play from when the recording opens (a transcript file's line, a sample).
   var details: [String: MeetingDetail] = [:]
 
@@ -297,7 +299,11 @@ final class Sections {
       guard let rest else { return .meetings }
       let parts = rest.split(separator: ":").map(String.init)
       meetingSelection = [parts[0]]
-      if parts.count > 1, let tab = RecordingTab(rawValue: parts[1]) { recordingTab = tab }
+      if parts.count > 2, parts[1] == "at", let t = Double(parts[2]) {
+        // "meeting:<id>:at:<seconds>": the transcript, at that moment.
+        recordingTab = .transcript
+        meetingSeek = MeetingSeek(id: parts[0], t: t)
+      } else if parts.count > 1, let tab = RecordingTab(rawValue: parts[1]) { recordingTab = tab }
       return .meetings
     case "people": return .people
     case "voices": personSelection = "voices"; return .people
@@ -314,6 +320,12 @@ final class Sections {
     default: return nil
     }
   }
+}
+
+struct MeetingSeek: Equatable {
+  var id: String
+  var t: Double
+  var token = UUID()
 }
 
 extension View {
