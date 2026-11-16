@@ -1,0 +1,361 @@
+import AppKit
+import SwiftUI
+import SuslikKit
+
+/// The sections beside the chats, as sidebar places (Mail's layout: the place, its list, the item).
+enum SectionPlace: String, CaseIterable, Hashable {
+  case inbox, meetings, people, notes, map
+
+  var title: String {
+    switch self {
+    case .inbox: "Inbox"
+    case .meetings: "Meetings"
+    case .people: "People"
+    case .notes: "Notes"
+    case .map: "Map"
+    }
+  }
+
+  var icon: String {
+    switch self {
+    case .inbox: "tray"
+    case .meetings: "waveform"
+    case .people: "person.2"
+    case .notes: "note.text"
+    case .map: "map"
+    }
+  }
+}
+
+/// The recording page's tabs.
+enum RecordingTab: String, CaseIterable, Identifiable {
+  case summary, transcript, people, notes
+  var id: String { rawValue }
+  var title: String { rawValue.capitalized }
+}
+
+/// The person page's tabs.
+enum PersonTab: String, CaseIterable, Identifiable {
+  case overview, meetings, chats, notes
+  var id: String { rawValue }
+  var title: String { rawValue.capitalized }
+}
+
+/// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
+/// what is selected in each (kept while the owner goes to his chats and back).
+@MainActor @Observable
+final class Sections {
+  let store: Store
+  var backend: Backend { store.backend }
+
+  init(store: Store) {
+    self.store = store
+    store.onInbox = { [weak self] id in Task { await self?.inboxArrived(id) } }
+  }
+
+  static func message(_ e: Error) -> String {
+    if let g = e as? GatewayError {
+      if g.status == 403 { return "Only the owner can see this." }
+      if g.status == 501 || g.status == 503 { return "This is not set up on the server." }
+      return g.message
+    }
+    return e.localizedDescription
+  }
+
+  // MARK: inbox
+
+  var inbox: [InboxItem] = []
+  var inboxError: String?
+  var inboxSelection: String?
+  var inboxUnread: Int { inbox.filter { !$0.read }.count }
+
+  func loadInbox() async {
+    do { inbox = try await backend.inbox(); inboxError = nil } catch { inboxError = Sections.message(error) }
+  }
+
+  func inboxArrived(_ id: String) async {
+    guard let item = try? await backend.inboxItem(id) else { return }
+    inbox.removeAll { $0.id == id }
+    inbox.insert(item, at: 0)
+  }
+
+  func markRead(_ id: String) {
+    guard let i = inbox.firstIndex(where: { $0.id == id }), !inbox[i].read else { return }
+    inbox[i].read = true
+    Task { try? await backend.inboxRead(id) }
+  }
+
+  func dismiss(_ ids: Set<String>) {
+    // As in Mail: the selection moves to the next item.
+    let first = inbox.firstIndex { ids.contains($0.id) }
+    inbox.removeAll { ids.contains($0.id) }
+    if let s = inboxSelection, ids.contains(s) {
+      inboxSelection = first.flatMap { inbox.indices.contains($0) ? inbox[$0].id : inbox.last?.id }
+    }
+    for id in ids { Task { try? await backend.inboxDismiss(id) } }
+  }
+
+  /// Opens what an item leads to: its link (in the app, or the browser), or the chat it starts.
+  func open(_ item: InboxItem) async {
+    markRead(item.id)
+    do {
+      switch try await backend.inboxOpen(item.id) {
+      case .target(let t): Sections.follow(t)
+      case .chat(let id): await showChat(id)
+      }
+    } catch { inboxError = Sections.message(error); NSSound.beep() }
+  }
+
+  /// A chat the server just made: waits for it to be in the list, then opens it.
+  func showChat(_ id: Int64, message: Int64? = nil) async {
+    if store.chat(id) == nil { await store.refresh() }
+    for _ in 0..<15 where store.chat(id) == nil { try? await Task.sleep(nanoseconds: 200_000_000) }
+    NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)" + (message.map { ":\($0)" } ?? ""))
+  }
+
+  func reply(_ item: InboxItem, text: String) async -> Bool {
+    do {
+      let m = try await backend.inboxReply(item.id, text: text)
+      markRead(item.id)
+      await showChat(m.chatId)
+      return true
+    } catch { inboxError = Sections.message(error); return false }
+  }
+
+  func act(_ item: InboxItem, _ action: InboxItem.Action) async {
+    do {
+      let m = try await backend.inboxAction(item.id, action: action.id)
+      markRead(item.id)
+      await showChat(m.chatId)
+    } catch { inboxError = Sections.message(error); NSSound.beep() }
+  }
+
+  /// A link from anywhere: suslik:// opens in the app, anything else in the browser.
+  static func follow(_ link: String) {
+    guard let url = URL(string: link) else { return }
+    if let l = SuslikLink(url) {
+      if case .inbox = l { return }
+      NotificationCenter.default.post(name: .suslikShow, object: l.showTarget)
+    } else {
+      NSWorkspace.shared.open(url)
+    }
+  }
+
+  // MARK: meetings
+
+  var recordings: [Recording] = []
+  var meetingsLoaded = false
+  var meetingsError: String?
+  var summaries: [String: String] = [:]
+  var meetingSelection: Set<String> = []
+  var recordingTab: RecordingTab = .summary
+  /// A moment to play from when the recording opens (a transcript file's line, a sample).
+  var details: [String: MeetingDetail] = [:]
+
+  func loadMeetings(force: Bool = false) async {
+    guard force || !meetingsLoaded else { return }
+    do { recordings = try await backend.recordings(); meetingsError = nil; meetingsLoaded = true }
+    catch { meetingsError = Sections.message(error) }
+  }
+
+  func recording(_ id: String) -> Recording? { recordings.first { $0.id == id } }
+
+  /// A processed meeting's detail, kept once fetched.
+  func detail(_ id: String, reload: Bool = false) async throws -> MeetingDetail {
+    if !reload, let d = details[id] { return d }
+    let d = try await backend.recording(id)
+    details[id] = d
+    if summaries[id] == nil { summaries[id] = d.description.isEmpty ? d.keyPoints.first ?? "" : d.description }
+    return d
+  }
+
+  /// The row's two lines of summary (fetched once per processed meeting).
+  func loadSummary(_ r: Recording) async {
+    guard r.done, summaries[r.id] == nil else { return }
+    summaries[r.id] = ""
+    _ = try? await detail(r.id)
+  }
+
+  /// "Ask Суслик" / "Discuss in a Chat": a new chat that has read these meetings.
+  func discuss(_ ids: [String]) async {
+    guard !ids.isEmpty else { return }
+    do {
+      let c = try await backend.discuss(recordingIds: ids, clientKey: "meetings-" + ids.sorted().joined(separator: "-").prefix(50))
+      store.apply(.chat(c))
+      await showChat(c.id)
+    } catch { meetingsError = Sections.message(error); NSSound.beep() }
+  }
+
+  // MARK: people
+
+  var people: [PersonEntry] = []
+  var unknownVoices: [VoiceInfo] = []
+  var peopleLoaded = false
+  var peopleError: String?
+  /// A person's id, or "voices" for the voices to name.
+  var personSelection: String?
+  var personTab: PersonTab = .overview
+
+  func loadPeople(force: Bool = false) async {
+    guard force || !peopleLoaded else { return }
+    do {
+      async let named = backend.people()
+      async let unknown = backend.unknownVoices()
+      people = try await named
+      unknownVoices = (try? await unknown) ?? []
+      peopleError = nil; peopleLoaded = true
+    } catch { peopleError = Sections.message(error) }
+  }
+
+  /// "Chat About This Person": a chat that has read their meetings (a plain new chat when there are none).
+  func chatAbout(personId: String, name: String, meetings: [String]) async {
+    if meetings.isEmpty {
+      if let c = await store.newChat() { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(c.id)") }
+      return
+    }
+    do {
+      let c = try await backend.discuss(recordingIds: meetings, clientKey: "person:\(personId):\(meetings.count)")
+      store.apply(.chat(c))
+      await showChat(c.id)
+    } catch { peopleError = Sections.message(error); NSSound.beep() }
+  }
+
+  // MARK: notes
+
+  var notePath: String?
+  /// Notes opened before this one by following links (the page's back button).
+  var noteBack: [String] = []
+  var recent: [NoteRow] = Sections.loadRecent()
+
+  func openNote(_ path: String, fromLink: Bool) {
+    if fromLink, let cur = notePath, cur != path { noteBack.append(cur) } else if !fromLink { noteBack = [] }
+    notePath = path
+  }
+
+  func noteOpened(_ n: Note) {
+    recent.removeAll { $0.path == n.path }
+    recent.insert(NoteRow(path: n.path, title: n.title, mtime: n.mtime), at: 0)
+    recent = Array(recent.prefix(12))
+    let rows = recent.map { ["path": $0.path, "title": $0.title, "mtime": String($0.mtime)] }
+    UserDefaults.standard.set(rows, forKey: "notes.recent")
+  }
+
+  private static func loadRecent() -> [NoteRow] {
+    guard !LaunchOptions.current.demo else { return [] }
+    return ((UserDefaults.standard.array(forKey: "notes.recent") as? [[String: String]]) ?? []).compactMap { r in
+      r["path"].map { NoteRow(path: $0, title: r["title"], mtime: Double(r["mtime"] ?? "") ?? 0) }
+    }
+  }
+
+  // MARK: map
+
+  var mapPlace: String?
+
+  // MARK: links in
+
+  /// `.suslikShow` targets of the sections: "inbox[:<id>]", "meeting:<id>[:<tab>]", "meetings", "person:<id>", "people",
+  /// "voices", "note:<path>", "notes", "map". The place to show, or nil when the target is not one of these.
+  func show(_ target: String) -> SectionPlace? {
+    let kind = target.split(separator: ":", maxSplits: 1).first.map(String.init) ?? target
+    let rest = target.count > kind.count + 1 ? String(target.dropFirst(kind.count + 1)) : nil
+    switch kind {
+    case "inbox":
+      if let rest { inboxSelection = rest; markRead(rest) }
+      return .inbox
+    case "meetings": return .meetings
+    case "meeting":
+      guard let rest else { return .meetings }
+      let parts = rest.split(separator: ":").map(String.init)
+      meetingSelection = [parts[0]]
+      if parts.count > 1, let tab = RecordingTab(rawValue: parts[1]) { recordingTab = tab }
+      return .meetings
+    case "people": return .people
+    case "voices": personSelection = "voices"; return .people
+    case "person":
+      if let rest { personSelection = rest; if rest.count > 0 { personTab = .overview } }
+      return .people
+    case "notes": return .notes
+    case "note":
+      if let rest { openNote(rest, fromLink: false) }
+      return .notes
+    case "map":
+      if let rest { mapPlace = rest }
+      return .map
+    default: return nil
+    }
+  }
+}
+
+extension View {
+  /// suslik:// links in a section's text open in the app (`.suslikShow`), other links in the browser.
+  func suslikLinks() -> some View {
+    environment(\.openURL, OpenURLAction { url in
+      guard let l = SuslikLink(url) else { return .systemAction }
+      NotificationCenter.default.post(name: .suslikShow, object: l.showTarget)
+      return .handled
+    })
+  }
+}
+
+/// A round picture with an emoji or initials on a colour, for rows and headers.
+struct Badge: View {
+  let text: String
+  let color: String
+  var size: CGFloat = 32
+  var emoji = false
+  var body: some View {
+    ZStack {
+      if emoji {
+        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill((Color(hex: color) ?? .gray).opacity(0.22))
+        Text(text).font(.system(size: size * 0.52))
+      } else {
+        Circle().fill(Color(hex: color) ?? .gray)
+        Text(text).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.white)
+      }
+    }
+    .frame(width: size, height: size)
+  }
+
+  /// A stable colour for a person or voice id.
+  static func color(_ id: String) -> String {
+    let h = id.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
+    return MeetingLook.colors[Int(h % UInt32(MeetingLook.colors.count))]
+  }
+}
+
+enum When {
+  /// "Mon, Nov 11 · 15:00".
+  static func long(_ d: Date?) -> String {
+    guard let d else { return "" }
+    let sameYear = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year)
+    return sameYear ? d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+      : d.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
+  }
+
+  /// "Today", "Yesterday", "Mon, Nov 11".
+  static func day(_ d: Date) -> String {
+    let cal = Calendar.current
+    if cal.isDateInToday(d) { return "Today" }
+    if cal.isDateInYesterday(d) { return "Yesterday" }
+    let sameYear = cal.isDate(d, equalTo: Date(), toGranularity: .year)
+    return sameYear ? d.formatted(.dateTime.weekday(.wide).month(.wide).day()) : d.formatted(.dateTime.year().month(.wide).day())
+  }
+
+  /// The list's short date (time today, weekday this week, else day and month).
+  static func short(_ d: Date?) -> String { d.map { Dates.short($0.timeIntervalSince1970) } ?? "" }
+}
+
+/// Files by the day they were sent (newest day first; the order within a day is kept).
+enum FileDays {
+  static func group(_ files: [FileItem]) -> [(day: String, title: String, files: [FileItem])] {
+    var out: [(day: String, title: String, files: [FileItem])] = []
+    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+    for file in files {
+      let d = Date(timeIntervalSince1970: file.date)
+      let key = file.date > 0 ? f.string(from: d) : "?"
+      if let i = out.firstIndex(where: { $0.day == key }) { out[i].files.append(file) }
+      else { out.append((key, file.date > 0 ? When.day(d) : "Earlier", [file])) }
+    }
+    return out
+  }
+}

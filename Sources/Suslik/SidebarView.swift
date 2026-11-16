@@ -112,6 +112,7 @@ struct FoldersView: View {
             .help("Folder changes Суслик suggests")
         }
       }
+      SectionPlaces()
       Section {
         ForEach(store.folders) { f in
           FolderRow(title: f.title, icon: nil, emoji: f.emoji, unread: store.unread(inFolder: f.id), dropTarget: dropTarget == f.id)
