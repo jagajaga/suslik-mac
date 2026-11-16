@@ -28,6 +28,9 @@ struct AnswerRow: View {
   let sources: [SourceLink]
   let visible: Bool
   let onReply: () -> Void
+  /// Select Messages and Delete… from the chat (nil where they do not apply).
+  var onSelect: (() -> Void)?
+  var onDelete: (() -> Void)?
   @Environment(\.messageActions) private var extra
   @State private var copied = false
   @State private var showSources = false
@@ -60,6 +63,9 @@ struct AnswerRow: View {
             NotificationCenter.default.post(name: .suslikShowSteps, object: message.id)
           }
         }
+        if onSelect != nil || onDelete != nil { Divider() }
+        if let onSelect { Button("Select Messages", systemImage: "checkmark.circle", action: onSelect) }
+        if let onDelete { Button("Delete…", systemImage: "trash", role: .destructive, action: onDelete) }
         if !extra.isEmpty {
           Divider()
           ForEach(extra) { a in

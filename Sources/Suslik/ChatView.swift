@@ -415,7 +415,8 @@ struct MessageRow: View, Equatable {
           let sources = message.streaming ? [] : Markdown.sources(message.text)
           if !sources.isEmpty { SourceChips(sources: sources) }
           if !message.streaming, message.id > 0 {
-            AnswerRow(message: message, store: store, sources: sources, visible: hover || isLastReply, onReply: onReply)
+            AnswerRow(message: message, store: store, sources: sources, visible: hover || isLastReply, onReply: onReply,
+                      onSelect: onSelect, onDelete: onDelete)
           }
         } else if !message.text.isEmpty {
           SelectableText(text: Markdown.inline(message.text), color: .white)
