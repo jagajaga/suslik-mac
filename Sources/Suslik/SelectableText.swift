@@ -164,7 +164,10 @@ final class MessageTextView: NSTextView {
   /// is let go for whichever row shows it next.
   func adopt(_ layout: TextLayout) {
     guard adopted !== layout else { return }
-    setSelectedRange(NSRange(location: 0, length: 0))
+    // Only an actual selection is cleared, and only on screen: clearing posts an accessibility notification that asks
+    // the table for this row, and a row being placed while the table has no rows yet crashed the app
+    // (NSTableViewCellMockElement: index 0 beyond bounds for empty array, 0.1.88).
+    if selectedRange().length > 0, window != nil { setSelectedRange(NSRange(location: 0, length: 0)) }
     if let old = adopted, old.container.textView === self { old.container.textView = nil }
     // Another row's view may still hold it (a row waiting to be reused): this one takes it over.
     if let other = layout.container.textView as? MessageTextView, other !== self { other.adopted = nil }
