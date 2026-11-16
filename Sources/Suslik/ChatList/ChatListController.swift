@@ -144,6 +144,11 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: table.clipView, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.viewResized() }
     })
+    // His own wheel: a mouse's wheel scrolls in small animated steps after its event was handled (see scrollIsHis).
+    wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+      MainActor.assumeIsolated { if let self, e.window != nil, e.window === self.container.window { self.lastWheel = CACurrentMediaTime() } }
+      return e
+    }
     observers.append(NotificationCenter.default.addObserver(forName: ChatImages.loadedNotification, object: nil, queue: .main) { [weak self] n in
       let id = n.object as? String
       MainActor.assumeIsolated { if let id { self?.imageLoaded(id) } }
@@ -161,6 +166,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     TextDiagnostics.shared.note("chat list torn down (\(config.map { "\($0.chat.id)" } ?? "-"))")
     for o in observers { NotificationCenter.default.removeObserver(o) }
     observers = []
+    if let m = wheelMonitor { NSEvent.removeMonitor(m); wheelMonitor = nil }
     relayoutWork?.cancel()
     textCheck?.cancel()
   }
@@ -652,7 +658,24 @@ final class ChatListController: NSObject, NSTextViewDelegate {
   }
 
   private var clipSize: CGSize = .zero
-  private var unfollowed = ""
+  /// The capture runs' log: the last scroll that was not his while the list followed its end, and who made it.
+  private var foreignScroll = ""
+  private var wheelMonitor: Any?
+  private var lastWheel: CFTimeInterval = 0
+
+  /// The list moved because he moved it: a trackpad's or a scroller's live scroll, a wheel (its animated steps land
+  /// after its event), a key, a click or a drag (a selection carried past the edge). Anything else that scrolls it is
+  /// AppKit bringing a view into sight (the window made key again after a sheet, a part of a row taking the focus).
+  private var scrollIsHis: Bool {
+    if table.liveScrolling || CACurrentMediaTime() - lastWheel < 0.5 { return true }
+    switch NSApp.currentEvent?.type {
+    case .scrollWheel?, .keyDown?, .leftMouseDown?, .leftMouseDragged?, .leftMouseUp?, .rightMouseDown?, .otherMouseDown?,
+         .otherMouseDragged?, .swipe?, .gesture?, .beginGesture?, .endGesture?, .magnify?, .smartMagnify?, .pressure?, .periodic?:
+      return true
+    default:
+      return false
+    }
+  }
 
   private func scrolled() {
     // A new size of the view is not him scrolling: a list at its end stays at its end (the window made shorter, or the
@@ -666,10 +689,16 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     let b = table.clipView.bounds
     let distance = table.view.frame.height + table.contentInsets.bottom - b.maxY
     if programmatic == 0, !resized, !table.clipView.isAnimateScrolling {
-      if following, distance > 2, LaunchOptions.current.screenshotDir != nil {
-        // The capture runs' log: what moved the list off its end.
-        let stack = Thread.callStackSymbols.dropFirst(1).prefix(16).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ").prefix(70) }
-        unfollowed = "fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) event=\(NSApp.currentEvent.map { "\($0.type.rawValue)" } ?? "-") by: \(stack.joined(separator: " < "))"
+      if following, distance > 2, !scrollIsHis {
+        // Following, and the list moved without him: AppKit brought a view into sight (Looks run 43967703110: the
+        // window made key again after the forward sheet scrolled a long reply to its first picture, 276 points above
+        // the end, and the chat stopped following). He did not scroll away: back to the end.
+        if LaunchOptions.current.screenshotDir != nil {
+          let stack = Thread.callStackSymbols.dropFirst(5).prefix(28).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ").prefix(70) }
+          foreignScroll = "fromEnd=\(Int(distance)) event=\(NSApp.currentEvent.map { "\($0.type.rawValue)" } ?? "-") by: \(stack.joined(separator: " < "))"
+        }
+        snapToEnd()
+        return
       }
       following = distance <= 2
     }
@@ -730,7 +759,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     if let it = items.last, let v = table.viewNecessary(at: it.index) as? MessageRowView {
       last = " lastRow=\(Int(it.geometry.height)) bottom=\(it.geometry.bottom.map { "\(Int($0.height))" } ?? "-") fits=\(v.bottomFittingHeight.map { "\(Int($0))" } ?? "-") text=\(it.geometry.text.map { "\(Int($0.height))" } ?? "-")"
     }
-    return "list chat=\(config?.chat.id ?? 0) following=\(following) fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) inset=\(Int(table.contentInsets.bottom)) width=\(Int(table.frame.width)) pending=\(pending != nil) busy=\(busy)\(last)\(following || unfollowed.isEmpty ? "" : " UNFOLLOWED \(unfollowed)")"
+    return "list chat=\(config?.chat.id ?? 0) following=\(following) fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) inset=\(Int(table.contentInsets.bottom)) width=\(Int(table.frame.width)) pending=\(pending != nil) busy=\(busy)\(last)\(foreignScroll.isEmpty ? "" : " KEPT-AT-END-AFTER \(foreignScroll)")"
   }
 
   /// The benchmark's own scrolling: to [y], as a wheel would move it (not following the end).

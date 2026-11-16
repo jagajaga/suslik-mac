@@ -133,9 +133,14 @@ final class ChatImages {
           let scale = NSScreen.main?.backingScaleFactor ?? 2
           img.size = CGSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale)
         }
-        images[a.fileId] = img
-        NotificationCenter.default.post(name: ChatImages.loadedNotification, object: a.fileId)
+        put(img, for: a.fileId)
       }
     }
+  }
+
+  /// [image] is the picture [fileId] shows from now on: the messages showing it are laid out again.
+  func put(_ image: NSImage, for fileId: String) {
+    images[fileId] = image
+    NotificationCenter.default.post(name: ChatImages.loadedNotification, object: fileId)
   }
 }

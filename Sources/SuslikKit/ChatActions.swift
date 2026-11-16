@@ -171,8 +171,8 @@ public final class FindModel {
   /// "3 of 12" (counted from the newest, as Messages counts), "No results", or "" before a query.
   public var label: String {
     guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return "" }
-    guard let index else { return "No results" }
-    return "\(hits.count - index) of \(hits.count)"
+    guard let index else { return String(localized: "No results") }
+    return String(localized: "\(hits.count - index) of \(hits.count)")
   }
 
   /// The hits for [query]: the server's (the whole chat) and the ones held here (not sent yet, or newer than the index).

@@ -16,7 +16,7 @@ struct PlacesList: View {
         Label {
           VStack(alignment: .leading, spacing: 1) {
             Text(p.name).lineLimit(1)
-            Text([p.area, p.points.count == 1 ? "1 meeting" : "\(p.points.count) meetings"].compactMap { $0 }.joined(separator: " · "))
+            Text([p.area, String(localized: "\(p.points.count) meetings")].compactMap { $0 }.joined(separator: " · "))
               .font(.caption).foregroundStyle(.secondary).lineLimit(1)
           }
         } icon: { Image(systemName: "mappin.circle.fill").foregroundStyle(.red) }
@@ -82,7 +82,9 @@ struct MeetingsMap: View {
           .padding(14)
           .frame(maxWidth: 420)
           .glassEffect(.regular, in: .rect(cornerRadius: 16))
-          .padding(16)
+          // Above MapKit's own row along the bottom (the Maps mark and Legal on the left, the zoom buttons on the right),
+          // which the card covered (Looks run 43967703110, 31-map at 900).
+          .padding([.horizontal, .top], 16).padding(.bottom, 40)
         }
       }
       .navigationTitle("Map")
@@ -173,7 +175,7 @@ struct ClusteredMap: NSViewRepresentable {
         let a = Pin()
         a.coordinate = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lng)
         a.title = p.name
-        a.subtitle = p.points.count == 1 ? p.points[0].title : "\(p.points.count) meetings"
+        a.subtitle = p.points.count == 1 ? p.points[0].title : String(localized: "\(p.points.count) meetings")
         a.placeId = p.id
         a.count = p.points.count
         return a

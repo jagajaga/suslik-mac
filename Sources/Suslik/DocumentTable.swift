@@ -129,9 +129,11 @@ enum DocumentTable {
         // A rule under the header, a fainter one between rows (as a table in Notes).
         if r < rows.count - 1 {
           b.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
-          b.setBorderColor(r == 0 ? NSColor.separatorColor : NSColor.separatorColor.withAlphaComponent(0.45), for: .maxY)
+          b.setBorderColor(NSColor(white: 0.5, alpha: r == 0 ? 0.25 : 0.12), for: .maxY)
         }
-        if r == 0 { b.backgroundColor = NSColor.labelColor.withAlphaComponent(0.04) }
+        // Mid greys, as the code block: the text system draws the blocks outside the view's appearance, and the separator
+        // and label colours came out as light ones in dark (black lines, no header band).
+        if r == 0 { b.backgroundColor = NSColor(white: 0.5, alpha: 0.08) }
         let p = NSMutableParagraphStyle()
         p.lineSpacing = 2
         p.textBlocks = [b]
@@ -177,7 +179,7 @@ enum DocumentTable {
       }
     }
     out.append(NSAttributedString(string: "\n"))
-    out.append(DocumentLinks.linkLine("Open Table", symbol: "tablecells", url: DocumentLinks.table(t), font: font))
+    out.append(DocumentLinks.linkLine(String(localized: "Open Table"), symbol: "tablecells", url: DocumentLinks.table(t), font: font))
     return out
   }
 }

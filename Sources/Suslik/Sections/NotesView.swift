@@ -14,7 +14,7 @@ struct NotesList: View {
   @FocusState private var searchFocused: Bool
 
   var body: some View {
-    List(selection: Binding<String?>(get: { sections.notePath }, set: { if let p = $0 { sections.openNote(p, fromLink: false) } })) {
+    List(selection: Binding<String?>(get: { selectionTag }, set: { pick($0) })) {
       if let results, !search.isEmpty {
         ForEach(results) { n in NoteRowView(note: n, snippet: true).tag(n.path) }
       } else {
@@ -36,7 +36,7 @@ struct NotesList: View {
         }
         if !sections.recent.isEmpty {
           Section("Recent") {
-            ForEach(sections.recent) { n in NoteRowView(note: n).tag(n.path) }
+            ForEach(sections.recent) { n in NoteRowView(note: n).tag(NotesList.recentTag + n.path) }
           }
         }
       }
@@ -61,6 +61,25 @@ struct NotesList: View {
       results = (try? await sections.backend.searchNotes(search)) ?? []
     }
     .task { await load() }
+  }
+
+  /// A note under Recent is also in its folder: the two rows had one tag, and both were drawn selected (and the list
+  /// once drew Recent's row twice without its header: Looks run 43967703110, 30-note, dark at 900). Recent's rows have
+  /// their own tags; the row he clicked is the one selected.
+  static let recentTag = "recent:"
+  @State private var pickedInRecent: String?
+
+  private var selectionTag: String? {
+    guard let p = sections.notePath else { return nil }
+    return pickedInRecent == p ? NotesList.recentTag + p : p
+  }
+
+  private func pick(_ tag: String?) {
+    guard let tag else { return }
+    let fromRecent = tag.hasPrefix(NotesList.recentTag)
+    let path = fromRecent ? String(tag.dropFirst(NotesList.recentTag.count)) : tag
+    pickedInRecent = fromRecent ? path : nil
+    sections.openNote(path, fromLink: false)
   }
 
   private var todayLine: String {
