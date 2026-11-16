@@ -397,13 +397,42 @@ final class TopRowView: ChatRowView {
 final class BottomRowView: ChatRowView {
   private var host: NSHostingView<ThinkingPart>?
   weak var list: ChatListController?
+  private weak var shown: BottomItem?
+
+  /// Where the activity card goes: the message column of the row as wide as it is now. Asked again on every layout:
+  /// the row is set before it has its final width, and the card stayed at the narrow row's left edge, outside the
+  /// column (owner, 2026-11-16, "bug of elements").
+  private func cardFrame(_ b: BottomItem) -> NSRect {
+    let m = ListMetrics(rowWidth: bounds.width, selecting: false)
+    return NSRect(x: m.contentX, y: ListMetrics.entrySpacing - ListMetrics.gapBelow, width: m.contentWidth, height: b.thinkingHeight)
+  }
+
+  override func layout() {
+    super.layout()
+    placeCard()
+  }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    placeCard()
+  }
+
+  private func placeCard() {
+    guard let shown, let host, !host.isHidden else { return }
+    let f = cardFrame(shown)
+    if host.frame != f { host.frame = f }
+  }
+
+  /// For tests: where the activity card is.
+  var cardFrameForTesting: NSRect? { host.flatMap { $0.isHidden ? nil : $0.frame } }
 
   override func set(item: TableRowItem, animated: Bool) {
     super.set(item: item, animated: animated)
     guard let b = item as? BottomItem else { return }
+    shown = b
+    needsLayout = true
     if let a = b.activity {
-      let m = ListMetrics(rowWidth: bounds.width, selecting: false)
-      let frame = NSRect(x: m.contentX, y: ListMetrics.entrySpacing - ListMetrics.gapBelow, width: m.contentWidth, height: b.thinkingHeight)
+      let frame = cardFrame(b)
       let part = ThinkingPart(activity: a) { [weak b] h in
         guard let b, abs(h - b.thinkingHeight) > 0.5 else { return }
         b.thinkingHeight = ceil(h)
