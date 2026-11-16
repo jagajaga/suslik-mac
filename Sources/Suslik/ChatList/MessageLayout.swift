@@ -6,6 +6,8 @@ struct TextSpec: Hashable, Sendable {
   let text: String
   let date: TimeInterval
   let fromBot: Bool
+  /// The owner's @-mentions: drawn as tokens that open what they name.
+  let mentions: [Mention]
   /// The bot's pictures (drawn inside its document); the owner's go as tiles.
   let images: [Attachment]
   /// Those of them already loaded (sorted file ids): a picture arriving changes the document.
@@ -14,6 +16,7 @@ struct TextSpec: Hashable, Sendable {
 
   init(message m: Message, scale: CGFloat, loaded: Set<String>) {
     text = m.text; date = m.date; fromBot = m.fromBot; self.scale = scale
+    mentions = m.fromBot ? [] : MentionText.valid(m.mentions, in: m.text)
     images = m.fromBot ? m.attachments.filter { $0.isImage && !$0.missing } : []
     self.loaded = images.map(\.fileId).filter { loaded.contains($0) }.sorted()
   }
@@ -47,7 +50,7 @@ final class TextLayout: @unchecked Sendable {
   /// container can be drawn by one text view only).
   func copy() -> TextLayout {
     let storage = NSTextStorage(attributedString: self.storage)
-    let layoutManager = NSLayoutManager()
+    let layoutManager = MentionLayoutManager()
     let container = NSTextContainer(size: self.container.size)
     container.lineFragmentPadding = self.container.lineFragmentPadding
     container.widthTracksTextView = self.container.widthTracksTextView
@@ -63,7 +66,7 @@ final class TextLayout: @unchecked Sendable {
   nonisolated static func make(_ spec: TextSpec, width: CGFloat, images: [String: NSImage]) -> TextLayout {
     let document = TextLayout.document(spec, width: width, images: images)
     let storage = NSTextStorage(attributedString: document)
-    let layoutManager = NSLayoutManager()
+    let layoutManager = MentionLayoutManager()
     let container = NSTextContainer(size: NSSize(width: max(1, width), height: TextLayout.unbounded))
     container.lineFragmentPadding = 0
     container.widthTracksTextView = true
@@ -96,7 +99,9 @@ final class TextLayout: @unchecked Sendable {
     }
     let base = MessageDocument.body
     let font = spec.scale == 1 ? base : NSFont(descriptor: base.fontDescriptor, size: base.pointSize * spec.scale) ?? base
-    return SelectableText.attributed(Markdown.inline(spec.text), font: font, color: .white)
+    let out = NSMutableAttributedString(attributedString: SelectableText.attributed(Markdown.inline(MentionText.markdown(spec.text, mentions: spec.mentions)), font: font, color: .white))
+    MentionLook.styleBubble(out, message: spec.text, mentions: spec.mentions, font: font)
+    return out
   }
 
   /// Several layouts at once, spread over the cores (a chat opening, an earlier page, a new text size).

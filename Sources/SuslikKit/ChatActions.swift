@@ -44,9 +44,12 @@ public struct ChatDraft: Codable, Hashable, Sendable {
   public var files: [URL] = []
   public var replyTo: Int64?
   public var replyQuote: String?
+  /// The @-mentions in [text] (nil in drafts saved before mentions).
+  public var mentions: [Mention]?
 
-  public init(text: String = "", files: [URL] = [], replyTo: Int64? = nil, replyQuote: String? = nil) {
+  public init(text: String = "", files: [URL] = [], replyTo: Int64? = nil, replyQuote: String? = nil, mentions: [Mention]? = nil) {
     self.text = text; self.files = files; self.replyTo = replyTo; self.replyQuote = replyQuote
+    self.mentions = mentions?.isEmpty == true ? nil : mentions
   }
 
   public var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty && replyTo == nil }

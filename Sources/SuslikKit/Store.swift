@@ -566,20 +566,23 @@ public final class Store {
     saveComments()
   }
 
-  public func send(chatId: Int64, text: String, files: [URL] = [], replyTo: ReplyTo? = nil) {
-    var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+  public func send(chatId: Int64, text: String, files: [URL] = [], replyTo: ReplyTo? = nil, mentions: [Mention] = []) {
+    var (trimmed, said) = MentionText.trimmed(text, mentions: mentions)
     // Pending comments go with this send: one numbered message, a structured prompt for the bot (the composer text is
     // the overall note).
     var prompt: String?
     if let pending = comments[chatId], !pending.isEmpty {
       prompt = TextComment.prompt(pending, note: trimmed)
+      let note = trimmed
       trimmed = TextComment.displayText(pending, note: trimmed)
+      said = MentionText.moved(said, note: note, into: trimmed)
       comments[chatId] = nil; saveComments()
     }
     guard !trimmed.isEmpty || !files.isEmpty else { return }
     // Up to 20 files go with the words; the rest wait as a failed message whose Resend sends them as the next one.
     let first = Array(files.prefix(PendingSend.maxFiles)), rest = Array(files.dropFirst(PendingSend.maxFiles))
     var p = PendingSend(chatId: chatId, text: trimmed, replyTo: replyTo, prompt: prompt)
+    p.mentions = said.isEmpty ? nil : said
     p.uploads = first.map(\.path)
     p.failed = tooLarge(first)
     outbox.add(p)
@@ -650,7 +653,8 @@ public final class Store {
     for var p in outbox.nextPerChat() {
       do {
         try await uploadFiles(&p)
-        let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt)
+        let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt,
+                                       mentions: p.mentions ?? [])
         outbox.remove(clientId: p.clientId)
         apply(.message(m))
       } catch let e as GatewayError where !e.isNetwork && e.status < 500 {
@@ -704,7 +708,9 @@ public final class Store {
   /// Sends a copy of a message (its text and files) to other chats, through the outbox like any send.
   public func forward(_ m: Message, to chatIds: [Int64]) {
     for id in chatIds {
-      outbox.add(PendingSend(chatId: id, text: m.text, fileIds: m.attachments.filter { !$0.missing }.map(\.fileId), replyTo: nil))
+      var p = PendingSend(chatId: id, text: m.text, fileIds: m.attachments.filter { !$0.missing }.map(\.fileId), replyTo: nil)
+      p.mentions = m.mentions.isEmpty ? nil : m.mentions
+      outbox.add(p)
       messages[id] = messages[id] ?? []
     }
     Task { await flushOutbox() }
@@ -733,12 +739,17 @@ public final class Store {
   /// outbox (not yet with the server, or failed) is taken back for real; one the server has is copied (the gateway
   /// has no editing, so the corrected text goes as a new message).
   public func takeBackLast(_ chatId: Int64) -> (text: String, takenBack: Bool)? {
+    takeBackLastWithMentions(chatId).map { ($0.text, $0.takenBack) }
+  }
+
+  /// The same, with the message's @-mentions (they come back as tokens).
+  public func takeBackLastWithMentions(_ chatId: Int64) -> (text: String, mentions: [Mention], takenBack: Bool)? {
     if let p = outbox.pending(chatId: chatId).last {
       outbox.remove(clientId: p.clientId)
-      return (p.text, true)
+      return (p.text, p.mentions ?? [], true)
     }
     guard let m = messages[chatId]?.last(where: { !$0.fromBot && !$0.text.isEmpty }) else { return nil }
-    return (m.text, false)
+    return (m.text, m.mentions, false)
   }
 
   public func retry(clientId: String) {

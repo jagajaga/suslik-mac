@@ -12,6 +12,13 @@ struct ChatView: View {
   @Binding var inspector: InspectorTarget?
   @State private var highlighted: Int64?
   @State private var draft: String
+  /// The @-mentions in [draft].
+  @State private var draftMentions: [Mention]
+  @State private var mentionPicker: MentionPickerModel
+  @State private var composerControl = ComposerControl()
+  @State private var mentionSpot = MentionSpot()
+  /// Bumped when the draft is set from outside the composer (sent, shared text, a widget's words): the field shows it.
+  @State private var draftRevision = 0
   @State private var files: [URL]
   @State private var replyTo: Message?
   /// The selected fragment a reply quotes ("Reply with Quote"), nil for the whole message.
@@ -61,6 +68,8 @@ struct ChatView: View {
     self.store = store; self.chat = chat; self.focus = focus; _inspector = inspector; self.previewOnly = previewOnly
     let saved = store.drafts[chat.id]
     _draft = State(initialValue: saved?.text ?? "")
+    _draftMentions = State(initialValue: saved?.mentions ?? [])
+    _mentionPicker = State(initialValue: MentionPickerModel(backend: store.backend))
     _files = State(initialValue: saved?.files ?? [])
     _replyQuote = State(initialValue: saved?.replyQuote)
     _draftReplyId = State(initialValue: saved?.replyTo)
@@ -72,7 +81,8 @@ struct ChatView: View {
 
   private var currentDraft: ChatDraft {
     let reply = replyTo?.id ?? draftReplyId
-    return ChatDraft(text: draft, files: files, replyTo: reply, replyQuote: reply == nil ? nil : replyQuote)
+    return ChatDraft(text: draft, files: files, replyTo: reply, replyQuote: reply == nil ? nil : replyQuote,
+                     mentions: MentionText.valid(draftMentions, in: draft))
   }
 
   var body: some View {
@@ -81,6 +91,9 @@ struct ChatView: View {
 
   private var base: some View {
     conversation
+    // The @ picker over the list, above the composer: drawn here, not inside the composer's bar (macOS clips a bar's
+    // content to the bar, so a picker drawn there was not seen; Looks run 43970014634).
+    .mentionPicker(mentionPicker, spot: mentionSpot, control: composerControl)
     .frame(minWidth: 380)
     // suslik:// links in replies: people and meetings open on the right, chats open in the list.
     .environment(\.openURL, OpenURLAction { url in
@@ -116,14 +129,14 @@ struct ChatView: View {
       guard let shared = store.incoming[chat.id] else { return }
       store.incoming[chat.id] = nil
       files.append(contentsOf: shared.files)
-      if !shared.text.isEmpty { draft = draft.isEmpty ? shared.text : draft + "\n" + shared.text }
+      if !shared.text.isEmpty { draft = draft.isEmpty ? shared.text : draft + "\n" + shared.text; draftRevision += 1 }
     }
     .onReceive(NotificationCenter.default.publisher(for: .suslikDemoSend)) { n in
       if let t = n.object as? String { draft = t; send() }
     }
     // A widget's result to edit before sending.
     .onReceive(NotificationCenter.default.publisher(for: .suslikDraft)) { n in
-      if let d = n.object as? ComposerDraft, d.chatId == chat.id { draft = draft.isEmpty ? d.text : draft + "\n" + d.text }
+      if let d = n.object as? ComposerDraft, d.chatId == chat.id { draft = draft.isEmpty ? d.text : draft + "\n" + d.text; draftRevision += 1 }
     }
   }
 
@@ -297,8 +310,10 @@ struct ChatView: View {
               .padding(.horizontal, 20).padding(.bottom, 14)
               .frame(maxWidth: 900)
           } else {
-            Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly, hasComments: !(store.comments[chat.id]?.isEmpty ?? true), send: send,
-                     editLast: { store.takeBackLast(chat.id) }, sendVoice: sendVoice)
+            Composer(text: $draft, mentions: $draftMentions, files: $files, replyTo: $replyTo, readOnly: chat.readOnly,
+                     hasComments: !(store.comments[chat.id]?.isEmpty ?? true), chatId: chat.id, picker: mentionPicker,
+                     control: composerControl, spot: $mentionSpot, revision: draftRevision, send: send,
+                     editLast: { store.takeBackLastWithMentions(chat.id) }, sendVoice: sendVoice)
               .padding(.horizontal, 20).padding(.bottom, 14)
               .frame(maxWidth: 900)
           }
@@ -411,8 +426,8 @@ struct ChatView: View {
   private func send() {
     atBottom = true  // his own message: follow it to the end
     let r = replyTo.map { ReplyTo(messageId: $0.id, quote: replyQuote) }
-    store.send(chatId: chat.id, text: draft, files: files, replyTo: r)
-    draft = ""; files = []; replyTo = nil; replyQuote = nil; draftReplyId = nil
+    store.send(chatId: chat.id, text: draft, files: files, replyTo: r, mentions: draftMentions)
+    draft = ""; draftMentions = []; draftRevision += 1; files = []; replyTo = nil; replyQuote = nil; draftReplyId = nil
     keepSeen = false
     scrollRequest = ScrollRequest(message: nil)
   }
@@ -570,18 +585,30 @@ extension ActivityCard where Trailing == EmptyView {
 
 struct Composer: View {
   @Binding var text: String
+  @Binding var mentions: [Mention]
   @Binding var files: [URL]
   @Binding var replyTo: Message?
   let readOnly: Bool
   var hasComments = false
+  var chatId: Int64?
+  let picker: MentionPickerModel
+  /// What the field is asked to do from outside (insert a picked mention).
+  let control: ComposerControl
+  /// Where the composer and its "@" are, for the picker the chat draws over everything (MentionPickerHost).
+  @Binding var spot: MentionSpot
+  /// Changes when [text] was set from outside the field.
+  var revision = 0
   let send: () -> Void
   /// ↑ in the empty composer: the last message back for correcting.
-  let editLast: () -> (text: String, takenBack: Bool)?
+  let editLast: () -> (text: String, mentions: [Mention], takenBack: Bool)?
   /// A recorded voice message, to send at once.
   var sendVoice: (URL) -> Void = { _ in }
-  @FocusState private var focused: Bool
   @State private var editing: Bool?
   @State private var paste = PasteMonitor()
+  @State private var fieldHeight: CGFloat = 16
+  @State private var anchor: CGFloat = 0
+  /// The field's left edge in the picker's host (the chat), for where the "@" is.
+  @State private var fieldX: CGFloat = 0
   private var recorder: VoiceRecorder { .shared }
 
   var body: some View {
@@ -629,28 +656,20 @@ struct Composer: View {
         if recorder.state != .idle {
           RecordingBar(send: sendVoice)
         } else {
-        TextField(readOnly ? "This chat is read-only" : "Message", text: $text, axis: .vertical)
-          .textFieldStyle(.plain)
-          .lineLimit(1...10)
-          .focused($focused)
-          .disabled(readOnly)
-          .onSubmit(sendIfReady)
-          // feature: chat.newline_key
-          // Shift-Return: a new line where the cursor is (as in Slack and Telegram); Return sends, ⌥-Return also breaks.
-          .onKeyPress(.return, phases: .down) { press in
-            guard press.modifiers.contains(.shift) else { return .ignored }
-            NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
-            return .handled
-          }
-          .onKeyPress(.upArrow) {
-            guard text.isEmpty, files.isEmpty, let last = editLast() else { return .ignored }
-            text = last.text; editing = last.takenBack
-            return .handled
-          }
-          .onChange(of: text) { _, t in if t.isEmpty { editing = nil } }
-          .onPasteCommand(of: [.fileURL]) { providers in
-            for p in providers { _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in files.append(u) } } } }
-          }
+          ComposerField(text: $text, mentions: $mentions, height: $fieldHeight, anchor: $anchor,
+                        placeholder: readOnly ? String(localized: "This chat is read-only") : String(localized: "Message"),
+                        enabled: !readOnly, chatId: chatId, picker: picker, control: control, revision: revision, submit: sendIfReady,
+                        upInEmpty: {
+                          guard files.isEmpty, let last = editLast() else { return nil }
+                          editing = last.takenBack
+                          return (last.text, last.mentions)
+                        },
+                        focusChanged: { paste.active = $0 })
+            .frame(height: fieldHeight)
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(MentionPickerHost.space)).minX } action: { fieldX = $0; spot.at = $0 + anchor }
+            .onChange(of: anchor) { _, a in spot.at = fieldX + a }
+            .onChange(of: text) { _, t in if t.isEmpty { editing = nil } }
         }
         if !readOnly && (text.isEmpty && files.isEmpty && !hasComments || recorder.state != .idle) {
           MicButton(disabled: readOnly, send: sendVoice)
@@ -668,11 +687,12 @@ struct Composer: View {
     }
     .padding(.horizontal, 14).padding(.vertical, 10)
     .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    .onAppear { focused = true }
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MentionPickerHost.space)) } action: { spot.composer = $0 }
     // ⌘V of a screenshot or copied picture: attached as a PNG (text pastes as text).
     .onAppear { paste.start { urls in files.append(contentsOf: urls) } }
-    .onDisappear { paste.stop() }
-    .onChange(of: focused) { _, f in paste.active = f }
+    .onDisappear { paste.stop(); if picker.isOpen { Screenshots.log("mention: composer gone") }; picker.close() }
+    // Screenshot runs: typed into the field as if from the keyboard ("⏎" is Return).
+    .onReceive(NotificationCenter.default.publisher(for: .suslikDemoType)) { n in if let s = n.object as? String { control.type(s) } }
   }
 
   private var canSend: Bool { !readOnly && (hasComments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty) }

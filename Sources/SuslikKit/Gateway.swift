@@ -38,6 +38,8 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   /// [prompt]: what the bot gets instead of [text] (comments on selected text); the bubble shows [text].
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message
+  /// The same with the @-mentions in [text] (backends without them drop the mentions).
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message
   func createChat(title: String?) async throws -> Chat
   /// PATCH /api/v1/chats/:id (rename, archive, pin, mute, mark unread); the chat as it is now.
   func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat
@@ -73,6 +75,12 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func cancelBackground(id: String) async throws -> BackgroundWork
   /// Live events until the stream ends or fails; the caller reconnects.
   func events() -> AsyncThrowingStream<LiveEvent, Error>
+}
+
+public extension Backend {
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
+    try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt)
+  }
 }
 
 public final class GatewayClient: Backend, @unchecked Sendable {
@@ -218,7 +226,13 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   }
 
   public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message {
+    try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt, mentions: [])
+  }
+
+  public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
     var body: [String: Any] = ["clientId": clientId, "text": text, "attachments": fileIds]
+    let ok = MentionText.valid(mentions, in: text)
+    if !ok.isEmpty { body["mentions"] = ok.map(\.sendJSON) }
     if let prompt, !prompt.isEmpty { body["prompt"] = prompt }
     if let replyTo {
       var r: [String: Any] = ["messageId": replyTo.messageId]

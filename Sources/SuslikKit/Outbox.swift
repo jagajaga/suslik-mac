@@ -12,6 +12,8 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
   public var replyTo: ReplyTo?
   /// What the bot gets instead of the text (comments on selected text); nil for an ordinary message.
   public var prompt: String?
+  /// The @-mentions in [text].
+  public var mentions: [Mention]?
   public var createdAt: TimeInterval
   public var attempts: Int = 0
   public var failed: String?
@@ -40,6 +42,7 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
   public var localMessage: Message {
     var m = Message(id: PendingSend.localId(clientId), chatId: chatId, role: "user", text: text,
                     date: createdAt, clientId: clientId, delivery: failed == nil ? "sending" : "failed", replyTo: replyTo)
+    m.mentions = mentions ?? []
     if let failed { m.deliveryError = DeliveryError(status: 0, error: failed) }
     // Files not uploaded yet show from this Mac ("local:" ids, FileCache reads them in place).
     m.attachments = (uploads ?? []).map { path in

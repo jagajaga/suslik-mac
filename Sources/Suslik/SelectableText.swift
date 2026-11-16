@@ -149,6 +149,24 @@ struct SelectableText: NSViewRepresentable {
 }
 
 final class MessageTextView: NSTextView {
+  /// A click on a mention in his own message opens what it names (MentionLook.link).
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 1, let url = mentionLink(at: convert(event.locationInWindow, from: nil)) {
+      if let open { open(url) } else { NSWorkspace.shared.open(url) }
+      return
+    }
+    super.mouseDown(with: event)
+  }
+
+  /// The mention under a point of this view, if any.
+  func mentionLink(at p: NSPoint) -> URL? {
+    guard let lm = layoutManager, let tc = textContainer, let ts = textStorage, ts.length > 0 else { return nil }
+    let pt = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+    let g = lm.glyphIndex(for: pt, in: tc)
+    guard lm.boundingRect(forGlyphRange: NSRange(location: g, length: 1), in: tc).contains(pt) else { return nil }
+    return ts.attribute(MentionLook.link, at: lm.characterIndexForGlyph(at: g), effectiveRange: nil) as? URL
+  }
+
   /// Wraps at the width SwiftUI finally gave the view.
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)

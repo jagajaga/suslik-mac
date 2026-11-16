@@ -209,7 +209,9 @@ features:
   - id: chat.mentions
     title: "@-mentions in the composer: people, meetings (at a moment), chats, files, notes, folders, inbox; links in sent messages; the bot gets each one looked up"
     android: missing
-    mac: missing
+    mac: done
+    mac_notes: "composer is an NSTextView with tokens; picker over the chat at the @ (chips, Tab, arrows, Return, Esc); Quick Ask has no mentions yet"
+    deferred: "android in progress (feat/mentions)"
     notes: "contract docs/MENTIONS.md; picker GET /api/v1/mentions, send/history Message.mentions"
   - id: chat.comments.selection
     title: "Comment on selected text; comments tray sent with the next message"
