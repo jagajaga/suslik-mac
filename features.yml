@@ -137,6 +137,11 @@ features:
     title: "Thinking steps: live activity while the bot works; finished runs viewable (Show Steps)"
     android: done
     mac: done
+  - id: chat.background_work
+    title: "Background work: live cards for tasks the bot runs in the background (title, model, elapsed, current step, steps, Stop; Done/Failed row); chat list says working in background"
+    android: missing
+    mac: done
+    deferred: "android in progress (feat/background-work)"
   - id: chat.markdown
     title: "Markdown: headings, lists, quotes, links, bold/italic, inline code"
     android: done
@@ -299,6 +304,11 @@ features:
     title: "Recording page: summary, key points, transcript, player, people, notes"
     android: done
     mac: done
+  - id: meetings.export
+    title: "Save meeting summaries (and transcripts) as Markdown files, one or several at once"
+    android: missing
+    mac: done
+    deferred: "Android: next (share sheet with the Markdown file)"
   - id: meetings.upload
     title: "Upload meeting recordings from this device"
     android: done
