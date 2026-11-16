@@ -27,7 +27,19 @@ fi
 open -n -W out/Suslik.app --args --demo --appearance "$look" --size "$size" --screenshot "$PWD/$d" \
   -AppleLanguages "($lang)" -AppleLocale "$locale" &
 pid=$!
-for _ in $(seq 1 "$limit"); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+# Over the limit, or nothing logged for 45 s (the longest pause between two captures is 8 s): the app hangs. What its
+# threads are doing goes into the artifact (hang-sample.txt) before it is stopped.
+last=$(date +%s)
+for _ in $(seq 1 "$limit"); do
+  kill -0 $pid 2>/dev/null || break
+  sleep 1
+  now=$(date +%s); m=$(stat -f %m "$d/log.txt" 2>/dev/null || echo "$last"); [ "$m" -gt "$last" ] && last=$m
+  [ $((now - last)) -ge 45 ] && { echo "::error::Nothing captured for 45 s ($look $size $lang): the app hangs"; break; }
+done
+if kill -0 $pid 2>/dev/null; then
+  sample Suslik 3 -file "$d/hang-sample.txt" >/dev/null 2>&1 || true
+  sed -n '/^Call graph:/,/^Total number in stack/p' "$d/hang-sample.txt" 2>/dev/null | head -70 || true
+fi
 kill $pid 2>/dev/null || true; pkill -x Suslik || true
 ls "$d" || true
 tail -3 "$d/log.txt" 2>/dev/null || echo "no log"
