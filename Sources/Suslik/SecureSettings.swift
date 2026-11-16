@@ -141,6 +141,7 @@ final class SecureModel {
   }
 }
 
+// feature: settings.secrets
 /// Settings ▸ Secrets & Payments (owner only): this Mac's key, the assistant's requests waiting for approval, payments
 /// (on/off, card, limits, attempts), secrets and logins. Every change asks for Touch ID; the host checks it.
 struct SecureSettings: View {

@@ -36,6 +36,7 @@ struct PlacesList: View {
   }
 }
 
+// feature: meetings.map
 /// The map: a pin per place (pins close together cluster), the picked place's meetings over it.
 struct MeetingsMap: View {
   @Bindable var sections: Sections

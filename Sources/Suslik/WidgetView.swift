@@ -3,6 +3,7 @@ import SwiftUI
 import WebKit
 import SuslikKit
 
+// feature: chat.widgets
 /// A bot mini-app under its reply (Android ui/widgets): the bot's HTML in a sandboxed web view with no network (a
 /// content blocker refuses every address but the page's own, and the page is served with WidgetPolicy's CSP), the theme's
 /// colours, suslik.save/load kept per widget on this Mac, and suslik.send, which asks the owner before anything goes.

@@ -18,6 +18,7 @@ enum FolderSheetMode: Identifiable {
   }
 }
 
+// feature: chats.folders.manage
 /// New Folder / Rename Folder: a name and one emoji, as Reminders' New List sheet has a name and an icon.
 struct FolderSheet: View {
   let store: Store
@@ -117,6 +118,7 @@ struct FolderSheet: View {
   }
 }
 
+// feature: chats.folders.suggestions
 /// One AI suggestion: what it proposes, the chats it is about, Accept and Dismiss.
 struct SuggestionRow: View {
   let store: Store
@@ -176,6 +178,7 @@ struct FolderSuggestionBanner: View {
   }
 }
 
+// feature: chats.folders.manage
 /// A chat's place in the folders: "Folders" with a checkmark per folder (as Android's Folders… sheet), and
 /// "Remove from …" when its list is that folder's.
 struct ChatFolderMenu: View {

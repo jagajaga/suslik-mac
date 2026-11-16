@@ -1,6 +1,7 @@
 import SwiftUI
 import SuslikKit
 
+// feature: chat.cards
 /// An interactive card under a bot reply (buttons, choice, checklist, form, confirm). Answered once; then it shows
 /// the answer, wherever it was given (here, the phone, or Telegram).
 struct CardView: View {

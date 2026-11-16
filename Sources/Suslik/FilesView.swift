@@ -44,6 +44,7 @@ final class FileCache {
   }
 }
 
+// feature: chat.files
 enum FileActions {
   /// Asks where to save, then zips the files there (Finder's own "Compress" format).
   @MainActor static func saveZip(_ urls: [URL], suggested: String) {
@@ -124,6 +125,7 @@ struct FileThumbnail: View {
   }
 }
 
+// feature: files
 /// Every file in the owner's chats, or one chat's: a grid with kind filter, name search, Quick Look (Space or
 /// double-click), Open, Share, Save as Zip, and "Show in Chat".
 struct FilesBrowser: View {

@@ -3,6 +3,7 @@ import SwiftUI
 import UserNotifications
 import SuslikKit
 
+// feature: notify.push
 /// Native notifications: finished bot replies (for chats not on screen, or any chat while the app is in the
 /// background) and the bot's inbox items. A reply notification shows the chat's picture, answers with Reply, takes
 /// Mark as Read, and goes away when the chat is read here or on another device. Clicking opens the chat at the first
@@ -156,6 +157,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
     -> UNNotificationPresentationOptions { [.banner, .sound, .list] }
 
+  // feature: notify.actions
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
     let info = response.notification.request.content.userInfo
     let action = response.actionIdentifier

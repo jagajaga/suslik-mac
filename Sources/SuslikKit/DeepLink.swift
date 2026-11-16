@@ -1,5 +1,6 @@
 import Foundation
 
+// feature: deeplinks
 /// Suslik's deep links (the Android app's SusLink grammar), from other apps, notifications and the bot's inbox:
 ///
 ///     suslik://chats                          the chat list
