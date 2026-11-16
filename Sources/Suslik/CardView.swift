@@ -187,7 +187,7 @@ struct CardView: View {
     if open {
       HStack(spacing: 8) {
         if card.kind == "form" || card.kind == "confirm" || card.cancel != nil {
-          Button(card.cancelLabel) { send(CardReply(action: "cancel")) }.buttonStyle(.bordered).tint(.primary)
+          Button { send(CardReply(action: "cancel")) } label: { Text(card.cancelLabel).padding(.horizontal, 4) }.buttonStyle(.bordered).tint(.primary)
         }
         Button {
           send(CardReply(action: "submit", option: card.kind == "choice" ? option : nil, selected: card.items.filter { checked.contains($0.id) }.map(\.id),
@@ -197,10 +197,14 @@ struct CardView: View {
             if sending { ProgressView().controlSize(.small) }
             Text(verbatim: card.kind == "checklist" ? "\(card.submitLabel) \(checked.count)" : card.submitLabel)
           }
+          .padding(.horizontal, 4)
         }
         .buttonStyle(.borderedProminent)
         .tint(card.danger ? .red : .accentColor)
       }
+      // Capsules, as a card's option buttons are ("Book it"): "Archive 3" was the one square-cornered button of the
+      // cards (Looks run 43946103820, 4-checklist beside 5-buttons-photo).
+      .buttonBorderShape(.capsule)
       .disabled(sending)
     }
   }

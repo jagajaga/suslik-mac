@@ -34,5 +34,12 @@ struct SelectionSummary<Icons: View, Actions: View>: View {
 
 /// An icon in a SelectionSummary's stack: a ring of the window's colour parts it from the one behind.
 extension View {
-  func selectionStackIcon() -> some View { background(Circle().fill(.background)).overlay(Circle().strokeBorder(.background, lineWidth: 2)) }
+  func selectionStackIcon() -> some View { selectionStackIcon(in: Circle()) }
+
+  /// For an icon that is not a disc (a notification's or a meeting's rounded tile): the ring and the ground behind it
+  /// in the icon's own shape. A round ring inside a square tile, and the tiles' tints adding up where they overlap,
+  /// was what several notifications selected looked like (Looks run 43949826956, 35-inbox-selected).
+  func selectionStackIcon(in shape: some InsettableShape) -> some View {
+    background(shape.fill(.background)).overlay(shape.strokeBorder(.background, lineWidth: 2))
+  }
 }

@@ -357,11 +357,13 @@ final class MessageRowView: ChatRowView {
 
 /// "New Messages" between two accent lines.
 final class UnreadLineView: NSView {
-  private let label = NSTextField(labelWithString: String(localized: "New Messages"))
-  private let left = FillView(), right = FillView()
+  /// (Internal: the tests check that the words fit and the lines are as far from them on both sides.)
+  let label = NSTextField(labelWithString: String(localized: "New Messages"))
+  let left = FillView(), right = FillView()
   override init(frame: NSRect) {
     super.init(frame: frame)
     label.font = ListMetrics.captionFont
+    label.alignment = .center
     label.textColor = .controlAccentColor
     left.color = NSColor.controlAccentColor.withAlphaComponent(0.45)
     right.color = NSColor.controlAccentColor.withAlphaComponent(0.45)
@@ -371,11 +373,17 @@ final class UnreadLineView: NSView {
   override var isFlipped: Bool { true }
   override func layout() {
     super.layout()
-    let w = ceil(label.intrinsicContentSize.width)
-    let x = (bounds.width - w) / 2
+    // As wide as the cell needs for these words in this font, asked now (the size the label reported for itself was
+    // of its first font: the bold caption's last letter was cut), at whole points; the lines 10 from the letters,
+    // which the cell draws centred in the label.
+    let cell = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 10_000, height: bounds.height)).width ?? label.intrinsicContentSize.width
+    let w = min(bounds.width, ceil(cell) + 2)
+    let x = ((bounds.width - w) / 2).rounded()
     label.frame = NSRect(x: x, y: 0, width: w, height: bounds.height)
-    left.frame = NSRect(x: 0, y: floor(bounds.midY), width: max(0, x - 10), height: 1)
-    right.frame = NSRect(x: x + w + 10, y: floor(bounds.midY), width: max(0, bounds.width - x - w - 10), height: 1)
+    let ink = ceil((label.stringValue as NSString).size(withAttributes: [.font: label.font ?? ListMetrics.captionFont]).width)
+    let textMinX = (x + (w - ink) / 2).rounded(), textMaxX = textMinX + ink
+    left.frame = NSRect(x: 0, y: floor(bounds.midY), width: max(0, textMinX - 10), height: 1)
+    right.frame = NSRect(x: textMaxX + 10, y: floor(bounds.midY), width: max(0, bounds.width - textMaxX - 10), height: 1)
   }
 }
 

@@ -265,9 +265,12 @@ struct SecureSettings: View {
       }
       LabeledContent("Limits") {
         HStack(spacing: 6) {
-          TextField("Per payment", text: $perPayment).frame(width: 80).multilineTextAlignment(.trailing)
+          // Their names stand after them ("per payment", "a month"): in a form a field's own title is drawn before it,
+          // inside the 80 points, in syllables ("Per pay-ment"), and the amount was cut (Looks run 43949826956,
+          // 26-settings-secure).
+          TextField("Per payment", text: $perPayment).labelsHidden().frame(width: 80).multilineTextAlignment(.trailing)
           Text("per payment").foregroundStyle(.secondary)
-          TextField("A month", text: $monthly).frame(width: 80).multilineTextAlignment(.trailing)
+          TextField("A month", text: $monthly).labelsHidden().frame(width: 80).multilineTextAlignment(.trailing)
           Text("a month").foregroundStyle(.secondary)
           Button("Save") {
             Task { _ = await model.send("pay.limits", ["per_payment": perPayment, "monthly": monthly],

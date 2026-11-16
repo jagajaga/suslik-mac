@@ -108,10 +108,16 @@ struct SelectionBar: View {
 
   var body: some View {
     HStack(spacing: 14) {
-      Text(count == 0 ? "Select messages" : count == 1 ? "1 message selected" : "\(count) messages selected")
-        .font(.callout.weight(.medium))
-        .foregroundStyle(count == 0 ? .secondary : .primary)
-        .lineLimit(1)
+      // The whole phrase where it fits, a shorter one beside an open inspector or in a narrow window: never cut off
+      // ("2 messages…", Looks run 43946103820, 24-select).
+      ViewThatFits(in: .horizontal) {
+        Text(count == 0 ? "Select messages" : count == 1 ? "1 message selected" : "\(count) messages selected")
+        Text(count == 0 ? "Select" : "\(count) selected")
+        Text(verbatim: count == 0 ? "" : "\(count)")
+      }
+      .font(.callout.weight(.medium))
+      .foregroundStyle(count == 0 ? .secondary : .primary)
+      .lineLimit(1)
       Spacer(minLength: 8)
       Group {
         Button(action: copy) { Label("Copy", systemImage: "doc.on.doc") }
@@ -130,6 +136,19 @@ struct SelectionBar: View {
     }
     .padding(.horizontal, 16).padding(.vertical, 12)
     .glassEffect(.regular, in: .rect(cornerRadius: 22))
+  }
+}
+
+extension View {
+  /// [content] above this view's top edge, [gap] over it and [trailing] in from its right edge (the chat's jump-to-end
+  /// button over the composer). It hangs from a line of no height along the top edge: an alignment guide moved on a
+  /// conditional overlay was ignored on macOS 26, and the button sat on the composer, over the microphone (Looks run
+  /// 43946103820, 8-favourites). HangingAboveTests holds it to its place at several widths.
+  func hangingAbove(trailing: CGFloat, gap: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+    overlay(alignment: .top) {
+      Color.clear.frame(height: 0).frame(maxWidth: .infinity)
+        .overlay(alignment: .bottomTrailing) { content().padding(.trailing, trailing).padding(.bottom, gap) }
+    }
   }
 }
 

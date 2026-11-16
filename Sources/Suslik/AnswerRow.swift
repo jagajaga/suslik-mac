@@ -80,9 +80,15 @@ struct AnswerRow: View {
         .help("More")
       if !sources.isEmpty {
         Button { showSources.toggle() } label: {
-          HStack(spacing: 5) {
+          // The discs alone where the words do not fit beside the time (a narrow column, an open inspector): never
+          // cut off ("3 sourc…", Looks run 43949826956, 14-answers).
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) {
+              SourceDiscs(sources: sources)
+              Text(sources.count == 1 ? "1 source" : "\(sources.count) sources").lineLimit(1)
+            }
+            .fixedSize()
             SourceDiscs(sources: sources)
-            Text(sources.count == 1 ? "1 source" : "\(sources.count) sources")
           }
         }
         .help("What the answer is based on")

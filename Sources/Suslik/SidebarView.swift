@@ -62,7 +62,9 @@ struct SidebarView: View {
         }
         if !hits.isEmpty {
           Section("Messages") {
-            ForEach(hits) { m in
+            // By chat and message: two chats' messages can share a number (the demo's do), and a list keyed by the
+            // number alone drew the first of them twice (Looks run 43946103820, 22-search).
+            ForEach(hits, id: \.hitKey) { m in
               MessageHitRow(message: m, chat: store.chat(m.chatId), query: query)
                 .onTapGesture { NotificationCenter.default.post(name: .suslikShow, object: "found:\(m.chatId):\(m.id)") }
             }
@@ -120,6 +122,10 @@ struct SidebarView: View {
     .searchFocused($searchFocused)
     .onReceive(NotificationCenter.default.publisher(for: .suslikSearch)) { _ in searchFocused = true }
   }
+}
+
+private extension Message {
+  var hitKey: String { "\(chatId):\(id)" }
 }
 
 // feature: chats.folders
