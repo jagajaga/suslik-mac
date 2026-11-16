@@ -23,7 +23,7 @@ final class Updates {
   @ObservationIgnored private let controller: SPUStandardUpdaterController?
   @ObservationIgnored private var observation: NSKeyValueObservation?
 
-  /// "0.1.312 (312)", from the running bundle.
+  /// "2.1.4 (20261116190630)", from the running bundle.
   static var versionLine: String {
     let info = Bundle.main.infoDictionary ?? [:]
     let short = info["CFBundleShortVersionString"] as? String ?? "—"
