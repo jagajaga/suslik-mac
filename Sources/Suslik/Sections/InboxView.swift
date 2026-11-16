@@ -3,7 +3,8 @@ import SuslikKit
 
 // feature: inbox
 /// The bot's notifications, newest first, as Mail lists messages: an unread dot, the title, two lines of the body,
-/// the time. Swipe or ⌫ dismisses; selecting one reads it.
+/// the time. Swipe or ⌫ dismisses; selecting one reads it. ⌘-click, ⇧-click and ⌘A select several, to read or dismiss
+/// together (feature: inbox.multiselect).
 struct InboxList: View {
   @Bindable var sections: Sections
   @State private var search = ""
@@ -12,7 +13,7 @@ struct InboxList: View {
   private var visible: [InboxItem] { sections.inbox.filter { $0.matches(search) } }
 
   var body: some View {
-    List(selection: $sections.inboxSelection) {
+    List(selection: $sections.inboxChosen) {
       ForEach(visible) { item in
         InboxRow(item: item).tag(item.id)
           .swipeActions(edge: .trailing) {
@@ -21,16 +22,53 @@ struct InboxList: View {
           .swipeActions(edge: .leading) {
             if !item.read { Button { sections.markRead(item.id) } label: { Label("Read", systemImage: "envelope.open") }.tint(.accentColor) }
           }
-          .contextMenu {
-            Button("Open") { Task { await sections.open(item) } }
-            if !item.read { Button("Mark as Read") { sections.markRead(item.id) } }
-            Divider()
-            Button("Dismiss") { sections.dismiss([item.id]) }
-          }
       }
     }
     .listStyle(.sidebar)
-    .onDeleteCommand { if let id = sections.inboxSelection { sections.dismiss([id]) } }
+    // Finder's rule: a right-click on a selected row acts on the whole selection, on another row on that row alone.
+    .contextMenu(forSelectionType: String.self) { ids in
+      let picked = sections.inbox.filter { ids.contains($0.id) }
+      if picked.count == 1, let item = picked.first {
+        Button("Open") { Task { await sections.open(item) } }
+        if !item.read { Button("Mark as Read") { sections.markRead(item.id) } }
+        Divider()
+        Button("Dismiss") { sections.dismiss([item.id]) }
+      } else if picked.count > 1 {
+        Button("Mark as Read") { Task { await sections.markRead(ids) } }.disabled(picked.allSatisfy(\.read))
+        Divider()
+        Button("Dismiss \(picked.count) Notifications") { sections.dismiss(ids) }
+      }
+      if !ids.isEmpty {
+        Divider()
+        Button("Mark All as Read") { Task { await sections.markAllRead() } }.disabled(sections.inboxUnread == 0)
+      }
+    }
+    .onDeleteCommand { if !sections.inboxChosen.isEmpty { sections.dismiss(sections.inboxChosen) } }
+    .onChange(of: sections.inboxChosen) { old, new in
+      // The detail column follows the one clicked last (⌘-click adds one), or the first still selected.
+      let added = new.subtracting(old)
+      if new.isEmpty { sections.inboxSelection = nil }
+      else if added.count == 1 { sections.inboxSelection = added.first }
+      else if sections.inboxSelection.map({ !new.contains($0) }) ?? true {
+        sections.inboxSelection = visible.first { new.contains($0.id) }?.id ?? new.first
+      }
+    }
+    .onChange(of: sections.inboxSelection, initial: true) { _, id in
+      // Picked elsewhere (a notification banner, a link): that one alone.
+      if let id { if !sections.inboxChosen.contains(id) { sections.inboxChosen = [id] } } else if !sections.inboxChosen.isEmpty { sections.inboxChosen = [] }
+    }
+    // Mail's Mailbox ▸ Mark All Messages as Read, at the foot of the list as Notes keeps New Folder there.
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      HStack {
+        Button { Task { await sections.markAllRead() } } label: { Label("Mark All as Read", systemImage: "envelope.open") }
+          .buttonStyle(.borderless)
+          .foregroundStyle(.secondary)
+          .disabled(sections.inboxUnread == 0)
+          .help("Mark every notification in the Inbox as read")
+        Spacer()
+      }
+      .padding(.horizontal, 14).padding(.vertical, 10)
+    }
     .overlay {
       if visible.isEmpty {
         if let e = sections.inboxError, sections.inbox.isEmpty {
@@ -155,5 +193,31 @@ struct InboxDetail: View {
     case .note: return "note.text"
     default: return url.scheme?.hasPrefix("http") == true ? "safari" : "arrow.up.forward.square"
     }
+  }
+}
+
+/// Several notifications selected: which, and Mark as Read / Dismiss for them all (feature: inbox.multiselect).
+struct InboxSelection: View {
+  let sections: Sections
+  let ids: Set<String>
+
+  var body: some View {
+    let picked = sections.inbox.filter { ids.contains($0.id) }
+    SelectionSummary(title: String(localized: "\(picked.count) Notifications Selected"), lines: picked.map(\.title)) {
+      ForEach(picked.prefix(5)) { item in
+        Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 54, emoji: true).selectionStackIcon()
+      }
+    } actions: {
+      HStack(spacing: 10) {
+        Button { Task { await sections.markRead(ids) } } label: { Label("Mark as Read", systemImage: "envelope.open") }
+          .buttonStyle(.borderedProminent)
+          .disabled(picked.allSatisfy(\.read))
+        Button(role: .destructive) { sections.dismiss(ids) } label: { Label("Dismiss", systemImage: "xmark") }
+          .buttonStyle(.bordered)
+      }
+      .controlSize(.large)
+      .padding(.top, 4)
+    }
+    .navigationTitle(String(localized: "\(picked.count) Notifications Selected"))
   }
 }

@@ -38,7 +38,9 @@ struct SectionDetail: View {
   var body: some View {
     switch place {
     case .inbox:
-      if let id = sections.inboxSelection, let item = sections.inbox.first(where: { $0.id == id }) {
+      if sections.inbox.filter({ sections.inboxChosen.contains($0.id) }).count > 1 {
+        InboxSelection(sections: sections, ids: sections.inboxChosen)
+      } else if let id = sections.inboxSelection, let item = sections.inbox.first(where: { $0.id == id }) {
         InboxDetail(sections: sections, item: item).id(id)
       } else {
         ContentUnavailableView("Inbox", systemImage: "tray", description: Text("Pick a notification to read it."))

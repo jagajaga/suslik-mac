@@ -67,6 +67,9 @@ final class Sections {
   var inbox: [InboxItem] = []
   var inboxError: String?
   var inboxSelection: String?
+  /// Every notification selected (⌘-click, ⇧-click, ⌘A); `inboxSelection` is the one clicked last.
+  /// feature: inbox.multiselect
+  var inboxChosen: Set<String> = []
   var inboxUnread: Int { inbox.filter { !$0.read }.count }
 
   func loadInbox() async {
@@ -85,6 +88,27 @@ final class Sections {
     Task { try? await backend.inboxRead(id) }
   }
 
+  // feature: inbox.multiselect
+  /// Several notifications read at once (a selection, or Mark All as Read): shown read now, and each one the server
+  /// refuses is unread again.
+  func markRead(_ ids: Set<String>) async {
+    let unread = inbox.filter { ids.contains($0.id) && !$0.read }.map(\.id)
+    guard !unread.isEmpty else { return }
+    for i in inbox.indices where unread.contains(inbox[i].id) { inbox[i].read = true }
+    let backend = backend
+    let failed = await withTaskGroup(of: String?.self) { g in
+      for id in unread { g.addTask { do { try await backend.inboxRead(id); return nil } catch { return id } } }
+      var out: Set<String> = []
+      for await r in g { if let r { out.insert(r) } }
+      return out
+    }
+    guard !failed.isEmpty else { return }
+    for i in inbox.indices where failed.contains(inbox[i].id) { inbox[i].read = false }
+    NSSound.beep()
+  }
+
+  func markAllRead() async { await markRead(Set(inbox.map(\.id))) }
+
   func dismiss(_ ids: Set<String>) {
     // As in Mail: the selection moves to the next item.
     let first = inbox.firstIndex { ids.contains($0.id) }
@@ -92,6 +116,7 @@ final class Sections {
     if let s = inboxSelection, ids.contains(s) {
       inboxSelection = first.flatMap { inbox.indices.contains($0) ? inbox[$0].id : inbox.last?.id }
     }
+    inboxChosen = inboxSelection.map { [$0] } ?? []
     for id in ids { Task { try? await backend.inboxDismiss(id) } }
   }
 
@@ -261,6 +286,11 @@ final class Sections {
     switch kind {
     case "inbox":
       if let rest { inboxSelection = rest; markRead(rest) }
+      return .inbox
+    case "inbox-select":
+      // Several notifications selected together (the demo captures).
+      let ids = (rest ?? "").split(separator: ",").map(String.init)
+      inboxSelection = ids.last; inboxChosen = Set(ids)
       return .inbox
     case "meetings": return .meetings
     case "meeting":

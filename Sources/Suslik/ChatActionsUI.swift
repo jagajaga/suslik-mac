@@ -52,9 +52,29 @@ struct ChatActionButtons: View {
 /// The menu bar's Chat menu, for the chat on screen, with Mail's shortcuts.
 struct ChatCommands: Commands {
   @FocusedValue(\.shownChat) private var chat
+  /// Two or more chats selected in the list: the menu acts on them all (feature: chats.multiselect).
+  @FocusedValue(\.chosenChats) private var several
 
   var body: some Commands {
     CommandMenu("Chat") {
+      if let several {
+        let items = ChatsActionItem.all(ChatSelection(several))
+        let merge = ChatsActionItem.merge(ChatSelection(several))
+        Button(merge.title) { batch(merge.kind) }.disabled(!merge.enabled)
+        Divider()
+        Button(items[0].title) { batch(items[0].kind) }
+          .keyboardShortcut("u", modifiers: [.command, .shift])
+        Button(items[1].title) { batch(items[1].kind) }
+        Button(items[2].title) { batch(items[2].kind) }
+        Divider()
+        Button(items[3].title) { batch(items[3].kind) }
+          .keyboardShortcut("a", modifiers: [.command, .control])
+        Button(items[4].title) {
+          if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.isEditable { tv.deleteToBeginningOfLine(nil); return }
+          batch(.delete)
+        }
+        .keyboardShortcut(.delete, modifiers: .command)
+      } else {
       Group {
       let unread = (chat?.unreadCount ?? 0) > 0 || chat?.markedUnread == true
       Button(unread ? "Mark as Read" : "Mark as Unread") { act(.unread) }
@@ -76,6 +96,7 @@ struct ChatCommands: Commands {
         .keyboardShortcut("l", modifiers: [.command, .shift])
       }
       .disabled(chat == nil)
+      }
       Divider()
       ChatToolButtons(chat: chat)
     }
@@ -93,6 +114,10 @@ struct ChatCommands: Commands {
           .keyboardShortcut("f", modifiers: [.command, .option])
       }
     }
+  }
+
+  private func batch(_ kind: ChatsAction.Kind) {
+    if let several { ChatsAction(ids: several.map(\.id), kind: kind).post() }
   }
 
   private func act(_ kind: ChatAction.Kind) {
