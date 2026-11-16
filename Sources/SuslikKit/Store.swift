@@ -38,10 +38,30 @@ public final class Store {
   @ObservationIgnored public var onBotReply: ((Chat, Message, Bool) -> Void)?
   @ObservationIgnored public var visibleChatId: Int64?
 
-  public init(session: Session, backend: Backend, outbox: Outbox) {
+  /// Finished thinking runs per reply ("Thought for 23 s ›"), kept on disk when given a file.
+  @ObservationIgnored public let finishedRuns: FinishedRuns
+  /// Bumped whenever [finishedRuns] changes, so the views that read it redraw.
+  public private(set) var runsVersion = 0
+  /// The largest file the server takes, once a 413 has said it (bytes); checked before uploading the next ones.
+  public private(set) var maxUploadBytes: Int64?
+
+  public init(session: Session, backend: Backend, outbox: Outbox, finishedRuns: FinishedRuns = FinishedRuns(url: nil)) {
     self.session = session
     self.backend = backend
     self.outbox = outbox
+    self.finishedRuns = finishedRuns
+  }
+
+  /// The steps the bot went through for a reply, if this Mac saw them.
+  public func finishedRun(chatId: Int64, messageId: Int64) -> FinishedRun? {
+    _ = runsVersion
+    return finishedRuns.run(chatId: chatId, messageId: messageId)
+  }
+
+  /// "thinking…": the bot is on steps, not yet writing the reply.
+  public func isThinking(_ chatId: Int64) -> Bool {
+    guard let a = activities[chatId] else { return false }
+    return a.active && a.phase == "working"
   }
 
   // MARK: lifecycle
@@ -129,6 +149,7 @@ public final class Store {
       place(list)
     case .chatDeleted(let id):
       chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
+      finishedRuns.forget(chatId: id)
     case .message(let m):
       if let cid = m.clientId { outbox.remove(clientId: cid) }
       let wasStreaming = messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true
@@ -154,6 +175,7 @@ public final class Store {
       if active { typing.insert(chatId) } else { typing.remove(chatId) }
     case .activity(let a):
       activities[a.chatId] = a.active || a.phase != "done" ? a : (a.thoughtMs != nil ? a : nil)
+      if let run = FinishedRun(a), finishedRuns.add(run) { runsVersion += 1 }
     case .folders(let v):
       folders = v.folders.sorted { $0.position < $1.position }
       suggestions = v.suggestions
@@ -425,15 +447,65 @@ public final class Store {
       comments[chatId] = nil; saveComments()
     }
     guard !trimmed.isEmpty || !files.isEmpty else { return }
-    Task {
-      var ids: [String] = []
-      for f in files {
-        do { ids.append(try await backend.upload(fileURL: f, mimeType: Mime.of(f)).fileId) }
-        catch { lastError = "Could not upload \(f.lastPathComponent): \((error as? GatewayError)?.message ?? error.localizedDescription)"; return }
+    // Up to 20 files go with the words; the rest wait as a failed message whose Resend sends them as the next one.
+    let first = Array(files.prefix(PendingSend.maxFiles)), rest = Array(files.dropFirst(PendingSend.maxFiles))
+    var p = PendingSend(chatId: chatId, text: trimmed, replyTo: replyTo, prompt: prompt)
+    p.uploads = first.map(\.path)
+    p.failed = tooLarge(first)
+    outbox.add(p)
+    if !rest.isEmpty {
+      var extra = PendingSend(chatId: chatId, text: "", createdAt: p.createdAt + 0.001)
+      extra.uploads = rest.map(\.path)
+      extra.failed = Store.tooMany(rest.count)
+      outbox.add(extra)
+    }
+    messages[chatId] = messages[chatId] ?? []
+    Task { await flushOutbox() }
+  }
+
+  /// "3 files didn't fit: a message holds up to 20. Resend to send them as the next one" (Android SusEngine.tooMany).
+  nonisolated static func tooMany(_ n: Int) -> String {
+    "\(n == 1 ? "1 file" : "\(n) files") didn't fit: a message holds up to \(PendingSend.maxFiles). Resend to send them as the next one"
+  }
+
+  /// The first file larger than the server takes (known after its first 413), as the failure to show; nil when all fit.
+  private func tooLarge(_ files: [URL]) -> String? {
+    guard let max = maxUploadBytes else { return nil }
+    for f in files {
+      let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? NSNumber)?.int64Value ?? 0
+      if size > max { return "\(f.lastPathComponent) is larger than \(ByteCountFormatter.string(fromByteCount: max, countStyle: .file)) and can't be sent" }
+    }
+    return nil
+  }
+
+  /// "File is larger than 4096 MB" → the limit in bytes.
+  nonisolated static func limit(from message: String) -> Int64? {
+    guard let r = message.range(of: "larger than (\\d+) ?([MG])B", options: .regularExpression) else { return nil }
+    let parts = message[r].split(separator: " ")
+    let digits = parts.dropFirst(2).first.map { $0.filter(\.isNumber) } ?? ""
+    guard let n = Int64(digits) else { return nil }
+    return message[r].contains("GB") ? n << 30 : n << 20
+  }
+
+  /// Uploads what is left of [p]'s files, saving each id as it comes. Throws the failure to show, or a network error.
+  private func uploadFiles(_ p: inout PendingSend) async throws {
+    while let path = p.uploads?.first {
+      let url = URL(fileURLWithPath: path)
+      guard FileManager.default.fileExists(atPath: path) else {
+        throw GatewayError(status: 410, message: "\(url.lastPathComponent) is no longer on this Mac")
       }
-      outbox.add(PendingSend(chatId: chatId, text: trimmed, fileIds: ids, replyTo: replyTo, prompt: prompt))
-      messages[chatId] = messages[chatId] ?? []
-      await flushOutbox()
+      do {
+        let a = try await backend.upload(fileURL: url, mimeType: Mime.of(url))
+        p.fileIds.append(a.fileId)
+        p.uploads?.removeFirst()
+        outbox.update(p)
+      } catch let e as GatewayError where e.status == 413 {
+        if let max = Store.limit(from: e.message) { maxUploadBytes = max }
+        let shown = maxUploadBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        throw GatewayError(status: 413, message: shown.map { "\(url.lastPathComponent) is larger than \($0) and can't be sent" } ?? "\(url.lastPathComponent): \(e.message)")
+      } catch let e as GatewayError where !e.isNetwork && e.status < 500 {
+        throw GatewayError(status: e.status, message: "\(url.lastPathComponent): \(e.message)")
+      }
     }
   }
 
@@ -447,6 +519,7 @@ public final class Store {
   public func flushOutbox() async {
     for var p in outbox.nextPerChat() {
       do {
+        try await uploadFiles(&p)
         let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt)
         outbox.remove(clientId: p.clientId)
         apply(.message(m))
@@ -530,8 +603,27 @@ public final class Store {
   }
 
   public func retry(clientId: String) {
-    if var p = outbox.all.first(where: { $0.clientId == clientId }) { p.failed = nil; outbox.update(p) }
+    if var p = outbox.all.first(where: { $0.clientId == clientId }) {
+      p.failed = nil
+      // Files past the 20 a message holds stay for the one after.
+      if let ups = p.uploads, p.fileIds.count + ups.count > PendingSend.maxFiles {
+        let room = max(0, PendingSend.maxFiles - p.fileIds.count)
+        p.uploads = Array(ups.prefix(room))
+        var extra = PendingSend(chatId: p.chatId, text: "", createdAt: p.createdAt + 0.001)
+        extra.uploads = Array(ups.dropFirst(room))
+        extra.failed = Store.tooMany(extra.uploads?.count ?? 0)
+        outbox.add(extra)
+      }
+      outbox.update(p)
+    }
     Task { await flushOutbox() }
+  }
+
+  /// A failed message given up on (its × in the chat).
+  public func discard(clientId: String) {
+    guard let p = outbox.all.first(where: { $0.clientId == clientId }) else { return }
+    outbox.remove(clientId: clientId)
+    messages[p.chatId] = messages[p.chatId] ?? []
   }
 }
 
@@ -595,6 +687,9 @@ public enum Mime {
     case "mov": "video/quicktime"
     case "mp3": "audio/mpeg"
     case "m4a": "audio/mp4"
+    case "ogg", "oga", "opus": "audio/ogg"
+    case "wav": "audio/wav"
+    case "caf": "audio/x-caf"
     case "doc": "application/msword"
     case "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     case "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

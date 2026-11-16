@@ -14,7 +14,13 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
   public var createdAt: TimeInterval
   public var attempts: Int = 0
   public var failed: String?
+  /// Files on this Mac still to upload (paths), in order; their ids join [fileIds] one by one as they are uploaded, so
+  /// a send that failed half way resumes where it stopped. Nil in outboxes written before uploads went through here.
+  public var uploads: [String]?
   public var id: String { clientId }
+
+  /// Files a message can hold (the Android app's AlbumPlan.MAX_FILES; Telegram's album limit too).
+  public static let maxFiles = 20
 
   public init(chatId: Int64, text: String, fileIds: [String] = [], replyTo: ReplyTo? = nil, prompt: String? = nil, clientId: String = UUID().uuidString,
               createdAt: TimeInterval = Date().timeIntervalSince1970) {
@@ -34,6 +40,12 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
     var m = Message(id: PendingSend.localId(clientId), chatId: chatId, role: "user", text: text,
                     date: createdAt, clientId: clientId, delivery: failed == nil ? "sending" : "failed", replyTo: replyTo)
     if let failed { m.deliveryError = DeliveryError(status: 0, error: failed) }
+    // Files not uploaded yet show from this Mac ("local:" ids, FileCache reads them in place).
+    m.attachments = (uploads ?? []).map { path in
+      let u = URL(fileURLWithPath: path)
+      let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value ?? 0
+      return Attachment(fileId: "local:" + path, name: u.lastPathComponent, mimeType: Mime.of(u), size: size)
+    }
     return m
   }
 }

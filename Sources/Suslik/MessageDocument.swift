@@ -15,10 +15,15 @@ struct MessageDocument: View {
   @State private var loaded: [String: NSImage] = [:]
   @State private var preview: URL?
   @State private var previewItems: [URL] = []
+  /// The width offered to the message: whether a table fits as columns or goes stacked.
+  @State private var width: CGFloat = 0
+  @Environment(\.chatTextScale) private var scale
 
   var body: some View {
-    let doc = MessageDocument.build(text: text, images: images, loaded: loaded, color: color)
+    let doc = MessageDocument.build(text: text, images: images, loaded: loaded, color: color, width: width, scale: scale)
     DocumentText(document: doc, openImage: { id in open(id) })
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
       .quickLookPreview($preview, in: previewItems)
       .task(id: images.map(\.fileId).joined(separator: ",")) { await loadImages() }
   }
@@ -51,7 +56,10 @@ struct MessageDocument: View {
 
   static let body = NSFont.preferredFont(forTextStyle: .body)
 
-  static func build(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor) -> NSAttributedString {
+  /// [width]: what the message is offered (0 while unknown: tables are then taken to fit); [scale]: View ▸ Bigger/Smaller.
+  static func build(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat = 0,
+                    scale: CGFloat = 1) -> NSAttributedString {
+    let body = scale == 1 ? MessageDocument.body : NSFont(descriptor: MessageDocument.body.fontDescriptor, size: MessageDocument.body.pointSize * scale) ?? MessageDocument.body
     let out = NSMutableAttributedString()
     func paragraph(spacing: CGFloat = 8, indent: CGFloat = 0, head: CGFloat? = nil, tab: CGFloat? = nil) -> NSMutableParagraphStyle {
       let p = NSMutableParagraphStyle()
@@ -80,7 +88,8 @@ struct MessageDocument: View {
       case .paragraph(let s):
         out.append(SelectableText.attributed(Markdown.inline(s), font: body, color: color, paragraph: paragraph()))
       case .heading(let level, let s):
-        let f = MarkdownView.heading(level)
+        let h = MarkdownView.heading(level)
+        let f = scale == 1 ? h : NSFont(descriptor: h.fontDescriptor, size: h.pointSize * scale) ?? h
         let p = paragraph(spacing: 6)
         p.paragraphSpacingBefore = 6
         out.append(SelectableText.attributed(Markdown.inline(s), font: f, color: color, paragraph: p))
@@ -114,6 +123,13 @@ struct MessageDocument: View {
         let s = NSMutableAttributedString(string: code, attributes: [.font: mono, .foregroundColor: color, .paragraphStyle: p])
         s.addAttribute(.suslikCode, value: lang.isEmpty ? "code" : lang, range: NSRange(location: 0, length: s.length))
         out.append(s)
+        // Long code wraps here and loses its shape: the whole of it, unwrapped, in a window of its own.
+        if DocumentLinks.isLong(code) {
+          newline()
+          out.append(DocumentLinks.linkLine("Open in Window", symbol: "macwindow", url: DocumentLinks.code(language: lang, code: code), font: body))
+        }
+      case .table(let t):
+        out.append(DocumentTable.build(t, font: body, color: color, width: width))
       case .rule:
         out.append(NSAttributedString(string: "\u{00A0}", attributes: [.font: body, .paragraphStyle: paragraph(), .suslikRule: true]))
       }

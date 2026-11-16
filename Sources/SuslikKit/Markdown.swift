@@ -10,6 +10,71 @@ public enum MarkdownBlock: Hashable, Sendable {
   case numbered(start: Int, items: [String])
   case quote(String)
   case rule
+  case table(MarkdownTable)
+}
+
+/// A GFM pipe table: a header row, a delimiter row (`---`, `:--`, `--:`, `:-:`), then rows. Cells keep their inline
+/// Markdown (the view styles them); rows are padded or cut to the header's column count.
+public struct MarkdownTable: Hashable, Sendable {
+  public enum Alignment: Hashable, Sendable { case none, left, center, right }
+  public var header: [String]
+  public var rows: [[String]]
+  public var alignments: [Alignment]
+
+  public init(header: [String], rows: [[String]], alignments: [Alignment]) {
+    self.header = header; self.rows = rows; self.alignments = alignments
+  }
+
+  public var columns: Int { header.count }
+
+  /// The table as GFM source ("Copy as Markdown"); pipes inside cells escaped.
+  public var markdown: String {
+    func row(_ cells: [String]) -> String { "| " + cells.map { $0.replacingOccurrences(of: "|", with: "\\|") }.joined(separator: " | ") + " |" }
+    let delim = "|" + alignments.map { a in
+      switch a { case .none: " --- |"; case .left: " :--- |"; case .center: " :---: |"; case .right: " ---: |" }
+    }.joined()
+    return ([row(header), delim] + rows.map(row)).joined(separator: "\n")
+  }
+
+  /// Tab-separated plain text (what Numbers and Excel take from the pasteboard).
+  public var tsv: String {
+    ([header] + rows).map { $0.map { Markdown.plain($0).replacingOccurrences(of: "\t", with: " ") }.joined(separator: "\t") }
+      .joined(separator: "\n")
+  }
+
+  /// Cells of a pipe row: outer pipes dropped, split on unescaped `|`, `\|` kept as `|`.
+  static func cells(_ line: String) -> [String] {
+    var s = Substring(line.trimmingCharacters(in: .whitespaces))
+    if s.hasPrefix("|") { s = s.dropFirst() }
+    if s.hasSuffix("|") && !s.hasSuffix("\\|") { s = s.dropLast() }
+    var out: [String] = []
+    var cur = ""
+    var i = s.startIndex
+    while i < s.endIndex {
+      let c = s[i]
+      let next = s.index(after: i)
+      if c == "\\", next < s.endIndex, s[next] == "|" { cur.append("|"); i = s.index(after: next); continue }
+      if c == "|" { out.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" } else { cur.append(c) }
+      i = next
+    }
+    out.append(cur.trimmingCharacters(in: .whitespaces))
+    return out
+  }
+
+  /// The delimiter row's alignments, or nil when [line] is not one for [columns] columns.
+  static func delimiter(_ line: String, columns: Int) -> [Alignment]? {
+    guard line.contains("-") else { return nil }
+    let cs = cells(line)
+    guard cs.count == columns else { return nil }
+    var out: [Alignment] = []
+    for c in cs {
+      let core = c.trimmingCharacters(in: CharacterSet(charactersIn: ":"))
+      guard !core.isEmpty, core.allSatisfy({ $0 == "-" }) else { return nil }
+      let l = c.hasPrefix(":"), r = c.hasSuffix(":")
+      out.append(l && r ? .center : r ? .right : l ? .left : .none)
+    }
+    return out
+  }
 }
 
 public enum Markdown {
@@ -32,7 +97,20 @@ public enum Markdown {
     while let line = lines.first {
       lines = lines.dropFirst()
       let t = line.trimmingCharacters(in: .whitespaces)
-      if t.hasPrefix("```") {
+      if t.contains("|"), let next = lines.first, let aligns = MarkdownTable.delimiter(next, columns: MarkdownTable.cells(t).count),
+         (t.hasPrefix("|") || next.contains("|")) {
+        flush()
+        let header = MarkdownTable.cells(t)
+        lines = lines.dropFirst()
+        var rows: [[String]] = []
+        while let l = lines.first, l.contains("|"), !l.trimmingCharacters(in: .whitespaces).isEmpty {
+          lines = lines.dropFirst()
+          var r = MarkdownTable.cells(l)
+          if r.count < header.count { r += Array(repeating: "", count: header.count - r.count) }
+          rows.append(Array(r.prefix(header.count)))
+        }
+        out.append(.table(MarkdownTable(header: header, rows: rows, alignments: aligns)))
+      } else if t.hasPrefix("```") {
         flush()
         let lang = String(t.dropFirst(3)).trimmingCharacters(in: .whitespaces)
         var code: [String] = []
@@ -92,6 +170,9 @@ public enum Markdown {
                                                        failurePolicy: .returnPartiallyParsedIfPossible)
     return (try? AttributedString(markdown: text, options: opts)) ?? AttributedString(text)
   }
+
+  /// Inline Markdown as plain words (a table cell sorted or copied, a chip's title).
+  public static func plain(_ text: String) -> String { String(inline(text).characters) }
 
   /// One line for the chat list: markdown markers and line breaks removed.
   public static func preview(_ text: String, limit: Int = 140) -> String {
