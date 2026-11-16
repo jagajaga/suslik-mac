@@ -19,19 +19,13 @@ struct MarkdownView: View {
         case .bullet(let items):
           VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-              HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("•").foregroundStyle(.secondary)
-                SelectableText(text: Markdown.inline(item))
-              }
+              SelectableText(text: Markdown.inline(item), marker: "•")
             }
           }
         case .numbered(let start, let items):
           VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-              HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(start + i).").monospacedDigit().foregroundStyle(.secondary)
-                SelectableText(text: Markdown.inline(item))
-              }
+              SelectableText(text: Markdown.inline(item), marker: "\(start + i).")
             }
           }
         case .quote(let s):

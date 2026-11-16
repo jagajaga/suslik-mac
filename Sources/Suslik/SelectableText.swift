@@ -24,6 +24,8 @@ struct SelectableText: NSViewRepresentable {
   let text: AttributedString
   var font: NSFont = .preferredFont(forTextStyle: .body)
   var color: NSColor = .labelColor
+  /// A list marker ("•", "3.") drawn before the text with a hanging indent, so wrapped lines align under the text.
+  var marker: String? = nil
   @Environment(\.textActions) private var actions
   @Environment(\.openURL) private var openURL
 
@@ -44,7 +46,7 @@ struct SelectableText: NSViewRepresentable {
   }
 
   func updateNSView(_ v: MessageTextView, context: Context) {
-    let s = SelectableText.attributed(text, font: font, color: color)
+    let s = SelectableText.attributed(text, font: font, color: color, marker: marker)
     if v.textStorage?.isEqual(to: s) != true { v.textStorage?.setAttributedString(s) }
     v.actions = actions
     v.open = { url in openURL(url) }
@@ -60,10 +62,16 @@ struct SelectableText: NSViewRepresentable {
   }
 
   /// SwiftUI's styled text (bold, italic, code, strikethrough, links) as AppKit attributes at [font].
-  static func attributed(_ text: AttributedString, font: NSFont, color: NSColor) -> NSAttributedString {
+  static func attributed(_ text: AttributedString, font: NSFont, color: NSColor, marker: String? = nil) -> NSAttributedString {
     let out = NSMutableAttributedString()
     let para = NSMutableParagraphStyle()
     para.lineSpacing = 2
+    if let marker {
+      let indent = max(18, ceil((marker as NSString).size(withAttributes: [.font: font]).width) + 8)
+      para.headIndent = indent
+      para.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
+      out.append(NSAttributedString(string: marker + "\t", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para]))
+    }
     for run in text.runs {
       var f = font
       var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color, .paragraphStyle: para]
