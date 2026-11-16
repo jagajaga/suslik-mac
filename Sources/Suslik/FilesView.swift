@@ -90,7 +90,7 @@ struct FileThumbnail: View {
           Image(nsImage: image).resizable().aspectRatio(contentMode: kind == "photo" ? .fill : .fit)
             .padding(kind == "photo" ? 0 : 10)
         } else {
-          Image(systemName: FileThumbnail.symbol(kind: kind, name: name)).font(.system(size: 30)).foregroundStyle(Color.suslikGreen.opacity(0.8))
+          Image(systemName: FileThumbnail.symbol(kind: kind, name: name)).font(.system(size: 30)).foregroundStyle(Color.accentColor.opacity(0.8))
         }
       }
       .clipped()
@@ -132,21 +132,27 @@ struct FilesBrowser: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      // Segments and a search field when they fit; a kind menu beside the field when not. Nothing is cut.
+      // As in Photos: the kinds as one segmented control (a menu when it does not fit), then the name search. The
+      // search stays in the view: a toolbar field that came and went with the Files place would churn the toolbar.
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 10) {
           Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
-          Spacer(minLength: 8)
-          search.frame(width: 200)
+          search.frame(minWidth: 160, maxWidth: 240)
         }
-        HStack(spacing: 10) {
+        VStack(spacing: 8) {
           Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
-            .pickerStyle(.menu).labelsHidden().fixedSize()
-          search.frame(minWidth: 120, maxWidth: .infinity)
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+          search
+        }
+        VStack(spacing: 8) {
+          Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
+            .pickerStyle(.menu).fixedSize()
+          search
         }
       }
-      .padding(.horizontal, 16).padding(.vertical, 10)
+      .frame(maxWidth: .infinity)
+      .padding(.horizontal, compact ? 12 : 16).padding(.vertical, 10)
       Divider()
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 120 : 160, maximum: 220), spacing: 14)], spacing: 16) {
@@ -259,18 +265,22 @@ struct FileTile: View {
   let showChat: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    // Finder's icon view: a grey plate behind the selected picture, its name in an accent capsule.
+    VStack(spacing: 4) {
       FileThumbnail(fileId: file.fileId, name: file.name, kind: file.kind, backend: backend, size: CGSize(width: 220, height: 130))
         .frame(maxWidth: .infinity)
         .frame(height: 118)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-          .strokeBorder(selected ? Color.suslikGreen : Color.primary.opacity(0.08), lineWidth: selected ? 3 : 1))
-      Text(file.name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .padding(5)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? Color.primary.opacity(0.1) : .clear))
+      Text(file.name).font(.callout).lineLimit(1).truncationMode(.middle)
+        .foregroundStyle(selected ? Color.white : Color.primary)
+        .padding(.horizontal, 6).padding(.vertical, 1)
+        .background(Capsule().fill(selected ? Color.accentColor : .clear))
       Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
     }
-    .padding(6)
-    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Color.suslikGreen.opacity(0.12) : .clear))
+    .padding(4)
     .contentShape(Rectangle())
     .opacity(file.missing ? 0.45 : 1)
     .help(file.missing ? "This file is no longer on the server" : file.name)
@@ -285,57 +295,27 @@ struct FileTile: View {
   }
 }
 
-/// The Files place's middle column: kinds, then chats that have files.
+/// The Files place's middle column: the chats that have files, selected as in a Mail or Finder sidebar (the kinds
+/// are the segmented control above the grid).
 struct FilesFilterList: View {
   let store: Store
   @Bindable var model: FilesModel
 
   var body: some View {
-    List {
-      Section("Kind") {
-        ForEach(FileKind.allCases) { k in
-          row(k.title, icon: icon(k), on: model.kind == k) { model.kind = k }
-        }
-      }
-      Section("Chat") {
-        row("All Chats", icon: "bubble.left.and.bubble.right", on: model.chatId == nil) { model.chatId = nil }
+    List(selection: Binding<Int64?>(get: { model.chatId ?? 0 }, set: { model.chatId = ($0 ?? 0) == 0 ? nil : $0 })) {
+      Label("All Chats", systemImage: "bubble.left.and.bubble.right").tag(Int64(0))
+      Section("Chats") {
         ForEach(store.chats) { c in
-          Button { model.chatId = c.id } label: {
-            HStack(spacing: 8) {
-              AvatarView(avatar: c.avatar, title: c.displayTitle, size: 20)
-              Text(c.displayTitle).lineLimit(1)
-              Spacer()
-              if model.chatId == c.id { Image(systemName: "checkmark").foregroundStyle(Color.suslikGreen) }
-            }
-            .contentShape(Rectangle())
+          Label {
+            Text(c.displayTitle).lineLimit(1)
+          } icon: {
+            AvatarView(avatar: c.avatar, title: c.displayTitle, size: 20)
           }
-          .buttonStyle(.plain)
+          .tag(c.id)
         }
       }
     }
     .listStyle(.sidebar)
   }
-
-  private func icon(_ k: FileKind) -> String {
-    switch k {
-    case .all: "square.grid.2x2"
-    case .photo: "photo"
-    case .video: "film"
-    case .document: "doc.text"
-    case .audio: "waveform"
-    }
-  }
-
-  private func row(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      HStack(spacing: 8) {
-        Image(systemName: icon).foregroundStyle(Color.suslikGreen).frame(width: 20)
-        Text(title)
-        Spacer()
-        if on { Image(systemName: "checkmark").foregroundStyle(Color.suslikGreen) }
-      }
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-  }
 }
+

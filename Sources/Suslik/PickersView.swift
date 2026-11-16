@@ -32,7 +32,7 @@ struct ChatPickerSheet: View {
         Button { toggle(c.id) } label: {
           HStack(spacing: 10) {
             Image(systemName: selected.contains(c.id) ? "checkmark.circle.fill" : "circle")
-              .font(.title3).foregroundStyle(selected.contains(c.id) ? Color.suslikGreen : .secondary)
+              .font(.title3).foregroundStyle(selected.contains(c.id) ? Color.accentColor : .secondary)
             AvatarView(avatar: c.avatar, title: c.displayTitle, size: 28)
             Text(c.displayTitle).lineLimit(1)
             Spacer()

@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
 
-/// One chat: messages (bot replies full width, the owner's in green bubbles), the bot's thinking steps while it
+/// One chat: messages (bot replies full width, the owner's in bubbles of the system accent colour), the bot's thinking steps while it
 /// works, and the composer (text, files by drag & drop / paste / the + button, reply bar).
 struct ChatView: View {
   let store: Store
@@ -10,48 +10,21 @@ struct ChatView: View {
   /// A message to bring into view and briefly highlight (from Favourites or Files).
   var focus: Int64?
   @Binding var inspector: InspectorTarget?
-  @State private var chatFiles: FilesModel
   @State private var highlighted: Int64?
   @State private var draft = ""
   @State private var files: [URL] = []
   @State private var replyTo: Message?
   @State private var dropTargeted = false
-  @State private var width: CGFloat = 0
 
   init(store: Store, chat: Chat, focus: Int64? = nil, inspector: Binding<InspectorTarget?>) {
     self.store = store; self.chat = chat; self.focus = focus; _inspector = inspector
-    _chatFiles = State(initialValue: FilesModel(backend: store.backend, chatId: chat.id))
   }
 
   private var timeline: [Message] { store.timeline(chat.id) }
 
-  /// The panel's width, and whether the chat still has a readable width beside it (else it floats over the chat).
-  private static let panelWidth: CGFloat = 300
-  private var panelBeside: Bool { width >= 400 + ChatView.panelWidth }
-
   var body: some View {
-    HStack(spacing: 0) {
-      conversation
-      if inspector != nil && panelBeside {
-        Divider()
-        panel.frame(width: ChatView.panelWidth)
-      }
-    }
-    .overlay(alignment: .trailing) {
-      if inspector != nil && !panelBeside {
-        panel
-          .frame(width: min(ChatView.panelWidth + 20, max(240, width - 48)))
-          .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-          .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-          .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-          .shadow(color: .black.opacity(0.2), radius: 18, y: 6)
-          .padding([.top, .trailing], 10)
-          .padding(.bottom, 78)  // the composer stays in reach below it
-          .transition(.move(edge: .trailing).combined(with: .opacity))
-      }
-    }
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    .animation(.snappy, value: inspector)
+    conversation
+    .frame(minWidth: 380)
     // suslik:// links in replies: people and meetings open on the right, chats open in the list.
     .environment(\.openURL, OpenURLAction { url in
       switch SuslikLink(url) {
@@ -70,27 +43,6 @@ struct ChatView: View {
     .onDisappear { if store.visibleChatId == chat.id { store.visibleChatId = nil } }
   }
 
-  /// Files of this chat, a person, or a meeting; with a close button (also Esc).
-  private var panel: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Spacer()
-        Button { inspector = nil } label: { Image(systemName: "xmark").font(.callout.weight(.semibold)) }
-          .buttonStyle(.borderless).foregroundStyle(.secondary).help("Close (Esc)")
-          .keyboardShortcut(.cancelAction)
-      }
-      .padding(.horizontal, 12).padding(.top, 10)
-      Group {
-        switch inspector {
-        case .person(let pid): PersonInspector(store: store, pid: pid)
-        case .meeting(let id): MeetingInspector(store: store, id: id) { inspector = .person($0) }
-        default: FilesBrowser(store: store, model: chatFiles, compact: true)
-        }
-      }
-      .frame(maxHeight: .infinity, alignment: .top)
-    }
-  }
-
   private var conversation: some View {
     ScrollViewReader { proxy in
       ScrollView {
@@ -102,7 +54,7 @@ struct ChatView: View {
           ForEach(timeline) { m in
             MessageRow(message: m, chat: chat, store: store, onReply: { replyTo = m })
               .padding(highlighted == m.id ? 6 : 0)
-              .background(RoundedRectangle(cornerRadius: 14).fill(Color.suslikGreen.opacity(highlighted == m.id ? 0.12 : 0)))
+              .background(RoundedRectangle(cornerRadius: 14).fill(Color.accentColor.opacity(highlighted == m.id ? 0.12 : 0)))
               .id(m.id)
           }
           if let a = store.activities[chat.id], a.active, a.phase != "answering" {
@@ -135,7 +87,7 @@ struct ChatView: View {
     }
     .overlay {
       if dropTargeted {
-        RoundedRectangle(cornerRadius: 18).strokeBorder(Color.suslikGreen, style: StrokeStyle(lineWidth: 2, dash: [8]))
+        RoundedRectangle(cornerRadius: 18).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8]))
           .padding(10).allowsHitTesting(false)
       }
     }
@@ -179,7 +131,7 @@ struct MessageRow: View {
             .textSelection(.enabled)
             .foregroundStyle(.white)
             .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.suslikGreen))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
         }
         Meta(message: message, store: store)
           .opacity(hover || message.favourite || message.delivery == "failed" || message.delivery == "sending" ? 1 : 0.0)
@@ -237,9 +189,9 @@ struct ReplyHeader: View {
   var body: some View {
     let target = store.messages[chat.id]?.first { $0.id == reply.messageId }
     HStack(spacing: 6) {
-      Rectangle().fill(Color.suslikGreen).frame(width: 3)
+      Rectangle().fill(Color.accentColor).frame(width: 3)
       VStack(alignment: .leading, spacing: 1) {
-        Text(target?.fromBot == false ? "You" : "Суслик").font(.caption.weight(.semibold)).foregroundStyle(Color.suslikGreen)
+        Text(target?.fromBot == false ? "You" : "Суслик").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
         Text(reply.quote ?? Markdown.preview(target?.text ?? "…", limit: 90)).font(.caption).lineLimit(2).foregroundStyle(.secondary)
       }
     }
@@ -251,7 +203,7 @@ struct ReplyHeader: View {
 struct StreamingCaret: View {
   @State private var on = false
   var body: some View {
-    RoundedRectangle(cornerRadius: 1).fill(Color.suslikGreen).frame(width: 8, height: 14)
+    RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(width: 8, height: 14)
       .opacity(on ? 1 : 0.2)
       .onAppear { withAnimation(.easeInOut(duration: 0.5).repeatForever()) { on = true } }
   }
@@ -277,7 +229,7 @@ struct ThinkingView: View {
         ForEach(activity.steps) { s in
           HStack(alignment: .top, spacing: 8) {
             Image(systemName: s.status == "done" ? "checkmark.circle.fill" : s.status == "failed" ? "xmark.circle" : "circle.dotted")
-              .foregroundStyle(s.status == "done" ? Color.suslikGreen : .secondary)
+              .foregroundStyle(s.status == "done" ? Color.accentColor : .secondary)
             VStack(alignment: .leading) {
               Text(s.label)
               if let sum = s.summary { Text(sum).font(.caption).foregroundStyle(.secondary) }
@@ -308,7 +260,7 @@ struct Composer: View {
     VStack(alignment: .leading, spacing: 8) {
       if let r = replyTo {
         HStack {
-          Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Color.suslikGreen)
+          Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Color.accentColor)
           Text(Markdown.preview(r.text, limit: 80)).lineLimit(1).foregroundStyle(.secondary)
           Spacer()
           Button { replyTo = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
@@ -356,7 +308,7 @@ struct Composer: View {
         Button(action: sendIfReady) {
           Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white)
             .frame(width: 30, height: 30)
-            .background(Circle().fill(canSend ? Color.suslikGreen : Color.gray.opacity(0.4)))
+            .background(Circle().fill(canSend ? Color.accentColor : Color.gray.opacity(0.4)))
         }
         .buttonStyle(.plain)
         .disabled(!canSend)

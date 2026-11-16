@@ -1,0 +1,127 @@
+name: Looks
+# Screenshots and the stress run on the Mac builder suslik-mac (tests: ci.yml): the app is bundled once, then one job per
+# look, window size and language captures its own set (scripts/looks.sh: red unless every capture was taken) and, at
+# 900x640, swaps chats and panels hundreds of times. The runner is a launchd daemon; the app runs in the Mac's logged-in
+# screen session (scripts/screen-session.sh), on a Retina display of its own (CaptureDisplay), and takes pictures of its
+# own windows: no screen-recording permission, nothing on that screen to click.
+on:
+  workflow_dispatch:
+concurrency:
+  group: looks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # The app is built once; every look captures that same build (nine release builds took nine runners five minutes each).
+  bundle:
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build directory (kept on this runner, scripts/ci-scratch.sh)
+        run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      - name: Bundle
+        run: scripts/bundle.sh
+      - name: Zip
+        run: cd out && ditto -c -k --keepParent Suslik.app Suslik.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ github.sha }}
+          path: out/Suslik.zip
+          retention-days: 1
+  looks:
+    needs: bundle
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        look: [light, dark]
+        size: [1180x780, 900x640, 1728x1000]
+        lang: [en]
+        # Russian words are longer: the narrow window in both looks, and the default one.
+        include:
+          - { look: light, size: 900x640, lang: ru }
+          - { look: dark, size: 900x640, lang: ru }
+          - { look: light, size: 1180x780, lang: ru }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-${{ github.sha }}
+          path: out
+      - name: Unzip
+        run: |
+          cd out && ditto -x -k Suslik.zip . && codesign --verify --deep --strict Suslik.app
+          touch "$RUNNER_TEMP/started"   # crash reports newer than this are this job's
+      - name: Screenshots
+        run: scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
+      # The live assistant's panel in its own window over a white and a black window, its text measured against them
+      # (Screenshots.captureLive): red below WCAG's 4.5:1.
+      - name: Live panel
+        if: matrix.size == '1180x780'
+        run: |
+          LOOKS_CAPTURES=live scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
+          d=out/screenshots/${{ matrix.look }}-${{ matrix.size }}$([ ${{ matrix.lang }} = en ] || echo -${{ matrix.lang }})-live
+          grep "^contrast" "$d/log.txt" | sort -t: -k2 -n | head -5
+          [ "$(grep -c '^contrast' "$d/log.txt")" -ge 44 ] || { echo "::error::Too few contrast measurements in $d/log.txt"; exit 1; }
+          if grep "contrast below" "$d/log.txt"; then echo "::error::Live panel text below 4.5:1 (${{ matrix.look }} ${{ matrix.lang }})"; exit 1; fi
+      # Settings ▸ Connections, its sheets and the Secrets a set-up server shows (Screenshots.captureConnections), the
+      # words measured against what is behind them (ContrastProbe): red below WCAG's 4.5:1.
+      - name: Connections
+        if: matrix.size == '1180x780'
+        run: |
+          LOOKS_CAPTURES=connections scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
+          d=out/screenshots/${{ matrix.look }}-${{ matrix.size }}$([ ${{ matrix.lang }} = en ] || echo -${{ matrix.lang }})-connections
+          grep "^contrast" "$d/log.txt" | sort -t: -k2 -n | head -5
+          [ "$(grep -c '^contrast' "$d/log.txt")" -ge 40 ] || { echo "::error::Too few contrast measurements in $d/log.txt"; exit 1; }
+          if grep "contrast below" "$d/log.txt"; then echo "::error::Connections text below 4.5:1 (${{ matrix.look }} ${{ matrix.lang }})"; exit 1; fi
+      # Import My History, each step of both flows (Screenshots.captureImport), its words measured the same way.
+      - name: Import
+        if: matrix.size == '1180x780'
+        run: |
+          LOOKS_CAPTURES=import scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
+          d=out/screenshots/${{ matrix.look }}-${{ matrix.size }}$([ ${{ matrix.lang }} = en ] || echo -${{ matrix.lang }})-import
+          grep "^contrast" "$d/log.txt" | sort -t: -k2 -n | head -5
+          [ "$(grep -c '^contrast' "$d/log.txt")" -ge 150 ] || { echo "::error::Too few contrast measurements in $d/log.txt"; exit 1; }
+          if grep "contrast below" "$d/log.txt"; then echo "::error::Import text below 4.5:1 (${{ matrix.look }} ${{ matrix.lang }})"; exit 1; fi
+      # Memory (feature: memory.page): the sidebar with its item and badge, and the page in the demo's states at this size
+      # and 900x640 (Screenshots.captureMemory), its words measured the same way.
+      - name: Memory
+        if: matrix.size == '1180x780'
+        run: |
+          LOOKS_CAPTURES=memory scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
+          d=out/screenshots/${{ matrix.look }}-${{ matrix.size }}$([ ${{ matrix.lang }} = en ] || echo -${{ matrix.lang }})-memory
+          grep "^contrast" "$d/log.txt" | sort -t: -k2 -n | head -5
+          [ "$(grep -c '^contrast' "$d/log.txt")" -ge 200 ] || { echo "::error::Too few contrast measurements in $d/log.txt"; exit 1; }
+          if grep "contrast below" "$d/log.txt"; then echo "::error::Memory text below 4.5:1 (${{ matrix.look }} ${{ matrix.lang }})"; exit 1; fi
+      - name: Stress
+        if: matrix.size == '900x640' && matrix.lang == 'en'
+        run: |
+          # 30 rounds take about 120 s on a hosted runner (119 s and 124 s in run 43949826956): 240 s leaves room.
+          d="$RUNNER_TEMP/stress"
+          mkdir -p "$d"
+          scripts/screen-session.sh "$PWD/out/Suslik.app/Contents/MacOS/Suslik" --demo --appearance ${{ matrix.look }} --size 900x640 --screenshot "$d" --stress 30 & pid=$!
+          until [ -e "$d/log.txt" ] || ! kill -0 $pid 2>/dev/null; do sleep 1; done   # its turn in the screen session
+          for t in $(seq 1 240); do kill -0 $pid 2>/dev/null || break; sleep 1; done; pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true
+          tail -1 "$d/log.txt"
+          grep -q "stress ok" "$d/log.txt" || { echo "::error::The stress run did not finish"; exit 1; }
+      - name: Crash reports
+        if: always()
+        run: |
+          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: suslik-mac has two runners
+          mkdir -p out/screenshots/crashes
+          # This job's reports: newer than its start, of the app in this checkout (not the other runner's).
+          for r in $(sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Suslik*' -newer "$RUNNER_TEMP/started" 2>/dev/null); do
+            if sudo grep -q "$PWD/out/Suslik.app" "$r"; then sudo cp "$r" out/screenshots/crashes/; fi
+          done
+          sudo chown -R "$(id -un)" out/screenshots/crashes
+          if ls out/screenshots/crashes/* >/dev/null 2>&1; then ls out/screenshots/crashes; echo "::error::The app crashed (reports in the artifact)"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: looks-${{ matrix.look }}-${{ matrix.size }}-${{ matrix.lang }}-${{ github.sha }}
+          path: out/screenshots
+          retention-days: 7

@@ -78,7 +78,6 @@ final class QuickAsk {
     session = UUID()
     p.contentView = NSHostingView(rootView: QuickAskView(store: store, initial: ask, close: { [weak p] in p?.orderOut(nil) })
       .id(session)
-      .tint(.suslikGreen)
       .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil))
     if let screen = NSScreen.main?.visibleFrame {
       p.setFrameOrigin(CGPoint(x: screen.midX - size.width / 2, y: screen.maxY - size.height - screen.height * 0.12))
@@ -107,7 +106,7 @@ struct QuickAskView: View {
     VStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-          Image(systemName: "sparkle").font(.title2).foregroundStyle(Color.suslikGreen)
+          Image(systemName: "sparkle").font(.title2).foregroundStyle(Color.accentColor)
           TextField(chatId == nil ? "Ask Суслик…" : "Ask a follow-up…", text: $text, axis: .vertical)
             .font(.title3)
             .textFieldStyle(.plain)
@@ -191,7 +190,7 @@ struct MenuBarContent: View {
         Text("Суслик").font(.headline)
         Spacer()
         if let s = model.store {
-          Circle().fill(!s.live ? Color.gray : s.botConnected ? Color.suslikGreen : .orange).frame(width: 8, height: 8)
+          Circle().fill(!s.live ? Color.gray : s.botConnected ? Color.accentColor : .orange).frame(width: 8, height: 8)
           Text(!s.live ? "Connecting" : s.botConnected ? "Online" : "Bot offline").font(.caption).foregroundStyle(.secondary)
         }
       }
@@ -199,7 +198,7 @@ struct MenuBarContent: View {
       if let store = model.store {
         Button { QuickAsk.shared.show(store: store) } label: {
           HStack {
-            Image(systemName: "sparkle").foregroundStyle(Color.suslikGreen)
+            Image(systemName: "sparkle").foregroundStyle(Color.accentColor)
             Text("Ask…")
             Spacer()
             Text("⌥Space").foregroundStyle(.secondary)
@@ -254,12 +253,12 @@ struct MenuChatRow: View {
         VStack(alignment: .leading, spacing: 1) {
           Text(chat.displayTitle).font(.callout.weight(.medium)).lineLimit(1)
           Text(typing ? "typing…" : chat.lastMessage.map { Markdown.preview($0.text, limit: 60) } ?? "")
-            .font(.caption).foregroundStyle(typing ? Color.suslikGreen : .secondary).lineLimit(1)
+            .font(.caption).foregroundStyle(typing ? Color.accentColor : .secondary).lineLimit(1)
         }
         Spacer(minLength: 6)
         if chat.unreadCount > 0 {
           Text("\(chat.unreadCount)").font(.caption2.weight(.bold)).foregroundStyle(.white)
-            .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.suslikGreen))
+            .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.accentColor))
         }
       }
       .padding(.horizontal, 10).padding(.vertical, 5)

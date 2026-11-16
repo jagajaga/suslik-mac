@@ -70,14 +70,14 @@ struct FolderRow: View {
   let emoji: String?
   let unread: Int
 
+  // A sidebar label as in Mail: the system tints the symbol with the accent colour and draws the count.
   var body: some View {
-    HStack(spacing: 8) {
-      if let emoji, !emoji.isEmpty { Text(emoji).frame(width: 20) }
-      else if let icon { Image(systemName: icon).foregroundStyle(Color.suslikGreen).frame(width: 20) }
+    Label {
       Text(title).lineLimit(1)
-      Spacer(minLength: 4)
-      if unread > 0 { Text("\(unread)").font(.callout).monospacedDigit().foregroundStyle(.secondary) }
+    } icon: {
+      if let emoji, !emoji.isEmpty { Text(emoji) } else if let icon { Image(systemName: icon) }
     }
+    .badge(unread)
   }
 }
 
@@ -85,29 +85,30 @@ struct ChatRow: View {
   let chat: Chat
   let typing: Bool
 
+  private var unread: Bool { chat.unreadCount > 0 || chat.markedUnread }
+
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 6) {
+      // Unread as in Mail and Messages: a dot before the row (grey when muted), not a count bubble.
+      Circle().fill(unread ? (chat.muted ? Color.secondary : Color.accentColor) : Color.clear)
+        .frame(width: 8, height: 8)
+        .accessibilityLabel(unread ? "Unread" : "")
       AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 40)
+        .padding(.trailing, 4)
       VStack(alignment: .leading, spacing: 2) {
         HStack {
-          Text(chat.displayTitle).font(.headline).lineLimit(1)
+          Text(chat.displayTitle).font(.headline.weight(unread ? .bold : .semibold)).lineLimit(1)
           if chat.muted { Image(systemName: "bell.slash.fill").font(.caption2).foregroundStyle(.secondary) }
           Spacer(minLength: 4)
           Text(Dates.short(chat.updatedAt)).font(.caption).foregroundStyle(.secondary)
         }
         HStack(alignment: .top) {
           Group {
-            if typing { Text("typing…").foregroundStyle(Color.suslikGreen) }
+            if typing { Text("typing…").foregroundStyle(Color.accentColor) }
             else { Text(preview).foregroundStyle(.secondary) }
           }
           .font(.subheadline).lineLimit(2)
-          Spacer(minLength: 4)
-          if chat.unreadCount > 0 || chat.markedUnread {
-            Text(chat.unreadCount > 0 ? "\(chat.unreadCount)" : " ")
-              .font(.caption2.weight(.bold)).foregroundStyle(.white)
-              .padding(.horizontal, 6).padding(.vertical, 2)
-              .background(Capsule().fill(chat.muted ? Color.gray : Color.suslikGreen))
-          }
+          Spacer(minLength: 0)
         }
       }
     }

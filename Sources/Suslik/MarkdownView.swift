@@ -36,7 +36,7 @@ struct MarkdownView: View {
           }
         case .quote(let s):
           HStack(spacing: 10) {
-            Rectangle().fill(Color.suslikGreen.opacity(0.6)).frame(width: 3)
+            Rectangle().fill(Color.accentColor.opacity(0.6)).frame(width: 3)
             Text(Markdown.inline(s)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
           }
         case .code(let lang, let code):

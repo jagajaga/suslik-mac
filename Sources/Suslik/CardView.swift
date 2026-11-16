@@ -56,7 +56,7 @@ struct CardView: View {
           .font(.callout.weight(chosen ? .semibold : .regular))
           .foregroundStyle(chosen ? Color.white : Color.secondary)
           .padding(.horizontal, 12).padding(.vertical, 5)
-          .background(Capsule().fill(chosen ? Color.suslikGreen : Color.clear))
+          .background(Capsule().fill(chosen ? Color.accentColor : Color.clear))
           .overlay(Capsule().strokeBorder(chosen ? Color.clear : Color.primary.opacity(0.15)))
         }
       }
@@ -92,7 +92,7 @@ struct CardView: View {
         Button { option = o.id; problem = nil } label: {
           HStack(alignment: .top, spacing: 10) {
             Image(systemName: option == o.id ? "largecircle.fill.circle" : "circle")
-              .foregroundStyle(option == o.id ? Color.suslikGreen : .secondary).font(.title3)
+              .foregroundStyle(option == o.id ? Color.accentColor : .secondary).font(.title3)
             VStack(alignment: .leading, spacing: 2) {
               Text(o.label)
               if let d = o.description { Text(d).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -100,7 +100,7 @@ struct CardView: View {
             Spacer(minLength: 0)
           }
           .padding(.vertical, 6).padding(.horizontal, 8)
-          .background(RoundedRectangle(cornerRadius: 10).fill(option == o.id ? Color.suslikGreen.opacity(0.1) : .clear))
+          .background(RoundedRectangle(cornerRadius: 10).fill(option == o.id ? Color.accentColor.opacity(0.1) : .clear))
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -115,8 +115,8 @@ struct CardView: View {
         Text("\(checked.count) of \(card.items.count) selected").font(.callout).foregroundStyle(.secondary)
         Spacer()
         if open {
-          Button("Select All") { checked = Set(card.items.map(\.id)) }.buttonStyle(.borderless).foregroundStyle(Color.suslikGreen)
-          Button("None") { checked = [] }.buttonStyle(.borderless).foregroundStyle(Color.suslikGreen)
+          Button("Select All") { checked = Set(card.items.map(\.id)) }.buttonStyle(.borderless).foregroundStyle(Color.accentColor)
+          Button("None") { checked = [] }.buttonStyle(.borderless).foregroundStyle(Color.accentColor)
         }
       }
       ScrollView {
@@ -198,7 +198,7 @@ struct CardView: View {
           }
         }
         .buttonStyle(.borderedProminent)
-        .tint(card.danger ? .red : .suslikGreen)
+        .tint(card.danger ? .red : .accentColor)
       }
       .disabled(sending)
     }
@@ -207,7 +207,7 @@ struct CardView: View {
   private func answered(_ a: CardAnswer) -> some View {
     HStack(spacing: 6) {
       Image(systemName: a.action == "cancel" ? "xmark.circle.fill" : "checkmark.circle.fill")
-        .foregroundStyle(a.action == "cancel" ? Color.secondary : Color.suslikGreen)
+        .foregroundStyle(a.action == "cancel" ? Color.secondary : Color.accentColor)
       Text(a.summary).fontWeight(.medium)
       if a.via == "telegram" { Text("· in Telegram").foregroundStyle(.secondary) }
       if a.at > 0 { Text("· " + Dates.short(a.at / 1000)).foregroundStyle(.secondary) }
@@ -235,16 +235,16 @@ struct CardView: View {
   }
 }
 
-/// Primary options green, danger red, the rest glass; once answered the chosen one stays strong, the rest fade.
+/// Primary options in the accent colour, danger red, the rest glass; once answered the chosen one stays strong, the rest fade.
 private struct OptionStyle: ViewModifier {
   let style: String
   let chosen: Bool
   let open: Bool
   func body(content: Content) -> some View {
     if (open && style != "default") || chosen {
-      content.buttonStyle(.borderedProminent).tint(style == "danger" ? .red : .suslikGreen)
+      content.buttonStyle(.borderedProminent).tint(style == "danger" ? .red : .accentColor)
     } else {
-      // Neutral: the app-wide green tint would otherwise paint every option like the primary one.
+      // Neutral: the app-wide accent tint would otherwise paint every option like the primary one.
       content.buttonStyle(.bordered).tint(.primary)
     }
   }
