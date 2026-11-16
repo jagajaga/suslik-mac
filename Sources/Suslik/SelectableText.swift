@@ -33,8 +33,20 @@ struct SelectableText: NSViewRepresentable {
   /// View ▸ Bigger / Smaller and pinching in the chat (TextSize.swift).
   @Environment(\.chatTextScale) private var scale
 
-  func makeNSView(context: Context) -> MessageTextView {
-    let v = MessageTextView(frame: .zero)
+  func makeNSView(context: Context) -> MessageTextView { SelectableText.makeView() }
+
+  /// A text view that draws with the text system its size is measured with (`measure`: TextKit 1), all of its text
+  /// laid out whether or not it is in view yet. Born with TextKit 2 (which lays out only what its viewport shows), a
+  /// note's whole body was blank above its code block on macOS 26.7, in every look and size (Looks run 43949826956,
+  /// 30-note), though the same page drew on macOS 27.
+  static func makeView() -> MessageTextView {
+    let storage = NSTextStorage()
+    let layout = NSLayoutManager()
+    let container = NSTextContainer(size: NSSize(width: 0, height: TextLayout.unbounded))
+    layout.addTextContainer(container)
+    storage.addLayoutManager(layout)
+    let v = MessageTextView(frame: .zero, textContainer: container)
+    v.ownStorage = storage
     SelectableText.configure(v)
     return v
   }
@@ -145,6 +157,9 @@ final class MessageTextView: NSTextView {
     }
   }
 
+  /// The text system made for this view (SelectableText.makeView): the storage owns the rest, and a text view made
+  /// around a container does not keep it alive.
+  var ownStorage: NSTextStorage?
   var actions: TextActions?
   var open: ((URL) -> Void)?
   /// The message's own menu (Copy, Reply, Forward…), after the text's items (the chat list's rows).
