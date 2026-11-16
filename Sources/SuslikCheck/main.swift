@@ -47,7 +47,7 @@ if CommandLine.arguments.contains("--readonly") {
     let d = try? await api.fileData(fileId: id)
     step("avatar picture", (d?.count ?? 0) > 1000, "\(d?.count ?? 0) bytes")
   }
-  do { let f = try await api.folders(); step("folders", true, "\(f.count)") } catch { step("folders", false, "\(error)") }
+  do { let f = try await api.folders(); step("folders", true, "\(f.folders.count) (\(f.suggestions.count) suggestions)") } catch { step("folders", false, "\(error)") }
   do { let f = try await api.favourites(limit: 50); step("favourites", true, "\(f.count)") } catch { step("favourites", false, "\(error)") }
   do {
     let f = try await api.files(kind: .all, query: "", chatId: nil, before: nil, limit: 30)
@@ -95,7 +95,7 @@ do {
 
 let api = GatewayClient(server: server, token: session.token)
 do { let c = try await api.chats(); step("chats", true, "\(c.count)") } catch { step("chats", false, "\(error)") }
-do { let f = try await api.folders(); step("folders", true, "\(f.count)") } catch { step("folders", false, "\(error)") }
+do { let f = try await api.folders(); step("folders", true, "\(f.folders.count) (\(f.suggestions.count) suggestions)") } catch { step("folders", false, "\(error)") }
 
 var hello = false
 var reply: Message?

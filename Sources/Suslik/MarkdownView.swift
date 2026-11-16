@@ -12,35 +12,31 @@ struct MarkdownView: View {
       ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, block in
         switch block {
         case .paragraph(let s):
-          Text(Markdown.inline(s)).fixedSize(horizontal: false, vertical: true)
+          SelectableText(text: Markdown.inline(s))
         case .heading(let level, let s):
-          Text(Markdown.inline(s)).font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+          SelectableText(text: Markdown.inline(s), font: MarkdownView.heading(level))
             .padding(.top, 4)
         case .bullet(let items):
           VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-              HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("•").foregroundStyle(.secondary)
-                Text(Markdown.inline(item)).fixedSize(horizontal: false, vertical: true)
-              }
+              SelectableText(text: Markdown.inline(item), marker: "•")
             }
           }
         case .numbered(let start, let items):
           VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-              HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(start + i).").monospacedDigit().foregroundStyle(.secondary)
-                Text(Markdown.inline(item)).fixedSize(horizontal: false, vertical: true)
-              }
+              SelectableText(text: Markdown.inline(item), marker: "\(start + i).")
             }
           }
         case .quote(let s):
           HStack(spacing: 10) {
             Rectangle().fill(Color.accentColor.opacity(0.6)).frame(width: 3)
-            Text(Markdown.inline(s)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SelectableText(text: Markdown.inline(s), color: .secondaryLabelColor)
           }
         case .code(let lang, let code):
           CodeBlock(language: lang, code: code)
+        case .table(let t):
+          MarkdownTableView(table: t)
         case .rule:
           Divider()
         }
@@ -48,32 +44,60 @@ struct MarkdownView: View {
     }
     .font(.body)
   }
+
+  /// Heading sizes as SwiftUI's .title2 / .title3 / .headline, bold.
+  static func heading(_ level: Int) -> NSFont {
+    let style: NSFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
+    let base = NSFont.preferredFont(forTextStyle: style)
+    return NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(.bold), size: base.pointSize) ?? base
+  }
 }
 
 struct CodeBlock: View {
   let language: String
   let code: String
   @State private var copied = false
+  @Environment(\.chatTextScale) private var scale
+
+  /// Long enough that wrapping in the chat loses its shape: offered whole in a window of its own.
+  private var long: Bool {
+    let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
+    return lines.count > 30 || lines.contains { $0.count > 72 }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
+      HStack(spacing: 12) {
         Text(language.isEmpty ? "code" : language).font(.caption).foregroundStyle(.secondary)
         Spacer()
-        Button(copied ? "Copied" : "Copy") {
-          NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string)
+        if long {
+          Button { CodeWindow.open(language: language, code: code) } label: {
+            Label("Open in Window", systemImage: "macwindow")
+          }
+          .buttonStyle(.borderless).font(.caption)
+          .help("The code as written: no wrapping, scroll sideways")
+        }
+        Button {
+          Pasteboard.copy(code)
           copied = true
           Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
+        } label: {
+          Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(.borderless).font(.caption)
       }
+      .labelStyle(.titleAndIcon)
       .padding(.horizontal, 12).padding(.vertical, 6)
-      // Long lines wrap: nothing runs off the edge unseen (a chat is read, not edited).
-      Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+      // Long lines wrap: nothing runs off the edge unseen (a chat is read, not edited); Open in Window keeps them whole.
+      Text(code).font(.system(size: NSFont.preferredFont(forTextStyle: .callout).pointSize * scale, design: .monospaced)).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12).padding(.bottom, 10)
     }
     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06)))
+    .contextMenu {
+      Button("Copy Code") { Pasteboard.copy(code) }
+      Button("Open in Window") { CodeWindow.open(language: language, code: code) }
+    }
   }
 }
 
@@ -135,13 +159,7 @@ struct AttachmentsView: View {
   }
 
   private func picture(_ a: Attachment) -> some View {
-    let w: CGFloat = 320
-    let h: CGFloat = a.width > 0 && a.height > 0 ? min(360, w * CGFloat(a.height) / CGFloat(a.width)) : 200
-    return FileThumbnail(fileId: a.fileId, name: a.name, kind: "photo", backend: store.backend, size: CGSize(width: w, height: h))
-      .frame(width: w, height: h)
-      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-      .help(a.name)
+    ChatImage(attachment: a, backend: store.backend).help(a.name)
   }
 
   private func tile(_ a: Attachment) -> some View {
@@ -151,7 +169,7 @@ struct AttachmentsView: View {
         .resizable().frame(width: 36, height: 36)
       VStack(alignment: .leading, spacing: 1) {
         Text(a.name).lineLimit(1).truncationMode(.middle)
-        Text(a.missing ? "No longer on the server" : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))
+        Text(a.missing ? String(localized: "No longer on the server") : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))
           .font(.caption).foregroundStyle(.secondary)
       }
     }
@@ -182,5 +200,76 @@ extension Color {
     if s.hasPrefix("#") { s.removeFirst() }
     guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
     self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+  }
+}
+
+/// A picture in the chat, whole (owner, 2026-11-16: "Images must not be cut in the chat"): the image file itself at
+/// its own proportions, scaled to fit, never cropped and never a blurry thumbnail. Its shape is known once it is
+/// loaded (bot files often come without a size); until then a placeholder of the size given, or 4:3.
+struct ChatImage: View {
+  let attachment: Attachment
+  let backend: Backend
+  /// The widest a picture is drawn, and the tallest (a very tall one is scaled down whole, not cut).
+  static let maxWidth: CGFloat = 560
+  static let maxHeight: CGFloat = 640
+  @State private var image: NSImage?
+  @State private var failed = false
+  /// Not downloaded by itself (Settings ▸ Storage ▸ Download files automatically): waits for a click.
+  @State private var held = false
+
+  private var aspect: CGFloat {
+    if let s = image?.size, s.width > 0, s.height > 0 { return s.width / s.height }
+    if attachment.width > 0, attachment.height > 0 { return CGFloat(attachment.width) / CGFloat(attachment.height) }
+    return 4 / 3
+  }
+
+  /// The drawn size: no wider than the picture itself or the limits, the height following its proportions.
+  private var size: CGSize {
+    var w = ChatImage.maxWidth
+    if let s = image?.size, s.width > 0 { w = min(w, s.width) }
+    var h = w / aspect
+    if h > ChatImage.maxHeight { h = ChatImage.maxHeight; w = h * aspect }
+    return CGSize(width: w, height: h)
+  }
+
+  var body: some View {
+    let s = size
+    Group {
+      if let image {
+        Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+      } else {
+        Rectangle().fill(Color.primary.opacity(0.06))
+          .overlay {
+            if held {
+              Button { held = false; Task { await load(force: true) } } label: {
+                Label(attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: attachment.size, countStyle: .file) : String(localized: "Download"),
+                      systemImage: "arrow.down.circle")
+              }
+              .buttonStyle(.bordered)
+            } else if failed { Image(systemName: "photo").font(.title).foregroundStyle(.secondary) } else { ProgressView().controlSize(.small) }
+          }
+      }
+    }
+    .frame(maxWidth: s.width)
+    .aspectRatio(aspect, contentMode: .fit)
+    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+    .task(id: attachment.fileId) { await load() }
+  }
+
+  private func load(force: Bool = false) async {
+    guard image == nil else { return }
+    if !force, !FileCache.shared.has(fileId: attachment.fileId, name: attachment.name), !Prefs.shared.autoDownload.allows(size: attachment.size) {
+      held = true
+      return
+    }
+    guard let url = try? await FileCache.shared.url(fileId: attachment.fileId, name: attachment.name, backend: backend),
+          let img = NSImage(contentsOf: url) else { failed = true; return }
+    // The point size of the picture at the screen's scale (a 2x screenshot draws at half its pixel width, as in Preview).
+    if let rep = img.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
+      let scale = NSScreen.main?.backingScaleFactor ?? 2
+      img.size = CGSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale)
+    }
+    image = img
   }
 }

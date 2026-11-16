@@ -13,15 +13,23 @@ final class FileCache {
   private let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("Suslik/files", isDirectory: true)
 
-  func url(fileId: String, name: String, backend: Backend) async throws -> URL {
+  private func path(_ fileId: String, _ name: String) -> URL {
     let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-    let dest = root.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(safe.isEmpty ? "file" : safe)
+    return root.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(safe.isEmpty ? "file" : safe)
+  }
+
+  /// Downloaded already (no request needed).
+  func has(fileId: String, name: String) -> Bool { FileManager.default.fileExists(atPath: path(fileId, name).path) }
+
+  func url(fileId: String, name: String, backend: Backend) async throws -> URL {
+    let dest = path(fileId, name)
     if FileManager.default.fileExists(atPath: dest.path) { return dest }
     if let t = inflight[fileId] { return try await t.value }
     let t = Task<URL, Error> {
-      let data = try await backend.fileData(fileId: fileId)
+      var data = try await backend.fileOrTranscript(fileId)
+      if data == nil { data = try await backend.fileData(fileId: fileId) }
       try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try data.write(to: dest, options: .atomic)
+      try (data ?? Data()).write(to: dest, options: .atomic)
       return dest
     }
     inflight[fileId] = t
@@ -102,6 +110,7 @@ struct FileThumbnail: View {
     case "photo": "photo"
     case "video": "film"
     case "audio", "voice": "waveform"
+    case "transcript": "text.quote"
     default: name.lowercased().hasSuffix(".pdf") ? "doc.richtext" : "doc.text"
     }
   }
@@ -155,13 +164,20 @@ struct FilesBrowser: View {
       .padding(.horizontal, compact ? 12 : 16).padding(.vertical, 10)
       Divider()
       ScrollView {
+        // Grouped by day, as Photos and Finder's Recents do.
         LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 120 : 160, maximum: 220), spacing: 14)], spacing: 16) {
-          ForEach(model.items) { f in
-            FileTile(file: f, backend: store.backend, selected: selection.contains(f.id), showChat: !compact && model.chatId == nil)
-              .onTapGesture(count: 2) { quickLook(f) }
-              .simultaneousGesture(TapGesture().onEnded { tap(f) })
-              .contextMenu { menu(for: f) }
-              .onAppear { if f.id == model.items.last?.id { Task { await model.loadMore() } } }
+          ForEach(FileDays.group(model.items), id: \.day) { group in
+            Section {
+              ForEach(group.files) { f in
+                FileTile(file: f, backend: store.backend, selected: selection.contains(f.id), showChat: !compact && model.chatId == nil)
+                  .onTapGesture(count: 2) { if let r = TranscriptFile.recording(f.fileId) { openRecording(r) } else { quickLook(f) } }
+                  .simultaneousGesture(TapGesture().onEnded { tap(f) })
+                  .contextMenu { menu(for: f) }
+                  .onAppear { if f.id == model.items.last?.id { Task { await model.loadMore() } } }
+              }
+            } header: {
+              Text(group.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+            }
           }
         }
         .padding(16)
@@ -177,7 +193,7 @@ struct FilesBrowser: View {
         if model.items.isEmpty && !model.loading {
           ContentUnavailableView(model.query.isEmpty ? "No files yet" : "No files match",
                                  systemImage: model.query.isEmpty ? "folder" : "magnifyingglass",
-                                 description: Text(model.error ?? (model.query.isEmpty ? "Files you and the bot send show up here." : "Try another name or kind.")))
+                                 description: Text(model.error ?? (model.query.isEmpty ? String(localized: "Files you and the bot send show up here.") : String(localized: "Try another name or kind."))))
         }
       }
       if !selection.isEmpty {
@@ -209,8 +225,8 @@ struct FilesBrowser: View {
   }
 
   private var zipName: String {
-    if let id = model.chatId, let c = store.chat(id) { return "\(c.displayTitle) files" }
-    return "Suslik files"
+    if let id = model.chatId, let c = store.chat(id) { return String(localized: "\(c.displayTitle) files") }
+    return String(localized: "Suslik files")
   }
 
   private func tap(_ f: FileItem) {
@@ -242,13 +258,20 @@ struct FilesBrowser: View {
     Button("Show in Finder") { Task { await withFiles(group) { NSWorkspace.shared.activateFileViewerSelecting($0) } } }
     Divider()
     Button("Share…") { Task { await withFiles(group) { FileActions.share($0) } } }
-    Button(group.count > 1 ? "Save \(group.count) Files as Zip…" : "Save as Zip…") {
+    Button(group.count > 1 ? String(localized: "Save \(group.count) Files as Zip…") : String(localized: "Save as Zip…")) {
       Task { await withFiles(group) { FileActions.saveZip($0, suggested: zipName) } }
     }
-    if !compact {
+    if let r = TranscriptFile.recording(f.fileId) {
+      Divider()
+      Button("Open Recording") { openRecording(r) }
+    } else if !compact {
       Divider()
       Button("Show in Chat") { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(f.chatId):\(f.messageId)") }
     }
+  }
+
+  private func openRecording(_ id: String) {
+    NotificationCenter.default.post(name: .suslikShow, object: "meeting:\(id):transcript")
   }
 
   private func withFiles(_ files: [FileItem], _ action: @escaping ([URL]) -> Void) async {
@@ -283,7 +306,7 @@ struct FileTile: View {
     .padding(4)
     .contentShape(Rectangle())
     .opacity(file.missing ? 0.45 : 1)
-    .help(file.missing ? "This file is no longer on the server" : file.name)
+    .help(file.missing ? String(localized: "This file is no longer on the server") : file.name)
   }
 
   private var subtitle: String {

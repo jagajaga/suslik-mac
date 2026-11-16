@@ -5,18 +5,28 @@ import Observation
 /// One per signed-in account; the views observe it.
 @MainActor @Observable
 public final class Store {
-  public private(set) var chats: [Chat] = []
+  public internal(set) var chats: [Chat] = []
+  /// Archived chats, newest first (the Archive place); `chats` holds the others.
+  public internal(set) var archived: [Chat] = []
   public private(set) var folders: [Folder] = []
-  public private(set) var messages: [Int64: [Message]] = [:]
-  public private(set) var hasOlder: [Int64: Bool] = [:]
+  /// The AI's pending folder suggestions (accept or dismiss).
+  public private(set) var suggestions: [FolderSuggestion] = []
+  /// A folder change the server turned down (shown once, then cleared by the view).
+  public var folderError: String?
+  public internal(set) var messages: [Int64: [Message]] = [:]
+  public internal(set) var hasOlder: [Int64: Bool] = [:]
   public private(set) var activities: [Int64: Activity] = [:]
   public private(set) var typing: Set<Int64> = []
   public private(set) var live = false
   public private(set) var botConnected = true
-  public private(set) var lastError: String?
+  public internal(set) var lastError: String?
   public private(set) var favourites: [Favourite] = []
   /// Cards being answered right now (their buttons show progress and do not take a second tap).
   public private(set) var answering: Set<String> = []
+  /// Chats whose earlier page is being fetched (scrolling to the top asks once).
+  public internal(set) var loadingOlder: Set<Int64> = []
+  /// What is typed but not sent, per chat (kept across chat switches and restarts).
+  @ObservationIgnored public var drafts = Drafts(url: nil)
   public let session: Session
 
   @ObservationIgnored public let backend: Backend
@@ -27,11 +37,39 @@ public final class Store {
   /// Called for every finished bot reply, with whether its chat is the one on screen (notifications decide).
   @ObservationIgnored public var onBotReply: ((Chat, Message, Bool) -> Void)?
   @ObservationIgnored public var visibleChatId: Int64?
+  /// Whether the app is the one in front (set by the app): a reply in the chat on screen is read only then.
+  @ObservationIgnored public var appActive = true
+  /// A chat was read (here or elsewhere): its notifications are cleared.
+  @ObservationIgnored public var onChatRead: ((Int64) -> Void)?
+  /// A new inbox item (its id), for the system notification (onInbox is the Inbox section's).
+  @ObservationIgnored public var onInboxNotify: ((String) -> Void)?
+  /// Called with the id of every new inbox item from the live stream (the Inbox fetches it).
+  @ObservationIgnored public var onInbox: ((String) -> Void)?
 
-  public init(session: Session, backend: Backend, outbox: Outbox) {
+  /// Finished thinking runs per reply ("Thought for 23 s ›"), kept on disk when given a file.
+  @ObservationIgnored public let finishedRuns: FinishedRuns
+  /// Bumped whenever [finishedRuns] changes, so the views that read it redraw.
+  public private(set) var runsVersion = 0
+  /// The largest file the server takes, once a 413 has said it (bytes); checked before uploading the next ones.
+  public private(set) var maxUploadBytes: Int64?
+
+  public init(session: Session, backend: Backend, outbox: Outbox, finishedRuns: FinishedRuns = FinishedRuns(url: nil)) {
     self.session = session
     self.backend = backend
     self.outbox = outbox
+    self.finishedRuns = finishedRuns
+  }
+
+  /// The steps the bot went through for a reply, if this Mac saw them.
+  public func finishedRun(chatId: Int64, messageId: Int64) -> FinishedRun? {
+    _ = runsVersion
+    return finishedRuns.run(chatId: chatId, messageId: messageId)
+  }
+
+  /// "thinking…": the bot is on steps, not yet writing the reply.
+  public func isThinking(_ chatId: Int64) -> Bool {
+    guard let a = activities[chatId] else { return false }
+    return a.active && a.phase == "working"
   }
 
   // MARK: lifecycle
@@ -50,11 +88,16 @@ public final class Store {
 
   public func refresh() async {
     do {
-      let list = try await backend.chats()
-      chats = sorted(list)
+      var list = try await backend.chats()
+      // A chat made here stays until its first message: the server lists only chats with messages.
+      let listed = Set(list.map(\.id))
+      list += chats.filter { localNew.contains($0.id) && !listed.contains($0.id) }
+      localNew.formIntersection(chats.map(\.id))
+      localNew.subtract(listed)
+      place(list)
       lastError = nil
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
-    if let f = try? await backend.folders() { folders = f.sorted { $0.position < $1.position } }
+    if let v = try? await backend.folders() { apply(.folders(v)) }
   }
 
   private func sorted(_ list: [Chat]) -> [Chat] {
@@ -63,6 +106,15 @@ public final class Store {
       return a.updatedAt > b.updatedAt
     }
   }
+
+  /// [list] (every chat, archived or not) into `chats` and `archived`.
+  func place(_ list: [Chat]) {
+    chats = sorted(list)
+    archived = list.filter(\.archived).sorted { $0.updatedAt > $1.updatedAt }
+  }
+
+  /// New chats made on this Mac that the server does not list yet (it lists a chat from its first message on).
+  @ObservationIgnored var localNew: Set<Int64> = []
 
   /// The live stream, reconnecting with backoff; every (re)connect catches up the chats it holds.
   private func runEvents() async {
@@ -82,6 +134,8 @@ public final class Store {
 
   private func catchUp() async {
     await refresh()
+    // The open chat's newest messages again: one can change after a newer one exists (files added to an earlier reply).
+    if let open = visibleChatId { await recheck(open) }
     for chatId in messages.keys {
       let held = messages[chatId] ?? []
       var after = Merge.cursor(held)
@@ -97,12 +151,23 @@ public final class Store {
   public func apply(_ ev: LiveEvent) {
     switch ev {
     case .hello(let c), .status(let c): botConnected = c
-    case .chat(let chat):
-      var list = chats.filter { $0.id != chat.id }
+    case .chat(var chat):
+      // Read here or on another device: its notifications go.
+      if let held = self.chat(chat.id), chat.lastReadId > held.lastReadId {
+        onChatRead?(chat.id)
+      }
+      // The chat on screen while he uses the app: an unread count from the server is a reply he is reading now (its
+      // "read" may still be on its way): read, and the server is told (owner, 2026-11-16: the menu bar kept "1").
+      if chat.id == visibleChatId, appActive, chat.unreadCount > 0, let last = chat.lastMessage?.id, last > 0 {
+        chat.unreadCount = 0
+        Task { try? await backend.markRead(chatId: chat.id, messageId: last) }
+      }
+      var list = (chats + archived).filter { $0.id != chat.id }
       list.append(chat)
-      chats = sorted(list)
+      place(list)
     case .chatDeleted(let id):
-      chats.removeAll { $0.id == id }; messages[id] = nil
+      chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
+      finishedRuns.forget(chatId: id)
     case .message(let m):
       if let cid = m.clientId { outbox.remove(clientId: cid) }
       let wasStreaming = messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true
@@ -112,12 +177,17 @@ public final class Store {
         if c.lastMessage == nil || (c.lastMessage?.id ?? 0) <= m.id { c.lastMessage = m }
         c.updatedAt = max(c.updatedAt, m.date)
         if m.fromBot, !m.streaming, wasStreaming {
-          let shown = visibleChatId == m.chatId
-          if !shown { c.unreadCount += 1 }
+          // Read only when he can see it: the chat on screen in the app he is using. Then the server is told too, or
+          // its unread count comes back with the next refresh (owner, 2026-11-16: the menu bar kept "1").
+          let shown = visibleChatId == m.chatId && appActive
+          if shown { Task { try? await backend.markRead(chatId: m.chatId, messageId: m.id) } } else { c.unreadCount += 1 }
           onBotReply?(c, m, shown)
         }
         chats[i] = c
         chats = sorted(chats)
+      } else if let i = archived.firstIndex(where: { $0.id == m.chatId }) {
+        if (archived[i].lastMessage?.id ?? 0) <= m.id { archived[i].lastMessage = m }
+        archived[i].updatedAt = max(archived[i].updatedAt, m.date)
       }
     case .messagesDeleted(let chatId, let ids):
       messages[chatId]?.removeAll { ids.contains($0.id) }
@@ -125,15 +195,18 @@ public final class Store {
       if active { typing.insert(chatId) } else { typing.remove(chatId) }
     case .activity(let a):
       activities[a.chatId] = a.active || a.phase != "done" ? a : (a.thoughtMs != nil ? a : nil)
-    case .folders(let f):
-      folders = f.sorted { $0.position < $1.position }
+      if let run = FinishedRun(a), finishedRuns.add(run) { runsVersion += 1 }
+    case .folders(let v):
+      folders = v.folders.sorted { $0.position < $1.position }
+      suggestions = v.suggestions
+    case .inbox(let id): onInbox?(id); onInboxNotify?(id)
     case .unknown: break
     }
   }
 
   // MARK: chats
 
-  public func chat(_ id: Int64) -> Chat? { chats.first { $0.id == id } }
+  public func chat(_ id: Int64) -> Chat? { chats.first { $0.id == id } ?? archived.first { $0.id == id } }
 
   public func chats(inFolder folderId: Int64?) -> [Chat] {
     guard let folderId, let f = folders.first(where: { $0.id == folderId }) else { return chats }
@@ -156,15 +229,30 @@ public final class Store {
         messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
         hasOlder[chatId] = page.hasMore
       } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+    } else {
+      await recheck(chatId)
     }
     if let last = messages[chatId]?.last(where: { $0.id > 0 }) {
       try? await backend.markRead(chatId: chatId, messageId: last.id)
       if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
+      if let i = archived.firstIndex(where: { $0.id == chatId }) { archived[i].unreadCount = 0; archived[i].markedUnread = false }
+      onChatRead?(chatId)
     }
   }
 
+  /// "Mark as Read" from a notification: read up to [messageId] (or the chat's last message) without opening it.
+  public func markRead(chatId: Int64, upTo messageId: Int64? = nil) async {
+    guard let id = messageId ?? chat(chatId)?.lastMessage?.id ?? messages[chatId]?.last(where: { $0.id > 0 })?.id else { return }
+    do {
+      try await backend.markRead(chatId: chatId, messageId: id)
+      if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
+      onChatRead?(chatId)
+    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+  }
+
   public func loadOlder(_ chatId: Int64) async {
-    guard hasOlder[chatId] == true, let first = messages[chatId]?.first(where: { $0.id > 0 }) else { return }
+    guard hasOlder[chatId] == true, !loadingOlder.contains(chatId), let first = messages[chatId]?.first(where: { $0.id > 0 }) else { return }
+    loadingOlder.insert(chatId); defer { loadingOlder.remove(chatId) }
     if let page = try? await backend.messages(chatId: chatId, before: first.id, limit: 50) {
       messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
       hasOlder[chatId] = page.hasMore
@@ -179,29 +267,277 @@ public final class Store {
     return held + waiting
   }
 
+  /// Files (and text) shared into Suslik from elsewhere (the Dock icon, Open With, Services), waiting in the composer of
+  /// the chat they opened, unsent: the owner adds his words and sends (owner, 2026-11-16: share files into a new chat).
+  public var incoming: [Int64: (files: [URL], text: String)] = [:]
+
+  /// A new chat with [files] and [text] put in its composer. The files are copied first: a screenshot's thumbnail or
+  /// another app's temporary file can be gone by the time he presses Send.
+  public func shareIntoNewChat(files: [URL], text: String = "") async -> Chat? {
+    let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Suslik/shared/\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let kept: [URL] = files.map { u in
+      let dest = dir.appendingPathComponent(u.lastPathComponent)
+      return (try? FileManager.default.copyItem(at: u, to: dest)) != nil ? dest : u
+    }
+    guard let c = await newChat() else { return nil }
+    incoming[c.id] = (kept, text)
+    return c
+  }
+
   public func newChat() async -> Chat? {
+    // One empty new chat at a time (as Messages keeps one "New Message"): an untouched one is reused.
+    if let empty = chats.first(where: { localNew.contains($0.id) && (messages[$0.id]?.isEmpty ?? true) && outbox.pending(chatId: $0.id).isEmpty
+                                        && incoming[$0.id] == nil && drafts[$0.id] == nil }) {
+      return empty
+    }
     do {
       let c = try await backend.createChat(title: nil)
+      localNew.insert(c.id)
       apply(.chat(c))
       messages[c.id] = []
       return c
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
   }
 
+  // MARK: folders (optimistic: the sidebar changes at once, and goes back to the server's state if it says no)
+
+  /// The folders a chat is in (a chat may be in several).
+  public func folders(containing chatId: Int64) -> [Folder] { folders.filter { $0.chatIds.contains(chatId) } }
+
+  /// Suggestions about one folder (chats to add to it, merging it or into it), for the banner in its list.
+  public func suggestions(about folderId: Int64) -> [FolderSuggestion] {
+    suggestions.filter { $0.folderIds.contains(folderId) }
+  }
+
+  @ObservationIgnored private var nextLocalFolderId: Int64 = -1
+
+  /// Makes the local change, then the server call; if the call fails, the server's folders replace the guess.
+  private func optimistically(_ change: () -> Void, _ call: () async throws -> Void) async -> Bool {
+    let before = (folders, suggestions)
+    change()
+    do { try await call(); return true } catch {
+      folderError = (error as? GatewayError)?.message ?? error.localizedDescription
+      if let v = try? await backend.folders() { apply(.folders(v)) } else { (folders, suggestions) = before }
+      return false
+    }
+  }
+
+  private func replace(_ f: Folder) {
+    if let i = folders.firstIndex(where: { $0.id == f.id }) { folders[i] = f }
+  }
+
+  /// A new folder at the end of the list (with these chats in it); the server's copy replaces the placeholder.
+  @discardableResult
+  public func createFolder(title: String, emoji: String, chatIds: [Int64] = []) async -> Folder? {
+    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !t.isEmpty else { return nil }
+    let localId = nextLocalFolderId
+    nextLocalFolderId -= 1
+    var made: Folder?
+    _ = await optimistically({
+      folders.append(Folder(id: localId, title: t, emoji: emoji.isEmpty ? "📁" : emoji,
+                            position: (folders.map(\.position).max() ?? -1) + 1, chatIds: chatIds))
+    }, {
+      let f = try await backend.createFolder(title: t, emoji: emoji, chatIds: chatIds)
+      made = f
+      folders.removeAll { $0.id == localId || $0.id == f.id }
+      folders.append(f)
+      folders.sort { $0.position < $1.position }
+    })
+    return made
+  }
+
+  public func updateFolder(_ id: Int64, title: String? = nil, emoji: String? = nil) async {
+    let t = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let t, t.isEmpty { return }
+    _ = await optimistically({
+      guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
+      if let t { folders[i].title = t }
+      if let emoji, !emoji.isEmpty { folders[i].emoji = emoji }
+    }, { replace(try await backend.updateFolder(id: id, title: t, emoji: emoji)) })
+  }
+
+  public func deleteFolder(_ id: Int64) async {
+    _ = await optimistically({
+      folders.removeAll { $0.id == id }
+      suggestions.removeAll { $0.folderIds.contains(id) }
+    }, { try await backend.deleteFolder(id: id) })
+  }
+
+  /// Dragging folders in the sidebar (List.onMove offsets).
+  public func moveFolders(from source: IndexSet, to destination: Int) async {
+    var order = folders
+    let moving = source.sorted().map { order[$0] }
+    for i in source.sorted(by: >) { order.remove(at: i) }
+    let at = destination - source.filter { $0 < destination }.count
+    order.insert(contentsOf: moving, at: max(0, min(at, order.count)))
+    await reorderFolders(order.map(\.id))
+  }
+
+  public func reorderFolders(_ ids: [Int64]) async {
+    _ = await optimistically({
+      let pos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+      for i in folders.indices { folders[i].position = pos[folders[i].id] ?? (ids.count + i) }
+      folders.sort { $0.position < $1.position }
+    }, { _ = try await backend.reorderFolders(ids: ids.filter { $0 > 0 }) })
+  }
+
+  /// Puts chats in a folder (a drop on its row, or the Folders menu). Chats already in it stay as they are.
+  public func add(_ chatIds: [Int64], to folderId: Int64) async {
+    guard let f = folders.first(where: { $0.id == folderId }) else { return }
+    let new = chatIds.filter { !f.chatIds.contains($0) }
+    guard !new.isEmpty, folderId > 0 else { return }
+    _ = await optimistically({
+      if let i = folders.firstIndex(where: { $0.id == folderId }) { folders[i].chatIds += new }
+    }, {
+      var last: Folder?
+      for c in new { last = try await backend.addChat(c, toFolder: folderId) }
+      if let last { replace(last) }
+    })
+  }
+
+  public func remove(_ chatId: Int64, from folderId: Int64) async {
+    guard folders.first(where: { $0.id == folderId })?.chatIds.contains(chatId) == true, folderId > 0 else { return }
+    _ = await optimistically({
+      if let i = folders.firstIndex(where: { $0.id == folderId }) { folders[i].chatIds.removeAll { $0 == chatId } }
+    }, { replace(try await backend.removeChat(chatId, fromFolder: folderId)) })
+  }
+
+  /// The checkmark in a chat's Folders menu.
+  public func toggle(_ chatId: Int64, in folderId: Int64) async {
+    if folders.first(where: { $0.id == folderId })?.chatIds.contains(chatId) == true { await remove(chatId, from: folderId) }
+    else { await add([chatId], to: folderId) }
+  }
+
+  /// Accepts or dismisses a suggestion: it leaves the list at once; an accepted "add" or "merge" shows in the
+  /// folders at once too (a new folder appears when the server has made it).
+  public func decide(_ suggestion: FolderSuggestion, accept: Bool) async {
+    _ = await optimistically({
+      suggestions.removeAll { $0.id == suggestion.id }
+      guard accept else { return }
+      switch suggestion.kind {
+      case .add:
+        if let i = folders.firstIndex(where: { $0.id == suggestion.folderId }) {
+          folders[i].chatIds += suggestion.chatIds.filter { !folders[i].chatIds.contains($0) }
+        }
+      case .merge:
+        guard let from = folders.first(where: { $0.id == suggestion.fromId }),
+              let i = folders.firstIndex(where: { $0.id == suggestion.intoId }) else { return }
+        folders[i].chatIds += from.chatIds.filter { !folders[i].chatIds.contains($0) }
+        folders.removeAll { $0.id == from.id }
+        suggestions.removeAll { $0.folderIds.contains(from.id) }
+      case .create, .other: break
+      }
+    }, { apply(.folders(try await backend.decideSuggestion(id: suggestion.id, accept: accept))) })
+  }
+
   // MARK: sending
 
+  // MARK: comments on selected text
+
+  /// Pending comments per chat, oldest first; kept in Application Support so they survive a restart (as on the phone).
+  public private(set) var comments: [Int64: [TextComment]] = Store.loadComments()
+
+  private static var commentsURL: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/comments.json")
+  }
+
+  private static func loadComments() -> [Int64: [TextComment]] {
+    guard let d = try? Data(contentsOf: commentsURL), let list = try? JSONDecoder().decode([TextComment].self, from: d) else { return [:] }
+    return Dictionary(grouping: list, by: \.chatId)
+  }
+
+  private func saveComments() {
+    let all = comments.values.flatMap { $0 }
+    try? FileManager.default.createDirectory(at: Store.commentsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? JSONEncoder().encode(all).write(to: Store.commentsURL, options: .atomic)
+  }
+
+  public func addComment(_ c: TextComment) { comments[c.chatId, default: []].append(c); saveComments() }
+
+  public func updateComment(_ c: TextComment) {
+    guard let i = comments[c.chatId]?.firstIndex(where: { $0.id == c.id }) else { return }
+    comments[c.chatId]?[i] = c; saveComments()
+  }
+
+  public func removeComment(_ c: TextComment) {
+    comments[c.chatId]?.removeAll { $0.id == c.id }
+    if comments[c.chatId]?.isEmpty == true { comments[c.chatId] = nil }
+    saveComments()
+  }
+
   public func send(chatId: Int64, text: String, files: [URL] = [], replyTo: ReplyTo? = nil) {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Pending comments go with this send: one numbered message, a structured prompt for the bot (the composer text is
+    // the overall note).
+    var prompt: String?
+    if let pending = comments[chatId], !pending.isEmpty {
+      prompt = TextComment.prompt(pending, note: trimmed)
+      trimmed = TextComment.displayText(pending, note: trimmed)
+      comments[chatId] = nil; saveComments()
+    }
     guard !trimmed.isEmpty || !files.isEmpty else { return }
-    Task {
-      var ids: [String] = []
-      for f in files {
-        do { ids.append(try await backend.upload(fileURL: f, mimeType: Mime.of(f)).fileId) }
-        catch { lastError = "Could not upload \(f.lastPathComponent): \((error as? GatewayError)?.message ?? error.localizedDescription)"; return }
+    // Up to 20 files go with the words; the rest wait as a failed message whose Resend sends them as the next one.
+    let first = Array(files.prefix(PendingSend.maxFiles)), rest = Array(files.dropFirst(PendingSend.maxFiles))
+    var p = PendingSend(chatId: chatId, text: trimmed, replyTo: replyTo, prompt: prompt)
+    p.uploads = first.map(\.path)
+    p.failed = tooLarge(first)
+    outbox.add(p)
+    if !rest.isEmpty {
+      var extra = PendingSend(chatId: chatId, text: "", createdAt: p.createdAt + 0.001)
+      extra.uploads = rest.map(\.path)
+      extra.failed = Store.tooMany(rest.count)
+      outbox.add(extra)
+    }
+    messages[chatId] = messages[chatId] ?? []
+    Task { await flushOutbox() }
+  }
+
+  /// "3 files didn't fit: a message holds up to 20. Resend to send them as the next one" (Android SusEngine.tooMany).
+  nonisolated static func tooMany(_ n: Int) -> String {
+    "\(n == 1 ? "1 file" : "\(n) files") didn't fit: a message holds up to \(PendingSend.maxFiles). Resend to send them as the next one"
+  }
+
+  /// The first file larger than the server takes (known after its first 413), as the failure to show; nil when all fit.
+  private func tooLarge(_ files: [URL]) -> String? {
+    guard let max = maxUploadBytes else { return nil }
+    for f in files {
+      let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? NSNumber)?.int64Value ?? 0
+      if size > max { return "\(f.lastPathComponent) is larger than \(ByteCountFormatter.string(fromByteCount: max, countStyle: .file)) and can't be sent" }
+    }
+    return nil
+  }
+
+  /// "File is larger than 4096 MB" → the limit in bytes.
+  nonisolated static func limit(from message: String) -> Int64? {
+    guard let r = message.range(of: "larger than (\\d+) ?([MG])B", options: .regularExpression) else { return nil }
+    let parts = message[r].split(separator: " ")
+    let digits = parts.dropFirst(2).first.map { $0.filter(\.isNumber) } ?? ""
+    guard let n = Int64(digits) else { return nil }
+    return message[r].contains("GB") ? n << 30 : n << 20
+  }
+
+  /// Uploads what is left of [p]'s files, saving each id as it comes. Throws the failure to show, or a network error.
+  private func uploadFiles(_ p: inout PendingSend) async throws {
+    while let path = p.uploads?.first {
+      let url = URL(fileURLWithPath: path)
+      guard FileManager.default.fileExists(atPath: path) else {
+        throw GatewayError(status: 410, message: "\(url.lastPathComponent) is no longer on this Mac")
       }
-      outbox.add(PendingSend(chatId: chatId, text: trimmed, fileIds: ids, replyTo: replyTo))
-      messages[chatId] = messages[chatId] ?? []
-      await flushOutbox()
+      do {
+        let a = try await backend.upload(fileURL: url, mimeType: Mime.of(url))
+        p.fileIds.append(a.fileId)
+        p.uploads?.removeFirst()
+        outbox.update(p)
+      } catch let e as GatewayError where e.status == 413 {
+        if let max = Store.limit(from: e.message) { maxUploadBytes = max }
+        let shown = maxUploadBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        throw GatewayError(status: 413, message: shown.map { "\(url.lastPathComponent) is larger than \($0) and can't be sent" } ?? "\(url.lastPathComponent): \(e.message)")
+      } catch let e as GatewayError where !e.isNetwork && e.status < 500 {
+        throw GatewayError(status: e.status, message: "\(url.lastPathComponent): \(e.message)")
+      }
     }
   }
 
@@ -215,7 +551,8 @@ public final class Store {
   public func flushOutbox() async {
     for var p in outbox.nextPerChat() {
       do {
-        let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo)
+        try await uploadFiles(&p)
+        let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt)
         outbox.remove(clientId: p.clientId)
         apply(.message(m))
       } catch let e as GatewayError where !e.isNetwork && e.status < 500 {
@@ -275,6 +612,13 @@ public final class Store {
     Task { await flushOutbox() }
   }
 
+  /// Forwarded into a chat made for them.
+  public func forwardToNewChat(_ list: [Message]) async -> Chat? {
+    guard let c = await newChat() else { return nil }
+    forward(list, to: [c.id])
+    return c
+  }
+
   /// "Chat about these": one new chat that knows the chosen chats. The same choice twice gives the same chat.
   public func merge(_ chatIds: [Int64]) async -> Chat? {
     let key = "merge-" + chatIds.sorted().map(String.init).joined(separator: "-")
@@ -298,8 +642,27 @@ public final class Store {
   }
 
   public func retry(clientId: String) {
-    if var p = outbox.all.first(where: { $0.clientId == clientId }) { p.failed = nil; outbox.update(p) }
+    if var p = outbox.all.first(where: { $0.clientId == clientId }) {
+      p.failed = nil
+      // Files past the 20 a message holds stay for the one after.
+      if let ups = p.uploads, p.fileIds.count + ups.count > PendingSend.maxFiles {
+        let room = max(0, PendingSend.maxFiles - p.fileIds.count)
+        p.uploads = Array(ups.prefix(room))
+        var extra = PendingSend(chatId: p.chatId, text: "", createdAt: p.createdAt + 0.001)
+        extra.uploads = Array(ups.dropFirst(room))
+        extra.failed = Store.tooMany(extra.uploads?.count ?? 0)
+        outbox.add(extra)
+      }
+      outbox.update(p)
+    }
     Task { await flushOutbox() }
+  }
+
+  /// A failed message given up on (its × in the chat).
+  public func discard(clientId: String) {
+    guard let p = outbox.all.first(where: { $0.clientId == clientId }) else { return }
+    outbox.remove(clientId: clientId)
+    messages[p.chatId] = messages[p.chatId] ?? []
   }
 }
 
@@ -309,6 +672,8 @@ public final class FilesModel {
   public var kind: FileKind = .all
   public var query = ""
   public var chatId: Int64?
+  /// The chat's meetings, whose transcripts its Files show (nil: every meeting's, in the Files place).
+  public var meetingIds: [String]?
   public private(set) var items: [FileItem] = []
   public private(set) var loading = false
   public private(set) var error: String?
@@ -327,6 +692,12 @@ public final class FilesModel {
     loading = true
     defer { if g == generation { loading = false } }
     do {
+      if kind == .transcripts {
+        let list = try await backend.transcriptFiles(query: query, meetingIds: chatId == nil ? nil : meetingIds ?? [])
+        guard g == generation else { return }
+        items = list; next = nil; error = nil
+        return
+      }
       let page = try await backend.files(kind: kind, query: query, chatId: chatId, before: nil, limit: 60)
       guard g == generation else { return }
       items = page.files; next = page.next; error = nil
@@ -363,6 +734,9 @@ public enum Mime {
     case "mov": "video/quicktime"
     case "mp3": "audio/mpeg"
     case "m4a": "audio/mp4"
+    case "ogg", "oga", "opus": "audio/ogg"
+    case "wav": "audio/wav"
+    case "caf": "audio/x-caf"
     case "doc": "application/msword"
     case "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     case "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

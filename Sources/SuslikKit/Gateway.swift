@@ -1,4 +1,6 @@
 import Foundation
+import AVFoundation
+import ImageIO
 
 public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var status: Int
@@ -11,14 +13,33 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
 
 /// Everything the app asks the server for. `GatewayClient` talks to suslik-gateway; `DemoBackend` is the
 /// in-process demo used by `--demo` launches, screenshots and UI tests.
-public protocol Backend: Sendable {
+public protocol Backend: SectionsBackend, AccountBackend {
   func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session
   func chats() async throws -> [Chat]
-  func folders() async throws -> [Folder]
+  /// The folders and the AI's pending suggestions about them.
+  func folders() async throws -> FolderView
+  func createFolder(title: String, emoji: String, chatIds: [Int64]) async throws -> Folder
+  /// A nil title or emoji stays as it is.
+  func updateFolder(id: Int64, title: String?, emoji: String?) async throws -> Folder
+  func deleteFolder(id: Int64) async throws
+  /// The folders in this order (ids left out keep their order after these).
+  func reorderFolders(ids: [Int64]) async throws -> FolderView
+  func addChat(_ chatId: Int64, toFolder folderId: Int64) async throws -> Folder
+  func removeChat(_ chatId: Int64, fromFolder folderId: Int64) async throws -> Folder
+  /// Accepts or dismisses a suggestion; a dismissed one never comes back.
+  func decideSuggestion(id: Int64, accept: Bool) async throws -> FolderView
   func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
-  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message
+  /// [prompt]: what the bot gets instead of [text] (comments on selected text); the bubble shows [text].
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message
   func createChat(title: String?) async throws -> Chat
+  /// PATCH /api/v1/chats/:id (rename, archive, pin, mute, mark unread); the chat as it is now.
+  func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat
+  func deleteChat(chatId: Int64) async throws
+  /// Messages whose text contains [query], newest first; in one chat when [chatId] is given.
+  func search(query: String, chatId: Int64?, limit: Int) async throws -> [Message]
+  /// The ids actually deleted.
+  func deleteMessages(chatId: Int64, ids: [Int64]) async throws -> [Int64]
   func markRead(chatId: Int64, messageId: Int64) async throws
   func upload(fileURL: URL, mimeType: String) async throws -> Attachment
   func fileData(fileId: String) async throws -> Data
@@ -31,13 +52,20 @@ public protocol Backend: Sendable {
   func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat
   func dossier(pid: String) async throws -> PersonDossier
   func meeting(id: String) async throws -> MeetingDetail
+  /// Read aloud (POST /api/v1/tts, owner only): the reply's speech as MP3. Throws when the server refuses (not the owner,
+  /// over the day's limit, no key): the app then speaks with the Mac's own voice.
+  func speech(chatId: Int64, messageId: Int64) async throws -> Data
+  /// A widget's HTML document (GET /api/v1/chats/:id/widgets/:widgetId).
+  func widgetDocument(chatId: Int64, widgetId: String) async throws -> String
+  /// A widget's result the owner confirmed, sent to the chat as his message (POST .../widgets/:widgetId/result).
+  func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message
   /// Live events until the stream ends or fails; the caller reconnects.
   func events() -> AsyncThrowingStream<LiveEvent, Error>
 }
 
 public final class GatewayClient: Backend, @unchecked Sendable {
   public let base: URL
-  private let token: String?
+  let token: String?
   private let session: URLSession
 
   public init(server: String, token: String?) {
@@ -49,7 +77,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     session = URLSession(configuration: cfg)
   }
 
-  private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: Any? = nil) throws -> URLRequest {
+  func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: Any? = nil) throws -> URLRequest {
     var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
     if !query.isEmpty { comps.queryItems = query }
     var r = URLRequest(url: comps.url!)
@@ -62,7 +90,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return r
   }
 
-  private func call(_ r: URLRequest) async throws -> Data {
+  func call(_ r: URLRequest) async throws -> Data {
     let (data, resp): (Data, URLResponse)
     do { (data, resp) = try await session.data(for: r) } catch { throw GatewayError(status: 0, message: error.localizedDescription) }
     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -73,7 +101,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return data
   }
 
-  private func decode<T: Decodable>(_ t: T.Type, _ data: Data, key: String? = nil) throws -> T {
+  func decode<T: Decodable>(_ t: T.Type, _ data: Data, key: String? = nil) throws -> T {
     if let key {
       let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
       let sub = try JSONSerialization.data(withJSONObject: obj[key] ?? [])
@@ -96,9 +124,45 @@ public final class GatewayClient: Backend, @unchecked Sendable {
 
   public func chats() async throws -> [Chat] { try decode([Chat].self, try await call(try request("api/v1/chats")), key: "chats") }
 
-  public func folders() async throws -> [Folder] {
-    do { return try decode([Folder].self, try await call(try request("api/v1/folders")), key: "folders") }
-    catch let e as GatewayError where e.status == 501 || e.status == 404 { return [] }
+  private func view(_ data: Data) throws -> FolderView {
+    FolderView.decode(try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:])
+  }
+
+  public func folders() async throws -> FolderView {
+    do { return try view(try await call(try request("api/v1/folders"))) }
+    catch let e as GatewayError where e.status == 501 || e.status == 404 { return FolderView(folders: []) }
+  }
+
+  public func createFolder(title: String, emoji: String, chatIds: [Int64]) async throws -> Folder {
+    try decode(Folder.self, try await call(try request("api/v1/folders", method: "POST",
+                                                       json: ["title": title, "emoji": emoji, "chatIds": chatIds])))
+  }
+
+  public func updateFolder(id: Int64, title: String?, emoji: String?) async throws -> Folder {
+    var body: [String: Any] = [:]
+    if let title { body["title"] = title }
+    if let emoji { body["emoji"] = emoji }
+    return try decode(Folder.self, try await call(try request("api/v1/folders/\(id)", method: "PATCH", json: body)))
+  }
+
+  public func deleteFolder(id: Int64) async throws {
+    _ = try await call(try request("api/v1/folders/\(id)", method: "DELETE"))
+  }
+
+  public func reorderFolders(ids: [Int64]) async throws -> FolderView {
+    try view(try await call(try request("api/v1/folders/order", method: "POST", json: ["ids": ids])))
+  }
+
+  public func addChat(_ chatId: Int64, toFolder folderId: Int64) async throws -> Folder {
+    try decode(Folder.self, try await call(try request("api/v1/folders/\(folderId)/chats/\(chatId)", method: "PUT")))
+  }
+
+  public func removeChat(_ chatId: Int64, fromFolder folderId: Int64) async throws -> Folder {
+    try decode(Folder.self, try await call(try request("api/v1/folders/\(folderId)/chats/\(chatId)", method: "DELETE")))
+  }
+
+  public func decideSuggestion(id: Int64, accept: Bool) async throws -> FolderView {
+    try view(try await call(try request("api/v1/folders/suggestions/\(id)/\(accept ? "accept" : "dismiss")", method: "POST")))
   }
 
   private func page(_ data: Data) throws -> ([Message], Bool) {
@@ -120,8 +184,9 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return (m.map { var x = $0; x.chatId = chatId; return x }, more)
   }
 
-  public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message {
+  public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message {
     var body: [String: Any] = ["clientId": clientId, "text": text, "attachments": fileIds]
+    if let prompt, !prompt.isEmpty { body["prompt"] = prompt }
     if let replyTo {
       var r: [String: Any] = ["messageId": replyTo.messageId]
       if let q = replyTo.quote, !q.isEmpty { r["quote"] = q }
@@ -138,6 +203,25 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return try decode(Chat.self, try await call(try request("api/v1/chats", method: "POST", json: body)))
   }
 
+  public func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat {
+    try decode(Chat.self, try await call(try request("api/v1/chats/\(chatId)", method: "PATCH", json: patch.json)))
+  }
+
+  public func deleteChat(chatId: Int64) async throws {
+    _ = try await call(try request("api/v1/chats/\(chatId)", method: "DELETE"))
+  }
+
+  public func search(query: String, chatId: Int64?, limit: Int) async throws -> [Message] {
+    var q = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))]
+    if let chatId { q.append(URLQueryItem(name: "chatId", value: String(chatId))) }
+    return try Search.parse(try await call(try request("api/v1/search", query: q)))
+  }
+
+  public func deleteMessages(chatId: Int64, ids: [Int64]) async throws -> [Int64] {
+    let data = try await call(try request("api/v1/chats/\(chatId)/messages/delete", method: "POST", json: ["messageIds": ids]))
+    return ((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["deleted"] as? [NSNumber])?.map(\.int64Value) ?? []
+  }
+
   public func markRead(chatId: Int64, messageId: Int64) async throws {
     _ = try await call(try request("api/v1/chats/\(chatId)/read", method: "POST", json: ["messageId": messageId]))
   }
@@ -145,8 +229,11 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   /// Resumable upload (POST /api/v1/uploads, then PATCH chunks with Upload-Offset), as the Android app does.
   public func upload(fileURL: URL, mimeType: String) async throws -> Attachment {
     let data = try Data(contentsOf: fileURL)
+    // A picture's size and a recording's length go with it, so other devices lay the message out before downloading.
+    let meta = FileMeta.of(fileURL, mimeType: mimeType)
     let created = try await call(try request("api/v1/uploads", method: "POST", json: [
-      "name": fileURL.lastPathComponent, "mimeType": mimeType, "size": data.count, "width": 0, "height": 0, "duration": 0,
+      "name": fileURL.lastPathComponent, "mimeType": mimeType, "size": data.count, "width": meta.width, "height": meta.height,
+      "duration": meta.duration,
     ]))
     let obj = try JSONSerialization.jsonObject(with: created) as? [String: Any] ?? [:]
     guard let id = obj["fileId"] as? String else { throw GatewayError(status: 500, message: "No file id") }
@@ -161,10 +248,34 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       let st = try JSONSerialization.jsonObject(with: try await call(r)) as? [String: Any] ?? [:]
       offset = (st["offset"] as? NSNumber)?.intValue ?? end
     }
-    return Attachment(fileId: id, name: obj["name"] as? String ?? fileURL.lastPathComponent, mimeType: mimeType, size: Int64(data.count))
+    var a = Attachment(fileId: id, name: obj["name"] as? String ?? fileURL.lastPathComponent, mimeType: mimeType, size: Int64(data.count),
+                       width: meta.width, height: meta.height)
+    a.duration = meta.duration
+    return a
   }
 
   public func fileData(fileId: String) async throws -> Data { try await call(try request("api/v1/files/\(fileId)")) }
+
+  public func speech(chatId: Int64, messageId: Int64) async throws -> Data {
+    var r = try request("api/v1/tts", method: "POST", json: ["chatId": chatId, "messageId": messageId])
+    r.timeoutInterval = 120
+    return try await call(r)
+  }
+
+  public func widgetDocument(chatId: Int64, widgetId: String) async throws -> String {
+    let id = widgetId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? widgetId
+    let obj = try JSONSerialization.jsonObject(with: try await call(try request("api/v1/chats/\(chatId)/widgets/\(id)"))) as? [String: Any]
+    guard let html = obj?["html"] as? String else { throw GatewayError(status: 500, message: "No document in the answer") }
+    return html
+  }
+
+  public func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message {
+    let id = widgetId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? widgetId
+    let data = try await call(try request("api/v1/chats/\(chatId)/widgets/\(id)/result", method: "POST", json: ["text": text, "clientId": clientId]))
+    var m = try decode(Message.self, data, key: "message")
+    m.chatId = chatId
+    return m
+  }
 
   public func answerCard(chatId: Int64, cardId: String, clientId: String, reply: CardReply, card: Card) async throws -> (card: Card, message: Message) {
     var body = reply.json(for: card)
@@ -243,5 +354,45 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       receive()
       cont.onTermination = { _ in task.cancel(with: .goingAway, reason: nil) }
     }
+  }
+}
+
+public extension Backend {
+  /// An ordinary message (no prompt for the bot).
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message {
+    try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: nil)
+  }
+}
+
+/// What the upload announces besides name and size: a picture's pixel size, a recording's whole seconds.
+public struct FileMeta: Equatable, Sendable {
+  public var width = 0
+  public var height = 0
+  public var duration = 0
+
+  public static func of(_ url: URL, mimeType: String) -> FileMeta {
+    var m = FileMeta()
+    if mimeType.hasPrefix("image/"), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+       let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+      let w = (p[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+      let h = (p[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+      // EXIF orientations 5-8 are turned a quarter: the picture shows the other way round.
+      let turned = ((p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+      (m.width, m.height) = turned ? (h, w) : (w, h)
+    } else if mimeType == "audio/ogg", let d = try? Data(contentsOf: url), let s = OggOpus.duration(ofOgg: d) {
+      m.duration = Int(s.rounded())
+    } else if mimeType.hasPrefix("audio/") || mimeType.hasPrefix("video/"), let f = try? AVAudioFile(forReading: url) {
+      m.duration = Int((Double(f.length) / f.processingFormat.sampleRate).rounded())
+    }
+    return m
+  }
+}
+
+/// Defaults for backends that do not have these (test stubs): "not here", as a server without the feature answers.
+public extension Backend {
+  func speech(chatId: Int64, messageId: Int64) async throws -> Data { throw GatewayError(status: 501, message: "Read aloud is not enabled") }
+  func widgetDocument(chatId: Int64, widgetId: String) async throws -> String { throw GatewayError(status: 501, message: "Widgets are not enabled") }
+  func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message {
+    throw GatewayError(status: 501, message: "Widgets are not enabled")
   }
 }

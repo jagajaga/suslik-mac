@@ -23,19 +23,148 @@ enum MainWindow {
 
 /// ⌥Space from anywhere: a system-wide hot key (Carbon's, which needs no Accessibility permission).
 @MainActor
+/// The global "Ask Суслик" shortcut: ⌥Space by default, changeable and switchable off in Settings ▸ General (owner,
+/// 2026-11-16: "make it changeable and disableable"). Stored in UserDefaults; `apply()` re-registers it at once.
 final class HotKey {
   static var pressed: (() -> Void)?
   private static var ref: EventHotKeyRef?
+  private static var handlerInstalled = false
 
-  static func register() {
-    guard ref == nil else { return }
-    var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-      DispatchQueue.main.async { MainActor.assumeIsolated { HotKey.pressed?() } }
-      return noErr
-    }, 1, &spec, nil, nil)
+  static let enabledKey = "quickAskEnabled", codeKey = "quickAskKeyCode", modifiersKey = "quickAskModifiers"
+
+  /// The shortcut as Carbon wants it: a virtual key code and Carbon modifier flags.
+  struct Combo: Equatable {
+    var keyCode: UInt32
+    var modifiers: UInt32
+    static let standard = Combo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
+
+    /// "⌥ Space", "⌃⌘ K" as macOS writes shortcuts.
+    var display: String {
+      var s = ""
+      if modifiers & UInt32(controlKey) != 0 { s += "⌃" }
+      if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
+      if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
+      if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
+      return s + " " + HotKey.keyName(keyCode)
+    }
+
+    /// From a key press in the shortcut recorder; nil without a modifier (a bare key would take over typing).
+    init?(event: NSEvent) {
+      var m: UInt32 = 0
+      let f = event.modifierFlags
+      if f.contains(.control) { m |= UInt32(controlKey) }
+      if f.contains(.option) { m |= UInt32(optionKey) }
+      if f.contains(.shift) { m |= UInt32(shiftKey) }
+      if f.contains(.command) { m |= UInt32(cmdKey) }
+      guard m & UInt32(controlKey | optionKey | cmdKey) != 0 else { return nil }
+      self.init(keyCode: UInt32(event.keyCode), modifiers: m)
+    }
+
+    init(keyCode: UInt32, modifiers: UInt32) { self.keyCode = keyCode; self.modifiers = modifiers }
+  }
+
+  static var enabled: Bool {
+    get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: enabledKey); apply() }
+  }
+
+  static var combo: Combo {
+    get {
+      let d = UserDefaults.standard
+      guard d.object(forKey: codeKey) != nil else { return .standard }
+      return Combo(keyCode: UInt32(d.integer(forKey: codeKey)), modifiers: UInt32(d.integer(forKey: modifiersKey)))
+    }
+    set {
+      UserDefaults.standard.set(Int(newValue.keyCode), forKey: codeKey)
+      UserDefaults.standard.set(Int(newValue.modifiers), forKey: modifiersKey)
+      apply()
+    }
+  }
+
+  static func register() { apply() }
+
+  /// (Re)registers the shortcut as set, or none when it is off.
+  static func apply() {
+    if !handlerInstalled {
+      handlerInstalled = true
+      var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+      InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+        DispatchQueue.main.async { MainActor.assumeIsolated { HotKey.pressed?() } }
+        return noErr
+      }, 1, &spec, nil, nil)
+    }
+    if let r = ref { UnregisterEventHotKey(r); ref = nil }
+    guard enabled else { return }
     let id = EventHotKeyID(signature: OSType(0x5355_534C), id: 1)  // "SUSL"
-    RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &ref)
+    let c = combo
+    RegisterEventHotKey(c.keyCode, c.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+  }
+
+  /// The key's name as printed on the keyboard (the current layout), or a symbol for special keys.
+  nonisolated static func keyName(_ code: UInt32) -> String {
+    switch Int(code) {
+    case kVK_Space: return "Space"
+    case kVK_Return: return "Return"
+    case kVK_Tab: return "Tab"
+    case kVK_Escape: return "Esc"
+    case kVK_Delete: return "Delete"
+    case kVK_LeftArrow: return "←"
+    case kVK_RightArrow: return "→"
+    case kVK_UpArrow: return "↑"
+    case kVK_DownArrow: return "↓"
+    case kVK_F1...kVK_F20: return "F\(Int(code) - kVK_F1 + 1)"
+    default: break
+    }
+    guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+          let ptr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return "Key \(code)" }
+    let data = Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
+    var dead: UInt32 = 0
+    var chars = [UniChar](repeating: 0, count: 4)
+    var length = 0
+    let status = data.withUnsafeBytes { raw -> OSStatus in
+      guard let layout = raw.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return -1 }
+      return UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                            OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &length, &chars)
+    }
+    return status == noErr && length > 0 ? String(utf16CodeUnits: chars, count: length).uppercased() : "Key \(code)"
+  }
+}
+
+/// Settings ▸ General: the shortcut field. Click, press the new combination (with ⌘, ⌥ or ⌃); Esc cancels.
+struct ShortcutRecorder: View {
+  @State private var combo = HotKey.combo
+  @State private var recording = false
+  @State private var monitor: Any?
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Button { recording ? stop() : start() } label: {
+        Text(recording ? "Type shortcut…" : combo.display)
+          .frame(minWidth: 110)
+          .foregroundStyle(recording ? Color.accentColor : .primary)
+      }
+      .help("Click, then press the new shortcut")
+      if combo != .standard {
+        Button { combo = .standard; HotKey.combo = .standard } label: { Image(systemName: "arrow.counterclockwise") }
+          .buttonStyle(.borderless).help("Back to ⌥ Space")
+      }
+    }
+    .onDisappear { stop() }
+  }
+
+  private func start() {
+    recording = true
+    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+      if e.keyCode == UInt16(kVK_Escape) { stop(); return nil }
+      if let c = HotKey.Combo(event: e) { combo = c; HotKey.combo = c; stop(); return nil }
+      NSSound.beep()  // needs ⌘, ⌥ or ⌃
+      return nil
+    }
+  }
+
+  private func stop() {
+    recording = false
+    if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
   }
 }
 
@@ -134,7 +263,7 @@ struct QuickAskView: View {
           .fixedSize(horizontal: false, vertical: true)
           Divider()
           HStack {
-            Text(store.chat(chatId)?.displayTitle ?? "New chat").foregroundStyle(.secondary).lineLimit(1)
+            Text(store.chat(chatId)?.displayTitle ?? String(localized: "New chat")).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
             Button("New Question") { self.chatId = nil; text = ""; focused = true }.keyboardShortcut("n")
             Button("Open in Suslik") { open() }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)

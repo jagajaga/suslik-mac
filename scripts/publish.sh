@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Publishes out/Suslik.app (scripts/bundle.sh) as a Sparkle update: zips it, signs the zip with the EdDSA key, checks
+# the signature against the app's own SUPublicEDKey, uploads it to the gateway and reads the appcast back.
+# Needs SUSLIK_PUBLISH_TOKEN (the gateway's keys/publish-token) and the private key, ~/.suslik-signing/sparkle-ed25519.key
+# on the publishing Mac (or SPARKLE_KEY_FILE); the gateway is SUSLIK_SERVER (scripts/defaults.sh). Run by
+# .github/workflows/ci.yml for every push to main (docs/PUBLISHING.md). SUSLIK_REQUIRE_NOTARIZED=1 refuses an app that
+# is not Developer ID signed and stapled.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${SUSLIK_PUBLISH_TOKEN:?SUSLIK_PUBLISH_TOKEN is not set}"
+. scripts/defaults.sh
+SERVER="$SUSLIK_SERVER"
+KEY="${SPARKLE_KEY_FILE:-$HOME/.suslik-signing/sparkle-ed25519.key}"
+SPARKLE=2.10.1 SPARKLE_SHA256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+APP=out/Suslik.app
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
+VERSION=$(plist CFBundleShortVersionString) BUILD=$(plist CFBundleVersion) PUBKEY=$(plist SUPublicEDKey)
+# A signed-and-notarized build only: the ad-hoc app must never reach users. All of codesign's output is read into a
+# variable first (grep -q would close the pipe early and make codesign die of SIGPIPE under pipefail).
+if [ "${SUSLIK_REQUIRE_NOTARIZED:-}" = 1 ]; then
+  SIGINFO=$(codesign -dvv "$APP" 2>&1 || true)
+  case "$SIGINFO" in *"Authority=Developer ID Application:"*) ;; *) echo "not notarized: refusing to publish ($APP is not signed with a Developer ID Application identity)" >&2; exit 1 ;; esac
+  xcrun stapler validate "$APP" >/dev/null 2>&1 || { echo "not notarized: refusing to publish ($APP has no valid stapled ticket)" >&2; exit 1; }
+fi
+[ -f "$KEY" ] || { echo "no Sparkle key (SPARKLE_KEY_FILE, or ~/.suslik-signing/sparkle-ed25519.key)" >&2; exit 1; }
+
+# Sparkle's command line tools (sign_update), from its release, checked against the known hash.
+TOOLS="$HOME/Library/Caches/sparkle-$SPARKLE/bin"
+if [ ! -x "$TOOLS/sign_update" ]; then
+  D="$(dirname "$TOOLS")"; rm -rf "$D"; mkdir -p "$D"
+  curl -sSfL --retry 3 -o "$D/s.tar.xz" "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE/Sparkle-$SPARKLE.tar.xz"
+  echo "$SPARKLE_SHA256  $D/s.tar.xz" | shasum -a 256 -c >/dev/null
+  tar -xf "$D/s.tar.xz" -C "$D" && rm "$D/s.tar.xz"
+fi
+
+codesign --verify --deep --strict "$APP"
+ZIP="out/Suslik-${VERSION}_${BUILD}.zip"
+rm -f "$ZIP"; ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+SIG=$("$TOOLS/sign_update" -p -f "$KEY" "$ZIP")
+LEN=$(stat -f %z "$ZIP")
+# What the app will check: this signature under the public key in its Info.plist (a key mismatch would fail every update).
+V="$(mktemp -d)"
+cat > "$V/v.swift" <<'SWIFT'
+import CryptoKit
+import Foundation
+let a = CommandLine.arguments
+let key = try Curve25519.Signing.PublicKey(rawRepresentation: Data(base64Encoded: a[1])!)
+let ok = key.isValidSignature(Data(base64Encoded: a[3])!, for: try Data(contentsOf: URL(fileURLWithPath: a[2])))
+print(ok ? "signature matches SUPublicEDKey" : "signature does NOT match SUPublicEDKey"); exit(ok ? 0 : 1)
+SWIFT
+swift "$V/v.swift" "$PUBKEY" "$ZIP" "$SIG"; rm -rf "$V"
+
+enc() { printf '%s' "$1" | sed -e 's/+/%2B/g' -e 's#/#%2F#g' -e 's/=/%3D/g'; }
+# The token goes in through curl's config on stdin, not the command line.
+printf 'header = "Authorization: Bearer %s"\n' "$SUSLIK_PUBLISH_TOKEN" | curl -sSf --retry 3 -K - -X POST \
+  -H 'Content-Type: application/zip' --data-binary @"$ZIP" \
+  "$SERVER/api/v1/app/publish-mac?version=$VERSION&build=$BUILD&length=$LEN&edSignature=$(enc "$SIG")&minimumSystemVersion=26.0"
+echo
+curl -sSf "$SERVER/app/mac/appcast.xml" | grep -q "<sparkle:version>$BUILD</sparkle:version>" \
+  || { echo "the appcast does not list build $BUILD" >&2; exit 1; }
+echo "published $VERSION ($BUILD): $SERVER/app/mac/$(basename "$ZIP")"

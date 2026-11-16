@@ -23,10 +23,10 @@ public struct Card: Codable, Hashable, Sendable, Identifiable {
   public var submitLabel: String {
     if let submit, !submit.isEmpty { return submit }
     switch kind {
-    case "choice": return "Choose"
-    case "form": return "Send"
+    case "choice": return String(localized: "Choose")
+    case "form": return String(localized: "Send")
     case "confirm": return "OK"
-    default: return "Submit"
+    default: return String(localized: "Submit")
     }
   }
   public var cancelLabel: String { (cancel?.isEmpty == false ? cancel : nil) ?? "Cancel" }
@@ -59,16 +59,16 @@ public struct Card: Codable, Hashable, Sendable, Identifiable {
   public func problem(with r: CardReply) -> String? {
     switch (kind, r.action) {
     case (_, "cancel"), (_, "option"): return nil
-    case ("choice", _): return r.option == nil ? "Pick one" : nil
+    case ("choice", _): return r.option == nil ? String(localized: "Pick one") : nil
     case ("checklist", _):
       let n = r.selected.count
-      if let lo = minSelect, n < lo { return "Pick at least \(lo)" }
-      if let hi = maxSelect, n > hi { return "Pick at most \(hi)" }
+      if let lo = minSelect, n < lo { return String(localized: "Pick at least \(lo)") }
+      if let hi = maxSelect, n > hi { return String(localized: "Pick at most \(hi)") }
       return nil
     case ("form", _):
       for f in fields where f.required && f.type != "toggle" {
         let v = r.values[f.id]
-        if v == nil || v == .null || v?.string?.trimmingCharacters(in: .whitespaces).isEmpty == true { return "\(f.label) is needed" }
+        if v == nil || v == .null || v?.string?.trimmingCharacters(in: .whitespaces).isEmpty == true { return String(localized: "\(f.label) is needed") }
       }
       return nil
     default: return nil
@@ -272,14 +272,17 @@ public struct Favourite: Codable, Hashable, Sendable, Identifiable {
 /// A Files filter: everything, or one kind.
 public enum FileKind: String, CaseIterable, Sendable, Identifiable {
   case all, photo, video, document, audio
+  /// Meeting transcripts as text files (from Meeting Sync, not from chats).
+  case transcripts
   public var id: String { rawValue }
   public var title: String {
     switch self {
-    case .all: "All"
-    case .photo: "Photos"
-    case .video: "Videos"
-    case .document: "Documents"
-    case .audio: "Audio"
+    case .all: String(localized: "All")
+    case .photo: String(localized: "Photos")
+    case .video: String(localized: "Videos")
+    case .document: String(localized: "Documents")
+    case .audio: String(localized: "Audio")
+    case .transcripts: String(localized: "Transcripts")
     }
   }
 }
