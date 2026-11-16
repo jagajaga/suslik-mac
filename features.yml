@@ -140,8 +140,7 @@ features:
   - id: chat.background_work
     title: "Background work: live cards for tasks the bot runs in the background (title, model, elapsed, current step, steps, Stop; Done/Failed row); chat list says working in background"
     android: missing
-    mac: done
-    deferred: "android in progress (feat/background-work)"
+    mac: missing
   - id: chat.markdown
     title: "Markdown: headings, lists, quotes, links, bold/italic, inline code"
     android: done
