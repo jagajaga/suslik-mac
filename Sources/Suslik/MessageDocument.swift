@@ -57,8 +57,21 @@ struct MessageDocument: View {
   static let body = NSFont.preferredFont(forTextStyle: .body)
 
   /// [width]: what the message is offered (0 while unknown: tables are then taken to fit); [scale]: View ▸ Bigger/Smaller.
+  /// Built documents, so a message scrolling back into view is not parsed and styled again (the scroll was laggy).
+  nonisolated(unsafe) private static let built: NSCache<NSString, NSAttributedString> = { let c = NSCache<NSString, NSAttributedString>(); c.countLimit = 600; return c }()
+
   static func build(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat = 0,
                     scale: CGFloat = 1) -> NSAttributedString {
+    // Width matters only for tables (columns or stacked): bucketed so a few points of change reuse the same document.
+    let key = "\(text.hashValue)|\(text.count)|\(images.map(\.fileId).joined())|\(loaded.keys.sorted().joined())|\(color.hashValue)|\(Int(width / 24))|\(scale)" as NSString
+    if let hit = built.object(forKey: key) { return hit }
+    let doc = makeDocument(text: text, images: images, loaded: loaded, color: color, width: width, scale: scale)
+    built.setObject(doc, forKey: key)
+    return doc
+  }
+
+  private static func makeDocument(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat,
+                                   scale: CGFloat) -> NSAttributedString {
     let body = scale == 1 ? MessageDocument.body : NSFont(descriptor: MessageDocument.body.fontDescriptor, size: MessageDocument.body.pointSize * scale) ?? MessageDocument.body
     let out = NSMutableAttributedString()
     func paragraph(spacing: CGFloat = 8, indent: CGFloat = 0, head: CGFloat? = nil, tab: CGFloat? = nil) -> NSMutableParagraphStyle {
@@ -185,7 +198,11 @@ struct DocumentText: NSViewRepresentable {
   }
 
   func updateNSView(_ v: MessageTextView, context: Context) {
-    if v.textStorage?.isEqual(to: document) != true { v.textStorage?.setAttributedString(document) }
+    // The same cached document object: nothing to compare or lay out again.
+    if context.coordinator.shown !== document {
+      if v.textStorage?.isEqual(to: document) != true { v.textStorage?.setAttributedString(document) }
+      context.coordinator.shown = document
+    }
     v.actions = actions
     v.open = { url in openURL(url) }
     context.coordinator.openImage = openImage
@@ -195,6 +212,7 @@ struct DocumentText: NSViewRepresentable {
 
   final class Coordinator: NSObject, NSTextViewDelegate {
     var openImage: (String) -> Void = { _ in }
+    weak var shown: NSAttributedString?
     func textView(_ textView: NSTextView, doubleClickedOn cell: any NSTextAttachmentCellProtocol, in cellFrame: NSRect, at charIndex: Int) {
       if let a = cell.attachment as? FittedImageAttachment { openImage(a.fileId) }
     }
