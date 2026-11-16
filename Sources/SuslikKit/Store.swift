@@ -13,6 +13,11 @@ public final class Store {
   public internal(set) var suggestions: [FolderSuggestion] = []
   /// The row selected on the Suggestions page (a `SuggestionItem` id): its chat is on screen with the decision bar.
   public var reviewSelection: String?
+  /// The rows selected together on the Suggestions page when there are several (⌘-click, ⇧-click, ⌘A); empty while
+  /// one row is selected (`reviewSelection`). Set with `pick`.
+  public internal(set) var reviewChosen: Set<String> = []
+  /// Decisions on several rows the server has not answered yet: folders arriving meanwhile keep them applied.
+  @ObservationIgnored var pendingReview: [(item: SuggestionItem, action: SuggestionBatchAction)] = []
   /// The last Find Similar (after New Folder… on the Suggestions page), shown above the list while it runs.
   public internal(set) var similarSearch: SimilarSearch?
   /// A folder change the server turned down (shown once, then cleared by the view).
@@ -204,6 +209,7 @@ public final class Store {
     case .folders(let v):
       folders = v.folders.sorted { $0.position < $1.position }
       suggestions = v.suggestions
+      for p in pendingReview { applyLocally(p.item, p.action) }
     case .inbox(let id): onInbox?(id); onInboxNotify?(id)
     case .unknown: break
     }

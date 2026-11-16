@@ -49,7 +49,9 @@ extension Store {
   public var reviewItem: SuggestionItem? { reviewItems.first { $0.id == reviewSelection } }
 
   /// Where the selection goes once [item] is decided: the row after it, or the one before at the end (Mail's way).
+  /// A row outside a selection of several (its context menu) leaves that selection as it is (index -1).
   private func successor(of item: SuggestionItem) -> (id: String?, index: Int) {
+    if reviewPicked.count > 1, !reviewChosen.contains(item.id) { return (nil, -1) }
     let list = reviewItems
     guard let i = list.firstIndex(where: { $0.id == item.id }) else { return (reviewSelection, 0) }
     if i + 1 < list.count { return (list[i + 1].id, i) }
@@ -58,13 +60,15 @@ extension Store {
 
   /// Selects [next] when it is still listed, else the row now at [index] (a decision can take other rows with it).
   private func select(_ next: (id: String?, index: Int)) {
+    guard next.index >= 0 else { return }
+    reviewChosen = []
     let list = reviewItems
     if let id = next.id, list.contains(where: { $0.id == id }) { reviewSelection = id; return }
     reviewSelection = list.isEmpty ? nil : list[min(next.index, list.count - 1)].id
   }
 
   /// Drops one chat from an "add" suggestion locally (the whole suggestion when it was its last chat).
-  private func dropLocally(_ chatId: Int64, from suggestionId: Int64) {
+  func dropLocally(_ chatId: Int64, from suggestionId: Int64) {
     guard let k = suggestions.firstIndex(where: { $0.id == suggestionId }) else { return }
     if let j = suggestions[k].chatIds.firstIndex(of: chatId) {
       suggestions[k].chatIds.remove(at: j)
