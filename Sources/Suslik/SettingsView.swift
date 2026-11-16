@@ -50,9 +50,12 @@ private struct AccountSettings: View {
 }
 
 private struct GeneralSettings: View {
+  @State private var quickAsk = HotKey.enabled
   var body: some View {
     Form {
-      LabeledContent("Ask Суслик from anywhere", value: "⌥ Space")
+      Toggle("Ask Суслик from anywhere", isOn: Binding(get: { quickAsk }, set: { quickAsk = $0; HotKey.enabled = $0 }))
+      LabeledContent("Shortcut") { ShortcutRecorder() }
+        .disabled(!quickAsk)
       LabeledContent("New chat", value: "⌘ N")
       LabeledContent("Search chats", value: "⌘ K")
       Section {
