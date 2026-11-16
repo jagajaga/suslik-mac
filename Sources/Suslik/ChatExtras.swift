@@ -108,10 +108,16 @@ struct SelectionBar: View {
 
   var body: some View {
     HStack(spacing: 14) {
-      Text(count == 0 ? "Select messages" : count == 1 ? "1 message selected" : "\(count) messages selected")
-        .font(.callout.weight(.medium))
-        .foregroundStyle(count == 0 ? .secondary : .primary)
-        .lineLimit(1)
+      // The whole phrase where it fits, a shorter one beside an open inspector or in a narrow window: never cut off
+      // ("2 messages…", Looks run 43946103820, 24-select).
+      ViewThatFits(in: .horizontal) {
+        Text(count == 0 ? "Select messages" : count == 1 ? "1 message selected" : "\(count) messages selected")
+        Text(count == 0 ? "Select" : "\(count) selected")
+        Text(verbatim: count == 0 ? "" : "\(count)")
+      }
+      .font(.callout.weight(.medium))
+      .foregroundStyle(count == 0 ? .secondary : .primary)
+      .lineLimit(1)
       Spacer(minLength: 8)
       Group {
         Button(action: copy) { Label("Copy", systemImage: "doc.on.doc") }
