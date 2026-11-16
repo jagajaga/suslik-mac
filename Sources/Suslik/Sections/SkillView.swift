@@ -118,7 +118,7 @@ struct ChatContextBar: View {
             Button(store.chat(id)?.displayTitle ?? "Chat \(id)") { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)") }
               .disabled(store.chat(id) == nil)
           }
-        } label: { title(chat.sourceChatIds.count == 1 ? "From 1 chat" : "From \(chat.sourceChatIds.count) chats", "bubble.left.and.bubble.right") }
+        } label: { title(String(localized: "From \(chat.sourceChatIds.count) chats"), "bubble.left.and.bubble.right") }
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
       }
     }
@@ -149,13 +149,13 @@ struct ChatContextBar: View {
     let recs = chat.meetingIds.compactMap { sections?.recording($0) }
     let date = recs.compactMap(\.start).max().map { $0.formatted(.dateTime.month(.abbreviated).day()) }
     if chat.meetingIds.count == 1 {
-      return (["Meeting", date, recs.first?.duration.map(MeetingDetail.clock)].compactMap { $0 }).joined(separator: " · ")
+      return ([String(localized: "Meeting"), date, recs.first?.duration.map(MeetingDetail.clock)].compactMap { $0 }).joined(separator: " · ")
     }
-    return (["\(chat.meetingIds.count) meetings", date].compactMap { $0 }).joined(separator: " · ")
+    return ([String(localized: "\(chat.meetingIds.count) meetings"), date].compactMap { $0 }).joined(separator: " · ")
   }
 
   private func meetingName(_ id: String) -> String {
-    guard let r = sections?.recording(id) else { return "Meeting" }
+    guard let r = sections?.recording(id) else { return String(localized: "Meeting") }
     return [r.displayTitle, When.short(r.start)].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 }
