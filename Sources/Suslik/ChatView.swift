@@ -115,7 +115,11 @@ struct ChatView: View {
     }
     // Back in the app: the newest messages again (a reply can have changed while he was away).
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-      Task { await store.recheck(chat.id) }
+      Task {
+        await store.recheck(chat.id)
+        // He is looking at it now: what came while he was away is read (the menu bar and Dock counts drop).
+        if let c = store.chat(chat.id), c.unreadCount > 0 || c.markedUnread { await store.setUnread(chat.id, false) }
+      }
     }
     .onChange(of: currentDraft) { _, d in store.drafts.set(d, for: chat.id) }
     .onChange(of: store.messages[chat.id]?.count, initial: true) { _, _ in

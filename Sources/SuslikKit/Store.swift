@@ -37,6 +37,8 @@ public final class Store {
   /// Called for every finished bot reply, with whether its chat is the one on screen (notifications decide).
   @ObservationIgnored public var onBotReply: ((Chat, Message, Bool) -> Void)?
   @ObservationIgnored public var visibleChatId: Int64?
+  /// Whether the app is the one in front (set by the app): a reply in the chat on screen is read only then.
+  @ObservationIgnored public var appActive = true
   /// Called with the id of every new inbox item from the live stream (the Inbox fetches it).
   @ObservationIgnored public var onInbox: ((String) -> Void)?
 
@@ -145,7 +147,13 @@ public final class Store {
   public func apply(_ ev: LiveEvent) {
     switch ev {
     case .hello(let c), .status(let c): botConnected = c
-    case .chat(let chat):
+    case .chat(var chat):
+      // The chat on screen while he uses the app: an unread count from the server is a reply he is reading now (its
+      // "read" may still be on its way): read, and the server is told (owner, 2026-11-16: the menu bar kept "1").
+      if chat.id == visibleChatId, appActive, chat.unreadCount > 0, let last = chat.lastMessage?.id, last > 0 {
+        chat.unreadCount = 0
+        Task { try? await backend.markRead(chatId: chat.id, messageId: last) }
+      }
       var list = (chats + archived).filter { $0.id != chat.id }
       list.append(chat)
       place(list)
@@ -161,8 +169,10 @@ public final class Store {
         if c.lastMessage == nil || (c.lastMessage?.id ?? 0) <= m.id { c.lastMessage = m }
         c.updatedAt = max(c.updatedAt, m.date)
         if m.fromBot, !m.streaming, wasStreaming {
-          let shown = visibleChatId == m.chatId
-          if !shown { c.unreadCount += 1 }
+          // Read only when he can see it: the chat on screen in the app he is using. Then the server is told too, or
+          // its unread count comes back with the next refresh (owner, 2026-11-16: the menu bar kept "1").
+          let shown = visibleChatId == m.chatId && appActive
+          if shown { Task { try? await backend.markRead(chatId: m.chatId, messageId: m.id) } } else { c.unreadCount += 1 }
           onBotReply?(c, m, shown)
         }
         chats[i] = c
