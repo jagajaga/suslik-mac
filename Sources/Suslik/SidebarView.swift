@@ -8,13 +8,19 @@ struct SidebarView: View {
   @Binding var place: Place
   @Binding var search: String
   @FocusState private var searchFocused: Bool
+  /// Messages that match the search, from every chat (Mail's "Messages" results under the mailboxes).
+  @State private var found: SearchModel?
+
+  private var query: String { search.trimmingCharacters(in: .whitespaces) }
 
   private var visible: [Chat] {
-    let list = store.chats(inFolder: place.folderId)
-    let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+    let list = place == .archive ? store.archived : store.chats(inFolder: place.folderId)
+    let q = query.lowercased()
     guard !q.isEmpty else { return list }
     return list.filter { $0.displayTitle.lowercased().contains(q) || ($0.lastMessage?.text.lowercased().contains(q) ?? false) }
   }
+
+  private var hits: [Message] { query.isEmpty || found?.query != query ? [] : found?.results ?? [] }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -27,29 +33,56 @@ struct SidebarView: View {
             }
           }
         }
-        ForEach(visible) { chat in
-          ChatRow(chat: chat, typing: store.typing.contains(chat.id)).tag(chat.id)
-            // Drag a chat onto a folder in the first column to put it there.
-            .draggable(chat.dragURL) {
-              Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
-                .padding(6)
+        Section {
+          ForEach(visible) { chat in
+            ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
+                    draft: selection == chat.id ? nil : store.drafts[chat.id]).tag(chat.id)
+              // Drag a chat onto a folder in the first column to put it there.
+              .draggable(chat.dragURL) {
+                Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
+                  .padding(6)
+              }
+              .contextMenu {
+                ChatActionButtons(chat: chat)
+                Divider()
+                ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
+                Divider()
+                Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
+                Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
+              }
+          }
+        } header: {
+          if !query.isEmpty && !visible.isEmpty { Text("Chats") }
+        }
+        if !hits.isEmpty {
+          Section("Messages") {
+            ForEach(hits) { m in
+              MessageHitRow(message: m, chat: store.chat(m.chatId), query: query)
+                .onTapGesture { NotificationCenter.default.post(name: .suslikShow, object: "found:\(m.chatId):\(m.id)") }
             }
-            .contextMenu {
-              ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
-              Divider()
-              Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
-              Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
-            }
+          }
         }
       }
       .listStyle(.sidebar)
+      .onDeleteCommand { if let id = selection { ChatAction(chatId: id, kind: .delete).post() } }
       .overlay {
-        if visible.isEmpty {
-          ContentUnavailableView(search.isEmpty ? "No chats here" : "Nothing found", systemImage: search.isEmpty ? "tray" : "magnifyingglass")
+        if visible.isEmpty && hits.isEmpty {
+          if !query.isEmpty && found?.loading == true { ProgressView() }
+          else {
+            ContentUnavailableView(search.isEmpty ? (place == .archive ? "No archived chats" : "No chats here") : "Nothing found",
+                                   systemImage: search.isEmpty ? (place == .archive ? "archivebox" : "tray") : "magnifyingglass")
+          }
         }
       }
     }
-    .searchable(text: $search, placement: .sidebar, prompt: "Search chats")
+    .task(id: query) {
+      if found == nil { found = SearchModel(backend: store.backend) }
+      guard !query.isEmpty else { await found?.run(""); return }
+      try? await Task.sleep(nanoseconds: 250_000_000)
+      guard !Task.isCancelled else { return }
+      await found?.run(query)
+    }
+    .searchable(text: $search, placement: .sidebar, prompt: "Search chats and messages")
     .searchFocused($searchFocused)
     .onReceive(NotificationCenter.default.publisher(for: .suslikSearch)) { _ in searchFocused = true }
   }
@@ -71,6 +104,7 @@ struct FoldersView: View {
     List(selection: Binding<Place?>(get: { place }, set: { if let p = $0 { place = p } })) {
       Section {
         FolderRow(title: "All Chats", icon: "bubble.left.and.bubble.right", emoji: nil, unread: store.unread(inFolder: nil)).tag(Place.all)
+        FolderRow(title: "Archive", icon: "archivebox", emoji: nil, unread: 0).tag(Place.archive)
         FolderRow(title: "Favourites", icon: "star", emoji: nil, unread: 0).tag(Place.favourites)
         FolderRow(title: "Files", icon: "folder", emoji: nil, unread: 0).tag(Place.files)
         if !store.suggestions.isEmpty || place == .suggestions {
@@ -186,6 +220,9 @@ struct FolderRow: View {
 struct ChatRow: View {
   let chat: Chat
   let typing: Bool
+  var thinking = false
+  /// What he has typed here and not sent (shown as Mail shows a draft, in red).
+  var draft: ChatDraft? = nil
 
   private var unread: Bool { chat.unreadCount > 0 || chat.markedUnread }
 
@@ -200,14 +237,23 @@ struct ChatRow: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack {
           Text(chat.displayTitle).font(.headline.weight(unread ? .bold : .semibold)).lineLimit(1)
+          if chat.isTelegram {
+            Image(systemName: "paperplane.fill").font(.caption2).foregroundStyle(.secondary)
+              .help("A Telegram chat").accessibilityLabel("Telegram")
+          }
           if chat.muted { Image(systemName: "bell.slash.fill").font(.caption2).foregroundStyle(.secondary) }
+          if chat.pinned {
+            Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).help("Pinned").accessibilityLabel("Pinned")
+          }
           Spacer(minLength: 4)
           Text(Dates.short(chat.updatedAt)).font(.caption).foregroundStyle(.secondary)
         }
         HStack(alignment: .top) {
           Group {
-            if typing { Text("typing…").foregroundStyle(Color.accentColor) }
-            else { Text(preview).foregroundStyle(.secondary) }
+            if thinking { Text("thinking…").foregroundStyle(Color.accentColor) }
+            else if typing { Text("typing…").foregroundStyle(Color.accentColor) }
+            else if let draft { Text("Draft: ").foregroundStyle(.red) + Text(draft.preview).foregroundStyle(.secondary) }
+            else { previewText.foregroundStyle(.secondary) }
           }
           .font(.subheadline).lineLimit(2)
           Spacer(minLength: 0)
@@ -217,10 +263,19 @@ struct ChatRow: View {
     .padding(.vertical, 4)
   }
 
-  private var preview: String {
-    guard let m = chat.lastMessage else { return "" }
-    let body = m.text.isEmpty ? (m.attachments.first.map { "📎 " + $0.name } ?? "") : Markdown.preview(m.text)
-    return m.fromBot ? body : "You: " + body
+  /// The last message: "You: " for his own, a photo or file symbol before one with attachments.
+  private var previewText: Text {
+    guard let m = chat.lastMessage else { return Text("") }
+    var t = Text(m.fromBot ? "" : "You: ")
+    if let a = m.attachments.first {
+      let photos = m.attachments.allSatisfy(\.isImage)
+      t = t + Text(Image(systemName: photos ? "photo" : "doc")) + Text(" ")
+      if m.text.isEmpty {
+        let n = m.attachments.count
+        return t + Text(photos ? (n == 1 ? "Photo" : "\(n) photos") : (n == 1 ? a.name : "\(n) files"))
+      }
+    }
+    return t + Text(Markdown.preview(m.text))
   }
 }
 
