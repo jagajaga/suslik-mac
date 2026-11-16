@@ -193,7 +193,14 @@ final class ChatListController: NSObject, NSTextViewDelegate {
   /// The rows on screen checked once updates settle (a streamed reply updates many times a second: one check).
   private func scheduleTextCheck() {
     textCheck?.cancel()
-    let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.checkVisibleText(reason: "update") } }
+    // A block that returns nothing, spelled out: `self?.check…` as the closure's only expression makes it `Void?`, and
+    // Xcode 26's Swift (the hosted runners) then cannot choose between DispatchWorkItem's two initialisers.
+    let work = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.checkVisibleText(reason: "update")
+      }
+    }
     textCheck = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
   }
