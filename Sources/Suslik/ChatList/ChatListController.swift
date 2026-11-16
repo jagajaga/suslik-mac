@@ -652,6 +652,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
   }
 
   private var clipSize: CGSize = .zero
+  private var unfollowed = ""
 
   private func scrolled() {
     // A new size of the view is not him scrolling: a list at its end stays at its end (the window made shorter, or the
@@ -664,7 +665,14 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     if resized, following, programmatic == 0 { snapToEnd() }
     let b = table.clipView.bounds
     let distance = table.view.frame.height + table.contentInsets.bottom - b.maxY
-    if programmatic == 0, !resized, !table.clipView.isAnimateScrolling { following = distance <= 2 }
+    if programmatic == 0, !resized, !table.clipView.isAnimateScrolling {
+      if following, distance > 2, LaunchOptions.current.screenshotDir != nil {
+        // The capture runs' log: what moved the list off its end.
+        let stack = Thread.callStackSymbols.dropFirst(1).prefix(16).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ").prefix(70) }
+        unfollowed = "fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) event=\(NSApp.currentEvent.map { "\($0.type.rawValue)" } ?? "-") by: \(stack.joined(separator: " < "))"
+      }
+      following = distance <= 2
+    }
     let e = ScrollEdges(top: b.minY + table.contentInsets.top < 120, bottom: distance <= 60)
     if e != edges {
       edges = e
@@ -722,7 +730,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     if let it = items.last, let v = table.viewNecessary(at: it.index) as? MessageRowView {
       last = " lastRow=\(Int(it.geometry.height)) bottom=\(it.geometry.bottom.map { "\(Int($0.height))" } ?? "-") fits=\(v.bottomFittingHeight.map { "\(Int($0))" } ?? "-") text=\(it.geometry.text.map { "\(Int($0.height))" } ?? "-")"
     }
-    return "list chat=\(config?.chat.id ?? 0) following=\(following) fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) inset=\(Int(table.contentInsets.bottom)) width=\(Int(table.frame.width)) pending=\(pending != nil) busy=\(busy)\(last)"
+    return "list chat=\(config?.chat.id ?? 0) following=\(following) fromEnd=\(Int(distance)) doc=\(Int(table.view.frame.height)) clip=\(Int(b.minY))+\(Int(b.height)) inset=\(Int(table.contentInsets.bottom)) width=\(Int(table.frame.width)) pending=\(pending != nil) busy=\(busy)\(last)\(following || unfollowed.isEmpty ? "" : " UNFOLLOWED \(unfollowed)")"
   }
 
   /// The benchmark's own scrolling: to [y], as a wheel would move it (not following the end).
