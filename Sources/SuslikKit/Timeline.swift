@@ -15,8 +15,8 @@ public enum Timeline {
   /// "Today", "Yesterday", "Mon 10 Nov" (the year too when it is not this year), as Messages labels its days.
   public static func dayLabel(_ t: TimeInterval, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
     let d = Date(timeIntervalSince1970: t)
-    if calendar.isDate(d, inSameDayAs: now) { return "Today" }
-    if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { return "Yesterday" }
+    if calendar.isDate(d, inSameDayAs: now) { return String(localized: "Today") }
+    if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { return String(localized: "Yesterday") }
     var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated).day().month(.abbreviated)
     if calendar.component(.year, from: d) != calendar.component(.year, from: now) { style = style.year() }
     return d.formatted(style)
