@@ -137,12 +137,16 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       MainActor.assumeIsolated { self?.items.first { $0.message.id == id }?.model.stepsOpen = true }
     })
     ChatListController.current = self
+    TextDiagnostics.shared.register(self)
+    TextDiagnostics.shared.note("chat list created")
   }
 
   func teardown() {
+    TextDiagnostics.shared.note("chat list torn down (\(config.map { "\($0.chat.id)" } ?? "-"))")
     for o in observers { NotificationCenter.default.removeObserver(o) }
     observers = []
     relayoutWork?.cancel()
+    textCheck?.cancel()
   }
 
   var openURL: ((URL) -> Void)? {
@@ -153,6 +157,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
   // MARK: updates
 
   func update(_ c: ChatListConfig, actions: ChatListActions, environment: ChatEnvironment) {
+    if config?.chat.id != c.chat.id { TextDiagnostics.shared.noteAndCheck("chat \(c.chat.id) shown") }
     self.actions = actions
     self.environment = environment
     config = c
@@ -181,6 +186,16 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     table.enumerateVisibleViews(with: { ($0 as? MessageRowView)?.refreshState() })
     if let r = c.scrollRequest, r.token != handledRequest { handledRequest = r.token; pending = r }
     performPending()
+    scheduleTextCheck()
+  }
+
+  private var textCheck: DispatchWorkItem?
+  /// The rows on screen checked once updates settle (a streamed reply updates many times a second: one check).
+  private func scheduleTextCheck() {
+    textCheck?.cancel()
+    let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.checkVisibleText(reason: "update") } }
+    textCheck = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
   }
 
   private func model(_ e: TimelineEntry, _ c: ChatListConfig) -> RowModel {
@@ -484,6 +499,8 @@ final class ChatListController: NSObject, NSTextViewDelegate {
           for it in rest where it.index > 0 { self.layout(it, width: self.table.frame.width) }
           self.table.reloadHeight()
           self.restore(anchor)
+          // Rows that scrolled into view while these were laid out still show the old layouts.
+          self.checkVisibleText(reason: nil)
           if let latest = self.config { self.apply(latest) }
         }
       }
@@ -636,6 +653,35 @@ final class ChatListController: NSObject, NSTextViewDelegate {
   var isIdle: Bool { !busy }
   nonisolated(unsafe) static var batchTime: CFTimeInterval = 0
   nonisolated(unsafe) static var syncLayouts = 0
+
+  // MARK: text drawn
+
+  /// Every row on screen draws its text: one that does not is placed again. With a [reason], what was found is
+  /// reported (TextDiagnostics); without one (a relayout just finished: old layouts are expected), only repaired.
+  /// Returns how many rows were repaired.
+  @discardableResult
+  func checkVisibleText(reason: String?) -> Int {
+    guard container.window != nil else { return 0 }
+    var visible = 0
+    var problems: [String: Int] = [:]
+    var rows: [[String: Any]] = []
+    table.enumerateVisibleViews(with: { v in
+      guard let r = v as? MessageRowView else { return }
+      visible += 1
+      guard let problem = r.textProblem() else { return }
+      problems[problem, default: 0] += 1
+      if let it = r.item as? MessageItem {
+        rows.append(["id": it.message.id, "problem": problem, "fromBot": it.message.fromBot, "inWindow": r.window != nil])
+      }
+      r.repairText()
+    })
+    let repaired = problems.values.reduce(0, +)
+    if let reason, repaired > 0 {
+      TextDiagnostics.shared.report(reason: "check after: \(reason)", window: container.window, chatId: config.map { "\($0.chat.id)" },
+                                    visible: visible, problems: problems, rows: rows)
+    }
+    return repaired
+  }
 
   // MARK: text and menus
 

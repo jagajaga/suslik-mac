@@ -43,6 +43,20 @@ final class TextLayout: @unchecked Sendable {
   /// padding and background of code blocks and table cells: NSTextBlock geometry needs a finite height).
   nonisolated static let unbounded: CGFloat = 10_000_000
 
+  /// The same text laid out the same way in a text system of its own (a second text view showing this message: a
+  /// container can be drawn by one text view only).
+  func copy() -> TextLayout {
+    let storage = NSTextStorage(attributedString: self.storage)
+    let layoutManager = NSLayoutManager()
+    let container = NSTextContainer(size: self.container.size)
+    container.lineFragmentPadding = self.container.lineFragmentPadding
+    container.widthTracksTextView = self.container.widthTracksTextView
+    layoutManager.addTextContainer(container)
+    storage.addLayoutManager(layoutManager)
+    layoutManager.ensureLayout(for: container)
+    return TextLayout(spec: spec, width: width, storage: storage, layoutManager: layoutManager, container: container, size: size)
+  }
+
   func fits(_ spec: TextSpec, width: CGFloat) -> Bool { self.spec == spec && abs(self.width - width) < 0.5 }
 
   /// The document of [spec] laid out at [width]; [images]: the loaded pictures. Any thread (one layout, one thread).

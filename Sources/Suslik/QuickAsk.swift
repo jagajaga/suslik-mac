@@ -10,6 +10,7 @@ enum MainWindow {
   static var open: (() -> Void)?
 
   static func show() {
+    TextDiagnostics.shared.noteAndCheck("main window shown")
     NSApp.activate()
     if let w = NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain && $0.isVisible && $0 !== Screenshots.window }) {
       w.makeKeyAndOrderFront(nil)
@@ -190,6 +191,7 @@ final class QuickAsk {
 
   /// `ask` (screenshot runs) types and sends a question at once.
   func show(store: Store?, ask: String? = nil) {
+    TextDiagnostics.shared.noteAndCheck("quick ask shown")
     guard let store else { MainWindow.show(); return }
     let size = CGSize(width: 700, height: 560)
     if panel == nil {

@@ -159,20 +159,59 @@ final class MessageTextView: NSTextView {
   /// The layout this view shows (the chat list's rows: made off the main thread, adopted as it is).
   /// Held strongly: a text view does not keep its own text system alive.
   private(set) var adopted: TextLayout?
+  /// The layout [adopted] was copied from, when another row on screen already showed it (see adopt).
+  private(set) weak var adoptedSource: TextLayout?
+  /// Inside adopt: AppKit taking the container away is then expected.
+  private var swapping = false
+
+  /// Whether this view is drawing [layout] right now (its container, the container pointing back at it).
+  func shows(_ layout: TextLayout) -> Bool {
+    guard let a = adopted, a === layout || adoptedSource === layout else { return false }
+    return holdsAdopted
+  }
+
+  /// The adopted layout's container is this view's, and it knows it.
+  var holdsAdopted: Bool {
+    guard let a = adopted else { return false }
+    return super.textContainer === a.container && a.container.textView === self
+  }
 
   /// Shows [layout]'s text system: its container becomes this view's (nothing is laid out again), the one shown before
   /// is let go for whichever row shows it next.
+  ///
+  /// The blank chat (owner, 2026-11-16, "still bug!!!"): a text view is born with a text system of its own (TextKit 2).
+  /// When its container was swapped for the layout's, that original container was released through the autorelease
+  /// pool, and `-[NSTextContainer dealloc]` then cleared the *text view's* container, which by then was the adopted
+  /// one. The view drew nothing; every later adopt of the same layout returned early ("already adopted"), so it stayed
+  /// blank until the row was reused. Now the original container is detached before the swap, the container is never
+  /// taken away from an adopted view outside adopt (textContainer below), and "already adopted" checks what the view
+  /// really holds.
   func adopt(_ layout: TextLayout) {
-    guard adopted !== layout else { return }
-    // Only an actual selection is cleared, and only on screen: clearing posts an accessibility notification that asks
-    // the table for this row, and a row being placed while the table has no rows yet crashed the app
-    // (NSTableViewCellMockElement: index 0 beyond bounds for empty array, 0.1.88).
-    if selectedRange().length > 0, window != nil { setSelectedRange(NSRange(location: 0, length: 0)) }
+    if shows(layout) { return }
+    swapping = true
+    defer { swapping = false }
+    clearSelection()
+    // Our own text system (TextKit 2, made with the view) or an older layout: let go of it so that, when it goes away,
+    // it has no text view to clear.
+    if let current = super.textContainer, current !== layout.container, current.textView === self { current.textView = nil }
     if let old = adopted, old.container.textView === self { old.container.textView = nil }
-    // Another row's view may still hold it (a row waiting to be reused): this one takes it over.
-    if let other = layout.container.textView as? MessageTextView, other !== self { other.adopted = nil }
-    layout.container.textView = self
-    adopted = layout
+    var shown = layout
+    adoptedSource = nil
+    if let other = layout.container.textView as? MessageTextView, other !== self {
+      if other.isOnScreen {
+        // Another row on screen shows this layout: taking its container would leave that row blank. Ours is a copy.
+        TextDiagnostics.shared.note("copy layout: another visible text view holds it")
+        shown = layout.copy()
+        adoptedSource = layout
+      } else {
+        // A row waiting to be reused: this one takes it over.
+        other.adopted = nil
+        other.adoptedSource = nil
+      }
+    }
+    adopted = shown
+    shown.container.textView = self
+    if super.textContainer !== shown.container { super.textContainer = shown.container }
     // Editable, selectable, background and link looks belong to the text system: set again for the adopted one.
     isEditable = false
     isSelectable = true
@@ -182,6 +221,64 @@ final class MessageTextView: NSTextView {
     linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
     needsDisplay = true
   }
+
+  /// A selection made in the text shown before: cleared now on screen, or once back in a window. Only an actual
+  /// selection, and only on screen: clearing posts an accessibility notification that asks the table for this row, and
+  /// a row being placed while the table has no rows yet crashed the app (NSTableViewCellMockElement: index 0 beyond
+  /// bounds for empty array, 0.1.88).
+  private func clearSelection() {
+    guard selectedRange().length > 0 else { selectionIsStale = false; return }
+    if window != nil {
+      selectionIsStale = false
+      setSelectedRange(NSRange(location: 0, length: 0))
+    } else {
+      selectionIsStale = true
+    }
+  }
+  private var selectionIsStale = false
+
+  /// In a window and not hidden: what the user sees.
+  var isOnScreen: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
+
+  /// AppKit takes a text view's container away when that container goes away or another view takes it: for an adopted
+  /// layout outside adopt, refused (the container is alive: [adopted] holds it).
+  override var textContainer: NSTextContainer? {
+    get { super.textContainer }
+    set {
+      if newValue == nil, !swapping, let a = adopted, super.textContainer === a.container {
+        TextDiagnostics.shared.refused()
+        return
+      }
+      super.textContainer = newValue
+    }
+  }
+
+  /// A last check before drawing: an adopted layout this view no longer holds is taken back (and reported).
+  override func viewWillDraw() {
+    if adopted != nil, !holdsAdopted { repair("viewWillDraw") }
+    super.viewWillDraw()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    guard window != nil else { return }
+    if adopted != nil, !holdsAdopted { repair("viewDidMoveToWindow") }
+    if selectionIsStale { clearSelection() }
+  }
+
+  private func repair(_ when: String) {
+    guard let a = adopted else { return }
+    TextDiagnostics.shared.lost(self, when: when)
+    swapping = true
+    defer { swapping = false }
+    if let other = a.container.textView, other !== self { (other as? MessageTextView)?.adopted = nil }
+    a.container.textView = self
+    if super.textContainer !== a.container { super.textContainer = a.container }
+    needsDisplay = true
+  }
+
+  /// For tests: what AppKit's container teardown does.
+  func dropContainerForTesting() { super.textContainer = nil }
 
   private var selected: String {
     guard let s = textStorage?.string as NSString?, selectedRange().length > 0 else { return "" }
