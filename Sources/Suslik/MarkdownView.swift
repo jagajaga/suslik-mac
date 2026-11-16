@@ -12,16 +12,16 @@ struct MarkdownView: View {
       ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, block in
         switch block {
         case .paragraph(let s):
-          Text(Markdown.inline(s)).fixedSize(horizontal: false, vertical: true)
+          SelectableText(text: Markdown.inline(s))
         case .heading(let level, let s):
-          Text(Markdown.inline(s)).font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+          SelectableText(text: Markdown.inline(s), font: MarkdownView.heading(level))
             .padding(.top, 4)
         case .bullet(let items):
           VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
               HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("•").foregroundStyle(.secondary)
-                Text(Markdown.inline(item)).fixedSize(horizontal: false, vertical: true)
+                SelectableText(text: Markdown.inline(item))
               }
             }
           }
@@ -30,14 +30,14 @@ struct MarkdownView: View {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
               HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(start + i).").monospacedDigit().foregroundStyle(.secondary)
-                Text(Markdown.inline(item)).fixedSize(horizontal: false, vertical: true)
+                SelectableText(text: Markdown.inline(item))
               }
             }
           }
         case .quote(let s):
           HStack(spacing: 10) {
             Rectangle().fill(Color.accentColor.opacity(0.6)).frame(width: 3)
-            Text(Markdown.inline(s)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SelectableText(text: Markdown.inline(s), color: .secondaryLabelColor)
           }
         case .code(let lang, let code):
           CodeBlock(language: lang, code: code)
@@ -47,6 +47,13 @@ struct MarkdownView: View {
       }
     }
     .font(.body)
+  }
+
+  /// Heading sizes as SwiftUI's .title2 / .title3 / .headline, bold.
+  static func heading(_ level: Int) -> NSFont {
+    let style: NSFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
+    let base = NSFont.preferredFont(forTextStyle: style)
+    return NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(.bold), size: base.pointSize) ?? base
   }
 }
 

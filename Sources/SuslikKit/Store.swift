@@ -209,8 +209,49 @@ public final class Store {
 
   // MARK: sending
 
+  // MARK: comments on selected text
+
+  /// Pending comments per chat, oldest first; kept in Application Support so they survive a restart (as on the phone).
+  public private(set) var comments: [Int64: [TextComment]] = Store.loadComments()
+
+  private static var commentsURL: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/comments.json")
+  }
+
+  private static func loadComments() -> [Int64: [TextComment]] {
+    guard let d = try? Data(contentsOf: commentsURL), let list = try? JSONDecoder().decode([TextComment].self, from: d) else { return [:] }
+    return Dictionary(grouping: list, by: \.chatId)
+  }
+
+  private func saveComments() {
+    let all = comments.values.flatMap { $0 }
+    try? FileManager.default.createDirectory(at: Store.commentsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? JSONEncoder().encode(all).write(to: Store.commentsURL, options: .atomic)
+  }
+
+  public func addComment(_ c: TextComment) { comments[c.chatId, default: []].append(c); saveComments() }
+
+  public func updateComment(_ c: TextComment) {
+    guard let i = comments[c.chatId]?.firstIndex(where: { $0.id == c.id }) else { return }
+    comments[c.chatId]?[i] = c; saveComments()
+  }
+
+  public func removeComment(_ c: TextComment) {
+    comments[c.chatId]?.removeAll { $0.id == c.id }
+    if comments[c.chatId]?.isEmpty == true { comments[c.chatId] = nil }
+    saveComments()
+  }
+
   public func send(chatId: Int64, text: String, files: [URL] = [], replyTo: ReplyTo? = nil) {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Pending comments go with this send: one numbered message, a structured prompt for the bot (the composer text is
+    // the overall note).
+    var prompt: String?
+    if let pending = comments[chatId], !pending.isEmpty {
+      prompt = TextComment.prompt(pending, note: trimmed)
+      trimmed = TextComment.displayText(pending, note: trimmed)
+      comments[chatId] = nil; saveComments()
+    }
     guard !trimmed.isEmpty || !files.isEmpty else { return }
     Task {
       var ids: [String] = []
@@ -218,7 +259,7 @@ public final class Store {
         do { ids.append(try await backend.upload(fileURL: f, mimeType: Mime.of(f)).fileId) }
         catch { lastError = "Could not upload \(f.lastPathComponent): \((error as? GatewayError)?.message ?? error.localizedDescription)"; return }
       }
-      outbox.add(PendingSend(chatId: chatId, text: trimmed, fileIds: ids, replyTo: replyTo))
+      outbox.add(PendingSend(chatId: chatId, text: trimmed, fileIds: ids, replyTo: replyTo, prompt: prompt))
       messages[chatId] = messages[chatId] ?? []
       await flushOutbox()
     }
@@ -234,7 +275,7 @@ public final class Store {
   public func flushOutbox() async {
     for var p in outbox.nextPerChat() {
       do {
-        let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo)
+        let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt)
         outbox.remove(clientId: p.clientId)
         apply(.message(m))
       } catch let e as GatewayError where !e.isNetwork && e.status < 500 {

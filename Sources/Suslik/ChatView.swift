@@ -14,6 +14,10 @@ struct ChatView: View {
   @State private var draft = ""
   @State private var files: [URL] = []
   @State private var replyTo: Message?
+  /// The selected fragment a reply quotes ("Reply with Quote"), nil for the whole message.
+  @State private var replyQuote: String?
+  /// A comment being written or edited (its quote shown above the field).
+  @State private var editing: TextComment?
   @State private var dropTargeted = false
 
   init(store: Store, chat: Chat, focus: Int64? = nil, inspector: Binding<InspectorTarget?>) {
@@ -48,6 +52,12 @@ struct ChatView: View {
       if let t = n.object as? String { draft = t; send() }
     }
     .onDisappear { if store.visibleChatId == chat.id { store.visibleChatId = nil } }
+    .sheet(item: $editing) { c in
+      CommentEditor(comment: c) { text in
+        var saved = c; saved.text = text
+        if store.comments[chat.id]?.contains(where: { $0.id == c.id }) == true { store.updateComment(saved) } else { store.addComment(saved) }
+      }
+    }
   }
 
   private var conversation: some View {
@@ -59,7 +69,8 @@ struct ChatView: View {
               .buttonStyle(.borderless).frame(maxWidth: .infinity)
           }
           ForEach(timeline) { m in
-            MessageRow(message: m, chat: chat, store: store, onReply: { replyTo = m })
+            MessageRow(message: m, chat: chat, store: store, onReply: { replyTo = m; replyQuote = nil },
+                       onComment: { editing = $0 }, onQuote: { msg, q in replyTo = msg; replyQuote = q })
               .padding(highlighted == m.id ? 6 : 0)
               .background(RoundedRectangle(cornerRadius: 14).fill(Color.accentColor.opacity(highlighted == m.id ? 0.12 : 0)))
               .id(m.id)
@@ -87,10 +98,17 @@ struct ChatView: View {
       .onChange(of: store.activities[chat.id]?.steps.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
     }
     .safeAreaInset(edge: .bottom) {
-      Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly, send: send,
+      VStack(spacing: 6) {
+      if let pending = store.comments[chat.id], !pending.isEmpty {
+        CommentsTray(comments: pending, edit: { editing = $0 }, remove: { store.removeComment($0) })
+          .padding(.horizontal, 20)
+          .frame(maxWidth: 900)
+      }
+      Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly, hasComments: !(store.comments[chat.id]?.isEmpty ?? true), send: send,
                editLast: { store.takeBackLast(chat.id) })
         .padding(.horizontal, 20).padding(.bottom, 14)
         .frame(maxWidth: 900)
+      }
     }
     .overlay {
       if dropTargeted {
@@ -109,9 +127,9 @@ struct ChatView: View {
   }
 
   private func send() {
-    let r = replyTo.map { ReplyTo(messageId: $0.id) }
+    let r = replyTo.map { ReplyTo(messageId: $0.id, quote: replyQuote) }
     store.send(chatId: chat.id, text: draft, files: files, replyTo: r)
-    draft = ""; files = []; replyTo = nil
+    draft = ""; files = []; replyTo = nil; replyQuote = nil
   }
 }
 
@@ -120,6 +138,8 @@ struct MessageRow: View {
   let chat: Chat
   let store: Store
   let onReply: () -> Void
+  var onComment: (TextComment) -> Void = { _ in }
+  var onQuote: (Message, String) -> Void = { _, _ in }
   @State private var hover = false
 
   var body: some View {
@@ -130,13 +150,11 @@ struct MessageRow: View {
         if !message.attachments.isEmpty { AttachmentsView(attachments: message.attachments, store: store) }
         if message.fromBot {
           MarkdownView(text: message.text)
-            .textSelection(.enabled)
           if message.streaming { StreamingCaret() }
           if let card = message.card, !message.streaming { CardView(card: card, chatId: chat.id, store: store).id(card.id + card.state) }
         } else if !message.text.isEmpty {
-          Text(Markdown.inline(message.text))
-            .textSelection(.enabled)
-            .foregroundStyle(.white)
+          SelectableText(text: Markdown.inline(message.text), color: .white)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
         }
@@ -147,6 +165,10 @@ struct MessageRow: View {
       if message.fromBot { Spacer(minLength: 0) }
     }
     .onHover { hover = $0 }
+    // Selecting text in this message: Comment… and Reply with Quote (SelectableText's menu).
+    .environment(\.textActions, message.id > 0 ? TextActions(
+      comment: { q in onComment(TextComment(chatId: chat.id, messageId: message.id, quote: q, text: "", messageDate: message.date, fromBot: message.fromBot)) },
+      quote: { q in onQuote(message, q) }) : nil)
     .contextMenu {
       Button("Copy") {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.text, forType: .string)
@@ -257,6 +279,7 @@ struct Composer: View {
   @Binding var files: [URL]
   @Binding var replyTo: Message?
   let readOnly: Bool
+  var hasComments = false
   let send: () -> Void
   /// ↑ in the empty composer: the last message back for correcting.
   let editLast: () -> (text: String, takenBack: Bool)?
@@ -327,7 +350,7 @@ struct Composer: View {
     .onAppear { focused = true }
   }
 
-  private var canSend: Bool { !readOnly && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty) }
+  private var canSend: Bool { !readOnly && (hasComments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty) }
 
   private func sendIfReady() { if canSend { send() } }
 
@@ -336,5 +359,90 @@ struct Composer: View {
     p.allowsMultipleSelection = true
     p.canChooseDirectories = false
     if p.runModal() == .OK { files.append(contentsOf: p.urls) }
+  }
+}
+
+/// Writing a comment on a selected fragment: the fragment, then the comment (Return saves, Esc cancels).
+struct CommentEditor: View {
+  let comment: TextComment
+  let save: (String) -> Void
+  @State private var text: String
+  @Environment(\.dismiss) private var dismiss
+  @FocusState private var focused: Bool
+
+  init(comment: TextComment, save: @escaping (String) -> Void) {
+    self.comment = comment; self.save = save
+    _text = State(initialValue: comment.text)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(comment.text.isEmpty ? "Comment" : "Edit Comment").font(.headline)
+      HStack(alignment: .top, spacing: 8) {
+        Rectangle().fill(Color.accentColor).frame(width: 3)
+        Text(comment.quote).foregroundStyle(.secondary).lineLimit(6).textSelection(.enabled)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      TextField("Your comment", text: $text, axis: .vertical)
+        .lineLimit(3...8)
+        .textFieldStyle(.roundedBorder)
+        .focused($focused)
+      Text("Sent with your next message, together with any other comments in this chat.")
+        .font(.caption).foregroundStyle(.secondary)
+      HStack {
+        Spacer()
+        Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(comment.text.isEmpty ? "Add Comment" : "Save") { save(text.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() }
+          .keyboardShortcut(.defaultAction)
+          .buttonStyle(.borderedProminent)
+          .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      }
+    }
+    .padding(20)
+    .frame(width: 440)
+    .onAppear { focused = true }
+  }
+}
+
+/// The comments waiting to go with the next message: a count, then each fragment and comment (click to edit, × removes).
+struct CommentsTray: View {
+  let comments: [TextComment]
+  let edit: (TextComment) -> Void
+  let remove: (TextComment) -> Void
+  @State private var open = true
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Button { withAnimation(.snappy) { open.toggle() } } label: {
+        HStack(spacing: 6) {
+          Image(systemName: "text.bubble")
+          Text(comments.count == 1 ? "1 comment" : "\(comments.count) comments").fontWeight(.semibold)
+          Text("· sent with your next message").foregroundStyle(.secondary)
+          Spacer()
+          Image(systemName: open ? "chevron.down" : "chevron.up").foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      if open {
+        ForEach(Array(comments.enumerated()), id: \.element.id) { i, c in
+          HStack(alignment: .top, spacing: 8) {
+            Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+              Text("«\(c.quote.replacingOccurrences(of: "\n", with: " "))»").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+              Text(c.text).lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            Button { remove(c) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+              .buttonStyle(.borderless).help("Remove this comment")
+          }
+          .contentShape(Rectangle())
+          .onTapGesture { edit(c) }
+        }
+      }
+    }
+    .font(.callout)
+    .padding(.horizontal, 12).padding(.vertical, 8)
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
   }
 }

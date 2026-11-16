@@ -17,7 +17,8 @@ public protocol Backend: Sendable {
   func folders() async throws -> [Folder]
   func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
-  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message
+  /// [prompt]: what the bot gets instead of [text] (comments on selected text); the bubble shows [text].
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message
   func createChat(title: String?) async throws -> Chat
   func markRead(chatId: Int64, messageId: Int64) async throws
   func upload(fileURL: URL, mimeType: String) async throws -> Attachment
@@ -120,8 +121,9 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return (m.map { var x = $0; x.chatId = chatId; return x }, more)
   }
 
-  public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message {
+  public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message {
     var body: [String: Any] = ["clientId": clientId, "text": text, "attachments": fileIds]
+    if let prompt, !prompt.isEmpty { body["prompt"] = prompt }
     if let replyTo {
       var r: [String: Any] = ["messageId": replyTo.messageId]
       if let q = replyTo.quote, !q.isEmpty { r["quote"] = q }
@@ -243,5 +245,12 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       receive()
       cont.onTermination = { _ in task.cancel(with: .goingAway, reason: nil) }
     }
+  }
+}
+
+public extension Backend {
+  /// An ordinary message (no prompt for the bot).
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message {
+    try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: nil)
   }
 }
