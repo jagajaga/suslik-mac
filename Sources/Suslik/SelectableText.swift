@@ -31,8 +31,16 @@ struct SelectableText: NSViewRepresentable {
 
   func makeNSView(context: Context) -> MessageTextView {
     let v = MessageTextView(frame: .zero)
+    SelectableText.configure(v)
+    return v
+  }
+
+  /// A read-only, selectable, transparent text view that sizes to its text.
+  static func configure(_ v: MessageTextView) {
     v.isEditable = false
     v.isSelectable = true
+    v.isRichText = true
+    v.importsGraphics = false
     v.drawsBackground = false
     v.textContainerInset = .zero
     v.textContainer?.lineFragmentPadding = 0
@@ -42,7 +50,6 @@ struct SelectableText: NSViewRepresentable {
     v.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
     v.setContentHuggingPriority(.defaultLow, for: .horizontal)
     v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    return v
   }
 
   func updateNSView(_ v: MessageTextView, context: Context) {
@@ -53,22 +60,29 @@ struct SelectableText: NSViewRepresentable {
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView v: MessageTextView, context: Context) -> CGSize? {
+    SelectableText.fit(v, proposal: proposal)
+  }
+
+  /// As wide as the text needs (a short message is a short bubble), never wider than offered; as tall as laid out.
+  static func fit(_ v: MessageTextView, proposal: ProposedViewSize) -> CGSize? {
     let width = proposal.width.map { $0.isFinite ? $0 : 10_000 } ?? 10_000
     guard let container = v.textContainer, let layout = v.layoutManager else { return nil }
     container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
     layout.ensureLayout(for: container)
     let used = layout.usedRect(for: container)
-    // As wide as the text needs (a short message is a short bubble), never wider than offered.
     return CGSize(width: min(width, ceil(used.width) + 1), height: ceil(used.height))
   }
 
-  /// SwiftUI's styled text (bold, italic, code, strikethrough, links) as AppKit attributes at [font].
-  static func attributed(_ text: AttributedString, font: NSFont, color: NSColor, marker: String? = nil) -> NSAttributedString {
+  /// SwiftUI's styled text (bold, italic, code, strikethrough, links) as AppKit attributes at [font]; [marker] ("•",
+  /// "3.") with a hanging indent as wide as [markerWidthOf] (the widest marker of its list) needs.
+  static func attributed(_ text: AttributedString, font: NSFont, color: NSColor, marker: String? = nil, markerWidthOf: String? = nil,
+                         paragraph: NSMutableParagraphStyle? = nil) -> NSAttributedString {
     let out = NSMutableAttributedString()
-    let para = NSMutableParagraphStyle()
-    para.lineSpacing = 2
+    let para = paragraph ?? NSMutableParagraphStyle()
+    if paragraph == nil { para.lineSpacing = 2 }
     if let marker {
-      let indent = max(18, ceil((marker as NSString).size(withAttributes: [.font: font]).width) + 8)
+      let widest = markerWidthOf ?? marker
+      let indent = para.firstLineHeadIndent + max(18, ceil((widest as NSString).size(withAttributes: [.font: font]).width) + 8)
       para.headIndent = indent
       para.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
       out.append(NSAttributedString(string: marker + "\t", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para]))
@@ -108,6 +122,20 @@ final class MessageTextView: NSTextView {
     let menu = super.menu(for: event) ?? NSMenu()
     // Only reading actions: a message is not edited here.
     for item in menu.items where [#selector(cut(_:)), #selector(paste(_:)), #selector(delete(_:))].contains(item.action) { menu.removeItem(item) }
+    // Right-click in a code block: copy the whole block.
+    codeAtClick = nil
+    if let storage = textStorage, storage.length > 0 {
+      let i = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+      var range = NSRange()
+      if i < storage.length, storage.attribute(.suslikCode, at: i, effectiveRange: &range) != nil {
+        codeAtClick = (storage.string as NSString).substring(with: range)
+        let item = NSMenuItem(title: "Copy Code", action: #selector(copyCode), keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        item.target = self
+        menu.insertItem(item, at: 0)
+        menu.insertItem(.separator(), at: 1)
+      }
+    }
     if !selected.isEmpty, actions != nil {
       let comment = NSMenuItem(title: "Comment…", action: #selector(commentOnSelection), keyEquivalent: "")
       comment.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
@@ -120,6 +148,36 @@ final class MessageTextView: NSTextView {
       menu.insertItem(.separator(), at: 2)
     }
     return menu
+  }
+
+  /// Quote bars and dividers of a MessageDocument, drawn behind its text.
+  override func drawBackground(in rect: NSRect) {
+    super.drawBackground(in: rect)
+    guard let storage = textStorage, let layout = layoutManager, let container = textContainer, storage.length > 0 else { return }
+    let all = NSRange(location: 0, length: storage.length)
+    storage.enumerateAttribute(.suslikQuote, in: all) { value, range, _ in
+      guard value != nil else { return }
+      let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+      let r = layout.boundingRect(forGlyphRange: glyphs, in: container)
+      NSColor.controlAccentColor.withAlphaComponent(0.6).setFill()
+      NSBezierPath(roundedRect: NSRect(x: 0, y: r.minY + 2, width: 3, height: max(0, r.height - 4)), xRadius: 1.5, yRadius: 1.5).fill()
+    }
+    storage.enumerateAttribute(.suslikRule, in: all) { value, range, _ in
+      guard value != nil else { return }
+      let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+      let r = layout.boundingRect(forGlyphRange: glyphs, in: container)
+      NSColor.separatorColor.setFill()
+      NSRect(x: 0, y: r.midY, width: container.size.width, height: 1).fill()
+    }
+  }
+
+  /// The code block under the pointer, for "Copy Code".
+  private var codeAtClick: String?
+
+  @objc private func copyCode() {
+    guard let code = codeAtClick else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(code, forType: .string)
   }
 
   @objc private func commentOnSelection() { actions?.comment(selected) }

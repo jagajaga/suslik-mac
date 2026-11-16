@@ -162,9 +162,11 @@ struct MessageRow: View, Equatable {
       if !message.fromBot { Spacer(minLength: 80) }
       VStack(alignment: message.fromBot ? .leading : .trailing, spacing: 6) {
         if let r = message.replyTo { ReplyHeader(reply: r, chat: chat, store: store) }
-        if !message.attachments.isEmpty { AttachmentsView(attachments: message.attachments, store: store) }
+        // The bot's pictures are part of its message document (selectable with the text); other files are tiles.
+        let tiles = message.fromBot ? message.attachments.filter { !($0.isImage && !$0.missing) } : message.attachments
+        if !tiles.isEmpty { AttachmentsView(attachments: tiles, store: store) }
         if message.fromBot {
-          MarkdownView(text: message.text)
+          MessageDocument(text: message.text, images: message.attachments.filter { $0.isImage && !$0.missing })
           if message.streaming { StreamingCaret() }
           if let card = message.card, !message.streaming { CardView(card: card, chatId: chat.id, store: store).id(card.id + card.state) }
         } else if !message.text.isEmpty {

@@ -1,0 +1,193 @@
+import AppKit
+import SwiftUI
+import SuslikKit
+
+/// A whole message as ONE text document (owner, 2026-11-16: "I can select only one paragraph, I must be able to select
+/// anything, also with images"): its pictures, then every Markdown block — headings, paragraphs, lists with hanging
+/// indents, quotes, code — in a single AppKit text view, as Mail and Notes draw a message. A selection runs across
+/// paragraphs and pictures; Copy keeps the pictures (rich text); the selection menu has Comment… and Reply with Quote.
+struct MessageDocument: View {
+  let text: String
+  /// Pictures shown at the top of the message, inside the same text (other files stay tiles above it).
+  var images: [Attachment] = []
+  var color: NSColor = .labelColor
+  @Environment(\.backend) private var backend
+  @State private var loaded: [String: NSImage] = [:]
+  @State private var preview: URL?
+  @State private var previewItems: [URL] = []
+
+  var body: some View {
+    let doc = MessageDocument.build(text: text, images: images, loaded: loaded, color: color)
+    DocumentText(document: doc, openImage: { id in open(id) })
+      .quickLookPreview($preview, in: previewItems)
+      .task(id: images.map(\.fileId).joined(separator: ",")) { await loadImages() }
+  }
+
+  private func loadImages() async {
+    guard let backend else { return }
+    for a in images where loaded[a.fileId] == nil {
+      if let url = try? await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: backend), let img = NSImage(contentsOf: url) {
+        if let rep = img.representations.first, rep.pixelsWide > 0 {
+          let scale = NSScreen.main?.backingScaleFactor ?? 2
+          img.size = CGSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale)
+        }
+        loaded[a.fileId] = img
+      }
+    }
+  }
+
+  /// Double-click on a picture: Quick Look, with the message's other pictures beside it.
+  private func open(_ fileId: String) {
+    guard let backend else { return }
+    Task {
+      var urls: [URL] = []
+      for a in images { if let u = try? await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: backend) { urls.append(u) } }
+      previewItems = urls
+      preview = images.firstIndex { $0.fileId == fileId }.flatMap { urls.indices.contains($0) ? urls[$0] : nil }
+    }
+  }
+
+  // MARK: building the document
+
+  static let body = NSFont.preferredFont(forTextStyle: .body)
+
+  static func build(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor) -> NSAttributedString {
+    let out = NSMutableAttributedString()
+    func paragraph(spacing: CGFloat = 8, indent: CGFloat = 0, head: CGFloat? = nil, tab: CGFloat? = nil) -> NSMutableParagraphStyle {
+      let p = NSMutableParagraphStyle()
+      p.lineSpacing = 2
+      p.paragraphSpacing = spacing
+      p.firstLineHeadIndent = indent
+      p.headIndent = head ?? indent
+      if let tab { p.tabStops = [NSTextTab(textAlignment: .left, location: tab)] }
+      return p
+    }
+    func newline() { if out.length > 0 { out.append(NSAttributedString(string: "\n")) } }
+
+    for a in images {
+      newline()
+      let att = FittedImageAttachment()
+      att.fileId = a.fileId
+      if let img = loaded[a.fileId] { att.image = MessageDocument.rounded(img) } else { att.placeholderAspect = a.width > 0 && a.height > 0 ? CGFloat(a.width) / CGFloat(a.height) : 4 / 3 }
+      let s = NSMutableAttributedString(attachment: att)
+      s.addAttribute(.paragraphStyle, value: paragraph(spacing: 6), range: NSRange(location: 0, length: s.length))
+      out.append(s)
+    }
+
+    for block in Markdown.blocks(text) {
+      newline()
+      switch block {
+      case .paragraph(let s):
+        out.append(SelectableText.attributed(Markdown.inline(s), font: body, color: color, paragraph: paragraph()))
+      case .heading(let level, let s):
+        let f = MarkdownView.heading(level)
+        let p = paragraph(spacing: 6)
+        p.paragraphSpacingBefore = 6
+        out.append(SelectableText.attributed(Markdown.inline(s), font: f, color: color, paragraph: p))
+      case .bullet(let items):
+        for (i, item) in items.enumerated() {
+          if i > 0 { newline() }
+          out.append(SelectableText.attributed(Markdown.inline(item), font: body, color: color, marker: "•",
+                                                paragraph: paragraph(spacing: i == items.count - 1 ? 8 : 3)))
+        }
+      case .numbered(let start, let items):
+        let widest = "\(start + items.count - 1)."
+        for (i, item) in items.enumerated() {
+          if i > 0 { newline() }
+          out.append(SelectableText.attributed(Markdown.inline(item), font: body, color: color, marker: "\(start + i).", markerWidthOf: widest,
+                                                paragraph: paragraph(spacing: i == items.count - 1 ? 8 : 3)))
+        }
+      case .quote(let s):
+        let p = paragraph(indent: 14)
+        let q = NSMutableAttributedString(attributedString: SelectableText.attributed(Markdown.inline(s), font: body, color: .secondaryLabelColor, paragraph: p))
+        q.addAttribute(.suslikQuote, value: true, range: NSRange(location: 0, length: q.length))
+        out.append(q)
+      case .code(let lang, let code):
+        let block = NSTextBlock()
+        block.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06)
+        block.setWidth(10, type: .absoluteValueType, for: .padding)
+        block.setWidth(4, type: .absoluteValueType, for: .margin, edge: .minY)
+        block.setWidth(8, type: .absoluteValueType, for: .margin, edge: .maxY)
+        let p = paragraph(spacing: 0)
+        p.textBlocks = [block]
+        let mono = NSFont.monospacedSystemFont(ofSize: body.pointSize * 0.92, weight: .regular)
+        let s = NSMutableAttributedString(string: code, attributes: [.font: mono, .foregroundColor: color, .paragraphStyle: p])
+        s.addAttribute(.suslikCode, value: lang.isEmpty ? "code" : lang, range: NSRange(location: 0, length: s.length))
+        out.append(s)
+      case .rule:
+        out.append(NSAttributedString(string: "\u{00A0}", attributes: [.font: body, .paragraphStyle: paragraph(), .suslikRule: true]))
+      }
+    }
+    return out
+  }
+
+  /// The picture with rounded corners, as the chat draws pictures.
+  static func rounded(_ img: NSImage) -> NSImage {
+    let size = img.size
+    return NSImage(size: size, flipped: false) { rect in
+      NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12).addClip()
+      img.draw(in: rect)
+      return true
+    }
+  }
+}
+
+extension NSAttributedString.Key {
+  static let suslikCode = NSAttributedString.Key("suslikCode")
+  static let suslikQuote = NSAttributedString.Key("suslikQuote")
+  static let suslikRule = NSAttributedString.Key("suslikRule")
+}
+
+/// A picture that fits the text's width (never cropped, never wider than itself or 560 pt, never taller than 640 pt).
+final class FittedImageAttachment: NSTextAttachment {
+  var fileId = ""
+  var placeholderAspect: CGFloat = 4 / 3
+
+  override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: NSRect, glyphPosition position: CGPoint,
+                                 characterIndex charIndex: Int) -> NSRect {
+    let natural = image?.size ?? CGSize(width: 560, height: 560 / placeholderAspect)
+    let aspect = natural.height > 0 ? natural.width / natural.height : placeholderAspect
+    var w = min(natural.width, 560, max(40, lineFrag.width - 2))
+    var h = w / aspect
+    if h > 640 { h = 640; w = h * aspect }
+    return NSRect(x: 0, y: 0, width: w, height: h)
+  }
+}
+
+/// The text view of a MessageDocument (selection menu, links, quote bars, rules, code copy, picture double-click).
+struct DocumentText: NSViewRepresentable {
+  let document: NSAttributedString
+  var openImage: (String) -> Void = { _ in }
+  @Environment(\.textActions) private var actions
+  @Environment(\.openURL) private var openURL
+
+  func makeNSView(context: Context) -> MessageTextView {
+    let v = MessageTextView(frame: .zero)
+    SelectableText.configure(v)
+    v.delegate = context.coordinator
+    return v
+  }
+
+  func updateNSView(_ v: MessageTextView, context: Context) {
+    if v.textStorage?.isEqual(to: document) != true { v.textStorage?.setAttributedString(document) }
+    v.actions = actions
+    v.open = { url in openURL(url) }
+    context.coordinator.openImage = openImage
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  final class Coordinator: NSObject, NSTextViewDelegate {
+    var openImage: (String) -> Void = { _ in }
+    func textView(_ textView: NSTextView, doubleClickedOn cell: any NSTextAttachmentCellProtocol, in cellFrame: NSRect, at charIndex: Int) {
+      if let a = cell.attachment as? FittedImageAttachment { openImage(a.fileId) }
+    }
+    func textView(_ textView: NSTextView, clickedOn cell: any NSTextAttachmentCellProtocol, in cellFrame: NSRect, at charIndex: Int) {
+      textView.setSelectedRange(NSRange(location: charIndex, length: 1))
+    }
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView v: MessageTextView, context: Context) -> CGSize? {
+    SelectableText.fit(v, proposal: proposal)
+  }
+}
