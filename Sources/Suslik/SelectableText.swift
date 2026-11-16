@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SuslikKit
 
 /// What a text selection in a message can be used for (set by the chat, read by every text block in its messages).
 struct TextActions {
@@ -137,7 +138,26 @@ final class MessageTextView: NSTextView {
         item.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
         item.target = self
         menu.insertItem(item, at: 0)
-        menu.insertItem(.separator(), at: 1)
+        let window = NSMenuItem(title: "Open in Window", action: #selector(openCodeWindow), keyEquivalent: "")
+        window.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+        window.target = self
+        codeLanguage = storage.attribute(.suslikCode, at: i, effectiveRange: nil) as? String ?? ""
+        menu.insertItem(window, at: 1)
+        menu.insertItem(.separator(), at: 2)
+      }
+      // Right-click in a table: copy it as Markdown, or open it whole.
+      tableAtClick = nil
+      if i < storage.length, let key = storage.attribute(.suslikTable, at: i, effectiveRange: nil) as? String, let t = DocumentLinks.tables[key] {
+        tableAtClick = t
+        let copy = NSMenuItem(title: "Copy Table as Markdown", action: #selector(copyTable), keyEquivalent: "")
+        copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        copy.target = self
+        let open = NSMenuItem(title: "Open Table", action: #selector(openTable), keyEquivalent: "")
+        open.image = NSImage(systemSymbolName: "tablecells", accessibilityDescription: nil)
+        open.target = self
+        menu.insertItem(copy, at: 0)
+        menu.insertItem(open, at: 1)
+        menu.insertItem(.separator(), at: 2)
       }
     }
     if !selected.isEmpty, actions != nil {
@@ -184,10 +204,18 @@ final class MessageTextView: NSTextView {
     NSPasteboard.general.setString(code, forType: .string)
   }
 
+  private var codeLanguage = ""
+  private var tableAtClick: MarkdownTable?
+  @objc private func openCodeWindow() { if let c = codeAtClick { CodeWindow.open(language: codeLanguage == "code" ? "" : codeLanguage, code: c) } }
+  @objc private func copyTable() { if let t = tableAtClick { Pasteboard.copy(t.markdown) } }
+  @objc private func openTable() { if let t = tableAtClick { TableWindow.open(t) } }
+
   @objc private func commentOnSelection() { actions?.comment(selected) }
   @objc private func replyWithQuote() { actions?.quote(selected) }
 
   override func clicked(onLink link: Any, at charIndex: Int) {
+    // Open Table and Open in Window: the message's own links, not the web's.
+    if let url = link as? URL, DocumentLinks.open(url) { return }
     if let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)), let open { open(url) } else { super.clicked(onLink: link, at: charIndex) }
   }
 
