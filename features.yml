@@ -104,9 +104,9 @@ features:
     notes: "gateway POST /api/v1/folders/:id/similar (deployed); both: New Folder… in the review then Find Similar, and the folder menu"
   - id: chats.folders.suggestions.multiselect
     title: "Select several suggestions: accept all, move to a folder, new folder with these, dismiss; drag onto a folder"
-    android: missing
+    android: done
     mac: done
-    deferred: "Android: in progress"
+    android_notes: "long press selects, taps add or remove; the header counts the rows: Select all, Accept, Move to folder…, New folder…, Dismiss (several ask first); no drag (Move to folder… instead)"
     mac_notes: "⌘-click / ⇧-click / ⌘A; N Suggestions Selected panel, context menu, ⏎ ⌫; rows drag onto a sidebar folder; the count is rows, not suggestions"
   - id: chats.multiselect
     title: "Select several chats: chat about these, read/unread, pin, mute, folder, archive, delete"
