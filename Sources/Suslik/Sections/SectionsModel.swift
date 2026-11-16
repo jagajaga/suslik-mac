@@ -388,6 +388,16 @@ enum When {
 
   /// The list's short date (time today, weekday this week, else day and month).
   static func short(_ d: Date?) -> String { d.map { Dates.short($0.timeIntervalSince1970) } ?? "" }
+
+  /// A day the server writes as "2026-11-06" (a dossier's last contact, the date of a fact's source), as people write
+  /// it here: "Nov 6", with the year when it is another one. Anything else is shown as it came.
+  static func isoDay(_ s: String) -> String {
+    let parts = s.prefix(10).split(separator: "-").compactMap { Int($0) }
+    guard s.count >= 10, parts.count == 3,
+          let d = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return s }
+    let sameYear = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year)
+    return sameYear ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.year().month(.abbreviated).day())
+  }
 }
 
 /// Files by the day they were sent (newest day first; the order within a day is kept).
