@@ -138,6 +138,12 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: table.view, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.heightChanged() }
     })
+    // And whenever the view itself has a new size. The scroll view resizes its clip view after the container was laid
+    // out (the snap there still measured the old height), and says so only here.
+    table.clipView.postsFrameChangedNotifications = true
+    observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: table.clipView, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.viewResized() }
+    })
     observers.append(NotificationCenter.default.addObserver(forName: ChatImages.loadedNotification, object: nil, queue: .main) { [weak self] n in
       let id = n.object as? String
       MainActor.assumeIsolated { if let id { self?.imageLoaded(id) } }
@@ -628,6 +634,16 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     snapToEnd()
   }
 
+  /// The list's view has a new size (the window made shorter, the chat given its final height a moment after its
+  /// rows): a list at its end stays at its end.
+  private func viewResized() {
+    clipSize = table.clipView.bounds.size
+    guard following, !snapping, pending == nil else { return }
+    snapping = true
+    defer { snapping = false }
+    snapToEnd()
+  }
+
   /// At the end, unless he is scrolling himself.
   private func snapToEnd() {
     guard !table.liveScrolling, !table.clipView.isAnimateScrolling else { return }
@@ -635,10 +651,20 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     set(maxY)
   }
 
+  private var clipSize: CGSize = .zero
+
   private func scrolled() {
+    // A new size of the view is not him scrolling: a list at its end stays at its end (the window made shorter, or the
+    // chat given its final height a moment after its rows). Read as scrolling away, it left the last lines under the
+    // composer: 30 points of the last reply at 1728, 300 of a chat under the review bar (Looks run 43961059552,
+    // 14-answers and 15-suggestions).
+    let size = table.clipView.bounds.size
+    let resized = clipSize != .zero && (abs(size.height - clipSize.height) > 0.5 || abs(size.width - clipSize.width) > 0.5)
+    clipSize = size
+    if resized, following, programmatic == 0 { snapToEnd() }
     let b = table.clipView.bounds
     let distance = table.view.frame.height + table.contentInsets.bottom - b.maxY
-    if programmatic == 0, !table.clipView.isAnimateScrolling { following = distance <= 2 }
+    if programmatic == 0, !resized, !table.clipView.isAnimateScrolling { following = distance <= 2 }
     let e = ScrollEdges(top: b.minY + table.contentInsets.top < 120, bottom: distance <= 60)
     if e != edges {
       edges = e
