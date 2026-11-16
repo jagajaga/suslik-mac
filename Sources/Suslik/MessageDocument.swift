@@ -129,7 +129,10 @@ struct MessageDocument: View {
         let block = NSTextBlock()
         // The whole width: a block with no width of its own is laid out as no block at all (no padding, no background).
         block.setValue(100, type: .percentageValueType, for: .width)
-        block.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06)
+        // A mid grey, a little of it: lighter than a dark page and darker than a light one. The text system draws the
+        // block outside the view's appearance, so the label colour was black in dark too, a box darker than the page
+        // by two levels: no box at all (Looks run 43967703110, dark).
+        block.backgroundColor = NSColor(white: 0.5, alpha: 0.12)
         block.setWidth(10, type: .absoluteValueType, for: .padding)
         block.setWidth(4, type: .absoluteValueType, for: .margin, edge: .minY)
         block.setWidth(8, type: .absoluteValueType, for: .margin, edge: .maxY)
