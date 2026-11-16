@@ -87,6 +87,8 @@ public final class SearchPaletteModel {
   @ObservationIgnored let history: FindHistoryStore?
   @ObservationIgnored public var debounce: UInt64 = 120_000_000
   @ObservationIgnored private var task: Task<Void, Never>?
+  /// Every request task not yet finished, the cancelled ones too (tests wait for a late answer with settleAll).
+  @ObservationIgnored private var tasks: [Task<Void, Never>] = []
   @ObservationIgnored private var generation = 0
   /// Groups grown with "Show more", per answered query.
   private var grown: [String: FindGroup] = [:]
@@ -161,6 +163,10 @@ public final class SearchPaletteModel {
         self.error = (error as? GatewayError)?.message ?? error.localizedDescription
       }
     }
+    if let task {
+      tasks.append(task)
+      if tasks.count > 16 { tasks.removeFirst(tasks.count - 16) }
+    }
   }
 
   private func take(_ r: FindResults, for q: String, gen: Int) {
@@ -172,6 +178,13 @@ public final class SearchPaletteModel {
 
   /// Waits for the request in flight (tests).
   public func settle() async { await task?.value }
+
+  /// Waits for every request still running, those typed past included (tests).
+  public func settleAll() async {
+    let all = tasks
+    tasks = []
+    for t in all { await t.value }
+  }
 
   // MARK: keyboard
 

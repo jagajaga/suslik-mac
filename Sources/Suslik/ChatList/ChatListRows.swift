@@ -153,7 +153,8 @@ final class MessageRowView: ChatRowView {
   private let highlight = FillView()
   private let bubble = FillView()
   private let mark = NSImageView()
-  private let textView = MessageTextView(frame: .zero)
+  /// The message's text (internal: the tests check what it draws).
+  let textView = MessageTextView(frame: .zero)
   private var topHost: NSHostingView<RowPartsView>?
   private var bottomHost: NSHostingView<RowPartsView>?
   private weak var shown: MessageItem?
@@ -233,6 +234,22 @@ final class MessageRowView: ChatRowView {
     highlight.frame = g.zone.insetBy(dx: -6, dy: -6)
     refreshState()
   }
+
+  /// What is wrong with the text this row shows, if anything: the row has text to show and its text view is not
+  /// drawing it (the blank chat, 2026-11-16). nil: fine, or nothing to show.
+  func textProblem() -> String? {
+    guard let it = shown, it.geometry.text != nil, let layout = it.text else { return nil }
+    if textView.isHidden { return "hidden" }
+    guard let a = textView.adopted else { return "adoptedNil" }
+    if a !== layout, !textView.shows(layout) { return "staleLayout" }
+    if textView.textContainer !== a.container { return "containerMismatch" }
+    if a.container.textView !== textView { return "containerHeldElsewhere" }
+    if a.storage.length > 0, textView.layoutManager?.numberOfGlyphs ?? 0 == 0 { return "zeroGlyphs" }
+    return nil
+  }
+
+  /// The row placed again: its text view adopts the item's layout.
+  func repairText() { if let shown { place(shown) } }
 
   private func host(_ host: inout NSHostingView<RowPartsView>?, _ it: MessageItem, _ edge: RowEdge, _ frame: NSRect?) {
     guard let frame else { host?.isHidden = true; return }
