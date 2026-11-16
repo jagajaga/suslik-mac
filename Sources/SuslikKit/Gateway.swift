@@ -13,7 +13,7 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
 
 /// Everything the app asks the server for. `GatewayClient` talks to suslik-gateway; `DemoBackend` is the
 /// in-process demo used by `--demo` launches, screenshots and UI tests.
-public protocol Backend: Sendable {
+public protocol Backend: SectionsBackend {
   func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session
   func chats() async throws -> [Chat]
   /// The folders and the AI's pending suggestions about them.
@@ -65,7 +65,7 @@ public protocol Backend: Sendable {
 
 public final class GatewayClient: Backend, @unchecked Sendable {
   public let base: URL
-  private let token: String?
+  let token: String?
   private let session: URLSession
 
   public init(server: String, token: String?) {
@@ -90,7 +90,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return r
   }
 
-  private func call(_ r: URLRequest) async throws -> Data {
+  func call(_ r: URLRequest) async throws -> Data {
     let (data, resp): (Data, URLResponse)
     do { (data, resp) = try await session.data(for: r) } catch { throw GatewayError(status: 0, message: error.localizedDescription) }
     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0

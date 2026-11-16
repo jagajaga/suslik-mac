@@ -272,6 +272,8 @@ public struct Favourite: Codable, Hashable, Sendable, Identifiable {
 /// A Files filter: everything, or one kind.
 public enum FileKind: String, CaseIterable, Sendable, Identifiable {
   case all, photo, video, document, audio
+  /// Meeting transcripts as text files (from Meeting Sync, not from chats).
+  case transcripts
   public var id: String { rawValue }
   public var title: String {
     switch self {
@@ -280,6 +282,7 @@ public enum FileKind: String, CaseIterable, Sendable, Identifiable {
     case .video: "Videos"
     case .document: "Documents"
     case .audio: "Audio"
+    case .transcripts: "Transcripts"
     }
   }
 }

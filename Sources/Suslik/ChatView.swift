@@ -70,6 +70,8 @@ struct ChatView: View {
       case .person(let pid): inspector = .person(pid); return .handled
       case .meeting(let id): inspector = .meeting(id); return .handled
       case .chat(let id): NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)"); return .handled
+      case .skill(let name, let at): inspector = .skill(name, at); return .handled
+      case .note, .inbox: NotificationCenter.default.post(name: .suslikShow, object: SuslikLink(url)!.showTarget); return .handled
       case nil:
         // Notes and mail open in their own places (RootView's sections).
         if let target = SourceLink(url: url, title: "")?.showTarget {
@@ -143,6 +145,12 @@ struct ChatView: View {
   }
 
   private var conversation: some View {
+    conversationBody
+      // A chat made from others, or about meetings: where it came from, one click away.
+      .safeAreaInset(edge: .top, spacing: 0) { ChatContextBar(store: store, chat: chat, inspector: $inspector) }
+  }
+
+  private var conversationBody: some View {
     ScrollViewReader { proxy in
       insets(scrolling(messageList(proxy), proxy), proxy)
     }
@@ -408,7 +416,7 @@ struct MessageRow: View, Equatable {
         let tiles = message.fromBot ? others.filter { !($0.isImage && !$0.missing) } : others
         if !tiles.isEmpty { AttachmentsView(attachments: tiles, store: store) }
         if message.fromBot {
-          MessageDocument(text: message.text, images: message.attachments.filter { $0.isImage && !$0.missing })
+          MessageDocument(text: SkillNotice.linkify(message.text, dateSec: message.date), images: message.attachments.filter { $0.isImage && !$0.missing })
           if message.streaming { StreamingCaret() }
           if let card = message.card, !message.streaming { CardView(card: card, chatId: chat.id, store: store).id(card.id + card.state) }
           if !message.streaming, let w = WidgetInfo(message.widget) { WidgetBlock(info: w, chatId: chat.id, store: store) }

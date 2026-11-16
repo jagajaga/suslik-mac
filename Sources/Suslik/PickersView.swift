@@ -69,10 +69,21 @@ struct ChatPickerSheet: View {
 struct FavouritesList: View {
   let store: Store
   @Binding var selection: String?
+  @State private var search = ""
+  @FocusState private var searchFocused: Bool
+
+  private var visible: [Favourite] {
+    let q = search.trimmingCharacters(in: .whitespaces)
+    guard !q.isEmpty else { return store.favourites }
+    return store.favourites.filter { f in
+      f.message.text.localizedCaseInsensitiveContains(q) || f.chatTitle.localizedCaseInsensitiveContains(q)
+        || f.message.attachments.contains { $0.name.localizedCaseInsensitiveContains(q) }
+    }
+  }
 
   var body: some View {
     List(selection: $selection) {
-      ForEach(store.favourites) { f in
+      ForEach(visible) { f in
         VStack(alignment: .leading, spacing: 4) {
           HStack(spacing: 6) {
             if let c = store.chat(f.chatId) { AvatarView(avatar: c.avatar, title: c.displayTitle, size: 18) }
@@ -80,7 +91,18 @@ struct FavouritesList: View {
             Spacer()
             Text(Dates.short(f.message.date)).font(.caption).foregroundStyle(.secondary)
           }
-          Text(preview(f.message)).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+          if let a = f.message.attachments.first {
+            // The file's kind at a glance, as Mail marks attachments.
+            Label {
+              Text(f.message.attachments.count > 1 ? "\(a.name) +\(f.message.attachments.count - 1)" : a.name).lineLimit(1).truncationMode(.middle)
+            } icon: {
+              Image(systemName: FileThumbnail.symbol(kind: FavouritesList.kind(a.mimeType), name: a.name)).foregroundStyle(Color.accentColor)
+            }
+            .font(.caption)
+          }
+          if !f.message.text.isEmpty {
+            Text(preview(f.message)).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+          }
         }
         .padding(.vertical, 4)
         .tag(f.id)
@@ -94,12 +116,21 @@ struct FavouritesList: View {
     .overlay {
       if store.favourites.isEmpty {
         ContentUnavailableView("No favourites", systemImage: "star", description: Text("Right-click a message and choose Add to Favourites."))
+      } else if visible.isEmpty {
+        ContentUnavailableView.search(text: search)
       }
     }
+    .searchable(text: $search, placement: .sidebar, prompt: "Search Favourites")
+    .searchFocused($searchFocused)
+    .onReceive(NotificationCenter.default.publisher(for: .suslikSearch)) { _ in searchFocused = true }
     .task {
       await store.loadFavourites()
       if selection == nil { selection = store.favourites.first?.id }  // like Mail: the newest one is open
     }
+  }
+
+  static func kind(_ mime: String) -> String {
+    mime.hasPrefix("image/") ? "photo" : mime.hasPrefix("video/") ? "video" : mime.hasPrefix("audio/") ? "audio" : "document"
   }
 
   private func preview(_ m: Message) -> String {

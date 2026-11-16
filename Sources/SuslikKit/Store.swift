@@ -37,6 +37,8 @@ public final class Store {
   /// Called for every finished bot reply, with whether its chat is the one on screen (notifications decide).
   @ObservationIgnored public var onBotReply: ((Chat, Message, Bool) -> Void)?
   @ObservationIgnored public var visibleChatId: Int64?
+  /// Called with the id of every new inbox item from the live stream (the Inbox fetches it).
+  @ObservationIgnored public var onInbox: ((String) -> Void)?
 
   /// Finished thinking runs per reply ("Thought for 23 s ›"), kept on disk when given a file.
   @ObservationIgnored public let finishedRuns: FinishedRuns
@@ -179,6 +181,7 @@ public final class Store {
     case .folders(let v):
       folders = v.folders.sorted { $0.position < $1.position }
       suggestions = v.suggestions
+    case .inbox(let id): onInbox?(id)
     case .unknown: break
     }
   }
@@ -633,6 +636,8 @@ public final class FilesModel {
   public var kind: FileKind = .all
   public var query = ""
   public var chatId: Int64?
+  /// The chat's meetings, whose transcripts its Files show (nil: every meeting's, in the Files place).
+  public var meetingIds: [String]?
   public private(set) var items: [FileItem] = []
   public private(set) var loading = false
   public private(set) var error: String?
@@ -651,6 +656,12 @@ public final class FilesModel {
     loading = true
     defer { if g == generation { loading = false } }
     do {
+      if kind == .transcripts {
+        let list = try await backend.transcriptFiles(query: query, meetingIds: chatId == nil ? nil : meetingIds ?? [])
+        guard g == generation else { return }
+        items = list; next = nil; error = nil
+        return
+      }
       let page = try await backend.files(kind: kind, query: query, chatId: chatId, before: nil, limit: 60)
       guard g == generation else { return }
       items = page.files; next = page.next; error = nil

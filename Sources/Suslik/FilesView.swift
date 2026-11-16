@@ -21,9 +21,10 @@ final class FileCache {
     if FileManager.default.fileExists(atPath: dest.path) { return dest }
     if let t = inflight[fileId] { return try await t.value }
     let t = Task<URL, Error> {
-      let data = try await backend.fileData(fileId: fileId)
+      var data = try await backend.fileOrTranscript(fileId)
+      if data == nil { data = try await backend.fileData(fileId: fileId) }
       try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try data.write(to: dest, options: .atomic)
+      try (data ?? Data()).write(to: dest, options: .atomic)
       return dest
     }
     inflight[fileId] = t
@@ -104,6 +105,7 @@ struct FileThumbnail: View {
     case "photo": "photo"
     case "video": "film"
     case "audio", "voice": "waveform"
+    case "transcript": "text.quote"
     default: name.lowercased().hasSuffix(".pdf") ? "doc.richtext" : "doc.text"
     }
   }
@@ -157,13 +159,20 @@ struct FilesBrowser: View {
       .padding(.horizontal, compact ? 12 : 16).padding(.vertical, 10)
       Divider()
       ScrollView {
+        // Grouped by day, as Photos and Finder's Recents do.
         LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 120 : 160, maximum: 220), spacing: 14)], spacing: 16) {
-          ForEach(model.items) { f in
-            FileTile(file: f, backend: store.backend, selected: selection.contains(f.id), showChat: !compact && model.chatId == nil)
-              .onTapGesture(count: 2) { quickLook(f) }
-              .simultaneousGesture(TapGesture().onEnded { tap(f) })
-              .contextMenu { menu(for: f) }
-              .onAppear { if f.id == model.items.last?.id { Task { await model.loadMore() } } }
+          ForEach(FileDays.group(model.items), id: \.day) { group in
+            Section {
+              ForEach(group.files) { f in
+                FileTile(file: f, backend: store.backend, selected: selection.contains(f.id), showChat: !compact && model.chatId == nil)
+                  .onTapGesture(count: 2) { if let r = TranscriptFile.recording(f.fileId) { openRecording(r) } else { quickLook(f) } }
+                  .simultaneousGesture(TapGesture().onEnded { tap(f) })
+                  .contextMenu { menu(for: f) }
+                  .onAppear { if f.id == model.items.last?.id { Task { await model.loadMore() } } }
+              }
+            } header: {
+              Text(group.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+            }
           }
         }
         .padding(16)
@@ -247,10 +256,17 @@ struct FilesBrowser: View {
     Button(group.count > 1 ? "Save \(group.count) Files as Zip…" : "Save as Zip…") {
       Task { await withFiles(group) { FileActions.saveZip($0, suggested: zipName) } }
     }
-    if !compact {
+    if let r = TranscriptFile.recording(f.fileId) {
+      Divider()
+      Button("Open Recording") { openRecording(r) }
+    } else if !compact {
       Divider()
       Button("Show in Chat") { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(f.chatId):\(f.messageId)") }
     }
+  }
+
+  private func openRecording(_ id: String) {
+    NotificationCenter.default.post(name: .suslikShow, object: "meeting:\(id):transcript")
   }
 
   private func withFiles(_ files: [FileItem], _ action: @escaping ([URL]) -> Void) async {
