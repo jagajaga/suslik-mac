@@ -66,7 +66,7 @@ struct NotesList: View {
   private var todayLine: String {
     let d = Date().formatted(.dateTime.month(.abbreviated).day())
     guard let n = todayEntries else { return d }
-    return "\(d) · " + (n == 1 ? "1 entry" : "\(n) entries")
+    return "\(d) · " + String(localized: "\(n) entries")
   }
 
   private func load() async {
@@ -201,8 +201,8 @@ struct NotePage: View {
 
   private func meta(_ n: Note) -> String {
     var parts: [String] = []
-    if n.mtime > 0 { parts.append("Updated " + Date(timeIntervalSince1970: n.mtime).formatted(.dateTime.month(.abbreviated).day())) }
-    if meetingCount > 0 { parts.append(meetingCount == 1 ? "1 meeting" : "\(meetingCount) meetings") }
+    if n.mtime > 0 { parts.append(String(localized: "Updated \(Date(timeIntervalSince1970: n.mtime).formatted(.dateTime.month(.abbreviated).day()))")) }
+    if meetingCount > 0 { parts.append(String(localized: "\(meetingCount) meetings")) }
     if !n.folder.isEmpty { parts.append(n.folder.replacingOccurrences(of: "/", with: " / ")) }
     return parts.joined(separator: " · ")
   }
