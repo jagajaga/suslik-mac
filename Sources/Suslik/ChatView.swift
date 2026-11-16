@@ -80,7 +80,7 @@ struct ChatView: View {
       .onChange(of: store.activities[chat.id]?.steps.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
     }
     .safeAreaInset(edge: .bottom) {
-      Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly || chat.isTelegram, send: send,
+      Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly, send: send,
                editLast: { store.takeBackLast(chat.id) })
         .padding(.horizontal, 20).padding(.bottom, 14)
         .frame(maxWidth: 900)
@@ -290,7 +290,7 @@ struct Composer: View {
         Button(action: pickFiles) { Image(systemName: "plus").font(.title3) }
           .buttonStyle(.borderless).help("Attach files")
           .disabled(readOnly)
-        TextField(readOnly ? "This Telegram chat is read-only here" : "Message", text: $text, axis: .vertical)
+        TextField(readOnly ? "This chat is read-only" : "Message", text: $text, axis: .vertical)
           .textFieldStyle(.plain)
           .lineLimit(1...10)
           .focused($focused)
