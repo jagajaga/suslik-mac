@@ -14,7 +14,18 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
 public protocol Backend: Sendable {
   func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session
   func chats() async throws -> [Chat]
-  func folders() async throws -> [Folder]
+  /// The folders and the AI's pending suggestions about them.
+  func folders() async throws -> FolderView
+  func createFolder(title: String, emoji: String, chatIds: [Int64]) async throws -> Folder
+  /// A nil title or emoji stays as it is.
+  func updateFolder(id: Int64, title: String?, emoji: String?) async throws -> Folder
+  func deleteFolder(id: Int64) async throws
+  /// The folders in this order (ids left out keep their order after these).
+  func reorderFolders(ids: [Int64]) async throws -> FolderView
+  func addChat(_ chatId: Int64, toFolder folderId: Int64) async throws -> Folder
+  func removeChat(_ chatId: Int64, fromFolder folderId: Int64) async throws -> Folder
+  /// Accepts or dismisses a suggestion; a dismissed one never comes back.
+  func decideSuggestion(id: Int64, accept: Bool) async throws -> FolderView
   func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?) async throws -> Message
@@ -96,9 +107,45 @@ public final class GatewayClient: Backend, @unchecked Sendable {
 
   public func chats() async throws -> [Chat] { try decode([Chat].self, try await call(try request("api/v1/chats")), key: "chats") }
 
-  public func folders() async throws -> [Folder] {
-    do { return try decode([Folder].self, try await call(try request("api/v1/folders")), key: "folders") }
-    catch let e as GatewayError where e.status == 501 || e.status == 404 { return [] }
+  private func view(_ data: Data) throws -> FolderView {
+    FolderView.decode(try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:])
+  }
+
+  public func folders() async throws -> FolderView {
+    do { return try view(try await call(try request("api/v1/folders"))) }
+    catch let e as GatewayError where e.status == 501 || e.status == 404 { return FolderView(folders: []) }
+  }
+
+  public func createFolder(title: String, emoji: String, chatIds: [Int64]) async throws -> Folder {
+    try decode(Folder.self, try await call(try request("api/v1/folders", method: "POST",
+                                                       json: ["title": title, "emoji": emoji, "chatIds": chatIds])))
+  }
+
+  public func updateFolder(id: Int64, title: String?, emoji: String?) async throws -> Folder {
+    var body: [String: Any] = [:]
+    if let title { body["title"] = title }
+    if let emoji { body["emoji"] = emoji }
+    return try decode(Folder.self, try await call(try request("api/v1/folders/\(id)", method: "PATCH", json: body)))
+  }
+
+  public func deleteFolder(id: Int64) async throws {
+    _ = try await call(try request("api/v1/folders/\(id)", method: "DELETE"))
+  }
+
+  public func reorderFolders(ids: [Int64]) async throws -> FolderView {
+    try view(try await call(try request("api/v1/folders/order", method: "POST", json: ["ids": ids])))
+  }
+
+  public func addChat(_ chatId: Int64, toFolder folderId: Int64) async throws -> Folder {
+    try decode(Folder.self, try await call(try request("api/v1/folders/\(folderId)/chats/\(chatId)", method: "PUT")))
+  }
+
+  public func removeChat(_ chatId: Int64, fromFolder folderId: Int64) async throws -> Folder {
+    try decode(Folder.self, try await call(try request("api/v1/folders/\(folderId)/chats/\(chatId)", method: "DELETE")))
+  }
+
+  public func decideSuggestion(id: Int64, accept: Bool) async throws -> FolderView {
+    try view(try await call(try request("api/v1/folders/suggestions/\(id)/\(accept ? "accept" : "dismiss")", method: "POST")))
   }
 
   private func page(_ data: Data) throws -> ([Message], Bool) {

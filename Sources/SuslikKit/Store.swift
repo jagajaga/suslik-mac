@@ -7,6 +7,10 @@ import Observation
 public final class Store {
   public private(set) var chats: [Chat] = []
   public private(set) var folders: [Folder] = []
+  /// The AI's pending folder suggestions (accept or dismiss).
+  public private(set) var suggestions: [FolderSuggestion] = []
+  /// A folder change the server turned down (shown once, then cleared by the view).
+  public var folderError: String?
   public private(set) var messages: [Int64: [Message]] = [:]
   public private(set) var hasOlder: [Int64: Bool] = [:]
   public private(set) var activities: [Int64: Activity] = [:]
@@ -54,7 +58,7 @@ public final class Store {
       chats = sorted(list)
       lastError = nil
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
-    if let f = try? await backend.folders() { folders = f.sorted { $0.position < $1.position } }
+    if let v = try? await backend.folders() { apply(.folders(v)) }
   }
 
   private func sorted(_ list: [Chat]) -> [Chat] {
@@ -125,8 +129,9 @@ public final class Store {
       if active { typing.insert(chatId) } else { typing.remove(chatId) }
     case .activity(let a):
       activities[a.chatId] = a.active || a.phase != "done" ? a : (a.thoughtMs != nil ? a : nil)
-    case .folders(let f):
-      folders = f.sorted { $0.position < $1.position }
+    case .folders(let v):
+      folders = v.folders.sorted { $0.position < $1.position }
+      suggestions = v.suggestions
     case .unknown: break
     }
   }
@@ -186,6 +191,138 @@ public final class Store {
       messages[c.id] = []
       return c
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
+  }
+
+  // MARK: folders (optimistic: the sidebar changes at once, and goes back to the server's state if it says no)
+
+  /// The folders a chat is in (a chat may be in several).
+  public func folders(containing chatId: Int64) -> [Folder] { folders.filter { $0.chatIds.contains(chatId) } }
+
+  /// Suggestions about one folder (chats to add to it, merging it or into it), for the banner in its list.
+  public func suggestions(about folderId: Int64) -> [FolderSuggestion] {
+    suggestions.filter { $0.folderIds.contains(folderId) }
+  }
+
+  @ObservationIgnored private var nextLocalFolderId: Int64 = -1
+
+  /// Makes the local change, then the server call; if the call fails, the server's folders replace the guess.
+  private func optimistically(_ change: () -> Void, _ call: () async throws -> Void) async -> Bool {
+    let before = (folders, suggestions)
+    change()
+    do { try await call(); return true } catch {
+      folderError = (error as? GatewayError)?.message ?? error.localizedDescription
+      if let v = try? await backend.folders() { apply(.folders(v)) } else { (folders, suggestions) = before }
+      return false
+    }
+  }
+
+  private func replace(_ f: Folder) {
+    if let i = folders.firstIndex(where: { $0.id == f.id }) { folders[i] = f }
+  }
+
+  /// A new folder at the end of the list (with these chats in it); the server's copy replaces the placeholder.
+  @discardableResult
+  public func createFolder(title: String, emoji: String, chatIds: [Int64] = []) async -> Folder? {
+    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !t.isEmpty else { return nil }
+    let localId = nextLocalFolderId
+    nextLocalFolderId -= 1
+    var made: Folder?
+    _ = await optimistically({
+      folders.append(Folder(id: localId, title: t, emoji: emoji.isEmpty ? "📁" : emoji,
+                            position: (folders.map(\.position).max() ?? -1) + 1, chatIds: chatIds))
+    }, {
+      let f = try await backend.createFolder(title: t, emoji: emoji, chatIds: chatIds)
+      made = f
+      folders.removeAll { $0.id == localId || $0.id == f.id }
+      folders.append(f)
+      folders.sort { $0.position < $1.position }
+    })
+    return made
+  }
+
+  public func updateFolder(_ id: Int64, title: String? = nil, emoji: String? = nil) async {
+    let t = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let t, t.isEmpty { return }
+    _ = await optimistically({
+      guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
+      if let t { folders[i].title = t }
+      if let emoji, !emoji.isEmpty { folders[i].emoji = emoji }
+    }, { replace(try await backend.updateFolder(id: id, title: t, emoji: emoji)) })
+  }
+
+  public func deleteFolder(_ id: Int64) async {
+    _ = await optimistically({
+      folders.removeAll { $0.id == id }
+      suggestions.removeAll { $0.folderIds.contains(id) }
+    }, { try await backend.deleteFolder(id: id) })
+  }
+
+  /// Dragging folders in the sidebar (List.onMove offsets).
+  public func moveFolders(from source: IndexSet, to destination: Int) async {
+    var order = folders
+    let moving = source.sorted().map { order[$0] }
+    for i in source.sorted(by: >) { order.remove(at: i) }
+    let at = destination - source.filter { $0 < destination }.count
+    order.insert(contentsOf: moving, at: max(0, min(at, order.count)))
+    await reorderFolders(order.map(\.id))
+  }
+
+  public func reorderFolders(_ ids: [Int64]) async {
+    _ = await optimistically({
+      let pos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+      for i in folders.indices { folders[i].position = pos[folders[i].id] ?? (ids.count + i) }
+      folders.sort { $0.position < $1.position }
+    }, { _ = try await backend.reorderFolders(ids: ids.filter { $0 > 0 }) })
+  }
+
+  /// Puts chats in a folder (a drop on its row, or the Folders menu). Chats already in it stay as they are.
+  public func add(_ chatIds: [Int64], to folderId: Int64) async {
+    guard let f = folders.first(where: { $0.id == folderId }) else { return }
+    let new = chatIds.filter { !f.chatIds.contains($0) }
+    guard !new.isEmpty, folderId > 0 else { return }
+    _ = await optimistically({
+      if let i = folders.firstIndex(where: { $0.id == folderId }) { folders[i].chatIds += new }
+    }, {
+      var last: Folder?
+      for c in new { last = try await backend.addChat(c, toFolder: folderId) }
+      if let last { replace(last) }
+    })
+  }
+
+  public func remove(_ chatId: Int64, from folderId: Int64) async {
+    guard folders.first(where: { $0.id == folderId })?.chatIds.contains(chatId) == true, folderId > 0 else { return }
+    _ = await optimistically({
+      if let i = folders.firstIndex(where: { $0.id == folderId }) { folders[i].chatIds.removeAll { $0 == chatId } }
+    }, { replace(try await backend.removeChat(chatId, fromFolder: folderId)) })
+  }
+
+  /// The checkmark in a chat's Folders menu.
+  public func toggle(_ chatId: Int64, in folderId: Int64) async {
+    if folders.first(where: { $0.id == folderId })?.chatIds.contains(chatId) == true { await remove(chatId, from: folderId) }
+    else { await add([chatId], to: folderId) }
+  }
+
+  /// Accepts or dismisses a suggestion: it leaves the list at once; an accepted "add" or "merge" shows in the
+  /// folders at once too (a new folder appears when the server has made it).
+  public func decide(_ suggestion: FolderSuggestion, accept: Bool) async {
+    _ = await optimistically({
+      suggestions.removeAll { $0.id == suggestion.id }
+      guard accept else { return }
+      switch suggestion.kind {
+      case .add:
+        if let i = folders.firstIndex(where: { $0.id == suggestion.folderId }) {
+          folders[i].chatIds += suggestion.chatIds.filter { !folders[i].chatIds.contains($0) }
+        }
+      case .merge:
+        guard let from = folders.first(where: { $0.id == suggestion.fromId }),
+              let i = folders.firstIndex(where: { $0.id == suggestion.intoId }) else { return }
+        folders[i].chatIds += from.chatIds.filter { !folders[i].chatIds.contains($0) }
+        folders.removeAll { $0.id == from.id }
+        suggestions.removeAll { $0.folderIds.contains(from.id) }
+      case .create, .other: break
+      }
+    }, { apply(.folders(try await backend.decideSuggestion(id: suggestion.id, accept: accept))) })
   }
 
   // MARK: sending
