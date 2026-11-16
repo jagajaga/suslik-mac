@@ -12,15 +12,20 @@ let package = Package(
   dependencies: [
     // Updates (scripts/bundle.sh copies Sparkle.framework into the app; the feed is the gateway's /app/mac/appcast.xml).
     .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+    // Telegram for macOS's UI kit: the chat's message list is its TableView (Vendor/TelegramUI/README.md).
+    .package(path: "Vendor/TelegramUI/packages/TGUIKit"),
   ],
   targets: [
     // Gateway client, models, live events, outbox, markdown: no UI, unit-tested.
     .target(name: "SuslikKit"),
     // The macOS app (SwiftUI).
     // Localizable.xcstrings: English and Russian (scripts/strings-ru.py), copied into Suslik.app by scripts/bundle.sh.
-    .executableTarget(name: "Suslik", dependencies: ["SuslikKit", .product(name: "Sparkle", package: "Sparkle")], resources: [.process("Resources")]),
+    .executableTarget(name: "Suslik", dependencies: ["SuslikKit", .product(name: "Sparkle", package: "Sparkle"),
+                                                     .product(name: "TGUIKit", package: "TGUIKit")], resources: [.process("Resources")]),
     // End-to-end check of the client against a real gateway (a throwaway test account).
     .executableTarget(name: "SuslikCheck", dependencies: ["SuslikKit"]),
     .testTarget(name: "SuslikKitTests", dependencies: ["SuslikKit"]),
+    // The app's own logic that needs AppKit (the chat list's row layouts): the app target, tested in place.
+    .testTarget(name: "SuslikTests", dependencies: ["Suslik", .product(name: "TGUIKit", package: "TGUIKit")]),
   ]
 )

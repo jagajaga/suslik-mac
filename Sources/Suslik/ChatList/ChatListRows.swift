@@ -1,0 +1,410 @@
+import AppKit
+import SwiftUI
+import TGUIKit
+import SuslikKit
+
+/// Where everything of a message row goes, worked out once per width (the row view only places it).
+struct RowGeometry {
+  var height: CGFloat = 1
+  var day: NSRect?
+  var unread: NSRect?
+  /// The message itself (what is highlighted, what the checkbox is centred on).
+  var zone: NSRect = .zero
+  var mark: NSRect?
+  var top: NSRect?
+  var bubble: NSRect?
+  var text: NSRect?
+  var bottom: NSRect?
+}
+
+/// The list's measures, as the SwiftUI list had them: 860 wide at most, centred, 24 on each side.
+struct ListMetrics {
+  static let maxWidth: CGFloat = 860
+  static let side: CGFloat = 24
+  /// Between messages: 8 above each and 6 under it (14, as the SwiftUI list's spacing), so a highlight 6 around the
+  /// message fits inside its own row.
+  static let gapAbove: CGFloat = 8
+  static let gapBelow: CGFloat = 6
+  static let partSpacing: CGFloat = 6
+  static let entrySpacing: CGFloat = 14
+  /// SwiftUI's HStack spacing between a message's column and the Spacer beside it.
+  static let stackSpacing: CGFloat = 8
+  static let markWidth: CGFloat = 22
+  static let markSpacing: CGFloat = 12
+  static let bubblePadX: CGFloat = 14
+  static let bubblePadY: CGFloat = 9
+
+  let rowWidth: CGFloat
+  let selecting: Bool
+
+  var contentWidth: CGFloat { max(120, min(ListMetrics.maxWidth, rowWidth) - 2 * ListMetrics.side) }
+  var contentX: CGFloat { max(0, (rowWidth - min(ListMetrics.maxWidth, rowWidth)) / 2) + ListMetrics.side }
+  var markOffset: CGFloat { selecting ? ListMetrics.markWidth + ListMetrics.markSpacing : 0 }
+  var zoneX: CGFloat { contentX + markOffset }
+  var zoneWidth: CGFloat { contentWidth - markOffset }
+
+  /// The width a message's text is laid out at: the bot's column, or the widest the owner's bubble text may be.
+  func textWidth(fromBot: Bool) -> CGFloat {
+    fromBot ? max(40, zoneWidth - ListMetrics.stackSpacing)
+            : max(40, min(620, zoneWidth - 80 - ListMetrics.stackSpacing) - 2 * ListMetrics.bubblePadX)
+  }
+
+  nonisolated(unsafe) static let captionFont: NSFont = {
+    let c = NSFont.preferredFont(forTextStyle: .caption1)
+    return NSFont(descriptor: c.fontDescriptor.withSymbolicTraits(.bold), size: c.pointSize) ?? c
+  }()
+  static let captionLine: CGFloat = ceil(NSLayoutManager().defaultLineHeight(for: captionFont))
+}
+
+// MARK: items
+
+/// One timeline entry: a message with the day line and "New Messages" above it.
+final class MessageItem: TableRowItem {
+  var entry: TimelineEntry
+  let model: RowModel
+  weak var list: ChatListController?
+  /// The text as last laid out (for the width and text size it was made for).
+  var text: TextLayout?
+  var geometry = RowGeometry()
+  /// Heights the SwiftUI parts reported, when they differ from what was measured.
+  var reported: [RowEdge: CGFloat] = [:]
+  /// A text layout being made off the main thread, and whether another is wanted after it.
+  var building = false
+  var rebuild = false
+  /// How many times this row's text was laid out (the tests check the cache).
+  var layouts = 0
+
+  init(entry: TimelineEntry, model: RowModel) {
+    self.entry = entry
+    self.model = model
+    super.init(NSSize(width: 0, height: 1), stableId: AnyHashable(entry.id))
+  }
+
+  var message: Message { entry.message }
+  override var height: CGFloat { geometry.height }
+  override var backdorColor: NSColor { .clear }
+  override var borderColor: NSColor { .clear }
+  override func viewClass() -> AnyClass { MessageRowView.self }
+  override var accessibilityLabel: String? { message.text }
+
+  override func makeSize(_ width: CGFloat, oldWidth: CGFloat) -> Bool {
+    let before = geometry.height
+    let me = Unchecked(self)
+    MainActor.assumeIsolated { me.value.list?.layout(me.value, width: width) }
+    _ = super.makeSize(width, oldWidth: oldWidth)
+    return before != geometry.height
+  }
+}
+
+/// The top of the list: "Load earlier messages" (or its spinner) when there are, else the list's top padding.
+final class TopItem: TableRowItem {
+  enum State: Equatable { case none, button, loading }
+  var state: State = .none
+  weak var list: ChatListController?
+  override var height: CGFloat { state == .none ? 16 - ListMetrics.gapAbove : 16 + 22 + ListMetrics.entrySpacing - ListMetrics.gapAbove }
+  override var backdorColor: NSColor { .clear }
+  override func viewClass() -> AnyClass { TopRowView.self }
+}
+
+/// The end of the list: the bot's "Thinking…" while it works, and the list's bottom padding.
+final class BottomItem: TableRowItem {
+  var activity: Activity?
+  var thinkingHeight: CGFloat = 0
+  override var height: CGFloat {
+    let pad = 16 - ListMetrics.gapBelow
+    return activity == nil ? pad : ListMetrics.entrySpacing - ListMetrics.gapBelow + thinkingHeight + 16
+  }
+  override var backdorColor: NSColor { .clear }
+  override func viewClass() -> AnyClass { BottomRowView.self }
+}
+
+// MARK: row views
+
+/// A filled shape whose colour follows the appearance and the system accent (the owner's bubble, a highlight, a rule).
+final class FillView: NSView {
+  var color: NSColor = .controlAccentColor { didSet { needsDisplay = true } }
+  var radius: CGFloat = 0 { didSet { layer?.cornerRadius = radius } }
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    layer?.cornerCurve = .continuous
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var wantsUpdateLayer: Bool { true }
+  override func updateLayer() { layer?.backgroundColor = color.cgColor }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A row view whose content lays out in a top-down coordinate space, outside Telegram's theme.
+class ChatRowView: TableRowView {
+  required init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    // TGUIKit gives rows its own theme's appearance: the chat follows the system's.
+    appearance = nil
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var isFlipped: Bool { true }
+  override func updateColors() { layer?.backgroundColor = .clear }
+}
+
+final class MessageRowView: ChatRowView {
+  private let dayLabel = NSTextField(labelWithString: "")
+  private let unread = UnreadLineView()
+  private let highlight = FillView()
+  private let bubble = FillView()
+  private let mark = NSImageView()
+  private let textView = MessageTextView(frame: .zero)
+  private var topHost: NSHostingView<RowPartsView>?
+  private var bottomHost: NSHostingView<RowPartsView>?
+  private weak var shown: MessageItem?
+  private var highlighted = false
+  /// Time spent placing items in this kind of row (the benchmark reports it).
+  nonisolated(unsafe) static var setupTime: CFTimeInterval = 0
+  nonisolated(unsafe) static var setups = 0
+  nonisolated(unsafe) static var slowest: CFTimeInterval = 0
+
+  required init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    dayLabel.font = ListMetrics.captionFont
+    dayLabel.textColor = .secondaryLabelColor
+    dayLabel.alignment = .center
+    highlight.radius = 14
+    highlight.alphaValue = 0
+    bubble.radius = 18
+    SelectableText.configure(textView)
+    textView.refusesDrops = true
+    textView.unregisterDraggedTypes()
+    mark.symbolConfiguration = .init(textStyle: .title3)
+    for v in [highlight, dayLabel, unread, mark, bubble, textView] as [NSView] { addSubview(v) }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func set(item: TableRowItem, animated: Bool) {
+    let start = CACurrentMediaTime()
+    super.set(item: item, animated: animated)
+    guard let it = item as? MessageItem else { return }
+    if shown !== it {
+      shown?.model.hover = false
+      shown = it
+      highlighted = false
+      highlight.layer?.removeAllAnimations()
+    }
+    place(it)
+    let took = CACurrentMediaTime() - start
+    MessageRowView.setupTime += took
+    MessageRowView.setups += 1
+    MessageRowView.slowest = max(MessageRowView.slowest, took)
+  }
+
+  override func updateLayout(size: NSSize, transition: ContainedViewLayoutTransition) {
+    super.updateLayout(size: size, transition: transition)
+    if let shown { place(shown) }
+  }
+
+  private func place(_ it: MessageItem) {
+    let g = it.geometry
+    let m = it.message
+    if let d = g.day, let label = it.entry.day {
+      dayLabel.isHidden = false
+      if dayLabel.stringValue != label { dayLabel.stringValue = label }
+      dayLabel.frame = d
+    } else { dayLabel.isHidden = true }
+    if let u = g.unread { unread.isHidden = false; unread.frame = u } else { unread.isHidden = true }
+
+    host(&topHost, it, .top, g.top)
+    host(&bottomHost, it, .bottom, g.bottom)
+
+    if let t = g.text, let layout = it.text {
+      textView.isHidden = false
+      textView.adopt(layout)
+      if textView.frame != t { textView.frame = t }
+      textView.delegate = it.list
+      textView.actions = m.id > 0 ? it.list?.textActions(for: m) : nil
+      textView.open = it.list?.openURL
+      textView.messageMenu = { [weak it] in it.flatMap { $0.list?.menuItems(for: $0) } ?? [] }
+    } else {
+      textView.isHidden = true
+    }
+    if let b = g.bubble { bubble.isHidden = false; bubble.frame = b } else { bubble.isHidden = true }
+    if let r = g.mark {
+      mark.isHidden = false
+      mark.frame = r
+    } else { mark.isHidden = true }
+    highlight.frame = g.zone.insetBy(dx: -6, dy: -6)
+    refreshState()
+  }
+
+  private func host(_ host: inout NSHostingView<RowPartsView>?, _ it: MessageItem, _ edge: RowEdge, _ frame: NSRect?) {
+    guard let frame else { host?.isHidden = true; return }
+    if let h = host {
+      if h.rootView.model !== it.model || h.isHidden { h.rootView = RowPartsView(model: it.model, edge: edge) }
+      h.isHidden = false
+      if h.frame != frame { h.frame = frame }
+    } else {
+      let h = NSHostingView(rootView: RowPartsView(model: it.model, edge: edge))
+      // Placed by the row, not by Auto Layout: no constraints to solve while scrolling.
+      h.sizingOptions = []
+      h.frame = frame
+      addSubview(h)
+      host = h
+    }
+  }
+
+  /// The checkbox and the highlight (Select mode, a jump to this message): no new layout.
+  func refreshState() {
+    guard let it = shown, let list = it.list else { return }
+    if let picked = list.picked {
+      let on = picked.contains(it.message.id)
+      mark.image = NSImage(systemSymbolName: on ? "checkmark.circle.fill" : "circle", accessibilityDescription: on ? String(localized: "Selected") : String(localized: "Not selected"))
+      mark.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
+    }
+    let on = list.highlighted == it.message.id
+    if on != highlighted {
+      highlighted = on
+      highlight.color = NSColor.controlAccentColor.withAlphaComponent(0.12)
+      if on {
+        highlight.layer?.removeAllAnimations()
+        highlight.alphaValue = 1
+      } else {
+        NSAnimationContext.runAnimationGroup { c in
+          c.duration = 0.6
+          c.timingFunction = CAMediaTimingFunction(name: .easeOut)
+          highlight.animator().alphaValue = 0
+        }
+      }
+    }
+  }
+
+  // MARK: pointer
+
+  private var tracking: NSTrackingArea?
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+    addTrackingArea(t)
+    tracking = t
+  }
+  override func mouseEntered(with event: NSEvent) { shown?.model.hover = true }
+  override func mouseExited(with event: NSEvent) { shown?.model.hover = false }
+
+  /// In Select mode a click anywhere on the row picks it; ⌘-click starts Select mode, as in Messages.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    guard let hit = super.hitTest(point) else { return nil }
+    if shown?.list?.picked != nil { return self }
+    if NSApp.currentEvent?.type == .leftMouseDown, NSApp.currentEvent?.modifierFlags.contains(.command) == true { return self }
+    return hit
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    guard let it = shown, let list = it.list else { return super.mouseDown(with: event) }
+    if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
+    if list.picked != nil { list.actions.toggle(it.message); return }
+    if event.modifierFlags.contains(.command), it.message.id > 0 { list.actions.select(it.message); return }
+    super.mouseDown(with: event)
+  }
+
+  /// The message's menu, as a Mac menu (Telegram's own menus are drawn by TGUIKit).
+  override func rightMouseDown(with event: NSEvent) {
+    guard let it = shown, let items = it.list?.menuItems(for: it), !items.isEmpty else { return }
+    let menu = NSMenu()
+    for i in items { menu.addItem(i) }
+    NSMenu.popUpContextMenu(menu, with: event, for: self)
+  }
+  override func menu(for event: NSEvent) -> NSMenu? { nil }
+}
+
+/// "New Messages" between two accent lines.
+final class UnreadLineView: NSView {
+  private let label = NSTextField(labelWithString: String(localized: "New Messages"))
+  private let left = FillView(), right = FillView()
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    label.font = ListMetrics.captionFont
+    label.textColor = .controlAccentColor
+    left.color = NSColor.controlAccentColor.withAlphaComponent(0.45)
+    right.color = NSColor.controlAccentColor.withAlphaComponent(0.45)
+    for v in [left, label, right] { addSubview(v) }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var isFlipped: Bool { true }
+  override func layout() {
+    super.layout()
+    let w = ceil(label.intrinsicContentSize.width)
+    let x = (bounds.width - w) / 2
+    label.frame = NSRect(x: x, y: 0, width: w, height: bounds.height)
+    left.frame = NSRect(x: 0, y: floor(bounds.midY), width: max(0, x - 10), height: 1)
+    right.frame = NSRect(x: x + w + 10, y: floor(bounds.midY), width: max(0, bounds.width - x - w - 10), height: 1)
+  }
+}
+
+final class TopRowView: ChatRowView {
+  private let button = NSButton(title: String(localized: "Load earlier messages"), target: nil, action: nil)
+  private let spinner = NSProgressIndicator()
+  private weak var top: TopItem?
+
+  required init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    button.isBordered = false
+    button.contentTintColor = .controlAccentColor
+    button.target = self
+    button.action = #selector(load)
+    spinner.style = .spinning
+    spinner.controlSize = .small
+    spinner.isDisplayedWhenStopped = false
+    addSubview(button)
+    addSubview(spinner)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func set(item: TableRowItem, animated: Bool) {
+    super.set(item: item, animated: animated)
+    top = item as? TopItem
+    let state = top?.state ?? .none
+    button.isHidden = state != .button
+    if state == .loading { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+    needsLayout = true
+  }
+
+  override func layout() {
+    super.layout()
+    button.sizeToFit()
+    button.frame.origin = NSPoint(x: ((bounds.width - button.frame.width) / 2).rounded(), y: 16 + (22 - button.frame.height) / 2)
+    spinner.sizeToFit()
+    spinner.frame.origin = NSPoint(x: ((bounds.width - spinner.frame.width) / 2).rounded(), y: 16 + (22 - spinner.frame.height) / 2)
+  }
+
+  @objc private func load() { top?.list?.actions.loadOlder() }
+}
+
+final class BottomRowView: ChatRowView {
+  private var host: NSHostingView<ThinkingPart>?
+  weak var list: ChatListController?
+
+  override func set(item: TableRowItem, animated: Bool) {
+    super.set(item: item, animated: animated)
+    guard let b = item as? BottomItem else { return }
+    if let a = b.activity {
+      let m = ListMetrics(rowWidth: bounds.width, selecting: false)
+      let frame = NSRect(x: m.contentX, y: ListMetrics.entrySpacing - ListMetrics.gapBelow, width: m.contentWidth, height: b.thinkingHeight)
+      let part = ThinkingPart(activity: a) { [weak b] h in
+        guard let b, abs(h - b.thinkingHeight) > 0.5 else { return }
+        b.thinkingHeight = ceil(h)
+        (b.table?.superview as? ChatListContainer)?.controller?.bottomChanged()
+      }
+      if let host {
+        host.rootView = part
+        host.isHidden = false
+        host.frame = frame
+      } else {
+        let h = NSHostingView(rootView: part)
+        h.sizingOptions = []
+        h.frame = frame
+        addSubview(h)
+        host = h
+      }
+    } else {
+      host?.isHidden = true
+    }
+  }
+}

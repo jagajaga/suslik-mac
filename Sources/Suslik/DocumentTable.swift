@@ -8,11 +8,20 @@ extension NSAttributedString.Key {
 
 /// The message's own links (Open Table, Open in Window): `suslik-internal://table/<key>`, `suslik-internal://code/<key>`.
 /// The key is the content's hash, so the same message builds the same document (the text view keeps its selection).
-@MainActor
 enum DocumentLinks {
   static let scheme = "suslik-internal"
-  static var tables: [String: MarkdownTable] = [:]
-  static var codes: [String: (language: String, code: String)] = [:]
+  /// Written while documents are built (off the main thread, for the chat list), read when a link is clicked.
+  private static let lock = NSLock()
+  nonisolated(unsafe) private static var _tables: [String: MarkdownTable] = [:]
+  nonisolated(unsafe) private static var _codes: [String: (language: String, code: String)] = [:]
+  static var tables: [String: MarkdownTable] {
+    get { lock.withLock { _tables } }
+    set { lock.withLock { _tables = newValue } }
+  }
+  static var codes: [String: (language: String, code: String)] {
+    get { lock.withLock { _codes } }
+    set { lock.withLock { _codes = newValue } }
+  }
 
   static func key(_ s: String) -> String {
     var h: UInt64 = 1469598103934665603
@@ -22,18 +31,18 @@ enum DocumentLinks {
 
   static func table(_ t: MarkdownTable) -> URL {
     let k = key(t.markdown)
-    tables[k] = t
+    lock.withLock { _tables[k] = t }
     return URL(string: "\(scheme)://table/\(k)")!
   }
 
   static func code(language: String, code: String) -> URL {
     let k = key(language + "\n" + code)
-    codes[k] = (language, code)
+    lock.withLock { _codes[k] = (language, code) }
     return URL(string: "\(scheme)://code/\(k)")!
   }
 
   /// Opens one of these; false for any other link.
-  static func open(_ url: URL) -> Bool {
+  @MainActor static func open(_ url: URL) -> Bool {
     guard url.scheme == scheme else { return false }
     let k = url.lastPathComponent
     switch url.host {
@@ -73,7 +82,6 @@ enum DocumentLinks {
 /// A Markdown table inside a MessageDocument (owner, 2026-11-11: "fix monospace things, they always поехавшие"): real
 /// columns (an NSTextTable, so a selection runs through it with the rest of the message) when they fit the width;
 /// otherwise each row stacked ("Header: value") with Open Table for the whole of it.
-@MainActor
 enum DocumentTable {
   static let padX: CGFloat = 7, padY: CGFloat = 3
 
