@@ -39,6 +39,14 @@ struct ChatView: View {
   @State private var selected: Set<Int64>?
   @State private var selectAnchor: Int64?
   @State private var confirmingDelete: [Int64]?
+  /// Whether the list was at its top when it last said (the earlier page loads when he reaches it).
+  @State private var atTop = false
+  /// What the composer and the bars under the list cover (the list scrolls under their glass).
+  @State private var bottomInset: CGFloat = 0
+  /// A picture of a message double-clicked: Quick Look, with the message's other pictures beside it.
+  @State private var preview: URL?
+  @State private var previewItems: [URL] = []
+  @AppStorage(TextSize.key) private var textScale = 1.0
 
   init(store: Store, chat: Chat, focus: Int64? = nil, inspector: Binding<InspectorTarget?>) {
     self.store = store; self.chat = chat; self.focus = focus; _inspector = inspector
@@ -156,9 +164,7 @@ struct ChatView: View {
   }
 
   private var conversationBody: some View {
-    ScrollViewReader { proxy in
-      insets(scrolling(messageList(proxy), proxy), proxy)
-    }
+    insets(scrolling(messageList))
     .overlay {
       if dropTargeted {
         RoundedRectangle(cornerRadius: 18).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8]))
@@ -175,51 +181,59 @@ struct ChatView: View {
     }
   }
 
-  private func messageList(_ proxy: ScrollViewProxy) -> some View {
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 14) {
-          if store.hasOlder[chat.id] == true {
-            Group {
-              if store.loadingOlder.contains(chat.id) { ProgressView().controlSize(.small) }
-              else { Button("Load earlier messages") { Task { await loadOlder(proxy) } }.buttonStyle(.borderless) }
-            }
-            .frame(maxWidth: .infinity)
-          }
-          let lastReply = timeline.last(where: { $0.fromBot && $0.id > 0 })?.id
-          ForEach(Timeline.entries(timeline, firstUnread: firstUnread)) { e in
-            entry(e, lastReply: lastReply).id(e.id)
-          }
-          if let a = store.activities[chat.id], a.active, a.phase != "answering" {
-            ThinkingView(activity: a).id("thinking")
-          }
-          Color.clear.frame(height: 1).id("bottom")
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .frame(maxWidth: 860)
-        .frame(maxWidth: .infinity)
-      }
-      .modifier(ChatTextScaling())
-      .defaultScrollAnchor(.bottom, for: .initialOffset)  // opens at the end; growth does not pull the view down
+  /// The messages: TGUIKit's TableView (ChatList/), scrolling under the composer's glass.
+  private var messageList: some View {
+    ChatListView(store: store, config: listConfig, actions: listActions)
+      .ignoresSafeArea(.container, edges: .bottom)
+      .quickLookPreview($preview, in: previewItems)
   }
 
-  private func scrolling(_ v: some View, _ proxy: ScrollViewProxy) -> some View {
-      v.onScrollGeometryChange(for: ScrollEdges.self) { g in
-        ScrollEdges(top: g.visibleRect.minY < 120, bottom: g.visibleRect.maxY >= g.contentSize.height - 60)
-      } action: { old, new in
-        if new.bottom != atBottom {
-          atBottom = new.bottom
-          if new.bottom { keepSeen = false } else if !keepSeen { seenUpTo = timeline.last(where: { $0.id > 0 })?.id ?? 0 }
-        }
-        // At the top: the earlier page comes by itself (the button stays for when it does not).
-        if new.top, !old.top, placed, Date().timeIntervalSince(placedAt) > 0.8 { Task { await loadOlder(proxy) } }
-      }
-      .onChange(of: timeline.last?.text, initial: true) { _, _ in
-        if !placed { place(proxy) } else if highlighted == nil, atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
-      }
-      .onChange(of: scrollRequest) { _, r in
-        guard let r else { return }
-        withAnimation { if let m = r.message { proxy.scrollTo(m, anchor: r.anchor) } else { proxy.scrollTo("bottom", anchor: .bottom) } }
+  private var listConfig: ChatListConfig {
+    var c = ChatListConfig(chat: chat)
+    let messages = timeline
+    c.entries = Timeline.entries(messages, firstUnread: firstUnread)
+    c.lastReply = messages.last(where: { $0.fromBot && $0.id > 0 })?.id
+    c.hasOlder = store.hasOlder[chat.id] == true
+    c.loadingOlder = store.loadingOlder.contains(chat.id)
+    c.thinking = store.activities[chat.id]
+    c.selected = selected
+    c.highlighted = highlighted
+    c.scale = CGFloat(textScale)
+    c.scrollRequest = scrollRequest
+    c.bottomInset = bottomInset
+    return c
+  }
+
+  private var listActions: ChatListActions {
+    ChatListActions(
+      reply: { m in replyTo = m; replyQuote = nil },
+      comment: { editing = $0 },
+      quote: { m, q in replyTo = m; replyQuote = q },
+      jump: { id in Task { await jump(to: id, fade: true) } },
+      select: { m in closeFind(); selected = [m.id]; selectAnchor = m.id },
+      delete: { m in confirmingDelete = [m.id] },
+      toggle: { m in toggle(m) },
+      openImage: { m, id in openImage(m, id) },
+      loadOlder: { Task { await loadOlder() } },
+      edges: { e in edgesChanged(e) },
+      dropTargeted: { dropTargeted = $0 },
+      dropFiles: { files.append(contentsOf: $0) })
+  }
+
+  /// The list scrolled to (or away from) its top or its end.
+  private func edgesChanged(_ new: ScrollEdges) {
+    if new.bottom != atBottom {
+      atBottom = new.bottom
+      if new.bottom { keepSeen = false } else if !keepSeen { seenUpTo = timeline.last(where: { $0.id > 0 })?.id ?? 0 }
+    }
+    // At the top: the earlier page comes by itself (the button stays for when it does not).
+    if new.top, !atTop, placed, Date().timeIntervalSince(placedAt) > 0.8 { Task { await loadOlder() } }
+    atTop = new.top
+  }
+
+  private func scrolling(_ v: some View) -> some View {
+      v.onChange(of: timeline.last?.text, initial: true) { _, _ in
+        if !placed { place() }
       }
       .task(id: focus) { if let focus { await jump(to: focus, fade: true) } }
       .task(id: finding ? find.query : nil) {
@@ -229,16 +243,15 @@ struct ChatView: View {
         await find.run(chatId: chat.id, held: timeline, backend: store.backend)
         if let c = find.current { await jump(to: c, fade: false) } else { highlighted = nil }
       }
-      .onChange(of: store.activities[chat.id]?.steps.count) { _, _ in if atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
   }
 
-  private func insets(_ v: some View, _ proxy: ScrollViewProxy) -> some View {
+  private func insets(_ v: some View) -> some View {
       v.safeAreaInset(edge: .top, spacing: 0) {
         if finding {
           FindBar(find: find, step: step, done: closeFind)
         }
       }
-      .safeAreaInset(edge: .bottom) {
+      .safeAreaInset(edge: .bottom, spacing: 0) {
         VStack(spacing: 6) {
           if let pending = store.comments[chat.id], !pending.isEmpty, selected == nil {
             CommentsTray(comments: pending, edit: { editing = $0 }, remove: { store.removeComment($0) })
@@ -260,6 +273,8 @@ struct ChatView: View {
               .frame(maxWidth: 900)
           }
         }
+        .padding(.top, 8)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomInset = $0 }
         .overlay(alignment: .topTrailing) {
           if !atBottom && placed {
             ScrollDownButton(count: unseen) { keepSeen = false; scrollRequest = ScrollRequest(message: nil) }
@@ -270,33 +285,10 @@ struct ChatView: View {
       }
   }
 
-  /// One message with the lines above it (a new day, "New Messages"), and its checkbox in Select mode.
-  @ViewBuilder private func entry(_ e: TimelineEntry, lastReply: Int64?) -> some View {
-    let m = e.message
-    VStack(alignment: .leading, spacing: 14) {
-      if let day = e.day { DaySeparator(text: day) }
-      if e.unread { UnreadSeparator() }
-      HStack(alignment: .center, spacing: 12) {
-        if let selected { SelectionMark(on: selected.contains(m.id)) }
-        MessageRow(message: m, chat: chat, store: store, isLastReply: m.id == lastReply, onReply: { replyTo = m; replyQuote = nil },
-                   onComment: { editing = $0 }, onQuote: { msg, q in replyTo = msg; replyQuote = q },
-                   onJump: { id in Task { await jump(to: id, fade: true) } },
-                   onSelect: { closeFind(); selected = [m.id]; selectAnchor = m.id },
-                   onDelete: { confirmingDelete = [m.id] })
-          .equatable()
-          .padding(highlighted == m.id ? 6 : 0)
-          .background(RoundedRectangle(cornerRadius: 14).fill(Color.accentColor.opacity(highlighted == m.id ? 0.12 : 0)))
-          .allowsHitTesting(selected == nil)
-      }
-      .contentShape(Rectangle())
-      .gesture(TapGesture().onEnded { toggle(m) }, including: selected == nil ? .subviews : .all)
-    }
-  }
-
   // MARK: reading position
 
   /// Where the chat opens: at the first reply he has not read (under "New Messages"), else at the end.
-  private func place(_ proxy: ScrollViewProxy) {
+  private func place() {
     guard store.messages[chat.id] != nil else { return }
     placed = true
     placedAt = Date()
@@ -304,19 +296,29 @@ struct ChatView: View {
     if let after = unreadAfter, let first = Timeline.firstUnread(store.messages[chat.id] ?? [], after: after) {
       firstUnread = first
       seenUpTo = after; keepSeen = true
-      DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
+      scrollRequest = ScrollRequest(message: first, anchor: .top, animated: false)
     } else {
-      proxy.scrollTo("bottom", anchor: .bottom)
+      scrollRequest = ScrollRequest(message: nil, animated: false)
     }
   }
 
   private var unseen: Int { timeline.filter { $0.fromBot && !$0.streaming && $0.id > seenUpTo }.count }
 
-  private func loadOlder(_ proxy: ScrollViewProxy) async {
+  /// The earlier page, above what he reads (the list keeps his place).
+  private func loadOlder() async {
     guard store.hasOlder[chat.id] == true, !store.loadingOlder.contains(chat.id) else { return }
-    let top = timeline.first?.id
     await store.loadOlder(chat.id)
-    if let top { proxy.scrollTo(top, anchor: .top) }
+  }
+
+  private func openImage(_ m: Message, _ fileId: String) {
+    let images = m.attachments.filter { $0.isImage && !$0.missing }
+    let backend = store.backend
+    Task {
+      var urls: [URL] = []
+      for a in images { if let u = try? await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: backend) { urls.append(u) } }
+      previewItems = urls
+      preview = images.firstIndex { $0.fileId == fileId }.flatMap { urls.indices.contains($0) ? urls[$0] : nil }
+    }
   }
 
   /// Brings a message into view and highlights it (briefly, or while Find is on it); earlier pages load as needed.
@@ -378,109 +380,6 @@ struct ChatView: View {
     draft = ""; files = []; replyTo = nil; replyQuote = nil; draftReplyId = nil
     keepSeen = false
     scrollRequest = ScrollRequest(message: nil)
-  }
-}
-
-/// Equatable by what it shows: while the bot streams, only the growing reply is redrawn, not every message above it
-/// (its closures made SwiftUI rebuild and re-parse every row on every word: the lag the owner saw, 2026-11-16).
-struct MessageRow: View, Equatable {
-  nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
-    // Not the whole chat: its last-message preview changes with every streamed word.
-    a.message == b.message && a.isLastReply == b.isLastReply && a.chat.id == b.chat.id && a.chat.displayTitle == b.chat.displayTitle
-  }
-
-  let message: Message
-  let chat: Chat
-  let store: Store
-  /// The newest reply keeps its action row in view; the others show it on hover.
-  var isLastReply = false
-  let onReply: () -> Void
-  var onComment: (TextComment) -> Void = { _ in }
-  var onQuote: (Message, String) -> Void = { _, _ in }
-  /// A reply's header clicked: show the original.
-  var onJump: (Int64) -> Void = { _ in }
-  var onSelect: (() -> Void)?
-  var onDelete: (() -> Void)?
-  @State private var hover = false
-  @State private var stepsOpen = false
-  @Environment(\.messageActions) private var extraActions
-
-  private var voices: [Attachment] { message.attachments.filter { $0.mimeType.hasPrefix("audio/") && !$0.missing } }
-  private var others: [Attachment] { message.attachments.filter { !($0.mimeType.hasPrefix("audio/") && !$0.missing) } }
-
-  var body: some View {
-    HStack(alignment: .top) {
-      if !message.fromBot { Spacer(minLength: 80) }
-      VStack(alignment: message.fromBot ? .leading : .trailing, spacing: 6) {
-        if message.fromBot, message.id > 0, let run = store.finishedRun(chatId: chat.id, messageId: message.id) {
-          ThoughtLine(run: run, open: $stepsOpen)
-        }
-                if let r = message.replyTo { ReplyHeader(reply: r, chat: chat, store: store) { onJump(r.messageId) } }
-        ForEach(voices) { a in VoiceAttachmentView(attachment: a, backend: store.backend, onAccent: !message.fromBot) }
-        // The bot's pictures are part of its message document (selectable with the text); other files are tiles.
-        let tiles = message.fromBot ? others.filter { !($0.isImage && !$0.missing) } : others
-        if !tiles.isEmpty { AttachmentsView(attachments: tiles, store: store) }
-        if message.fromBot {
-          MessageDocument(text: SkillNotice.linkify(message.text, dateSec: message.date), images: message.attachments.filter { $0.isImage && !$0.missing })
-          if message.streaming { StreamingCaret() }
-          if let card = message.card, !message.streaming { CardView(card: card, chatId: chat.id, store: store).id(card.id + card.state) }
-          if !message.streaming, let w = WidgetInfo(message.widget) { WidgetBlock(info: w, chatId: chat.id, store: store) }
-          let sources = message.streaming ? [] : Markdown.sources(message.text)
-          if !sources.isEmpty { SourceChips(sources: sources) }
-          if !message.streaming, message.id > 0 {
-            AnswerRow(message: message, store: store, sources: sources, visible: hover || isLastReply, onReply: onReply,
-                      onSelect: onSelect, onDelete: onDelete)
-          }
-        } else if !message.text.isEmpty {
-          SelectableText(text: Markdown.inline(message.text), color: .white)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
-        }
-        if !message.fromBot || message.streaming || message.id <= 0 {
-          Meta(message: message, store: store)
-            .opacity(hover || message.favourite || message.delivery == "failed" || message.delivery == "sending" ? 1 : 0.0)
-        }
-      }
-      .frame(maxWidth: message.fromBot ? .infinity : 620, alignment: message.fromBot ? .leading : .trailing)
-      if message.fromBot { Spacer(minLength: 0) }
-    }
-    .onHover { hover = $0 }
-    .onReceive(NotificationCenter.default.publisher(for: .suslikShowSteps)) { n in
-      if (n.object as? Int64) == message.id { stepsOpen = true }
-    }
-    // Selecting text in this message: Comment… and Reply with Quote (SelectableText's menu).
-    .environment(\.textActions, message.id > 0 ? TextActions(
-      comment: { q in onComment(TextComment(chatId: chat.id, messageId: message.id, quote: q, text: "", messageDate: message.date, fromBot: message.fromBot)) },
-      quote: { q in onQuote(message, q) }) : nil)
-    .contextMenu {
-      Button("Copy") { Pasteboard.copy(message.text) }
-      Button("Reply", action: onReply)
-      if message.fromBot, message.id > 0, !message.text.isEmpty {
-        Button(ReadAloud.shared.phase(of: message) == .idle ? "Read Aloud" : "Stop Reading") {
-          if ReadAloud.shared.phase(of: message) == .idle { ReadAloud.shared.start(message, backend: store.backend) } else { ReadAloud.shared.stop() }
-        }
-      }
-      if message.id > 0 {
-        Button("Forward…") { NotificationCenter.default.post(name: .suslikForward, object: message) }
-        Divider()
-        Button(message.favourite ? "Remove from Favourites" : "Add to Favourites") {
-          Task { await store.setFavourite(message, !message.favourite) }
-        }
-        if message.fromBot, store.finishedRun(chatId: chat.id, messageId: message.id) != nil {
-          Button("Show Steps") { stepsOpen = true }
-        }
-        if !extraActions.isEmpty {
-          Divider()
-          ForEach(extraActions) { a in Button(a.title, role: a.destructive ? .destructive : nil) { a.run(message) } }
-        }
-      }
-      if onSelect != nil || onDelete != nil { Divider() }
-      if let onSelect { Button("Select Messages", action: onSelect) }
-      if let onDelete { Button("Delete…", role: .destructive, action: onDelete) }
-    }
-    // ⌘-click starts picking messages, as in Messages.
-    .simultaneousGesture(TapGesture().modifiers(.command).onEnded { onSelect?() })
   }
 }
 

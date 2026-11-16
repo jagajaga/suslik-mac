@@ -79,14 +79,14 @@ struct SelectableText: NSViewRepresentable {
   }
 
   /// The laid-out size of [text] at [width] (cached: scrolling asks again and again for the same sizes).
-  static func measure(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+  nonisolated static func measure(_ text: NSAttributedString, width: CGFloat) -> CGSize {
     // Pictures change the height when they load, not the text: those are measured every time.
     let cacheable = !text.string.contains("\u{FFFC}")
     let key = "\(text.string.hashValue)|\(text.length)|\(Int(width))" as NSString
     if cacheable, let hit = sizes.object(forKey: key) { return hit.sizeValue }
     let storage = NSTextStorage(attributedString: text)
     let layout = NSLayoutManager()
-    let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+    let container = NSTextContainer(size: NSSize(width: width, height: TextLayout.unbounded))
     container.lineFragmentPadding = 0
     layout.addTextContainer(container)
     storage.addLayoutManager(layout)
@@ -100,7 +100,7 @@ struct SelectableText: NSViewRepresentable {
 
   /// SwiftUI's styled text (bold, italic, code, strikethrough, links) as AppKit attributes at [font]; [marker] ("•",
   /// "3.") with a hanging indent as wide as [markerWidthOf] (the widest marker of its list) needs.
-  static func attributed(_ text: AttributedString, font: NSFont, color: NSColor, marker: String? = nil, markerWidthOf: String? = nil,
+  nonisolated static func attributed(_ text: AttributedString, font: NSFont, color: NSColor, marker: String? = nil, markerWidthOf: String? = nil,
                          paragraph: NSMutableParagraphStyle? = nil) -> NSAttributedString {
     let out = NSMutableAttributedString()
     let para = paragraph ?? NSMutableParagraphStyle()
@@ -140,12 +140,44 @@ final class MessageTextView: NSTextView {
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
     if let c = textContainer, abs(c.containerSize.width - newSize.width) > 0.5 {
-      c.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
+      c.containerSize = NSSize(width: newSize.width, height: TextLayout.unbounded)
     }
   }
 
   var actions: TextActions?
   var open: ((URL) -> Void)?
+  /// The message's own menu (Copy, Reply, Forward…), after the text's items (the chat list's rows).
+  var messageMenu: (() -> [NSMenuItem])?
+  /// Drops go to the chat around the text (files onto the chat), not into the text.
+  var refusesDrops = false
+
+  override func updateDragTypeRegistration() {
+    if refusesDrops { unregisterDraggedTypes() } else { super.updateDragTypeRegistration() }
+  }
+
+  /// The layout this view shows (the chat list's rows: made off the main thread, adopted as it is).
+  /// Held strongly: a text view does not keep its own text system alive.
+  private(set) var adopted: TextLayout?
+
+  /// Shows [layout]'s text system: its container becomes this view's (nothing is laid out again), the one shown before
+  /// is let go for whichever row shows it next.
+  func adopt(_ layout: TextLayout) {
+    guard adopted !== layout else { return }
+    setSelectedRange(NSRange(location: 0, length: 0))
+    if let old = adopted, old.container.textView === self { old.container.textView = nil }
+    // Another row's view may still hold it (a row waiting to be reused): this one takes it over.
+    if let other = layout.container.textView as? MessageTextView, other !== self { other.adopted = nil }
+    layout.container.textView = self
+    adopted = layout
+    // Editable, selectable, background and link looks belong to the text system: set again for the adopted one.
+    isEditable = false
+    isSelectable = true
+    isRichText = true
+    importsGraphics = false
+    drawsBackground = false
+    linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
+    needsDisplay = true
+  }
 
   private var selected: String {
     guard let s = textStorage?.string as NSString?, selectedRange().length > 0 else { return "" }
@@ -187,6 +219,13 @@ final class MessageTextView: NSTextView {
         menu.insertItem(copy, at: 0)
         menu.insertItem(open, at: 1)
         menu.insertItem(.separator(), at: 2)
+      }
+    }
+    if let messageMenu {
+      let items = messageMenu()
+      if !items.isEmpty {
+        if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+        for item in items { menu.addItem(item) }
       }
     }
     if !selected.isEmpty, actions != nil {

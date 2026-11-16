@@ -46,7 +46,7 @@ struct MarkdownView: View {
   }
 
   /// Heading sizes as SwiftUI's .title2 / .title3 / .headline, bold.
-  static func heading(_ level: Int) -> NSFont {
+  nonisolated static func heading(_ level: Int) -> NSFont {
     let style: NSFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
     let base = NSFont.preferredFont(forTextStyle: style)
     return NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(.bold), size: base.pointSize) ?? base

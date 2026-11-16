@@ -54,13 +54,13 @@ struct MessageDocument: View {
 
   // MARK: building the document
 
-  static let body = NSFont.preferredFont(forTextStyle: .body)
+  nonisolated(unsafe) static let body = NSFont.preferredFont(forTextStyle: .body)
 
   /// [width]: what the message is offered (0 while unknown: tables are then taken to fit); [scale]: View ▸ Bigger/Smaller.
   /// Built documents, so a message scrolling back into view is not parsed and styled again (the scroll was laggy).
   nonisolated(unsafe) private static let built: NSCache<NSString, NSAttributedString> = { let c = NSCache<NSString, NSAttributedString>(); c.countLimit = 600; return c }()
 
-  static func build(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat = 0,
+  nonisolated static func build(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat = 0,
                     scale: CGFloat = 1) -> NSAttributedString {
     // Width matters only for tables (columns or stacked): bucketed so a few points of change reuse the same document.
     let key = "\(text.hashValue)|\(text.count)|\(images.map(\.fileId).joined())|\(loaded.keys.sorted().joined())|\(color.hashValue)|\(Int(width / 24))|\(scale)" as NSString
@@ -70,7 +70,7 @@ struct MessageDocument: View {
     return doc
   }
 
-  private static func makeDocument(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat,
+  private nonisolated static func makeDocument(text: String, images: [Attachment], loaded: [String: NSImage], color: NSColor, width: CGFloat,
                                    scale: CGFloat) -> NSAttributedString {
     let body = scale == 1 ? MessageDocument.body : NSFont(descriptor: MessageDocument.body.fontDescriptor, size: MessageDocument.body.pointSize * scale) ?? MessageDocument.body
     let out = NSMutableAttributedString()
@@ -126,6 +126,8 @@ struct MessageDocument: View {
         out.append(q)
       case .code(let lang, let code):
         let block = NSTextBlock()
+        // The whole width: a block with no width of its own is laid out as no block at all (no padding, no background).
+        block.setValue(100, type: .percentageValueType, for: .width)
         block.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06)
         block.setWidth(10, type: .absoluteValueType, for: .padding)
         block.setWidth(4, type: .absoluteValueType, for: .margin, edge: .minY)
@@ -151,7 +153,7 @@ struct MessageDocument: View {
   }
 
   /// The picture with rounded corners, as the chat draws pictures.
-  static func rounded(_ img: NSImage) -> NSImage {
+  nonisolated static func rounded(_ img: NSImage) -> NSImage {
     let size = img.size
     return NSImage(size: size, flipped: false) { rect in
       NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12).addClip()

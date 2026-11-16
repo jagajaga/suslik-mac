@@ -12,6 +12,8 @@ struct ScrollEdges: Equatable {
 struct ScrollRequest: Equatable {
   var message: Int64?
   var anchor: UnitPoint = .bottom
+  /// Scrolled to smoothly (a jump, the button), or at once (where the chat opens).
+  var animated = true
   let token = UUID()
 }
 
