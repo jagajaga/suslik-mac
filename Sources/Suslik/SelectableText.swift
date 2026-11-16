@@ -28,6 +28,8 @@ struct SelectableText: NSViewRepresentable {
   var marker: String? = nil
   @Environment(\.textActions) private var actions
   @Environment(\.openURL) private var openURL
+  /// View ▸ Bigger / Smaller and pinching in the chat (TextSize.swift).
+  @Environment(\.chatTextScale) private var scale
 
   func makeNSView(context: Context) -> MessageTextView {
     let v = MessageTextView(frame: .zero)
@@ -53,7 +55,8 @@ struct SelectableText: NSViewRepresentable {
   }
 
   func updateNSView(_ v: MessageTextView, context: Context) {
-    let s = SelectableText.attributed(text, font: font, color: color, marker: marker)
+    let f = scale == 1 ? font : NSFont(descriptor: font.fontDescriptor, size: font.pointSize * scale) ?? font
+    let s = SelectableText.attributed(text, font: f, color: color, marker: marker)
     if v.textStorage?.isEqual(to: s) != true { v.textStorage?.setAttributedString(s) }
     v.actions = actions
     v.open = { url in openURL(url) }
@@ -101,6 +104,7 @@ struct SelectableText: NSViewRepresentable {
         if !traits.isEmpty { f = NSFont(descriptor: f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(traits)), size: f.pointSize) ?? f }
         if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
       }
+      if let c = run.swiftUI.foregroundColor { attrs[.foregroundColor] = NSColor(c) }
       if let link = run.link { attrs[.link] = link }
       attrs[.font] = f
       out.append(NSAttributedString(string: String(text[run.range].characters), attributes: attrs))

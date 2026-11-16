@@ -70,11 +70,16 @@ struct ChatView: View {
       case .person(let pid): inspector = .person(pid); return .handled
       case .meeting(let id): inspector = .meeting(id); return .handled
       case .chat(let id): NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)"); return .handled
-      case nil: return .systemAction
+      case nil:
+        // Notes and mail open in their own places (RootView's sections).
+        if let target = SourceLink(url: url, title: "")?.showTarget {
+          NotificationCenter.default.post(name: .suslikShow, object: target); return .handled
+        }
+        return .systemAction
       }
     })
     .navigationTitle(chat.displayTitle)
-    .navigationSubtitle(store.typing.contains(chat.id) ? "typing…" : "")
+    .navigationSubtitle(store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…" : "")
     .task { await store.open(chat.id) }
     // Files shared in from Finder, the Dock or Services: into this composer, waiting for his words.
     .task(id: store.incoming[chat.id]?.files.count ?? -1) {
@@ -85,6 +90,10 @@ struct ChatView: View {
     }
     .onReceive(NotificationCenter.default.publisher(for: .suslikDemoSend)) { n in
       if let t = n.object as? String { draft = t; send() }
+    }
+    // A widget's result to edit before sending.
+    .onReceive(NotificationCenter.default.publisher(for: .suslikDraft)) { n in
+      if let d = n.object as? ComposerDraft, d.chatId == chat.id { draft = draft.isEmpty ? d.text : draft + "\n" + d.text }
     }
   }
 
@@ -163,8 +172,9 @@ struct ChatView: View {
             }
             .frame(maxWidth: .infinity)
           }
+          let lastReply = timeline.last(where: { $0.fromBot && $0.id > 0 })?.id
           ForEach(Timeline.entries(timeline, firstUnread: firstUnread)) { e in
-            entry(e).id(e.id)
+            entry(e, lastReply: lastReply).id(e.id)
           }
           if let a = store.activities[chat.id], a.active, a.phase != "answering" {
             ThinkingView(activity: a).id("thinking")
@@ -176,6 +186,7 @@ struct ChatView: View {
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
       }
+      .modifier(ChatTextScaling())
       .defaultScrollAnchor(.bottom, for: .initialOffset)  // opens at the end; growth does not pull the view down
   }
 
@@ -231,7 +242,7 @@ struct ChatView: View {
               .frame(maxWidth: 900)
           } else {
             Composer(text: $draft, files: $files, replyTo: $replyTo, readOnly: chat.readOnly, hasComments: !(store.comments[chat.id]?.isEmpty ?? true), send: send,
-                     editLast: { store.takeBackLast(chat.id) })
+                     editLast: { store.takeBackLast(chat.id) }, sendVoice: sendVoice)
               .padding(.horizontal, 20).padding(.bottom, 14)
               .frame(maxWidth: 900)
           }
@@ -247,14 +258,14 @@ struct ChatView: View {
   }
 
   /// One message with the lines above it (a new day, "New Messages"), and its checkbox in Select mode.
-  @ViewBuilder private func entry(_ e: TimelineEntry) -> some View {
+  @ViewBuilder private func entry(_ e: TimelineEntry, lastReply: Int64?) -> some View {
     let m = e.message
     VStack(alignment: .leading, spacing: 14) {
       if let day = e.day { DaySeparator(text: day) }
       if e.unread { UnreadSeparator() }
       HStack(alignment: .center, spacing: 12) {
         if let selected { SelectionMark(on: selected.contains(m.id)) }
-        MessageRow(message: m, chat: chat, store: store, onReply: { replyTo = m; replyQuote = nil },
+        MessageRow(message: m, chat: chat, store: store, isLastReply: m.id == lastReply, onReply: { replyTo = m; replyQuote = nil },
                    onComment: { editing = $0 }, onQuote: { msg, q in replyTo = msg; replyQuote = q },
                    onJump: { id in Task { await jump(to: id, fade: true) } },
                    onSelect: { closeFind(); selected = [m.id]; selectAnchor = m.id },
@@ -340,6 +351,13 @@ struct ChatView: View {
     NSPasteboard.general.setString(Store.copyText(list), forType: .string)
   }
 
+  /// A recorded voice message goes at once, as its own message (with the reply, if one is set).
+  private func sendVoice(_ url: URL) {
+    let r = replyTo.map { ReplyTo(messageId: $0.id, quote: replyQuote) }
+    store.send(chatId: chat.id, text: "", files: [url], replyTo: r)
+    replyTo = nil; replyQuote = nil
+  }
+
   private func send() {
     atBottom = true  // his own message: follow it to the end
     let r = replyTo.map { ReplyTo(messageId: $0.id, quote: replyQuote) }
@@ -355,12 +373,14 @@ struct ChatView: View {
 struct MessageRow: View, Equatable {
   nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
     // Not the whole chat: its last-message preview changes with every streamed word.
-    a.message == b.message && a.chat.id == b.chat.id && a.chat.displayTitle == b.chat.displayTitle
+    a.message == b.message && a.isLastReply == b.isLastReply && a.chat.id == b.chat.id && a.chat.displayTitle == b.chat.displayTitle
   }
 
   let message: Message
   let chat: Chat
   let store: Store
+  /// The newest reply keeps its action row in view; the others show it on hover.
+  var isLastReply = false
   let onReply: () -> Void
   var onComment: (TextComment) -> Void = { _ in }
   var onQuote: (Message, String) -> Void = { _, _ in }
@@ -369,46 +389,76 @@ struct MessageRow: View, Equatable {
   var onSelect: (() -> Void)?
   var onDelete: (() -> Void)?
   @State private var hover = false
+  @State private var stepsOpen = false
+  @Environment(\.messageActions) private var extraActions
+
+  private var voices: [Attachment] { message.attachments.filter { $0.mimeType.hasPrefix("audio/") && !$0.missing } }
+  private var others: [Attachment] { message.attachments.filter { !($0.mimeType.hasPrefix("audio/") && !$0.missing) } }
 
   var body: some View {
     HStack(alignment: .top) {
       if !message.fromBot { Spacer(minLength: 80) }
       VStack(alignment: message.fromBot ? .leading : .trailing, spacing: 6) {
-        if let r = message.replyTo { ReplyHeader(reply: r, chat: chat, store: store) { onJump(r.messageId) } }
+        if message.fromBot, message.id > 0, let run = store.finishedRun(chatId: chat.id, messageId: message.id) {
+          ThoughtLine(run: run, open: $stepsOpen)
+        }
+                if let r = message.replyTo { ReplyHeader(reply: r, chat: chat, store: store) { onJump(r.messageId) } }
+        ForEach(voices) { a in VoiceAttachmentView(attachment: a, backend: store.backend, onAccent: !message.fromBot) }
         // The bot's pictures are part of its message document (selectable with the text); other files are tiles.
-        let tiles = message.fromBot ? message.attachments.filter { !($0.isImage && !$0.missing) } : message.attachments
+        let tiles = message.fromBot ? others.filter { !($0.isImage && !$0.missing) } : others
         if !tiles.isEmpty { AttachmentsView(attachments: tiles, store: store) }
         if message.fromBot {
           MessageDocument(text: message.text, images: message.attachments.filter { $0.isImage && !$0.missing })
           if message.streaming { StreamingCaret() }
           if let card = message.card, !message.streaming { CardView(card: card, chatId: chat.id, store: store).id(card.id + card.state) }
+          if !message.streaming, let w = WidgetInfo(message.widget) { WidgetBlock(info: w, chatId: chat.id, store: store) }
+          let sources = message.streaming ? [] : Markdown.sources(message.text)
+          if !sources.isEmpty { SourceChips(sources: sources) }
+          if !message.streaming, message.id > 0 {
+            AnswerRow(message: message, store: store, sources: sources, visible: hover || isLastReply, onReply: onReply)
+          }
         } else if !message.text.isEmpty {
           SelectableText(text: Markdown.inline(message.text), color: .white)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
         }
-        Meta(message: message, store: store)
-          .opacity(hover || message.favourite || message.delivery == "failed" || message.delivery == "sending" ? 1 : 0.0)
+        if !message.fromBot || message.streaming || message.id <= 0 {
+          Meta(message: message, store: store)
+            .opacity(hover || message.favourite || message.delivery == "failed" || message.delivery == "sending" ? 1 : 0.0)
+        }
       }
       .frame(maxWidth: message.fromBot ? .infinity : 620, alignment: message.fromBot ? .leading : .trailing)
       if message.fromBot { Spacer(minLength: 0) }
     }
     .onHover { hover = $0 }
+    .onReceive(NotificationCenter.default.publisher(for: .suslikShowSteps)) { n in
+      if (n.object as? Int64) == message.id { stepsOpen = true }
+    }
     // Selecting text in this message: Comment… and Reply with Quote (SelectableText's menu).
     .environment(\.textActions, message.id > 0 ? TextActions(
       comment: { q in onComment(TextComment(chatId: chat.id, messageId: message.id, quote: q, text: "", messageDate: message.date, fromBot: message.fromBot)) },
       quote: { q in onQuote(message, q) }) : nil)
     .contextMenu {
-      Button("Copy") {
-        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.text, forType: .string)
-      }
+      Button("Copy") { Pasteboard.copy(message.text) }
       Button("Reply", action: onReply)
+      if message.fromBot, message.id > 0, !message.text.isEmpty {
+        Button(ReadAloud.shared.phase(of: message) == .idle ? "Read Aloud" : "Stop Reading") {
+          if ReadAloud.shared.phase(of: message) == .idle { ReadAloud.shared.start(message, backend: store.backend) } else { ReadAloud.shared.stop() }
+        }
+      }
       if message.id > 0 {
         Button("Forward…") { NotificationCenter.default.post(name: .suslikForward, object: message) }
         Divider()
         Button(message.favourite ? "Remove from Favourites" : "Add to Favourites") {
           Task { await store.setFavourite(message, !message.favourite) }
+        }
+        if message.fromBot, store.finishedRun(chatId: chat.id, messageId: message.id) != nil {
+          Button("Show Steps") { stepsOpen = true }
+        }
+        if !extraActions.isEmpty {
+          Divider()
+          ForEach(extraActions) { a in Button(a.title, role: a.destructive ? .destructive : nil) { a.run(message) } }
         }
       }
       if onSelect != nil || onDelete != nil { Divider() }
@@ -432,7 +482,10 @@ struct Meta: View {
       case "waiting": Label("waiting for the bot", systemImage: "hourglass")
       case "failed":
         Label(message.deliveryError?.error ?? "Not sent", systemImage: "exclamationmark.circle").foregroundStyle(.red)
-        if let cid = message.clientId { Button("Resend") { store.retry(clientId: cid) }.buttonStyle(.link) }
+        if let cid = message.clientId {
+          Button("Resend") { store.retry(clientId: cid) }.buttonStyle(.link)
+          Button("Delete") { store.discard(clientId: cid) }.buttonStyle(.link).help("Give up on this message")
+        }
       case "sent": Image(systemName: "checkmark")
       default: EmptyView()
       }
@@ -526,8 +579,12 @@ struct Composer: View {
   let send: () -> Void
   /// ↑ in the empty composer: the last message back for correcting.
   let editLast: () -> (text: String, takenBack: Bool)?
+  /// A recorded voice message, to send at once.
+  var sendVoice: (URL) -> Void = { _ in }
   @FocusState private var focused: Bool
   @State private var editing: Bool?
+  @State private var paste = PasteMonitor()
+  private var recorder: VoiceRecorder { .shared }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -542,6 +599,14 @@ struct Composer: View {
       if let editing {
         Label(editing ? "Editing your unsent message" : "Your last message, to correct: it goes as a new message",
               systemImage: "pencil")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      if let e = recorder.error {
+        Label(e, systemImage: "mic.slash").font(.caption).foregroundStyle(.secondary)
+      }
+      if files.count > PendingSend.maxFiles {
+        Label("A message holds up to \(PendingSend.maxFiles) files: the other \(files.count - PendingSend.maxFiles) wait under it, to send with Resend",
+              systemImage: "exclamationmark.triangle")
           .font(.caption).foregroundStyle(.secondary)
       }
       if !files.isEmpty {
@@ -563,6 +628,9 @@ struct Composer: View {
         Button(action: pickFiles) { Image(systemName: "plus").font(.title3) }
           .buttonStyle(.borderless).help("Attach files")
           .disabled(readOnly)
+        if recorder.state != .idle {
+          RecordingBar(send: sendVoice)
+        } else {
         TextField(readOnly ? "This chat is read-only" : "Message", text: $text, axis: .vertical)
           .textFieldStyle(.plain)
           .lineLimit(1...10)
@@ -584,6 +652,10 @@ struct Composer: View {
           .onPasteCommand(of: [.fileURL]) { providers in
             for p in providers { _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in files.append(u) } } } }
           }
+        }
+        if !readOnly && (text.isEmpty && files.isEmpty && !hasComments || recorder.state != .idle) {
+          MicButton(disabled: readOnly, send: sendVoice)
+        } else {
         Button(action: sendIfReady) {
           Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white)
             .frame(width: 30, height: 30)
@@ -592,11 +664,16 @@ struct Composer: View {
         .buttonStyle(.plain)
         .disabled(!canSend)
         .keyboardShortcut(.return, modifiers: .command)
+        }
       }
     }
     .padding(.horizontal, 14).padding(.vertical, 10)
     .glassEffect(.regular, in: .rect(cornerRadius: 22))
     .onAppear { focused = true }
+    // ⌘V of a screenshot or copied picture: attached as a PNG (text pastes as text).
+    .onAppear { paste.start { urls in files.append(contentsOf: urls) } }
+    .onDisappear { paste.stop() }
+    .onChange(of: focused) { _, f in paste.active = f }
   }
 
   private var canSend: Bool { !readOnly && (hasComments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty) }

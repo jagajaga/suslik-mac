@@ -35,6 +35,8 @@ struct MarkdownView: View {
           }
         case .code(let lang, let code):
           CodeBlock(language: lang, code: code)
+        case .table(let t):
+          MarkdownTableView(table: t)
         case .rule:
           Divider()
         }
@@ -55,26 +57,47 @@ struct CodeBlock: View {
   let language: String
   let code: String
   @State private var copied = false
+  @Environment(\.chatTextScale) private var scale
+
+  /// Long enough that wrapping in the chat loses its shape: offered whole in a window of its own.
+  private var long: Bool {
+    let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
+    return lines.count > 30 || lines.contains { $0.count > 72 }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
+      HStack(spacing: 12) {
         Text(language.isEmpty ? "code" : language).font(.caption).foregroundStyle(.secondary)
         Spacer()
-        Button(copied ? "Copied" : "Copy") {
-          NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string)
+        if long {
+          Button { CodeWindow.open(language: language, code: code) } label: {
+            Label("Open in Window", systemImage: "macwindow")
+          }
+          .buttonStyle(.borderless).font(.caption)
+          .help("The code as written: no wrapping, scroll sideways")
+        }
+        Button {
+          Pasteboard.copy(code)
           copied = true
           Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
+        } label: {
+          Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(.borderless).font(.caption)
       }
+      .labelStyle(.titleAndIcon)
       .padding(.horizontal, 12).padding(.vertical, 6)
-      // Long lines wrap: nothing runs off the edge unseen (a chat is read, not edited).
-      Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+      // Long lines wrap: nothing runs off the edge unseen (a chat is read, not edited); Open in Window keeps them whole.
+      Text(code).font(.system(size: NSFont.preferredFont(forTextStyle: .callout).pointSize * scale, design: .monospaced)).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12).padding(.bottom, 10)
     }
     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06)))
+    .contextMenu {
+      Button("Copy Code") { Pasteboard.copy(code) }
+      Button("Open in Window") { CodeWindow.open(language: language, code: code) }
+    }
   }
 }
 

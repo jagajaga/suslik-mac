@@ -14,6 +14,8 @@ final class FileCache {
     .appendingPathComponent("Suslik/files", isDirectory: true)
 
   func url(fileId: String, name: String, backend: Backend) async throws -> URL {
+    // A file still waiting in the outbox: read in place.
+    if fileId.hasPrefix("local:") { return URL(fileURLWithPath: String(fileId.dropFirst(6))) }
     let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
     let dest = root.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(safe.isEmpty ? "file" : safe)
     if FileManager.default.fileExists(atPath: dest.path) { return dest }
