@@ -135,13 +135,7 @@ struct AttachmentsView: View {
   }
 
   private func picture(_ a: Attachment) -> some View {
-    let w: CGFloat = 320
-    let h: CGFloat = a.width > 0 && a.height > 0 ? min(360, w * CGFloat(a.height) / CGFloat(a.width)) : 200
-    return FileThumbnail(fileId: a.fileId, name: a.name, kind: "photo", backend: store.backend, size: CGSize(width: w, height: h))
-      .frame(width: w, height: h)
-      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-      .help(a.name)
+    ChatImage(attachment: a, backend: store.backend).help(a.name)
   }
 
   private func tile(_ a: Attachment) -> some View {
@@ -182,5 +176,62 @@ extension Color {
     if s.hasPrefix("#") { s.removeFirst() }
     guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
     self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+  }
+}
+
+/// A picture in the chat, whole (owner, 2026-11-16: "Images must not be cut in the chat"): the image file itself at
+/// its own proportions, scaled to fit, never cropped and never a blurry thumbnail. Its shape is known once it is
+/// loaded (bot files often come without a size); until then a placeholder of the size given, or 4:3.
+struct ChatImage: View {
+  let attachment: Attachment
+  let backend: Backend
+  /// The widest a picture is drawn, and the tallest (a very tall one is scaled down whole, not cut).
+  static let maxWidth: CGFloat = 560
+  static let maxHeight: CGFloat = 640
+  @State private var image: NSImage?
+  @State private var failed = false
+
+  private var aspect: CGFloat {
+    if let s = image?.size, s.width > 0, s.height > 0 { return s.width / s.height }
+    if attachment.width > 0, attachment.height > 0 { return CGFloat(attachment.width) / CGFloat(attachment.height) }
+    return 4 / 3
+  }
+
+  /// The drawn size: no wider than the picture itself or the limits, the height following its proportions.
+  private var size: CGSize {
+    var w = ChatImage.maxWidth
+    if let s = image?.size, s.width > 0 { w = min(w, s.width) }
+    var h = w / aspect
+    if h > ChatImage.maxHeight { h = ChatImage.maxHeight; w = h * aspect }
+    return CGSize(width: w, height: h)
+  }
+
+  var body: some View {
+    let s = size
+    Group {
+      if let image {
+        Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+      } else {
+        Rectangle().fill(Color.primary.opacity(0.06))
+          .overlay { if failed { Image(systemName: "photo").font(.title).foregroundStyle(.secondary) } else { ProgressView().controlSize(.small) } }
+      }
+    }
+    .frame(maxWidth: s.width)
+    .aspectRatio(aspect, contentMode: .fit)
+    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+    .task(id: attachment.fileId) { await load() }
+  }
+
+  private func load() async {
+    guard image == nil else { return }
+    guard let url = try? await FileCache.shared.url(fileId: attachment.fileId, name: attachment.name, backend: backend),
+          let img = NSImage(contentsOf: url) else { failed = true; return }
+    // The point size of the picture at the screen's scale (a 2x screenshot draws at half its pixel width, as in Preview).
+    if let rep = img.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
+      let scale = NSScreen.main?.backingScaleFactor ?? 2
+      img.size = CGSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale)
+    }
+    image = img
   }
 }
