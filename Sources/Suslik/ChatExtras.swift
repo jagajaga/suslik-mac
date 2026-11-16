@@ -133,6 +133,19 @@ struct SelectionBar: View {
   }
 }
 
+extension View {
+  /// [content] above this view's top edge, [gap] over it and [trailing] in from its right edge (the chat's jump-to-end
+  /// button over the composer). It hangs from a line of no height along the top edge: an alignment guide moved on a
+  /// conditional overlay was ignored on macOS 26, and the button sat on the composer, over the microphone (Looks run
+  /// 43946103820, 8-favourites). HangingAboveTests holds it to its place at several widths.
+  func hangingAbove(trailing: CGFloat, gap: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+    overlay(alignment: .top) {
+      Color.clear.frame(height: 0).frame(maxWidth: .infinity)
+        .overlay(alignment: .bottomTrailing) { content().padding(.trailing, trailing).padding(.bottom, gap) }
+    }
+  }
+}
+
 /// Back to the newest message, with how many replies came while he was reading further up.
 struct ScrollDownButton: View {
   let count: Int

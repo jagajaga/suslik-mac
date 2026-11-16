@@ -292,11 +292,9 @@ struct ChatView: View {
         }
         .padding(.top, 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomInset = $0 }
-        .overlay(alignment: .topTrailing) {
+        .hangingAbove(trailing: 28, gap: 10) {
           if !atBottom && placed {
             ScrollDownButton(count: unseen) { keepSeen = false; scrollRequest = ScrollRequest(message: nil) }
-              .padding(.trailing, 28)
-              .alignmentGuide(.top) { $0[.bottom] + 10 }
           }
         }
       }
