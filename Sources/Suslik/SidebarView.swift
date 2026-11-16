@@ -129,6 +129,13 @@ struct FoldersView: View {
               Button("Rename…") { sheet = .edit(f, emojiFirst: false) }
               Button("Change Emoji…") { sheet = .edit(f, emojiFirst: true) }
               Divider()
+              Button("Find Similar Chats") {
+                // Its finds come up on top of Suggestions, to go through with each chat open.
+                place = .suggestions
+                Task { _ = await store.findSimilar(folderId: f.id); store.reviewSelection = store.reviewItems.first?.id }
+              }
+              .disabled(f.id <= 0)
+              Divider()
               Button("New Folder…") { sheet = .new(chatIds: []) }
               Divider()
               Button("Delete Folder…", role: .destructive) { deleting = f }
