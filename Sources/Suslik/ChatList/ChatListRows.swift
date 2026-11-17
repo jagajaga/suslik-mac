@@ -169,6 +169,16 @@ class ChatRowView: TableRowView {
     else { super.addSubview(view, positioned: place, relativeTo: other) }
   }
 
+  /// The content is as large as the row, always. TGUIKit's rows do not resize their subviews (TableRowView sets
+  /// autoresizesSubviews to false), so the content kept the size of the first message its row was made for: a row
+  /// reused for a longer message, or a window made wider, drew the text past the content's edge, where no press reached
+  /// it. The lower part of a long reply (its tables) could not be selected (owner, 2026-11-17: "I must be able to
+  /// select anything").
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    if let content, content.frame != bounds { content.frame = bounds }
+  }
+
   /// For tests: the views a row shows.
   var contentSubviews: [NSView] { content?.subviews ?? subviews }
   override var isFlipped: Bool { true }

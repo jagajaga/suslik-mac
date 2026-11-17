@@ -331,9 +331,48 @@ final class MessageTextView: NSTextView {
   /// For tests: what AppKit's container teardown does.
   func dropContainerForTesting() { super.textContainer = nil }
 
-  private var selected: String {
-    guard let s = textStorage?.string as NSString?, selectedRange().length > 0 else { return "" }
-    return s.substring(with: selectedRange())
+  /// What is selected, as plain text (Copy, Comment…, Reply with Quote).
+  var selected: String {
+    selectedRanges.map { plainText($0.rangeValue) }.filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+
+  /// [range] of the text as plain text. A table's cells are paragraphs of their own: the cells of a row are joined by
+  /// tabs and the rows by line breaks, as Numbers and a spreadsheet take them, and a selection ending with a cell does
+  /// not end with its break.
+  func plainText(_ range: NSRange) -> String {
+    guard let storage = textStorage, range.length > 0, NSMaxRange(range) <= storage.length else { return "" }
+    let s = storage.string as NSString
+    let end = NSMaxRange(range)
+    var out = ""
+    var i = range.location
+    while i < end {
+      let paragraph = s.paragraphRange(for: NSRange(location: i, length: 0))
+      let stop = min(NSMaxRange(paragraph), end)
+      var piece = s.substring(with: NSRange(location: i, length: stop - i))
+      if stop == NSMaxRange(paragraph), piece.hasSuffix("\n"), let cell = MessageTextView.cell(storage, at: paragraph.location) {
+        piece.removeLast()
+        if stop < end {
+          let next = MessageTextView.cell(storage, at: stop)
+          piece += next?.table === cell.table && next?.startingRow == cell.startingRow ? "\t" : "\n"
+        }
+      }
+      out += piece
+      i = stop
+    }
+    return out
+  }
+
+  /// The table cell the paragraph at [i] is, if it is one.
+  private static func cell(_ storage: NSTextStorage, at i: Int) -> NSTextTableBlock? {
+    guard i < storage.length else { return nil }
+    return (storage.attribute(.paragraphStyle, at: i, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.last as? NSTextTableBlock
+  }
+
+  /// Copy (and Services, Share, a drag of the selection) take the selection's plain text as [selected] reads it; rich
+  /// text keeps the table as a table.
+  override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+    guard type == .string, selectedRange().length > 0 else { return super.writeSelection(to: pboard, type: type) }
+    return pboard.setString(selected, forType: .string)
   }
 
   @objc private func showImageInFinder() {
