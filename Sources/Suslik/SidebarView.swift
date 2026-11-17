@@ -86,10 +86,12 @@ struct SidebarView: View {
           Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
         }
       }
+      // ⌫ archives the selected chats, as Mail's ⌫ moves a message out of the inbox (owner, 2026-11-17). Nothing is lost:
+      // they are in Archive. In Archive itself ⌫ does nothing (deleting stays ⌘⌫, which asks first).
       .onDeleteCommand {
-        let picked = visible.filter { chosen.contains($0.id) }.map(\.id)
-        if picked.count > 1 { ChatsAction(ids: picked, kind: .delete).post() }
-        else if let id = selection { ChatAction(chatId: id, kind: .delete).post() }
+        guard let ids = SidebarView.archiveOnDelete(place: place, chosen: visible.filter { chosen.contains($0.id) }.map(\.id),
+                                                    selection: selection) else { return }
+        if ids.count > 1 { ChatsAction(ids: ids, kind: .archive).post() } else { ChatAction(chatId: ids[0], kind: .archive).post() }
       }
       .onChange(of: chosen) { old, new in
         // The detail column follows the chat clicked last (⌘-click adds one), or the first still selected.
@@ -361,5 +363,14 @@ enum Dates {
     if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
     if let days = cal.dateComponents([.day], from: d, to: Date()).day, days < 7 { return d.formatted(.dateTime.weekday(.abbreviated)) }
     return d.formatted(.dateTime.day().month(.abbreviated))
+  }
+}
+
+extension SidebarView {
+  /// The chats ⌫ archives: the selection (several, or the one open), never from Archive itself.
+  static func archiveOnDelete(place: Place, chosen: [Int64], selection: Int64?) -> [Int64]? {
+    guard place != .archive else { return nil }
+    if chosen.count > 1 { return chosen }
+    return selection.map { [$0] }
   }
 }
