@@ -2,7 +2,7 @@ import SwiftUI
 import SuslikKit
 
 // feature: chats.list
-/// The chats of the selected folder, newest first, with search.
+/// The chats of the selected folder, newest first; while the toolbar's field has text, what it finds (FindColumn).
 struct SidebarView: View {
   let store: Store
   /// The chat in the detail column: the one clicked last.
@@ -10,134 +10,92 @@ struct SidebarView: View {
   /// Every chat selected (⌘-click, ⇧-click, ⌘A); two or more are acted on together. feature: chats.multiselect
   @Binding var chosen: Set<Int64>
   @Binding var place: Place
-  @Binding var search: String
+  /// The toolbar field's search (its text is the field's). feature: search.universal
+  @Bindable var finder: SearchPaletteModel
   @FocusState private var searchFocused: Bool
-  /// Messages that match the search, from every chat (Mail's "Messages" results under the mailboxes).
-  @State private var found: SearchModel?
 
-  private var query: String { search.trimmingCharacters(in: .whitespaces) }
-
-  private var visible: [Chat] {
-    let list = place == .archive ? store.archived : store.chats(inFolder: place.folderId)
-    let q = query.lowercased()
-    guard !q.isEmpty else { return list }
-    return list.filter { $0.displayTitle.lowercased().contains(q) || ($0.lastMessage?.text.lowercased().contains(q) ?? false) }
-  }
-
-  private var hits: [Message] { query.isEmpty || found?.query != query ? [] : found?.results ?? [] }
+  private var visible: [Chat] { place == .archive ? store.archived : store.chats(inFolder: place.folderId) }
 
   var body: some View {
-    VStack(spacing: 0) {
-      List(selection: $chosen) {
-        if let f = place.folderId, search.isEmpty {
-          let pending = store.suggestions(about: f)
-          if !pending.isEmpty {
-            Section {
-              ForEach(pending) { s in FolderSuggestionBanner(store: store, suggestion: s) }
-            }
-          }
-        }
-        if !query.isEmpty {
-          // The list filters chats; everything else (people, meetings, files, notes...) is the ⌘K search's.
-          // feature: search.universal
-          Button { SearchPalette.shared.show(store: store, query: query) } label: {
-            Label("Search everything for “\(query)”", systemImage: "sparkle.magnifyingglass")
-          }
-          .buttonStyle(.plain)
-          .foregroundStyle(Color.accentColor)
-          .help("People, meetings, files, notes and more (⌘K)")
-        }
-        Section {
-          ForEach(visible) { chat in
-            ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
-                    background: store.isWorkingInBackground(chat.id),
-                    draft: selection == chat.id ? nil : store.drafts[chat.id]).tag(chat.id)
-              // Drag a chat onto a folder in the first column to put it there.
-              .draggable(chat.dragURL) {
-                Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
-                  .padding(6)
-              }
-          }
-        } header: {
-          if !query.isEmpty && !visible.isEmpty { Text("Chats") }
-        }
-        if !hits.isEmpty {
-          Section("Messages") {
-            // By chat and message: two chats' messages can share a number (the demo's do), and a list keyed by the
-            // number alone drew the first of them twice (Looks run 43946103820, 22-search).
-            ForEach(hits, id: \.hitKey) { m in
-              MessageHitRow(message: m, chat: store.chat(m.chatId), query: query)
-                .onTapGesture { NotificationCenter.default.post(name: .suslikShow, object: "found:\(m.chatId):\(m.id)") }
-            }
-          }
-        }
-      }
-      .listStyle(.sidebar)
-      // Finder's rule: a right-click on a selected row acts on the whole selection, on another row on that row alone.
-      .contextMenu(forSelectionType: Int64.self) { ids in
-        if ids.count > 1 {
-          ChatsActionButtons(store: store, selection: ChatSelection(visible.filter { ids.contains($0.id) }))
-        } else if let id = ids.first, let chat = store.chat(id) {
-          ChatActionButtons(chat: chat)
-          Divider()
-          ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
-          Divider()
-          Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
-          Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
-        }
-      }
-      // ⌫ archives the selected chats, as Mail's ⌫ moves a message out of the inbox (owner, 2026-11-17). Nothing is lost:
-      // they are in Archive. In Archive itself ⌫ does nothing (deleting stays ⌘⌫, which asks first).
-      // Space renames the selected chat (Finder's Return); with several selected, Суслик names each from its
-      // conversation (owner, 2026-11-17).
-      .onKeyPress(.space) {
-        let ids = visible.filter { chosen.contains($0.id) }.map(\.id)
-        if ids.count > 1 { ChatsAction(ids: ids, kind: .autoRename).post(); return .handled }
-        guard let id = selection else { return .ignored }
-        ChatAction(chatId: id, kind: .rename).post()
-        return .handled
-      }
-      .onDeleteCommand {
-        guard let ids = SidebarView.archiveOnDelete(place: place, chosen: visible.filter { chosen.contains($0.id) }.map(\.id),
-                                                    selection: selection) else { return }
-        if ids.count > 1 { ChatsAction(ids: ids, kind: .archive).post() } else { ChatAction(chatId: ids[0], kind: .archive).post() }
-      }
-      .onChange(of: chosen) { old, new in
-        // The detail column follows the chat clicked last (⌘-click adds one), or the first still selected.
-        let added = new.subtracting(old)
-        if new.isEmpty { selection = nil }
-        else if added.count == 1 { selection = added.first }
-        else if selection.map({ !new.contains($0) }) ?? true { selection = visible.first { new.contains($0.id) }?.id ?? new.first }
-      }
-      .onChange(of: selection, initial: true) { _, id in
-        // Picked elsewhere (a link, a notification, New Chat, the next chat after a delete): that chat alone.
-        if let id { if !chosen.contains(id) { chosen = [id] } } else if !chosen.isEmpty { chosen = [] }
-      }
-      .overlay {
-        if visible.isEmpty && hits.isEmpty {
-          if !query.isEmpty && found?.loading == true { ProgressView() }
-          else {
-            ContentUnavailableView(search.isEmpty ? (place == .archive ? "No archived chats" : "No chats here") : "Nothing found",
-                                   systemImage: search.isEmpty ? (place == .archive ? "archivebox" : "tray") : "magnifyingglass")
-          }
-        }
-      }
+    Group {
+      if finder.trimmed.isEmpty { chats } else { FindColumn(model: finder, store: store, fieldFocused: $searchFocused) }
     }
-    .task(id: query) {
-      if found == nil { found = SearchModel(backend: store.backend) }
-      guard !query.isEmpty else { await found?.run(""); return }
-      try? await Task.sleep(nanoseconds: 250_000_000)
-      guard !Task.isCancelled else { return }
-      await found?.run(query)
-    }
-    .searchable(text: $search, placement: .sidebar, prompt: "Search Chats")  // short: the longer "chats and messages" was cut in the field at 900 wide
+    // "Search", as Mail's and Notes' field: it finds chats, messages, meetings, people, files, notes and more.
+    .searchable(text: $finder.query, placement: .sidebar, prompt: "Search")
     .searchFocused($searchFocused)
     .onReceive(NotificationCenter.default.publisher(for: .suslikSearch)) { _ in searchFocused = true }
   }
-}
 
-private extension Message {
-  var hitKey: String { "\(chatId):\(id)" }
+  private var chats: some View {
+    List(selection: $chosen) {
+      if let f = place.folderId {
+        let pending = store.suggestions(about: f)
+        if !pending.isEmpty {
+          Section {
+            ForEach(pending) { s in FolderSuggestionBanner(store: store, suggestion: s) }
+          }
+        }
+      }
+      Section {
+        ForEach(visible) { chat in
+          ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
+                  background: store.isWorkingInBackground(chat.id),
+                  draft: selection == chat.id ? nil : store.drafts[chat.id]).tag(chat.id)
+            // Drag a chat onto a folder in the first column to put it there.
+            .draggable(chat.dragURL) {
+              Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
+                .padding(6)
+            }
+        }
+      }
+    }
+    .listStyle(.sidebar)
+    // Finder's rule: a right-click on a selected row acts on the whole selection, on another row on that row alone.
+    .contextMenu(forSelectionType: Int64.self) { ids in
+      if ids.count > 1 {
+        ChatsActionButtons(store: store, selection: ChatSelection(visible.filter { ids.contains($0.id) }))
+      } else if let id = ids.first, let chat = store.chat(id) {
+        ChatActionButtons(chat: chat)
+        Divider()
+        ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
+        Divider()
+        Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
+        Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
+      }
+    }
+    // Space renames the selected chat (Finder's Return); with several selected, Суслик names each from its
+    // conversation (owner, 2026-11-17).
+    .onKeyPress(.space) {
+      let ids = visible.filter { chosen.contains($0.id) }.map(\.id)
+      if ids.count > 1 { ChatsAction(ids: ids, kind: .autoRename).post(); return .handled }
+      guard let id = selection else { return .ignored }
+      ChatAction(chatId: id, kind: .rename).post()
+      return .handled
+    }
+    // ⌫ archives the selected chats, as Mail's ⌫ moves a message out of the inbox (owner, 2026-11-17). Nothing is lost:
+    // they are in Archive. In Archive itself ⌫ does nothing (deleting stays ⌘⌫, which asks first).
+    .onDeleteCommand {
+      guard let ids = SidebarView.archiveOnDelete(place: place, chosen: visible.filter { chosen.contains($0.id) }.map(\.id),
+                                                  selection: selection) else { return }
+      if ids.count > 1 { ChatsAction(ids: ids, kind: .archive).post() } else { ChatAction(chatId: ids[0], kind: .archive).post() }
+    }
+    .onChange(of: chosen) { old, new in
+      // The detail column follows the chat clicked last (⌘-click adds one), or the first still selected.
+      let added = new.subtracting(old)
+      if new.isEmpty { selection = nil }
+      else if added.count == 1 { selection = added.first }
+      else if selection.map({ !new.contains($0) }) ?? true { selection = visible.first { new.contains($0.id) }?.id ?? new.first }
+    }
+    .onChange(of: selection, initial: true) { _, id in
+      // Picked elsewhere (a link, a notification, New Chat, the next chat after a delete): that chat alone.
+      if let id { if !chosen.contains(id) { chosen = [id] } } else if !chosen.isEmpty { chosen = [] }
+    }
+    .overlay {
+      if visible.isEmpty {
+        ContentUnavailableView(place == .archive ? "No archived chats" : "No chats here", systemImage: place == .archive ? "archivebox" : "tray")
+      }
+    }
+  }
 }
 
 // feature: chats.folders

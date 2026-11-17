@@ -124,36 +124,3 @@ struct ChatCommands: Commands {
     if let chat { ChatAction(chatId: chat.id, kind: kind).post() }
   }
 }
-
-/// A message found by the sidebar's search: its chat, when, and the words around the match.
-struct MessageHitRow: View {
-  let message: Message
-  let chat: Chat?
-  let query: String
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 8) {
-      AvatarView(avatar: chat?.avatar ?? Avatar(), title: chat?.displayTitle ?? "", size: 24)
-      VStack(alignment: .leading, spacing: 2) {
-        HStack {
-          Text(chat?.displayTitle ?? "Chat").font(.subheadline.weight(.semibold)).lineLimit(1)
-          Spacer(minLength: 4)
-          Text(Dates.short(message.date)).font(.caption).foregroundStyle(.secondary)
-        }
-        Text(highlighted).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-      }
-    }
-    .padding(.vertical, 2)
-    .contentShape(Rectangle())
-  }
-
-  private var highlighted: AttributedString {
-    let snippet = (message.fromBot ? "" : "You: ") + Search.snippet(message.text, query: query)
-    var a = AttributedString(snippet)
-    if let r = a.range(of: query.trimmingCharacters(in: .whitespaces), options: [.caseInsensitive, .diacriticInsensitive]) {
-      a[r].foregroundColor = .primary
-      a[r].inlinePresentationIntent = .stronglyEmphasized
-    }
-    return a
-  }
-}

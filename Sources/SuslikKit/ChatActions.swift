@@ -135,30 +135,6 @@ public enum Search {
   }
 }
 
-/// The sidebar's message results: the server's search over every chat, newest first. A later query wins.
-@MainActor @Observable
-public final class SearchModel {
-  public private(set) var query = ""
-  public private(set) var results: [Message] = []
-  public private(set) var loading = false
-  @ObservationIgnored private var generation = 0
-  @ObservationIgnored private let backend: Backend
-
-  public init(backend: Backend) { self.backend = backend }
-
-  public func run(_ q: String) async {
-    let trimmed = q.trimmingCharacters(in: .whitespaces)
-    generation += 1
-    let g = generation
-    query = trimmed
-    guard trimmed.count >= 2 else { results = []; loading = false; return }
-    loading = true
-    defer { if g == generation { loading = false } }
-    let found = (try? await backend.search(query: trimmed, chatId: nil, limit: 50)) ?? []
-    if g == generation { results = found }
-  }
-}
-
 // feature: chat.find
 /// ⌘F in a chat: every message that matches, oldest first, and which one is shown (it starts at the newest).
 @MainActor @Observable

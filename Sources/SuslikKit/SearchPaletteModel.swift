@@ -34,6 +34,31 @@ public enum FindRow: Hashable, Sendable, Identifiable {
   }
 }
 
+/// Where the search's results are shown.
+public enum FindPresentation: Sendable {
+  /// The ⌘K panel: a top hit, the groups best first, the first row picked as he types.
+  case palette
+  /// The middle column under the toolbar's field (Mail's and Notes' search): the chats on this Mac whose titles match
+  /// first (at once, before the server answers), then the server's groups in a fixed order; nothing picked until he
+  /// goes down into the list, and the last answer stays up while the next is on its way (no flicker as he types).
+  case list
+}
+
+/// A key the list's keyboard model takes (the field's ↓ ⏎ esc, and the results' ↑ ↓ ⏎ esc).
+public enum FindKey: Sendable { case up, down, enter, escape }
+
+/// What a key did in the list.
+public enum FindKeyResult: Equatable, Sendable {
+  /// Not the list's: the field (or whatever has the keys) gets it.
+  case ignored
+  case handled
+  /// ↓ (or ⏎) in the field: the keys go to the results now.
+  case focusResults
+  /// ↑ on the first row, or esc: back to the field.
+  case focusField
+  case act(FindAction)
+}
+
 /// What ⏎ on a row asks the palette to do.
 public enum FindAction: Equatable, Sendable {
   case open(FindItem)
@@ -69,6 +94,17 @@ public final class UserDefaultsFindHistory: FindHistoryStore, @unchecked Sendabl
 public final class SearchPaletteModel {
   public typealias Search = @Sendable (_ q: String, _ types: [String], _ limit: Int?, _ cursor: String?) async throws -> FindResults
 
+  public let presentation: FindPresentation
+  /// The list: the chats on this Mac that match what he typed (LocalChatFind), shown before the server answers.
+  @ObservationIgnored public var localChats: (@MainActor (String) -> [FindItem])?
+  /// The list, searching inside a folder: its chats, and the messages in them, come first; then everything else.
+  public var scope: Set<Int64> = []
+  /// The list's keys act on the results (he went down into them), not the field.
+  public private(set) var inResults = false
+
+  /// The list's groups, in this order (Mail's: what he most likely means first; the app's actions are the palette's).
+  public static let listOrder = ["chat", "message", "meeting", "person", "file", "note", "inbox", "folder"]
+
   public var query: String = "" { didSet { if query != oldValue { schedule() } } }
   public private(set) var results: FindResults?
   /// The query `results` answer.
@@ -94,28 +130,31 @@ public final class SearchPaletteModel {
   private var grown: [String: FindGroup] = [:]
 
   public init(search: @escaping Search, opened: @escaping @Sendable (String) async -> Void = { _ in },
-              history: FindHistoryStore? = nil,
+              history: FindHistoryStore? = nil, presentation: FindPresentation = .palette,
               sleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }) {
-    self.search = search; self.notifyOpened = opened; self.history = history; self.sleep = sleep
+    self.search = search; self.notifyOpened = opened; self.history = history; self.sleep = sleep; self.presentation = presentation
+    // The list waits a little longer: every answer redraws a column he is reading, not a panel he is typing into.
+    if presentation == .list { debounce = 150_000_000 }
     let h: (queries: [String], items: [FindItem]) = history?.load() ?? ([], [])
     recentQueries = h.queries; recentItems = h.items
-    selected = rows.first(where: \.selectable)?.id
+    reselect()
   }
 
-  public convenience init(backend: SectionsBackend, history: FindHistoryStore? = UserDefaultsFindHistory()) {
+  public convenience init(backend: SectionsBackend, history: FindHistoryStore? = UserDefaultsFindHistory(), presentation: FindPresentation = .palette) {
     self.init(search: { q, types, limit, cursor in try await backend.find(q, types: types, limit: limit, cursor: cursor) },
-              opened: { ref in try? await backend.findOpened(ref: ref) }, history: history)
+              opened: { ref in try? await backend.findOpened(ref: ref) }, history: history, presentation: presentation)
   }
 
   public var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  /// The groups shown, with what "Show more" added.
+  /// The groups shown, with what "Show more" added. The list keeps showing the last answer until the next one comes.
   public var groups: [FindGroup] {
-    guard let results, answered == trimmed else { return [] }
+    guard let results, answered == trimmed || (presentation == .list && !trimmed.isEmpty) else { return [] }
     return results.groups.map { grown[$0.type] ?? $0 }
   }
 
   public var rows: [FindRow] {
+    if presentation == .list { return listRows }
     if trimmed.isEmpty {
       return recentQueries.prefix(5).map(FindRow.recentQuery) + recentItems.prefix(8).map(FindRow.recentItem)
     }
@@ -132,6 +171,51 @@ public final class SearchPaletteModel {
     return out
   }
 
+  /// The list's rows: the chats here first (with the server's other chats after them), then each group in `listOrder`;
+  /// in a folder its chats and their messages lead. No top hit: the first chat is already on top.
+  private var listRows: [FindRow] {
+    let q = trimmed
+    guard !q.isEmpty else { return [] }
+    let server = groups
+    var out: [FindRow] = []
+    func add(_ g: FindGroup) {
+      guard !g.items.isEmpty || g.more else { return }
+      out.append(.header(g))
+      out += g.items.map { .item(group: g.type, $0) }
+      if g.more { out.append(.more(g)) }
+    }
+    let local = localChats?(q) ?? []
+    let theirs = server.first { $0.type == "chat" }
+    let here = Set(local.compactMap(\.chatId)), refs = Set(local.map(\.ref))
+    let more = theirs?.items.filter { i in !refs.contains(i.ref) && !(i.chatId.map(here.contains) ?? false) } ?? []
+    let chats = scoped(local + more)
+    // Its count: those shown, and those the server has not sent yet.
+    add(FindGroup(type: "chat", title: theirs?.title ?? "Chats", total: chats.count + max(0, (theirs?.total ?? 0) - (theirs?.items.count ?? 0)),
+                  more: theirs?.more ?? false, cursor: theirs?.cursor, items: chats))
+    let rank = Dictionary(uniqueKeysWithValues: Self.listOrder.enumerated().map { ($1, $0) })
+    let rest = server.filter { $0.type != "chat" && $0.type != "action" }
+      .enumerated().sorted { (rank[$0.element.type] ?? 99, $0.offset) < (rank[$1.element.type] ?? 99, $1.offset) }.map(\.element)
+    for var g in rest {
+      if g.type == "message" { g.items = scoped(g.items) }
+      add(g)
+    }
+    return out
+  }
+
+  /// The folder's own first, each part in the order it came.
+  private func scoped(_ items: [FindItem]) -> [FindItem] {
+    guard !scope.isEmpty else { return items }
+    let inside = items.filter { $0.chatId.map(scope.contains) ?? false }
+    return inside + items.filter { !($0.chatId.map(scope.contains) ?? false) }
+  }
+
+  /// The row ⏎ acts on, after the rows changed: the palette picks the first; the list keeps his pick while it is there.
+  private func reselect() {
+    if presentation == .palette { selected = rows.first(where: \.selectable)?.id; return }
+    if let s = selected, !rows.contains(where: { $0.id == s && $0.selectable }) { selected = nil }
+    if selected == nil { inResults = false }
+  }
+
   /// Nothing came back for what he typed (and nothing is on its way).
   public var nothingFound: Bool { !trimmed.isEmpty && !loading && answered == trimmed && rows.isEmpty }
 
@@ -143,12 +227,16 @@ public final class SearchPaletteModel {
     let gen = generation
     let q = trimmed
     error = nil
+    // Typing: the keys are the field's again.
+    inResults = false
     guard !q.isEmpty else {
       loading = false; results = nil; answered = ""; grown = [:]
-      selected = rows.first(where: \.selectable)?.id
+      if presentation == .list { selected = nil }
+      reselect()
       return
     }
     loading = true
+    if presentation == .list { reselect() }
     task = Task { [weak self, debounce, sleep, search] in
       do {
         try await sleep(debounce)
@@ -173,7 +261,7 @@ public final class SearchPaletteModel {
     // An answer to something he has typed past since: dropped (even if its request could not be cancelled in time).
     guard gen == generation, q == trimmed else { return }
     results = r; answered = q; grown = [:]; loading = false
-    selected = rows.first(where: \.selectable)?.id
+    reselect()
   }
 
   /// Waits for the request in flight (tests).
@@ -210,6 +298,45 @@ public final class SearchPaletteModel {
       k += 1
       if k == n, let first = list[(i + 1)...].first(where: \.selectable) { selected = first.id; return }
     }
+  }
+
+  /// The list's keyboard: ↓ (or ⏎) from the field goes down into the results at their first row, ↑ ↓ move there, ↑ on
+  /// the first row goes back up to the field, ⏎ opens the row, esc clears the search (and the keys are the field's).
+  public func key(_ k: FindKey) -> FindKeyResult {
+    let picks = rows.filter(\.selectable)
+    if !inResults {
+      switch k {
+      case .down, .enter:
+        guard let first = picks.first else { return .ignored }
+        if !picks.contains(where: { $0.id == selected }) { selected = first.id }
+        inResults = true
+        return .focusResults
+      case .escape:
+        guard !query.isEmpty else { return .ignored }
+        query = ""
+        return .handled
+      case .up: return .ignored
+      }
+    }
+    switch k {
+    case .up:
+      guard let s = selected, picks.first?.id != s else { inResults = false; return .focusField }
+      move(-1)
+      return .handled
+    case .down: move(1); return .handled
+    case .enter: return activate().map(FindKeyResult.act) ?? .handled
+    case .escape:
+      query = ""
+      inResults = false
+      return .focusField
+    }
+  }
+
+  /// A click on a row of the list: that row, and the keys on the results.
+  public func pick(_ id: String) {
+    guard rows.contains(where: { $0.id == id && $0.selectable }) else { return }
+    selected = id
+    inResults = true
   }
 
   /// ⏎: what to do with the selected row.
