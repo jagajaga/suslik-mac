@@ -604,7 +604,6 @@ struct Composer: View {
   /// A recorded voice message, to send at once.
   var sendVoice: (URL) -> Void = { _ in }
   @State private var editing: Bool?
-  @State private var paste = PasteMonitor()
   @State private var fieldHeight: CGFloat = 16
   @State private var anchor: CGFloat = 0
   /// The field's left edge in the picker's host (the chat), for where the "@" is.
@@ -666,7 +665,7 @@ struct Composer: View {
                           editing = last.takenBack
                           return (last.text, last.mentions)
                         },
-                        focusChanged: { paste.active = $0 })
+                        attach: { files.append(contentsOf: $0) })
             .frame(height: fieldHeight)
             .padding(.vertical, max(0, (30 - ComposerField.lineHeight) / 2))
             .frame(maxWidth: .infinity)
@@ -691,9 +690,7 @@ struct Composer: View {
     .padding(.horizontal, 14).padding(.vertical, 10)
     .glassEffect(.regular, in: .rect(cornerRadius: 22))
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MentionPickerHost.space)) } action: { spot.composer = $0 }
-    // ⌘V of a screenshot or copied picture: attached as a PNG (text pastes as text).
-    .onAppear { paste.start { urls in files.append(contentsOf: urls) } }
-    .onDisappear { paste.stop(); if picker.isOpen { Screenshots.log("mention: composer gone") }; picker.close() }
+    .onDisappear { if picker.isOpen { Screenshots.log("mention: composer gone") }; picker.close() }
     // Screenshot runs: typed into the field as if from the keyboard ("⏎" is Return).
     .onReceive(NotificationCenter.default.publisher(for: .suslikDemoType)) { n in if let s = n.object as? String { control.type(s) } }
   }
