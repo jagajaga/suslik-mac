@@ -251,14 +251,13 @@ struct FolderRow: View {
   let emoji: String?
   let unread: Int
   var dropTarget = false
+  /// Work going on in this place (voices being named): a small spinner at the row's end, as Mail shows a mailbox it
+  /// is busy with, and what it does as the row's tooltip.
+  var busy: String? = nil
 
   // A sidebar label as in Mail: the system tints the symbol with the accent colour and draws the count.
   var body: some View {
-    Label {
-      Text(title).lineLimit(1)
-    } icon: {
-      if let emoji, !emoji.isEmpty { Text(emoji) } else if let icon { Image(systemName: icon) }
-    }
+    row
     .badge(unread)
     // A chat dragged over the folder: an accent outline around the row, as Finder and Mail mark the drop target.
     .listRowBackground(
@@ -266,6 +265,24 @@ struct FolderRow: View {
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 2))
         .padding(.horizontal, 10) : nil
     )
+  }
+
+  @ViewBuilder private var row: some View {
+    let label = Label {
+      Text(title).lineLimit(1)
+    } icon: {
+      if let emoji, !emoji.isEmpty { Text(emoji) } else if let icon { Image(systemName: icon) }
+    }
+    if let busy {
+      HStack(spacing: 6) {
+        label
+        Spacer(minLength: 0)
+        ProgressView().controlSize(.small)
+      }
+      .help(busy)
+    } else {
+      label
+    }
   }
 }
 

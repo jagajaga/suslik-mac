@@ -10,7 +10,7 @@ public struct AudioSource: Hashable, Sendable {
 /// The sections beside the chats (Inbox, Meetings, People, Notes, skills): the gateway's routes and, under
 /// /api/v1/meetings, Meeting Sync's. One raw call; the typed calls below are shared by GatewayClient and DemoBackend
 /// (whose stand-in answers the same JSON), so the parsing is the same code everywhere.
-public protocol SectionsBackend: Sendable {
+public protocol SectionsBackend: NamingBackend {
   /// `path` without a leading slash ("api/v1/inbox"); `body` is JSON.
   func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data
   /// The audio at `path` under the meetings proxy ("/v1/recordings/<id>/audio").
@@ -80,37 +80,43 @@ public extension SectionsBackend {
 
   // MARK: voices and naming
 
-  /// Names speaker `n` of a recording: a person picked (`personId` "p_…"), a new person (a name alone), or "me".
+  /// Names speaker `n` of a recording and waits until Meeting Sync is done (the app follows it with NamingActivity).
   func nameSpeaker(recording: String, speaker: Int, name: String, personId: String?) async throws {
-    var b: [String: Any] = ["name": name]
-    if let personId { b["person_id"] = personId }
-    try await waitTask(try await post("api/v1/meetings/v1/recordings/\(Self.seg(recording))/speakers/\(speaker)/name", b, query: ["async": "true"]))
+    try await finish(try await startNaming(.nameSpeaker(recording: recording, speaker: speaker, name: name, personId: personId)))
   }
   /// "Not <name>": this speaker is not that person ("me" for the owner).
   func notSpeaker(recording: String, speaker: Int, person: String) async throws {
-    try await waitTask(try await post("api/v1/meetings/v1/recordings/\(Self.seg(recording))/speakers/\(speaker)/not", ["person": person],
-                                      query: ["async": "true"]))
+    try await finish(try await startNaming(.notSpeaker(recording: recording, speaker: speaker, person: person)))
   }
   func nameVoice(_ voice: String, name: String, personId: String?) async throws {
-    var b: [String: Any] = ["name": name]
-    if let personId { b["person_id"] = personId }
-    try await waitTask(try await post("api/v1/meetings/v1/voices/\(Self.seg(voice))/name", b, query: ["async": "true"]))
+    try await finish(try await startNaming(.nameVoice(voice: voice, name: name, personId: personId)))
+  }
+
+  // feature: meetings.voice_naming_progress
+  func startNaming(_ request: NamingRequest) async throws -> VoiceTask {
+    guard let p = request.post else { throw GatewayError(status: 400, message: "Not something this app asks") }
+    return VoiceTask.answer(try await post(p.path, p.body, query: ["async": "true"]))
+  }
+  func voiceTask(_ id: String) async throws -> VoiceTask { VoiceTask(try await get("api/v1/meetings/v1/voices/tasks/\(Self.seg(id))")) }
+  func voiceTasks() async throws -> [VoiceTask] { try await get("api/v1/meetings/v1/voices/tasks")["tasks"].array.map(VoiceTask.init) }
+
+  /// A task followed until Meeting Sync is done with it. Its ids are "vt-…": this once waited only for ids starting
+  /// with "t", so it never waited at all and the page reloaded before anything was relabelled (owner, 2026-11-17).
+  private func finish(_ started: VoiceTask) async throws {
+    var task = started
+    let begun = Date()
+    while !task.finished, !task.id.isEmpty {
+      let elapsed = Date().timeIntervalSince(begun)
+      guard elapsed < NamingPolicy.giveUp else { throw GatewayError(status: 504, message: "Meeting Sync is still working on it") }
+      try await Task.sleep(nanoseconds: UInt64(NamingPolicy.delay(after: elapsed) * 1_000_000_000))
+      task = try await voiceTask(task.id)
+    }
+    if task.status == .failed { throw GatewayError(status: 500, message: task.error ?? "Meeting Sync could not do that") }
   }
   func skipVoice(_ voice: String) async throws { _ = try await post("api/v1/meetings/v1/voices/\(Self.seg(voice))/skip") }
   func voice(_ id: String) async throws -> VoiceInfo { VoiceInfo(try await get("api/v1/meetings/v1/voices/\(Self.seg(id))")) }
   func voices() async throws -> [VoiceInfo] { try await get("api/v1/meetings/v1/voices")["voices"].array.map(VoiceInfo.init) }
   func unknownVoices() async throws -> [VoiceInfo] { try await get("api/v1/meetings/v1/voices/unknown")["voices"].array.map(VoiceInfo.init) }
-
-  /// An async naming's task, followed until Meeting Sync is done with it (a server without tasks answers done at once).
-  private func waitTask(_ j: J) async throws {
-    guard j["id"].str?.hasPrefix("t") == true, j["status"].exists else { return }
-    var task = VoiceTask(j)
-    for _ in 0..<90 where !task.finished {
-      try await Task.sleep(nanoseconds: 1_000_000_000)
-      task = VoiceTask(try await get("api/v1/meetings/v1/voices/tasks/\(Self.seg(task.id))"))
-    }
-    if task.status == "failed" { throw GatewayError(status: 500, message: task.error ?? "Meeting Sync could not do that") }
-  }
 
   // MARK: people
 

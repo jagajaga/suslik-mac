@@ -8,9 +8,18 @@ struct SectionPlaces: View {
   var body: some View {
     Section("Suslik") {
       ForEach(SectionPlace.allCases, id: \.self) { s in
-        FolderRow(title: s.title, icon: s.icon, emoji: nil, unread: s == .inbox ? sections?.inboxUnread ?? 0 : 0).tag(Place.section(s))
+        FolderRow(title: s.title, icon: s.icon, emoji: nil, unread: s == .inbox ? sections?.inboxUnread ?? 0 : 0, busy: busy(s)).tag(Place.section(s))
       }
     }
+  }
+
+  /// Voices being named, wherever the owner is: Meetings for a meeting's speaker, People for a voice from Voices to
+  /// Name. feature: meetings.voice_naming_progress
+  private func busy(_ s: SectionPlace) -> String? {
+    guard let running = sections?.naming.running, !running.isEmpty else { return nil }
+    let here = running.filter { s == .meetings ? $0.recording != nil : s == .people ? $0.recording == nil : false }
+    guard let first = here.first else { return nil }
+    return NamingText.activity(here) + " · " + NamingText.step(first)
   }
 }
 

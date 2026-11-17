@@ -62,9 +62,28 @@ final class Sections {
   let store: Store
   var backend: Backend { store.backend }
 
+  /// Every voice change being made (naming, not, undo, similar voices), app-wide: rows, banners and the sidebar's
+  /// activity read it. feature: meetings.voice_naming_progress
+  let naming: NamingActivity
+  /// The change whose progress sheet is open (right after a pick, or from its banner or row).
+  var namingSheet: NamingSheetTarget?
+
+  /// A naming as the naming sheet starts it: shown at once, and its progress sheet over the page once the naming
+  /// sheet has gone (as the phone opens its progress sheet after a pick).
+  func startNaming(_ request: NamingRequest, label: String, optimistic: String) {
+    let id = naming.start(request, label: label, optimistic: optimistic)
+    Task {
+      try? await Task.sleep(nanoseconds: 450_000_000)
+      if naming.job(id) != nil { namingSheet = NamingSheetTarget(id: id) }
+    }
+  }
+
   init(store: Store) {
     self.store = store
+    naming = NamingActivity(backend: store.backend, defaults: LaunchOptions.current.demo ? nil : .standard)
     store.onInbox = { [weak self] id in Task { await self?.inboxArrived(id) } }
+    // A naming still running when the app quit (or started on another device) shows its progress from the start.
+    Task { [naming] in await naming.adopt() }
   }
 
   static func message(_ e: Error) -> String {
@@ -201,8 +220,12 @@ final class Sections {
 
   func recording(_ id: String) -> Recording? { recordings.first { $0.id == id } }
 
+  /// The naming revision the kept details are from: a finished naming relabels other meetings too.
+  @ObservationIgnored private var detailsRevision = 0
+
   /// A processed meeting's detail, kept once fetched.
   func detail(_ id: String, reload: Bool = false) async throws -> MeetingDetail {
+    if detailsRevision != naming.revision { details = [:]; detailsRevision = naming.revision }
     if !reload, let d = details[id] { return d }
     let d = try await backend.recording(id)
     details[id] = d
@@ -320,6 +343,22 @@ final class Sections {
       } else if parts.count > 1, let tab = RecordingTab(rawValue: parts[1]) { recordingTab = tab }
       return .meetings
     case "people": return .people
+    case "demo-name" where LaunchOptions.current.demo:
+      // "demo-name:<recording>:<speaker>:<name>[:<person id>]" or "demo-name:voice:<voice>:<name>": a naming started as
+      // the sheet starts it (the demo captures).
+      let p = (rest ?? "").split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+      if p.count >= 3, p[0] == "voice" {
+        naming.start(.nameVoice(voice: p[1], name: p[2], personId: nil), label: unknownVoices.first { $0.id == p[1] }?.label ?? "", optimistic: p[2])
+      } else if p.count >= 3, let n = Int(p[1]) {
+        let label = details[p[0]]?.speakers.first { $0.speaker == n }?.label ?? String(localized: "Speaker \(n + 1)")
+        naming.start(.nameSpeaker(recording: p[0], speaker: n, name: p[2], personId: p.count > 3 ? p[3] : nil), label: label, optimistic: p[2])
+      }
+      return nil
+    case "naming-sheet":
+      // The progress sheet of the meeting's newest naming (the demo captures).
+      let shown = naming.jobs.filter { !$0.dismissed }
+      namingSheet = (shown.last { meetingSelection.contains($0.recording ?? "") } ?? shown.last).map { NamingSheetTarget(id: $0.id) }
+      return nil
     case "voices": personSelection = "voices"; return .people
     case "person":
       if let rest { personSelection = rest; if rest.count > 0 { personTab = .overview } }

@@ -208,10 +208,10 @@ features:
     android_notes: "swipe to reply"
   - id: chat.mentions
     title: "@-mentions in the composer: people, meetings (at a moment), chats, files, notes, folders, inbox; links in sent messages; the bot gets each one looked up"
-    android: missing
+    android: done
     mac: done
+    android_notes: "Telegram X's mention list over the composer (type chips, @m: prefixes); tokens are link spans removed whole by Backspace; mentions are medium-weight links in bubbles; no mentions in photo captions yet"
     mac_notes: "composer is an NSTextView with tokens; picker over the chat at the @ (chips, Tab, arrows, Return, Esc); Quick Ask has no mentions yet"
-    deferred: "android in progress (feat/mentions)"
     notes: "contract docs/MENTIONS.md; picker GET /api/v1/mentions, send/history Message.mentions"
   - id: chat.comments.selection
     title: "Comment on selected text; comments tray sent with the next message"
@@ -325,6 +325,12 @@ features:
     title: "Map of meetings and places"
     android: done
     mac: done
+  - id: meetings.voice_naming_progress
+    title: "Naming a voice shows its progress: the picked name at once on the row, steps (saving, learning, comparing k of N voices, updating k of K meetings) in the meeting header, Voices to Name and the person page; survives leaving and restarting; ends with \"Named in N meetings\" and what else changed, or an error with Retry and the old name back"
+    android: missing
+    mac: done
+    deferred: "android in progress (feat/voice-naming-progress)"
+    notes: "Meeting Sync voice tasks (?async=true, /v1/voices/tasks); the gateway adds `asked` (meeting, speaker, person) to them, docs/API.md Naming a voice"
   - id: people
     title: "People list with voices to name"
     android: done
