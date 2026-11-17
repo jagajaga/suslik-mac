@@ -650,7 +650,9 @@ struct Composer: View {
         }
       }
       HStack(alignment: .bottom, spacing: 10) {
-        Button(action: pickFiles) { Image(systemName: "plus").font(.title3) }
+        // The buttons' row is 30 points (mic, send): "+" in the middle of it, and the field's last line too (they sat 8
+        // points low beside the mic: every chat capture, Looks run 43967703110).
+        Button(action: pickFiles) { Image(systemName: "plus").font(.title3).frame(height: 30) }
           .buttonStyle(.borderless).help("Attach files")
           .disabled(readOnly)
         if recorder.state != .idle {
@@ -666,6 +668,7 @@ struct Composer: View {
                         },
                         focusChanged: { paste.active = $0 })
             .frame(height: fieldHeight)
+            .padding(.vertical, max(0, (30 - ComposerField.lineHeight) / 2))
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(MentionPickerHost.space)).minX } action: { fieldX = $0; spot.at = $0 + anchor }
             .onChange(of: anchor) { _, a in spot.at = fieldX + a }

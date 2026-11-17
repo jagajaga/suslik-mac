@@ -99,7 +99,16 @@ public final class Store {
 
   public func refresh() async {
     do {
+      let before = readState()
       var list = try await backend.chats()
+      // What was read or became unread here while the list was on its way is newer than the list: kept. (A chat opened
+      // while the app was starting had its unread count put back by the start's own list; a reply that came in
+      // meanwhile lost its unread mark. Seen on GitHub's slower Macs: ReadWhenSeenTests.)
+      let now = readState()
+      for i in list.indices {
+        guard let held = now[list[i].id], held != before[list[i].id] else { continue }
+        list[i].unreadCount = held.unread; list[i].markedUnread = held.marked; list[i].lastReadId = max(list[i].lastReadId, held.lastRead)
+      }
       // A chat made here stays until its first message: the server lists only chats with messages.
       let listed = Set(list.map(\.id))
       list += chats.filter { localNew.contains($0.id) && !listed.contains($0.id) }
@@ -119,6 +128,15 @@ public final class Store {
   }
 
   /// [list] (every chat, archived or not) into `chats` and `archived`.
+  private struct ReadState: Equatable { var unread: Int; var marked: Bool; var lastRead: Int64 }
+
+  /// Each chat's unread count, unread mark and last read message as this Mac holds them.
+  private func readState() -> [Int64: ReadState] {
+    var out: [Int64: ReadState] = [:]
+    for c in chats + archived { out[c.id] = ReadState(unread: c.unreadCount, marked: c.markedUnread, lastRead: c.lastReadId) }
+    return out
+  }
+
   func place(_ list: [Chat]) {
     chats = sorted(list)
     archived = list.filter(\.archived).sorted { $0.updatedAt > $1.updatedAt }
@@ -144,16 +162,29 @@ public final class Store {
     }
   }
 
+  /// Replies a catch-up fetched already finished, whose live event (held back while the catch-up ran) has not come
+  /// yet: that event still makes them read or unread. Without it a reply finished during a catch-up was neither (the
+  /// chat on screen kept its unread count, a chat in the background got none): on GitHub's slower Macs every time,
+  /// since the catch-up also loads background work (ReadWhenSeenTests).
+  @ObservationIgnored var unannounced: Set<Int64> = []
+
+  func noteFinished(_ incoming: [Message], held: [Message]) {
+    for m in incoming where m.fromBot && !m.streaming && m.id > 0 {
+      if held.first(where: { $0.id == m.id }).map(\.streaming) ?? true { unannounced.insert(m.id) }
+    }
+  }
+
   private func catchUp() async {
     await refresh()
     await loadBackground()
     // The open chat's newest messages again: one can change after a newer one exists (files added to an earlier reply).
-    if let open = visibleChatId { await recheck(open) }
+    if let open = visibleChatId { await recheck(open, catchingUp: true) }
     for chatId in messages.keys {
       let held = messages[chatId] ?? []
       var after = Merge.cursor(held)
       for _ in 0..<10 {
         guard let page = try? await backend.messages(chatId: chatId, after: after, limit: 100) else { break }
+        noteFinished(page.messages, held: messages[chatId] ?? [])
         messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
         guard page.hasMore, let last = page.messages.last else { break }
         after = last.id
@@ -184,7 +215,9 @@ public final class Store {
       finishedRuns.forget(chatId: id)
     case .message(let m):
       if let cid = m.clientId { outbox.remove(clientId: cid) }
-      let wasStreaming = messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true
+      // A reply that a catch-up fetched finished before its own event came is still news here (once).
+      let caughtUp = unannounced.remove(m.id) != nil
+      let wasStreaming = (messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true) || caughtUp
       if messages[m.chatId] != nil { messages[m.chatId] = Merge.apply([m], to: messages[m.chatId] ?? []) }
       if let i = chats.firstIndex(where: { $0.id == m.chatId }) {
         var c = chats[i]

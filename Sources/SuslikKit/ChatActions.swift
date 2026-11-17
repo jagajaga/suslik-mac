@@ -237,7 +237,8 @@ public extension Merge {
 public extension Store {
   // feature: chat.stream
   /// The chat's newest held messages fetched again, what differs applied.
-  func recheck(_ chatId: Int64) async {
+  /// [catchingUp]: a reply it finds finished is still announced by its event (Store.unannounced).
+  func recheck(_ chatId: Int64, catchingUp: Bool = false) async {
     guard let held = messages[chatId], let upTo = held.last(where: { $0.id > 0 })?.id else { return }
     let cursor = Merge.recheckCursor(held)
     var after = cursor
@@ -249,6 +250,7 @@ public extension Store {
       guard page.hasMore, let last = page.messages.last else { complete = true; break }
       after = last.id
     }
+    if catchingUp { noteFinished(got, held: messages[chatId] ?? []) }
     messages[chatId] = Merge.recheck(got, held: messages[chatId] ?? [], after: cursor, upTo: upTo, complete: complete)
   }
 
