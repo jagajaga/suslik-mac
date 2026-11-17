@@ -162,16 +162,29 @@ public final class Store {
     }
   }
 
+  /// Replies a catch-up fetched already finished, whose live event (held back while the catch-up ran) has not come
+  /// yet: that event still makes them read or unread. Without it a reply finished during a catch-up was neither (the
+  /// chat on screen kept its unread count, a chat in the background got none): on GitHub's slower Macs every time,
+  /// since the catch-up also loads background work (ReadWhenSeenTests).
+  @ObservationIgnored var unannounced: Set<Int64> = []
+
+  func noteFinished(_ incoming: [Message], held: [Message]) {
+    for m in incoming where m.fromBot && !m.streaming && m.id > 0 {
+      if held.first(where: { $0.id == m.id }).map(\.streaming) ?? true { unannounced.insert(m.id) }
+    }
+  }
+
   private func catchUp() async {
     await refresh()
     await loadBackground()
     // The open chat's newest messages again: one can change after a newer one exists (files added to an earlier reply).
-    if let open = visibleChatId { await recheck(open) }
+    if let open = visibleChatId { await recheck(open, catchingUp: true) }
     for chatId in messages.keys {
       let held = messages[chatId] ?? []
       var after = Merge.cursor(held)
       for _ in 0..<10 {
         guard let page = try? await backend.messages(chatId: chatId, after: after, limit: 100) else { break }
+        noteFinished(page.messages, held: messages[chatId] ?? [])
         messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
         guard page.hasMore, let last = page.messages.last else { break }
         after = last.id
@@ -202,7 +215,9 @@ public final class Store {
       finishedRuns.forget(chatId: id)
     case .message(let m):
       if let cid = m.clientId { outbox.remove(clientId: cid) }
-      let wasStreaming = messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true
+      // A reply that a catch-up fetched finished before its own event came is still news here (once).
+      let caughtUp = unannounced.remove(m.id) != nil
+      let wasStreaming = (messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true) || caughtUp
       if messages[m.chatId] != nil { messages[m.chatId] = Merge.apply([m], to: messages[m.chatId] ?? []) }
       if let i = chats.firstIndex(where: { $0.id == m.chatId }) {
         var c = chats[i]
