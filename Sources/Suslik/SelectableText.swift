@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import SwiftUI
 import SuslikKit
 
@@ -149,6 +150,12 @@ struct SelectableText: NSViewRepresentable {
 }
 
 final class MessageTextView: NSTextView {
+  /// Quick Look belongs to the file that was clicked, never to the message text. NSTextView offers to control the
+  /// shared Quick Look panel with the link it has selected; a message's text view sits in the responder chain, so
+  /// clicking a PDF under the bot's reply showed the reply's "suslik://meeting/…" link instead of the PDF
+  /// (owner, 2026-11-17).
+  override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { false }
+
   /// A click on a mention in his own message opens what it names (MentionLook.link).
   override func mouseDown(with event: NSEvent) {
     if event.clickCount == 1, let url = mentionLink(at: convert(event.locationInWindow, from: nil)) {
