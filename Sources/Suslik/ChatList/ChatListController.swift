@@ -502,7 +502,12 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       bottomItem.activity = shown
       bottomItem.background = c.background
       bottomItem.store = store
-      if bottomItem.hasCards { bottomItem.thinkingHeight = PartsMeasure.shared.thinking(shown, background: c.background, width: width) }
+      if bottomItem.hasCards {
+        let measured = PartsMeasure.shared.thinking(shown, background: c.background, width: width)
+        bottomItem.thinkingHeight = BottomItem.cardsHeight(measured: measured, reported: bottomItem.reportedHeight)
+      } else {
+        bottomItem.reportedHeight = nil
+      }
       let anchor = captureAnchor()
       table.noteHeightOfRow(table.count - 1, false)
       restore(anchor)

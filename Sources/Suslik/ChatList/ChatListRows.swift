@@ -114,7 +114,14 @@ final class BottomItem: TableRowItem {
   var background: [BackgroundWork] = []
   weak var store: Store?
   var thinkingHeight: CGFloat = 0
+  /// The height the cards last reported on screen (an opened step list is taller than the measured, closed card).
+  var reportedHeight: CGFloat?
   var hasCards: Bool { activity != nil || !background.isEmpty }
+
+  /// The cards' height after new steps or cards arrive: the measured (closed) height, but never below what the cards on
+  /// screen last reported. Taking the measured one alone shrank an opened step list back to the closed card's height on
+  /// every new step, and the list was cut off at its top inside a hard-edged box (owner, 2026-11-17, "bug").
+  static func cardsHeight(measured: CGFloat, reported: CGFloat?) -> CGFloat { max(measured, reported ?? 0) }
   override var height: CGFloat {
     let pad = 16 - ListMetrics.gapBelow
     return !hasCards ? pad : ListMetrics.entrySpacing - ListMetrics.gapBelow + thinkingHeight + 16
@@ -484,7 +491,9 @@ final class BottomRowView: ChatRowView {
     if b.hasCards {
       let frame = cardFrame(b)
       let part = ThinkingPart(activity: b.activity, background: b.background, store: b.store) { [weak b] h in
-        guard let b, abs(h - b.thinkingHeight) > 0.5 else { return }
+        guard let b else { return }
+        b.reportedHeight = ceil(h)
+        guard abs(h - b.thinkingHeight) > 0.5 else { return }
         b.thinkingHeight = ceil(h)
         (b.table?.superview as? ChatListContainer)?.controller?.bottomChanged()
       }
