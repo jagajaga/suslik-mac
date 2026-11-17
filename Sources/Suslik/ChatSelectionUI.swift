@@ -7,7 +7,7 @@ import SuslikKit
 
 /// An action on the chats selected together. Delete asks first (ChatSelectionHandler).
 struct ChatsAction {
-  enum Kind: Equatable { case read, unread, pin, unpin, mute, unmute, archive, unarchive, delete, merge, folder(Int64), newFolder }
+  enum Kind: Equatable { case read, unread, pin, unpin, mute, unmute, archive, unarchive, delete, merge, folder(Int64), newFolder, autoRename }
   let ids: [Int64]
   let kind: Kind
 
@@ -214,6 +214,7 @@ struct ChatSelectionHandler: ViewModifier {
           }
         case .folder(let f): Task { await store.add(ids, to: f) }
         case .newFolder: NotificationCenter.default.post(name: .suslikNewFolder, object: ids)
+        case .autoRename: Task { await store.autoRename(ids) }
         }
       }
       .confirmationDialog(deleting.map { String(localized: "Delete \($0.count) chats?") } ?? "",

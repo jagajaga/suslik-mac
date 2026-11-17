@@ -108,6 +108,11 @@ features:
     mac: done
     android_notes: "long press selects, taps add or remove; the header counts the rows: Select all, Accept, Move to folder…, New folder…, Dismiss (several ask first); no drag (Move to folder… instead)"
     mac_notes: "⌘-click / ⇧-click / ⌘A; N Suggestions Selected panel, context menu, ⏎ ⌫; rows drag onto a sidebar folder; the count is rows, not suggestions"
+  - id: chats.auto_rename
+    title: "Space renames the selected chat; a name of only spaces, or several chats selected, lets Suslik name them from the conversation"
+    android: missing
+    mac: done
+    deferred: "Android: next"
   - id: chats.multiselect
     title: "Select several chats: chat about these, read/unread, pin, mute, folder, archive, delete"
     android: done
@@ -248,9 +253,8 @@ features:
     mac: done
   - id: chats.sync.pins_favourites
     title: "Pinned chats (in their order) and favourite messages are the same on every device, at once, also after offline changes"
-    android: missing
+    android: done
     mac: done
-    deferred: "Android lands next (suslik-android feat/sync-pins-favourites)"
     notes: "Gateway: chats.pin_rank, GET/PUT /api/v1/pins, events pins and favourite, newest change wins per item (at)"
   - id: chat.export
     title: "Export a chat or a message as text or picture"

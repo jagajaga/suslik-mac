@@ -49,6 +49,10 @@ extension GatewayClient {
     _ = try await call(try request("api/v1/chats/\(chatId)/avatar/regenerate", method: "POST", json: [String: Any]()))
   }
 
+  public func retitleChat(chatId: Int64) async throws {
+    _ = try await call(try request("api/v1/chats/\(chatId)/avatar/regenerate", method: "POST", json: ["retitle": true]))
+  }
+
   public func useEmojiAvatar(chatId: Int64) async throws {
     _ = try await call(try request("api/v1/chats/\(chatId)/avatar/emoji", method: "POST", json: [String: Any]()))
   }

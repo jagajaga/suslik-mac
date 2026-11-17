@@ -88,6 +88,15 @@ struct SidebarView: View {
       }
       // ⌫ archives the selected chats, as Mail's ⌫ moves a message out of the inbox (owner, 2026-11-17). Nothing is lost:
       // they are in Archive. In Archive itself ⌫ does nothing (deleting stays ⌘⌫, which asks first).
+      // Space renames the selected chat (Finder's Return); with several selected, Суслик names each from its
+      // conversation (owner, 2026-11-17).
+      .onKeyPress(.space) {
+        let ids = visible.filter { chosen.contains($0.id) }.map(\.id)
+        if ids.count > 1 { ChatsAction(ids: ids, kind: .autoRename).post(); return .handled }
+        guard let id = selection else { return .ignored }
+        ChatAction(chatId: id, kind: .rename).post()
+        return .handled
+      }
       .onDeleteCommand {
         guard let ids = SidebarView.archiveOnDelete(place: place, chosen: visible.filter { chosen.contains($0.id) }.map(\.id),
                                                     selection: selection) else { return }

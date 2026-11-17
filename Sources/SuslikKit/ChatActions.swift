@@ -268,6 +268,27 @@ public extension Store {
   }
 
   func rename(_ chatId: Int64, to title: String) async { await update(chatId, ChatPatch(title: title)) }
+
+  // feature: chats.auto_rename
+  /// Space in the chat list (owner, 2026-11-17): a name of only spaces, or several chats at once, means "name it
+  /// yourself from the conversation". His own name is dropped (so the server's namer may name it again) and the namer
+  /// runs now; the chat event brings the new title. Several chats go together; a refusal is reported once.
+  public func autoRename(_ ids: [Int64]) async {
+    var failed = 0
+    for id in ids {
+      do {
+        _ = try await backend.updateChat(chatId: id, patch: ChatPatch(title: ""))
+        try await backend.retitleChat(chatId: id)
+      } catch { failed += 1 }
+    }
+    if failed > 0 { lastError = String(localized: "Could not rename \(failed) of \(ids.count) chats") }
+  }
+
+  /// What the Rename field's text means: a name of his own, or (only spaces, or nothing) "name it yourself".
+  public nonisolated static func renameIntent(_ text: String) -> RenameIntent {
+    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty ? .automatic : .title(t)
+  }
   func setMuted(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(muted: on)) }
   // feature: chats.archive
   func setArchived(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(archived: on)) }
@@ -475,3 +496,5 @@ public struct ChatSelection: Sendable {
     return list.prefix(upTo: last).last { !removed.contains($0) }
   }
 }
+
+public enum RenameIntent: Equatable, Sendable { case title(String), automatic }

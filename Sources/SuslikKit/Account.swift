@@ -20,6 +20,8 @@ public protocol AccountBackend: Sendable {
   func exportChat(chatId: Int64) async throws -> ChatExport
   /// Queues a new picture for the chat (the chat event brings it).
   func regenerateAvatar(chatId: Int64) async throws
+  /// Names the chat again from what is in it (the server's namer; its title is no longer his own).
+  func retitleChat(chatId: Int64) async throws
   /// The chat's emoji on its colour, no picture.
   func useEmojiAvatar(chatId: Int64) async throws
   /// Secrets & Payments (Secure.swift): the host's redacted view, a signed change, and the host's later answer.
@@ -217,6 +219,7 @@ public extension AccountBackend {
   func reportDiagnostics(_ d: Diagnostics) async throws { throw none() }
   func exportChat(chatId: Int64) async throws -> ChatExport { throw none() }
   func regenerateAvatar(chatId: Int64) async throws { throw none() }
+  func retitleChat(chatId: Int64) async throws { throw none() }
   func useEmojiAvatar(chatId: Int64) async throws { throw none() }
   func secureView() async throws -> JSONValue { throw none() }
   func secureSubmit(payload: String, key: String, sig: String?) async throws -> SecureAnswer { throw none() }
