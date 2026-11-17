@@ -453,7 +453,10 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     g.bottom = add(bottomH)
     g.zone = NSRect(x: m.zoneX, y: zoneTop, width: m.zoneWidth, height: max(0, y - zoneTop))
     if selecting {
-      g.mark = NSRect(x: m.contentX, y: (g.zone.midY - ListMetrics.markWidth / 2).rounded(), width: ListMetrics.markWidth, height: ListMetrics.markWidth)
+      // Level with his bubble (the zone also holds the line under it, which put the mark 9 points low: Looks run
+      // 43967703110, 24-select); a reply's mark in the middle of all of it.
+      let middle = g.bubble?.midY ?? g.zone.midY
+      g.mark = NSRect(x: m.contentX, y: (middle - ListMetrics.markWidth / 2).rounded(), width: ListMetrics.markWidth, height: ListMetrics.markWidth)
     }
     g.height = ceil(y + ListMetrics.gapBelow)
     it.geometry = g
