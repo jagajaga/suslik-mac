@@ -99,7 +99,16 @@ public final class Store {
 
   public func refresh() async {
     do {
+      let before = readState()
       var list = try await backend.chats()
+      // What was read or became unread here while the list was on its way is newer than the list: kept. (A chat opened
+      // while the app was starting had its unread count put back by the start's own list; a reply that came in
+      // meanwhile lost its unread mark. Seen on GitHub's slower Macs: ReadWhenSeenTests.)
+      let now = readState()
+      for i in list.indices {
+        guard let held = now[list[i].id], held != before[list[i].id] else { continue }
+        list[i].unreadCount = held.unread; list[i].markedUnread = held.marked; list[i].lastReadId = max(list[i].lastReadId, held.lastRead)
+      }
       // A chat made here stays until its first message: the server lists only chats with messages.
       let listed = Set(list.map(\.id))
       list += chats.filter { localNew.contains($0.id) && !listed.contains($0.id) }
@@ -119,6 +128,15 @@ public final class Store {
   }
 
   /// [list] (every chat, archived or not) into `chats` and `archived`.
+  private struct ReadState: Equatable { var unread: Int; var marked: Bool; var lastRead: Int64 }
+
+  /// Each chat's unread count, unread mark and last read message as this Mac holds them.
+  private func readState() -> [Int64: ReadState] {
+    var out: [Int64: ReadState] = [:]
+    for c in chats + archived { out[c.id] = ReadState(unread: c.unreadCount, marked: c.markedUnread, lastRead: c.lastReadId) }
+    return out
+  }
+
   func place(_ list: [Chat]) {
     chats = sorted(list)
     archived = list.filter(\.archived).sorted { $0.updatedAt > $1.updatedAt }
