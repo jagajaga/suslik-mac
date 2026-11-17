@@ -54,6 +54,10 @@ public protocol Backend: SectionsBackend, AccountBackend {
   /// Answers a card; returns it frozen with the answer and the owner's answer message.
   func answerCard(chatId: Int64, cardId: String, clientId: String, reply: CardReply, card: Card) async throws -> (card: Card, message: Message)
   func setFavourite(chatId: Int64, messageId: Int64, on: Bool) async throws -> Message
+  /// The same as of [at] (ms, when it was made here): the server keeps the newest change (PinsSync.swift).
+  func setFavourite(chatId: Int64, messageId: Int64, on: Bool, at: Int64) async throws -> Message
+  /// Pins (to the top) or unpins as of [at] (ms); the pinned chats in order, or nil when the backend has no order.
+  func setPin(chatId: Int64, pinned: Bool, at: Int64) async throws -> [Int64]?
   func favourites(limit: Int) async throws -> [Favourite]
   func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?)
   /// "Chat about these": a new chat with the chosen chats' conversations as its context.
@@ -338,6 +342,20 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     var m = try decode(Message.self, data, key: "message")
     m.chatId = chatId
     return m
+  }
+
+  // feature: chats.sync.pins_favourites
+  public func setFavourite(chatId: Int64, messageId: Int64, on: Bool, at: Int64) async throws -> Message {
+    let path = "api/v1/chats/\(chatId)/messages/\(messageId)/favourite"
+    let r = on ? try request(path, method: "POST", json: ["at": at]) : try request(path, method: "DELETE", query: [URLQueryItem(name: "at", value: String(at))])
+    var m = try decode(Message.self, try await call(r), key: "message")
+    m.chatId = chatId
+    return m
+  }
+
+  public func setPin(chatId: Int64, pinned: Bool, at: Int64) async throws -> [Int64]? {
+    let data = try await call(try request("api/v1/pins/\(chatId)", method: "PUT", json: ["pinned": pinned, "at": at] as [String: Any]))
+    return try decode([Int64].self, data, key: "chatIds")
   }
 
   public func favourites(limit: Int) async throws -> [Favourite] {

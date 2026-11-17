@@ -31,13 +31,15 @@ public final class Store {
   public private(set) var live = false
   public private(set) var botConnected = true
   public internal(set) var lastError: String?
-  public private(set) var favourites: [Favourite] = []
+  public internal(set) var favourites: [Favourite] = []
   /// Cards being answered right now (their buttons show progress and do not take a second tap).
   public private(set) var answering: Set<String> = []
   /// Chats whose earlier page is being fetched (scrolling to the top asks once).
   public internal(set) var loadingOlder: Set<Int64> = []
   /// What is typed but not sent, per chat (kept across chat switches and restarts).
   @ObservationIgnored public var drafts = Drafts(url: nil)
+  /// Pins and stars made here that the server has not taken yet (PinsSync.swift).
+  @ObservationIgnored public var changes = PendingChanges(url: nil)
   public let session: Session
 
   @ObservationIgnored public let backend: Backend
@@ -114,7 +116,7 @@ public final class Store {
       list += chats.filter { localNew.contains($0.id) && !listed.contains($0.id) }
       localNew.formIntersection(chats.map(\.id))
       localNew.subtract(listed)
-      place(list)
+      place(list.map(withPendingPin))
       lastError = nil
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
     if let v = try? await backend.folders() { apply(.folders(v)) }
@@ -123,6 +125,7 @@ public final class Store {
   private func sorted(_ list: [Chat]) -> [Chat] {
     list.filter { !$0.archived }.sorted { a, b in
       if a.pinned != b.pinned { return a.pinned }
+      if a.pinned, a.pinRank != b.pinRank { return a.pinRank < b.pinRank }
       return a.updatedAt > b.updatedAt
     }
   }
@@ -175,7 +178,11 @@ public final class Store {
   }
 
   private func catchUp() async {
+    // Pins and stars made while offline first, so the lists fetched next already have them.
+    await sendPendingChanges()
     await refresh()
+    // feature: chats.sync.pins_favourites
+    await loadFavourites()
     await loadBackground()
     // The open chat's newest messages again: one can change after a newer one exists (files added to an earlier reply).
     if let open = visibleChatId { await recheck(open, catchingUp: true) }
@@ -207,10 +214,11 @@ public final class Store {
         Task { try? await backend.markRead(chatId: chat.id, messageId: last) }
       }
       var list = (chats + archived).filter { $0.id != chat.id }
-      list.append(chat)
+      list.append(withPendingPin(chat))
       place(list)
     case .chatDeleted(let id):
       chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
+      favourites.removeAll { $0.chatId == id }
       background = background.filter { $0.value.chatId != id }
       finishedRuns.forget(chatId: id)
     case .message(let m):
@@ -238,6 +246,9 @@ public final class Store {
       }
     case .messagesDeleted(let chatId, let ids):
       messages[chatId]?.removeAll { ids.contains($0.id) }
+      if favourites.contains(where: { $0.chatId == chatId && ids.contains($0.message.id) }) {
+        favourites.removeAll { $0.chatId == chatId && ids.contains($0.message.id) }
+      }
     case .typing(let chatId, let active):
       if active { typing.insert(chatId) } else { typing.remove(chatId) }
     case .activity(let a):
@@ -250,6 +261,8 @@ public final class Store {
       suggestions = v.suggestions
       for p in pendingReview { applyLocally(p.item, p.action) }
     case .inbox(let id): onInbox?(id); onInboxNotify?(id)
+    case .pins(let order): applyPins(order)
+    case .favourite(let f): applyFavourite(f)
     case .unknown: break
     }
   }
@@ -724,17 +737,8 @@ public final class Store {
     }
   }
 
-  public func setFavourite(_ m: Message, _ on: Bool) async {
-    guard m.id > 0 else { return }
-    do {
-      let updated = try await backend.setFavourite(chatId: m.chatId, messageId: m.id, on: on)
-      if let i = messages[m.chatId]?.firstIndex(where: { $0.id == m.id }) { messages[m.chatId]?[i].favourite = updated.favourite }
-      await loadFavourites()
-    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
-  }
-
   public func loadFavourites() async {
-    do { favourites = try await backend.favourites(limit: 200) }
+    do { favourites = withPendingStars(try await backend.favourites(limit: 200)) }
     catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
   }
 

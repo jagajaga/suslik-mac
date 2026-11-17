@@ -268,7 +268,6 @@ public extension Store {
   }
 
   func rename(_ chatId: Int64, to title: String) async { await update(chatId, ChatPatch(title: title)) }
-  func setPinned(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(pinned: on)) }
   func setMuted(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(muted: on)) }
   // feature: chats.archive
   func setArchived(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(archived: on)) }
@@ -408,7 +407,6 @@ public extension Store {
     if !byPatch.isEmpty { await update(byPatch, ChatPatch(markedUnread: false)) }
   }
 
-  func setPinned(_ ids: [Int64], _ on: Bool) async { await update(ids, ChatPatch(pinned: on)) }
   func setMuted(_ ids: [Int64], _ on: Bool) async { await update(ids, ChatPatch(muted: on)) }
   func setArchived(_ ids: [Int64], _ on: Bool) async { await update(ids, ChatPatch(archived: on)) }
 

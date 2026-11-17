@@ -246,6 +246,12 @@ features:
     title: "Favourite messages; Favourites list"
     android: done
     mac: done
+  - id: chats.sync.pins_favourites
+    title: "Pinned chats (in their order) and favourite messages are the same on every device, at once, also after offline changes"
+    android: missing
+    mac: done
+    deferred: "Android lands next (suslik-android feat/sync-pins-favourites)"
+    notes: "Gateway: chats.pin_rank, GET/PUT /api/v1/pins, events pins and favourite, newest change wins per item (at)"
   - id: chat.export
     title: "Export a chat or a message as text or picture"
     android: done
@@ -327,9 +333,9 @@ features:
     mac: done
   - id: meetings.voice_naming_progress
     title: "Naming a voice shows its progress: the picked name at once on the row, steps (saving, learning, comparing k of N voices, updating k of K meetings) in the meeting header, Voices to Name and the person page; survives leaving and restarting; ends with \"Named in N meetings\" and what else changed, or an error with Retry and the old name back"
-    android: missing
+    android: done
     mac: done
-    deferred: "android in progress (feat/voice-naming-progress)"
+    android_notes: "the existing progress sheet still opens after a pick; added: picked name + spinner + step on the speaker / Voices to name row, a bar under the transcript player and on Summary, People, Voices to name and the person page (Review / Undo / Retry), app-wide store (sus VoiceNaming) saved across restarts, adoption from /v1/voices/tasks"
     notes: "Meeting Sync voice tasks (?async=true, /v1/voices/tasks); the gateway adds `asked` (meeting, speaker, person) to them, docs/API.md Naming a voice"
   - id: people
     title: "People list with voices to name"
