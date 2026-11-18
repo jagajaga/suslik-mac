@@ -206,6 +206,9 @@ final class Sections {
   var meetingsError: String?
   var summaries: [String: String] = [:]
   var meetingSelection: Set<String> = []
+  /// Meetings to save or share as Markdown files: RootView shows the sheet that asks what to put in them.
+  /// feature: meetings.export
+  var exportRequest: MeetingExportUI.Request?
   var recordingTab: RecordingTab = .summary
   /// A moment to open a recording at (a search hit in its transcript): the transcript, played from there. feature: search.universal
   var meetingSeek: MeetingSeek?

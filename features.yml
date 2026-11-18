@@ -315,6 +315,13 @@ features:
     title: "Files: every file, filters, open, share, select, zip, show in chat"
     android: done
     mac: done
+  - id: files.sort_search
+    title: "Files: sort, list view, search by name/chat/content, filter chips, date groups"
+    android: done
+    mac: missing
+    android_notes: "header ⋮ Sort by… (Telegram X radio sheet), chips Kind/Chat/Date/From, find merge with content snippets, date headers; chat info Files tab has chips and a sort chip, no search"
+    deferred: "Mac in progress (suslik-mac feat/files-sort-search)"
+    notes: "Gateway: /api/v1/files type field and filter; find types=file matches content (text files, PDFs via pdftotext) and chat titles, items carry chatTitle and messageId"
   - id: inbox
     title: "Inbox of bot notifications: unread, dismiss, mark read, reply, buttons"
     android: done
@@ -328,10 +335,10 @@ features:
     android: done
     mac: done
   - id: meetings.export
-    title: "Save meeting summaries (and transcripts) as Markdown files, one or several at once"
-    android: missing
+    title: "Save or share meetings as Markdown files: summary and/or transcript, a file each or all in one, one or several at once"
+    android: done
     mac: done
-    deferred: "Android: next (share sheet with the Markdown file)"
+    android_notes: "shares through the Android share sheet (selection header, meeting page menu); no save to a folder"
   - id: meetings.upload
     title: "Upload meeting recordings from this device"
     android: done

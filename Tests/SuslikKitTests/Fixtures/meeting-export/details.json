@@ -1,0 +1,63 @@
+[
+  {
+    "id": "rec_a",
+    "title": "Kick-off: plan/review?",
+    "meeting_start": "2026-11-17T10:03:12",
+    "duration_s": 3725.9,
+    "place_detail": {"label": "Cambridge, UK", "lat": 52.2, "lng": 0.12},
+    "audio": "/v1/recordings/rec_a/audio",
+    "speakers": [
+      {"speaker": 0, "label": "Adrian", "person": "owner", "named": true},
+      {"speaker": 1, "label": "Silas Merton", "person": "p_silas", "named": true, "voice": "v_1"},
+      {"speaker": 2, "label": "Silas Merton", "person": "p_silas", "named": true, "voice": "v_2"},
+      {"speaker": 3, "named": false, "voice": "v_3", "guess": {"name": "Conrad", "confidence": 0.8}}
+    ],
+    "summary": {
+      "title": "Ignored when the meeting has a title",
+      "description": "  Adrian and Silas went through the quarter's plan: what to start with, who owns what.\n\n",
+      "key_points": ["Start with item 1", {"name": "Hire two people by March"}, "", 42],
+      "decisions": ["Item 2 goes first", {"label": "no name: left out"}],
+      "action_items": [
+        {"task": "One-page plan", "owner": "Adrian", "due": "Fri"},
+        {"task": "Send the list", "owner": "Silas Merton"},
+        {"task": "Book the room", "due": "2026-11-20"},
+        {"task": "Read the Dr. Watt notes", "owner": null, "due": ""},
+        "Plain string item"
+      ]
+    },
+    "turns": [
+      {"speaker": 0, "start": 0.4, "end": 5.2, "text": "Let's start with the plan."},
+      {"speaker": 1, "start": 65.99, "end": 70, "text": "Agreed — item 1 first."},
+      {"speaker": 3, "start": 599.5, "end": 610, "text": "Can I add something?"},
+      {"speaker": 7, "start": 3600, "end": 3605, "text": "Someone the detail does not list."},
+      {"speaker": 2, "start": 3725.9, "end": 3726, "text": "Thanks, bye!"}
+    ]
+  },
+  {
+    "id": "rec_ceo",
+    "title": "  ",
+    "meeting_start": "2026-11-16T18:30:00+01:00",
+    "duration_s": null,
+    "place": {"label": "   "},
+    "speakers": [
+      {"speaker": 0, "label": "Ульяна", "owner": false, "person": "owner"},
+      {"speaker": 1, "label": "Адриан", "owner": true}
+    ],
+    "summary": {"title": "Еженедельная встреча отдела продаж: итоги*", "description": "", "key_points": [], "decisions": null, "action_items": []},
+    "turns": [
+      {"speaker": 1, "start": 2.0, "end": 9.0, "text": "Добрый вечер, начнём."},
+      {"speaker": 0, "start": 12.75, "end": 30, "text": "Выручка за неделю выросла на 12%."},
+      {"start": 40, "end": 41, "text": "A line without a speaker is left out."}
+    ]
+  },
+  {
+    "id": "rec_a2",
+    "title": "Kick-off: plan/review?",
+    "meeting_start": "2026-11-17T15:45:00.250000",
+    "duration_s": 0,
+    "place": {"label": "Zoom"},
+    "speakers": [],
+    "summary": {"description": "Second part of the kick-off, after lunch.", "key_points": ["Budget agreed"]},
+    "turns": []
+  }
+]

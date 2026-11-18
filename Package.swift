@@ -24,7 +24,8 @@ let package = Package(
                                                      .product(name: "TGUIKit", package: "TGUIKit")], resources: [.process("Resources")]),
     // End-to-end check of the client against a real gateway (a throwaway test account).
     .executableTarget(name: "SuslikCheck", dependencies: ["SuslikKit"]),
-    .testTarget(name: "SuslikKitTests", dependencies: ["SuslikKit"]),
+    // Fixtures: read by path (#filePath); the meeting-export golden files are shared with the Android app's tests.
+    .testTarget(name: "SuslikKitTests", dependencies: ["SuslikKit"], exclude: ["Fixtures"]),
     // The app's own logic that needs AppKit (the chat list's row layouts): the app target, tested in place.
     .testTarget(name: "SuslikTests", dependencies: ["Suslik", .product(name: "TGUIKit", package: "TGUIKit")]),
   ]
