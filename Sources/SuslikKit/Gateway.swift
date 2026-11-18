@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import ImageIO
+import Synchronization
 
 public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var status: Int
@@ -87,9 +88,13 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func cancelBackground(id: String) async throws -> BackgroundWork
   /// Live events until the stream ends or fails; the caller reconnects.
   func events() -> AsyncThrowingStream<LiveEvent, Error>
+  /// Checks the live stream now (the Mac woke up, the app came to the front): a stream that no longer answers ends.
+  func checkLive() async
 }
 
 public extension Backend {
+  func checkLive() async {}
+
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
     try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt)
   }
@@ -103,10 +108,26 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   public let base: URL
   let token: String?
   private let session: URLSession
+  let heartbeat: Heartbeat
+  /// The live stream's socket while it is open (checkLive pings it).
+  private let liveSocket = Mutex<URLSessionWebSocketTask?>(nil)
 
-  public init(server: String, token: String?) {
+  /// How the live stream finds out it is dead. A connection the server dropped while the Mac slept, or that a router
+  /// forgot, gives no error and no close: the socket just never hears another event, and the app only listens. So
+  /// the stream pings the server [every] seconds and ends when a pong takes longer than [timeout]; the store then
+  /// reconnects. Without it the owner's Mac sat on such a socket for hours: no "Thinking…", no "typing…", replies
+  /// only when he opened the chat again (the gateway had no socket of his at all).
+  public struct Heartbeat: Sendable {
+    public var every: Double
+    public var timeout: Double
+    public init(every: Double, timeout: Double) { self.every = every; self.timeout = timeout }
+    public static let standard = Heartbeat(every: 15, timeout: 10)
+  }
+
+  public init(server: String, token: String?, heartbeat: Heartbeat = .standard) {
     base = URL(string: server.hasSuffix("/") ? String(server.dropLast()) : server)!
     self.token = token
+    self.heartbeat = heartbeat
     let cfg = URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = 30
     cfg.waitsForConnectivity = false
@@ -431,8 +452,10 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       req = http
     } catch { return AsyncThrowingStream { $0.finish(throwing: error) } }
     let task = session.webSocketTask(with: req)
+    let heartbeat = heartbeat
     return AsyncThrowingStream { cont in
       task.resume()
+      liveSocket.withLock { $0 = task }
       @Sendable func receive() {
         task.receive { result in
           switch result {
@@ -449,9 +472,46 @@ public final class GatewayClient: Backend, @unchecked Sendable {
         }
       }
       receive()
-      cont.onTermination = { _ in task.cancel(with: .goingAway, reason: nil) }
+      let beat = Task {
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(heartbeat.every))
+          if Task.isCancelled { return }
+          if await !Self.answers(task, within: heartbeat.timeout) {
+            task.cancel(with: .goingAway, reason: nil)
+            cont.finish(throwing: URLError(.timedOut))
+            return
+          }
+        }
+      }
+      cont.onTermination = { [weak self] _ in
+        beat.cancel()
+        task.cancel(with: .goingAway, reason: nil)
+        self?.liveSocket.withLock { if $0 === task { $0 = nil } }
+      }
     }
   }
+
+  public func checkLive() async {
+    guard let task = liveSocket.withLock({ $0 }) else { return }
+    // Ending the socket fails its pending receive: the stream ends and the store reconnects.
+    if await !Self.answers(task, within: heartbeat.timeout) { task.cancel(with: .goingAway, reason: nil) }
+  }
+
+  /// Whether the server answers a ping on [task] within [seconds].
+  static func answers(_ task: URLSessionWebSocketTask, within seconds: Double) async -> Bool {
+    await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+      let once = ResumeOnce(c)
+      task.sendPing { error in once.resume(error == nil) }
+      DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.resume(false) }
+    }
+  }
+}
+
+/// A continuation resumed by whichever comes first (a pong or the deadline), once.
+private final class ResumeOnce: Sendable {
+  private let c: Mutex<CheckedContinuation<Bool, Never>?>
+  init(_ c: CheckedContinuation<Bool, Never>) { self.c = Mutex(c) }
+  func resume(_ value: Bool) { c.withLock { $0.take() }?.resume(returning: value) }
 }
 
 public extension Backend {

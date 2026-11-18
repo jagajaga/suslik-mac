@@ -174,6 +174,13 @@ public final class Store {
     }
   }
 
+  /// The Mac woke up or the app came to the front: a live stream that no longer answers is replaced now, not at the
+  /// next heartbeat (GatewayClient.Heartbeat).
+  public func checkLive() {
+    guard started else { return }
+    Task { await backend.checkLive() }
+  }
+
   /// Replies a catch-up fetched already finished, whose live event (held back while the catch-up ran) has not come
   /// yet: that event still makes them read or unread. Without it a reply finished during a catch-up was neither (the
   /// chat on screen kept its unread count, a chat in the background got none): on GitHub's slower Macs every time,
