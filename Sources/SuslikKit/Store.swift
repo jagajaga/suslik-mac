@@ -36,8 +36,16 @@ public final class Store {
   public private(set) var answering: Set<String> = []
   /// Chats whose earlier page is being fetched (scrolling to the top asks once).
   public internal(set) var loadingOlder: Set<Int64> = []
-  /// What is typed but not sent, per chat (kept across chat switches and restarts).
-  @ObservationIgnored public var drafts = Drafts(url: nil)
+  /// What is typed but not sent, per chat (kept across chat switches and restarts; the same on every device: DraftSync).
+  @ObservationIgnored public var drafts = Drafts(url: nil) { didSet { hookDrafts() } }
+  /// When each chat's draft last changed and whether the server has it (DraftSync.swift).
+  @ObservationIgnored public var draftClock = DraftClock(url: nil)
+  /// Bumped when another device's draft replaced a chat's draft here: an open composer shows it.
+  public internal(set) var draftArrivals: [Int64: Int] = [:]
+  @ObservationIgnored var draftTimers: [Int64: Task<Void, Never>] = [:]
+  /// The chat whose composer has the keyboard, and when he last typed in each chat's composer.
+  @ObservationIgnored public internal(set) var composerFocus: Int64?
+  @ObservationIgnored var lastLocalEdit: [Int64: Date] = [:]
   /// Pins and stars made here that the server has not taken yet (PinsSync.swift).
   @ObservationIgnored public var changes = PendingChanges(url: nil)
   public let session: Session
@@ -71,6 +79,7 @@ public final class Store {
     self.backend = backend
     self.outbox = outbox
     self.finishedRuns = finishedRuns
+    hookDrafts()
   }
 
   /// The steps the bot went through for a reply, if this Mac saw them.
@@ -180,6 +189,9 @@ public final class Store {
   private func catchUp() async {
     // Pins and stars made while offline first, so the lists fetched next already have them.
     await sendPendingChanges()
+    // feature: chats.sync.drafts
+    // Drafts changed while offline too (the `drafts` snapshot that follows `hello` merges the rest).
+    await sendPendingDrafts()
     await refresh()
     // feature: chats.sync.pins_favourites
     await loadFavourites()
@@ -218,6 +230,7 @@ public final class Store {
       place(list)
     case .chatDeleted(let id):
       chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
+      forgetDraft(id)
       favourites.removeAll { $0.chatId == id }
       background = background.filter { $0.value.chatId != id }
       finishedRuns.forget(chatId: id)
@@ -261,6 +274,8 @@ public final class Store {
       suggestions = v.suggestions
       for p in pendingReview { applyLocally(p.item, p.action) }
     case .inbox(let id): onInbox?(id); onInboxNotify?(id)
+    case .draft(let d): applyRemoteDraft(d)
+    case .drafts(let list): applyDraftSnapshot(list)
     case .pins(let order): applyPins(order)
     case .favourite(let f): applyFavourite(f)
     case .unknown: break
@@ -581,35 +596,41 @@ public final class Store {
 
   // MARK: comments on selected text
 
-  /// Pending comments per chat, oldest first; kept in Application Support so they survive a restart (as on the phone).
-  public private(set) var comments: [Int64: [TextComment]] = Store.loadComments()
+  /// Pending comments per chat, oldest first: part of the chat's draft (DraftSync.swift), the same on every device, and
+  /// kept on this Mac too (useComments) so they survive a restart offline.
+  public internal(set) var comments: [Int64: [TextComment]] = [:]
+  @ObservationIgnored private var commentsURL: URL?
+  /// When the comments file was last written before this launch (ms): the time of comments kept from before sync.
+  @ObservationIgnored public private(set) var commentsSavedAt: Int64?
 
-  private static var commentsURL: URL {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/comments.json")
+  /// The app's file of pending comments (Application Support/Suslik/comments.json); without one they stay in memory (demo
+  /// launches and tests never touch the owner's file).
+  public func useComments(url: URL?) {
+    commentsURL = url
+    guard let url, let d = try? Data(contentsOf: url), let list = try? JSONDecoder().decode([TextComment].self, from: d) else { return }
+    comments = Dictionary(grouping: list, by: \.chatId)
+    let date = try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+    commentsSavedAt = date.map { Int64($0.timeIntervalSince1970 * 1000) }
   }
 
-  private static func loadComments() -> [Int64: [TextComment]] {
-    guard let d = try? Data(contentsOf: commentsURL), let list = try? JSONDecoder().decode([TextComment].self, from: d) else { return [:] }
-    return Dictionary(grouping: list, by: \.chatId)
-  }
-
-  private func saveComments() {
+  func saveComments() {
+    guard let url = commentsURL else { return }
     let all = comments.values.flatMap { $0 }
-    try? FileManager.default.createDirectory(at: Store.commentsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? JSONEncoder().encode(all).write(to: Store.commentsURL, options: .atomic)
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? JSONEncoder().encode(all).write(to: url, options: .atomic)
   }
 
-  public func addComment(_ c: TextComment) { comments[c.chatId, default: []].append(c); saveComments() }
+  public func addComment(_ c: TextComment) { comments[c.chatId, default: []].append(c); saveComments(); draftEdited(c.chatId, now: true) }
 
   public func updateComment(_ c: TextComment) {
     guard let i = comments[c.chatId]?.firstIndex(where: { $0.id == c.id }) else { return }
-    comments[c.chatId]?[i] = c; saveComments()
+    comments[c.chatId]?[i] = c; saveComments(); draftEdited(c.chatId, now: true)
   }
 
   public func removeComment(_ c: TextComment) {
     comments[c.chatId]?.removeAll { $0.id == c.id }
     if comments[c.chatId]?.isEmpty == true { comments[c.chatId] = nil }
-    saveComments()
+    saveComments(); draftEdited(c.chatId, now: true)
   }
 
   public func send(chatId: Int64, text: String, files: [URL] = [], replyTo: ReplyTo? = nil, mentions: [Mention] = []) {
@@ -624,6 +645,12 @@ public final class Store {
       said = MentionText.moved(said, note: note, into: trimmed)
       comments[chatId] = nil; saveComments()
     }
+    // feature: chats.sync.drafts
+    // The gateway clears the chat's draft as of this send (draftAt) on every device. A text sent empties the draft here
+    // too (whoever sent it), so the words just sent are never offered back as a newer draft; a voice note or files alone
+    // leave the typed text. What the composer holds after it follows after the typing pause.
+    if !trimmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { drafts.set(ChatDraft(), for: chatId) }
+    draftEdited(chatId)
     guard !trimmed.isEmpty || !files.isEmpty else { return }
     // Up to 20 files go with the words; the rest wait as a failed message whose Resend sends them as the next one.
     let first = Array(files.prefix(PendingSend.maxFiles)), rest = Array(files.dropFirst(PendingSend.maxFiles))
@@ -700,7 +727,7 @@ public final class Store {
       do {
         try await uploadFiles(&p)
         let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt,
-                                       mentions: p.mentions ?? [])
+                                       mentions: p.mentions ?? [], draftAt: Int64(p.createdAt * 1000))
         outbox.remove(clientId: p.clientId)
         apply(.message(m))
       } catch let e as GatewayError where !e.isNetwork && e.status < 500 {

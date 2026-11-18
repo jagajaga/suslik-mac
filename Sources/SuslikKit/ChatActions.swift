@@ -54,6 +54,15 @@ public struct ChatDraft: Codable, Hashable, Sendable {
 
   public var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty && replyTo == nil }
 
+  /// What the draft says, without what the server adds to a mention (its type and link): two drafts that say the same
+  /// are the same draft (the composer gives its mentions back without the server's links).
+  public func sameContent(as other: ChatDraft?) -> Bool {
+    guard let other else { return isEmpty }
+    func key(_ m: [Mention]?) -> [String] { (m ?? []).map { "\($0.ref)|\($0.label)|\($0.offset)|\($0.length)|\($0.t ?? -1)" } }
+    return text == other.text && files == other.files && replyTo == other.replyTo && (replyTo == nil || replyQuote == other.replyQuote)
+      && key(mentions) == key(other.mentions)
+  }
+
   /// What the chat row shows after "Draft:".
   public var preview: String {
     let t = Markdown.preview(text, limit: 120)
@@ -64,14 +73,21 @@ public struct ChatDraft: Codable, Hashable, Sendable {
 }
 
 // feature: chat.drafts
-/// Drafts per chat, on this Mac only (Application Support/Suslik/drafts.json); nil url keeps them in memory.
+/// Drafts per chat, kept on this Mac (Application Support/Suslik/drafts.json; nil url keeps them in memory) and the same
+/// on every device through the gateway (DraftSync.swift: the Store hears each edit through [onEdit]).
 @MainActor @Observable
 public final class Drafts {
   public private(set) var all: [Int64: ChatDraft] = [:]
   @ObservationIgnored private let url: URL?
+  /// When the file was last written before this launch (ms): the time of drafts kept from before they were synced.
+  @ObservationIgnored public let savedAt: Int64?
+  /// Called with the chat of every edit made here (not for drafts that came from the server).
+  @ObservationIgnored public var onEdit: (@MainActor (Int64) -> Void)?
 
   public init(url: URL?) {
     self.url = url
+    let date = url.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
+    savedAt = date.map { Int64($0.timeIntervalSince1970 * 1000) }
     if let url, let d = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode([String: ChatDraft].self, from: d) {
       for (k, v) in saved { if let id = Int64(k), !v.isEmpty { all[id] = v } }
     }
@@ -79,12 +95,21 @@ public final class Drafts {
 
   public subscript(chatId: Int64) -> ChatDraft? { all[chatId] }
 
-  /// Keeps [draft] for the chat; an empty one removes it.
+  /// Keeps [draft] for the chat (an edit made here); an empty one removes it.
   public func set(_ draft: ChatDraft, for chatId: Int64) {
+    guard keep(draft, for: chatId) else { return }
+    onEdit?(chatId)
+  }
+
+  /// The draft another device made (DraftSync.swift): kept, but not an edit of this Mac.
+  public func setFromServer(_ draft: ChatDraft, for chatId: Int64) { _ = keep(draft, for: chatId) }
+
+  private func keep(_ draft: ChatDraft, for chatId: Int64) -> Bool {
     let next: ChatDraft? = draft.isEmpty ? nil : draft
-    guard all[chatId] != next else { return }
+    guard !(next ?? ChatDraft()).sameContent(as: all[chatId]) else { return false }
     all[chatId] = next
     save()
+    return true
   }
 
   public func remove(_ chatId: Int64) { set(ChatDraft(), for: chatId) }

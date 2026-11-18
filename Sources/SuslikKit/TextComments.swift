@@ -13,12 +13,19 @@ public struct TextComment: Codable, Hashable, Sendable, Identifiable {
   /// The commented message's date (seconds) and whether the bot wrote it.
   public var messageDate: TimeInterval
   public var fromBot: Bool
+  /// Where the fragment is in the message's text, as the phone marks it (kept so its highlight survives the Mac).
+  public var start: Int?
+  public var end: Int?
+  /// When it was written (ms), as the phone keeps it.
+  public var savedAt: Int64?
 
-  public init(chatId: Int64, messageId: Int64, quote: String, text: String, messageDate: TimeInterval, fromBot: Bool) {
-    self.id = UUID().uuidString
+  public init(id: String = UUID().uuidString, chatId: Int64, messageId: Int64, quote: String, text: String, messageDate: TimeInterval,
+              fromBot: Bool, start: Int? = nil, end: Int? = nil, savedAt: Int64? = nil) {
+    self.id = id
     self.chatId = chatId; self.messageId = messageId
     self.quote = String(quote.prefix(TextComment.maxQuote)); self.text = text
     self.messageDate = messageDate; self.fromBot = fromBot
+    self.start = start; self.end = end; self.savedAt = savedAt
   }
 
   public static let maxQuote = 4000

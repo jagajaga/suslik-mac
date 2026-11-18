@@ -40,7 +40,7 @@ struct SidebarView: View {
         ForEach(visible) { chat in
           ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
                   background: store.isWorkingInBackground(chat.id),
-                  draft: selection == chat.id ? nil : store.drafts[chat.id]).tag(chat.id)
+                  draft: selection == chat.id ? nil : store.listDraft(chat.id)).tag(chat.id)
             // Drag a chat onto a folder in the first column to put it there.
             .draggable(chat.dragURL) {
               Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }

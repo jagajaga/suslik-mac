@@ -40,6 +40,9 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?) async throws -> Message
   /// The same with the @-mentions in [text] (backends without them drop the mentions).
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message
+  /// The same, saying when the composer was emptied by it (ms): the chat's draft as of then goes on every device
+  /// (DraftSync.swift; backends without drafts ignore it).
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention], draftAt: Int64) async throws -> Message
   func createChat(title: String?) async throws -> Chat
   /// PATCH /api/v1/chats/:id (rename, archive, pin, mute, mark unread); the chat as it is now.
   func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat
@@ -59,6 +62,11 @@ public protocol Backend: SectionsBackend, AccountBackend {
   /// Pins (to the top) or unpins as of [at] (ms); the pinned chats in order, or nil when the backend has no order.
   func setPin(chatId: Int64, pinned: Bool, at: Int64) async throws -> [Int64]?
   func favourites(limit: Int) async throws -> [Favourite]
+  /// Unsent drafts (DraftSync.swift): every chat's (GET /api/v1/drafts), set one as of [at] (PUT), clear one (DELETE);
+  /// each answers with the draft that holds on the server after it.
+  func drafts() async throws -> [RemoteDraft]
+  func putDraft(chatId: Int64, _ draft: DraftBody, at: Int64) async throws -> RemoteDraft
+  func clearDraft(chatId: Int64, at: Int64) async throws -> RemoteDraft
   func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?)
   /// "Chat about these": a new chat with the chosen chats' conversations as its context.
   func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat
@@ -84,6 +92,10 @@ public protocol Backend: SectionsBackend, AccountBackend {
 public extension Backend {
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
     try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt)
+  }
+
+  func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention], draftAt: Int64) async throws -> Message {
+    try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt, mentions: mentions)
   }
 }
 
@@ -234,7 +246,12 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   }
 
   public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
+    try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt, mentions: mentions, draftAt: 0)
+  }
+
+  public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention], draftAt: Int64) async throws -> Message {
     var body: [String: Any] = ["clientId": clientId, "text": text, "attachments": fileIds]
+    if draftAt > 0 { body["draftAt"] = draftAt }
     let ok = MentionText.valid(mentions, in: text)
     if !ok.isEmpty { body["mentions"] = ok.map(\.sendJSON) }
     if let prompt, !prompt.isEmpty { body["prompt"] = prompt }
@@ -356,6 +373,21 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   public func setPin(chatId: Int64, pinned: Bool, at: Int64) async throws -> [Int64]? {
     let data = try await call(try request("api/v1/pins/\(chatId)", method: "PUT", json: ["pinned": pinned, "at": at] as [String: Any]))
     return try decode([Int64].self, data, key: "chatIds")
+  }
+
+  // feature: chats.sync.drafts
+  public func drafts() async throws -> [RemoteDraft] {
+    try decode([RemoteDraft].self, try await call(try request("api/v1/drafts")), key: "drafts")
+  }
+
+  public func putDraft(chatId: Int64, _ draft: DraftBody, at: Int64) async throws -> RemoteDraft {
+    var json = draft.json
+    json["at"] = at
+    return try decode(RemoteDraft.self, try await call(try request("api/v1/drafts/\(chatId)", method: "PUT", json: json)), key: "draft")
+  }
+
+  public func clearDraft(chatId: Int64, at: Int64) async throws -> RemoteDraft {
+    try decode(RemoteDraft.self, try await call(try request("api/v1/drafts/\(chatId)", method: "DELETE", query: [URLQueryItem(name: "at", value: String(at))])), key: "draft")
   }
 
   public func favourites(limit: Int) async throws -> [Favourite] {

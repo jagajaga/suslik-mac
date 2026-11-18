@@ -163,10 +163,17 @@ struct ChatView: View {
       }
     }
     .onChange(of: currentDraft) { _, d in store.drafts.set(d, for: chat.id) }
+    // feature: chats.sync.drafts
+    // Another device's draft for this chat (the store took it only because he is not typing here): the composer shows it.
+    .onChange(of: store.draftArrivals[chat.id]) { _, _ in takeServerDraft() }
     .onChange(of: store.messages[chat.id]?.count, initial: true) { _, _ in
       if replyTo == nil, let rid = draftReplyId, let m = timeline.first(where: { $0.id == rid }) { replyTo = m; draftReplyId = nil }
     }
-    .onDisappear { if store.visibleChatId == chat.id { store.visibleChatId = nil } }
+    .onDisappear {
+      if store.visibleChatId == chat.id { store.visibleChatId = nil }
+      // Leaving the chat: its draft goes to the other devices now, not after the typing pause.
+      store.composerFocused(chat.id, false)
+    }
   }
 
   private func dialogs(_ v: some View) -> some View {
@@ -312,7 +319,8 @@ struct ChatView: View {
           } else {
             Composer(text: $draft, mentions: $draftMentions, files: $files, replyTo: $replyTo, readOnly: chat.readOnly,
                      hasComments: !(store.comments[chat.id]?.isEmpty ?? true), chatId: chat.id, picker: mentionPicker,
-                     control: composerControl, spot: $mentionSpot, revision: draftRevision, send: send,
+                     control: composerControl, spot: $mentionSpot, revision: draftRevision,
+                     focusChanged: { store.composerFocused(chat.id, $0) }, send: send,
                      editLast: { store.takeBackLastWithMentions(chat.id) }, sendVoice: sendVoice)
               .padding(.horizontal, 20).padding(.bottom, 14)
               .frame(maxWidth: 900)
@@ -421,6 +429,19 @@ struct ChatView: View {
     let r = replyTo.map { ReplyTo(messageId: $0.id, quote: replyQuote) }
     store.send(chatId: chat.id, text: "", files: [url], replyTo: r)
     replyTo = nil; replyQuote = nil
+  }
+
+  /// The draft the store took from another device, into the composer (text, mentions and reply; his files stay).
+  private func takeServerDraft() {
+    let d = store.drafts[chat.id] ?? ChatDraft()
+    draft = d.text
+    draftMentions = d.mentions ?? []
+    if d.replyTo != (replyTo?.id ?? draftReplyId) {
+      replyTo = d.replyTo.flatMap { id in timeline.first { $0.id == id } }
+      draftReplyId = replyTo == nil ? d.replyTo : nil
+    }
+    replyQuote = d.replyTo == nil ? nil : d.replyQuote
+    draftRevision += 1
   }
 
   private func send() {
@@ -598,6 +619,8 @@ struct Composer: View {
   @Binding var spot: MentionSpot
   /// Changes when [text] was set from outside the field.
   var revision = 0
+  /// The field got (true) or lost the keyboard.
+  var focusChanged: (Bool) -> Void = { _ in }
   let send: () -> Void
   /// ↑ in the empty composer: the last message back for correcting.
   let editLast: () -> (text: String, mentions: [Mention], takenBack: Bool)?
@@ -665,6 +688,7 @@ struct Composer: View {
                           editing = last.takenBack
                           return (last.text, last.mentions)
                         },
+                        focusChanged: focusChanged,
                         attach: { files.append(contentsOf: $0) })
             .frame(height: fieldHeight)
             .padding(.vertical, max(0, (30 - ComposerField.lineHeight) / 2))
