@@ -222,6 +222,8 @@ public struct FileItem: Codable, Hashable, Sendable, Identifiable {
   public var messageId: Int64 = 0
   public var date: TimeInterval = 0
   public var from: String = "owner"
+  /// The gateway's kind of file (image, pdf, document, audio, video, archive, other); `fileType` reads it.
+  public var type: String?
   public var id: String { "\(fileId)-\(chatId)-\(messageId)" }
   public var isImage: Bool { mimeType.hasPrefix("image/") }
 
@@ -247,6 +249,7 @@ public struct FileItem: Codable, Hashable, Sendable, Identifiable {
     messageId = (try? c.decode(Int64.self, forKey: .messageId)) ?? 0
     date = (try? c.decode(TimeInterval.self, forKey: .date)) ?? 0
     from = (try? c.decode(String.self, forKey: .from)) ?? "owner"
+    type = try? c.decode(String.self, forKey: .type)
   }
 }
 

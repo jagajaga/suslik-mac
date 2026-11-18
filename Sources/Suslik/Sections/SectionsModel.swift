@@ -455,18 +455,3 @@ enum When {
     return sameYear ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.year().month(.abbreviated).day())
   }
 }
-
-/// Files by the day they were sent (newest day first; the order within a day is kept).
-enum FileDays {
-  static func group(_ files: [FileItem]) -> [(day: String, title: String, files: [FileItem])] {
-    var out: [(day: String, title: String, files: [FileItem])] = []
-    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
-    for file in files {
-      let d = Date(timeIntervalSince1970: file.date)
-      let key = file.date > 0 ? f.string(from: d) : "?"
-      if let i = out.firstIndex(where: { $0.day == key }) { out[i].files.append(file) }
-      else { out.append((key, file.date > 0 ? When.day(d) : "Earlier", [file])) }
-    }
-    return out
-  }
-}

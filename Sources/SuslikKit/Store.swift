@@ -842,55 +842,118 @@ public final class Store {
 }
 
 // feature: files
-/// Files: every file in the owner's chats, or one chat's, filtered by kind and name, a page at a time.
+// feature: files.sort_search
+/// Files: every file in the owner's chats, or one chat's. All of them are loaded (a few hundred), then searched,
+/// filtered, sorted and grouped on this Mac (FilesQuery), so each change answers at once; the server's search adds
+/// typo, layout and spelling matches and the files' text while he types.
 @MainActor @Observable
 public final class FilesModel {
-  public var kind: FileKind = .all
-  public var query = ""
-  public var chatId: Int64?
+  /// The search box: names and chat titles here at once, the server's search (content too) a moment later.
+  public var query = "" { didSet { if query != oldValue { hits = nil; refresh() } } }
+  public var filters = FileFilters() {
+    didSet {
+      guard filters != oldValue else { return }
+      refresh()
+      if filters.types.contains(.transcript), !oldValue.types.contains(.transcript) { Task { await loadTranscripts() } }
+    }
+  }
+  /// The order, kept on this Mac.
+  public var sort: FileSort { didSet { defaults.set(sort.stored, forKey: Self.sortKey); refresh() } }
+  /// Grid or list, kept on this Mac.
+  public var layout: FilesLayout { didSet { defaults.set(layout.rawValue, forKey: Self.layoutKey) } }
+  /// The chat whose files these are, for good (the inspector's), else nil.
+  public let scope: Int64?
   /// The chat's meetings, whose transcripts its Files show (nil: every meeting's, in the Files place).
   public var meetingIds: [String]?
-  public private(set) var items: [FileItem] = []
+  /// Every file loaded so far (all pages), newest first as the server sends them.
+  public private(set) var all: [FileItem] = []
+  /// Meeting transcripts, loaded when the Transcripts filter is on.
+  public private(set) var transcripts: [FileItem] = []
+  /// What the list shows, in order.
+  public private(set) var rows: [FileRow] = []
   public private(set) var loading = false
+  /// The server's search is running for the current query.
+  public private(set) var searching = false
   public private(set) var error: String?
-  @ObservationIgnored private var next: String?
+  /// The server's answer for `query` (nil until it comes): file id → where it matched.
+  public private(set) var hits: [String: FileHit]?
   @ObservationIgnored private var generation = 0
+  @ObservationIgnored private var searchGeneration = 0
   @ObservationIgnored private let backend: Backend
+  @ObservationIgnored private let defaults: UserDefaults
+  @ObservationIgnored public var now: () -> Date = { Date() }
+  static let sortKey = "files.sort", layoutKey = "files.layout"
 
-  public init(backend: Backend, chatId: Int64? = nil) { self.backend = backend; self.chatId = chatId }
+  public init(backend: Backend, chatId: Int64? = nil, defaults: UserDefaults = .standard) {
+    self.backend = backend; self.scope = chatId; self.defaults = defaults
+    sort = FileSort(stored: defaults.string(forKey: Self.sortKey) ?? FileSort.newest.stored)
+    layout = FilesLayout(rawValue: defaults.string(forKey: Self.layoutKey) ?? "") ?? .grid
+  }
 
-  public var hasMore: Bool { next != nil }
+  /// The chat shown: the inspector's for good, else the one picked in the Files place's chat list (a filter).
+  public var chatId: Int64? {
+    get { scope ?? filters.chatId }
+    set { if scope == nil { filters.chatId = newValue } }
+  }
 
-  /// From the top, for the current filters. A reload started later wins over an earlier one still running.
+  /// The rows under their date headers (one untitled group unless sorted by date).
+  public var groups: [FileGroup] { FileGroups.group(rows, sort: sort, now: now()) }
+
+  /// The removable chips for the filters (the inspector's own chat is no filter: it has no chip).
+  public func chips(chatTitle: (Int64) -> String?) -> [FileChip] { filters.chips(chatTitle: chatTitle) }
+
+  public func remove(_ chip: FileChip) { filters.remove(chip) }
+
+  /// Every file, a page at a time until the last (the first page shows at once). A reload started later wins.
   public func reload() async {
     generation += 1
     let g = generation
     loading = true
     defer { if g == generation { loading = false } }
     do {
-      if kind == .transcripts {
-        let list = try await backend.transcriptFiles(query: query, meetingIds: chatId == nil ? nil : meetingIds ?? [])
+      var list: [FileItem] = [], seen = Set<String>(), before: String?
+      for _ in 0..<40 {
+        let page = try await backend.files(kind: .all, query: "", chatId: scope, before: before, limit: 500)
         guard g == generation else { return }
-        items = list; next = nil; error = nil
-        return
+        for f in page.files where seen.insert(f.id).inserted { list.append(f) }
+        all = list
+        refresh()
+        before = page.next
+        if before == nil { break }
       }
-      let page = try await backend.files(kind: kind, query: query, chatId: chatId, before: nil, limit: 60)
-      guard g == generation else { return }
-      items = page.files; next = page.next; error = nil
+      error = nil
+      if filters.types.contains(.transcript) { await loadTranscripts() }
     } catch { if g == generation { self.error = (error as? GatewayError)?.message ?? error.localizedDescription } }
   }
 
-  public func loadMore() async {
-    guard let before = next, !loading else { return }
-    let g = generation
-    loading = true
-    defer { loading = false }
-    if let page = try? await backend.files(kind: kind, query: query, chatId: chatId, before: before, limit: 60), g == generation {
-      let seen = Set(items.map(\.id))
-      items += page.files.filter { !seen.contains($0.id) }
-      next = page.next
-    }
+  public func loadTranscripts() async {
+    guard let list = try? await backend.transcriptFiles(query: "", meetingIds: scope == nil ? nil : meetingIds ?? []) else { return }
+    transcripts = list
+    refresh()
   }
+
+  /// The server's search for the current query; an answer for an older query is dropped.
+  public func search() async {
+    let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    searchGeneration += 1
+    let g = searchGeneration
+    guard !q.isEmpty else { hits = nil; searching = false; return }
+    searching = true
+    defer { if g == searchGeneration { searching = false } }
+    guard let r = try? await backend.find(q, types: ["file"], limit: 50) else { return }
+    guard g == searchGeneration, q == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+    hits = FileHit.byFile(r)
+    refresh()
+  }
+
+  /// Applies the query, the filters and the order to what is loaded.
+  public func refresh() {
+    rows = FilesQuery.rows(all + (filters.types.contains(.transcript) ? transcripts : []), query: query, hits: hits,
+                           filters: filters, sort: sort, now: now())
+  }
+
+  /// The loaded files as a list of items (for selections), in the shown order.
+  public var items: [FileItem] { rows.map(\.item) }
 }
 
 public enum Mime {

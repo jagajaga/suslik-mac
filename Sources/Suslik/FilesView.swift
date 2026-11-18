@@ -3,6 +3,7 @@ import QuickLook
 import QuickLookThumbnailing
 import SwiftUI
 import SuslikKit
+import UniformTypeIdentifiers
 
 /// Downloaded files, kept in ~/Library/Caches/Suslik/files/<fileId>/<name> so Quick Look, Open, Share and Zip get
 /// a real file with its real name. One download per file at a time.
@@ -173,82 +174,56 @@ struct FileThumbnail: View {
 }
 
 // feature: files
-/// Every file in the owner's chats, or one chat's: a grid with kind filter, name search, Quick Look (Space or
-/// double-click), Open, Share, Save as Zip, and "Show in Chat".
+// feature: files.sort_search
+/// Every file in the owner's chats, or one chat's (the inspector): as icons or as a list with columns (Name · Chat ·
+/// Size · Date Added · Kind, each header sorts), searched as he types (names and chats at once, the server's search for
+/// typos and the files' text a moment later), filtered by kind, chat, date and sender (removable chips), grouped by
+/// date when in date order. Quick Look (Space or double-click), Open, Share, Save as Zip, Save As…, Show in Finder and
+/// Show in Chat work on the selection in both views.
 struct FilesBrowser: View {
   let store: Store
   @Bindable var model: FilesModel
-  /// The inspector's narrow version (one chat, no chat names).
+  /// The inspector's narrow version (one chat, no chat names, icons only).
   var compact = false
   @State private var selection: Set<String> = []
   @State private var preview: URL?
   @State private var previewItems: [URL] = []
   @State private var busy = false
+  @State private var customRange = false
   @FocusState private var gridFocused: Bool
 
+  init(store: Store, model: FilesModel, compact: Bool = false, selection: Set<String> = []) {
+    self.store = store; self.model = model; self.compact = compact
+    _selection = State(initialValue: selection)
+  }
+
   private var selected: [FileItem] { model.items.filter { selection.contains($0.id) } }
+  private var layout: FilesLayout { compact ? .grid : model.layout }
+  private var searching: Bool { !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
   var body: some View {
     VStack(spacing: 0) {
-      // As in Photos: the kinds as one segmented control (a menu when it does not fit), then the name search. The
-      // search stays in the view: a toolbar field that came and went with the Files place would churn the toolbar.
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 10) {
-          Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-          search.frame(minWidth: 160, maxWidth: 240)
-        }
-        VStack(spacing: 8) {
-          Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-          search
-        }
-        VStack(spacing: 8) {
-          Picker("Kind", selection: $model.kind) { ForEach(FileKind.allCases) { Text($0.title).tag($0) } }
-            .pickerStyle(.menu).fixedSize()
-          search
-        }
+      FilesHeader(model: model, compact: compact, chats: chatsWithFiles, customRange: $customRange)
+        .padding(.horizontal, compact ? 12 : 16).padding(.vertical, 10)
+      let chips = model.chips { id in store.chat(id)?.displayTitle ?? model.all.first { $0.chatId == id }?.chatTitle }
+      if !chips.isEmpty || searching {
+        FilesChipsBar(chips: chips, count: model.rows.count, searching: model.searching, compact: compact) { model.remove($0) }
+          .padding(.bottom, 8)
       }
-      .frame(maxWidth: .infinity)
-      .padding(.horizontal, compact ? 12 : 16).padding(.vertical, 10)
       Divider()
-      ScrollView {
-        // Grouped by day, as Photos and Finder's Recents do.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 120 : 160, maximum: 220), spacing: 14)], spacing: 16) {
-          ForEach(FileDays.group(model.items), id: \.day) { group in
-            Section {
-              ForEach(group.files) { f in
-                FileTile(file: f, backend: store.backend, selected: selection.contains(f.id), showChat: !compact && model.chatId == nil)
-                  .onTapGesture(count: 2) { if let r = TranscriptFile.recording(f.fileId) { openRecording(r) } else { quickLook(f) } }
-                  .simultaneousGesture(TapGesture().onEnded { tap(f) })
-                  .contextMenu { menu(for: f) }
-                  .onAppear { if f.id == model.items.last?.id { Task { await model.loadMore() } } }
-              }
-            } header: {
-              Text(group.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-            }
-          }
+      Group {
+        switch layout {
+        case .grid: grid
+        case .list: list
         }
-        .padding(16)
-      }
-      .focusable()
-      .focusEffectDisabled()
-      .focused($gridFocused)
-      .onKeyPress(.space) {
-        if let f = selected.first { quickLook(f); return .handled }
-        return .ignored
       }
       .overlay {
-        if model.items.isEmpty && !model.loading {
-          ContentUnavailableView(model.query.isEmpty ? "No files yet" : "No files match",
-                                 systemImage: model.query.isEmpty ? "folder" : "magnifyingglass",
-                                 description: Text(model.error ?? (model.query.isEmpty ? String(localized: "Files you and the bot send show up here.") : String(localized: "Try another name or kind."))))
-        }
+        if model.rows.isEmpty && !model.loading { empty }
       }
       if !selection.isEmpty {
         Divider()
         HStack(spacing: 10) {
-          Text("\(selection.count) selected").foregroundStyle(.secondary)
+          Text("\(selection.count) selected").foregroundStyle(.secondary).findProbe("files", "selected")
           Spacer()
           if busy { ProgressView().controlSize(.small) }
           Button { Task { await withFiles(selected) { FileActions.share($0) } } } label: { Label("Share", systemImage: "square.and.arrow.up") }
@@ -260,17 +235,90 @@ struct FilesBrowser: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
       }
     }
+    .findProbe("files", "browser")
     .quickLookPreview($preview, in: previewItems)
-    .task(id: "\(model.kind.rawValue)|\(model.query)|\(model.chatId ?? 0)") {
-      try? await Task.sleep(nanoseconds: 200_000_000)  // typing in the search field: one request, not one per key
+    .task(id: model.scope ?? 0) { await model.reload() }
+    // Back online: what was sent meanwhile.
+    .onChange(of: store.live) { _, live in if live { Task { await model.reload() } } }
+    .task(id: model.query) {
+      // Typing: the names here answer at once; the server is asked once he pauses.
+      try? await Task.sleep(nanoseconds: 250_000_000)
       guard !Task.isCancelled else { return }
-      selection = []
-      await model.reload()
+      await model.search()
+    }
+    .onChange(of: model.rows) { _, rows in
+      // What the filters hid is no longer selected (Share and Zip act on what he sees).
+      let shown = Set(rows.map(\.id))
+      if !selection.isSubset(of: shown) { selection.formIntersection(shown) }
     }
   }
 
-  private var search: some View {
-    TextField("Search file names", text: $model.query).textFieldStyle(.roundedBorder)
+  // MARK: views
+
+  private var grid: some View {
+    ScrollView {
+      // Tiles hang from the top: one with two lines of matching text under it must not lift its picture above the row's.
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 120 : 160, maximum: 220), spacing: 14, alignment: .top)], spacing: 16) {
+        ForEach(model.groups) { group in
+          Section {
+            ForEach(group.rows) { r in
+              FileTile(row: r, backend: store.backend, selected: selection.contains(r.id), showChat: !compact && model.chatId == nil)
+                .findProbe("tile:\(r.id)", "tile")
+                .onTapGesture(count: 2) { primary(r.item) }
+                .simultaneousGesture(TapGesture().onEnded { tap(r.item) })
+                .contextMenu { menu(for: selection.contains(r.id) ? selected : [r.item]) }
+            }
+          } header: {
+            if !group.title.isEmpty {
+              Text(group.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+            }
+          }
+        }
+      }
+      .padding(16)
+    }
+    .focusable()
+    .focusEffectDisabled()
+    .focused($gridFocused)
+    .onKeyPress(.space) {
+      if let f = selected.first { quickLook(f); return .handled }
+      return .ignored
+    }
+  }
+
+  private var list: some View {
+    FilesTable(model: model, selection: $selection,
+               primary: { ids in if let f = model.items.first(where: { ids.contains($0.id) }) { primary(f) } },
+               menu: { ids in AnyView(menu(for: model.items.filter { ids.contains($0.id) })) })
+      .onKeyPress(.space) {
+        if let f = selected.first { quickLook(f); return .handled }
+        return .ignored
+      }
+  }
+
+  @ViewBuilder private var empty: some View {
+    let narrowed = searching || !model.filters.isEmpty
+    if narrowed {
+      ContentUnavailableView {
+        Label("No files match", systemImage: "magnifyingglass")
+      } description: {
+        Text(model.error ?? String(localized: "Try another name, or fewer filters."))
+      } actions: {
+        if !model.filters.isEmpty { Button("Clear Filters") { model.filters = FileFilters() } }
+      }
+    } else {
+      ContentUnavailableView("No files yet", systemImage: "folder",
+                             description: Text(model.error ?? String(localized: "Files you and the bot send show up here.")))
+    }
+  }
+
+  /// The chats that have files, for the Chat filter (A to Z).
+  private var chatsWithFiles: [ChatChoice] {
+    var seen = Set<Int64>(), out: [ChatChoice] = []
+    for f in model.all where f.chatId != 0 && seen.insert(f.chatId).inserted {
+      out.append(ChatChoice(id: f.chatId, title: store.chat(f.chatId)?.displayTitle ?? f.chatTitle))
+    }
+    return out.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
   }
 
   private var zipName: String {
@@ -278,16 +326,24 @@ struct FilesBrowser: View {
     return String(localized: "Suslik files")
   }
 
+  // MARK: actions
+
   private func tap(_ f: FileItem) {
     gridFocused = true
+    let items = model.items
     if NSEvent.modifierFlags.contains(.command) {
       if selection.contains(f.id) { selection.remove(f.id) } else { selection.insert(f.id) }
-    } else if NSEvent.modifierFlags.contains(.shift), let anchor = model.items.firstIndex(where: { selection.contains($0.id) }),
-              let i = model.items.firstIndex(of: f) {
-      selection.formUnion(model.items[min(anchor, i)...max(anchor, i)].map(\.id))
+    } else if NSEvent.modifierFlags.contains(.shift), let anchor = items.firstIndex(where: { selection.contains($0.id) }),
+              let i = items.firstIndex(of: f) {
+      selection.formUnion(items[min(anchor, i)...max(anchor, i)].map(\.id))
     } else {
       selection = [f.id]
     }
+  }
+
+  /// Double-click: a transcript opens its meeting, anything else shows in Quick Look.
+  private func primary(_ f: FileItem) {
+    if let r = TranscriptFile.recording(f.fileId) { openRecording(r) } else { quickLook(f) }
   }
 
   private func quickLook(_ f: FileItem) {
@@ -300,25 +356,27 @@ struct FilesBrowser: View {
     }
   }
 
-  @ViewBuilder private func menu(for f: FileItem) -> some View {
-    let group = selection.contains(f.id) ? selected : [f]
-    Button("Quick Look") { quickLook(f) }
-    Button("Open") { Task { await withFiles([f]) { NSWorkspace.shared.open($0[0]) } } }
-    Button("Show in Finder") { Task { await withFiles(group) { FileActions.showInFinder($0) } } }
-    Button(group.count > 1 ? String(localized: "Save \(group.count) Files…") : String(localized: "Save As…")) {
-      Task { await withFiles(group) { FileActions.saveAs($0) } }
-    }
-    Divider()
-    Button("Share…") { Task { await withFiles(group) { FileActions.share($0) } } }
-    Button(group.count > 1 ? String(localized: "Save \(group.count) Files as Zip…") : String(localized: "Save as Zip…")) {
-      Task { await withFiles(group) { FileActions.saveZip($0, suggested: zipName) } }
-    }
-    if let r = TranscriptFile.recording(f.fileId) {
+  /// The menu for [group] (the selection when he right-clicks inside it, else the one file).
+  @ViewBuilder private func menu(for group: [FileItem]) -> some View {
+    if let f = group.first {
+      Button("Quick Look") { quickLook(f) }
+      Button("Open") { Task { await withFiles([f]) { NSWorkspace.shared.open($0[0]) } } }
+      Button("Show in Finder") { Task { await withFiles(group) { FileActions.showInFinder($0) } } }
+      Button(group.count > 1 ? String(localized: "Save \(group.count) Files…") : String(localized: "Save As…")) {
+        Task { await withFiles(group) { FileActions.saveAs($0) } }
+      }
       Divider()
-      Button("Open Recording") { openRecording(r) }
-    } else if !compact {
-      Divider()
-      Button("Show in Chat") { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(f.chatId):\(f.messageId)") }
+      Button("Share…") { Task { await withFiles(group) { FileActions.share($0) } } }
+      Button(group.count > 1 ? String(localized: "Save \(group.count) Files as Zip…") : String(localized: "Save as Zip…")) {
+        Task { await withFiles(group) { FileActions.saveZip($0, suggested: zipName) } }
+      }
+      if let r = TranscriptFile.recording(f.fileId) {
+        Divider()
+        Button("Open Recording") { openRecording(r) }
+      } else if !compact {
+        Divider()
+        Button("Show in Chat") { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(f.chatId):\(f.messageId)") }
+      }
     }
   }
 
@@ -327,17 +385,374 @@ struct FilesBrowser: View {
   }
 
   private func withFiles(_ files: [FileItem], _ action: @escaping ([URL]) -> Void) async {
+    guard !files.isEmpty else { return }
     busy = true; defer { busy = false }
     do { action(try await FileCache.shared.urls(files, backend: store.backend)) }
     catch { NSSound.beep() }
   }
 }
 
+/// A chat in the Chat filter.
+struct ChatChoice: Identifiable, Hashable {
+  let id: Int64
+  let title: String
+}
+
+/// The bar above the files: the search, then Filter, Sort and the grid/list switch (as in Finder's toolbar, but in the
+/// view: toolbar items that come and go with a place churn AppKit's toolbar).
+struct FilesHeader: View {
+  @Bindable var model: FilesModel
+  let compact: Bool
+  let chats: [ChatChoice]
+  @Binding var customRange: Bool
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        search.frame(minWidth: 180, maxWidth: 320).findProbe("files", "search")
+        Spacer(minLength: 8)
+        controls
+      }
+      VStack(alignment: .leading, spacing: 8) {
+        search.findProbe("files", "search")
+        HStack(spacing: 8) { controls; Spacer(minLength: 0) }
+      }
+      // The inspector at its narrowest: the menus as their symbols (their names are in their tooltips).
+      VStack(alignment: .leading, spacing: 8) {
+        search.findProbe("files", "search")
+        HStack(spacing: 8) { controls; Spacer(minLength: 0) }.labelStyle(.iconOnly)
+      }
+    }
+    .popover(isPresented: $customRange, arrowEdge: .bottom) {
+      FilesRangePicker(range: model.filters.range) { model.filters.range = $0; customRange = false }
+    }
+  }
+
+  private var search: some View {
+    SearchField(text: $model.query, prompt: compact ? String(localized: "Search files") : String(localized: "Search names, chats and contents"))
+  }
+
+  @ViewBuilder private var controls: some View {
+    FilesFilterMenu(model: model, compact: compact, chats: chats, customRange: $customRange).findProbe("files", "filter")
+    FilesSortMenu(model: model).findProbe("files", "sort")
+    if !compact {
+      Picker("View", selection: $model.layout) {
+        Image(systemName: "square.grid.2x2").help("as Icons").tag(FilesLayout.grid)
+        Image(systemName: "list.bullet").help("as List").tag(FilesLayout.list)
+      }
+      .pickerStyle(.segmented).labelsHidden().fixedSize()
+      .help("Show as icons or as a list")
+      .findProbe("files", "view")
+    }
+  }
+}
+
+/// Filter ▾: kinds (any of them), chat, when, who sent it. Each choice becomes a chip under the bar.
+struct FilesFilterMenu: View {
+  @Bindable var model: FilesModel
+  let compact: Bool
+  let chats: [ChatChoice]
+  @Binding var customRange: Bool
+
+  var body: some View {
+    Menu {
+      Section("Kind") {
+        ForEach(FileType.allCases) { t in
+          Toggle(isOn: Binding(get: { model.filters.types.contains(t) },
+                               set: { on in if on { model.filters.types.insert(t) } else { model.filters.types.remove(t) } })) {
+            Label(t.title, systemImage: t.symbol)
+          }
+        }
+      }
+      if model.scope == nil, !chats.isEmpty {
+        Section("Chat") {
+          Menu(model.filters.chatId.flatMap { id in chats.first { $0.id == id }?.title } ?? String(localized: "Any Chat")) {
+            Button("Any Chat") { model.filters.chatId = nil }
+            Divider()
+            ForEach(chats) { c in
+              Toggle(c.title, isOn: Binding(get: { model.filters.chatId == c.id }, set: { model.filters.chatId = $0 ? c.id : nil }))
+            }
+          }
+        }
+      }
+      Section("Date Added") {
+        ForEach(FileDateRange.presets, id: \.self) { r in
+          Toggle(r.title(), isOn: Binding(get: { model.filters.range == r }, set: { model.filters.range = $0 ? r : nil }))
+        }
+        Button("Custom Range…") { customRange = true }
+      }
+      Section("Sent By") {
+        ForEach(FileFrom.allCases) { f in
+          Toggle(f.title, isOn: Binding(get: { model.filters.from == f }, set: { model.filters.from = $0 ? f : nil }))
+        }
+      }
+      Divider()
+      Button("Clear Filters") { model.filters = FileFilters() }.disabled(model.filters.isEmpty)
+    } label: {
+      Label("Filter", systemImage: model.filters.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+    }
+    .fixedSize()
+    .help("Show only some kinds, one chat, a period, or who sent them")
+  }
+}
+
+/// Sort ▾: the column and its direction (Finder's "Sort By").
+struct FilesSortMenu: View {
+  @Bindable var model: FilesModel
+
+  var body: some View {
+    Menu {
+      Picker("Sort By", selection: Binding(get: { model.sort.field }, set: { model.sort = FileSort($0) })) {
+        ForEach(FileSort.Field.allCases) { Text($0.title).tag($0) }
+      }
+      .pickerStyle(.inline)
+      Picker("Order", selection: $model.sort.ascending) {
+        Text(model.sort.orderTitles.descending).tag(false)
+        Text(model.sort.orderTitles.ascending).tag(true)
+      }
+      .pickerStyle(.inline)
+    } label: {
+      Label(model.sort.field.title, systemImage: "arrow.up.arrow.down")
+    }
+    .fixedSize()
+    .help("Sort files")
+  }
+}
+
+/// From one day to another (both included).
+struct FilesRangePicker: View {
+  @State private var from: Date
+  @State private var to: Date
+  let apply: (FileDateRange) -> Void
+
+  init(range: FileDateRange?, apply: @escaping (FileDateRange) -> Void) {
+    self.apply = apply
+    if case .custom(let a, let b) = range { _from = State(initialValue: a); _to = State(initialValue: b) }
+    else {
+      let now = Date()
+      _from = State(initialValue: Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now)
+      _to = State(initialValue: now)
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Added between").font(.headline)
+      Form {
+        DatePicker("From", selection: $from, displayedComponents: .date)
+        DatePicker("To", selection: $to, in: from..., displayedComponents: .date)
+      }
+      .formStyle(.columns)
+      HStack {
+        Spacer()
+        Button("Apply") { apply(.custom(from: from, to: to)) }.keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding(16)
+    .frame(width: 280)
+  }
+}
+
+/// The filters as chips (× takes one away) and how many files are shown.
+struct FilesChipsBar: View {
+  let chips: [FileChip]
+  let count: Int
+  let searching: Bool
+  let compact: Bool
+  let remove: (FileChip) -> Void
+
+  var body: some View {
+    HStack(spacing: 8) {
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 6) {
+          ForEach(chips) { c in RemovableChip(icon: c.symbol, label: c.label, compact: compact) { remove(c) }.findProbe("files", "chip:\(c.id)") }
+        }
+      }
+      if searching { ProgressView().controlSize(.small) }
+      Text("\(count) files").font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize().findProbe("files", "count")
+    }
+    .padding(.horizontal, compact ? 12 : 16)
+  }
+}
+
+/// The list view: Finder's columns, each header sorts (again: the other direction); date headers in date order.
+struct FilesTable: View {
+  @Bindable var model: FilesModel
+  @Binding var selection: Set<String>
+  let primary: (Set<String>) -> Void
+  let menu: (Set<String>) -> AnyView
+
+  var body: some View {
+    Group {
+      if model.sort.field == .date {
+        Table(of: FileRow.self, selection: $selection, sortOrder: sortOrder) { columns } rows: {
+          ForEach(model.groups) { g in
+            Section(g.title) { ForEach(g.rows) { TableRow($0) } }
+          }
+        }
+      } else {
+        Table(of: FileRow.self, selection: $selection, sortOrder: sortOrder) { columns } rows: {
+          ForEach(model.rows) { TableRow($0) }
+        }
+      }
+    }
+    .contextMenu(forSelectionType: String.self) { ids in menu(ids) } primaryAction: { ids in primary(ids) }
+  }
+
+  @TableColumnBuilder<FileRow, KeyPathComparator<FileRow>>
+  private var columns: some TableColumnContent<FileRow, KeyPathComparator<FileRow>> {
+    TableColumn("Name", value: \FileRow.name) { r in FileNameCell(row: r) }
+      .width(min: 140, ideal: 170)
+    TableColumn("Chat", value: \FileRow.chat) { r in
+      Text(r.item.chatTitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail).help(r.item.chatTitle)
+    }
+    .width(min: 64, ideal: 80)
+    TableColumn("Size", value: \FileRow.size) { r in
+      Text(r.item.size > 0 ? ByteCountFormatter.string(fromByteCount: r.item.size, countStyle: .file) : "—")
+        .foregroundStyle(.secondary).monospacedDigit().lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+    }
+    .width(min: 52, ideal: 56, max: 110)
+    TableColumn("Date Added", value: \FileRow.date) { r in
+      Text(FileDates.long(r.item.date)).foregroundStyle(.secondary).lineLimit(1)
+    }
+    .width(min: 84, ideal: 100)
+    TableColumn("Kind", value: \FileRow.kind) { r in
+      Text(r.item.fileType.singular).foregroundStyle(.secondary).lineLimit(1).findProbe("cell:\(r.id)", "kind")
+    }
+    .width(min: 56, ideal: 64)
+  }
+
+  /// The header's sort indicator and clicks, as the model's order: a new column starts in its own direction (newest,
+  /// largest, A to Z), the same column again flips.
+  private var sortOrder: Binding<[KeyPathComparator<FileRow>]> {
+    Binding(get: { [FilesTable.comparator(model.sort)] }, set: { new in
+      guard let c = new.first, let field = FilesTable.field(c.keyPath) else { return }
+      model.sort = field == model.sort.field ? FileSort(field, ascending: c.order == .forward) : FileSort(field)
+    })
+  }
+
+  static func comparator(_ s: FileSort) -> KeyPathComparator<FileRow> {
+    let o: SortOrder = s.ascending ? .forward : .reverse
+    switch s.field {
+    case .date: return KeyPathComparator(\FileRow.date, order: o)
+    case .name: return KeyPathComparator(\FileRow.name, order: o)
+    case .size: return KeyPathComparator(\FileRow.size, order: o)
+    case .kind: return KeyPathComparator(\FileRow.kind, order: o)
+    case .chat: return KeyPathComparator(\FileRow.chat, order: o)
+    }
+  }
+
+  static func field(_ k: PartialKeyPath<FileRow>) -> FileSort.Field? {
+    let fields: [(PartialKeyPath<FileRow>, FileSort.Field)] = [(\FileRow.date, .date), (\FileRow.name, .name), (\FileRow.size, .size),
+                                                                (\FileRow.kind, .kind), (\FileRow.chat, .chat)]
+    return fields.first { $0.0 == k }?.1
+  }
+}
+
+/// The Name column: the file type's Finder icon, the name with what matched in bold, and the matching text under it.
+struct FileNameCell: View {
+  let row: FileRow
+
+  var body: some View {
+    HStack(spacing: 7) {
+      Image(nsImage: FileIcons.icon(for: row.item)).resizable().frame(width: 18, height: 18)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(Highlight.text(row.item.name, row.nameHighlights, base: .primary)).lineLimit(1).truncationMode(.middle)
+        if !row.snippet.isEmpty {
+          let s = Snippet.around(row.snippet, row.highlights)
+          Text(Highlight.text(s.text, s.spans, base: .secondary)).font(.caption).lineLimit(1)
+        }
+      }
+    }
+    .opacity(row.item.missing ? 0.45 : 1)
+    .help(row.item.missing ? String(localized: "This file is no longer on the server") : row.item.name)
+  }
+}
+
+/// Finder's icon for a file's type (by its extension: nothing is downloaded for it).
+@MainActor enum FileIcons {
+  private static var cache: [String: NSImage] = [:]
+  static func icon(for f: FileItem) -> NSImage {
+    let ext = (f.name as NSString).pathExtension.lowercased()
+    let key = ext.isEmpty ? f.mimeType : ext
+    if let i = cache[key] { return i }
+    let type = (ext.isEmpty ? nil : UTType(filenameExtension: ext)) ?? UTType(mimeType: f.mimeType) ?? .data
+    let i = NSWorkspace.shared.icon(for: type)
+    cache[key] = i
+    return i
+  }
+}
+
+/// A content match's text, trimmed to start a little before the first match so the match is in view on one line.
+enum Snippet {
+  static func around(_ text: String, _ spans: [Range<Int>], lead: Int = 24) -> (text: String, spans: [Range<Int>]) {
+    guard let first = spans.map(\.lowerBound).min(), first > lead else { return (text, spans) }
+    let u = Array(text.utf16)
+    var cut = first - lead
+    // Start at a word: the next space after the cut, if it is before the match.
+    if let space = u[cut..<first].firstIndex(of: 32) { cut = space + 1 }
+    // Never inside a surrogate pair.
+    if cut < u.count, UTF16.isTrailSurrogate(u[cut]) { cut += 1 }
+    let rest = String(decoding: u[cut...], as: UTF16.self)
+    return ("…" + rest, spans.map { ($0.lowerBound - cut + 1)..<($0.upperBound - cut + 1) })
+  }
+}
+
+enum FileDates {
+  /// "Today, 14:05", "Yesterday, 09:12", "12 Nov, 18:40", "3 Mar 2025, 18:40" (the list's Date Added column: the
+  /// year only when it is not this one, so the column stays narrow).
+  static func long(_ t: TimeInterval, now: Date = Date()) -> String {
+    guard t > 0 else { return "—" }
+    let d = Date(timeIntervalSince1970: t)
+    let cal = Calendar.current
+    let time = d.formatted(date: .omitted, time: .shortened)
+    if cal.isDateInToday(d) { return String(localized: "Today, \(time)") }
+    if cal.isDateInYesterday(d) { return String(localized: "Yesterday, \(time)") }
+    let day = cal.isDate(d, equalTo: now, toGranularity: .year) ? d.formatted(.dateTime.day().month(.abbreviated))
+      : d.formatted(.dateTime.day().month(.abbreviated).year())
+    return "\(day), \(time)"
+  }
+}
+
+/// The system's search field (magnifier, ×, Esc clears), bound to a string.
+struct SearchField: NSViewRepresentable {
+  @Binding var text: String
+  var prompt: String
+
+  func makeNSView(context: Context) -> NSSearchField {
+    let f = NSSearchField()
+    f.placeholderString = prompt
+    f.delegate = context.coordinator
+    f.sendsSearchStringImmediately = true
+    f.sendsWholeSearchString = false
+    f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    return f
+  }
+
+  func updateNSView(_ f: NSSearchField, context: Context) {
+    if f.stringValue != text { f.stringValue = text }
+    if f.placeholderString != prompt { f.placeholderString = prompt }
+    context.coordinator.text = $text
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+  @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
+    var text: Binding<String>
+    init(text: Binding<String>) { self.text = text }
+    func controlTextDidChange(_ n: Notification) {
+      guard let f = n.object as? NSSearchField else { return }
+      text.wrappedValue = f.stringValue
+    }
+  }
+}
+
 struct FileTile: View {
-  let file: FileItem
+  let row: FileRow
   let backend: Backend
   let selected: Bool
   let showChat: Bool
+  private var file: FileItem { row.item }
 
   var body: some View {
     // Finder's icon view: a grey plate behind the selected picture, its name in an accent capsule.
@@ -349,11 +764,17 @@ struct FileTile: View {
         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
         .padding(5)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? Color.primary.opacity(0.1) : .clear))
-      Text(file.name).font(.callout).lineLimit(1).truncationMode(.middle)
+      Text(Highlight.text(file.name, row.nameHighlights, base: selected ? .white : .primary, strong: selected ? .white : .primary)).font(.callout).lineLimit(1).truncationMode(.middle)
         .foregroundStyle(selected ? Color.white : Color.primary)
         .padding(.horizontal, 6).padding(.vertical, 1)
         .background(Capsule().fill(selected ? Color.accentColor : .clear))
-      Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        .findProbe("tile:\(row.id)", "name")
+      if row.snippet.isEmpty {
+        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      } else {
+        let s = Snippet.around(row.snippet, row.highlights, lead: 12)
+        Text(Highlight.text(s.text, s.spans, base: .secondary)).font(.caption).lineLimit(2).multilineTextAlignment(.center)
+      }
     }
     .padding(4)
     .contentShape(Rectangle())
@@ -370,8 +791,8 @@ struct FileTile: View {
   }
 }
 
-/// The Files place's middle column: the chats that have files, selected as in a Mail or Finder sidebar (the kinds
-/// are the segmented control above the grid).
+/// The Files place's middle column: the chats, picked as in a Mail or Finder sidebar; the pick is the Chat filter (the
+/// other filters are in the Filter menu above the files).
 struct FilesFilterList: View {
   let store: Store
   @Bindable var model: FilesModel

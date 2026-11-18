@@ -318,10 +318,10 @@ features:
   - id: files.sort_search
     title: "Files: sort, list view, search by name/chat/content, filter chips, date groups"
     android: done
-    mac: missing
-    android_notes: "header ⋮ Sort by… (Telegram X radio sheet), chips Kind/Chat/Date/From, find merge with content snippets, date headers; chat info Files tab has chips and a sort chip, no search"
-    deferred: "Mac in progress (suslik-mac feat/files-sort-search)"
+    mac: done
     notes: "Gateway: /api/v1/files type field and filter; find types=file matches content (text files, PDFs via pdftotext) and chat titles, items carry chatTitle and messageId"
+    android_notes: "header ⋮ Sort by… (Telegram X radio sheet), chips Kind/Chat/Date/From, find merge with content snippets, date headers; chat info Files tab has chips and a sort chip, no search"
+    mac_notes: "Filter and Sort menus and a grid/list switch above the files; list columns Name, Chat, Size, Date Added, Kind sort on click; sort and view kept per Mac"
   - id: inbox
     title: "Inbox of bot notifications: unread, dismiss, mark read, reply, buttons"
     android: done
