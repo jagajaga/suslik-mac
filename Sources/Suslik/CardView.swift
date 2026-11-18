@@ -2,8 +2,11 @@ import SwiftUI
 import SuslikKit
 
 // feature: chat.cards
-/// An interactive card under a bot reply (buttons, choice, checklist, form, confirm). Answered once; then it shows
-/// the answer, wherever it was given (here, the phone, or Telegram).
+/// An interactive card under a bot reply (buttons, choice, checklist, form, confirm): one component wherever a card
+/// shows (the chat's list, Quick Ask). Open, it is shown whole in the message, no inner scroll and no fade; a long
+/// checklist shows its first rows and "Show all 24", unfolding the rest in the card (CardFold). Answered once (here,
+/// on the phone, or in Telegram), it is compact: its title and "✓ answer · time", and a checklist can show its list
+/// again, read-only.
 struct CardView: View {
   let card: Card
   let chatId: Int64
@@ -14,75 +17,67 @@ struct CardView: View {
   @State private var problem: String?
   @State private var started = false
   @Environment(\.openURL) private var openURL
+  /// The chat list's own fold: it keeps the card where he is looking while the row changes height.
+  @Environment(\.cardFold) private var foldInList
+  @Environment(\.measuringParts) private var measuring
 
   private var open: Bool { card.isOpen }
   private var sending: Bool { store.answering.contains(card.id) }
+  private var unfolded: Bool { CardFolds.shared.isUnfolded(card) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       VStack(alignment: .leading, spacing: 4) {
-        Text(card.title).font(.headline)
-        if let t = card.text, !t.isEmpty { Text(Markdown.inline(t)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        Text(card.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+        if open, let t = card.text, !t.isEmpty { Text(Markdown.inline(t)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        if let a = card.answer { answered(a).padding(.top, 2) }
       }
-      switch card.kind {
-      case "choice": choice
-      case "checklist": checklist
-      case "form": form
-      case "confirm": EmptyView()
-      default: buttons
+      if open {
+        switch card.kind {
+        case "choice": choice
+        case "checklist": checklist
+        case "form": form
+        case "confirm": EmptyView()
+        default: openButtons
+        }
+        if card.kind != "buttons" { actions }
+        if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red) }
+      } else if CardFold.folds(card) {
+        // Answered: what was ticked, on request, read-only.
+        items(readOnly: true)
       }
-      if card.kind != "buttons" { actions }
-      if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red) }
-      if let a = card.answer { answered(a) }
     }
     .padding(14)
     .frame(maxWidth: 560, alignment: .leading)
     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.04)))
     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardView.space)) } action: { r in
+      if !measuring { CardView.frames[card.id] = r }
+    }
     .onAppear(perform: start)
   }
 
-  // MARK: kinds
+  /// The coordinate space the chat's row parts name, and where each card was last drawn in it (the layout tests).
+  static let space = "rowParts"
+  static var frames: [String: CGRect] = [:]
 
-  @ViewBuilder private var buttons: some View {
-    if !open {
-      // Answered: the options as they were, the chosen one filled; nothing to press but links.
-      FlowRow(spacing: 8) {
-        ForEach(card.options) { o in
-          let chosen = card.answer?.option == o.id
-          HStack(spacing: 5) {
-            if chosen { Image(systemName: "checkmark") }
-            Text(o.label)
-          }
-          .font(.callout.weight(chosen ? .semibold : .regular))
-          .foregroundStyle(chosen ? Color.white : Color.secondary)
-          .padding(.horizontal, 12).padding(.vertical, 5)
-          .background(Capsule().fill(chosen ? Color.accentColor : Color.clear))
-          .overlay(Capsule().strokeBorder(chosen ? Color.clear : Color.primary.opacity(0.15)))
-        }
-      }
-    } else {
-      openButtons
-    }
-  }
+  // MARK: kinds
 
   private var openButtons: some View {
     FlowRow(spacing: 8) {
       ForEach(card.options) { o in
-        let chosen = card.answer?.option == o.id
         Button {
           if let u = o.url, let url = URL(string: u) { openURL(url) } else { send(CardReply(action: "option", option: o.id)) }
         } label: {
           HStack(spacing: 5) {
-            if chosen { Image(systemName: "checkmark") }
             Text(o.label)
             if o.url != nil { Image(systemName: "arrow.up.right").font(.caption) }
           }
           .padding(.horizontal, 4)
         }
-        .modifier(OptionStyle(style: o.style, chosen: chosen, open: open))
+        .modifier(OptionStyle(style: o.style))
         .buttonBorderShape(.capsule)
-        .disabled((!open || sending) && o.url == nil)
+        .disabled(sending && o.url == nil)
       }
     }
   }
@@ -95,7 +90,7 @@ struct CardView: View {
             Image(systemName: option == o.id ? "largecircle.fill.circle" : "circle")
               .foregroundStyle(option == o.id ? Color.accentColor : .secondary).font(.title3)
             VStack(alignment: .leading, spacing: 2) {
-              Text(o.label)
+              Text(o.label).fixedSize(horizontal: false, vertical: true)
               if let d = o.description { Text(d).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 0)
@@ -105,7 +100,7 @@ struct CardView: View {
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!open || sending)
+        .disabled(sending)
       }
     }
   }
@@ -115,37 +110,72 @@ struct CardView: View {
       HStack {
         Text("\(checked.count) of \(card.items.count) selected").font(.callout).foregroundStyle(.secondary)
         Spacer()
-        if open {
-          Button("Select All") { checked = Set(card.items.map(\.id)) }.buttonStyle(.borderless).foregroundStyle(Color.accentColor)
-          Button("None") { checked = [] }.buttonStyle(.borderless).foregroundStyle(Color.accentColor)
-        }
+        Button("Select All") { checked = Set(card.items.map(\.id)); problem = nil }.buttonStyle(.borderless).foregroundStyle(Color.accentColor)
+        Button("None") { checked = []; problem = nil }.buttonStyle(.borderless).foregroundStyle(Color.accentColor)
       }
-      ScrollView {
-        VStack(spacing: 0) {
-          ForEach(card.items) { item in
-            Toggle(isOn: Binding(get: { checked.contains(item.id) }, set: { on in
-              if on { checked.insert(item.id) } else { checked.remove(item.id) }
-              problem = nil
-            })) {
-              HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 1) {
-                  Text(item.label).lineLimit(2)
-                  if let d = item.detail { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                Spacer(minLength: 8)
-                if let m = item.meta { Text(m).font(.caption).foregroundStyle(.secondary) }
-              }
-            }
-            .toggleStyle(.checkbox)
-            .disabled(!open || sending)
-            .padding(.vertical, 5)
-            if item.id != card.items.last?.id { Divider() }
-          }
-        }
-      }
-      .scrollBounceBehavior(.basedOnSize)
-      .frame(maxHeight: card.items.count > 6 ? 6 * 42 : nil)
+      items(readOnly: false)
     }
+  }
+
+  /// The checklist's rows, every one at its full height: the first ones while folded, then the fold row ("Show all 24",
+  /// "Show the list (24)", "Show less"). [readOnly]: an answered card's list, its ticks as they were sent.
+  private func items(readOnly: Bool) -> some View {
+    let shown = CardFold.shownItems(card, unfolded: unfolded)
+    let rows = Array(card.items.prefix(shown))
+    return VStack(alignment: .leading, spacing: 0) {
+      ForEach(rows) { item in
+        if item.id != rows.first?.id || readOnly { Divider() }
+        itemRow(item, readOnly: readOnly)
+      }
+      if let t = CardFold.toggle(card, unfolded: unfolded) {
+        Divider()
+        foldRow(t)
+      }
+    }
+  }
+
+  private func itemRow(_ item: CardItem, readOnly: Bool) -> some View {
+    Toggle(isOn: Binding(get: { checked.contains(item.id) }, set: { on in
+      if on { checked.insert(item.id) } else { checked.remove(item.id) }
+      problem = nil
+    })) {
+      HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 1) {
+          Text(item.label).fixedSize(horizontal: false, vertical: true)
+          if let d = item.detail { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+        }
+        Spacer(minLength: 8)
+        if let m = item.meta { Text(m).font(.caption).foregroundStyle(.secondary) }
+      }
+    }
+    .toggleStyle(.checkbox)
+    // Read-only without the disabled look: what was sent stays as legible as the card was.
+    .allowsHitTesting(!readOnly)
+    .disabled(!readOnly && sending)
+    .padding(.vertical, 5)
+  }
+
+  private func foldRow(_ t: CardFold.Toggle) -> some View {
+    Button(action: fold) {
+      HStack(spacing: 6) {
+        Image(systemName: t == .showLess ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
+          .frame(width: 14)
+        switch t {
+        case .showAll(let n): Text("Show all \(n)")
+        case .showList(let n): Text("Show the list (\(n))")
+        case .showLess: Text("Show less")
+        }
+        Spacer(minLength: 0)
+      }
+      .foregroundStyle(Color.accentColor)
+      .padding(.vertical, 7)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func fold() {
+    if let foldInList { foldInList(card) } else { CardFolds.shared.toggle(card) }
   }
 
   private var form: some View {
@@ -157,9 +187,8 @@ struct CardView: View {
         }
       }
     }
-    .disabled(!open || sending)
+    .disabled(sending)
   }
-
   @ViewBuilder private func field(_ f: CardField) -> some View {
     switch f.type {
     case "toggle":
@@ -209,13 +238,18 @@ struct CardView: View {
     }
   }
 
+  /// "✓ Набросать 4 из 24 · 11:52": the answer, then where (Telegram) and when, lighter.
   private func answered(_ a: CardAnswer) -> some View {
-    HStack(spacing: 6) {
-      Image(systemName: a.action == "cancel" ? "xmark.circle.fill" : "checkmark.circle.fill")
-        .foregroundStyle(a.action == "cancel" ? Color.secondary : Color.accentColor)
-      Text(a.summary).fontWeight(.medium)
-      if a.via == "telegram" { Text("· in Telegram").foregroundStyle(.secondary) }
-      if a.at > 0 { Text("· " + Dates.short(a.at / 1000)).foregroundStyle(.secondary) }
+    let cancelled = CardAnswerLine.cancelled(a)
+    var tail = ""
+    if a.via == "telegram" { tail += " " + String(localized: "· in Telegram") }
+    let when = CardAnswerLine.when(a.at)
+    if !when.isEmpty { tail += " · " + when }
+    return HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Image(systemName: cancelled ? "xmark" : "checkmark").font(.callout.weight(.bold))
+        .foregroundStyle(cancelled ? Color.secondary : Color.accentColor)
+      (Text(CardAnswerLine.text(a)).fontWeight(.medium) + Text(tail).foregroundStyle(.secondary))
+        .fixedSize(horizontal: false, vertical: true)
     }
     .font(.callout)
   }
@@ -240,13 +274,11 @@ struct CardView: View {
   }
 }
 
-/// Primary options in the accent colour, danger red, the rest glass; once answered the chosen one stays strong, the rest fade.
+/// Primary and danger options in the accent colour or red, the rest neutral.
 private struct OptionStyle: ViewModifier {
   let style: String
-  let chosen: Bool
-  let open: Bool
   func body(content: Content) -> some View {
-    if (open && style != "default") || chosen {
+    if style != "default" {
       content.buttonStyle(.borderedProminent).tint(style == "danger" ? .red : .accentColor)
     } else {
       // Neutral: the app-wide accent tint would otherwise paint every option like the primary one.
@@ -303,4 +335,12 @@ struct FlowRow: Layout {
     if !cur.items.isEmpty { rows.append(cur) }
     return rows
   }
+}
+
+extension EnvironmentValues {
+  /// How a card's fold row unfolds or folds it where it is shown (the chat list keeps the card in place); nil: the card
+  /// toggles itself.
+  @Entry var cardFold: ((Card) -> Void)? = nil
+  /// The parts are being measured off screen, not drawn.
+  @Entry var measuringParts = false
 }

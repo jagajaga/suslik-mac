@@ -283,6 +283,8 @@ final class MessageRowView: ChatRowView {
 
   /// For the capture runs' log: the height the bottom parts want at the width they have.
   var bottomFittingHeight: CGFloat? { bottomHost.flatMap { $0.isHidden ? nil : $0.fittingSize.height } }
+  /// Where the parts under the text are, in the row (the card layout tests).
+  var bottomFrameForTesting: NSRect? { bottomHost.flatMap { $0.isHidden ? nil : $0.frame } }
 
   /// What is wrong with the text this row shows, if anything: the row has text to show and its text view is not
   /// drawing it (the blank chat, 2026-11-16). nil: fine, or nothing to show.

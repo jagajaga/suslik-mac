@@ -16,6 +16,8 @@ public struct Card: Codable, Hashable, Sendable, Identifiable {
   public var danger: Bool = false
   public var minSelect: Int?
   public var maxSelect: Int?
+  /// The card's language when the bot gave one ("ru", "en"): the gateway words its answer line in it.
+  public var lang: String?
   public var state: String = "open"
   public var answer: CardAnswer?
 
@@ -52,6 +54,7 @@ public struct Card: Codable, Hashable, Sendable, Identifiable {
     danger = (try? c.decode(Bool.self, forKey: .danger)) ?? false
     minSelect = try? c.decodeIfPresent(Int.self, forKey: .minSelect)
     maxSelect = try? c.decodeIfPresent(Int.self, forKey: .maxSelect)
+    lang = try? c.decodeIfPresent(String.self, forKey: .lang)
     state = (try? c.decode(String.self, forKey: .state)) ?? "open"
     answer = try? c.decodeIfPresent(CardAnswer.self, forKey: .answer)
   }
@@ -74,6 +77,25 @@ public struct Card: Codable, Hashable, Sendable, Identifiable {
       return nil
     default: return nil
     }
+  }
+
+  /// Whether the card speaks Russian, as the gateway decides it (cards.js cardLang): its `lang`, else mostly Cyrillic
+  /// letters in the bot's own words on it (title, text, action labels), the item and option labels only when those have
+  /// none (they are often data: senders, subjects).
+  public var isRussian: Bool {
+    if let lang, !lang.isEmpty { return lang.lowercased().hasPrefix("ru") }
+    func count(_ parts: [String?]) -> (cyr: Int, lat: Int) {
+      var cyr = 0, lat = 0
+      for p in parts.compactMap({ $0 }) {
+        for u in p.unicodeScalars {
+          if (0x0400...0x04FF).contains(u.value) { cyr += 1 } else if u.isASCII, u.properties.isAlphabetic { lat += 1 }
+        }
+      }
+      return (cyr, lat)
+    }
+    var n = count([title, text, submit, cancel])
+    if n.cyr == 0, n.lat == 0 { n = count(items.map(\.label) + options.map(\.label)) }
+    return n.cyr > n.lat
   }
 
   /// The checklist's starting selection: the items the bot suggested.
@@ -182,14 +204,14 @@ public struct CardReply: Hashable, Sendable {
     self.action = action; self.option = option; self.selected = selected; self.values = values
   }
 
-  /// The answer bubble's text, as the server words it ("✓ Archive 12 of 40", "Yes", "✕ Cancel").
+  /// The answer bubble's text, as the server words it ("✓ Archive 12 of 40", "✓ Набросать 4 из 24", "Yes", "✕ Cancel").
   public func summary(for card: Card) -> String {
     switch action {
     case "cancel": return "✕ \(card.cancelLabel)"
     case "option": return card.options.first { $0.id == option }?.label ?? option ?? ""
     default:
       switch card.kind {
-      case "checklist": return "✓ \(card.submitLabel) \(selected.count) of \(card.items.count)"
+      case "checklist": return "✓ \(card.submitLabel) \(selected.count) \(card.isRussian ? "из" : "of") \(card.items.count)"
       case "choice": return card.options.first { $0.id == option }?.label ?? card.submitLabel
       default: return "✓ \(card.submitLabel)"
       }

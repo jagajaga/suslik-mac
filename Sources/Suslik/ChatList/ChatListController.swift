@@ -247,6 +247,10 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       guard let self, let m, let it = self.items.first(where: { $0.model === m }) else { return }
       self.partReported(it, edge, h)
     }
+    m.fold = { [weak self, weak m] card in
+      guard let self, let m, let it = self.items.first(where: { $0.model === m }) else { CardFolds.shared.toggle(card); return }
+      self.toggleFold(it, card)
+    }
   }
 
   /// The entries as they are now: rows kept, new ones made (their text laid out off the main thread when there are
@@ -479,6 +483,30 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     it.reported[edge] = ceil(h)
     relayout(it)
     it.reported[edge] = nil
+  }
+
+  /// A card's list unfolded or folded ("Show all 24", "Show less"; feature: chat.cards), the card kept where he is
+  /// looking, as the phone keeps it (its anchoredTop). Unfolding keeps the card's top where it was: the new
+  /// rows come in below the last one he saw, even at the end of the chat (following the end would push the card up and
+  /// away). Folding keeps the row's bottom, so "Show less" stays under the pointer and the rows above it go.
+  func toggleFold(_ it: MessageItem, _ card: Card) {
+    let index = it.index
+    let inTable = index > 0 && index < table.count && table.item(at: index) === it
+    let before = inTable ? table.view.rect(ofRow: index) : .zero
+    let clipY = table.clipView.bounds.minY
+    let unfolding = CardFolds.shared.toggle(card)
+    guard inTable else { return }
+    layout(it, width: table.frame.width)
+    following = false
+    table.noteHeightOfRow(index, false)
+    // The rows' new height now, not at the next tile: measured before it, the end looked reached and the list, still
+    // following, then snapped the card up by all it unfolded.
+    table.view.tile()
+    let after = table.view.rect(ofRow: index)
+    set(unfolding ? after.minY - (before.minY - clipY) : after.maxY - (before.maxY - clipY))
+    let b = table.clipView.bounds
+    following = table.view.frame.height + table.contentInsets.bottom - b.maxY <= 2
+    if let v = table.viewNecessary(at: index) { v.set(item: it, animated: false) }
   }
 
   func bottomChanged() {

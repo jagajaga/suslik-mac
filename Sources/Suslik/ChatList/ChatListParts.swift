@@ -46,6 +46,8 @@ final class RowModel {
   @ObservationIgnored var environment = ChatEnvironment()
   /// The height a part laid out at, when it is not what was measured (a popover opened, a card answered).
   @ObservationIgnored var report: ((RowEdge, CGFloat) -> Void)?
+  /// A card's "Show all N" / "Show less" pressed: the list unfolds it and keeps it where he is looking.
+  @ObservationIgnored var fold: ((Card) -> Void)?
 
   init(message: Message, chat: Chat, store: Store, isLastReply: Bool) {
     self.message = message; self.chat = chat; self.store = store; self.isLastReply = isLastReply
@@ -128,7 +130,11 @@ extension RowModel {
     let p = parts(edge)
     guard !p.isEmpty else { return "" }
     var key = (message.fromBot ? "b" : "o") + "\(Int(width))|"
-    for part in p { key += part.key + ";" }
+    for part in p {
+      key += part.key + ";"
+      // A card's list unfolded in place is taller than the folded one (feature: chat.cards).
+      if case .card(let c) = part, CardFolds.shared.isUnfolded(c) { key += "unfolded;" }
+    }
     // The failed and waiting states of the time line say more (and can wrap).
     if p.contains(.meta) { key += (message.delivery ?? "") + (message.deliveryError?.error ?? "") }
     // The reply header shows the text of the message it answers.
@@ -179,6 +185,9 @@ struct RowPartsView: View {
     }
     // In its row: at the top of the frame the row gives it. Measured: its own height (a flexible frame would take all).
     .frame(maxWidth: .infinity, maxHeight: measuring ? nil : .infinity, alignment: .top)
+    .coordinateSpace(.named(CardView.space))
+    .environment(\.cardFold, model.fold)
+    .environment(\.measuringParts, measuring)
     .environment(\.backend, model.store.backend)
     .environment(\.messageActions, model.environment.messageActions)
     .modifier(OpenURLFromChat(action: model.environment.openURL))
@@ -266,7 +275,9 @@ final class PartsMeasure {
     guard !key.isEmpty else { return 0 }
     if let h = cache[key] { return h }
     measured += 1
-    host.rootView = AnyView(RowPartsView(model: model, edge: edge, measuring: true))
+    // A view of its own per key: the same model's parts again (a card just unfolded) were otherwise measured from the
+    // last layout, SwiftUI not having run the change through yet (the unfolded card measured as folded).
+    host.rootView = AnyView(RowPartsView(model: model, edge: edge, measuring: true).id(key))
     let h = ceil(host.sizeThatFits(in: CGSize(width: width, height: 10_000)).height)
     cache[key] = h
     return h
