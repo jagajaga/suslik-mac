@@ -4,13 +4,14 @@ import SuslikKit
 
 /// The sections beside the chats, as sidebar places (Mail's layout: the place, its list, the item).
 enum SectionPlace: String, CaseIterable, Hashable {
-  case inbox, meetings, people, notes, map
+  case inbox, meetings, people, graphs, notes, map
 
   var title: String {
     switch self {
     case .inbox: String(localized: "Inbox")
     case .meetings: String(localized: "Meetings")
     case .people: String(localized: "People")
+    case .graphs: String(localized: "Graphs")
     case .notes: String(localized: "Notes")
     case .map: String(localized: "Map")
     }
@@ -21,6 +22,7 @@ enum SectionPlace: String, CaseIterable, Hashable {
     case .inbox: "tray"
     case .meetings: "waveform"
     case .people: "person.2"
+    case .graphs: "point.3.connected.trianglepath.dotted"
     case .notes: "note.text"
     case .map: "map"
     }
@@ -67,6 +69,8 @@ final class Sections {
   let naming: NamingActivity
   /// The change whose progress sheet is open (right after a pick, or from its banner or row).
   var namingSheet: NamingSheetTarget?
+  /// The Graphs section (owner only). feature: graphs
+  let graphs: GraphsModel
 
   /// A naming as the naming sheet starts it: shown at once, and its progress sheet over the page once the naming
   /// sheet has gone (as the phone opens its progress sheet after a pick).
@@ -81,6 +85,7 @@ final class Sections {
   init(store: Store) {
     self.store = store
     naming = NamingActivity(backend: store.backend, defaults: LaunchOptions.current.demo ? nil : .standard)
+    graphs = GraphsModel(store: store, defaults: LaunchOptions.current.demo ? nil : .standard)
     store.onInbox = { [weak self] id in Task { await self?.inboxArrived(id) } }
     // A naming still running when the app quit (or started on another device) shows its progress from the start.
     Task { [naming] in await naming.adopt() }
@@ -321,7 +326,8 @@ final class Sections {
   // MARK: links in
 
   /// `.suslikShow` targets of the sections: "inbox[:<id>]", "meeting:<id>[:<tab>]", "meetings", "person:<id>", "people",
-  /// "voices", "note:<path>", "notes", "map". The place to show, or nil when the target is not one of these.
+  /// "voices", "note:<path>", "notes", "map", "graphs[:<view>]", "graph-person:<id>", "graph-path:<id>",
+  /// "graph-pick:<node id>" (the demo captures). The place to show, or nil when the target is not one of these.
   func show(_ target: String) -> SectionPlace? {
     let kind = target.split(separator: ":", maxSplits: 1).first.map(String.init) ?? target
     let rest = target.count > kind.count + 1 ? String(target.dropFirst(kind.count + 1)) : nil
@@ -373,6 +379,20 @@ final class Sections {
     case "map":
       if let rest { mapPlace = rest }
       return .map
+    // feature: graphs
+    case "graphs":
+      if let rest, let t = GraphTab(rawValue: rest) { graphs.tab = t }
+      return .graphs
+    case "graph-person":
+      if let rest { graphs.showPerson(rest) }
+      return .graphs
+    case "graph-path":
+      if let rest { graphs.showIntro(to: rest) }
+      return .graphs
+    case "graph-pick":
+      // A dot picked on the graph on screen, as a click picks it (the demo captures).
+      graphs.picked[graphs.tab] = rest.map { GraphPick.node($0) }
+      return .graphs
     default: return nil
     }
   }

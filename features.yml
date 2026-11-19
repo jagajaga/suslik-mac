@@ -319,9 +319,8 @@ features:
     title: "Files: sort, list view, search by name/chat/content, filter chips, date groups"
     android: done
     mac: done
-    notes: "Gateway: /api/v1/files type field and filter; find types=file matches content (text files, PDFs via pdftotext) and chat titles, items carry chatTitle and messageId"
     android_notes: "header ⋮ Sort by… (Telegram X radio sheet), chips Kind/Chat/Date/From, find merge with content snippets, date headers; chat info Files tab has chips and a sort chip, no search"
-    mac_notes: "Filter and Sort menus and a grid/list switch above the files; list columns Name, Chat, Size, Date Added, Kind sort on click; sort and view kept per Mac"
+    notes: "Gateway: /api/v1/files type field and filter; find types=file matches content (text files, PDFs via pdftotext) and chat titles, items carry chatTitle and messageId"
   - id: inbox
     title: "Inbox of bot notifications: unread, dismiss, mark read, reply, buttons"
     android: done
@@ -368,6 +367,19 @@ features:
     android: done
     mac: partial
     mac_notes: "no \"not this person\", no merge"
+  - id: graphs
+    title: "Graphs section: your circles, a person's ties, how you know someone, meetings with their people and topics, who is fading or new"
+    android: missing
+    mac: done
+    notes: "gateway GET /api/v1/graphs/network|person|path|meetings|pulse (docs/API.md Graphs); spec: the design notes"
+    mac_notes: "Graphs in the sidebar (⌘⇧R): How You Know, Pulse, Circles, Person, Meetings; native canvas, zoom/pan, details panel"
+    deferred: "Android: Graphs section in progress (spec the design notes §4)"
+  - id: graphs.debug
+    title: "Graphs: the knowledge graph's health (sources, freshness, counts) and its data problems, each with its fix"
+    android: missing
+    mac: done
+    notes: "gateway GET /api/v1/graphs/health|issues; fixes call the existing people actions (rename, same, different) or ask Suslik"
+    deferred: "Android: Graphs section in progress (spec the design notes §4)"
   - id: cache.offline
     title: "People and Meetings open from the copy on the device and refresh in the background"
     android: done

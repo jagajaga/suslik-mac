@@ -1,0 +1,437 @@
+import Foundation
+
+// feature: graphs
+/// Where each node of a graph answer goes, worked out once (off the main thread) and then left still: the same answer
+/// always gets the same picture, and nothing drifts while he reads it.
+///
+/// - network, person: a force layout (repulsion, ties as springs, each circle drawn together), the server's pins kept;
+/// - path: him on the left, them on the right, the places they share in a row above, mutual contacts in rows below
+///   (best first), a chain of people along the line between;
+/// - meetings: meetings down the left by date (newest on top), the people and topics on the right in the order that
+///   crosses the fewest lines.
+///
+/// Units are points at a zoom of 1 (the canvas scales positions, never the dots), y down.
+public struct GraphLayout: Hashable, Sendable {
+  public var points: [String: CGPoint]
+  public var bounds: CGRect
+  /// Labels go to this side of the node first (the meetings column: to the left).
+  public var leftLabels: Set<String>
+
+  public init(points: [String: CGPoint], leftLabels: Set<String> = []) {
+    self.points = points
+    self.leftLabels = leftLabels
+    bounds = GraphLayout.box(points.values)
+  }
+
+  /// A dot's radius in points: 4 to 13 by weight, the subjects a little bigger.
+  public static func radius(_ n: GraphNode) -> CGFloat {
+    let base = 4 + 9 * sqrt(max(0, min(1, n.weight)))
+    return CGFloat(n.focus ? base + 3 : base)
+  }
+
+  public static func make(_ a: GraphAnswer) -> GraphLayout {
+    switch a.view {
+    case "meetings": return bipartite(a)
+    case "path": return path(a)
+    default: return a.nodes.contains { $0.meta.circle != nil } ? circles(a) : force(a, cohesion: a.view == "network")
+    }
+  }
+
+  // MARK: circles
+
+  /// His worlds as worlds: each circle in a disc of its own (as big as it has people), the discs packed so circles with
+  /// many ties between them sit side by side; inside a disc its people by their ties, the heaviest in the middle, and
+  /// those with ties into other circles leaning towards them. A person's network: the person in the middle, their
+  /// circles around them.
+  static func circles(_ a: GraphAnswer) -> GraphLayout {
+    let nodes = a.nodes
+    guard !nodes.isEmpty else { return GraphLayout(points: [:]) }
+    let centre = nodes.first { $0.focus && $0.pin != nil }
+    func circle(_ n: GraphNode) -> Int { n.meta.circle ?? (1000 + n.group) }
+    let members = Dictionary(grouping: nodes.filter { $0.id != centre?.id }, by: circle)
+    let ids = members.keys.sorted { (members[$0]!.count, -$0) > (members[$1]!.count, -$1) }
+    let byId = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+    // How strongly each two circles are tied.
+    var between: [Int: [Int: Double]] = [:]
+    for e in a.edges {
+      guard let s = byId[e.source], let t = byId[e.target], s.id != centre?.id, t.id != centre?.id else { continue }
+      let (cs, ct) = (circle(s), circle(t))
+      guard cs != ct else { continue }
+      between[cs, default: [:]][ct, default: 0] += 0.3 + e.weight
+      between[ct, default: [:]][cs, default: 0] += 0.3 + e.weight
+    }
+
+    // The discs: each as big as its people need, then packed.
+    let disc = Dictionary(uniqueKeysWithValues: ids.map { c in (c, 26 * sqrt(Double(members[c]!.count)) + 14) })
+    var cx: [Int: Double] = [:], cy: [Int: Double] = [:]
+    let golden = Double.pi * (3 - sqrt(5))
+    for (i, c) in ids.enumerated() {
+      let a = Double(i) * golden + (centre == nil ? 0 : 0.5)
+      let r = centre == nil && i == 0 ? 0 : 60 + 70 * sqrt(Double(i))
+      cx[c] = cos(a) * r; cy[c] = sin(a) * r
+    }
+    let gap = 26.0
+    let hub = centre.map { _ in 34.0 }
+    for it in 0..<500 {
+      let step = 8 * (1 - Double(it) / 500) + 0.5
+      var fx: [Int: Double] = [:], fy: [Int: Double] = [:]
+      for (i, c) in ids.enumerated() {
+        for d in ids[(i + 1)...] {
+          var ex = cx[d]! - cx[c]!, ey = cy[d]! - cy[c]!
+          var dist = sqrt(ex * ex + ey * ey)
+          if dist < 0.01 { ex = 1; ey = 0.3; dist = 1 }
+          let want = disc[c]! + disc[d]! + gap
+          // Overlapping discs push apart hard; tied ones pull together until they touch.
+          var f = dist < want ? (want - dist) * 0.5 : -min(1.5, (between[c]?[d] ?? 0) * 0.08) * (dist - want) * 0.02
+          if dist >= want, between[c]?[d] == nil { f = 0 }
+          fx[c, default: 0] -= ex / dist * f; fy[c, default: 0] -= ey / dist * f
+          fx[d, default: 0] += ex / dist * f; fy[d, default: 0] += ey / dist * f
+        }
+        // The person in the middle is a disc too, that nothing covers.
+        if let hub {
+          let dist = max(0.01, sqrt(cx[c]! * cx[c]! + cy[c]! * cy[c]!))
+          let want = disc[c]! + hub + gap
+          if dist < want { fx[c, default: 0] += cx[c]! / dist * (want - dist) * 0.5; fy[c, default: 0] += cy[c]! / dist * (want - dist) * 0.5 }
+        }
+        // All of them towards the middle, so the packing stays round and tight.
+        fx[c, default: 0] -= cx[c]! * 0.02; fy[c, default: 0] -= cy[c]! * 0.02
+      }
+      for c in ids {
+        let len = sqrt(fx[c, default: 0] * fx[c, default: 0] + fy[c, default: 0] * fy[c, default: 0])
+        guard len > 0 else { continue }
+        let m = min(len, step * 4)
+        cx[c]! += fx[c]! / len * m; cy[c]! += fy[c]! / len * m
+      }
+    }
+
+    // Inside each disc.
+    var points: [String: CGPoint] = [:]
+    if let centre { points[centre.id] = .zero }
+    for c in ids {
+      let list = members[c]!.sorted { ($0.weight, $0.id) > ($1.weight, $1.id) }
+      let rim = disc[c]!
+      let local = Set(list.map(\.id))
+      var x: [Double] = [], y: [Double] = []
+      // A sunflower: the heaviest in the middle, the rest in rings around them.
+      for i in list.indices {
+        let r = (rim - 12) * sqrt((Double(i) + 0.5) / Double(list.count))
+        x.append(cos(Double(i) * golden) * r); y.append(sin(Double(i) * golden) * r)
+      }
+      let index = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
+      let inner = a.edges.compactMap { e -> (Int, Int, Double)? in
+        guard let s = index[e.source], let t = index[e.target] else { return nil }
+        return (s, t, e.weight)
+      }
+      // Ties leaving the circle: the direction they pull in (towards the other circle, or the person in the middle).
+      let outward: [(Int, Double, Double)] = a.edges.compactMap { e in
+        let (inside, other) = local.contains(e.source) ? (e.source, e.target) : local.contains(e.target) ? (e.target, e.source) : ("", "")
+        guard let i = index[inside], !local.contains(other), let o = byId[other] else { return nil }
+        let ox = o.id == centre?.id ? 0 : (cx[circle(o)] ?? 0), oy = o.id == centre?.id ? 0 : (cy[circle(o)] ?? 0)
+        let dx = ox - cx[c]!, dy = oy - cy[c]!
+        let d = max(1, sqrt(dx * dx + dy * dy))
+        return (i, dx / d, dy / d)
+      }
+      let k = max(18, rim / sqrt(Double(list.count)) * 1.1)
+      for it in 0..<300 {
+        let t = 6 * (1 - Double(it) / 300) + 0.3
+        var fx = [Double](repeating: 0, count: list.count), fy = fx
+        for i in list.indices {
+          for j in (i + 1)..<list.count {
+            var ex = x[i] - x[j], ey = y[i] - y[j]
+            var d2 = ex * ex + ey * ey
+            if d2 < 0.01 { ex = 0.1; ey = 0.1; d2 = 0.02 }
+            let f = k * k / d2
+            fx[i] += ex * f; fy[i] += ey * f; fx[j] -= ex * f; fy[j] -= ey * f
+          }
+        }
+        for (s, tt, w) in inner {
+          let ex = x[s] - x[tt], ey = y[s] - y[tt]
+          let d = sqrt(ex * ex + ey * ey) + 0.01
+          let f = d / k * (0.4 + 0.6 * w)
+          fx[s] -= ex * f; fy[s] -= ey * f; fx[tt] += ex * f; fy[tt] += ey * f
+        }
+        for (i, ux, uy) in outward { fx[i] += ux * k * 0.35; fy[i] += uy * k * 0.35 }
+        for i in list.indices {
+          // The disc's edge holds them in.
+          let r = sqrt(x[i] * x[i] + y[i] * y[i])
+          if r > rim - 10 { fx[i] -= x[i] / r * (r - rim + 10) * 3; fy[i] -= y[i] / r * (r - rim + 10) * 3 }
+          fx[i] -= x[i] * 0.04; fy[i] -= y[i] * 0.04
+          let len = sqrt(fx[i] * fx[i] + fy[i] * fy[i])
+          guard len > 0 else { continue }
+          let m = min(len, t)
+          x[i] += fx[i] / len * m; y[i] += fy[i] / len * m
+        }
+      }
+      for (i, n) in list.enumerated() { points[n.id] = CGPoint(x: cx[c]! + x[i], y: cy[c]! + y[i]) }
+    }
+    // Last, no two dots on top of each other.
+    var xs = nodes.map { Double(points[$0.id]!.x) }, ys = nodes.map { Double(points[$0.id]!.y) }
+    separate(&xs, &ys, radius: nodes.map(GraphLayout.radius), fixed: nodes.map { $0.id == centre?.id })
+    for (i, n) in nodes.enumerated() { points[n.id] = CGPoint(x: xs[i], y: ys[i]) }
+    return GraphLayout(points: points)
+  }
+
+  // MARK: force
+
+  static func force(_ a: GraphAnswer, cohesion: Bool, iterations: Int = 600) -> GraphLayout {
+    let nodes = a.nodes
+    let n = nodes.count
+    guard n > 0 else { return GraphLayout(points: [:]) }
+    if n == 1 { return GraphLayout(points: [nodes[0].id: .zero]) }
+    let index = Dictionary(uniqueKeysWithValues: nodes.enumerated().map { ($1.id, $0) })
+    let radius = nodes.map(GraphLayout.radius)
+    // The area grows with the number of dots, so 60 dots are as far apart as 10.
+    let R = 46 * sqrt(Double(n))
+    let k = 2.1 * R / sqrt(Double(n))
+    let slots = Array(Set(nodes.map(\.group))).sorted()
+    let focus = nodes.firstIndex { $0.focus && $0.pin != nil }
+
+    var x = [Double](repeating: 0, count: n), y = [Double](repeating: 0, count: n)
+    var fixed = [Bool](repeating: false, count: n)
+    for (i, nd) in nodes.enumerated() {
+      if let p = nd.pin { x[i] = p.x * R * 1.1; y[i] = p.y * R * 1.1; fixed[i] = true; continue }
+      let h1 = Self.unit(nd.id, 1), h2 = Self.unit(nd.id, 2)
+      if focus != nil {
+        // Around the person: strong ties close, weak ones further out.
+        let a = 2 * Double.pi * h1
+        let r = R * (0.3 + 0.55 * (1 - nd.weight)) + R * 0.1 * h2
+        x[i] = cos(a) * r; y[i] = sin(a) * r
+      } else {
+        // Each colour starts in its own sector, so circles settle apart instead of tangled.
+        let s = Double(slots.firstIndex(of: nd.group) ?? 0)
+        let a = 2 * Double.pi * (s + 0.15 + 0.7 * h1) / Double(max(1, slots.count))
+        let r = R * (0.35 + 0.5 * h2)
+        x[i] = cos(a) * r; y[i] = sin(a) * r
+      }
+    }
+    let edges = a.edges.compactMap { e -> (Int, Int, Double)? in
+      guard let s = index[e.source], let t = index[e.target] else { return nil }
+      return (s, t, e.weight)
+    }
+
+    var dx = [Double](repeating: 0, count: n), dy = [Double](repeating: 0, count: n)
+    for it in 0..<iterations {
+      let progress = Double(it) / Double(iterations)
+      let temperature = R * 0.25 * pow(1 - progress, 1.5) + 0.3
+      for i in 0..<n { dx[i] = 0; dy[i] = 0 }
+      for i in 0..<n {
+        for j in (i + 1)..<n {
+          var ex = x[i] - x[j], ey = y[i] - y[j]
+          var d2 = ex * ex + ey * ey
+          if d2 < 0.01 { ex = Self.unit("\(i)-\(j)", 3) - 0.5; ey = 0.5 - Self.unit("\(j)-\(i)", 4); d2 = ex * ex + ey * ey + 0.01 }
+          let f = k * k / d2
+          dx[i] += ex * f; dy[i] += ey * f
+          dx[j] -= ex * f; dy[j] -= ey * f
+        }
+      }
+      for (s, t, w) in edges {
+        let ex = x[s] - x[t], ey = y[s] - y[t]
+        let d = sqrt(ex * ex + ey * ey) + 0.01
+        let f = d / k * (0.35 + 0.65 * w)
+        dx[s] -= ex * f; dy[s] -= ey * f
+        dx[t] += ex * f; dy[t] += ey * f
+      }
+      if cohesion {
+        // Each circle pulls its own together (the grey "other circles" do not: they are many small ones).
+        var cx: [Int: (Double, Double, Int)] = [:]
+        for i in 0..<n where nodes[i].group >= 0 {
+          let c = cx[nodes[i].group] ?? (0, 0, 0)
+          cx[nodes[i].group] = (c.0 + x[i], c.1 + y[i], c.2 + 1)
+        }
+        for i in 0..<n where nodes[i].group >= 0 {
+          guard let c = cx[nodes[i].group], c.2 > 1 else { continue }
+          dx[i] -= (x[i] - c.0 / Double(c.2)) * 0.06 * k / 10
+          dy[i] -= (y[i] - c.1 / Double(c.2)) * 0.06 * k / 10
+        }
+      }
+      for i in 0..<n where !fixed[i] {
+        // A weak pull to the middle keeps loose dots from drifting off.
+        dx[i] -= x[i] * 0.012 * k / 10
+        dy[i] -= y[i] * 0.012 * k / 10
+        let len = sqrt(dx[i] * dx[i] + dy[i] * dy[i])
+        guard len > 0 else { continue }
+        let step = min(len, temperature)
+        x[i] += dx[i] / len * step
+        y[i] += dy[i] / len * step
+      }
+    }
+    separate(&x, &y, radius: radius, fixed: fixed)
+    var points: [String: CGPoint] = [:]
+    for (i, nd) in nodes.enumerated() { points[nd.id] = CGPoint(x: x[i], y: y[i]) }
+    return GraphLayout(points: points)
+  }
+
+  /// No two dots on top of each other: pairs closer than their radii and a gap are pushed apart.
+  static func separate(_ x: inout [Double], _ y: inout [Double], radius: [CGFloat], fixed: [Bool], gap: Double = 10) {
+    let n = x.count
+    for _ in 0..<120 {
+      var moved = false
+      for i in 0..<n {
+        for j in (i + 1)..<n {
+          let need = Double(radius[i] + radius[j]) + gap
+          var ex = x[j] - x[i], ey = y[j] - y[i]
+          var d = sqrt(ex * ex + ey * ey)
+          guard d < need else { continue }
+          if d < 0.001 { ex = 1; ey = 0; d = 1 }
+          let push = (need - d) / 2 + 0.01
+          let ux = ex / d, uy = ey / d
+          switch (fixed[i], fixed[j]) {
+          case (true, true): continue
+          case (true, false): x[j] += ux * push * 2; y[j] += uy * push * 2
+          case (false, true): x[i] -= ux * push * 2; y[i] -= uy * push * 2
+          case (false, false): x[i] -= ux * push; y[i] -= uy * push; x[j] += ux * push; y[j] += uy * push
+          }
+          moved = true
+        }
+      }
+      if !moved { break }
+    }
+  }
+
+  // MARK: path
+
+  static func path(_ a: GraphAnswer) -> GraphLayout {
+    let span = 320.0
+    var points: [String: CGPoint] = [:]
+    let pinned = a.nodes.filter { $0.pin != nil }
+    for n in pinned { points[n.id] = CGPoint(x: n.pin!.x * span, y: n.pin!.y * span) }
+    let left = pinned.map { points[$0.id]!.x }.min() ?? -span * 0.82
+    let right = pinned.map { points[$0.id]!.x }.max() ?? span * 0.82
+    let inner = (left + 70)...(right - 70)
+
+    /// [list] in rows of at most [perRow], the first row [start] away from the line, each further one [step] more.
+    func rows(_ list: [GraphNode], perRow: Int, start: Double, step: Double) {
+      for (r, row) in stride(from: 0, to: list.count, by: perRow).map({ Array(list[$0..<min(list.count, $0 + perRow)]) }).enumerated() {
+        let y = start + Double(r) * step
+        // Rows after the first are shifted by half a place, so their labels do not sit on the ones above.
+        let shift = r % 2 == 1 ? 0.5 : 0
+        let slots = Double(max(row.count, 1)) + (r % 2 == 1 ? 1 : 0)
+        for (i, n) in row.enumerated() {
+          let t = row.count == 1 && shift == 0 ? 0.5 : (Double(i) + 0.5 + shift) / slots
+          points[n.id] = CGPoint(x: inner.lowerBound + (inner.upperBound - inner.lowerBound) * t, y: y)
+        }
+      }
+    }
+
+    let rank = Dictionary(uniqueKeysWithValues: (a.summary?.mutual ?? []).enumerated().map { ($1, $0) })
+    let rest = a.nodes.filter { points[$0.id] == nil }
+    let places = rest.filter { $0.kind == .place }
+    let chainOrder = a.summary?.chain ?? []
+    let chain = rest.filter { $0.isChain }.sorted { (chainOrder.firstIndex(of: $0.id) ?? 99) < (chainOrder.firstIndex(of: $1.id) ?? 99) }
+    let mutual = rest.filter { $0.isMutual && !$0.isChain && $0.kind != .place }.sorted { (rank[$0.id] ?? 999, -$0.weight) < (rank[$1.id] ?? 999, -$1.weight) }
+    let others = rest.filter { $0.kind != .place && !$0.isChain && !$0.isMutual }.sorted { $0.weight > $1.weight }
+
+    rows(places, perRow: 4, start: -120, step: -56)
+    // The chain on the line itself, between the two of them.
+    for (i, n) in chain.enumerated() {
+      let t = (Double(i) + 1) / Double(chain.count + 1)
+      points[n.id] = CGPoint(x: left + (right - left) * t, y: 0)
+    }
+    rows(mutual, perRow: 5, start: places.isEmpty && chain.isEmpty ? 90 : 110, step: 54)
+    let mutualRows = (mutual.count + 4) / 5
+    rows(others, perRow: 5, start: 110 + Double(mutualRows) * 54 + (mutual.isEmpty ? 0 : 20), step: 54)
+    return GraphLayout(points: points)
+  }
+
+  // MARK: meetings
+
+  static func bipartite(_ a: GraphAnswer) -> GraphLayout {
+    let meetings = a.nodes.filter { $0.kind == .meeting }.sorted { ($0.meta.date ?? $0.subtitle ?? "", $0.id) > ($1.meta.date ?? $1.subtitle ?? "", $1.id) }
+    let index = Dictionary(uniqueKeysWithValues: meetings.enumerated().map { ($1.id, Double($0)) })
+    let others = a.nodes.filter { $0.kind != .meeting }
+    // Each person or topic beside the meetings that name it (the mean of their rows): the fewest crossing lines.
+    let centre: [String: Double] = Dictionary(uniqueKeysWithValues: others.map { o in
+      let rows = a.edges(of: o.id).compactMap { index[$0.other(o.id)] }
+      return (o.id, rows.isEmpty ? Double(meetings.count) : rows.reduce(0, +) / Double(rows.count))
+    })
+    let right = others.sorted { (centre[$0.id]!, -$0.weight, $0.id) < (centre[$1.id]!, -$1.weight, $1.id) }
+    // More of them than meetings: in two or three columns side by side, taken in turn, so each column has room for its
+    // dots and the order down the page stays the order that crosses least.
+    let columns = min(3, max(1, Int((Double(right.count) / Double(max(meetings.count, 12))).rounded(.up))))
+    let rowsTall = Double(max(meetings.count, (right.count + columns - 1) / columns, 1))
+    let height = max(rowsTall * 28, 200)
+    var points: [String: CGPoint] = [:]
+    for (i, m) in meetings.enumerated() { points[m.id] = CGPoint(x: 0, y: (Double(i) + 0.5) * height / Double(meetings.count)) }
+    for (i, o) in right.enumerated() {
+      points[o.id] = CGPoint(x: 330 + Double(i % columns) * 230, y: (Double(i) + 0.5) * height / Double(right.count))
+    }
+    return GraphLayout(points: points, leftLabels: Set(meetings.map(\.id)))
+  }
+
+  // MARK: helpers
+
+  public static func box<S: Sequence>(_ points: S) -> CGRect where S.Element == CGPoint {
+    var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+    for p in points { minX = min(minX, p.x); minY = min(minY, p.y); maxX = max(maxX, p.x); maxY = max(maxY, p.y) }
+    guard minX.isFinite else { return .zero }
+    return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+  }
+
+  /// A stable number in 0..<1 for a string (FNV-1a): the same id starts in the same place on every Mac.
+  static func unit(_ s: String, _ salt: UInt64) -> Double {
+    var h: UInt64 = 0xcbf29ce484222325 ^ (salt &* 0x9E3779B97F4A7C15)
+    for b in s.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+    h ^= h >> 33; h = h &* 0xff51afd7ed558ccd; h ^= h >> 33
+    return Double(h % 1_000_000) / 1_000_000
+  }
+}
+
+/// Which labels fit, and where: the subjects' always, then the biggest dots' first, each beside its dot where it
+/// overlaps no other label, no dot, and stays inside the view (as the chat's graph widget decides).
+public enum GraphLabels {
+  public struct Request: Hashable, Sendable {
+    public var id: String
+    /// The dot's centre and radius, in the view.
+    public var anchor: CGPoint
+    public var radius: CGFloat
+    public var size: CGSize
+    /// Always labelled (the subjects, the hovered and the selected dot).
+    public var must: Bool
+    public var priority: Double
+    public var left: Bool
+    /// Only on its side ([left] or right), nowhere else: a column's labels stay in their column's margin.
+    public var sideOnly: Bool
+    public init(id: String, anchor: CGPoint, radius: CGFloat, size: CGSize, must: Bool = false, priority: Double = 0, left: Bool = false,
+                sideOnly: Bool = false) {
+      self.id = id; self.anchor = anchor; self.radius = radius; self.size = size; self.must = must; self.priority = priority; self.left = left
+      self.sideOnly = sideOnly
+    }
+  }
+
+  /// The rectangle of each label that is shown.
+  /// [existing]: labels placed before (a first pass), kept and avoided.
+  public static func place(_ requests: [Request], in bounds: CGRect, gap: CGFloat = 4, existing: [String: CGRect] = [:],
+                           dots extra: [(id: String, c: CGPoint, r: CGFloat)] = []) -> [String: CGRect] {
+    let dots = requests.map { (id: $0.id, c: $0.anchor, r: $0.radius) } + extra
+    var placed = existing
+    let order = requests.sorted { ($0.must ? 0 : 1, -$0.priority, $0.id) < ($1.must ? 0 : 1, -$1.priority, $1.id) }
+    for q in order {
+      let (w, h) = (q.size.width, q.size.height)
+      let right = CGRect(x: q.anchor.x + q.radius + gap, y: q.anchor.y - h / 2, width: w, height: h)
+      let left = CGRect(x: q.anchor.x - q.radius - gap - w, y: q.anchor.y - h / 2, width: w, height: h)
+      let below = CGRect(x: q.anchor.x - w / 2, y: q.anchor.y + q.radius + 2, width: w, height: h)
+      let above = CGRect(x: q.anchor.x - w / 2, y: q.anchor.y - q.radius - 2 - h, width: w, height: h)
+      let candidates = q.sideOnly ? [q.left ? left : right] : q.left ? [left, right, below, above] : [right, left, below, above]
+      func free(_ r: CGRect) -> Bool {
+        bounds.contains(r)
+          && !placed.values.contains { $0.insetBy(dx: -2, dy: -1).intersects(r) }
+          && !dots.contains { $0.id != q.id && circle($0.c, $0.r + 1, hits: r) }
+      }
+      if let r = candidates.first(where: free) {
+        placed[q.id] = r
+      } else if q.must {
+        // A subject's label is shown whatever it covers, moved inside the view.
+        var r = candidates.first { bounds.contains($0) } ?? candidates[0]
+        r.origin.x = min(max(r.minX, bounds.minX), max(bounds.minX, bounds.maxX - r.width))
+        r.origin.y = min(max(r.minY, bounds.minY), max(bounds.minY, bounds.maxY - r.height))
+        placed[q.id] = r
+      }
+    }
+    return placed
+  }
+
+  static func circle(_ c: CGPoint, _ r: CGFloat, hits rect: CGRect) -> Bool {
+    let nx = min(max(c.x, rect.minX), rect.maxX), ny = min(max(c.y, rect.minY), rect.maxY)
+    return (c.x - nx) * (c.x - nx) + (c.y - ny) * (c.y - ny) < r * r
+  }
+}

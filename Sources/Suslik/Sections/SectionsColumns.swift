@@ -7,7 +7,8 @@ struct SectionPlaces: View {
 
   var body: some View {
     Section("Suslik") {
-      ForEach(SectionPlace.allCases, id: \.self) { s in
+      // Graphs only where the server has them for this account (the owner). feature: graphs
+      ForEach(SectionPlace.allCases.filter { $0 != .graphs || sections?.graphs.available == true }, id: \.self) { s in
         FolderRow(title: s.title, icon: s.icon, emoji: nil, unread: s == .inbox ? sections?.inboxUnread ?? 0 : 0, busy: busy(s)).tag(Place.section(s))
       }
     }
@@ -33,6 +34,7 @@ struct SectionContent: View {
     case .inbox: InboxList(sections: sections)
     case .meetings: MeetingsList(sections: sections)
     case .people: PeopleList(sections: sections)
+    case .graphs: GraphsList(sections: sections)
     case .notes: NotesList(sections: sections)
     case .map: PlacesList(sections: sections)
     }
@@ -78,6 +80,8 @@ struct SectionDetail: View {
       }
     case .map:
       MeetingsMap(sections: sections)
+    case .graphs:
+      GraphsDetail(sections: sections)
     }
   }
 }

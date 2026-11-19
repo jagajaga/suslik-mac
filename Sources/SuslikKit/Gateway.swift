@@ -6,7 +6,9 @@ import Synchronization
 public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var status: Int
   public var message: String
-  public init(status: Int, message: String) { self.status = status; self.message = message }
+  /// The error answer's JSON, for the few calls that read more than its `error` (Graphs: a 409's `candidates`).
+  public var body: Data?
+  public init(status: Int, message: String, body: Data? = nil) { self.status = status; self.message = message; self.body = body }
   public var errorDescription: String? { message }
   /// No answer at all (offline, DNS, timeout): the outbox keeps the message and retries.
   public var isNetwork: Bool { status == 0 }
@@ -153,7 +155,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(code) else {
       let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-      throw GatewayError(status: code, message: msg ?? "HTTP \(code)")
+      throw GatewayError(status: code, message: msg ?? "HTTP \(code)", body: data.isEmpty ? nil : data)
     }
     return data
   }

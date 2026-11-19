@@ -1,0 +1,286 @@
+import AppKit
+import SwiftUI
+import SuslikKit
+
+// feature: graphs
+/// The Graphs section's views, in the list column (the most useful first: who can introduce him, who is new or gone,
+/// his worlds, his meetings, then the database's own health).
+enum GraphTab: String, CaseIterable, Identifiable, Hashable {
+  case intro, pulse, circles, person, meetings, health
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .circles: String(localized: "Circles")
+    case .person: String(localized: "Person")
+    case .intro: String(localized: "How You Know")
+    case .pulse: String(localized: "Pulse")
+    case .meetings: String(localized: "Meetings")
+    case .health: String(localized: "Data Health")
+    }
+  }
+
+  var icon: String {
+    switch self {
+    case .circles: "circle.hexagongrid"
+    case .person: "person.crop.circle"
+    case .intro: "point.topleft.down.to.point.bottomright.curvepath"
+    case .pulse: "waveform.path.ecg"
+    case .meetings: "person.2.wave.2"
+    case .health: "stethoscope"
+    }
+  }
+
+  /// A drawn graph (the others are lists).
+  var isGraph: Bool { self == .circles || self == .person || self == .intro || self == .meetings }
+}
+
+/// One view's answer as it loads: what is shown, what went wrong, whether a fetch is on its way.
+struct GraphLoad<T: Sendable>: Sendable {
+  var value: T?
+  var problem: GraphProblem?
+  var loading = false
+  /// What it was asked for (a person, a number of days): another ask drops the old answer.
+  var key = ""
+}
+
+/// A graph answer with its layout, worked out off the main thread before it is shown.
+struct LaidOut: Sendable, Equatable {
+  var answer: GraphAnswer
+  var layout: GraphLayout
+}
+
+/// What the Graphs section holds: each view's answer, the person and the "to" being looked at, what is picked on each
+/// canvas, and whether the section is there at all (owner only; hidden for another account or a server without it).
+@MainActor @Observable
+final class GraphsModel {
+  let store: Store
+  var backend: Backend { store.backend }
+
+  /// nil until the server said: the sidebar shows Graphs only when it is on. Kept across launches, so it does not
+  /// appear a moment after the others.
+  var available: Bool?
+  var tab: GraphTab = .intro
+
+  var circles = GraphLoad<LaidOut>()
+  var person = GraphLoad<LaidOut>()
+  var intro = GraphLoad<LaidOut>()
+  var meetings = GraphLoad<LaidOut>()
+  var pulse = GraphLoad<PulseAnswer>()
+  var health = GraphLoad<GraphHealth>()
+  var issues = GraphLoad<GraphIssues>()
+
+  /// The person whose network is shown (an id, or a name the server resolves).
+  var personKey: String?
+  /// "How you know …": to whom, and from whom (nil: him).
+  var introTo: String?
+  var introFrom: String?
+  var meetingsDays = 60
+  /// What is picked on each canvas.
+  var picked: [GraphTab: GraphPick] = [:]
+  /// People looked at here lately (the list's Recent).
+  var recent: [GraphRef] = []
+  /// Issues being fixed (their buttons wait).
+  var fixing: Set<String> = []
+  /// Issues fixed here (gone from the list, whatever an older answer says).
+  var fixed: Set<String> = []
+  var fixError: String?
+
+  @ObservationIgnored private let defaults: UserDefaults?
+
+  init(store: Store, defaults: UserDefaults? = .standard) {
+    self.store = store
+    self.defaults = defaults
+    if let defaults {
+      available = defaults.object(forKey: "graphs.available") as? Bool
+      recent = ((defaults.array(forKey: "graphs.recent") as? [[String: String]]) ?? []).compactMap { r in
+        r["id"].map { GraphRef(id: $0, name: r["name"] ?? $0) }
+      }
+    }
+  }
+
+  // MARK: there at all
+
+  /// GET /api/v1/graphs: on for the owner of a server that has it. No answer at all keeps what was known.
+  func checkAvailable() async {
+    do {
+      let info = try await backend.graphsInfo()
+      setAvailable(info.enabled)
+    } catch {
+      switch GraphProblem(error) {
+      case .notOwner, .notSetUp: setAvailable(false)
+      case .unknownPerson: setAvailable(false)  // an older gateway without the route
+      default: break
+      }
+    }
+  }
+
+  private func setAvailable(_ on: Bool) {
+    available = on
+    defaults?.set(on, forKey: "graphs.available")
+  }
+
+  // MARK: loading
+
+  func load(_ tab: GraphTab, force: Bool = false) async {
+    switch tab {
+    case .circles: await loadGraph(\.circles, key: "network", force: force) { try await $0.graph(.network()) }
+    case .person:
+      guard let key = personKey else { return }
+      await loadGraph(\.person, key: key, force: force) { try await $0.graph(.person(key)) }
+    case .intro:
+      guard let to = introTo else { return }
+      let from = introFrom
+      await loadGraph(\.intro, key: "\(from ?? "")>\(to)", force: force) { try await $0.graph(.path(to: to, from: from)) }
+    case .meetings:
+      let days = meetingsDays
+      await loadGraph(\.meetings, key: "\(days)", force: force) { try await $0.graph(.meetings(days: days)) }
+    case .pulse:
+      guard force || (pulse.value == nil && !pulse.loading) else { return }
+      pulse.loading = true
+      let backend = backend
+      Self.apply(await Self.fetch { try await backend.graphPulse() }, to: &pulse)
+    case .health:
+      let wantHealth = force || (health.value == nil && !health.loading)
+      let wantIssues = force || (issues.value == nil && !issues.loading)
+      guard wantHealth || wantIssues else { return }
+      let backend = backend
+      if wantHealth { health.loading = true }
+      if wantIssues { issues.loading = true }
+      async let h: Result<GraphHealth, Error>? = wantHealth ? Self.fetch { try await backend.graphHealth() } : nil
+      async let i: Result<GraphIssues, Error>? = wantIssues ? Self.fetch { try await backend.graphIssues() } : nil
+      if let r = await h { Self.apply(r, to: &health) }
+      if let r = await i { Self.apply(r, to: &issues) }
+      // The gateway keeps its answer for five minutes: what was fixed here stays gone meanwhile.
+      for id in fixed { issues.value?.drop(id) }
+    }
+  }
+
+  nonisolated static func fetch<T: Sendable>(_ f: @Sendable () async throws -> T) async -> Result<T, Error> {
+    do { return .success(try await f()) } catch { return .failure(error) }
+  }
+
+  static func apply<T>(_ r: Result<T, Error>, to load: inout GraphLoad<T>) {
+    switch r {
+    case .success(let v): load.value = v; load.problem = nil
+    case .failure(let e): load.problem = GraphProblem(e)
+    }
+    load.loading = false
+  }
+
+  private func loadGraph(_ path: ReferenceWritableKeyPath<GraphsModel, GraphLoad<LaidOut>>, key: String, force: Bool,
+                         fetch: @escaping @Sendable (Backend) async throws -> GraphAnswer) async {
+    let same = self[keyPath: path].key == key
+    if same, !force, self[keyPath: path].value != nil || self[keyPath: path].loading { return }
+    if !same { self[keyPath: path] = GraphLoad(key: key) }
+    self[keyPath: path].loading = true
+    let backend = backend
+    do {
+      let answer = try await fetch(backend)
+      // 80 dots and 600 rounds of forces: off the main thread, then shown at once, already still.
+      let laid = await Task.detached(priority: .userInitiated) { LaidOut(answer: answer, layout: GraphLayout.make(answer)) }.value
+      guard self[keyPath: path].key == key else { return }
+      self[keyPath: path].value = laid
+      self[keyPath: path].problem = nil
+      if let s = answer.subject, path != \GraphsModel.circles { remember(GraphRef(id: s.id, name: s.name)) }
+      if answer.stale { refetchSoon(path, key: key, fetch: fetch) }
+    } catch {
+      guard self[keyPath: path].key == key else { return }
+      self[keyPath: path].problem = GraphProblem(error)
+    }
+    self[keyPath: path].loading = false
+  }
+
+  /// A stale answer is drawn at once; the fresh one the gateway is fetching meanwhile replaces it a moment later.
+  private func refetchSoon(_ path: ReferenceWritableKeyPath<GraphsModel, GraphLoad<LaidOut>>, key: String,
+                           fetch: @escaping @Sendable (Backend) async throws -> GraphAnswer) {
+    Task {
+      try? await Task.sleep(nanoseconds: 4_000_000_000)
+      guard self[keyPath: path].key == key, self[keyPath: path].value?.answer.stale == true else { return }
+      await loadGraph(path, key: key, force: true, fetch: fetch)
+    }
+  }
+
+  func graph(_ tab: GraphTab) -> GraphLoad<LaidOut> {
+    switch tab {
+    case .circles: circles
+    case .person: person
+    case .intro: intro
+    case .meetings: meetings
+    default: GraphLoad()
+    }
+  }
+
+  // MARK: going places
+
+  /// A person's own network.
+  func showPerson(_ id: String, name: String? = nil) {
+    if let name { remember(GraphRef(id: id, name: name)) }
+    personKey = id
+    picked[.person] = nil
+    tab = .person
+  }
+
+  /// How he knows them (or how [from] knows them).
+  func showIntro(to id: String, name: String? = nil, from: String? = nil) {
+    if let name { remember(GraphRef(id: id, name: name)) }
+    introTo = id
+    introFrom = from
+    picked[.intro] = nil
+    tab = .intro
+  }
+
+  func remember(_ r: GraphRef) {
+    guard r.id.hasPrefix("p_") else { return }
+    recent.removeAll { $0.id == r.id }
+    recent.insert(r, at: 0)
+    recent = Array(recent.prefix(8))
+    defaults?.set(recent.map { ["id": $0.id, "name": $0.name] }, forKey: "graphs.recent")
+  }
+
+  /// One of several people with that name was picked: look again with their id.
+  func choose(_ c: GraphProblem.Candidate, for tab: GraphTab) {
+    switch tab {
+    case .person: showPerson(c.id, name: c.name)
+    case .intro: showIntro(to: c.id, name: c.name, from: introFrom)
+    default: break
+    }
+  }
+
+  // MARK: fixing the data (feature: graphs.debug)
+
+  /// Carries out an issue's action: opens it, asks Суслик (a new chat with the question typed, for him to send), or
+  /// posts the fix; a fixed issue leaves the list at once and the list is asked again.
+  func perform(_ action: GraphIssue.Action, on issue: GraphIssue, input: String? = nil) async {
+    guard action.available else { return }
+    switch action.kind {
+    case "open":
+      if let l = action.link { Sections.follow(l) }
+    case "ask":
+      guard let prompt = action.prompt else { return }
+      await ask(prompt)
+    default:
+      fixing.insert(issue.id)
+      defer { fixing.remove(issue.id) }
+      do {
+        try await backend.graphFix(action, input: input)
+        fixError = nil
+        fixed.insert(issue.id)
+        issues.value?.drop(issue.id)
+        // The people's names and pairs changed: the graphs drawn before are out of date.
+        circles.key = ""; person.key = ""; intro.key = ""
+        await load(.health, force: true)
+      } catch {
+        fixError = Sections.message(error)
+        NSSound.beep()
+      }
+    }
+  }
+
+  /// A new chat with [prompt] in its composer: he reads it, changes it if he likes, and sends it himself.
+  func ask(_ prompt: String) async {
+    guard let c = await store.newChat() else { NSSound.beep(); return }
+    store.drafts.set(ChatDraft(text: prompt), for: c.id)
+    NotificationCenter.default.post(name: .suslikShow, object: "chat:\(c.id)")
+  }
+}
