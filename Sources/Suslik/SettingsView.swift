@@ -8,6 +8,8 @@ import SuslikKit
 struct SettingsView: View {
   @Bindable var model: AppModel
   @Bindable private var router = SettingsRouter.shared
+  /// Settings ▸ Secrets is the owner's only (403) and needs the server's panel (501): hidden otherwise.
+  @State private var secretsHidden = false
 
   var body: some View {
     TabView(selection: $router.tab) {
@@ -17,22 +19,30 @@ struct SettingsView: View {
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
       Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
       Tab("Storage", systemImage: "internaldrive", value: SettingsTab.storage) { StorageSettings().page(300) }
-      Tab("Secrets", systemImage: "lock.shield", value: SettingsTab.secure) {
-        Group {
-          if let backend = model.store?.backend { SecureSettings(backend: backend).id(model.store?.session.token) }
-          else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
+      if !secretsHidden {
+        Tab("Secrets", systemImage: "lock.shield", value: SettingsTab.secure) {
+          Group {
+            if let backend = model.store?.backend { SecretsSettings(backend: backend).id(model.store?.session.token) }
+            else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
+          }
+          // The one page that grows with the window: 19 keys, diffs and payment pages read better taller and wider.
+          .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
         }
-        .page(560)
       }
       Tab("Advanced", systemImage: "gearshape.2", value: SettingsTab.advanced) { AdvancedSettings(model: model).page(400) }
     }
-    .frame(width: 640)
+    .task(id: model.store?.session.token) {
+      guard let backend = model.store?.backend else { return }
+      do { _ = try await backend.secretsOverview(); secretsHidden = false }
+      catch { secretsHidden = SecretsProblem(error) == .unavailable }
+      if secretsHidden && router.tab == .secure { router.tab = .account }
+    }
   }
 }
 
 private extension View {
-  /// A settings page of this height (the window takes each tab's height, as System Settings' panes do).
-  func page(_ height: CGFloat) -> some View { formStyle(.grouped).frame(height: height) }
+  /// A settings page of this height (the window takes each tab's size, as System Settings' panes do).
+  func page(_ height: CGFloat) -> some View { formStyle(.grouped).frame(width: 640, height: height) }
 }
 
 /// What a page reports while it loads from the server, or why it could not.

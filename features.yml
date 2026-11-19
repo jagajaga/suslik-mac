@@ -429,7 +429,51 @@ features:
     title: "Secrets vault (cards, passwords) entered on the device"
     android: done
     mac: done
-    mac_notes: "Secure Enclave, not yet tried on a real secret"
+    mac_notes: "now Settings ▸ Secrets on /api/v1/secrets (secrets.*); the same Secure Enclave key"
+  - id: secrets.keys
+    title: "Secrets: every API key with set / not set, last 4, description, format hint and last change; set, rotate or clear one"
+    android: missing
+    mac: done
+    notes: "the web panel's keys through GET /api/v1/secrets and signed secret.set / secret.clear (docs/API.md Secrets); replaces the key list of settings.secrets"
+    mac_notes: "Settings ▸ Secrets ▸ API Keys: required and optional keys, set in a secure field (format checked as he types), cleared with a confirmation"
+    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+  - id: secrets.step_up
+    title: "Set this device up once with the authenticator code; confirm every change with fingerprint, face or passcode"
+    android: missing
+    mac: done
+    notes: "P-256 key in the keystore / Secure Enclave, usable only after the check; each change signed, checked by the gateway and the host"
+    mac_notes: "Secure Enclave P-256 key behind Touch ID or the password (.userPresence), the same Keychain key as the older Secrets & Payments pane; set up once with the authenticator code"
+    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+  - id: secrets.google
+    title: "Google accounts: list with state, connect and re-login in the system browser, unlink"
+    android: missing
+    mac: done
+    mac_notes: "Google page: accounts, Re-login / Connect in the default browser (reloads when the app is in front again), unlink, the OAuth client keys"
+    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+  - id: secrets.slack
+    title: "Slack workspaces: state and last result, link by pasting the user token or by Slack sign-in, unlink"
+    android: missing
+    mac: done
+    mac_notes: "Slack page: each workspace with its three keys, last try, sign-in link, unlink; Add a Workspace sheet"
+    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+  - id: secrets.payments
+    title: "Payment card (brand and last 4 only), limits, on / off, the month's spending and payment attempts"
+    android: missing
+    mac: done
+    mac_notes: "Payments page: on/off, card (brand + last 4), Card and Limits sheet (card.save / pay.save), limits, attempts"
+    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+  - id: secrets.selfadmin
+    title: "Self-administration: waiting requests with diff and screenshot, approve once / always / deny, lock and unlock, standing permissions"
+    android: missing
+    mac: done
+    mac_notes: "Requests page: waiting requests with summary, diff sheet and screenshot sheet; approve once / always / deny; lock, unlock; grants; history"
+    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+  - id: secrets.apply_status
+    title: "After a change: staged, applying, applied or failed, with the reason"
+    android: missing
+    mac: done
+    mac_notes: "the bar at the bottom: the host's message as it is, then staged / applying / applied / failed"
+    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
   - id: notify.push
     title: "Notifications for new replies"
     android: done

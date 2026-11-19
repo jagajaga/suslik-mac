@@ -24,10 +24,6 @@ public protocol AccountBackend: Sendable {
   func retitleChat(chatId: Int64) async throws
   /// The chat's emoji on its colour, no picture.
   func useEmojiAvatar(chatId: Int64) async throws
-  /// Secrets & Payments (Secure.swift): the host's redacted view, a signed change, and the host's later answer.
-  func secureView() async throws -> JSONValue
-  func secureSubmit(payload: String, key: String, sig: String?) async throws -> SecureAnswer
-  func secureResult(id: String) async throws -> SecureAnswer
 }
 
 // feature: settings.devices
@@ -221,7 +217,4 @@ public extension AccountBackend {
   func regenerateAvatar(chatId: Int64) async throws { throw none() }
   func retitleChat(chatId: Int64) async throws { throw none() }
   func useEmojiAvatar(chatId: Int64) async throws { throw none() }
-  func secureView() async throws -> JSONValue { throw none() }
-  func secureSubmit(payload: String, key: String, sig: String?) async throws -> SecureAnswer { throw none() }
-  func secureResult(id: String) async throws -> SecureAnswer { throw none() }
 }

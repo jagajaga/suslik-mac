@@ -34,6 +34,93 @@ let send = CommandLine.arguments.contains("--send")
 let stepTwo = CommandLine.arguments.contains("--step2")
 let cardCheck = CommandLine.arguments.contains("--card")
 
+// Settings ▸ Secrets against a real server, through the app's own SecretsModel (feature: secrets.keys), with a
+// throwaway software key instead of the Secure Enclave (no Touch ID without a screen session):
+//   swift run SuslikCheck --secrets-keygen KEYFILE        a new P-256 key (hex, 0600); prints its public key (SPKI, base64)
+//                                                         to set up from the server's shell: scripts/selfadmin devices add NAME KEY
+//   SUSLIK_SERVER=… SUSLIK_TOKEN_FILE=… SUSLIK_SECRETS_KEY=KEYFILE swift run SuslikCheck --secrets
+// Reads the three pages, then sets TEST_DUMMY_KEY (it must be in the panel's schema; it restarts nothing) to a random
+// value, follows the apply, checks the last 4, replays the same signed change (409), and clears it. Prints no value.
+if let i = CommandLine.arguments.firstIndex(of: "--secrets-keygen"), CommandLine.arguments.indices.contains(i + 1) {
+  let k = P256.Signing.PrivateKey()
+  let path = CommandLine.arguments[i + 1]
+  guard FileManager.default.createFile(atPath: path, contents: Data(k.rawRepresentation.map { String(format: "%02x", $0) }.joined().utf8),
+                                       attributes: [.posixPermissions: 0o600]) else { print("could not write \(path)"); exit(1) }
+  print(SecretsOps.spki(x963: k.publicKey.x963Representation)!.base64EncodedString())
+  exit(0)
+}
+
+final class FileKeySigner: SecretsSigner, @unchecked Sendable {
+  let key: P256.Signing.PrivateKey
+  private(set) var prompts = 0
+  init(_ key: P256.Signing.PrivateKey) { self.key = key }
+  func publicKey() async -> String? { SecretsOps.spki(x963: key.publicKey.x963Representation)?.base64EncodedString() }
+  func ensureKey() async throws -> String { await publicKey()! }
+  func sign(_ payload: String, reason: String) async throws -> String? {
+    prompts += 1
+    return try key.signature(for: Data(payload.utf8)).derRepresentation.base64EncodedString()
+  }
+  func forget() async {}
+}
+
+if CommandLine.arguments.contains("--secrets") {
+  guard let server = env["SUSLIK_SERVER"], let file = env["SUSLIK_TOKEN_FILE"], let keyFile = env["SUSLIK_SECRETS_KEY"],
+        let token = try? String(contentsOfFile: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty,
+        let hex = try? String(contentsOfFile: keyFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+        let key = try? P256.Signing.PrivateKey(rawRepresentation: Data(stride(from: 0, to: hex.count, by: 2).compactMap { UInt8(hex.dropFirst($0).prefix(2), radix: 16) }))
+  else { print("set SUSLIK_SERVER, SUSLIK_TOKEN_FILE and SUSLIK_SECRETS_KEY"); exit(2) }
+  let api = GatewayClient(server: server, token: token)
+  let signer = FileKeySigner(key)
+  let model = SecretsModel(backend: api, signer: signer, pollEvery: 1.5, pollFor: 180)
+  await model.load()
+  let o = model.overview, pay = model.payments, sa = model.selfAdmin, problem = model.loadProblem
+  step("overview", o != nil, o.map { "device \($0.deviceId), \($0.secrets.count) keys (\($0.secrets.filter(\.set).count) set), \($0.google.accounts.count) Google, \($0.slack.workspaces.count) Slack, \($0.devices.count) device keys" } ?? "\(String(describing: problem))")
+  step("payments", pay != nil, pay.map { "card \($0.card != nil), on \($0.enabled), \($0.attempts.count) attempts" } ?? "")
+  step("self-administration", sa != nil, sa.map { "published \($0.published), \($0.pending.count) waiting, \($0.grants.count) grants" } ?? "")
+  step("this key is set up", model.enrolled, "key \(model.thisKeyId ?? "-")")
+  guard let dummy = o?.key("TEST_DUMMY_KEY") else { step("TEST_DUMMY_KEY in the schema", false); exit(1) }
+  step("TEST_DUMMY_KEY in the schema", true, "set \(dummy.set), restarts the assistant \(dummy.restartsAssistant)")
+  // A value nobody has, made here and never printed.
+  let value = "mac-check-" + (0..<16).map { _ in String("abcdefghijkmnpqrstuvwxyz23456789".randomElement()!) }.joined()
+  let entry = SecretEntry()
+  entry.value = value
+  let sent = await model.setSecret("TEST_DUMMY_KEY", from: entry, reason: "set TEST_DUMMY_KEY")
+  let firstStatus = model.status
+  step("set TEST_DUMMY_KEY (signed)", sent == .done, firstStatus.map { "\"\($0.message)\", apply \($0.apply?.state ?? "-")" } ?? "")
+  step("the field is empty after sending", entry.value.isEmpty)
+  for _ in 0..<150 where model.status?.working == true { try await Task.sleep(nanoseconds: 1_000_000_000) }
+  let st = model.status
+  step("applied", st?.apply?.state == "applied", st.map { "\($0.apply?.state ?? "-"): \($0.apply?.message ?? "")" } ?? "")
+  let after = model.overview?.key("TEST_DUMMY_KEY")
+  step("listed as set with its last 4", after?.set == true && after?.last4 == String(value.suffix(4)), "changed by \(after?.changedBy ?? "-")")
+  // The same signed change again: the gateway takes a nonce once.
+  let id = SecretsOps.newId()
+  let payload = SecretsOps.payload(id: id, op: "secret.clear", args: ["key": "TEST_DUMMY_KEY"], ts: Int64(Date().timeIntervalSince1970 * 1000),
+                                   nonce: SecretsOps.newNonce(), device: o!.deviceId)
+  let sig = try await signer.sign(payload, reason: "")!
+  let pub = await signer.publicKey()!
+  let first = try await api.secretsChange(payload: payload, key: pub, sig: sig)
+  step("clear TEST_DUMMY_KEY (signed)", first.ok, "\"\(first.message)\"")
+  do {
+    _ = try await api.secretsChange(payload: payload, key: pub, sig: sig)
+    step("the same change again is refused", false)
+  } catch {
+    let p = SecretsProblem(error)
+    step("the same change again is refused", p == .confirmAgain((error as? GatewayError)?.message ?? ""), "\((error as? GatewayError)?.status ?? 0): \(p.message)")
+  }
+  var cleared = first
+  for _ in 0..<120 where cleared.apply.map({ !$0.finished }) ?? false {
+    try await Task.sleep(nanoseconds: 1_500_000_000)
+    cleared = try await api.secretsChangeState(id: id)
+  }
+  step("cleared and applied", cleared.apply?.state == "applied", cleared.apply?.message ?? "")
+  await model.load()
+  // The host drops a cleared TEST_DUMMY_KEY from the schema: gone or not set.
+  step("listed as not set", model.overview?.key("TEST_DUMMY_KEY")?.set != true, model.overview?.key("TEST_DUMMY_KEY") == nil ? "no longer listed" : "listed, not set")
+  step("one confirmation per change", signer.prompts == 2, "\(signer.prompts)")
+  exit(0)
+}
+
 // --readonly with SUSLIK_SERVER and SUSLIK_TOKEN_FILE (a device token of the owner's account, 0600): reads only, and
 // prints counts and statuses, never the owner's content.
 if CommandLine.arguments.contains("--readonly") {
