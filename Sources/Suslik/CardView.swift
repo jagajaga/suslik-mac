@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import SuslikKit
 
@@ -28,8 +29,22 @@ struct CardView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       VStack(alignment: .leading, spacing: 4) {
-        Text(card.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-        if open, let t = card.text, !t.isEmpty { Text(Markdown.inline(t)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(card.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 4)
+          // The card's text (a draft reply, a summary) can be copied whole, open or answered (owner, 2026-11-19:
+          // "let me copy what is in the reply field").
+          if let t = card.text, !t.isEmpty {
+            Button { CardView.copy(t) } label: { Image(systemName: "doc.on.doc") }
+              .buttonStyle(.borderless).foregroundStyle(.secondary)
+              .help(String(localized: "Copy Text"))
+              .accessibilityLabel(String(localized: "Copy Text"))
+          }
+        }
+        if open, let t = card.text, !t.isEmpty {
+          Text(Markdown.inline(t)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+        }
         if let a = card.answer { answered(a).padding(.top, 2) }
       }
       if open {
@@ -56,6 +71,14 @@ struct CardView: View {
     }
     .onAppear(perform: start)
   }
+
+  /// The card's text as plain text on the pasteboard (its Markdown marks dropped, as it reads on screen).
+  static func copy(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(plainText(text), forType: .string)
+  }
+
+  static func plainText(_ text: String) -> String { String(Markdown.inline(text).characters) }
 
   /// The coordinate space the chat's row parts name, and where each card was last drawn in it (the layout tests).
   static let space = "rowParts"
