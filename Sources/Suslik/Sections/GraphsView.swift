@@ -32,6 +32,19 @@ struct GraphPanel<Content: View>: View {
   }
 }
 
+/// A topic on a thread or a meeting: a small tinted capsule.
+struct GraphTag: View {
+  let text: String
+  var body: some View {
+    Text(text)
+      .font(.caption)
+      .lineLimit(1)
+      .padding(.horizontal, 7).padding(.vertical, 2)
+      .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+      .foregroundStyle(.primary)
+  }
+}
+
 /// A dot as the canvas draws it, for the legend and the details.
 struct GraphDot: View {
   let slot: Int
@@ -169,7 +182,7 @@ struct GraphsList: View {
     case .health:
       guard let h = model.health.value else { return String(localized: "What is off in your data") }
       let behind = h.sources.filter(\.isStale)
-      return behind.isEmpty ? String(localized: "Imports up to date") : String(localized: "\(GraphText.source(behind[0].id)) is behind")
+      return behind.isEmpty ? String(localized: "Imports up to date") : String(localized: "\(GraphText.source(behind[0].id, label: behind[0].label)) is behind")
     }
   }
 }
@@ -208,7 +221,10 @@ struct GraphPage: View {
   var body: some View {
     ZStack {
       Color(nsColor: GraphCanvasView.background)
-      if let laid = load.value, !laid.answer.nodes.isEmpty {
+      if let laid = load.value, tab == .meetings, !laid.answer.threads.isEmpty || !laid.answer.loose.isEmpty {
+        // The storylines (a newer server): rows on a time axis, not a graph.
+        GraphThreadsPage(answer: laid.answer, days: model.meetingsDays, model: model)
+      } else if let laid = load.value, !laid.answer.nodes.isEmpty {
         VStack(spacing: 0) {
           GraphCanvas(answer: laid.answer, layout: laid.layout, selection: model.picked[tab], highlightGroup: legendHover,
                       insets: EdgeInsets(top: hasBar ? 64 : 16, leading: hasLegend && (legendOpen ?? wideLegend) ? legendWidth + 24 : 16, bottom: 16, trailing: 16),
@@ -225,7 +241,8 @@ struct GraphPage: View {
                 .padding(.horizontal, 20).padding(.vertical, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: min(240, max(150, height * 0.32)))
+            // Little to draw (nothing but the two of them): the words are the answer, so they get the room.
+            .frame(height: laid.answer.nodes.count <= 4 ? max(220, height * 0.58) : min(260, max(150, height * 0.34)))
             .background(Color(nsColor: .windowBackgroundColor))
           }
         }
@@ -299,7 +316,7 @@ struct GraphPage: View {
             ForEach([14, 30, 60, 180], id: \.self) { d in Text("\(d) days").tag(d) }
           }
           .pickerStyle(.segmented).labelsHidden().fixedSize()
-          if width >= 620, let a = load.value?.answer {
+          if width >= 620, let a = load.value?.answer, a.threads.isEmpty {
             // What the shapes are: meetings, people, topics.
             ForEach(a.groups.filter { $0.color >= 0 }, id: \.id) { g in
               HStack(spacing: 5) {
@@ -402,7 +419,9 @@ struct GraphPage: View {
     case .node(let id)? where a.node(id) != nil:
       panel { NodeDetails(answer: a, node: a.node(id)!, model: model, pick: { model.picked[tab] = $0 }) }
     case .edge(let id)?:
-      if let e = a.edges.first(where: { $0.id == id }) { panel { EdgeDetails(answer: a, edge: e, pick: { model.picked[tab] = $0 }) } }
+      if let e = a.edges.first(where: { $0.id == id }) { panel { EdgeDetails(answer: a, edge: e, model: model, pick: { model.picked[tab] = $0 }) } }
+    case .group(let id)?:
+      if let g = a.groups.first(where: { ($0.circle ?? $0.id) == id }) { panel { CircleDetails(answer: a, group: g, pick: { model.picked[tab] = $0 }) } }
     default:
       EmptyView()
     }
@@ -448,8 +467,39 @@ struct NodeDetails: View {
       }
       facts
       buttons
+      why
       ties
     }
+  }
+
+  /// Why it is here: its ties to the answer's subjects (him and them on the path, the person of a network), each with
+  /// its evidence; or what puts it in its circles.
+  @ViewBuilder private var why: some View {
+    let ends = whyEnds
+    if !node.evidence.isEmpty {
+      VStack(alignment: .leading, spacing: 6) {
+        Text(answer.contexts ? String(localized: "Why in these circles") : String(localized: "Why it is here")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        GraphEvidenceList(evidence: node.evidence)
+      }
+    } else if !ends.isEmpty {
+      ForEach(ends, id: \.0.id) { other, e in
+        VStack(alignment: .leading, spacing: 6) {
+          Text(other.kind == .you ? String(localized: "With you") : String(localized: "With \(other.name)"))
+            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          if e.evidence.isEmpty {
+            ForEach(GraphText.evidence(e), id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+          } else {
+            GraphEvidenceList(evidence: e.evidence)
+          }
+        }
+      }
+    }
+  }
+
+  /// The answer's subjects this node is tied to (him, them), with the tie.
+  private var whyEnds: [(GraphNode, GraphEdge)] {
+    let subjects = answer.nodes.filter { ($0.focus || $0.kind == .you) && $0.id != node.id }
+    return subjects.compactMap { s in answer.edges.first { $0.touches(node.id) && $0.touches(s.id) }.map { (s, $0) } }
   }
 
   @ViewBuilder private var facts: some View {
@@ -468,10 +518,7 @@ struct NodeDetails: View {
       let names = b.circles.compactMap { c in answer.groups.first { ($0.circle ?? $0.id) == c }?.label }
       out.append(String(localized: "Links \(b.circles.count) circles") + (names.isEmpty ? "" : ": " + names.prefix(4).joined(separator: ", ")))
     }
-    // How they are tied to the person the graph is about (person and path views).
-    if let s = answer.subject?.id, s != node.id, let e = answer.edges.first(where: { $0.touches(node.id) && $0.touches(s) }) {
-      out.append(contentsOf: GraphText.evidence(e))
-    }
+    if let d = node.detail, node.evidence.isEmpty, whyEnds.isEmpty, node.kind != .meeting { out.append(d) }
     if node.kind == .meeting, node.name != node.label { out.insert(node.name, at: 0) }
     return out
   }
@@ -506,7 +553,7 @@ struct NodeDetails: View {
             Button { pick(.node(other.id)) } label: {
               HStack(spacing: 7) {
                 GraphDot(slot: other.group, kind: other.kind, size: 8)
-                Text(GraphText.label(other) == other.label ? other.name : GraphText.label(other) + " · " + other.name).lineLimit(1)
+                Text(GraphText.tieName(other)).lineLimit(1)
                 Spacer(minLength: 0)
               }
               .contentShape(Rectangle())
@@ -520,10 +567,65 @@ struct NodeDetails: View {
   }
 }
 
+/// A picked circle: what it is (a group chat, a meeting series, a company), where it comes from, who is in it.
+struct CircleDetails: View {
+  let answer: GraphAnswer
+  let group: GraphGroup
+  let pick: (GraphPick?) -> Void
+
+  var body: some View {
+    let id = group.circle ?? group.id
+    let members = answer.nodes.filter { $0.kind != .you && ($0.meta.circles.contains(id) || $0.meta.circle == id) }
+      .sorted { ($0.meta.circles.count > 1 ? 0 : 1, -$0.weight, $0.name) < ($1.meta.circles.count > 1 ? 0 : 1, -$1.weight, $1.name) }
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(alignment: .top, spacing: 10) {
+        GraphDot(slot: group.color, size: 14).padding(.top, 3)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(group.label).font(.headline).lineLimit(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          Text([GraphText.circleKind(group), group.size.map(GraphText.people)].compactMap { $0 }.joined(separator: " · "))
+            .font(.callout).foregroundStyle(.secondary)
+        }
+        Spacer(minLength: 0)
+        Button { pick(nil) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless).foregroundStyle(.secondary).help("Close")
+      }
+      if let l = group.link {
+        Button(group.kind == "meetings" ? String(localized: "Open Meetings") : String(localized: "Open Chat")) { Sections.follow(l) }.controlSize(.small)
+      }
+      if !group.evidence.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("Where it comes from").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          GraphEvidenceList(evidence: group.evidence)
+        }
+      }
+      if !members.isEmpty {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Who is in it").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          ForEach(members.prefix(30)) { n in
+            Button { pick(.node(n.id)) } label: {
+              HStack(spacing: 7) {
+                GraphDot(slot: n.group, kind: n.kind, size: 8)
+                Text(n.name).lineLimit(1)
+                Spacer(minLength: 0)
+                if n.meta.circles.count > 1 {
+                  Text(String(localized: "in \(n.meta.circles.count) circles")).font(.caption).foregroundStyle(.secondary)
+                }
+              }
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+          }
+          if members.count > 30 { Text("and \(members.count - 30) more").font(.caption).foregroundStyle(.secondary) }
+        }
+      }
+    }
+  }
+}
+
 /// A picked tie: the two of them and what ties them.
 struct EdgeDetails: View {
   let answer: GraphAnswer
   let edge: GraphEdge
+  let model: GraphsModel
   let pick: (GraphPick?) -> Void
 
   var body: some View {
@@ -536,9 +638,22 @@ struct EdgeDetails: View {
         Spacer(minLength: 0)
         Button { pick(nil) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless).foregroundStyle(.secondary).help("Close")
       }
-      VStack(alignment: .leading, spacing: 3) {
-        ForEach(GraphText.evidence(edge), id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+      Text(GraphText.strength(edge.strong)).font(.caption.weight(.semibold)).foregroundStyle(edge.strong ? .primary : .secondary)
+      if edge.evidence.isEmpty {
+        VStack(alignment: .leading, spacing: 3) {
+          ForEach(GraphText.evidence(edge), id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+        }
+      } else {
+        GraphEvidenceList(evidence: edge.evidence)
       }
+      FlowRow(spacing: 6) {
+        ForEach([edge.source, edge.target], id: \.self) { id in
+          if let n = answer.node(id), let p = n.personId, n.kind != .you, !(answer.view == "path" && answer.subject?.id == p) {
+            Button(String(localized: "How You Know \(n.name)")) { model.showIntro(to: p, name: n.kind == .place ? nil : n.name) }
+          }
+        }
+      }
+      .controlSize(.small)
     }
   }
 
@@ -563,6 +678,7 @@ struct PathSummary: View {
   /// Side by side (where you talk, who can introduce you, the chain), or one under the other.
   var columns = true
   let pick: (GraphPick?) -> Void
+  @State private var mentionedOpen = false
 
   var body: some View {
     let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 28)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
@@ -575,7 +691,20 @@ struct PathSummary: View {
       if let note = answer.note {
         Label(note, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
-      if !s.places.isEmpty {
+      let strongDirect = s.directEvidence.filter(\.strong), weakDirect = s.directEvidence.filter { !$0.strong }
+      if !strongDirect.isEmpty {
+        InspectorSection(answer.sourceIsYou ? String(localized: "Where you talk") : String(localized: "Where they talk")) {
+          // What only names the two of them is there too, folded under its own heading.
+          GraphEvidenceList(evidence: s.directEvidence)
+        }
+      } else if !weakDirect.isEmpty {
+        // No chat, group or meeting together: what is said about the two of them is all there is.
+        InspectorSection(answer.sourceIsYou ? String(localized: "What is said about you two") : String(localized: "What is said about them")) {
+          Text("No chat, small group or meeting together in your data.").font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+          GraphEvidenceList(evidence: weakDirect, foldWeak: false)
+        }
+      } else if !s.places.isEmpty {
         InspectorSection("Where you talk") {
           ForEach(s.places, id: \.ns) { p in
             Button { pick(answer.node("ns:" + p.ns).map { .node($0.id) }) } label: {
@@ -622,11 +751,43 @@ struct PathSummary: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
-      if s.places.isEmpty && s.mutual.isEmpty && (s.chain?.count ?? 0) < 3 {
-        Text("Nothing ties you yet.").foregroundStyle(.secondary)
+      if s.places.isEmpty && s.directEvidence.isEmpty && s.mutual.isEmpty && (s.chain?.count ?? 0) < 3 {
+        Text(s.alsoMentioned.isEmpty ? String(localized: "Nothing ties you yet.") : String(localized: "No chat, group or meeting ties you yet."))
+          .foregroundStyle(.secondary)
+      }
+      if s.mutual.isEmpty, (s.chain?.count ?? 0) < 3, !strongDirect.isEmpty || !weakDirect.isEmpty {
+        InspectorSection(answer.sourceIsYou ? String(localized: "Ask for an intro") : String(localized: "Both know")) {
+          Text("Nobody you talk to also talks to them.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      if !s.alsoMentioned.isEmpty {
+        // Not contacts and not intros: people only named in the same meeting or fact as both of them. Folded.
+        InspectorSection(String(localized: "Also named together")) {
+          DisclosureGroup(isExpanded: $mentionedOpen) {
+            VStack(alignment: .leading, spacing: 6) {
+              ForEach(s.alsoMentioned.prefix(12)) { m in
+                VStack(alignment: .leading, spacing: 2) {
+                  HStack(spacing: 6) {
+                    Text(m.name).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let l = m.link { Button("Open") { Sections.follow(l) }.controlSize(.mini) }
+                  }
+                  ForEach(Array(m.evidence.prefix(2).enumerated()), id: \.offset) { _, ev in
+                    Text(GraphText.line(ev)).font(.caption).foregroundStyle(.secondary)
+                    ForEach(ev.items.prefix(2)) { GraphEvidenceItem(item: $0) }
+                  }
+                }
+              }
+            }
+            .padding(.top, 4)
+          } label: {
+            Text(String(localized: "\(s.alsoMentionedTotal) people named in the same meetings or facts, not contacts"))
+              .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
+        }
       }
     }
-    .frame(maxWidth: columns ? 300 : .infinity, alignment: .topLeading)
+    .frame(maxWidth: columns ? 380 : .infinity, alignment: .topLeading)
   }
 
   private func icon(_ kind: String) -> String {

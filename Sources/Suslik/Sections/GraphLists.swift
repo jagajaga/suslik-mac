@@ -198,7 +198,7 @@ struct HealthPage: View {
       if let h = model.health.value {
         ScrollView {
           VStack(alignment: .leading, spacing: 18) {
-            ForEach(h.warnings.filter { $0.level == "warn" }, id: \.text) { w in
+            ForEach(h.shownWarnings, id: \.text) { w in
               GraphCard(padding: 12) {
                 Label { Text(w.text).fixedSize(horizontal: false, vertical: true) } icon: {
                   Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -208,6 +208,13 @@ struct HealthPage: View {
             InspectorSection("Sources") {
               LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
                 ForEach(h.sources) { SourceCard(source: $0) }
+              }
+            }
+            if !h.catalog.isEmpty {
+              InspectorSection("Everything Суслик Has") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
+                  ForEach(h.catalog) { CatalogCard(entry: $0) }
+                }
               }
             }
             InspectorSection("Totals") {
@@ -339,6 +346,45 @@ struct HealthPage: View {
 }
 
 /// One source of the graph: is it up to date, its newest data, its last import, how much there is.
+/// One source the bot has: whether it is in the graph, how far back, and when its export last wrote.
+struct CatalogCard: View {
+  let entry: GraphHealth.CatalogEntry
+
+  var body: some View {
+    GraphCard(padding: 12) {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+          Text(entry.label).font(.headline).lineLimit(1)
+          Spacer(minLength: 4)
+          Text(statusText).font(.caption.weight(.semibold)).foregroundStyle(statusColor)
+        }
+        if let n = entry.note { Text(n).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        if let w = entry.exportLastWrite {
+          Text(String(localized: "Backup last wrote \(GraphText.day(w))") + (entry.exportWhere.map { " · " + $0 } ?? ""))
+            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+    }
+  }
+
+  private var statusText: String {
+    switch entry.status {
+    case "stale": entry.inGraph ? String(localized: "Behind") : String(localized: "Not in the graph yet")
+    case "manual": String(localized: "As written")
+    case "outside": String(localized: "Read directly")
+    default: String(localized: "Up to date")
+    }
+  }
+
+  private var statusColor: Color {
+    switch entry.status {
+    case "stale": .orange
+    case "ok": .green
+    default: .secondary
+    }
+  }
+}
+
 struct SourceCard: View {
   let source: GraphHealth.Source
 
@@ -347,7 +393,7 @@ struct SourceCard: View {
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 8) {
           Image(systemName: icon).foregroundStyle(.secondary).frame(width: 18)
-          Text(GraphText.source(source.id)).font(.headline).lineLimit(1)
+          Text(GraphText.source(source.id, label: source.label)).font(.headline).lineLimit(1)
           Spacer(minLength: 4)
           status
         }

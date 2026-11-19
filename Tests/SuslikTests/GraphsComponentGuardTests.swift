@@ -5,8 +5,8 @@ import Testing
 /// control is drawn in them. This fails when a Graphs view draws its own rounded box or glass (restyling copies one at
 /// a time leaves some behind). feature: graphs
 @Suite struct GraphsComponentGuardTests {
-  static let shapes = [".glassEffect(", "RoundedRectangle(cornerRadius", ".background(.regularMaterial", ".background(.thinMaterial"]
-  static let owners = ["struct GraphCard<", "struct GraphPanel<", "struct GraphDot:"]
+  static let shapes = [".glassEffect(", "RoundedRectangle(cornerRadius", ".background(.regularMaterial", ".background(.thinMaterial", "Capsule().fill("]
+  static let owners = ["struct GraphCard<", "struct GraphPanel<", "struct GraphDot:", "struct GraphTag:"]
 
   @Test func oneCardOnePanel() throws {
     let files = try SelectionSummaryGuardTests.swiftFiles()

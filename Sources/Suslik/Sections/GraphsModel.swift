@@ -156,13 +156,18 @@ final class GraphsModel {
     }
   }
 
-  nonisolated static func fetch<T: Sendable>(_ f: @Sendable () async throws -> T) async -> Result<T, Error> {
-    do { return .success(try await f()) } catch { return .failure(error) }
+  /// [f] in a task of its own: the view that asked (a SwiftUI `.task`) is often replaced while the answer is on its
+  /// way (a slow pulse, the circles' first load), and its cancellation must not cancel the request (that showed
+  /// "Can't reach the server — cancelled").
+  nonisolated static func fetch<T: Sendable>(_ f: @escaping @Sendable () async throws -> T) async -> Result<T, Error> {
+    let work = Task.detached(priority: .userInitiated) { try await f() }
+    do { return .success(try await work.value) } catch { return .failure(error) }
   }
 
   static func apply<T>(_ r: Result<T, Error>, to load: inout GraphLoad<T>) {
     switch r {
     case .success(let v): load.value = v; load.problem = nil
+    case .failure(let e) where GraphProblem.isCancellation(e): break
     case .failure(let e): load.problem = GraphProblem(e)
     }
     load.loading = false
@@ -176,7 +181,8 @@ final class GraphsModel {
     self[keyPath: path].loading = true
     let backend = backend
     do {
-      let answer = try await fetch(backend)
+      let work = Task.detached(priority: .userInitiated) { try await fetch(backend) }
+      let answer = try await work.value
       // 80 dots and 600 rounds of forces: off the main thread, then shown at once, already still.
       let laid = await Task.detached(priority: .userInitiated) { LaidOut(answer: answer, layout: GraphLayout.make(answer)) }.value
       guard self[keyPath: path].key == key else { return }
@@ -186,7 +192,8 @@ final class GraphsModel {
       if answer.stale { refetchSoon(path, key: key, fetch: fetch) }
     } catch {
       guard self[keyPath: path].key == key else { return }
-      self[keyPath: path].problem = GraphProblem(error)
+      // A request stopped on purpose is not a problem to show: the next ask loads it again.
+      if !GraphProblem.isCancellation(error) { self[keyPath: path].problem = GraphProblem(error) }
     }
     self[keyPath: path].loading = false
   }
