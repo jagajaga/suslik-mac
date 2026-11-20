@@ -2980,6 +2980,16 @@
         }
       }
     },
+    "All sound on this Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Весь звук этого Mac"
+          }
+        }
+      }
+    },
     "All voices are named": {
       "localizations": {
         "ru": {
@@ -3302,12 +3312,32 @@
         }
       }
     },
+    "Ask (Return)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спросить (Return)"
+          }
+        }
+      }
+    },
     "Ask a follow-up…": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Спросить ещё…"
+          }
+        }
+      }
+    },
+    "Ask about the call…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спросите о звонке…"
           }
         }
       }
@@ -4508,6 +4538,16 @@
         }
       }
     },
+    "Could not hear the call (%@: %lld).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось услышать звонок (%1$@: %2$lld)."
+          }
+        }
+      }
+    },
     "Could not rename %lld of %lld chats": {
       "localizations": {
         "ru": {
@@ -5493,6 +5533,16 @@
         }
       }
     },
+    "English": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Английский"
+          }
+        }
+      }
+    },
     "Entries in your people that are bots, questions or addresses.": {
       "localizations": {
         "ru": {
@@ -5813,12 +5863,32 @@
         }
       }
     },
+    "Find out by itself": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Определять самому"
+          }
+        }
+      }
+    },
     "Finding chats like %@…": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Ищем чаты, похожие на %@…"
+          }
+        }
+      }
+    },
+    "Finding out the call's language…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Определяю язык звонка…"
           }
         }
       }
@@ -6217,6 +6287,26 @@
         }
       }
     },
+    "Getting ready…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готовлюсь…"
+          }
+        }
+      }
+    },
+    "Getting the speech model ready (%lld of %lld)…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готовлю модель речи (%1$lld из %2$lld)…"
+          }
+        }
+      }
+    },
     "Getting the voice… (click to cancel)": {
       "localizations": {
         "ru": {
@@ -6567,6 +6657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скрыть инспектор (⌥⌘I)"
+          }
+        }
+      }
+    },
+    "Hide the panel (it keeps listening)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть панель (слушать продолжит)"
           }
         }
       }
@@ -6937,6 +7037,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Тип"
+          }
+        }
+      }
+    },
+    "Language of calls": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Язык звонков"
           }
         }
       }
@@ -7481,6 +7591,56 @@
         }
       }
     },
+    "Listening": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слушаю"
+          }
+        }
+      }
+    },
+    "Listens to your call (your microphone and the call app's sound), transcribes it on this Mac and answers your questions about it here. Only the transcript is kept, never the sound; it becomes a meeting when you stop.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слушает звонок (ваш микрофон и звук приложения для звонков), расшифровывает его на этом Mac и отвечает здесь на ваши вопросы о нём. Сохраняется только текст, звук — никогда; когда вы остановите, звонок станет встречей."
+          }
+        }
+      }
+    },
+    "Live Assistant…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистент звонка…"
+          }
+        }
+      }
+    },
+    "Live assistant": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистент звонка"
+          }
+        }
+      }
+    },
+    "Live call": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звонок"
+          }
+        }
+      }
+    },
     "Load earlier messages": {
       "localizations": {
         "ru": {
@@ -7670,6 +7830,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Возможно, %@"
+          }
+        }
+      }
+    },
+    "Me": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Я"
           }
         }
       }
@@ -7892,6 +8062,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сообщения"
+          }
+        }
+      }
+    },
+    "Microphone is off: only the other side is transcribed.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Микрофон выключен: расшифровывается только собеседник."
           }
         }
       }
@@ -8458,6 +8638,16 @@
         }
       }
     },
+    "No answer": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет ответа"
+          }
+        }
+      }
+    },
     "No archived chats": {
       "localizations": {
         "ru": {
@@ -8636,6 +8826,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Встреч пока нет"
+          }
+        }
+      }
+    },
+    "No microphone found.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Микрофон не найден."
           }
         }
       }
@@ -8940,6 +9140,16 @@
         }
       }
     },
+    "Not hearing the call. Allow Suslik in Screen & System Audio Recording.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не слышу звонок. Разрешите Суслику «Запись экрана и системного аудио»."
+          }
+        }
+      }
+    },
     "Not in the graph yet": {
       "localizations": {
         "ru": {
@@ -8956,6 +9166,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет среди ваших людей"
+          }
+        }
+      }
+    },
+    "Not kept": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сохранён"
           }
         }
       }
@@ -8980,6 +9200,16 @@
         }
       }
     },
+    "Not listening": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не слушаю"
+          }
+        }
+      }
+    },
     "Not mentioned in your chats": {
       "localizations": {
         "ru": {
@@ -8996,6 +9226,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Пока невозможно"
+          }
+        }
+      }
+    },
+    "Not saved": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сохранено"
           }
         }
       }
@@ -9126,6 +9366,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Об этом человеке пока ничего нет."
+          }
+        }
+      }
+    },
+    "Nothing said yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока ничего не сказано."
           }
         }
       }
@@ -9340,6 +9590,16 @@
         }
       }
     },
+    "Only the owner's account can use the live assistant.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистент звонка доступен только владельцу."
+          }
+        }
+      }
+    },
     "Open": {
       "localizations": {
         "ru": {
@@ -9450,6 +9710,16 @@
         }
       }
     },
+    "Open Settings": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть настройки"
+          }
+        }
+      }
+    },
     "Open Skill": {
       "localizations": {
         "ru": {
@@ -9546,6 +9816,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть в Суслике"
+          }
+        }
+      }
+    },
+    "Open the Meeting": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть встречу"
           }
         }
       }
@@ -10872,6 +11152,16 @@
         }
       }
     },
+    "Russian": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Русский"
+          }
+        }
+      }
+    },
     "Same Person": {
       "localizations": {
         "ru": {
@@ -11124,6 +11414,16 @@
         }
       }
     },
+    "Saved": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранено"
+          }
+        }
+      }
+    },
     "Save…": {
       "localizations": {
         "ru": {
@@ -11164,6 +11464,16 @@
         }
       }
     },
+    "Saving the call…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраняю звонок…"
+          }
+        }
+      }
+    },
     "Saving your answer": {
       "localizations": {
         "ru": {
@@ -11180,6 +11490,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сохраняю…"
+          }
+        }
+      }
+    },
+    "Say the question instead of typing it": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Произнести вопрос вместо набора"
           }
         }
       }
@@ -11814,6 +12134,16 @@
         }
       }
     },
+    "Shortcut ⌥⇧Space": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сочетание ⌥⇧Пробел"
+          }
+        }
+      }
+    },
     "Shortcuts": {
       "localizations": {
         "ru": {
@@ -12304,6 +12634,16 @@
         }
       }
     },
+    "Speak your question…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Произнесите вопрос…"
+          }
+        }
+      }
+    },
     "Speaker %lld": {
       "localizations": {
         "ru": {
@@ -12350,6 +12690,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Начать чат"
+          }
+        }
+      }
+    },
+    "Start Listening": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать слушать"
           }
         }
       }
@@ -12404,6 +12754,16 @@
         }
       }
     },
+    "Stop Live Assistant": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить ассистента звонка"
+          }
+        }
+      }
+    },
     "Stop Reading": {
       "localizations": {
         "ru": {
@@ -12430,6 +12790,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Остановить и отправить голосовое сообщение"
+          }
+        }
+      }
+    },
+    "Stop dictating: your words go back to the transcript": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хватит диктовать: ваши слова снова идут в расшифровку"
+          }
+        }
+      }
+    },
+    "Stop listening and save the call as a meeting": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перестать слушать и сохранить звонок как встречу"
           }
         }
       }
@@ -12637,6 +13017,16 @@
         }
       }
     },
+    "Tell the others that you are transcribing this call.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предупредите собеседников, что звонок расшифровывается."
+          }
+        }
+      }
+    },
     "That device can no longer change your secrets until it is set up again with your authenticator code.": {
       "localizations": {
         "ru": {
@@ -12723,6 +13113,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удаётся воспроизвести звук"
+          }
+        }
+      }
+    },
+    "The call's language": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Язык звонка"
           }
         }
       }
@@ -12827,6 +13227,26 @@
         }
       }
     },
+    "The live assistant needs your server: it is not in the demo.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистенту звонка нужен ваш сервер: в демо его нет."
+          }
+        }
+      }
+    },
+    "The meeting could not be saved. The transcript is kept on the server and saved on the next try.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встречу не удалось сохранить. Расшифровка осталась на сервере и сохранится при следующей попытке."
+          }
+        }
+      }
+    },
     "The meeting this chat is about": {
       "localizations": {
         "ru": {
@@ -12877,6 +13297,16 @@
         }
       }
     },
+    "The server does not have the live assistant yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На сервере пока нет ассистента звонка."
+          }
+        }
+      }
+    },
     "The server has not answered yet; look again in a minute.": {
       "localizations": {
         "ru": {
@@ -12893,6 +13323,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Навык"
+          }
+        }
+      }
+    },
+    "The summary, decisions and action items are in Meetings.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Итоги, решения и задачи — во «Встречах»."
           }
         }
       }
@@ -12993,6 +13433,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Записи объединятся: имена, контакты и история."
+          }
+        }
+      }
+    },
+    "Them": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Они"
           }
         }
       }
@@ -13337,6 +13787,16 @@
         }
       }
     },
+    "Too little was said to keep, or you chose not to keep it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сказано слишком мало, или вы решили не сохранять."
+          }
+        }
+      }
+    },
     "Too many changes; try again in %lld s.": {
       "localizations": {
         "ru": {
@@ -13373,6 +13833,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Итого"
+          }
+        }
+      }
+    },
+    "Transcribes your calls on this Mac and answers your questions during them. Only the transcript is kept, never the sound.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расшифровывает звонки на этом Mac и отвечает на ваши вопросы во время них. Сохраняется только текст, звук — никогда."
           }
         }
       }
@@ -14349,6 +14819,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Почему — словами ассистента (не проверено):"
+          }
+        }
+      }
+    },
+    "With ": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С "
           }
         }
       }
@@ -15956,6 +16436,16 @@
     },
     "⌥Space": {
       "shouldTranslate": false
+    },
+    "⌥⇧Space": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌥⇧Пробел"
+          }
+        }
+      }
     },
     "🐹": {
       "shouldTranslate": false

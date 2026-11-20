@@ -151,6 +151,8 @@ private struct AccountSettings: View {
 private struct GeneralSettings: View {
   @Bindable var model: AppModel
   @State private var quickAsk = HotKey.enabled
+  @State private var liveShortcut = HotKey.liveEnabled
+  @AppStorage(LiveController.languageKey) private var liveLanguage = "auto"
   /// What the server last said, kept here so the switch is there as soon as the page opens (as on the phone).
   @AppStorage("server.telegramMirror.available") private var mirrorAvailable = false
   @AppStorage("server.telegramMirror.enabled") private var mirrorOn = true
@@ -165,6 +167,20 @@ private struct GeneralSettings: View {
         LabeledContent("New chat", value: "⌘ N")
         LabeledContent("Search chats", value: "⌘ K")
         LabeledContent("Export the chat", value: "⇧⌘ E")
+      }
+      // feature: live.session
+      Section {
+        Picker("Language of calls", selection: $liveLanguage) {
+          Text("Find out by itself").tag("auto")
+          Text("English").tag("en")
+          Text("Russian").tag("ru")
+        }
+        Toggle("Shortcut ⌥⇧Space", isOn: Binding(get: { liveShortcut }, set: { liveShortcut = $0; HotKey.liveEnabled = $0 }))
+      } header: {
+        Text("Live assistant")
+      } footer: {
+        Text("Transcribes your calls on this Mac and answers your questions during them. Only the transcript is kept, never the sound.")
+          .font(.caption).foregroundStyle(.secondary)
       }
       UpdateSettingsSection()
       if mirrorAvailable {

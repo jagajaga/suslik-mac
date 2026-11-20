@@ -1,0 +1,428 @@
+import AppKit
+import SwiftUI
+import SuslikKit
+
+// feature: live.panel
+/// The live assistant's panel window: floats above every app and Space, takes typing without bringing Suslik
+/// forward, and is left out of screen capture and screen sharing (`sharingType = .none`), so the people on the call
+/// never see it, even when he shares his whole screen.
+final class LivePanelWindow: NSPanel {
+  override var canBecomeKey: Bool { true }
+  override var canBecomeMain: Bool { false }
+  override func cancelOperation(_ sender: Any?) { orderOut(nil) }
+
+  static func make(size: CGSize) -> LivePanelWindow {
+    let p = LivePanelWindow(contentRect: NSRect(origin: .zero, size: size),
+                            styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView], backing: .buffered, defer: false)
+    p.isFloatingPanel = true
+    p.level = .floating
+    p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    p.sharingType = .none
+    p.isOpaque = false
+    p.backgroundColor = .clear
+    p.hasShadow = false  // the glass card draws its own
+    p.hidesOnDeactivate = false
+    p.isMovableByWindowBackground = true
+    return p
+  }
+}
+
+@MainActor
+final class LivePanel {
+  static let shared = LivePanel()
+  private(set) var window: LivePanelWindow?
+  static let size = CGSize(width: LivePanelView.width + 2 * LivePanelView.margin, height: LivePanelView.listeningHeight + 2 * LivePanelView.margin)
+
+  /// The panel's top edge: it keeps its place when its height follows what it shows (short before and after a call).
+  private var top: CGFloat?
+
+  func show(focusAsk: Bool = false) {
+    if window == nil {
+      let w = LivePanelWindow.make(size: Self.size)
+      // The window takes the view's size: tall while listening, just the text before and after.
+      w.contentView = NSHostingView(rootView: LivePanelView(live: LiveController.shared, close: { [weak w] in w?.orderOut(nil) })
+        .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil))
+      if let screen = NSScreen.main?.visibleFrame {
+        top = screen.maxY - 12
+        w.setFrameOrigin(CGPoint(x: screen.maxX - w.frame.width - 12, y: screen.maxY - 12 - w.frame.height))
+      }
+      NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { _ in
+        MainActor.assumeIsolated {
+          guard let w = self.window, let top = self.top else { return }
+          if abs(w.frame.maxY - top) > 0.5 { w.setFrameOrigin(CGPoint(x: w.frame.minX, y: top - w.frame.height)) }
+        }
+      }
+      NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: w, queue: .main) { _ in
+        MainActor.assumeIsolated { self.top = self.window?.frame.maxY }
+      }
+      window = w
+    }
+    window?.orderFrontRegardless()
+    if focusAsk {
+      window?.makeKey()
+      // After SwiftUI has put the view up (on the first show it subscribes only now).
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { NotificationCenter.default.post(name: .suslikLiveFocusAsk, object: nil) }
+    }
+  }
+
+  func toggle() {
+    if let w = window, w.isVisible, w.isKeyWindow { w.orderOut(nil) } else { show(focusAsk: true) }
+  }
+}
+
+extension Notification.Name {
+  static let suslikLiveFocusAsk = Notification.Name("suslik.live.focusAsk")
+}
+
+/// What the panel shows: the state line, the consent reminder, the question box, answers (newest first) with the
+/// moments they rest on, and the transcript (folds away).
+struct LivePanelView: View {
+  @Bindable var live: LiveController
+  let close: () -> Void
+  @AppStorage("liveTranscriptOpen") private var transcriptOpen = true
+  @FocusState private var askFocused: Bool
+  static let minWidth: CGFloat = 320
+  static let width: CGFloat = 396
+  static let listeningHeight: CGFloat = 580
+  static let margin: CGFloat = 12
+
+  /// The answer without its "[mm:ss]" citations (the quotes under it show those moments).
+  static func plainAnswer(_ s: String) -> String {
+    s.replacingOccurrences(of: #"\s*\[\d{1,2}:\d{2}(:\d{2})?\]"#, with: "", options: .regularExpression)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      header
+      Divider().opacity(0.5)
+      content
+    }
+    .frame(minWidth: Self.minWidth, maxWidth: Self.width, alignment: .top)
+    // While a call goes on: a fixed height (the transcript scrolls); otherwise as tall as the text.
+    .frame(height: tall ? Self.listeningHeight : nil, alignment: .top)
+    .fixedSize(horizontal: false, vertical: !tall)
+    .floatingCard()
+    .padding(Self.margin)
+    .onReceive(NotificationCenter.default.publisher(for: .suslikLiveFocusAsk)) { _ in askFocused = true }
+  }
+
+  private var tall: Bool { live.phase == .listening || live.phase == .ending }
+
+  // MARK: header
+
+  /// Two rows, so nothing is cut at the narrowest width: state and close; then (while listening) the call's line,
+  /// the language and Stop.
+  private var header: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 10) {
+        StatusDot(phase: live.phase)
+        Text(title).font(.headline).lineLimit(1)
+        if live.listening, let start = live.startedAt {
+          TimelineView(.periodic(from: start, by: 1)) { ctx in
+            Text(LiveController.clock(ctx.date.timeIntervalSince(start))).font(.headline.monospacedDigit()).foregroundStyle(.secondary)
+          }
+        }
+        Spacer(minLength: 8)
+        Button { close() } label: { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 20, height: 20).contentShape(Rectangle()) }
+          .buttonStyle(.plain).foregroundStyle(.secondary)
+          .help(live.listening ? "Hide the panel (it keeps listening)" : "Close")
+      }
+      if live.listening {
+        HStack(spacing: 8) {
+          Text(callLine).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+          Spacer(minLength: 6)
+          LanguageSwitch(current: live.language, set: live.setLanguage)
+          StopButton { live.stop() }
+        }
+      } else if case .preparing(let what) = live.phase {
+        Text(what).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+      }
+    }
+    .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+  }
+
+  /// "Zoom · Northwind pilot": what it hears and the calendar event.
+  private var callLine: String {
+    [live.source ?? String(localized: "All sound on this Mac"), live.event?.title].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  private var title: String {
+    switch live.phase {
+    case .idle, .failed: String(localized: "Live assistant")
+    case .preparing: String(localized: "Starting…")
+    case .listening: String(localized: "Listening")
+    case .ending: String(localized: "Saving the call…")
+    case .ended(let state, _): state == "saved" ? String(localized: "Saved") : state == "discarded" ? String(localized: "Not kept") : String(localized: "Not saved")
+    }
+  }
+
+  // MARK: content
+
+  @ViewBuilder private var content: some View {
+    switch live.phase {
+    case .idle: idle
+    case .failed(let message): failed(message)
+    case .preparing: VStack { ProgressView().controlSize(.small) }.frame(maxWidth: .infinity, minHeight: 80)
+    case .listening, .ending: listening
+    case .ended(let state, let meeting): ended(state, meeting)
+    }
+  }
+
+  private var consent: some View {
+    Label("Tell the others that you are transcribing this call.", systemImage: "hand.raised")
+      .font(.caption).foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private var idle: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Listens to your call (your microphone and the call app's sound), transcribes it on this Mac and answers your questions about it here. Only the transcript is kept, never the sound; it becomes a meeting when you stop.")
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
+      consent
+      HStack {
+        Button { live.start(store: AppModel.shared?.store) } label: { Label("Start Listening", systemImage: "waveform") }
+          .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+        Spacer()
+      }
+    }
+    .padding(16)
+  }
+
+  private func failed(_ message: String) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+      Button("Try Again") { live.start(store: AppModel.shared?.store) }
+    }
+    .padding(16)
+  }
+
+  private func ended(_ state: String, _ meeting: LiveMeetingRef?) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if let meeting, state == "saved" {
+        Text(meeting.title ?? String(localized: "Live call")).font(.title3.weight(.semibold))
+        Text("The summary, decisions and action items are in Meetings.").font(.callout).foregroundStyle(.secondary)
+        Button("Open the Meeting") {
+          close()
+          DeepLinks.open(meeting.link)
+        }.buttonStyle(.borderedProminent)
+      } else if state == "discarded" {
+        Text("Too little was said to keep, or you chose not to keep it.").font(.callout).foregroundStyle(.secondary)
+      } else {
+        Text("The meeting could not be saved. The transcript is kept on the server and saved on the next try.").font(.callout).foregroundStyle(.secondary)
+      }
+    }
+    .padding(16)
+  }
+
+  private var listening: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: 8) {
+        consent
+        if !live.people.isEmpty { PeopleLine(people: live.people) }
+        if live.micOff { hint("Microphone is off: only the other side is transcribed.", action: LiveController.openMicrophoneSettings) }
+        if live.callSilent { hint("Not hearing the call. Allow Suslik in Screen & System Audio Recording.", action: LiveController.openAudioRecordingSettings) }
+        if let n = live.notice { Label(n, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        AskField(live: live, focused: $askFocused)
+      }
+      .padding(.horizontal, 16).padding(.bottom, 12)
+      Divider().opacity(0.5)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          ForEach(live.answers) { AnswerCard(answer: $0) }
+          TranscriptSection(live: live, open: $transcriptOpen)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+
+  private func hint(_ text: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+      Text(text).fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 4)
+      Button("Open Settings", action: action).buttonStyle(.link)
+    }
+    .font(.caption)
+  }
+}
+
+/// Stop: red whether or not the panel is the key window (a prominent button greys out in an inactive panel, and this
+/// one is inactive whenever he is in the call app).
+private struct StopButton: View {
+  let action: () -> Void
+  @State private var hover = false
+  var body: some View {
+    Button(action: action) {
+      Label("Stop", systemImage: "stop.fill").font(.callout.weight(.semibold)).labelStyle(.titleAndIcon)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .foregroundStyle(.white)
+        .background(Capsule().fill(Color.red.opacity(hover ? 0.85 : 1)))
+        .contentShape(Capsule())
+    }
+    .buttonStyle(.plain)
+    .onHover { hover = $0 }
+    .help("Stop listening and save the call as a meeting")
+  }
+}
+
+private struct StatusDot: View {
+  let phase: LiveController.Phase
+  var body: some View {
+    let color: Color = switch phase {
+    case .listening: .red
+    case .preparing, .ending: .orange
+    case .ended(let s, _): s == "saved" ? .green : .secondary
+    default: .secondary
+    }
+    ZStack {
+      Circle().fill(color.opacity(0.22)).frame(width: 22, height: 22)
+      Circle().fill(color).frame(width: 9, height: 9)
+    }
+    .accessibilityLabel(phase == .listening ? Text("Listening") : Text("Not listening"))
+  }
+}
+
+/// EN / RU: the call's language (decided by itself in the first seconds; a click switches).
+private struct LanguageSwitch: View {
+  let current: String?
+  let set: (String) -> Void
+  var body: some View {
+    HStack(spacing: 0) {
+      ForEach(["en", "ru"], id: \.self) { code in
+        Button { set(code) } label: {
+          Text(code.uppercased()).font(.caption2.weight(.semibold)).frame(width: 24, height: 18)
+            .background(RoundedRectangle(cornerRadius: 5).fill(current == code ? Color.accentColor : .clear))
+            .foregroundStyle(current == code ? Color.white : .secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .padding(2)
+    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.07)))
+    .help(current == nil ? "Finding out the call's language…" : "The call's language")
+  }
+}
+
+private struct PeopleLine: View {
+  let people: [LivePerson]
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Image(systemName: "person.2").foregroundStyle(.secondary).font(.caption)
+      (Text("With ") + Text(people.map(\.name).joined(separator: ", "))).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+    }
+    .help(people.compactMap { p in p.brief.map { "\(p.name): \($0)" } }.joined(separator: "\n"))
+  }
+}
+
+private struct AskField: View {
+  @Bindable var live: LiveController
+  var focused: FocusState<Bool>.Binding
+
+  var body: some View {
+    HStack(alignment: .center, spacing: 8) {
+      Image(systemName: "sparkle").foregroundStyle(Color.accentColor)
+      TextField(live.dictating ? "Speak your question…" : "Ask about the call…", text: $live.question, axis: .vertical)
+        .textFieldStyle(.plain).lineLimit(1...4)
+        .focused(focused)
+        .onSubmit { live.ask() }
+      Button { live.toggleDictation() } label: {
+        Image(systemName: live.dictating ? "mic.fill" : "mic").foregroundStyle(live.dictating ? Color.red : .secondary)
+      }
+      .buttonStyle(.borderless).disabled(live.micOff)
+      .help(live.dictating ? "Stop dictating: your words go back to the transcript" : "Say the question instead of typing it")
+      Button { live.ask() } label: { Image(systemName: "arrow.up.circle.fill").font(.title3) }
+        .buttonStyle(.borderless)
+        .disabled(live.question.trimmingCharacters(in: .whitespaces).isEmpty)
+        .help("Ask (Return)")
+    }
+    .padding(.horizontal, 12).padding(.vertical, 9)
+    .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.06)))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(live.dictating ? Color.red.opacity(0.6) : .clear))
+  }
+}
+
+private struct AnswerCard: View {
+  let answer: LiveAnswer
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Image(systemName: answer.voice ? "mic" : "questionmark.bubble").font(.caption).foregroundStyle(.secondary)
+        Text(answer.question).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 4)
+        Text(LiveController.clock(answer.askedAt)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+      }
+      switch answer.state {
+      case "thinking": HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Thinking…").font(.callout).foregroundStyle(.secondary) }
+      case "error": Label(answer.error ?? String(localized: "No answer"), systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+      default:
+        Text(LivePanelView.plainAnswer(answer.text)).font(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        ForEach(Array(answer.quotes.enumerated()), id: \.offset) { _, q in QuoteRow(quote: q) }
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
+  }
+
+}
+
+private struct QuoteRow: View {
+  let quote: LiveQuote
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Text(LiveController.clock(quote.t)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      Text(quote.speaker == .me ? "Me" : "Them").font(.caption.weight(.semibold)).foregroundStyle(quote.speaker == .me ? Color.accentColor : .orange)
+      Text("“\(quote.text)”").font(.caption).foregroundStyle(.secondary).lineLimit(3)
+    }
+    .padding(.leading, 8)
+    .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 2) }
+  }
+}
+
+private struct TranscriptSection: View {
+  @Bindable var live: LiveController
+  @Binding var open: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Button { withAnimation(.snappy) { open.toggle() } } label: {
+        HStack(spacing: 4) {
+          Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(open ? 90 : 0))
+          Text("Transcript").font(.caption.weight(.semibold))
+          Text("\(live.lines.count)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+        }
+        .foregroundStyle(.secondary).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      if open {
+        if live.lines.isEmpty && live.partial.isEmpty {
+          Text("Nothing said yet.").font(.callout).foregroundStyle(.tertiary)
+        }
+        ForEach(live.lines.suffix(200)) { TranscriptLine(speaker: $0.speaker, t: $0.t0, text: $0.text, partial: false) }
+        ForEach([LiveSpeaker.them, .me], id: \.self) { s in
+          if let p = live.partial[s], !p.isEmpty { TranscriptLine(speaker: s, t: nil, text: p, partial: true) }
+        }
+      }
+    }
+  }
+}
+
+private struct TranscriptLine: View {
+  let speaker: LiveSpeaker
+  let t: Double?
+  let text: String
+  let partial: Bool
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text(t.map(LiveController.clock) ?? "").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 38, alignment: .leading)
+      Text(speaker == .me ? "Me" : "Them").font(.caption.weight(.semibold))
+        .foregroundStyle(speaker == .me ? Color.accentColor : .orange).frame(width: 40, alignment: .leading)
+      Text(text).font(.callout).foregroundStyle(partial ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}

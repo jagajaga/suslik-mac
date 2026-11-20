@@ -539,3 +539,27 @@ features:
     mac: done
     notes: "design systems differ by platform on purpose"
 
+  - id: live.session
+    title: "Live meeting assistant: listens to a call (your mic + the call app's sound), live transcript on the device"
+    android: missing
+    mac: done
+    notes: "transcript only, never audio; Russian and English, detected per call; any call app (gateway /api/v1/live)"
+    deferred: "Mac first (owner, 2026-11-20); Android later"
+  - id: live.ask
+    title: "Ask during a call: a shortcut opens the question box, typed or spoken, answer from the transcript and memory"
+    android: missing
+    mac: done
+    notes: "answers on screen only, with the quoted moments"
+    deferred: "Mac first (owner, 2026-11-20); Android later"
+  - id: live.panel
+    title: "Private live panel: always on top, left out of screen sharing; menu bar shows when it listens"
+    android: missing
+    mac: done
+    notes: "consent reminder line; start/stop in the panel and the menu bar"
+    deferred: "Mac first (owner, 2026-11-20); Android later"
+  - id: live.meeting
+    title: "After the call: a Meetings entry from the transcript (summary, decisions, action items, people)"
+    android: missing
+    mac: done
+    notes: "through meeting-sync POST /v1/transcripts, no audio; lands in the vault and the graph like any meeting"
+    deferred: "Mac first (owner, 2026-11-20); Android later"

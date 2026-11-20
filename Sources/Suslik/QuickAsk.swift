@@ -90,16 +90,36 @@ final class HotKey {
     if !handlerInstalled {
       handlerInstalled = true
       var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-      InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-        DispatchQueue.main.async { MainActor.assumeIsolated { HotKey.pressed?() } }
+      InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+        // Which of our shortcuts: 1 = Ask Суслик, 2 = the live assistant.
+        var hk = EventHotKeyID()
+        GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                          MemoryLayout<EventHotKeyID>.size, nil, &hk)
+        let which = hk.id
+        DispatchQueue.main.async { MainActor.assumeIsolated { which == 2 ? HotKey.livePressed?() : HotKey.pressed?() } }
         return noErr
       }, 1, &spec, nil, nil)
     }
     if let r = ref { UnregisterEventHotKey(r); ref = nil }
+    if let r = liveRef { UnregisterEventHotKey(r); liveRef = nil }
+    if liveEnabled {
+      // feature: live.ask
+      RegisterEventHotKey(liveCombo.keyCode, liveCombo.modifiers, EventHotKeyID(signature: OSType(0x5355_534C), id: 2), GetApplicationEventTarget(), 0, &liveRef)
+    }
     guard enabled else { return }
     let id = EventHotKeyID(signature: OSType(0x5355_534C), id: 1)  // "SUSL"
     let c = combo
     RegisterEventHotKey(c.keyCode, c.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+  }
+
+  /// The live assistant's shortcut, ⌥⇧Space: the question box while it listens, the panel with Start otherwise.
+  static var livePressed: (() -> Void)?
+  private static var liveRef: EventHotKeyRef?
+  static let liveEnabledKey = "liveShortcutEnabled"
+  static let liveCombo = Combo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | shiftKey))
+  static var liveEnabled: Bool {
+    get { UserDefaults.standard.object(forKey: liveEnabledKey) as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: liveEnabledKey); apply() }
   }
 
   /// The key's name as printed on the keyboard (the current layout), or a symbol for special keys.
@@ -341,6 +361,7 @@ struct MenuBarContent: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
+        LiveMenuRow(store: store).padding(.horizontal, 10).padding(.top, 6)
         let list = Array((store.unreadChats + store.chats.filter { $0.unreadCount == 0 && !$0.markedUnread }).prefix(6))
         if !list.isEmpty {
           Text(store.unreadChats.isEmpty ? "Recent" : "Unread and recent").font(.caption).foregroundStyle(.secondary)
@@ -409,5 +430,32 @@ extension View {
     glassEffect(.regular, in: .rect(cornerRadius: 26))
       .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
       .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
+  }
+}
+
+
+// feature: live.panel
+/// The menu bar's live row: Start the live assistant, or (while it listens) the time, Show and Stop.
+struct LiveMenuRow: View {
+  let store: Store
+  @State private var live = LiveController.shared
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Image(systemName: live.listening ? "waveform.circle.fill" : "waveform").foregroundStyle(live.listening ? Color.red : Color.accentColor)
+      if live.listening {
+        Text("Listening").fontWeight(.medium)
+        Spacer()
+        Button("Show") { LivePanel.shared.show(focusAsk: true) }.buttonStyle(.borderless)
+        Button("Stop") { live.stop() }.buttonStyle(.borderless).foregroundStyle(.red)
+      } else {
+        Button { LivePanel.shared.show() } label: {
+          HStack { Text("Live Assistant…"); Spacer(); Text("⌥⇧Space").foregroundStyle(.secondary) }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .padding(.horizontal, 10).padding(.vertical, 8)
+    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.06)))
   }
 }

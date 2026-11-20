@@ -1,0 +1,427 @@
+import AppKit
+import AVFoundation
+import Foundation
+import Observation
+import SuslikKit
+
+// feature: live.session
+/// One question he asked during the call and its answer as it streams in.
+struct LiveAnswer: Identifiable, Equatable {
+  var id: String
+  var question: String
+  var voice: Bool
+  var text = ""
+  var state = "thinking"  // thinking | delta | done | error
+  var quotes: [LiveQuote] = []
+  var error: String?
+  var askedAt: Double
+}
+
+/// The live meeting assistant: capture, on-device transcription, the session with the gateway, the answers.
+@MainActor @Observable
+final class LiveController {
+  static let shared = LiveController()
+
+  enum Phase: Equatable {
+    case idle
+    /// Getting ready: permissions, the speech model, the session.
+    case preparing(String)
+    case listening
+    case ending
+    /// The call is over: saved as a meeting (with its link), discarded, or saving failed.
+    case ended(state: String, meeting: LiveMeetingRef?)
+    case failed(String)
+  }
+
+  var phase: Phase = .idle
+  var startedAt: Date?
+  /// "en" / "ru" once known; nil while detecting.
+  var language: String?
+  /// Settings ▸ Live: auto | en | ru.
+  var languageSetting: String { UserDefaults.standard.string(forKey: Self.languageKey) ?? "auto" }
+  static let languageKey = "liveLanguage"
+  /// What it hears as "them": "Zoom", "Chrome", or nil = the whole system output.
+  var source: String?
+  var lines: [LiveSegment] = []
+  var partial: [LiveSpeaker: String] = [:]
+  var answers: [LiveAnswer] = []
+  var question = ""
+  var dictating = false
+  var micOff = false
+  /// A hint when the call can't be heard (System Audio Recording not allowed, or nothing playing).
+  var callSilent = false
+  var event: LiveEventInfo?
+  var people: [LivePerson] = []
+  var notice: String?
+
+  var listening: Bool { phase == .listening }
+  var active: Bool { if case .preparing = phase { return true }; return phase == .listening || phase == .ending }
+
+  private var client: LiveClient?
+  private var mic: MicCapture?
+  private var tap: CallAudioTap?
+  /// Recognizers by channel and language (two languages while detecting).
+  private var recognizers: [String: LiveRecognizer] = [:]
+  private var picker = LanguagePicker(candidates: ["en-US", "ru-RU"])
+  /// Final results held per language until the language is known.
+  private var held: [String: [TranscriptPiece]] = [:]
+  private var segmenter = LiveSegmenter()
+  private var bleed = BleedFilter()
+  private var ticker: Task<Void, Never>?
+  private var frameTask: Task<Void, Never>?
+  private var questionBase = ""
+  /// When he dictated a question (seconds of the call): microphone speech said then is the question, also when its
+  /// final result arrives after he pressed send (the recognizer is a second or two behind).
+  private var dictation: [(start: Double, end: Double?)] = []
+  /// Segments in the order they go out; one task sends them, so they never overtake each other or the end of the call.
+  private var outgoing: [LiveSegment] = []
+  private var sender: Task<Void, Never>?
+
+  static let locales: [String: String] = ["en": "en-US", "ru": "ru-RU"]
+
+  // MARK: - start / stop
+
+  func start(store: Store?) {
+    guard !active else { LivePanel.shared.show(); return }
+    guard let store else { MainWindow.show(); return }
+    guard store.session.server != "demo" else {
+      phase = .failed(String(localized: "The live assistant needs your server: it is not in the demo."))
+      LivePanel.shared.show()
+      return
+    }
+    reset()
+    phase = .preparing(String(localized: "Getting ready…"))
+    LivePanel.shared.show()
+    Task { await begin(server: store.session.server, token: store.session.token) }
+  }
+
+  private func reset() {
+    lines = []; partial = [:]; answers = []; question = ""; dictating = false; micOff = false; callSilent = false
+    event = nil; people = []; notice = nil; language = nil; source = nil; startedAt = nil
+    held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); picker = LanguagePicker(candidates: ["en-US", "ru-RU"])
+    dictation = []; outgoing = []; sender = nil
+  }
+
+  private func begin(server: String, token: String) async {
+    // Microphone: without it only the other side is transcribed (said in the panel).
+    let micOK = await MicCapture.requestPermission()
+    micOff = !micOK
+    let setting = languageSetting
+    let candidates = setting == "auto" ? ["en-US", "ru-RU"] : [Self.locales[setting] ?? "en-US"]
+    if setting != "auto" { language = setting }
+    do {
+      for (i, id) in candidates.enumerated() {
+        phase = .preparing(String(localized: "Getting the speech model ready (\(i + 1) of \(candidates.count))…"))
+        try await LiveRecognizer.prepare(Locale(identifier: id)) { _ in }
+      }
+      phase = .preparing(String(localized: "Connecting…"))
+      let client = LiveClient(transport: GatewayLiveTransport(server: server, token: token))
+      self.client = client
+      let pick = CallApps.pick(CallAudioTap.processes())
+      let info = try await client.start(lang: setting, app: pick.name, event: nil)
+      frameTask = Task { [weak self] in
+        for await f in client.frames { self?.handle(f) }
+      }
+      let callStart = Date()
+      startedAt = callStart
+      for id in candidates {
+        try await startRecognizer(.call, id, callStart)
+        if micOK { try await startRecognizer(.mic, id, callStart) }
+      }
+      try startCapture(pick: pick, mic: micOK)
+      event = info.event
+      people = info.people
+      phase = .listening
+      ticker = Task { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(1))
+          self?.tick()
+        }
+      }
+    } catch {
+      await teardown()
+      phase = .failed(Self.message(error))
+    }
+  }
+
+  private func startRecognizer(_ channel: LiveChannel, _ locale: String, _ callStart: Date) async throws {
+    let r = LiveRecognizer(channel: channel, locale: Locale(identifier: locale), callStart: callStart)
+    recognizers["\(channel.rawValue)|\(locale)"] = r
+    try await r.start { [weak self] result in
+      Task { @MainActor in self?.heard(result, channel: channel, locale: locale) }
+    }
+  }
+
+  private func startCapture(pick: CallApps.Pick, mic useMic: Bool) throws {
+    let feed: (LiveChannel) -> SoundSink = { [recognizers] channel in
+      let rs = recognizers.filter { $0.key.hasPrefix(channel.rawValue + "|") }.map(\.value)
+      return { buffer in for r in rs { r.feed(buffer) } }
+    }
+    let tap = CallAudioTap()
+    try tap.start(pick, sink: feed(.call))
+    self.tap = tap
+    source = pick.name
+    if useMic {
+      let m = MicCapture()
+      do { try m.start(feed(.mic)); mic = m } catch { micOff = true; notice = Self.message(error) }
+    }
+  }
+
+  // feature: live.meeting
+  /// Ends the call: the rest of the transcript goes, the gateway makes the meeting (or forgets it all with discard).
+  func stop(discard: Bool = false) {
+    guard listening else { if case .preparing = phase { Task { await teardown(); phase = .idle } }; return }
+    phase = .ending
+    Task {
+      mic?.stop(); tap?.stop()
+      for r in recognizers.values { if discard { await r.cancel() } else { await r.finish() } }
+      // The recognizers' last words arrive on the main actor: let them land, then send what is waiting.
+      try? await Task.sleep(for: .milliseconds(300))
+      if language == nil, !discard { decideLanguage(force: true) }
+      if !discard { for s in segmenter.flush(now: .infinity, force: true) { emit(s) } }
+      await drained()
+      do {
+        let s = try await client?.end(discard: discard)
+        phase = .ended(state: s?.state ?? (discard ? "discarded" : "failed"), meeting: s?.meeting)
+      } catch {
+        phase = .failed(Self.message(error))
+      }
+      await teardown(keepPhase: true)
+    }
+  }
+
+  private func teardown(keepPhase: Bool = false) async {
+    ticker?.cancel(); ticker = nil
+    mic?.stop(); mic = nil
+    tap?.stop(); tap = nil
+    for r in recognizers.values { await r.cancel() }
+    recognizers = [:]
+    frameTask?.cancel(); frameTask = nil
+    await client?.close()
+    client = nil
+    dictating = false
+  }
+
+  // MARK: - transcript
+
+  private var elapsed: Double { startedAt.map { Date().timeIntervalSince($0) } ?? 0 }
+
+  private func heard(_ r: LiveRecognizer.Result, channel: LiveChannel, locale: String) {
+    guard listening || phase == .ending else { return }
+    let route = LiveRouter.route(channel, dictatingQuestion: inDictation(r.start), micMuted: micOff)
+    if route == .question {
+      // Only the chosen language's text (both are listening while detecting: take the one leading). Speech from a
+      // dictation that has ended (the question was sent) is dropped: it is not part of the call's transcript.
+      guard locale == currentLocale, dictating else { return }
+      question = (questionBase + " " + r.text).trimmingCharacters(in: .whitespaces)
+      if r.isFinal { questionBase = question }
+      return
+    }
+    guard case .transcript(let speaker) = route else { return }
+    if r.isFinal { picker.add(locale: locale, text: r.text, confidence: r.confidence) }
+    let piece = TranscriptPiece(speaker: speaker, text: r.text, start: r.start, end: r.end, lang: String(locale.prefix(2)))
+    if language == nil {
+      if r.isFinal { held[locale, default: []].append(piece) }
+      if locale == currentLocale { partial[speaker] = r.isFinal ? nil : r.text }
+      decideLanguage(force: false)
+      return
+    }
+    guard locale == currentLocale else { return }
+    if r.isFinal {
+      partial[speaker] = nil
+      for s in segmenter.add(piece) { emit(s) }
+    } else {
+      partial[speaker] = r.text
+    }
+  }
+
+  /// The locale whose text is shown: the decided one, else the one leading the detection.
+  private var currentLocale: String {
+    if let language { return Self.locales[language] ?? "en-US" }
+    return picker.mean("ru-RU") > picker.mean("en-US") ? "ru-RU" : "en-US"
+  }
+
+  private func decideLanguage(force: Bool) {
+    guard language == nil else { return }
+    guard let pick = picker.decision(elapsed: force ? .infinity : elapsed) ?? (force ? currentLocale : nil) else { return }
+    language = String(pick.prefix(2))
+    // The loser stops; the winner's words so far become the transcript.
+    for (key, r) in recognizers where !key.hasSuffix("|" + pick) {
+      recognizers[key] = nil
+      Task { await r.cancel() }
+    }
+    let pieces = (held[pick] ?? []).sorted { $0.start < $1.start }
+    held = [:]
+    partial = [:]
+    for p in pieces { for s in segmenter.add(p) { emit(s) } }
+    let lang = language ?? "auto"
+    Task { await client?.setLanguage(lang) }
+  }
+
+  /// Switches the language by hand (EN / RU in the panel).
+  func setLanguage(_ code: String) {
+    guard listening, code != language, let locale = Self.locales[code], let start = startedAt else { return }
+    language = code
+    held = [:]; partial = [:]
+    Task {
+      for r in recognizers.values { await r.finish() }
+      recognizers = [:]
+      do {
+        try await LiveRecognizer.prepare(Locale(identifier: locale)) { _ in }
+        try await startRecognizer(.call, locale, start)
+        if mic != nil { try await startRecognizer(.mic, locale, start) }
+        // The capture feeds the recognizers it was given: start it again with the new ones.
+        let pick = tap?.tapped ?? CallApps.pick(CallAudioTap.processes())
+        mic?.stop(); tap?.stop()
+        try startCapture(pick: pick, mic: !micOff)
+        await client?.setLanguage(code)
+      } catch {
+        notice = Self.message(error)
+      }
+    }
+  }
+
+  private func emit(_ s: LiveSegment) {
+    if s.speaker == .me && bleed.isEcho(s, alsoWaiting: segmenter.waiting(.them)) { return }
+    if s.speaker == .them { bleed.heard(s) }
+    lines.append(s)
+    if lines.count > 2000 { lines.removeFirst(lines.count - 2000) }
+    outgoing.append(s)
+    if sender == nil { sender = Task { await drain() } }
+  }
+
+  /// Sends the queued segments in order (the client keeps each until the gateway acknowledges it).
+  private func drain() async {
+    while !outgoing.isEmpty {
+      let s = outgoing.removeFirst()
+      await client?.send(s)
+    }
+    sender = nil
+  }
+
+  /// Waits until every queued segment has been handed to the client.
+  private func drained() async {
+    while let t = sender { await t.value }
+  }
+
+  private func inDictation(_ t: Double) -> Bool {
+    dictation.contains { t >= $0.start - 0.3 && t <= ($0.end.map { $0 + 0.3 } ?? .infinity) }
+  }
+
+  /// Every second: the elapsed time moves, quiet speakers' text is sent, the call app is checked again.
+  private func tick() {
+    guard listening else { return }
+    let now = elapsed
+    if language == nil { decideLanguage(force: false) }
+    for s in segmenter.flush(now: now) { emit(s) }
+    // The call's sound: silent for long while a call app plays → System Audio Recording is probably not allowed (or
+    // the output device went away).
+    if let tap, Int(now) % 5 == 0 {
+      let procs = CallAudioTap.processes()
+      let playing = procs.contains { $0.playing }
+      callSilent = now > 20 && playing && tap.silent
+      // A call app started playing after we fell back to the whole system output: tap it instead. Still silent while
+      // something plays: tap again every 15 s, so allowing System Audio Recording (or a new output device) takes
+      // effect without a restart. The old tap runs until the new one does.
+      let pick = CallApps.pick(procs)
+      let retap = (tap.tapped?.ids.isEmpty == true && !pick.ids.isEmpty) || (callSilent && Int(now) % 15 == 0)
+      if retap {
+        let rs = recognizers.filter { $0.key.hasPrefix("call|") }.map(\.value)
+        let fresh = CallAudioTap()
+        if (try? fresh.start(pick, sink: { b in for r in rs { r.feed(b) } })) != nil {
+          tap.stop()
+          self.tap = fresh
+          source = pick.name
+        }
+      }
+    }
+  }
+
+  // MARK: - questions
+
+  func ask() {
+    let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard listening, !q.isEmpty, let client else { return }
+    let voice = dictating
+    endDictation()
+    question = ""; questionBase = ""
+    Task {
+      do {
+        let id = try await client.ask(q, voice: voice)
+        answers.insert(LiveAnswer(id: id, question: q, voice: voice, askedAt: elapsed), at: 0)
+      } catch {
+        answers.insert(LiveAnswer(id: UUID().uuidString, question: q, voice: voice, state: "error", error: Self.message(error), askedAt: elapsed), at: 0)
+      }
+    }
+  }
+
+  /// The mic button: what he says goes into the question until he sends it or presses the button again.
+  func toggleDictation() {
+    guard listening, mic != nil else { return }
+    if dictating { endDictation() } else {
+      dictating = true
+      dictation.append((start: elapsed, end: nil))
+    }
+    questionBase = question
+  }
+
+  private func endDictation() {
+    guard dictating else { return }
+    dictating = false
+    if let i = dictation.indices.last, dictation[i].end == nil { dictation[i].end = elapsed }
+  }
+
+  private func handle(_ f: LiveInFrame) {
+    switch f {
+    case .context(_, let ev, let ppl):
+      event = ev; people = ppl
+    case .answer(let id, let state, let text, let quotes, let error):
+      guard let i = answers.firstIndex(where: { $0.id == id }) else {
+        // The answer outran the id (it comes back with the send): keep it for when the card appears.
+        Task { @MainActor in
+          try? await Task.sleep(for: .milliseconds(50))
+          self.handle(f)
+        }
+        return
+      }
+      answers[i].state = state
+      if let text { answers[i].text = text }
+      if state == "done" { answers[i].quotes = quotes }
+      answers[i].error = error
+    case .error(let id, let of, _, let message, _):
+      if of == "live.ask", let id, let i = answers.firstIndex(where: { $0.id == id }) {
+        answers[i].state = "error"; answers[i].error = message
+      } else if of != "live.segment" {
+        notice = message
+      }
+    default: break
+    }
+  }
+
+  static func message(_ e: Error) -> String {
+    if let c = e as? LiveClientError {
+      switch c.status {
+      case 403: return String(localized: "Only the owner's account can use the live assistant.")
+      case 429: return c.message
+      default: return c.message
+      }
+    }
+    if let u = e as? URLError, u.code == .badServerResponse { return String(localized: "The server does not have the live assistant yet.") }
+    return e.localizedDescription
+  }
+
+  /// "12:34" (or "1:02:05") from seconds.
+  static func clock(_ s: Double) -> String {
+    let t = max(0, Int(s))
+    return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%02d:%02d", t / 60, t % 60)
+  }
+
+  /// Opens the system pane where System Audio Recording is allowed.
+  static func openAudioRecordingSettings() {
+    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") { NSWorkspace.shared.open(u) }
+  }
+
+  static func openMicrophoneSettings() {
+    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { NSWorkspace.shared.open(u) }
+  }
+}

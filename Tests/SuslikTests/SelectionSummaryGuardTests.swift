@@ -29,7 +29,7 @@ import Testing
   }
 }
 
-/// The floating panels (Ask Суслик, the ⌘K search) are one card: `floatingCard()`. This fails when one builds its own
+/// The floating panels (Ask Суслик, the ⌘K search, the live assistant) are one card: `floatingCard()`. This fails when one builds its own
 /// glass card. feature: search.universal
 @Suite struct FloatingCardGuardTests {
   @Test func everyFloatingPanelUsesTheSharedCard() throws {
@@ -39,7 +39,7 @@ import Testing
       for (i, l) in lines.enumerated() where l.contains(".glassEffect(.regular, in: .rect(cornerRadius: 26))") || l.contains("glassEffect(.regular, in: .rect(cornerRadius: 26))") {
         if !(f.lastPathComponent == "QuickAsk.swift" && lines[max(0, i - 1)].contains("func floatingCard")) { own.append("\(f.lastPathComponent):\(i + 1)") }
       }
-      if ["QuickAsk.swift", "SearchPalette.swift"].contains(f.lastPathComponent) {
+      if ["QuickAsk.swift", "SearchPalette.swift", "LivePanel.swift"].contains(f.lastPathComponent) {
         #expect(lines.contains { $0.contains(".floatingCard()") }, "\(f.lastPathComponent) should use floatingCard()")
       }
     }

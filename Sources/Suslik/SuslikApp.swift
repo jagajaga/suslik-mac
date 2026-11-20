@@ -133,6 +133,10 @@ struct SuslikApp: App {
       CommandGroup(after: .newItem) {
         Button("Ask Суслик…") { QuickAsk.shared.show(store: model.store) }
           // The global shortcut (Settings ▸ General) opens it from anywhere; no fixed menu shortcut to go stale.
+        // feature: live.session
+        Button(LiveController.shared.listening ? "Stop Live Assistant" : "Live Assistant…") {
+          if LiveController.shared.listening { LiveController.shared.stop() } else { LivePanel.shared.show() }
+        }
         Button("Chat About Chats…") { NotificationCenter.default.post(name: .suslikShow, object: "merge") }
           .keyboardShortcut("n", modifiers: [.command, .shift])
         Button("New Folder…") { NotificationCenter.default.post(name: .suslikNewFolder, object: nil) }
@@ -178,7 +182,13 @@ struct SuslikApp: App {
       MenuBarContent(model: model).environment(\.backend, model.store?.backend)
     } label: {
       let n = model.store?.unreadChats.count ?? 0
-      Image(systemName: n > 0 ? "bubble.left.and.text.bubble.right.fill" : "bubble.left.and.text.bubble.right")
+      // feature: live.panel
+      // While the live assistant listens the menu bar says so, whatever else is open.
+      if LiveController.shared.listening {
+        Image(systemName: "waveform.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .red)
+      } else {
+        Image(systemName: n > 0 ? "bubble.left.and.text.bubble.right.fill" : "bubble.left.and.text.bubble.right")
+      }
       if n > 0 { Text("\(n)") }
     }
     .menuBarExtraStyle(.window)
@@ -206,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     _ = Updates.shared  // starts Sparkle: its scheduled check, and the menu item's state
     if !LaunchOptions.current.demo { Notifier.shared.requestPermission() }
     HotKey.pressed = { QuickAsk.shared.toggle(store: AppModel.shared?.store) }
+    HotKey.livePressed = { LivePanel.shared.toggle() }
     NSApp.servicesProvider = self
     NSUpdateDynamicServices()
     if LaunchOptions.current.screenshotDir == nil { HotKey.register() }
