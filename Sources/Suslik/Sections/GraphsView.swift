@@ -212,6 +212,10 @@ struct GraphPage: View {
   @State private var height: CGFloat = 640
   /// The legend's width while it is open: the graph is fitted beside it, not under it.
   @State private var legendWidth: CGFloat = 0
+  /// Circles: how many people the canvas shows at its zoom.
+  @State private var shownCount: Int?
+  /// Circles: the sheet open over the page (a rename, what a circle is made of).
+  @State private var circleSheet: CircleSheet?
 
   private var model: GraphsModel { sections.graphs }
   private var load: GraphLoad<LaidOut> { model.graph(tab) }
@@ -229,7 +233,7 @@ struct GraphPage: View {
           GraphCanvas(answer: laid.answer, layout: laid.layout, selection: model.picked[tab], highlightGroup: legendHover,
                       insets: EdgeInsets(top: hasBar ? 64 : 16, leading: hasLegend && (legendOpen ?? wideLegend) ? legendWidth + 24 : 16, bottom: 16, trailing: 16),
                       cover: model.picked[tab] == nil ? nil : wide ? .trailing(panelWidth + 24) : .bottom(dockHeight + 24), control: control,
-                      pick: { model.picked[tab] = $0 }, open: open)
+                      pick: { model.picked[tab] = $0 }, open: open, shown: { shownCount = $0 })
             .overlay(alignment: wide ? .topTrailing : .bottom) { side(laid.answer).padding(12) }
             .overlay(alignment: .bottomLeading) { if hasLegend, wide || model.picked[tab] == nil { legend(laid.answer).padding(12) } }
             .overlay(alignment: .bottomTrailing) { if wide || model.picked[tab] == nil { zoom.padding(12) } }
@@ -262,10 +266,24 @@ struct GraphPage: View {
     .overlay(alignment: .topLeading) { if hasBar { bar.padding(12) } }
     .onGeometryChange(for: CGSize.self) { $0.size } action: { width = $0.width; height = $0.height }
     .navigationTitle(load.value.map { GraphText.title($0.answer) } ?? tab.title)
-    .navigationSubtitle(load.value.map { GraphText.stats($0.answer) } ?? "")
+    .navigationSubtitle(subtitle)
+    .sheet(item: $circleSheet) { sheet in
+      switch sheet {
+      case .rename(let key): if let g = load.value?.answer.groups.first(where: { $0.key == key }) { CircleRenameSheet(group: g, model: model) }
+      case .madeOf(let key): if let a = load.value?.answer, let g = a.groups.first(where: { $0.key == key }) { CircleMadeOfSheet(answer: a, group: g) }
+      }
+    }
     .task(id: "\(tab.rawValue):\(model.personKey ?? ""):\(model.introFrom ?? "")>\(model.introTo ?? ""):\(model.meetingsDays):\(load.key.isEmpty)") {
       await model.load(tab)
     }
+  }
+
+  /// Under the title: what is drawn of how much; for the circles, how many are on screen at this zoom.
+  private var subtitle: String {
+    guard let a = load.value?.answer else { return "" }
+    let stats = GraphText.stats(a)
+    guard a.ranked, let n = shownCount else { return stats }
+    return [stats, GraphText.shown(n, of: a.nodes.count)].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
   private var hasBar: Bool { tab != .circles }
@@ -367,16 +385,24 @@ struct GraphPage: View {
           .buttonStyle(.plain)
           if legendOpen ?? wideLegend {
             ForEach(groups, id: \.id) { g in
-              HStack(spacing: 7) {
-                GraphDot(slot: g.color, kind: kind(of: g, in: a))
-                Text(g.label).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 6)
-                if let n = g.size { Text("\(n)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+              let picked = model.picked[tab] == .group(g.circleId)
+              Button {
+                // A circle's row zooms to it (again: back to the whole picture).
+                guard g.color >= 0 || a.ranked else { return }
+                model.picked[tab] = picked ? nil : .group(g.circleId)
+              } label: {
+                HStack(spacing: 7) {
+                  GraphDot(slot: g.color, kind: kind(of: g, in: a))
+                  Text(g.label).lineLimit(1).truncationMode(.tail).fontWeight(picked ? .semibold : .regular)
+                  Spacer(minLength: 6)
+                  if let n = g.size { Text("\(n)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                }
+                .contentShape(Rectangle())
               }
+              .buttonStyle(.plain)
               .font(.callout)
-              .contentShape(Rectangle())
               .onHover { on in legendHover = on && g.color >= 0 ? g.color : (legendHover == g.color ? nil : legendHover) }
-              .help(g.places.isEmpty ? g.label : g.places.prefix(4).map(GraphText.place).joined(separator: "\n"))
+              .help(legendHelp(g))
             }
           }
         }
@@ -385,6 +411,11 @@ struct GraphPage: View {
       .fixedSize(horizontal: true, vertical: false)
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { legendWidth = $0 }
     }
+  }
+
+  private func legendHelp(_ g: GraphGroup) -> String {
+    if let t = GraphText.circleSubtitle(g) { return t }
+    return g.places.isEmpty ? g.label : g.places.prefix(4).map(GraphText.place).joined(separator: "\n")
   }
 
   /// The coloured circles one by one; the grey ones (many small circles) as one row.
@@ -421,7 +452,9 @@ struct GraphPage: View {
     case .edge(let id)?:
       if let e = a.edges.first(where: { $0.id == id }) { panel { EdgeDetails(answer: a, edge: e, model: model, pick: { model.picked[tab] = $0 }) } }
     case .group(let id)?:
-      if let g = a.groups.first(where: { ($0.circle ?? $0.id) == id }) { panel { CircleDetails(answer: a, group: g, pick: { model.picked[tab] = $0 }) } }
+      if let g = a.groups.first(where: { ($0.circle ?? $0.id) == id }) {
+        panel { CircleDetails(answer: a, group: g, pick: { model.picked[tab] = $0 }, sheet: { circleSheet = $0 }) }
+      }
     default:
       EmptyView()
     }
@@ -432,14 +465,18 @@ struct GraphPage: View {
   private var dockHeight: CGFloat { max(160, min(300, height * 0.45)) }
 
   private func panel<V: View>(@ViewBuilder _ v: () -> V) -> some View {
-    GraphPanel(padding: 14) {
-      ScrollView { v().frame(maxWidth: .infinity, alignment: .leading) }
-        .scrollBounceBehavior(.basedOnSize)
+    let content = v()
+    // As tall as its content, at most the room it has: then it scrolls (a circle's 30 people never run off the page).
+    return GraphPanel(padding: 14) {
+      ViewThatFits(in: .vertical) {
+        content.frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
+          .scrollBounceBehavior(.basedOnSize)
+      }
     }
     .frame(width: wide ? panelWidth : nil)
     .frame(maxWidth: wide ? panelWidth : .infinity)
-    .fixedSize(horizontal: false, vertical: true)
-    .frame(maxHeight: wide ? 460 : dockHeight, alignment: wide ? .top : .bottom)
+    .frame(maxHeight: wide ? min(460, height - 24 - (hasBar ? 52 : 0)) : dockHeight, alignment: wide ? .top : .bottom)
     .padding(.top, wide && hasBar ? 52 : 0)
   }
 }
@@ -567,46 +604,77 @@ struct NodeDetails: View {
   }
 }
 
-/// A picked circle: what it is (a group chat, a meeting series, a company), where it comes from, who is in it.
+// feature: graphs.circles.names
+/// The sheets a circle opens: his own name for it, and what it is made of.
+enum CircleSheet: Identifiable, Hashable {
+  case rename(String)
+  case madeOf(String)
+  var id: String { switch self { case .rename(let k): "rename:" + k; case .madeOf(let k): "made:" + k } }
+}
+
+/// A picked circle: its name (and the chat's own title under it), what it is, Rename and what it is made of, where it
+/// comes from, and its people, most important first (feature: graphs.circles.names).
 struct CircleDetails: View {
   let answer: GraphAnswer
   let group: GraphGroup
   let pick: (GraphPick?) -> Void
+  var sheet: (CircleSheet) -> Void = { _ in }
 
   var body: some View {
-    let id = group.circle ?? group.id
-    let members = answer.nodes.filter { $0.kind != .you && ($0.meta.circles.contains(id) || $0.meta.circle == id) }
-      .sorted { ($0.meta.circles.count > 1 ? 0 : 1, -$0.weight, $0.name) < ($1.meta.circles.count > 1 ? 0 : 1, -$1.weight, $1.name) }
+    let id = group.circleId
+    let byId = Dictionary(uniqueKeysWithValues: answer.nodes.map { ($0.id, $0) })
+    let members: [GraphNode] = answer.ranked
+      ? answer.members(of: id).compactMap { byId[$0] }
+      : answer.nodes.filter { $0.kind != .you && ($0.meta.circles.contains(id) || $0.meta.circle == id) }
+        .sorted { ($0.meta.circles.count > 1 ? 0 : 1, -$0.weight, $0.name) < ($1.meta.circles.count > 1 ? 0 : 1, -$1.weight, $1.name) }
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .top, spacing: 10) {
         GraphDot(slot: group.color, size: 14).padding(.top, 3)
         VStack(alignment: .leading, spacing: 2) {
           Text(group.label).font(.headline).lineLimit(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-          Text([GraphText.circleKind(group), group.size.map(GraphText.people)].compactMap { $0 }.joined(separator: " · "))
+          if let t = GraphText.circleSubtitle(group) {
+            Text(t).font(.callout).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
+          }
+          Text(answer.ranked ? GraphText.circleAbout(group) : [GraphText.circleKind(group), group.size.map(GraphText.people)].compactMap { $0 }.joined(separator: " · "))
             .font(.callout).foregroundStyle(.secondary)
         }
         Spacer(minLength: 0)
         Button { pick(nil) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless).foregroundStyle(.secondary).help("Close")
       }
-      if let l = group.link {
-        Button(group.kind == "meetings" ? String(localized: "Open Meetings") : String(localized: "Open Chat")) { Sections.follow(l) }.controlSize(.small)
+      FlowRow(spacing: 6) {
+        if group.renamable, let key = group.key {
+          Button("Rename…") { sheet(.rename(key)) }
+        }
+        if let key = group.key, answer.ranked {
+          Button("What This Circle Is Made Of") { sheet(.madeOf(key)) }
+        }
+        if let l = group.link {
+          Button(group.kind == "meetings" ? String(localized: "Open Meetings") : String(localized: "Open Chat")) { Sections.follow(l) }
+        }
       }
-      if !group.evidence.isEmpty {
+      .controlSize(.small)
+      if !group.evidence.isEmpty && !answer.ranked {
         VStack(alignment: .leading, spacing: 6) {
           Text("Where it comes from").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
           GraphEvidenceList(evidence: group.evidence)
         }
       }
       if !members.isEmpty {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
           Text("Who is in it").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
           ForEach(members.prefix(30)) { n in
             Button { pick(.node(n.id)) } label: {
-              HStack(spacing: 7) {
+              HStack(alignment: .firstTextBaseline, spacing: 7) {
                 GraphDot(slot: n.group, kind: n.kind, size: 8)
-                Text(n.name).lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                  Text(n.name).lineLimit(1)
+                  if answer.ranked {
+                    let line = GraphText.memberLine(n, circle: id, in: answer)
+                    if !line.isEmpty { Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                  }
+                }
                 Spacer(minLength: 0)
-                if n.meta.circles.count > 1 {
+                if !answer.ranked, n.meta.circles.count > 1 {
                   Text(String(localized: "in \(n.meta.circles.count) circles")).font(.caption).foregroundStyle(.secondary)
                 }
               }
@@ -618,6 +686,154 @@ struct CircleDetails: View {
         }
       }
     }
+  }
+}
+
+/// His own name for a circle (feature: graphs.circles.names): the gateway keeps it across changes of its people; an
+/// empty name, or Use Suggested Name, gives it back the generated one.
+struct CircleRenameSheet: View {
+  let group: GraphGroup
+  let model: GraphsModel
+  @Environment(\.dismiss) private var dismiss
+  @State private var name = ""
+  @FocusState private var focused: Bool
+
+  private var clean: String? { GraphCircleName.clean(name) }
+  private var tooLong: Bool { (clean?.count ?? 0) > GraphCircleName.maxLength }
+  private var busy: Bool { model.renaming == group.key }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Rename Circle").font(.headline)
+      VStack(alignment: .leading, spacing: 6) {
+        TextField("Name", text: $name, prompt: Text(group.generatedName ?? group.label))
+          .textFieldStyle(.roundedBorder)
+          .focused($focused)
+          .onSubmit { save(clean) }
+        Text(tooLong ? String(localized: "At most \(GraphCircleName.maxLength) characters.") : hint)
+          .font(.caption).foregroundStyle(tooLong ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).fixedSize(horizontal: false, vertical: true)
+        if let e = model.renameError { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+      }
+      HStack {
+        if group.nameSource == "owner", group.generatedName != nil {
+          Button("Use Suggested Name") { save(nil) }.disabled(busy)
+        }
+        Spacer()
+        Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("Save") { save(clean) }.keyboardShortcut(.defaultAction).disabled(busy || tooLong || clean == (group.nameSource == "owner" ? group.label : nil))
+      }
+    }
+    .padding(20)
+    .frame(width: 380)
+    .onAppear { name = group.nameSource == "owner" ? group.label : ""; model.renameError = nil; focused = true }
+  }
+
+  private var hint: String {
+    if let g = group.generatedName { return String(localized: "Leave it empty for the suggested name, «\(g)».") }
+    return String(localized: "Leave it empty for its chat's name.")
+  }
+
+  private func save(_ n: String?) {
+    guard let key = group.key else { return }
+    Task { if await model.renameCircle(key: key, name: n) { dismiss() } }
+  }
+}
+
+/// What a circle is made of (feature: graphs.circles.names): its name and where the name comes from, the chat or
+/// workplace it grew from, the chats folded into it and why, its people's newest meetings, and the chats that are no
+/// circle at all, with why.
+struct CircleMadeOfSheet: View {
+  let answer: GraphAnswer
+  let group: GraphGroup
+  @Environment(\.dismiss) private var dismiss
+  @State private var droppedOpen = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 8) {
+          GraphDot(slot: group.color, size: 12)
+          Text(group.label).font(.title3.weight(.semibold)).lineLimit(2)
+        }
+        if let s = GraphText.nameSource(group) { Text(s).font(.callout).foregroundStyle(.secondary) }
+      }
+      .padding(20)
+      Divider()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          InspectorSection(String(localized: "Grew from")) {
+            GraphCard(padding: 10) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(group.title.map { "«\($0)»" } ?? group.placeLabel ?? group.label).lineLimit(2).textSelection(.enabled)
+                Text(GraphText.circleAbout(group)).font(.caption).foregroundStyle(.secondary)
+              }
+            }
+          }
+          if !group.merged.isEmpty {
+            InspectorSection(String(localized: "Also made of")) {
+              GraphCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 7) {
+                  ForEach(Array(group.merged.enumerated()), id: \.offset) { _, m in
+                    VStack(alignment: .leading, spacing: 1) {
+                      Text("«\(m.title)»").lineLimit(2).textSelection(.enabled)
+                      Text([GraphText.mergedReason(m.reason), m.members.map(GraphText.people)].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
+                  }
+                }
+              }
+            }
+          }
+          if !group.meetings.isEmpty {
+            InspectorSection(String(localized: "Its people's meetings")) {
+              GraphCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 7) {
+                  ForEach(group.meetings) { m in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                      VStack(alignment: .leading, spacing: 1) {
+                        Text(m.title).lineLimit(2)
+                        if !m.date.isEmpty { Text(GraphText.day(m.date)).font(.caption).foregroundStyle(.secondary) }
+                      }
+                      Spacer(minLength: 6)
+                      if let l = m.link { Button("Open") { Sections.follow(l) }.controlSize(.small) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          if !answer.dropped.isEmpty {
+            InspectorSection(String(localized: "Not circles")) {
+              DisclosureGroup(isExpanded: $droppedOpen) {
+                GraphCard(padding: 10) {
+                  VStack(alignment: .leading, spacing: 7) {
+                    ForEach(Array(answer.dropped.enumerated()), id: \.offset) { _, d in
+                      VStack(alignment: .leading, spacing: 1) {
+                        Text("«\(d.title)»").lineLimit(2).textSelection(.enabled)
+                        Text([GraphText.droppedReason(d.reason), d.members.map(GraphText.people)].compactMap { $0 }.joined(separator: " · "))
+                          .font(.caption).foregroundStyle(.secondary)
+                      }
+                    }
+                  }
+                }
+                .padding(.top, 6)
+              } label: {
+                Text(String(localized: "\(answer.dropped.count) chats left out, and why")).font(.callout).foregroundStyle(.secondary)
+              }
+            }
+          }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      Divider()
+      HStack {
+        Spacer()
+        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+      }
+      .padding(14)
+    }
+    .frame(width: 440, height: 520)
   }
 }
 

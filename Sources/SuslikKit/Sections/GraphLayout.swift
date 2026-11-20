@@ -49,6 +49,7 @@ public struct GraphLayout: Hashable, Sendable {
     switch a.view {
     case "meetings": return bipartite(a)
     case "path": return path(a)
+    case "network" where a.ranked: return worlds(a)
     case "network" where a.contexts: return contexts(a)
     default: return a.nodes.contains { $0.meta.circle != nil } ? circles(a) : force(a, cohesion: a.view == "network")
     }
@@ -186,6 +187,160 @@ public struct GraphLayout: Hashable, Sendable {
     separate(&xs, &ys, radius: nodes.map(GraphLayout.radius), fixed: nodes.map { $0.id == centre?.id })
     for (i, n) in nodes.enumerated() { points[n.id] = CGPoint(x: xs[i], y: ys[i]) }
     return GraphLayout(points: points)
+  }
+
+  // MARK: worlds (ranked circles)
+
+  // feature: graphs.circles.zoom
+  /// Two people who show at the fitted zoom are at least this far apart (layout units); two who first show at zoom z
+  /// at least spacing / z: on screen the same distance at the zoom both appear (dots keep their size as he zooms).
+  public static let spacing: CGFloat = 76
+
+  /// His worlds, ranked (2026-11-19 late): each circle a disc as big as its people need, the discs packed so circles
+  /// that share people sit side by side; then everyone, in reveal order, at the free spot of their own circle's disc
+  /// nearest to where they belong (its middle for its leads, towards their other circles for a bridge, beside the
+  /// people they are tied to), kept spacing / max(their two reveal zooms) from everyone placed before. Revealing never
+  /// moves a dot, and a dot revealed by zooming in lands where there is room for it at that zoom. The regions drawn are
+  /// the spec's: the middle of a circle's own people, radius the 85th percentile of their distances plus 18.
+  static func worlds(_ a: GraphAnswer) -> GraphLayout {
+    let people = a.nodes.filter { $0.kind != .you }
+    guard !people.isEmpty else { return GraphLayout(points: [:]) }
+    let S = Double(spacing)
+    let reveal = GraphReveal.revealScales(a, base: GraphReveal.layoutBase)
+    func own(_ n: GraphNode) -> Int { n.meta.circle ?? n.meta.circles.first ?? n.group }
+    let byId = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0) })
+    let ids = Array(Set(people.map(own)).union(a.groups.map(\.circleId))).sorted()
+    let members = Dictionary(grouping: people, by: own)
+    // How much two circles share: people in both, and ties between them.
+    var shared: [Int: [Int: Double]] = [:]
+    for n in people where n.meta.circles.count > 1 {
+      let cs = n.meta.circles
+      for i in cs.indices { for j in cs.indices where i != j { shared[cs[i], default: [:]][cs[j], default: 0] += 1 } }
+    }
+    for e in a.edges {
+      guard let s = byId[e.source], let t = byId[e.target], own(s) != own(t) else { continue }
+      shared[own(s), default: [:]][own(t), default: 0] += 0.5
+      shared[own(t), default: [:]][own(s), default: 0] += 0.5
+    }
+    // A disc holds its people at the spacing each needs (hexagonal packing, with slack for the free-spot search).
+    let disc: [Int: Double] = Dictionary(uniqueKeysWithValues: ids.map { c in
+      let area = (members[c] ?? []).reduce(0.0) { sum, n in let d = S / (reveal[n.id] ?? 1); return sum + d * d * 0.87 }
+      return (c, (area / .pi).squareRoot() * 1.32 + 18)
+    })
+    let order = ids.sorted { (disc[$0]!, -$0) > (disc[$1]!, -$1) }
+    var cx: [Int: Double] = [:], cy: [Int: Double] = [:]
+    let golden = Double.pi * (3 - sqrt(5))
+    for (i, c) in order.enumerated() {
+      let ang = Double(i) * golden
+      let r = i == 0 ? 0 : 1.6 * (disc[order[0]]! + disc[c]!) * sqrt(Double(i)) / 2
+      cx[c] = cos(ang) * r; cy[c] = sin(ang) * r
+    }
+    // Room between discs for a circle's title and the bridges' lines.
+    let gap = 52.0
+    for it in 0..<700 {
+      let step = 10 * (1 - Double(it) / 700) + 0.4
+      var fx: [Int: Double] = [:], fy: [Int: Double] = [:]
+      for (i, c) in order.enumerated() {
+        for d in order[(i + 1)...] {
+          var ex = cx[d]! - cx[c]!, ey = cy[d]! - cy[c]!
+          var dist = sqrt(ex * ex + ey * ey)
+          if dist < 0.01 { ex = 1; ey = 0.4; dist = 1 }
+          let want = disc[c]! + disc[d]! + gap
+          let tie = shared[c]?[d] ?? 0
+          let f = dist < want ? (want - dist) * 0.5 : tie > 0 ? -min(3, 0.8 + tie * 0.2) * (dist - want) * 0.05 : -(dist - want) * 0.004
+          fx[c, default: 0] -= ex / dist * f; fy[c, default: 0] -= ey / dist * f
+          fx[d, default: 0] += ex / dist * f; fy[d, default: 0] += ey / dist * f
+        }
+        // Gently towards the middle, wider than tall (a window is).
+        fx[c, default: 0] -= cx[c]! * 0.012; fy[c, default: 0] -= cy[c]! * 0.022
+      }
+      for c in order {
+        let len = sqrt(fx[c, default: 0] * fx[c, default: 0] + fy[c, default: 0] * fy[c, default: 0])
+        guard len > 0 else { continue }
+        let m = min(len, step * 4)
+        cx[c]! += fx[c]! / len * m; cy[c]! += fy[c]! / len * m
+      }
+    }
+
+    // Everyone, in reveal order, at the best free spot of their own disc.
+    var candidates: [Int: [(Double, Double)]] = [:]
+    for c in ids {
+      let m = members[c]?.count ?? 0
+      let k = max(80, 14 * m)
+      let rim = max(8, disc[c]! - 10)
+      candidates[c] = (0..<k).map { i in
+        let r = rim * ((Double(i) + 0.5) / Double(k)).squareRoot()
+        return (cx[c]! + cos(Double(i) * golden) * r, cy[c]! + sin(Double(i) * golden) * r)
+      }
+    }
+    let rankOrder = a.revealOrder.compactMap { byId[$0] }
+    var placed: [(id: String, x: Double, y: Double, z: Double)] = []
+    var points: [String: CGPoint] = [:]
+    var ties: [String: [(String, Double)]] = [:]
+    for e in a.edges where e.strong {
+      ties[e.source, default: []].append((e.target, e.weight)); ties[e.target, default: []].append((e.source, e.weight))
+    }
+    for n in rankOrder {
+      let c = own(n)
+      let z = reveal[n.id] ?? 1
+      // Where they belong: the middle; a bridge leans towards their other circles; then beside whom they are tied to.
+      var tx = cx[c]!, ty = cy[c]!
+      let others = n.meta.circles.filter { $0 != c && cx[$0] != nil }
+      if !others.isEmpty {
+        var ux = 0.0, uy = 0.0
+        for o in others { let dx = cx[o]! - cx[c]!, dy = cy[o]! - cy[c]!; let d = max(1, sqrt(dx * dx + dy * dy)); ux += dx / d; uy += dy / d }
+        let len = sqrt(ux * ux + uy * uy)
+        if len > 0.01 { tx += ux / len * disc[c]! * 0.55; ty += uy / len * disc[c]! * 0.55 }
+      }
+      var wx = 0.0, wy = 0.0, ws = 0.0
+      for (o, w) in ties[n.id] ?? [] {
+        guard let p = points[o], let on = byId[o], own(on) == c else { continue }
+        wx += Double(p.x) * (0.3 + w); wy += Double(p.y) * (0.3 + w); ws += 0.3 + w
+      }
+      if ws > 0 { tx = tx * 0.45 + wx / ws * 0.55; ty = ty * 0.45 + wy / ws * 0.55 }
+      var best: (Int, Double)?
+      var fallback: (Int, Double)?
+      for (i, q) in (candidates[c] ?? []).enumerated() {
+        // How far from the nearest placed dot, in units of what that pair needs (1 = just enough).
+        var room = Double.infinity
+        for p in placed {
+          let need = S / max(z, p.z)
+          let d = ((q.0 - p.x) * (q.0 - p.x) + (q.1 - p.y) * (q.1 - p.y)).squareRoot() / need
+          if d < room { room = d; if room < 1 && fallback.map({ room <= $0.1 }) == true { break } }
+        }
+        let toTarget = (q.0 - tx) * (q.0 - tx) + (q.1 - ty) * (q.1 - ty)
+        if room >= 1 {
+          if toTarget < (best?.1 ?? .infinity) { best = (i, toTarget) }
+        } else if room > (fallback?.1 ?? -1) {
+          fallback = (i, room)
+        }
+      }
+      let pick = best?.0 ?? fallback?.0
+      let q = pick.map { candidates[c]![$0] } ?? (tx, ty)
+      if let pick { candidates[c]!.remove(at: pick) }
+      placed.append((n.id, q.0, q.1, z))
+      points[n.id] = CGPoint(x: q.0, y: q.1)
+    }
+    // Last, no two dots on top of each other (the spacing already keeps them apart; this only catches a crowded disc).
+    var xs = people.map { Double(points[$0.id]!.x) }, ys = people.map { Double(points[$0.id]!.y) }
+    separate(&xs, &ys, radius: people.map(GraphLayout.radius), fixed: people.map { _ in false }, gap: 6)
+    for (i, n) in people.enumerated() { points[n.id] = CGPoint(x: xs[i], y: ys[i]) }
+    return GraphLayout(points: points, discs: regions(a, points: points, fallback: ids.reduce(into: [:]) { $0[$1] = Disc(centre: CGPoint(x: cx[$1]!, y: cy[$1]!), radius: CGFloat(disc[$1]!)) }))
+  }
+
+  /// Each circle's region: the middle of its own people, radius the 85th percentile of their distances from it plus 18
+  /// (spec §5), never smaller than 30; a circle with no people of its own keeps its packed disc.
+  public static func regions(_ a: GraphAnswer, points: [String: CGPoint], fallback: [Int: Disc] = [:]) -> [Int: Disc] {
+    var out = fallback
+    for g in a.groups {
+      let ps = a.ownMembers(of: g.circleId).compactMap { points[$0] }
+      guard !ps.isEmpty else { continue }
+      let mx = ps.map(\.x).reduce(0, +) / CGFloat(ps.count), my = ps.map(\.y).reduce(0, +) / CGFloat(ps.count)
+      let d = ps.map { hypot($0.x - mx, $0.y - my) }.sorted()
+      let r = d[min(d.count - 1, Int(Double(d.count) * 0.85))] + 18
+      out[g.circleId] = Disc(centre: CGPoint(x: mx, y: my), radius: max(30, r))
+    }
+    return out
   }
 
   // MARK: contexts

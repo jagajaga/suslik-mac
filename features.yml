@@ -369,17 +369,35 @@ features:
     mac_notes: "no \"not this person\", no merge"
   - id: graphs
     title: "Graphs section: your circles, a person's ties, how you know someone, meetings with their people and topics, who is fading or new"
-    android: missing
+    android: done
     mac: done
     notes: "gateway GET /api/v1/graphs/network|person|path|meetings|pulse (docs/API.md Graphs); spec: the design notes"
+    android_notes: "side menu Graphs: Circles, Person, Intro, Pulse, Meetings, Data health as chips; native canvas, pinch-zoom/pan, details sheets"
     mac_notes: "Graphs in the sidebar (⌘⇧R): How You Know, Pulse, Circles, Person, Meetings; native canvas, zoom/pan, details panel"
-    deferred: "Android: Graphs section in progress (spec the design notes §4)"
+  - id: graphs.circles.zoom
+    title: "Circles: about 30 people fitted, each circle's leads among them; zoom in to see more by rank, zoom out to hide them; nobody moves"
+    android: done
+    mac: done
+    notes: "gateway GET /api/v1/graphs/network?limit=250 (node rank, meta.lead/importance/last); spec the design notes §5 Circles: worlds, ranks, ties and names"
+    android_notes: "sus GraphReveal; pinch, double tap steps, long press pans, fling; tap a circle's chip or region to zoom to its people"
+    mac_notes: "SuslikKit GraphReveal; pinch, ⌘-scroll, zoom buttons, double-click steps; click a circle's region, title or legend row to zoom to its people"
+  - id: graphs.circles.lines
+    title: "Circles: lines for real ties, weighted by strength, each person's strongest few by zoom, bridges between circles; click a line for its evidence"
+    android: done
+    mac: done
+    notes: "network edges: strong ties only, strength weight, bridge, rank"
+  - id: graphs.circles.names
+    title: "Circles: human names (the chat's own title under them), rename a circle, and what a circle is made of (merged chats, meetings, chats left out)"
+    android: done
+    mac: done
+    notes: "gateway names circles (src/circle-names.js); PUT /api/v1/graphs/circles/:key/name {name|null}"
+    android_notes: "focused circle's rows: Rename circle (input alert), What this circle is made of (sheet)"
+    mac_notes: "circle details panel: Rename… and What This Circle Is Made Of sheets"
   - id: graphs.debug
     title: "Graphs: the knowledge graph's health (sources, freshness, counts) and its data problems, each with its fix"
-    android: missing
+    android: done
     mac: done
     notes: "gateway GET /api/v1/graphs/health|issues; fixes call the existing people actions (rename, same, different) or ask Suslik"
-    deferred: "Android: Graphs section in progress (spec the design notes §4)"
   - id: cache.offline
     title: "People and Meetings open from the copy on the device and refresh in the background"
     android: done
@@ -432,48 +450,48 @@ features:
     mac_notes: "now Settings ▸ Secrets on /api/v1/secrets (secrets.*); the same Secure Enclave key"
   - id: secrets.keys
     title: "Secrets: every API key with set / not set, last 4, description, format hint and last change; set, rotate or clear one"
-    android: missing
+    android: done
     mac: done
     notes: "the web panel's keys through GET /api/v1/secrets and signed secret.set / secret.clear (docs/API.md Secrets); replaces the key list of settings.secrets"
     mac_notes: "Settings ▸ Secrets ▸ API Keys: required and optional keys, set in a secure field (format checked as he types), cleared with a confirmation"
-    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+    android_notes: "Settings → Secrets → API keys & secrets: every key with its description, state, last 4 and last change; a key page with a write-only field checked as he types, Save and Clear"
   - id: secrets.step_up
     title: "Set this device up once with the authenticator code; confirm every change with fingerprint, face or passcode"
-    android: missing
+    android: done
     mac: done
     notes: "P-256 key in the keystore / Secure Enclave, usable only after the check; each change signed, checked by the gateway and the host"
     mac_notes: "Secure Enclave P-256 key behind Touch ID or the password (.userPresence), the same Keychain key as the older Secrets & Payments pane; set up once with the authenticator code"
-    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+    android_notes: "keystore P-256 key (StrongBox when there is one), every signature after a strong biometric or the passcode; the same key as Secrets & payments; set up once with the authenticator code"
   - id: secrets.google
     title: "Google accounts: list with state, connect and re-login in the system browser, unlink"
-    android: missing
+    android: done
     mac: done
     mac_notes: "Google page: accounts, Re-login / Connect in the default browser (reloads when the app is in front again), unlink, the OAuth client keys"
-    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+    android_notes: "Google accounts page: state, Re-login and Connect (nickname) in a Custom Tab, reload on return, unlink"
   - id: secrets.slack
     title: "Slack workspaces: state and last result, link by pasting the user token or by Slack sign-in, unlink"
-    android: missing
+    android: done
     mac: done
     mac_notes: "Slack page: each workspace with its three keys, last try, sign-in link, unlink; Add a Workspace sheet"
-    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+    android_notes: "Slack workspaces page: each workspace with its state, last try, three keys, Slack sign-in, unlink; Add a workspace"
   - id: secrets.payments
     title: "Payment card (brand and last 4 only), limits, on / off, the month's spending and payment attempts"
-    android: missing
+    android: done
     mac: done
     mac_notes: "Payments page: on/off, card (brand + last 4), Card and Limits sheet (card.save / pay.save), limits, attempts"
-    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+    android_notes: "Payment card page: on/off (off unsigned), card brand + last 4, card form (card.save), limits (pay.limits), this month, attempts"
   - id: secrets.selfadmin
     title: "Self-administration: waiting requests with diff and screenshot, approve once / always / deny, lock and unlock, standing permissions"
-    android: missing
+    android: done
     mac: done
     mac_notes: "Requests page: waiting requests with summary, diff sheet and screenshot sheet; approve once / always / deny; lock, unlock; grants; history"
-    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+    android_notes: "Self-administration page: requests with summary, full diff and the host screenshot; approve once / always / deny; lock, unlock; grants; history"
   - id: secrets.apply_status
     title: "After a change: staged, applying, applied or failed, with the reason"
-    android: missing
+    android: done
     mac: done
     mac_notes: "the bar at the bottom: the host's message as it is, then staged / applying / applied / failed"
-    deferred: "Android: Settings ▸ Secrets screen not built yet (contract docs/API.md Secrets)"
+    android_notes: "a row on the root and the key pages: staged, applying (assistant restarts), applied or failed with the host message"
   - id: notify.push
     title: "Notifications for new replies"
     android: done

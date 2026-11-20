@@ -85,6 +85,9 @@ final class GraphsModel {
   /// Issues fixed here (gone from the list, whatever an older answer says).
   var fixed: Set<String> = []
   var fixError: String?
+  /// A circle being renamed (its sheet waits), and what went wrong with the last rename.
+  var renaming: String?
+  var renameError: String?
 
   @ObservationIgnored private let defaults: UserDefaults?
 
@@ -124,7 +127,9 @@ final class GraphsModel {
 
   func load(_ tab: GraphTab, force: Bool = false) async {
     switch tab {
-    case .circles: await loadGraph(\.circles, key: "network", force: force) { try await $0.graph(.network()) }
+    // Everyone the server ranks: the canvas reveals them as he zooms in.
+    // feature: graphs.circles.zoom
+    case .circles: await loadGraph(\.circles, key: "network", force: force) { try await $0.graph(.network(limit: GraphQuery.networkLimit)) }
     case .person:
       guard let key = personKey else { return }
       await loadGraph(\.person, key: key, force: force) { try await $0.graph(.person(key)) }
@@ -281,6 +286,27 @@ final class GraphsModel {
         fixError = Sections.message(error)
         NSSound.beep()
       }
+    }
+  }
+
+  // MARK: naming circles (feature: graphs.circles.names)
+
+  /// His own name for a circle (nil or blank: its generated name again). Shown at once; the gateway keeps it, and the
+  /// next answer has it. Returns whether it worked (the sheet closes then).
+  @discardableResult
+  func renameCircle(key: String, name: String?) async -> Bool {
+    renaming = key
+    defer { renaming = nil }
+    do {
+      let n = try await backend.renameCircle(key: key, name: name)
+      renameError = nil
+      if let laid = circles.value { circles.value = LaidOut(answer: laid.answer.renamed(n), layout: laid.layout) }
+      // The gateway names every answer as it serves it: a fresh one says the same, and anything else that changed.
+      Task { await load(.circles, force: true) }
+      return true
+    } catch {
+      renameError = Sections.message(error)
+      return false
     }
   }
 
