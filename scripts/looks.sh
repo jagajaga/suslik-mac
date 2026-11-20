@@ -9,24 +9,16 @@ look="$1"; size="$2"; lang="${3:-en}"; limit="${LOOKS_LIMIT:-420}"
 d="out/screenshots/$look-$size"; [ "$lang" = en ] || d="$d-$lang"
 locale=en_US; [ "$lang" = ru ] && locale=ru_RU
 rm -rf "$d"
-# The app's first window capture raises the system's "bypass the window picker" question, which takes the focus
-# (pictures of an inactive, greyed window under an alert; run 43943689844). A throwaway run takes the question,
-# unrecorded, and on CI the approval is also written where macOS keeps its monthly answer.
-if [ ! -e "${TMPDIR:-/tmp}/suslik-looks-warm" ]; then
-  if [ -n "${CI:-}" ]; then
-    defaults write "$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist" \
-      "$PWD/out/Suslik.app/Contents/MacOS/Suslik" -date "2099-01-01 00:00:00 +0000" || true
-  fi
-  w="${TMPDIR:-/tmp}/suslik-looks-warmup"; rm -rf "$w"
-  open -n -W out/Suslik.app --args --demo --screenshot "$w" & wp=$!
-  for _ in $(seq 1 60); do [ -e "$w/1-chat.png" ] && break; sleep 1; done
-  sleep 3; kill $wp 2>/dev/null || true; pkill -x Suslik || true; sleep 1
-  touch "${TMPDIR:-/tmp}/suslik-looks-warm"
-fi
 [ -n "${CI:-}" ] && { system_profiler SPDisplaysDataType | grep -E "Resolution|Retina|UI Looks" || true; }
-open -n -W out/Suslik.app --args --demo --appearance "$look" --size "$size" --screenshot "$PWD/$d" \
-  -AppleLanguages "($lang)" -AppleLocale "$locale" &
+# In a screen session (scripts/screen-session.sh); on CI on a Retina display of the app's own (CaptureDisplay: the CI
+# Mac has no monitor).
+mkdir -p "$d"
+scripts/screen-session.sh "$PWD/out/Suslik.app/Contents/MacOS/Suslik" --demo --appearance "$look" --size "$size" \
+  --screenshot "$PWD/$d" ${CI:+--capture-display} -AppleLanguages "($lang)" -AppleLocale "$locale" &
 pid=$!
+app="$PWD/out/Suslik.app/Contents/MacOS/Suslik"   # this checkout's app only: another runner's may be running too
+# The run starts when the app does (scripts/screen-session.sh lets one app at a time into the screen session).
+until [ -e "$d/log.txt" ] || ! kill -0 $pid 2>/dev/null; do sleep 1; done
 # Three ways not to finish: the app quits before its last capture (a crash: its report is awaited and shown), it logs
 # nothing for 45 s (a hang: what its threads are doing goes to hang-sample.txt; the longest pause between two captures
 # is 8 s), or it is still at it at the limit.
@@ -40,7 +32,7 @@ for _ in $(seq 1 "$limit"); do
 done
 if kill -0 $pid 2>/dev/null; then
   [ -n "$why" ] || why="was still running after ${limit}s"
-  sample Suslik 3 -file "$d/hang-sample.txt" >/dev/null 2>&1 || true
+  sample "$(pgrep -f "$app" | head -1)" 3 -file "$d/hang-sample.txt" >/dev/null 2>&1 || true
   sed -n '/^Call graph:/,/^Total number in stack/p' "$d/hang-sample.txt" 2>/dev/null | head -70 || true
 elif ! grep -q "captures done" "$d/log.txt" 2>/dev/null; then
   why="quit before its last capture (a crash?)"
@@ -67,11 +59,11 @@ for th in r.get("threads", []):
 PY
   done
 fi
-kill $pid 2>/dev/null || true; pkill -x Suslik || true
+kill $pid 2>/dev/null || true; pkill -f "$app" || true
 ls "$d" || true
 tail -3 "$d/log.txt" 2>/dev/null || echo "no log"
 if grep -q "^inactive" "$d/log.txt" 2>/dev/null; then
-  echo "::error::Something else had the focus during the captures ($look $size $lang): see the *-screen.png pictures"; exit 1
+  echo "::error::Something else had the focus during the captures ($look $size $lang): see log.txt"; exit 1
 fi
 [ -z "$why" ] || { echo "::error::The capture run ($look $size $lang) $why"; exit 1; }
 grep -q "captures done" "$d/log.txt" 2>/dev/null || { echo "::error::The capture run ($look $size $lang) did not reach its last capture"; exit 1; }

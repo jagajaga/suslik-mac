@@ -17,6 +17,9 @@ struct LaunchOptions {
   /// `--captures graphs` (with `--screenshot DIR`): only the Graphs section's pictures, light and dark at two window
   /// sizes in one run (a short run on the owner's Mac). feature: graphs
   var captures: String?
+  /// `--capture-display` (with `--screenshot DIR`): the run's window on a Retina display of its own (CaptureDisplay),
+  /// for a Mac without a monitor (CI's suslik-mac).
+  var captureDisplay = false
 
   static let current: LaunchOptions = {
     let a = ProcessInfo.processInfo.arguments
@@ -27,7 +30,7 @@ struct LaunchOptions {
     }
     return LaunchOptions(demo: a.contains("--demo"), screenshotDir: value("--screenshot"), appearance: value("--appearance"), size: size,
                          stress: value("--stress").flatMap(Int.init), benchScroll: a.contains("--bench-scroll"), benchOut: value("--bench-out"),
-                         captures: value("--captures"))
+                         captures: value("--captures"), captureDisplay: a.contains("--capture-display"))
   }()
 }
 
@@ -220,7 +223,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.servicesProvider = self
     NSUpdateDynamicServices()
     if LaunchOptions.current.screenshotDir == nil { HotKey.register() }
-    if let dir = LaunchOptions.current.screenshotDir { Screenshots.run(into: dir) }
+    if let dir = LaunchOptions.current.screenshotDir, LaunchOptions.current.captureDisplay {
+      // The display takes a moment to reach NSScreen.screens.
+      CaptureDisplay.start()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { Screenshots.run(into: dir) } }
+    } else if let dir = LaunchOptions.current.screenshotDir { Screenshots.run(into: dir) }
     else if LaunchOptions.current.benchScroll, LaunchOptions.current.demo { ScrollBench.run() }
     NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
       MainActor.assumeIsolated { DiagnosticsReporter.report(AppModel.shared?.store) }
