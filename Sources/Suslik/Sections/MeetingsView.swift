@@ -51,6 +51,15 @@ struct MeetingsList: View {
       Task { await sections.naming.adopt() }
       await sections.loadMeetings()
       if sections.meetingSelection.isEmpty, let first = sections.recordings.first(where: \.done) { sections.meetingSelection = [first.id] }
+      // While the list is on screen, new meetings appear on their own (cancelled when the view goes away).
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(60))
+        if Task.isCancelled { break }
+        await sections.loadMeetings(force: true)
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      Task { await sections.loadMeetings() }
     }
   }
 }

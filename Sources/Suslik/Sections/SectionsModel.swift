@@ -220,10 +220,21 @@ final class Sections {
   /// A moment to play from when the recording opens (a transcript file's line, a sample).
   var details: [String: MeetingDetail] = [:]
 
+  /// When the list was last fetched: a list older than `meetingsMaxAge` is fetched again, so a meeting imported
+  /// while the app runs (a Fireflies call, a phone recording) shows up without a relaunch.
+  @ObservationIgnored private var meetingsLoadedAt: Date?
+  static let meetingsMaxAge: TimeInterval = 30
+
+  static func meetingsNeedLoad(force: Bool, loadedAt: Date?, now: Date) -> Bool {
+    guard !force, let loadedAt else { return true }
+    return now.timeIntervalSince(loadedAt) >= meetingsMaxAge
+  }
+
   func loadMeetings(force: Bool = false) async {
-    guard force || !meetingsLoaded else { return }
-    do { recordings = try await backend.recordings(); meetingsError = nil; meetingsLoaded = true }
-    catch { meetingsError = Sections.message(error) }
+    guard Self.meetingsNeedLoad(force: force, loadedAt: meetingsLoaded ? meetingsLoadedAt : nil, now: Date()) else { return }
+    do {
+      recordings = try await backend.recordings(); meetingsError = nil; meetingsLoaded = true; meetingsLoadedAt = Date()
+    } catch { meetingsError = Sections.message(error) }
   }
 
   func recording(_ id: String) -> Recording? { recordings.first { $0.id == id } }
