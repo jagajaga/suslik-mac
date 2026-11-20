@@ -1,0 +1,138 @@
+# Publishing (the author's setup)
+
+This is how the author's builds are made and shipped. None of it is needed to build the app or run it with `--demo`
+(see the README). A fork replaces the server, the signing keys and the runners with its own.
+
+## Defaults and where they come from
+
+| What | Where | Default |
+| --- | --- | --- |
+| Gateway the app signs in to | the sign-in form | none: a fresh install asks |
+| Sparkle feed | `<server signed in to>/app/mac/appcast.xml` (`FeedSource`, `Sources/Suslik/Updates.swift`) | none until signed in |
+| Gateway releases are published to (`publish.sh`, `next-version.sh`) | `SUSLIK_SERVER`: repository variable on CI, else the environment or `scripts/local.env` (untracked) | none |
+| Sparkle public key | `SU_PUBLIC_KEY`, else the one in `scripts/bundle.sh` | the author's key |
+| Sparkle private key | `SPARKLE_KEY_FILE`, else `~/.suslik-signing/sparkle-ed25519.key` on the publishing Mac | never in the repo |
+| Publish token | `SUSLIK_PUBLISH_TOKEN` (repository secret; the gateway's `keys/publish-token`) | never in the repo |
+
+No server is in the repo or the app. The sign-in form asks for one (prefilled, after signing out, with the last one),
+and Sparkle starts once there is a session: it checks the appcast of that session's server (the last one, after signing
+out). An install from before this had `SUFeedURL` in its Info.plist; its saved session (`suslik.session.meta` in the
+app's defaults, the token in the Keychain) is on the same server, so after updating it checks the same feed.
+
+To publish: set the repository variable `SUSLIK_SERVER` (Settings ▸ Secrets and variables ▸ Actions ▸ Variables) to
+the gateway's base URL, e.g. `https://suslik.example.com`; on a Mac, put `SUSLIK_SERVER=https://suslik.example.com` in
+`scripts/local.env`. `scripts/check_no_default_server.py` (CI: `ci.yml`, job "guards") fails if the author's server is
+named in `Sources/`, `Resources/`, `scripts/` or `.github/`.
+
+## Updates
+
+Sparkle 2 (Suslik ▸ Check for Updates…, Settings ▸ General ▸ Updates). Every push to `main` is published by
+`.github/workflows/ci.yml` on the self-hosted runners on `suslik-mac`, once its tests pass: `scripts/publish.sh` zips the bundle, signs the zip
+with the EdDSA key (its public half is `SUPublicEDKey` in `scripts/bundle.sh`) and uploads it to the gateway
+(`SUSLIK_PUBLISH_TOKEN` secret), which lists the newest five in `/app/mac/appcast.xml`. The build number
+(`CFBundleVersion`, what Sparkle compares) is the commit's UTC time, `YYYYMMDDhhmmss`; the version shown is one patch
+above the published one (`scripts/next-version.sh mac`).
+
+## Runners
+
+Mac work runs only on the self-hosted runners on `suslik-mac`, the Mac builder (two runners, `suslik-mac` and `suslik-pr-2`, on
+one Mac): `ci.yml` (tests, bundle, publish) and `build.yml`, `looks.yml`, `crash-hunt.yml` (screenshots and stress
+runs, on demand). The runner is a launchd daemon, outside any screen session, so the app's capture and stress runs go
+to that Mac's logged-in screen session (`scripts/screen-session.sh`), as the runner's user; there the app puts its
+window on a Retina display of its own (`--capture-display`) and takes pictures of its own windows, which needs no
+screen-recording permission. Nothing on that screen waits for a click.
+
+`local-setup.yml` (Actions > Local setup; on demand only: no push, pull request or schedule trigger) runs "Run Suslik
+on This Mac" end to end on `suslik-mac`: `swift run SuslikCheck --local-setup` installs the runtime and a Colima VM (profile `suslik-e2e`, under
+`$RUNNER_TEMP`), sets Suslik up through the app's own `LocalSetup`, pairs as the Mac, waits for a streamed chat reply,
+checks Tailscale's TLS key for the public name is inside the VM, and removes everything (also on a cancelled run; a last
+step deletes a leftover profile). The run's input `ai_provider` (job env `E2E_AI_PROVIDER`) picks the chat provider:
+`openai` (the default) sets up `AI_PROVIDER=openai-key` with `SUSLIK_E2E_OPENAI_KEY` as `OPENAI_API_KEY`; `anthropic` sets
+up `anthropic-key` with `SUSLIK_E2E_ANTHROPIC_KEY`. OpenAI is only the chat provider: the knowledge graph keeps the
+server's own local embedder. It needs `SUSLIK_E2E_TS_AUTHKEY` (an ephemeral, pre-approved auth key tagged
+`tag:suslik-e2e` of a dedicated test tailnet whose policy allows Funnel for that tag), `SUSLIK_FETCH_TOKEN` (a token that
+can read the server's pre-release) and the chosen provider's key (a test key with a small spending limit), and exits at
+once, naming the missing ones, without them; any other `E2E_AI_PROVIDER` value fails the same way. Both AI keys reach
+the step as environment only, never as arguments, and both are masked in its log whichever is used. It sets up the server release pinned in
+`LocalSetup.releaseTag` (`SUSLIK_FETCH_TAG` overrides it), which contains `setup_boot.py` (`SUSLIK_TLS=external`). Locally, `swift run SuslikCheck --local-setup` does the same with the variables in the
+environment.
+
+The e2e machine joins the tailnet as `suslik-e2e-<GITHUB_RUN_ID>` (a short random id outside CI; always matching
+`^[a-z0-9-]{1,63}$`) and never as `suslik`, the name the real app uses, so it cannot collide with a real node. It signs out
+(`tailscale logout`) before its VM is deleted on every way out (success, failure, cancel, the 80-minute deadline; a failed
+logout is logged, the delete still runs), and the workflow's last step logs out again if the VM is still running. Nothing
+there targets another node or calls the Tailscale admin API. `SUSLIK_E2E_TS_AUTHKEY` is a Tailscale auth key for the e2e
+job's tailnet; the key is ephemeral, so the node is removed when it goes offline.
+
+`ci.yml` runs for every pull request and push to main, and its job **CI verdict** is the one check a merge waits for.
+A pull request runs on the Mac only what it touches (`scripts/ci-changes.py`): the tests for code, the bundle for
+what the app is made of, nothing for docs; both jobs build in a directory each runner keeps
+(`scripts/ci-scratch.sh`), so a push compiles only what changed. Every self-hosted job carries
+`if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)`:
+a pull request from a branch of this repo runs on the Mac, one from a fork never does.
+`scripts/check_workflows.py` (CI: `ci.yml`, job "guards") fails if that ever changes.
+The same job runs `scripts/docs_check.py`: the generated tables in the documents (this file's workflows, the README's
+features) must match the code, and their links and repository paths must resolve.
+
+## What "Run Suslik on This Mac" pins
+
+The app's setup of a server on the user's Mac (the README's [Run Suslik on This Mac](../README.md#run-suslik-on-this-mac))
+downloads nothing unpinned. Colima, Lima, the Docker CLI and Tailscale for the VM are pinned by version and SHA-256 in
+`RuntimeManifest` (`Sources/SuslikKit/Setup/Runtime.swift`): a new version needs its new hashes there, from the
+project's own checksum file where it publishes one. The server is the release named by `LocalSetup.releaseTag`
+(`Sources/SuslikKit/Setup/LocalSetup.swift`), fetched inside the VM and checked against the release's `SHA256SUMS`;
+`SUSLIK_FETCH_TAG` overrides it and `SUSLIK_FETCH_TOKEN` reads a release that is not public (both from the environment,
+for checks only). Moving to a new server release is a change of that tag, run through the e2e below before it merges.
+
+## Workflows
+
+Every workflow, generated from its header comment and triggers by `scripts/docs_check.py --write`:
+
+<!-- generated:workflows -->
+| Workflow | Triggers | What |
+|---|---|---|
+| `build.yml` | workflow_dispatch | Tests, the app bundle (Developer ID signed, notarized and stapled from the suslik-mac signing keychain, scripts/notarize.sh), screenshots and the stress run, on the Mac builder suslik-mac. |
+| `ci.yml` | push, pull_request, workflow_dispatch | Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to wait for). |
+| `crash-hunt.yml` | workflow_dispatch | Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the person and meeting panels, quick ask, the menu bar window) many times and keeps every … |
+| `local-setup.yml` | workflow_dispatch | "Run Suslik on this Mac" end to end on the Mac builder suslik-mac: the app's own LocalSetup installs the runtime and a Colima VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged … |
+| `looks.yml` | workflow_dispatch | Screenshots and the stress run on the Mac builder suslik-mac (tests: ci.yml): the app is bundled once, then one job per look, window size and language captures its own set (scripts/looks.sh: red unless … |
+<!-- /generated:workflows -->
+
+## Signing and notarization
+
+`build.yml` signs every build with Developer ID, notarizes it with Apple and staples the ticket
+(`scripts/notarize.sh`, using `scripts/sign-lib.sh`). Nothing secret is in GitHub: the certificate, the notary
+credentials and their keychain live on the Mac that runs the jobs.
+
+| Name | Where | What |
+| --- | --- | --- |
+| `APPLE_TEAM_ID` | repository variable | Team ID; picks the `Developer ID Application: … (TEAM)` identity |
+| `~/.suslik-signing/signing.env` | on the runner Mac, mode 600, never in the repo | `SIGNING_KEYCHAIN` (the keychain holding the identity and its intermediate), `SIGNING_KEYCHAIN_PASSWORD_FILE` (a file with its password), `NOTARY_PROFILE` (a `notarytool store-credentials` profile in that keychain) |
+
+The notary profile can hold either an App Store Connect API key or an Apple ID with an app-specific password;
+`notarytool store-credentials` accepts both and the script only names the profile.
+
+A runner on that Mac is a launchd daemon, outside the user's login session, where codesign finds no valid identity:
+the script re-runs itself inside the session with `sudo -n launchctl asuser`, so the runner user needs passwordless
+`sudo` (as `scripts/screen-session.sh` does for the screenshots).
+
+The script unlocks the keychain, adds it to the user search list, signs inside out (Sparkle's helpers, the framework, the
+app with `Resources/Suslik.entitlements`) with the hardened runtime and a secure timestamp, submits to the notary service
+and waits, staples, and requires `spctl` to answer `source=Notarized Developer ID`. On any exit it restores the search
+list exactly and locks the keychain. The runners on one Mac share a user and a search list, so the script takes an
+exclusive lock on `~/.suslik-signing/lock`. Known limitation: other projects' build scripts on the same Mac
+do not take that lock, so avoid running them at the same moment.
+
+## What a push to main publishes
+
+The publish job signs and notarizes the bundled app (`scripts/notarize.sh`), then `scripts/publish.sh` uploads the
+Sparkle update as before (same EdDSA key, same appcast). With `SUSLIK_REQUIRE_NOTARIZED=1`, which the job sets,
+`publish.sh` refuses an app without a `Developer ID Application` authority or a valid stapled ticket ("not notarized:
+refusing to publish") before it uploads anything. Last, `scripts/github-release.sh` creates the release `v<version>` and
+attaches `Suslik-<version>.zip` and `Suslik.zip` (a re-run replaces them). The stable download link is
+`https://github.com/jagajaga/suslik-mac/releases/latest/download/Suslik.zip`. Only the publish job has
+`permissions: contents: write`.
+
+Note for the owner: the first Developer ID update changes the app's code requirement, so macOS asks once again for the
+Keychain item (choose Always Allow) and for the microphone. Sparkle accepts the change because the EdDSA key stays the
+same (Sparkle allows changing the Apple certificate or the EdDSA key, not both at once).

@@ -1,0 +1,42 @@
+name: Public safety
+# Secrets and private data never land in the repo, and no workflow lets a pull request onto the self-hosted Macs.
+# Not Mac work, so it runs on a GitHub-hosted Linux runner: nothing here builds or runs the app.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS: "8.30.1"
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Private terms (scripts/check_public_safety.py, hashed deny list in .public-safety/)
+        run: python3 scripts/check_public_safety.py
+      - name: Workflows keep pull requests off the self-hosted runners
+        run: python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py
+      - name: gitleaks (pinned, checksum-verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -o gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  gl.tgz" | sha256sum -c -
+          tar -xzf gl.tgz gitleaks
+      - name: gitleaks on the tree
+        run: '"$RUNNER_TEMP/gitleaks" dir . --no-banner --redact --config .gitleaks.toml'
+      - name: gitleaks on the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A new branch (no "before") or a force push to an unknown base: every commit reachable from HEAD.
+          if [ -n "$BASE" ] && ! echo "$BASE" | grep -q '^0*$' && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            range="$BASE..HEAD"
+          else
+            range="HEAD"
+          fi
+          echo "range: $range"
+          "$RUNNER_TEMP/gitleaks" git . --no-banner --redact --config .gitleaks.toml --log-opts="$range"

@@ -1,0 +1,15 @@
+# Secret scanning (gitleaks, .github/workflows/public-safety.yml): the default rules, plus only these known-fake matches.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The Secrets golden vector: a FAKE P-256 key, sha256 of a fixed test phrase (Fixtures/secrets/make.mjs)"
+paths = ['''^Tests/SuslikKitTests/Fixtures/secrets/golden\.json$''']
+regexes = ['''"privateKeyHex": "[0-9a-f]{64}"''']
+regexTarget = "match"
+
+[[allowlists]]
+description = "Swift type names, not keys: `key: P256.Signing.PrivateKey`"
+paths = ['''^Sources/SuslikCheck/main\.swift$''', '''^Tests/SuslikKitTests/SecretsTests\.swift$''']
+regexes = ['''key: P256\.Signing\.PrivateKey''']
+regexTarget = "match"

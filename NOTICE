@@ -1,0 +1,39 @@
+Suslik for macOS
+Copyright (C) 2026 Arseniy Seroka
+
+Licensing
+---------
+
+This repository's own code (everything outside Vendor/) is licensed under the GNU General Public License,
+version 2 or (at your option) any later version: SPDX-License-Identifier: GPL-2.0-or-later.
+
+The app links the vendored Telegram components below, which are licensed under the GNU General Public
+License version 2 (no "or later" grant is stated upstream). The app as built and distributed is therefore
+covered by the GNU General Public License version 2: SPDX-License-Identifier: GPL-2.0-only. The full text
+is in LICENSE.
+
+Third-party components
+----------------------
+
+Vendor/TelegramUI/packages/TGUIKit, ColorPalette, Colors, Strings, KeyboardKey, ObjcUtils
+  From Telegram for macOS, https://github.com/TelegramMessenger/telegram-macos (packages/),
+  commit 4f71cdd5925c19f4174cae39412247feac3f73dc.
+  Copyright (C) Telegram. License: GNU General Public License v2.0 (SPDX: GPL-2.0-only).
+  The upstream LICENSE is kept verbatim at Vendor/TelegramUI/LICENSE; the upstream README states
+  "licensed under the GNU Public License, version 2.0".
+
+Vendor/TelegramUI/submodules/telegram-ios/submodules/SSignalKit
+  From Telegram for iOS, https://github.com/TelegramMessenger/Telegram-iOS (submodules/SSignalKit),
+  commit 24638bc69bd083981b178dd1e7f921eebbf7fc46 (the commit telegram-macos pins).
+  Copyright (C) Telegram. License: GNU General Public License v2.0, as for Telegram's other open-source
+  clients (Telegram-iOS ships no LICENSE file at that commit; its README asks forks to "comply with the
+  licences").
+
+Sparkle 2.10.1 (Swift package, https://github.com/sparkle-project/Sparkle), bundled as Sparkle.framework
+  Copyright (c) 2006-2013 Andy Matuschak and the other Sparkle authors.
+  License: MIT (SPDX: MIT). Sparkle also includes bsdiff/bspatch (BSD-2-Clause), sais-lite (MIT),
+  ed25519 by Orson Peters (Zlib) and SUSignatureVerifier (BSD-2-Clause); full texts in Sparkle's
+  LICENSE, https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE.
+
+scripts/check_public_safety.py
+  SPDX-License-Identifier: MIT.

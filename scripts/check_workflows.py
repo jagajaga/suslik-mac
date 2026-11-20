@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Fails when a workflow could run untrusted code on a self-hosted runner (the Macs that build this app).
+
+Rules, for every file in .github/workflows/:
+  - no `pull_request_target` anywhere;
+  - a workflow with a self-hosted job is triggered only by push and workflow_dispatch (no pull_request, no
+    issue_comment, nothing a fork can set off);
+  - every self-hosted job has
+        if: github.repository_owner == 'jagajaga' && github.event_name != 'pull_request'
+    (more conditions after it are fine: they only make it stricter).
+
+No YAML library: workflows here are plain block YAML, read by indentation.
+  check_workflows.py [DIR]     DIR defaults to .github/workflows
+"""
+import os
+import re
+import sys
+
+GUARD = "github.repository_owner == 'jagajaga' && github.event_name != 'pull_request'"
+SELF_HOSTED_TRIGGERS = {"push", "workflow_dispatch"}
+
+
+def strip_comment(line):
+    out, q = [], None
+    for ch in line:
+        if q:
+            q = None if ch == q else q
+        elif ch in "'\"":
+            q = ch
+        elif ch == "#":
+            break
+        out.append(ch)
+    return "".join(out).rstrip()
+
+
+def block(lines, start, indent):
+    """The lines after `start` indented deeper than `indent` (blank lines included)."""
+    out = []
+    for line in lines[start + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        out.append(line)
+    return out
+
+
+def triggers(lines):
+    for i, line in enumerate(lines):
+        m = re.match(r"^(on|\"on\"|'on'|true):\s*(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(2).strip()
+        if rest.startswith("["):
+            return {t.strip().strip("'\"") for t in rest.strip("[]").split(",") if t.strip()}
+        if rest:
+            return {rest.strip("'\"")}
+        names = set()
+        for sub in block(lines, i, 0):
+            mm = re.match(r"^  (?:- )?([\w-]+):?\s*", sub)
+            if mm and len(sub) - len(sub.lstrip()) == 2:
+                names.add(mm.group(1))
+        return names
+    return set()
+
+
+def jobs(lines):
+    for i, line in enumerate(lines):
+        if re.match(r"^jobs:\s*$", line):
+            body = block(lines, i, 0)
+            for j, sub in enumerate(body):
+                m = re.match(r"^  ([\w-]+):\s*$", sub)
+                if m:
+                    yield m.group(1), block(body, j, 2)
+            return
+
+
+def job_key(job_lines, key):
+    """The value of a 4-space key in a job, joined with its continuation lines (lists, `>-` blocks)."""
+    for i, line in enumerate(job_lines):
+        m = re.match(r"^    %s:\s*(.*)$" % re.escape(key), line)
+        if m:
+            rest = [l.strip() for l in block(job_lines, i, 4) if l.strip()]
+            return " ".join([m.group(1).strip()] + rest).strip()
+    return None
+
+
+def check_file(path):
+    errors = []
+    with open(path, encoding="utf-8") as f:
+        raw = f.read()
+    if "pull_request_target" in raw:
+        errors.append(f"{path}: uses pull_request_target")
+    lines = [strip_comment(l) for l in raw.splitlines()]
+    on = triggers(lines)
+    for name, body in jobs(lines):
+        runs_on = job_key(body, "runs-on") or ""
+        if "self-hosted" not in runs_on:
+            continue
+        bad = on - SELF_HOSTED_TRIGGERS
+        if bad:
+            errors.append(f"{path}: job {name} runs self-hosted but the workflow is also triggered by {sorted(bad)}")
+        cond = (job_key(body, "if") or "").strip()
+        if len(cond) > 1 and cond[0] == cond[-1] and cond[0] in "'\"":
+            cond = cond[1:-1]
+        cond = re.sub(r"^\$\{\{\s*(.*?)\s*\}\}$", r"\1", cond)
+        if not (cond == GUARD or cond.startswith(GUARD + " && ")):
+            errors.append(f"{path}: self-hosted job {name} lacks `if: {GUARD}`")
+    return errors
+
+
+def main():
+    d = sys.argv[1] if len(sys.argv) > 1 else ".github/workflows"
+    files = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith((".yml", ".yaml")))
+    errors = [e for f in files for e in check_file(f)]
+    for e in errors:
+        print(e)
+    print(f"check_workflows: {len(files)} workflow(s), {len(errors)} problem(s)", file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
