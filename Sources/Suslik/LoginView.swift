@@ -5,13 +5,13 @@ import SuslikKit
 /// Sign in with the same account as the phone: server, user name, password and the authenticator code.
 struct LoginView: View {
   @Bindable var model: AppModel
-  /// The build's gateway (SUSLIK_SERVER, baked into Info.plist by scripts/bundle.sh); empty in a plain `swift run`.
-  @State private var server = Bundle.main.object(forInfoDictionaryKey: "SuslikServer") as? String ?? ""
+  /// The server last signed in to; empty on a fresh install (the app has no default server).
+  @State private var server = SessionStore.lastServer ?? ""
   @State private var username = ""
   @State private var password = ""
   @State private var totp = ""
   @FocusState private var focus: Field?
-  enum Field { case user, password, code }
+  enum Field { case server, user, password, code }
 
   var body: some View {
     VStack {
@@ -20,16 +20,14 @@ struct LoginView: View {
         Text("Suslik").font(.largeTitle.weight(.semibold))
         Text("Sign in with the same account as on your phone.").foregroundStyle(.secondary)
         VStack(spacing: 10) {
+          TextField("Server", text: $server, prompt: Text("Server")).focused($focus, equals: .server)
+            .textContentType(.URL).autocorrectionDisabled()
           TextField("User name", text: $username).focused($focus, equals: .user)
           SecureField("Password", text: $password).focused($focus, equals: .password)
           TextField("Authenticator code", text: $totp).focused($focus, equals: .code)
             .onSubmit { submit() }
         }
         .textFieldStyle(.roundedBorder)
-        .frame(width: 300)
-        DisclosureGroup("Server") {
-          TextField("Server", text: $server, prompt: Text(verbatim: "https://suslik.example.com")).textFieldStyle(.roundedBorder)
-        }
         .frame(width: 300)
         if let error = model.error {
           Text(error).foregroundStyle(.red).font(.callout).multilineTextAlignment(.center).frame(width: 300)
@@ -40,15 +38,16 @@ struct LoginView: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .keyboardShortcut(.defaultAction)
-        .disabled(model.signingIn || username.isEmpty || password.isEmpty || totp.count < 6)
+        .disabled(model.signingIn || ServerAddress.normalize(server) == nil || username.isEmpty || password.isEmpty || totp.count < 6)
       }
       .padding(40)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .onAppear { focus = .user }
+    .onAppear { focus = server.isEmpty ? .server : .user }
   }
 
   private func submit() {
+    guard let server = ServerAddress.normalize(server) else { return }
     Task { await model.signIn(server: server, username: username, password: password, totp: totp) }
   }
 }

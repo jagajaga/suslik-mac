@@ -21,11 +21,10 @@ Everything in demo mode (names, companies, emails, meetings) is made up.
 
 ## Point it at your own gateway
 
-The sign-in form asks for the server under **Server**. To have your builds prefill it and check your gateway for
-updates, build with `SUSLIK_SERVER=https://your-gateway.example.com scripts/bundle.sh`. The default in
-`scripts/defaults.sh` is the author's own deployment; replace it (or set the variable) in a fork. Updates are signed:
-a fork also needs its own Sparkle key pair (`SU_PUBLIC_KEY` in `scripts/bundle.sh`); see
-[docs/PUBLISHING.md](docs/PUBLISHING.md).
+The app has no default server: the sign-in form asks for it (**Server**, e.g. `https://your-gateway.example.com`),
+and the app checks that server for updates once signed in. Publishing builds to your gateway needs `SUSLIK_SERVER`
+(`scripts/defaults.sh`). Updates are signed: a fork also needs its own Sparkle key pair (`SU_PUBLIC_KEY` for
+`scripts/bundle.sh`); see [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 ## Licence
 

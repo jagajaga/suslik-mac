@@ -77,6 +77,7 @@ final class AppModel {
       let device = "Mac · " + (Host.current().localizedName ?? "Suslik for macOS")
       let s = try await GatewayClient(server: server, token: nil).login(username: username, password: password, totp: totp, deviceName: device)
       SessionStore.save(s)
+      Updates.shared.startIfSignedIn()
       open(s, backend: GatewayClient(server: s.server, token: s.token), persistOutbox: true)
     } catch {
       self.error = (error as? GatewayError)?.message ?? error.localizedDescription

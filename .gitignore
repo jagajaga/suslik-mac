@@ -14,3 +14,5 @@ keys/
 *.p12
 *.p8
 local.properties
+# The publisher's gateway (scripts/defaults.sh).
+scripts/local.env

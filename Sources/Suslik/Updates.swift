@@ -1,16 +1,18 @@
 import AppKit
 import Sparkle
+import SuslikKit
 import SwiftUI
 
 // feature: updates
 /// Updates through Sparkle 2: its standard window, Suslik ▸ Check for Updates…, and the two switches in
-/// Settings ▸ General (Sparkle keeps both in the app's defaults). The feed and the public key are in Info.plist
-/// (scripts/bundle.sh); CI publishes each build of main to the gateway, which lists it in the appcast.
+/// Settings ▸ General (Sparkle keeps both in the app's defaults). The public key is in Info.plist (scripts/bundle.sh);
+/// the feed is the appcast of the server the user signed in to (FeedSource), so the app ships no server of its own and
+/// Sparkle starts only once there is one. CI publishes each build of main to the gateway, which lists it in the appcast.
 @MainActor @Observable
 final class Updates {
   static let shared = Updates()
 
-  /// Off for the demo and screenshot runs, and for a binary that is not inside Suslik.app (`swift run`: no feed).
+  /// Off for the demo and screenshot runs, and for a binary that is not inside Suslik.app (`swift run`: no key).
   let available: Bool
   private(set) var canCheck = false
   var automaticallyChecks: Bool {
@@ -22,6 +24,9 @@ final class Updates {
 
   @ObservationIgnored private let controller: SPUStandardUpdaterController?
   @ObservationIgnored private var observation: NSKeyValueObservation?
+  /// Sparkle holds its delegate weakly.
+  @ObservationIgnored private let feed = FeedSource()
+  @ObservationIgnored private var started = false
 
   /// "2.1.4 (20261116190630)", from the running bundle.
   static var versionLine: String {
@@ -32,8 +37,8 @@ final class Updates {
   }
 
   private init() {
-    available = !LaunchOptions.current.demo && Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
-    controller = available ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil) : nil
+    available = !LaunchOptions.current.demo && Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
+    controller = available ? SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: feed, userDriverDelegate: nil) : nil
     automaticallyChecks = controller?.updater.automaticallyChecksForUpdates ?? false
     automaticallyDownloads = controller?.updater.automaticallyDownloadsUpdates ?? false
     // Sparkle changes it on the main thread (its updater is main-actor bound).
@@ -41,9 +46,25 @@ final class Updates {
       let can = change.newValue ?? false
       MainActor.assumeIsolated { self?.canCheck = can }
     }
+    startIfSignedIn()
+  }
+
+  /// Starts Sparkle once there is a server to check (at launch for a saved session, else after the first sign-in).
+  /// Sparkle cannot start without a feed: it would show an error instead.
+  func startIfSignedIn() {
+    guard let controller, !started, FeedSource.feed() != nil else { return }
+    started = true
+    controller.startUpdater()
   }
 
   func checkForUpdates() { controller?.checkForUpdates(nil) }
+}
+
+/// The feed: the appcast on the server of the session (or of the last one, after signing out). An install made before
+/// the feed came from here has its session saved, so it keeps checking the same server it was built for.
+final class FeedSource: NSObject, SPUUpdaterDelegate, Sendable {
+  static func feed() -> String? { SessionStore.lastServer.flatMap(ServerAddress.feedURL) }
+  func feedURLString(for updater: SPUUpdater) -> String? { Self.feed() }
 }
 
 /// Suslik ▸ Check for Updates…, under About, as in every Mac app that updates itself.
