@@ -16,8 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Private terms (scripts/check_public_safety.py, hashed deny list in .public-safety/)
-        run: python3 scripts/check_public_safety.py
+      - name: Private terms (scripts/check_public_safety.py, keyed deny list in .public-safety/)
+        env:
+          PUBLIC_SAFETY_KEY: ${{ secrets.PUBLIC_SAFETY_KEY }}
+          # The owner's pushes must run it; a fork's pull request gets no secret, and the check says it skipped.
+          PUBLIC_SAFETY_REQUIRE_KEY: ${{ github.event_name == 'push' && github.repository_owner == 'jagajaga' && '1' || '' }}
+        run: python3 scripts/check_public_safety.py && python3 scripts/test_check_public_safety.py
       - name: Workflows keep pull requests off the self-hosted runners
         run: python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py
       - name: No default server (the app asks; the publisher's comes from a repository variable)

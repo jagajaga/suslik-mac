@@ -35,5 +35,5 @@ Sparkle 2.10.1 (Swift package, https://github.com/sparkle-project/Sparkle), bund
   ed25519 by Orson Peters (Zlib) and SUSignatureVerifier (BSD-2-Clause); full texts in Sparkle's
   LICENSE, https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE.
 
-scripts/check_public_safety.py
+scripts/check_public_safety.py, scripts/test_check_public_safety.py
   SPDX-License-Identifier: MIT.
