@@ -11,13 +11,8 @@ import UniformTypeIdentifiers
 final class FileCache {
   static let shared = FileCache()
   private var inflight: [String: Task<URL, Error>] = [:]
-  private let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("Suslik/files", isDirectory: true)
-
-  private func path(_ fileId: String, _ name: String) -> URL {
-    let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-    return root.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(safe.isEmpty ? "file" : safe)
-  }
+  /// Caches/Suslik/files/<fileId>/<name>: also where a file he sent from a composer's copy is kept (ComposerFiles.settle).
+  private func path(_ fileId: String, _ name: String) -> URL { ComposerFiles.standard.downloaded(fileId: fileId, name: name) }
 
   /// Downloaded already, or a file on this Mac (no request needed).
   func has(fileId: String, name: String) -> Bool {

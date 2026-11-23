@@ -65,6 +65,9 @@ final class AppModel {
     store.onChatRead = { Notifier.shared.chatRead($0) }
     store.onInboxNotify = { Notifier.shared.inboxArrived($0) }
     store.start()
+    // feature: chat.attach
+    // Composer copies nothing refers to any more (demo runs keep no outbox or drafts, so they leave them alone).
+    if persistOutbox { store.sweepComposerFiles() }
     self.store = store
     Notifier.shared.store = store
     DiagnosticsReporter.report(store)

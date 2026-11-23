@@ -159,6 +159,10 @@ RU = {
  "%lld messages": {"one": "%lld сообщение", "few": "%lld сообщения", "many": "%lld сообщений", "other": "%lld сообщения"},
  "%lld min": "%lld мин",
  "%lld min left": "ещё %lld мин",
+ # Dropped and pasted files copied into the composer (feature: chat.attach, 2026-11-23).
+ "Copying %@…": "Копирую %@…",
+ "Don't attach it": "Не прикреплять",
+ "Receiving a file…": "Получаю файл…",
  # Background work (feature: chat.background_work).
  "%lld h": "%lld ч", "%lld h %lld min": "%lld ч %lld мин", "%lld s": "%lld с",
  "Could not stop it": "Не удалось остановить",

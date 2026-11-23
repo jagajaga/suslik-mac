@@ -21,7 +21,8 @@ struct ChatListActions {
   /// Scrolled to (or away from) the top or the end.
   var edges: (ScrollEdges) -> Void = { _ in }
   var dropTargeted: (Bool) -> Void = { _ in }
-  var dropFiles: ([URL]) -> Void = { _ in }
+  /// Files, promised files or a picture dropped on the list (FileIntake copies them into the composer).
+  var drop: ([IncomingFile]) -> Void = { _ in }
 }
 
 /// The SwiftUI environment the chat gives its rows (an NSHostingView inside the list does not inherit it).

@@ -28,6 +28,8 @@ struct ChatView: View {
   /// A comment being written or edited (its quote shown above the field).
   @State private var editing: TextComment?
   @State private var dropTargeted = false
+  /// Files dropped or pasted into the composer, being copied into this Mac's own folder (FileIntake).
+  @State private var intake = FileIntake()
   /// What he had read when the chat opened (nil when nothing was unread), and the reply "New Messages" goes above.
   @State private var unreadAfter: Int64?
   @State private var firstUnread: Int64?
@@ -210,14 +212,7 @@ struct ChatView: View {
           .padding(10).allowsHitTesting(false)
       }
     }
-    .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-      for p in providers {
-        _ = p.loadObject(ofClass: URL.self) { url, _ in
-          if let url { Task { @MainActor in files.append(url) } }
-        }
-      }
-      return true
-    }
+    .onDrop(of: FileDrop.types, delegate: FileDrop(targeted: $dropTargeted) { takeIn($0) })
     // Pictures put in the composer (pasted, dropped, picked) are decoded while he writes: the bubble Send makes draws
     // them in its first frame.
     .onChange(of: files) { _, now in ChatPictures.prepare(now) }
@@ -262,7 +257,7 @@ struct ChatView: View {
       loadOlder: { Task { await loadOlder() } },
       edges: { e in edgesChanged(e) },
       dropTargeted: { dropTargeted = $0 },
-      dropFiles: { files.append(contentsOf: $0) })
+      drop: { takeIn($0) })
   }
 
   /// He reached the end after opening at an older message: now the whole chat is read, as a normal open reads it.
@@ -323,7 +318,8 @@ struct ChatView: View {
             Composer(text: $draft, mentions: $draftMentions, files: $files, replyTo: $replyTo, readOnly: chat.readOnly,
                      hasComments: !(store.comments[chat.id]?.isEmpty ?? true), chatId: chat.id, picker: mentionPicker,
                      control: composerControl, spot: $mentionSpot, revision: draftRevision,
-                     focusChanged: { store.composerFocused(chat.id, $0) }, send: send,
+                     focusChanged: { store.composerFocused(chat.id, $0) }, intake: intake, take: { takeIn($0) },
+                     release: { store.releaseComposerFile($0) }, send: send,
                      editLast: { store.takeBackLastWithMentions(chat.id) }, sendVoice: sendVoice)
               .padding(.horizontal, 20).padding(.bottom, 14)
               .frame(maxWidth: 900)
@@ -446,6 +442,10 @@ struct ChatView: View {
     replyQuote = d.replyTo == nil ? nil : d.replyQuote
     draftRevision += 1
   }
+
+  // feature: chat.attach
+  /// Dropped or pasted files into the composer: copied first (FileIntake), the copies listed once they are in.
+  private func takeIn(_ items: [IncomingFile]) { intake.take(items) { files.append(contentsOf: $0) } }
 
   private func send() {
     atBottom = true  // his own message: follow it to the end
@@ -624,6 +624,12 @@ struct Composer: View {
   var revision = 0
   /// The field got (true) or lost the keyboard.
   var focusChanged: (Bool) -> Void = { _ in }
+  /// Files on their way into [files] (copied first: FileIntake); Send waits for them.
+  var intake: FileIntake?
+  /// Files dropped, pasted or picked: to copy into [files] (without one, they go in as they are).
+  var take: (([IncomingFile]) -> Void)?
+  /// A file he took out of the composer (its copy can go).
+  var release: (URL) -> Void = { _ in }
   let send: () -> Void
   /// ↑ in the empty composer: the last message back for correcting.
   let editLast: () -> (text: String, mentions: [Mention], takenBack: Bool)?
@@ -659,20 +665,25 @@ struct Composer: View {
               systemImage: "exclamationmark.triangle")
           .font(.caption).foregroundStyle(.secondary)
       }
-      if !files.isEmpty {
+      let coming = intake?.jobs.filter(\.shown) ?? []
+      if !files.isEmpty || !coming.isEmpty {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack {
             ForEach(files, id: \.self) { f in
               HStack(spacing: 4) {
                 Image(systemName: "doc")
                 Text(f.lastPathComponent).lineLimit(1)
-                Button { files.removeAll { $0 == f } } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
+                Button { files.removeAll { $0 == f }; release(f) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
               }
               .font(.caption).padding(.horizontal, 8).padding(.vertical, 4)
               .glassEffect(.regular, in: .capsule)
             }
+            // Dropped files still being copied, after the ones in (where they will be).
+            ForEach(coming) { job in IntakeChip(job: job) { intake?.cancel(job.id) } }
           }
         }
+        // A chip added at the end (a drop, a copy on its way) is scrolled into view in a narrow window.
+        .defaultScrollAnchor(.trailing, for: .sizeChanges)
       }
       HStack(alignment: .bottom, spacing: 10) {
         // The buttons' row is 30 points (mic, send): "+" in the middle of it, and the field's last line too (they sat 8
@@ -692,7 +703,8 @@ struct Composer: View {
                           return (last.text, last.mentions)
                         },
                         focusChanged: focusChanged,
-                        attach: { files.append(contentsOf: $0) })
+                        attach: { takeIn($0.map(IncomingFile.file)) },
+                        drop: { takeIn($0) })
             .frame(height: fieldHeight)
             .padding(.vertical, max(0, (30 - ComposerField.lineHeight) / 2))
             .frame(maxWidth: .infinity)
@@ -700,7 +712,7 @@ struct Composer: View {
             .onChange(of: anchor) { _, a in spot.at = fieldX + a }
             .onChange(of: text) { _, t in if t.isEmpty { editing = nil } }
         }
-        if !readOnly && (text.isEmpty && files.isEmpty && !hasComments || recorder.state != .idle) {
+        if !readOnly && (text.isEmpty && files.isEmpty && !(intake?.busy ?? false) && !hasComments || recorder.state != .idle) {
           MicButton(disabled: readOnly, send: sendVoice)
         } else {
         Button(action: sendIfReady) {
@@ -722,7 +734,19 @@ struct Composer: View {
     .onReceive(NotificationCenter.default.publisher(for: .suslikDemoType)) { n in if let s = n.object as? String { control.type(s) } }
   }
 
-  private var canSend: Bool { !readOnly && (hasComments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty) }
+  private var canSend: Bool {
+    Composer.canSend(readOnly: readOnly, copying: intake?.busy ?? false, hasComments: hasComments, text: text, files: files)
+  }
+
+  /// Something to send, and nothing dropped still being copied (it would be left behind for the next message).
+  static func canSend(readOnly: Bool, copying: Bool, hasComments: Bool, text: String, files: [URL]) -> Bool {
+    !readOnly && !copying && (hasComments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty)
+  }
+
+  private func takeIn(_ items: [IncomingFile]) {
+    if let take { take(items); return }
+    files.append(contentsOf: items.compactMap { if case .file(let u) = $0 { u } else { nil } })
+  }
 
   private func sendIfReady() { if canSend { send() } }
 
@@ -731,7 +755,7 @@ struct Composer: View {
     let p = NSOpenPanel()
     p.allowsMultipleSelection = true
     p.canChooseDirectories = false
-    if p.runModal() == .OK { files.append(contentsOf: p.urls) }
+    if p.runModal() == .OK { takeIn(p.urls.map(IncomingFile.file)) }
   }
 }
 

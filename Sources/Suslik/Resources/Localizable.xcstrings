@@ -4518,6 +4518,16 @@
         }
       }
     },
+    "Copying %@…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копирую %@…"
+          }
+        }
+      }
+    },
     "Could not change %lld of %lld suggestions: %@": {
       "localizations": {
         "ru": {
@@ -5326,6 +5336,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Больше не спрашивать об этом голосе"
+          }
+        }
+      }
+    },
+    "Don't attach it": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не прикреплять"
           }
         }
       }
@@ -10596,6 +10616,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Читает голос Mac. "
+          }
+        }
+      }
+    },
+    "Receiving a file…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получаю файл…"
           }
         }
       }

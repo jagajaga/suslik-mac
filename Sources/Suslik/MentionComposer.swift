@@ -79,6 +79,8 @@ final class ComposerTextView: NSTextView {
   static let pasteType = NSPasteboard.PasteboardType("me.jagajaga.suslik.mention-text")
   /// Files and pictures pasted here go to the message's attachments (feature chat.paste).
   var attach: (([URL]) -> Void)?
+  /// Files, promised files and pictures dropped here go to them too, not into the text as their paths (chat.attach).
+  var drop: (([IncomingFile]) -> Void)? { didSet { updateDragTypeRegistration() } }
   /// What is on the clipboard (tests give their own: an ssh session has no pasteboard).
   var clipboard: () -> PasteContent = { PasteContent.read(.general) }
 
@@ -134,6 +136,29 @@ final class ComposerTextView: NSTextView {
 
   struct Clip: Codable { var text: String; var mentions: [Mention] }
 
+  // feature: chat.attach
+  // A file dropped on the field is attached (a plain-text view would type its path); a text drag still goes in as text.
+  override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+    drop == nil ? super.acceptableDragTypes : super.acceptableDragTypes + IncomingFile.dragTypes
+  }
+
+  private func takesFiles(_ sender: NSDraggingInfo) -> Bool { drop != nil && IncomingFile.canTake(sender.draggingPasteboard) }
+
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    takesFiles(sender) ? .copy : super.draggingEntered(sender)
+  }
+
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    takesFiles(sender) ? .copy : super.draggingUpdated(sender)
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    guard takesFiles(sender), let drop else { return super.performDragOperation(sender) }
+    let items = IncomingFile.read(sender.draggingPasteboard)
+    if !items.isEmpty { drop(items) }
+    return !items.isEmpty
+  }
+
   override func paste(_ sender: Any?) {
     let pb = NSPasteboard.general
     if let attach, let urls = clipboard().attachments() { attach(urls); return }
@@ -184,6 +209,7 @@ struct ComposerField: NSViewRepresentable {
   var upInEmpty: () -> (text: String, mentions: [Mention])?
   var focusChanged: (Bool) -> Void = { _ in }
   var attach: ([URL]) -> Void = { _ in }
+  var drop: ([IncomingFile]) -> Void = { _ in }
 
   static let maxLines = 10
   /// One line of the field (its height while it holds one line).
@@ -251,6 +277,7 @@ struct ComposerField: NSViewRepresentable {
     tv.isSelectable = enabled
     tv.focusChanged = focusChanged
     tv.attach = attach
+    if tv.drop == nil { tv.drop = { [weak c] in c?.parent.drop($0) } }
     tv.command = { [weak c] sel in c?.command(sel) ?? false }
     // Set from outside (sent, files shared in with text): the field shows it. Only then: in the whole window SwiftUI
     // also updates the field with a text a keystroke old, and loading that undid the keystroke and closed the picker

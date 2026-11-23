@@ -47,7 +47,7 @@ final class ChatListContainer: NSView {
   weak var controller: ChatListController?
   override init(frame: NSRect) {
     super.init(frame: frame)
-    registerForDraggedTypes([.fileURL])
+    registerForDraggedTypes(IncomingFile.dragTypes)
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -60,16 +60,17 @@ final class ChatListContainer: NSView {
   override func magnify(with event: NSEvent) { controller?.pinch(event) }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    guard sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return [] }
+    guard IncomingFile.canTake(sender.draggingPasteboard) else { return [] }
     controller?.actions.dropTargeted(true)
     return .copy
   }
   override func draggingExited(_ sender: NSDraggingInfo?) { controller?.actions.dropTargeted(false) }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     controller?.actions.dropTargeted(false)
-    let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    if !urls.isEmpty { controller?.actions.dropFiles(urls) }
-    return !urls.isEmpty
+    // Read now: promised files (Photos, Mail, the screenshot thumbnail) can only be asked for during the drop.
+    let items = IncomingFile.read(sender.draggingPasteboard)
+    if !items.isEmpty { controller?.actions.drop(items) }
+    return !items.isEmpty
   }
 }
 

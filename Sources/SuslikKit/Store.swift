@@ -54,7 +54,11 @@ public final class Store {
   @ObservationIgnored public let outbox: Outbox
   /// Files this Mac sent, server id → the path on this Mac: a sent picture is drawn from here at once while the
   /// server's copy loads (PictureSource), so the bubble does not go blank when the server confirms it. This run only.
+  /// A composer's copy has moved to the downloads by then (ComposerFiles.settle): its decoded picture is still kept
+  /// under this path, and the file is the server's copy already on this Mac.
   @ObservationIgnored public private(set) var sentFrom: [String: String] = [:]
+  /// Where files put in a composer are copied to (ComposerFiles; tests use their own folder).
+  @ObservationIgnored public var composerFiles = ComposerFiles.standard
   @ObservationIgnored private var eventsTask: Task<Void, Never>?
   @ObservationIgnored private var outboxTask: Task<Void, Never>?
   @ObservationIgnored private var started = false
@@ -245,7 +249,7 @@ public final class Store {
       background = background.filter { $0.value.chatId != id }
       finishedRuns.forget(chatId: id)
     case .message(let m):
-      if let cid = m.clientId { sent(clientId: cid) }
+      if let cid = m.clientId { sent(clientId: cid, m) }
       // A reply that a catch-up fetched finished before its own event came is still news here (once).
       let caughtUp = unannounced.remove(m.id) != nil
       let wasStreaming = (messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true) || caughtUp
@@ -435,17 +439,12 @@ public final class Store {
   public var incoming: [Int64: (files: [URL], text: String)] = [:]
 
   // feature: share_in
-  /// A new chat with [files] and [text] put in its composer. The files are copied first: a screenshot's thumbnail or
-  /// another app's temporary file can be gone by the time he presses Send.
+  /// A new chat with [files] and [text] put in its composer. The files are copied first (ComposerFiles, off the main
+  /// thread): a screenshot's thumbnail or another app's temporary file can be gone by the time he presses Send.
   public func shareIntoNewChat(files: [URL], text: String = "") async -> Chat? {
-    let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("Suslik/shared/\(UUID().uuidString)", isDirectory: true)
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let kept: [URL] = files.map { u in
-      let dest = dir.appendingPathComponent(u.lastPathComponent)
-      return (try? FileManager.default.copyItem(at: u, to: dest)) != nil ? dest : u
-    }
-    guard let c = await newChat() else { return nil }
+    let copies = composerFiles
+    let kept = await Task.detached(priority: .userInitiated) { files.map(copies.copyOrKeep) }.value
+    guard let c = await newChat() else { kept.forEach { composerFiles.release($0.path) }; return nil }
     incoming[c.id] = (kept, text)
     return c
   }
@@ -726,10 +725,46 @@ public final class Store {
     }
   }
 
-  /// The server has the message [clientId]: out of the outbox, its uploaded files remembered by their server ids.
-  private func sent(clientId: String) {
-    if let p = outbox.all.first(where: { $0.clientId == clientId }) { sentFrom.merge(p.uploaded ?? [:]) { $1 } }
-    outbox.remove(clientId: clientId)
+  /// The server has [m], the outbox's message [clientId]: out of the outbox, its uploaded files remembered by
+  /// their server ids, and the composer's copies they were uploaded from become their downloaded copies
+  /// (ComposerFiles.settle: the sent bubble and Quick Look read them there, nothing is fetched again).
+  private func sent(clientId cid: String, _ m: Message) {
+    guard let p = outbox.all.first(where: { $0.clientId == cid }) else { return }
+    sentFrom.merge(p.uploaded ?? [:]) { $1 }
+    outbox.remove(clientId: cid)
+    let stillNeeded = outboxPaths()
+    for (fileId, path) in p.uploaded ?? [:] where !stillNeeded.contains(path) {
+      let name = m.attachments.first(where: { $0.fileId == fileId })?.name ?? URL(fileURLWithPath: path).lastPathComponent
+      composerFiles.settle(path, fileId: fileId, name: name)
+    }
+  }
+
+  /// Every file on this Mac a waiting send still uploads or draws.
+  private func outboxPaths() -> Set<String> {
+    Set(outbox.all.flatMap { ($0.uploads ?? []) + Array(($0.uploaded ?? [:]).values) })
+  }
+
+  /// Copies of [p]'s files that nothing else refers to: removed (a send taken back or given up).
+  private func releaseFiles(of p: PendingSend) {
+    let needed = outboxPaths().union(draftPaths())
+    for path in (p.uploads ?? []) + Array((p.uploaded ?? [:]).values) where !needed.contains(path) { composerFiles.release(path) }
+  }
+
+  /// Every file a composer's draft holds.
+  private func draftPaths() -> Set<String> { Set(drafts.all.values.flatMap { $0.files.map(\.path) }) }
+
+  // feature: chat.attach
+  /// He took [file] out of a composer: its copy goes, unless a send or another draft still has it.
+  public func releaseComposerFile(_ file: URL) {
+    guard !outboxPaths().contains(file.path) else { return }
+    composerFiles.release(file.path)
+  }
+
+  /// At launch: copies no send and no draft refers to, and older than ComposerFiles.staleAfter, are removed.
+  public func sweepComposerFiles() {
+    let keep = outboxPaths().union(draftPaths()).union(incoming.values.flatMap { $0.files.map(\.path) })
+    let copies = composerFiles
+    Task.detached(priority: .utility) { copies.sweep(keeping: keep) }
   }
 
   private func runOutbox() async {
@@ -739,13 +774,25 @@ public final class Store {
     }
   }
 
+  /// Sends what waits in the outbox. One flush at a time (a send starts one while the 5-second loop may be running
+  /// another): two at once uploaded the same file twice, and the second one's ids overwrote the first's, so the sent
+  /// message's file was remembered under an id it does not have (and its copy kept under that id).
   public func flushOutbox() async {
+    let before = flushing
+    let mine = Task { await before?.value; await flushOnce() }
+    flushing = mine
+    await mine.value
+  }
+
+  @ObservationIgnored private var flushing: Task<Void, Never>?
+
+  private func flushOnce() async {
     for var p in outbox.nextPerChat() {
       do {
         try await uploadFiles(&p)
         let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt,
                                        mentions: p.mentions ?? [], draftAt: Int64(p.createdAt * 1000))
-        sent(clientId: p.clientId)
+        sent(clientId: p.clientId, m)
         apply(.message(m))
       } catch let e as GatewayError where !e.isNetwork && e.status < 500 {
         p.failed = e.message; outbox.update(p); messages[p.chatId] = messages[p.chatId] ?? []
@@ -827,6 +874,7 @@ public final class Store {
   public func takeBackLastWithMentions(_ chatId: Int64) -> (text: String, mentions: [Mention], takenBack: Bool)? {
     if let p = outbox.pending(chatId: chatId).last {
       outbox.remove(clientId: p.clientId)
+      releaseFiles(of: p)
       return (p.text, p.mentions ?? [], true)
     }
     guard let m = messages[chatId]?.last(where: { !$0.fromBot && !$0.text.isEmpty }) else { return nil }
@@ -854,6 +902,7 @@ public final class Store {
   public func discard(clientId: String) {
     guard let p = outbox.all.first(where: { $0.clientId == clientId }) else { return }
     outbox.remove(clientId: clientId)
+    releaseFiles(of: p)
     messages[p.chatId] = messages[p.chatId] ?? []
   }
 }

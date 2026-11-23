@@ -1,4 +1,5 @@
 import AppKit
+import SuslikKit
 import UniformTypeIdentifiers
 
 // feature: chat.paste
@@ -34,19 +35,26 @@ struct PasteContent: Equatable {
   /// Whether ⌘V attaches something rather than pasting text.
   var attaches: Bool { !files.isEmpty || (image != nil && !hasRealText) }
 
-  /// The files ⌘V attaches (a picture written as a PNG under Caches), or nil to paste text.
+  /// The files ⌘V attaches (the clipboard's own files, which the composer then copies: FileIntake; or a picture
+  /// written as a PNG in a composer folder of its own, ComposerFiles), or nil to paste text.
   func attachments(dir: URL? = nil, now: Date = Date()) -> [URL]? {
     if !files.isEmpty { return files }
-    guard let data = image, !hasRealText, let rep = NSBitmapImageRep(data: data) ?? NSImage(data: data)
+    guard let data = image, !hasRealText else { return nil }
+    return PasteContent.png(data, named: "Pasted Image", in: dir, now: now).map { [$0] }
+  }
+
+  /// [data] (a picture in any image format) written as "<name> 2026-11-23 at 10.00.00.png" in [dir] (by default a new
+  /// composer folder, ComposerFiles); nil when it is not a picture. Any thread.
+  static func png(_ data: Data, named name: String, in dir: URL? = nil, now: Date = Date()) -> URL? {
+    guard let rep = NSBitmapImageRep(data: data) ?? NSImage(data: data)
       .flatMap({ $0.tiffRepresentation }).flatMap(NSBitmapImageRep.init(data:)),
-      let png = rep.representation(using: .png, properties: [:]) else { return nil }
-    let folder = dir ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("Suslik/pasted/\(UUID().uuidString)", isDirectory: true)
+      let png = rep.representation(using: .png, properties: [:]),
+      let folder = dir ?? (try? ComposerFiles.standard.newFolder()) else { return nil }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-    let url = folder.appendingPathComponent("Pasted Image \(f.string(from: now)).png")
+    let url = folder.appendingPathComponent("\(name) \(f.string(from: now)).png")
     do { try png.write(to: url) } catch { return nil }
-    return [url]
+    return url
   }
 }
