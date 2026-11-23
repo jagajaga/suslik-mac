@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Decides which Mac jobs a CI run needs (.github/workflows/ci.yml).
+
+    ci-changes.py --event EVENT [--base SHA] [--head SHA] [--summary FILE]
+
+Prints `key=value` lines for $GITHUB_OUTPUT:
+
+    test     true/false   `swift test` on suslik-mac
+    bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on suslik-mac
+
+The public-safety job (private terms, gitleaks, the workflow guard, the feature registry) is not decided here: it
+runs for every pull request and push.
+
+Anything that is not a pull request (a push to main, a manual run), or a pull request whose base cannot be read,
+runs everything. For a pull request the changed files are `git diff --name-only BASE...HEAD` (the whole pull
+request, not the last push), and:
+
+    test     Sources/, Tests/, Vendor/, Package.swift, Package.resolved, an unknown file, or CI's own plumbing
+    bundle   what the app is made of besides the code: Package.*, Vendor/, Resources/, Sources/Suslik/Resources/,
+             the bundle and release scripts, VERSION, or CI's own plumbing
+
+Nothing on the Mac for docs (*.md, docs/, LICENSE, NOTICE), for the checks that run on Linux (the public-safety
+scripts and their configs, the feature registry) and for the manual workflows (looks.yml, build.yml,
+crash-hunt.yml, the screen-session scripts they use). Stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# CI's own plumbing: a change to it runs every job, so the change is tested by the jobs it moves.
+CI_FILES = {".github/workflows/ci.yml", "scripts/ci-changes.py", "scripts/ci-scratch.sh", "scripts/ci-test.sh"}
+DOCS_FILES = {"LICENSE", "NOTICE"}
+# Run on Linux in the public-safety job, whatever the pull request touches.
+LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
+               "scripts/sync-features.sh", "scripts/check_public_safety.py", "scripts/test_check_public_safety.py",
+               "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
+               "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", ".gitignore"}
+LINUX_PREFIXES = (".public-safety/",)
+# Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt).
+MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
+                "scripts/looks.sh", "scripts/screen-session.sh"}
+TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
+BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/", "Sources/Suslik/Resources/",
+                   "scripts/bundle.sh", "scripts/defaults.sh", "scripts/next-version.sh", "scripts/publish.sh",
+                   "scripts/make-icon.swift", "VERSION")
+
+
+def area(path: str) -> str:
+    """docs, linux, manual, ci or code: where a changed file is checked."""
+    if path in CI_FILES:
+        return "ci"
+    if path.endswith(".md") or path.startswith("docs/") or path in DOCS_FILES:
+        return "docs"
+    if path in LINUX_FILES or path.startswith(LINUX_PREFIXES):
+        return "linux"
+    if path in MANUAL_FILES:
+        return "manual"
+    return "code"
+
+
+def plan(changed: list[str] | None) -> dict:
+    """What to run. `changed` is None when everything runs (not a pull request, or no base)."""
+    if changed is None:
+        return {"test": True, "bundle": True}
+    code = [p for p in changed if area(p) == "code"]
+    ci = any(area(p) == "ci" for p in changed)
+    known = TEST_PREFIXES + BUNDLE_PREFIXES
+    return {
+        # An unknown file (a new script, a new top-level file) runs the tests: cheaper than a miss.
+        "test": ci or any(p.startswith(TEST_PREFIXES) or not p.startswith(known) for p in code),
+        "bundle": ci or any(p.startswith(BUNDLE_PREFIXES) for p in code),
+    }
+
+
+def why(changed: list[str] | None, p: dict) -> list[str]:
+    if changed is None:
+        return ["Not a pull request (or its base could not be read): every job runs."]
+    lines = [f"{len(changed)} changed file(s):"]
+    lines += [f"- `{f}` ({area(f)})" for f in changed[:60]]
+    if len(changed) > 60:
+        lines.append(f"- ... and {len(changed) - 60} more")
+    lines.append("")
+    lines += [f"- **{k}**: {'runs' if v else 'skipped'}" for k, v in p.items()]
+    return lines
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--event", required=True)
+    ap.add_argument("--base", default="")
+    ap.add_argument("--head", default="HEAD")
+    ap.add_argument("--summary")
+    a = ap.parse_args(argv)
+    changed = None
+    if a.event == "pull_request" and a.base:
+        try:
+            out = subprocess.run(["git", "-C", ROOT, "diff", "--name-only", f"{a.base}...{a.head}"],
+                                 capture_output=True, text=True, check=True).stdout
+            changed = [p for p in out.splitlines() if p]
+        except subprocess.CalledProcessError as e:
+            print(f"ci-changes: cannot read the base {a.base} ({e.stderr.strip()}); running everything", file=sys.stderr)
+    p = plan(changed)
+    for k, v in p.items():
+        print(f"{k}={'true' if v else 'false'}")
+    if a.summary:
+        with open(a.summary, "a", encoding="utf-8") as f:
+            f.write("### What runs on suslik-mac\n\n" + "\n".join(why(changed, p)) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

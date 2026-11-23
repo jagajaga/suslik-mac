@@ -1,4 +1,4 @@
-# Secret scanning (gitleaks, .github/workflows/public-safety.yml): the default rules, plus only these known-fake matches.
+# Secret scanning (gitleaks, .github/workflows/ci.yml, job "public safety"): the default rules, plus only these known-fake matches.
 [extend]
 useDefault = true
 

@@ -1,0 +1,228 @@
+name: CI
+# Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to
+# wait for).
+#
+# Every run: the guards, on the suslik-mac runners too (no GitHub-hosted runners while the repository is private): the
+# workflow guard, no default server, gitleaks on the tree and the new commits, the feature registry, the documents
+# (scripts/docs_check.py).
+# Mac work runs only on the self-hosted runners on suslik-mac (one Mac, launchd daemons), never on GitHub-hosted ones, and only for the owner's own branches: a fork's pull
+# request never reaches them (scripts/check_workflows.py).
+# What a pull request runs there depends on what it touches (scripts/ci-changes.py, which says what and why in the
+# run's summary): `swift test` for the code, the release build and Suslik.app for what the app is made of, nothing
+# for docs. The two run side by side, one per runner, each in a build directory it keeps (scripts/ci-scratch.sh).
+# A push to main runs both and then publishes the build as the Mac app's update (scripts/publish.sh: Sparkle).
+# Screenshots and stress runs are on demand: looks.yml, build.yml, crash-hunt.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      clean:
+        description: Build from scratch (empty the runners' kept build directories first)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+# A new push to a pull request cancels the run of the one before; main runs (and publishes) every commit.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CI_CLEAN_BUILD: ${{ github.event.inputs.clean == 'true' && '1' || '' }}
+jobs:
+  changes:
+    name: what changed, what to run
+    runs-on: [self-hosted, suslik-mac]
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 5
+    outputs:
+      test: ${{ steps.plan.outputs.test }}
+      bundle: ${{ steps.plan.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci-changes.py --event "$EVENT" --base "$BASE" --head "${HEAD_SHA:-HEAD}" --summary "$GITHUB_STEP_SUMMARY" | tee -a "$GITHUB_OUTPUT"
+
+  safety:
+    name: guards
+    runs-on: [self-hosted, suslik-mac]
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 10
+    env:
+      GITLEAKS: "8.30.1"
+      GITLEAKS_SHA256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5   # darwin_arm64
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Workflows keep forks off the self-hosted runners
+        run: python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py
+      - name: What a pull request runs (scripts/ci-changes.py)
+        run: python3 scripts/test_ci_changes.py
+      - name: No default server (the app asks; the publisher's comes from a repository variable)
+        run: python3 scripts/check_no_default_server.py && python3 scripts/test_check_no_default_server.py
+      - name: The Mac and iPhone apps share their screens (Sources/SuslikUI)
+        run: python3 scripts/check_shared_ui.py && python3 scripts/test_check_shared_ui.py
+      - name: Same features as the Android app (features.yml, feature markers)
+        run: scripts/check-features.sh
+      - name: The documents match the code (generated tables, links, paths)
+        run: python3 scripts/docs_check.py && python3 scripts/test_docs_check.py
+      - name: gitleaks (pinned, checksum-verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -o gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_darwin_arm64.tar.gz"
+          echo "$GITLEAKS_SHA256  gl.tgz" | shasum -a 256 -c -
+          tar -xzf gl.tgz gitleaks
+      - name: gitleaks on the tree
+        run: '"$RUNNER_TEMP/gitleaks" dir . --no-banner --redact --config .gitleaks.toml'
+      - name: gitleaks on the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A new branch (no "before") or a force push to an unknown base: every commit reachable from HEAD.
+          if [ -n "$BASE" ] && ! echo "$BASE" | grep -q '^0*$' && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            range="$BASE..HEAD"
+          else
+            range="HEAD"
+          fi
+          echo "range: $range"
+          "$RUNNER_TEMP/gitleaks" git . --no-banner --redact --config .gitleaks.toml --log-opts="$range"
+
+  test:
+    name: swift test (suslik-mac)
+    needs: changes
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.test == 'true'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build directory (kept on this runner)
+        run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          set -o pipefail
+          swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -5 \
+            || { echo "--- errors:"; grep -E ": error: " "$RUNNER_TEMP/build.log" | head -80; exit 1; }
+      - name: Test (three processes at once, scripts/ci-test.sh)
+        run: scripts/ci-test.sh 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test.*.log
+          retention-days: 7
+
+  bundle:
+    name: Suslik.app (suslik-mac)
+    needs: changes
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.bundle == 'true'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # the build number is the commit's time; the release number reads the tags
+      - name: Build directory (kept on this runner)
+        run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      - name: Bundle
+        env:
+          # The gateway releases go to (scripts/defaults.sh): a repository variable, so no server is in the repo.
+          SUSLIK_SERVER: ${{ vars.SUSLIK_SERVER }}
+        run: |
+          # A release is one patch above the published one; any other build shows the VERSION file.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then VERSION=$(scripts/next-version.sh mac); export VERSION; fi
+          scripts/bundle.sh
+          # The binary carries no builder's home (scripts/bundle.sh): no /Users/<account>/ path in it at all;
+          # /Users/Shared/ is no one's home. Read with grep -a, and first tried on a planted path, so a scan that
+          # sees nothing cannot pass. Leaks are shown with the account masked.
+          home_paths() { LC_ALL=C grep -a -o -E '/Users/[^/[:space:][:cntrl:]]+/[[:print:]]*' "$1" | grep -v '^/Users/Shared/' || true; }
+          printf 'x\0/Users/someone/build/a.o\0y' > "$RUNNER_TEMP/home-probe"
+          [ -n "$(home_paths "$RUNNER_TEMP/home-probe")" ] || { echo "::error::The /Users/ check missed its planted path"; exit 1; }
+          leaks=$(home_paths out/Suslik.app/Contents/MacOS/Suslik)
+          if [ -n "$leaks" ]; then
+            echo "::error::The app binary contains $(printf '%s\n' "$leaks" | wc -l | tr -d ' ') absolute /Users/ paths (a builder's home)"
+            printf '%s\n' "$leaks" | sed -E 's#^/Users/[^/]+/#/Users/<account>/#' | head -20
+            exit 1
+          fi
+          echo "no /Users/ path in the app binary"
+      - name: Zip
+        run: cd out && ditto -c -k --keepParent Suslik.app Suslik.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Suslik-${{ github.sha }}
+          path: out/Suslik.zip
+          retention-days: 7
+
+  publish:
+    name: publish the update (main)
+    needs: [test, bundle]
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    timeout-minutes: 45
+    # The release step creates a GitHub release with the job's token; no other job gets write access.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Suslik-${{ github.sha }}
+          path: out
+      - name: Unzip
+        run: cd out && ditto -x -k Suslik.zip . && rm Suslik.zip && codesign --verify --deep --strict Suslik.app
+      - name: Sign and notarize
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: scripts/notarize.sh out/Suslik.app
+      - name: Publish
+        env:
+          SUSLIK_PUBLISH_TOKEN: ${{ secrets.SUSLIK_PUBLISH_TOKEN }}
+          SUSLIK_SERVER: ${{ vars.SUSLIK_SERVER }}
+          SUSLIK_REQUIRE_NOTARIZED: "1"
+        run: scripts/publish.sh
+      - name: GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd out && ditto -c -k --keepParent Suslik.app Suslik.zip
+          ../scripts/github-release.sh Suslik.zip "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Suslik.app/Contents/Info.plist)"
+
+  verdict:
+    name: CI verdict
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && always()
+    needs: [changes, safety, test, bundle, publish]
+    runs-on: [self-hosted, suslik-mac]
+    timeout-minutes: 5
+    steps:
+      - name: Every job that should have run passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          TEST: ${{ needs.changes.outputs.test }}
+          BUNDLE: ${{ needs.changes.outputs.bundle }}
+          MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          OWNER: ${{ github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          needs = {k: v["result"] for k, v in json.loads(os.environ["NEEDS"]).items()}
+          for k, v in sorted(needs.items()):
+              print(f"{v:10} {k}")
+          on = lambda name: os.environ[name] == "true"
+          must = {"changes", "safety"}
+          # The Mac jobs a fork's pull request cannot run are not owed by it; the owner's runs owe every one planned.
+          if on("OWNER"):
+              must |= {k for k, flag in (("test", "TEST"), ("bundle", "BUNDLE")) if on(flag)}
+              if on("MAIN"):
+                  must |= {"test", "bundle", "publish"}
+          bad = sorted({k for k, v in needs.items() if v in ("failure", "cancelled")} | {k for k in must if needs[k] != "success"})
+          if bad:
+              raise SystemExit(f"not passed: {', '.join(bad)}")
+          print("passed:", ", ".join(sorted(k for k, v in needs.items() if v == "success")))
+          PY

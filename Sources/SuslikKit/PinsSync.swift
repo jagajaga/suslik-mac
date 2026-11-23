@@ -40,21 +40,27 @@ public final class PendingChanges: @unchecked Sendable {
   private let url: URL?
   private let lock = NSLock()
   private var items: [String: PendingChange] = [:]
+  /// The order they were made in: two changes in one millisecond (a pin and a star, one after the other) have the
+  /// same [at], and a dictionary's order then decided which went first (PinsSyncTests, red now and then).
+  private var made: [String: Int] = [:]
+  private var count = 0
 
   public init(url: URL?) {
     self.url = url
     if let url, let d = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode([PendingChange].self, from: d) {
-      for c in saved { items[c.key] = c }
+      for c in saved { items[c.key] = c; made[c.key] = count; count += 1 }
     }
   }
 
   /// Oldest first, as they were made.
-  public var all: [PendingChange] { lock.withLock { items.values.sorted { $0.at < $1.at } } }
+  public var all: [PendingChange] {
+    lock.withLock { items.values.sorted { ($0.at, made[$0.key] ?? 0) < ($1.at, made[$1.key] ?? 0) } }
+  }
   public func pin(_ chatId: Int64) -> PendingChange? { lock.withLock { items["pin:\(chatId)"] } }
   public func star(_ chatId: Int64, _ messageId: Int64) -> PendingChange? { lock.withLock { items["star:\(chatId):\(messageId)"] } }
 
   public func put(_ c: PendingChange) {
-    lock.withLock { if (items[c.key]?.at ?? .min) <= c.at { items[c.key] = c } }
+    lock.withLock { if (items[c.key]?.at ?? .min) <= c.at { items[c.key] = c; made[c.key] = count; count += 1 } }
     save()
   }
 

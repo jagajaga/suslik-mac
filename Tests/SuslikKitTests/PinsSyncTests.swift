@@ -129,6 +129,22 @@ import Testing
     #expect(q.all.isEmpty)
   }
 
+  /// A pin and a star made in the same millisecond wait in the order they were made, on disk too (it was the
+  /// dictionary's order: offlineChangesWaitOnDiskAndGoOutWhenTheServerIsBack was red now and then).
+  @Test func changesInOneMillisecondKeepTheirOrder() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("pins-order-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let q = PendingChanges(url: url)
+    var made: [String] = []
+    for i in Int64(1)...40 {
+      let pin = PendingChange(kind: .pin, chatId: i, on: true, at: 1000)
+      let star = PendingChange(kind: .star, chatId: i, messageId: i, on: true, at: 1000)
+      for c in i % 2 == 0 ? [pin, star] : [star, pin] { q.put(c); made.append(c.key) }
+    }
+    #expect(q.all.map(\.key) == made)
+    #expect(PendingChanges(url: url).all.map(\.key) == made, "and after a restart")
+  }
+
   @Test func aStarTheServerRefusesIsPutBack() async {
     let s = device(DemoBackend(wordDelay: 0))
     await s.refresh(); await s.loadFavourites()

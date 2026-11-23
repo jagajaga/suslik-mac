@@ -3,12 +3,14 @@
 """Fails when a workflow could run untrusted code on a self-hosted runner (the Macs that build this app).
 
 Rules, for every file in .github/workflows/:
-  - no `pull_request_target` anywhere;
-  - a workflow with a self-hosted job is triggered only by push and workflow_dispatch (no pull_request, no
-    issue_comment, nothing a fork can set off);
+  - no `pull_request_target` anywhere (it runs with the base's secrets on a fork's code);
+  - a workflow with a self-hosted job is triggered only by push, pull_request, workflow_dispatch and schedule (no
+    issue_comment, workflow_run or anything else a stranger can set off);
   - every self-hosted job has
-        if: github.repository_owner == 'jagajaga' && github.event_name != 'pull_request'
-    (more conditions after it are fine: they only make it stricter).
+        if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name == github.repository)
+    (on one line; more conditions after it are fine: they only make it stricter). A pull request from a branch of
+    this repo (pushed by someone who can write to it) runs there; one from a fork never does.
 
 No YAML library: workflows here are plain block YAML, read by indentation.
   check_workflows.py [DIR]     DIR defaults to .github/workflows
@@ -17,8 +19,9 @@ import os
 import re
 import sys
 
-GUARD = "github.repository_owner == 'jagajaga' && github.event_name != 'pull_request'"
-SELF_HOSTED_TRIGGERS = {"push", "workflow_dispatch"}
+GUARD = ("github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || "
+         "github.event.pull_request.head.repo.full_name == github.repository)")
+SELF_HOSTED_TRIGGERS = {"push", "pull_request", "workflow_dispatch", "schedule"}
 
 
 def strip_comment(line):

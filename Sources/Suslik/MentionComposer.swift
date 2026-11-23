@@ -498,6 +498,9 @@ struct MentionPickerHost: ViewModifier {
   static let space = "mention-picker-host"
   /// Where the picker was last laid out in its host (tests check it stands over the composer, inside the host).
   @MainActor static var lastFrame: CGRect?
+  /// What the picker last showed: the query its rows answer ("type|query") and their refs (tests wait for the row
+  /// they pick, as he does).
+  @MainActor static var lastAnswer: (query: String?, refs: [String]) = (nil, [])
   let picker: MentionPickerModel
   let spot: MentionSpot
   let control: ComposerControl
@@ -518,6 +521,7 @@ struct MentionPickerHost: ViewModifier {
               MentionPickerHost.lastFrame = f
               Screenshots.log("mention: picker at \(f) in \(height) high, composer \(spot.composer)")
             }
+            .onChange(of: picker.answered, initial: true) { MentionPickerHost.lastAnswer = (picker.answered, picker.items.map(\.ref)) }
             .transition(.opacity)
         }
       }

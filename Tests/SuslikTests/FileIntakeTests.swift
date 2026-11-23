@@ -23,12 +23,19 @@ import SuslikKit
     return url
   }
 
+  /// Until [ok], at most [seconds]. The copies land on the main actor, which this process's other suites keep busy
+  /// for seconds at a time while the Mac also runs the other runner's build: 5 s was red there
+  /// (promisedFilesArriveInTheirOrderUnderTheirNames), so the wait is long and ends as soon as they are in.
+  static func until(_ seconds: Double = 30, _ ok: () -> Bool) async throws {
+    let end = Date().addingTimeInterval(seconds)
+    while !ok(), Date() < end { try await Task.sleep(for: .milliseconds(10)) }
+  }
+
   /// [intake]'s copies of [items], once they are all in.
-  static func take(_ items: [IncomingFile], _ intake: FileIntake, seconds: Double = 5) async throws -> [URL] {
+  static func take(_ items: [IncomingFile], _ intake: FileIntake) async throws -> [URL] {
     var got: [URL]?
     intake.take(items) { got = $0 }
-    let until = Date().addingTimeInterval(seconds)
-    while got == nil, Date() < until { try await Task.sleep(for: .milliseconds(10)) }
+    try await until { got != nil }
     return try #require(got, "the copies never came")
   }
 
@@ -40,7 +47,7 @@ import SuslikKit
     var got: [URL]?
     intake.take([.file(original)]) { got = $0 }
     try FileManager.default.removeItem(at: original)
-    for _ in 0..<500 where got == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await Self.until { got != nil }
     let copy = try #require(got?.first)
     #expect(got?.count == 1 && files.owns(copy.path))
     #expect(copy.lastPathComponent == "Screenshot 2026-11-23 at 10.00.00.png")
@@ -91,9 +98,9 @@ import SuslikKit
     intake.take([.promised(.init(count: 1) { _, _ in })]) { got = $0 }
     #expect(intake.busy, "Send waits while it is on its way")
     #expect(intake.jobs.first?.shown == false, "not shown at once: most copies are over before a frame")
-    for _ in 0..<200 where intake.jobs.first?.shown != true { try await Task.sleep(for: .milliseconds(10)) }
+    try await Self.until { intake.jobs.first?.shown == true }
     #expect(intake.jobs.first?.shown == true, "after a moment it shows in the composer")
-    for _ in 0..<600 where got == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await Self.until { got != nil }
     #expect(got == [] && !intake.busy)
   }
 
@@ -113,7 +120,7 @@ import SuslikKit
     intake.take([.promised(slow)]) { got = $0 }
     intake.cancel(try #require(intake.jobs.first?.id))
     #expect(!intake.busy)
-    for _ in 0..<300 where got == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await Self.until { got != nil }
     #expect(got == [])
     #expect(!FileManager.default.fileExists(atPath: try #require(asked).appendingPathComponent("late.pdf").path))
   }

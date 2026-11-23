@@ -43,7 +43,7 @@ class Mutants(unittest.TestCase):
         self.assertEqual(self.run_on("Resources/server.txt", SERVER).returncode, 1)
 
     def test_a_workflow(self):
-        self.assertEqual(self.run_on(".github/workflows/quick.yml", f"# SUSLIK_SERVER: {SERVER}\n").returncode, 1)
+        self.assertEqual(self.run_on(".github/workflows/ci.yml", f"# SUSLIK_SERVER: {SERVER}\n").returncode, 1)
 
 
 if __name__ == "__main__":

@@ -53,14 +53,17 @@ import Testing
     }
   }
 
-  /// How the stream went within [wait] seconds: whether it said hello, and when it ended (nil: still open).
+  /// How the stream went: whether it said hello, and when it ended (nil: still open after [wait] seconds).
   struct Outcome { var hello = false; var endedAfter: Double? }
 
-  func run(answersPings: Bool, wait: Double) async throws -> Outcome {
+  /// The stream against a server that answers pings or not, watched for [wait] seconds or until it ends.
+  /// The heartbeat's [timeout] is how late a pong may be: a test run shares the Mac with the other runner's build and
+  /// tests, and a pong 0.4 s late there is load, not a dead connection (aQuietLiveConnectionStaysOpen was red so).
+  func run(answersPings: Bool, timeout: Double, wait: Double) async throws -> Outcome {
     let server = try Server(answersPings: answersPings)
     let port = try await server.start()
     defer { server.stop() }
-    let client = GatewayClient(server: "http://127.0.0.1:\(port)", token: "t", heartbeat: .init(every: 0.3, timeout: 0.4))
+    let client = GatewayClient(server: "http://127.0.0.1:\(port)", token: "t", heartbeat: .init(every: 0.3, timeout: timeout))
     let start = Date()
     let out = Mutex(Outcome())
     let watch = Task {
@@ -69,7 +72,9 @@ import Testing
       } catch {}
       if !Task.isCancelled { out.withLock { $0.endedAfter = Date().timeIntervalSince(start) } }
     }
-    try await Task.sleep(for: .seconds(wait))
+    while Date().timeIntervalSince(start) < wait, out.withLock({ $0.endedAfter == nil }) {
+      try await Task.sleep(for: .milliseconds(50))
+    }
     let seen = out.withLock { $0 }
     watch.cancel()
     _ = await watch.value
@@ -77,16 +82,16 @@ import Testing
   }
 
   @Test func aSilentDeadConnectionEndsTheStream() async throws {
-    let o = try await run(answersPings: false, wait: 3)
+    // One ping 0.3 s in, unanswered for 0.4 s: it ends (without the heartbeat it never did). On a busy Mac a little
+    // later than 0.7 s, so it gets 20 s.
+    let o = try await run(answersPings: false, timeout: 0.4, wait: 20)
     #expect(o.hello)
-    // One ping 0.3 s in, unanswered for 0.4 s: over in well under 3 s (it never ended without the heartbeat).
-    let after = try #require(o.endedAfter)
-    #expect(after < 2)
+    #expect(o.endedAfter != nil)
   }
 
   @Test func aQuietLiveConnectionStaysOpen() async throws {
-    // No events for 2 s, but every ping is answered: the stream stays.
-    let o = try await run(answersPings: true, wait: 2)
+    // No events for 3 s, but every ping (ten of them) is answered: the stream stays.
+    let o = try await run(answersPings: true, timeout: 2, wait: 3)
     #expect(o.hello)
     #expect(o.endedAfter == nil)
   }
@@ -104,9 +109,10 @@ import Testing
     }
     try await Task.sleep(for: .milliseconds(500))
     await client.checkLive()
-    let timer = Task { try? await Task.sleep(for: .seconds(3)); watch.cancel() }
+    // checkLive's own ping is unanswered for 0.4 s, and the stream ends; the heartbeat would wait 60 s.
+    let timer = Task { try? await Task.sleep(for: .seconds(30)); watch.cancel() }
     let after = await watch.value
     timer.cancel()
-    #expect(after < 2)
+    #expect(after < 30)
   }
 }

@@ -88,6 +88,13 @@ final class GraphsModel {
   /// A circle being renamed (its sheet waits), and what went wrong with the last rename.
   var renaming: String?
   var renameError: String?
+  /// The newest request of each canvas (circles, person, intro, meetings): only its answer is shown. Two loads of the
+  /// same canvas can be in flight at once (a rename refetches the circles; renaming again refetches again) and the
+  /// older one can land last: its layout started first but had more to lay out, or waited for a busy core. It then
+  /// put back the name the second rename had just changed (renamingACircle, red when two test runs shared suslik-mac).
+  @ObservationIgnored private var newestLoad: [AnyKeyPath: Int] = [:]
+  /// The refetches renames started (a test waits for them to land).
+  @ObservationIgnored var refetches: [Task<Void, Never>] = []
 
   @ObservationIgnored private let defaults: UserDefaults?
 
@@ -184,19 +191,24 @@ final class GraphsModel {
     if same, !force, self[keyPath: path].value != nil || self[keyPath: path].loading { return }
     if !same { self[keyPath: path] = GraphLoad(key: key) }
     self[keyPath: path].loading = true
+    let ticket = (newestLoad[path] ?? 0) + 1
+    newestLoad[path] = ticket
+    // A newer load of this canvas started meanwhile: its answer (or its problem) is the one to show, and it ends
+    // the loading.
+    func superseded() -> Bool { self[keyPath: path].key != key || newestLoad[path] != ticket }
     let backend = backend
     do {
       let work = Task.detached(priority: .userInitiated) { try await fetch(backend) }
       let answer = try await work.value
       // 80 dots and 600 rounds of forces: off the main thread, then shown at once, already still.
       let laid = await Task.detached(priority: .userInitiated) { LaidOut(answer: answer, layout: GraphLayout.make(answer)) }.value
-      guard self[keyPath: path].key == key else { return }
+      guard !superseded() else { return }
       self[keyPath: path].value = laid
       self[keyPath: path].problem = nil
       if let s = answer.subject, path != \GraphsModel.circles { remember(GraphRef(id: s.id, name: s.name)) }
       if answer.stale { refetchSoon(path, key: key, fetch: fetch) }
     } catch {
-      guard self[keyPath: path].key == key else { return }
+      guard !superseded() else { return }
       // A request stopped on purpose is not a problem to show: the next ask loads it again.
       if !GraphProblem.isCancellation(error) { self[keyPath: path].problem = GraphProblem(error) }
     }
@@ -302,7 +314,7 @@ final class GraphsModel {
       renameError = nil
       if let laid = circles.value { circles.value = LaidOut(answer: laid.answer.renamed(n), layout: laid.layout) }
       // The gateway names every answer as it serves it: a fresh one says the same, and anything else that changed.
-      Task { await load(.circles, force: true) }
+      refetches = Array(refetches.suffix(7)) + [Task { await load(.circles, force: true) }]
       return true
     } catch {
       renameError = Sections.message(error)
