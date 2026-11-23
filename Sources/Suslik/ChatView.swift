@@ -218,6 +218,9 @@ struct ChatView: View {
       }
       return true
     }
+    // Pictures put in the composer (pasted, dropped, picked) are decoded while he writes: the bubble Send makes draws
+    // them in its first frame.
+    .onChange(of: files) { _, now in ChatPictures.prepare(now) }
   }
 
   /// The messages: TGUIKit's TableView (ChatList/), scrolling under the composer's glass.

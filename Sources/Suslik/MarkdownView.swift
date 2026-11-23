@@ -163,7 +163,7 @@ struct AttachmentsView: View {
   }
 
   private func picture(_ a: Attachment) -> some View {
-    ChatImage(attachment: a, backend: store.backend).help(a.name)
+    ChatImage(attachment: a, backend: store.backend, sentFrom: store.sentFrom).help(a.name)
   }
 
   private func tile(_ a: Attachment) -> some View {
@@ -209,36 +209,42 @@ extension Color {
 
 // feature: chat.images
 /// A picture in the chat, whole (owner, 2026-11-16: "Images must not be cut in the chat"): the image file itself at
-/// its own proportions, scaled to fit, never cropped and never a blurry thumbnail. Its shape is known once it is
-/// loaded (bot files often come without a size); until then a placeholder of the size given, or 4:3.
+/// its own proportions, scaled to fit, never cropped and never a blurry thumbnail. Its shape is known from its pixel size
+/// (the attachment's, or the file's once read); until it is decoded, a placeholder of that shape, or 4:3.
+/// One he is sending is drawn from the file on this Mac (PictureSource.local), and once sent from that same file until
+/// the server's copy is ready: the same picture at the same size throughout, no grey box, no jump.
 struct ChatImage: View {
   let attachment: Attachment
   let backend: Backend
-  /// The widest a picture is drawn, and the tallest (a very tall one is scaled down whole, not cut).
-  static let maxWidth: CGFloat = 560
-  static let maxHeight: CGFloat = 640
+  let source: PictureSource
   @State private var image: NSImage?
+  /// [image] is what [source] itself shows (not this Mac's file standing in for the server's copy still loading).
+  @State private var own = false
   @State private var failed = false
   /// Not downloaded by itself (Settings ▸ Storage ▸ Download files automatically): waits for a click.
   @State private var held = false
 
-  private var aspect: CGFloat {
-    if let s = image?.size, s.width > 0, s.height > 0 { return s.width / s.height }
-    if attachment.width > 0, attachment.height > 0 { return CGFloat(attachment.width) / CGFloat(attachment.height) }
-    return 4 / 3
+  /// [sentFrom]: files this Mac sent, server id → path (Store.sentFrom).
+  init(attachment: Attachment, backend: Backend, sentFrom: [String: String] = [:]) {
+    self.attachment = attachment
+    self.backend = backend
+    let source = PictureSource.of(attachment, sentFrom: sentFrom)
+    self.source = source
+    // Decoded already (the waiting bubble's picture when its sent copy replaces it): drawn in the very first frame.
+    let cached = ChatPictures.cached(source)
+    _image = State(initialValue: cached.image)
+    _own = State(initialValue: cached.own)
   }
 
-  /// The drawn size: no wider than the picture itself or the limits, the height following its proportions.
-  private var size: CGSize {
-    var w = ChatImage.maxWidth
-    if let s = image?.size, s.width > 0 { w = min(w, s.width) }
-    var h = w / aspect
-    if h > ChatImage.maxHeight { h = ChatImage.maxHeight; w = h * aspect }
-    return CGSize(width: w, height: h)
+  /// The picture's own point size (its pixels at the screen's scale), if known yet.
+  private var natural: CGSize? {
+    if let s = image?.size, s.width > 0, s.height > 0 { return s }
+    guard attachment.width > 0, attachment.height > 0 else { return nil }
+    return CGSize(width: CGFloat(attachment.width) / ChatPictures.scale, height: CGFloat(attachment.height) / ChatPictures.scale)
   }
 
   var body: some View {
-    let s = size
+    let s = ChatPictures.drawnSize(natural: natural)
     Group {
       if let image {
         Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
@@ -255,26 +261,125 @@ struct ChatImage: View {
           }
       }
     }
-    .frame(maxWidth: s.width)
-    .aspectRatio(aspect, contentMode: .fit)
+    // Its shape first, then no larger than drawn: the placeholder (a flexible rectangle) is exactly the picture's box. The
+    // other way round it took the column's width for its height (a 310×640 screenshot waited in a 310×1280 box).
+    .aspectRatio(s.width / s.height, contentMode: .fit)
+    .frame(maxWidth: s.width, maxHeight: s.height)
     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
     .task(id: attachment.fileId) { await load() }
   }
 
   private func load(force: Bool = false) async {
-    guard image == nil else { return }
-    if !force, !FileCache.shared.has(fileId: attachment.fileId, name: attachment.name), !Prefs.shared.autoDownload.allows(size: attachment.size) {
-      held = true
-      return
+    guard !own else { return }
+    switch source {
+    case .local(let path):
+      guard let img = await ChatPictures.load(URL(fileURLWithPath: path), key: .local(path: path)) else { failed = true; return }
+      image = img; own = true
+    case .server(let fileId, let sentFrom):
+      // His own picture, just sent: drawn from this Mac at once, then from the server's copy (the same pixels).
+      if image == nil, let sentFrom, let img = await ChatPictures.load(URL(fileURLWithPath: sentFrom), key: .local(path: sentFrom)) { image = img }
+      if !force, !FileCache.shared.has(fileId: fileId, name: attachment.name), !Prefs.shared.autoDownload.allows(size: attachment.size) {
+        held = image == nil
+        return
+      }
+      guard let url = try? await FileCache.shared.url(fileId: fileId, name: attachment.name, backend: backend),
+            let img = await ChatPictures.load(url, key: source) else { failed = image == nil; return }
+      image = img; own = true
     }
-    guard let url = try? await FileCache.shared.url(fileId: attachment.fileId, name: attachment.name, backend: backend),
-          let img = NSImage(contentsOf: url) else { failed = true; return }
-    // The point size of the picture at the screen's scale (a 2x screenshot draws at half its pixel width, as in Preview).
-    if let rep = img.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
-      let scale = NSScreen.main?.backingScaleFactor ?? 2
-      img.size = CGSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale)
+  }
+}
+
+/// Chat pictures decoded at the size they are drawn: ImageIO's thumbnail of the file, never the whole original (a
+/// 1440×2971 screenshot is 17 MB decoded; drawn at 310×640 pt on a 2x screen it needs 620×1280 px, 3 MB). Kept in
+/// memory by where they come from, so a row made again (scrolled back, the sent copy replacing the waiting one) draws its
+/// picture in its first frame.
+enum ChatPictures {
+  /// The widest a picture is drawn, and the tallest (a very tall one is scaled down whole, not cut).
+  static let maxWidth: CGFloat = 560
+  static let maxHeight: CGFloat = 640
+
+  /// The screen's scale: a picture's point size is its pixels at it (a 2x screenshot draws at half its pixel width,
+  /// as in Preview).
+  @MainActor static var scale: CGFloat { NSScreen.main?.backingScaleFactor ?? 2 }
+
+  /// The size a picture of [natural] points is drawn at: no wider than itself or [maxWidth], no taller than [maxHeight],
+  /// its proportions kept. Unknown: 4:3 at [maxWidth].
+  static func drawnSize(natural: CGSize?) -> CGSize {
+    guard let n = natural, n.width > 0, n.height > 0 else { return CGSize(width: maxWidth, height: maxWidth * 3 / 4) }
+    let aspect = n.width / n.height
+    var w = min(maxWidth, n.width)
+    var h = w / aspect
+    if h > maxHeight { h = maxHeight; w = h * aspect }
+    return CGSize(width: w, height: h)
+  }
+
+  /// A decoded picture: the thumbnail and the original's pixel size (as shown: EXIF-turned).
+  struct Decoded: @unchecked Sendable {
+    let image: CGImage
+    let pixels: CGSize
+  }
+
+  /// [url]'s picture decoded no larger than it is drawn at [scale]; nil when it is not a picture. Any thread.
+  static func decode(_ url: URL, scale: CGFloat) -> Decoded? {
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+          let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
+    var w = (p[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+    var h = (p[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+    // EXIF orientations 5-8 are turned a quarter (as FileMeta.of): the thumbnail comes turned, so its size too.
+    if ((p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5 { swap(&w, &h) }
+    guard w > 0, h > 0 else { return nil }
+    let drawn = drawnSize(natural: CGSize(width: w / scale, height: h / scale))
+    let longest = Int(ceil(max(drawn.width, drawn.height) * scale))
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: longest,
+    ]
+    guard let image = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+    return Decoded(image: image, pixels: CGSize(width: w, height: h))
+  }
+
+  /// The picture to draw: the thumbnail at the original's point size, so the layout follows the original.
+  static func image(_ d: Decoded, scale: CGFloat) -> NSImage {
+    NSImage(cgImage: d.image, size: CGSize(width: d.pixels.width / scale, height: d.pixels.height / scale))
+  }
+
+  @MainActor private static let memory: NSCache<NSString, NSImage> = {
+    let c = NSCache<NSString, NSImage>()
+    c.totalCostLimit = 96 << 20
+    return c
+  }()
+
+  private static func key(_ source: PictureSource) -> NSString {
+    switch source {
+    case .local(let path): "local:" + path as NSString
+    case .server(let fileId, _): "file:" + fileId as NSString
     }
-    image = img
+  }
+
+  /// What is decoded already for [source]: its own picture, or else (a sent one) this Mac's file it was sent from.
+  @MainActor static func cached(_ source: PictureSource) -> (image: NSImage?, own: Bool) {
+    if let img = memory.object(forKey: key(source)) { return (img, true) }
+    if case .server(_, let sentFrom?) = source, let img = memory.object(forKey: key(.local(path: sentFrom))) { return (img, false) }
+    return (nil, false)
+  }
+
+  /// Files about to be sent (the composer's): their pictures decoded now, ready for the waiting bubble.
+  @MainActor static func prepare(_ files: [URL]) {
+    for f in files where Mime.of(f).hasPrefix("image/") && memory.object(forKey: key(.local(path: f.path))) == nil {
+      Task { _ = await load(f, key: .local(path: f.path)) }
+    }
+  }
+
+  /// [url]'s picture for [key], decoded off the main thread at the size it is drawn, then kept.
+  @MainActor static func load(_ url: URL, key source: PictureSource) async -> NSImage? {
+    if let img = memory.object(forKey: key(source)) { return img }
+    let scale = scale
+    guard let d = await Task.detached(priority: .userInitiated, operation: { decode(url, scale: scale) }).value else { return nil }
+    let img = image(d, scale: scale)
+    memory.setObject(img, forKey: key(source), cost: d.image.bytesPerRow * d.image.height)
+    return img
   }
 }

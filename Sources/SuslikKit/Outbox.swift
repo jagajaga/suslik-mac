@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // feature: chat.attach
 /// Messages typed while the server could not be reached (as the Android app's Outbox): kept on disk, shown in the
@@ -20,6 +21,9 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
   /// Files on this Mac still to upload (paths), in order; their ids join [fileIds] one by one as they are uploaded, so
   /// a send that failed half way resumes where it stopped. Nil in outboxes written before uploads went through here.
   public var uploads: [String]?
+  /// The files of [fileIds] uploaded from this Mac: server id → the path it was sent from. The bubble keeps drawing
+  /// them from here until the server's message replaces it (an uploaded file must not vanish from a send still waiting).
+  public var uploaded: [String: String]?
   public var id: String { clientId }
 
   /// Files a message can hold (the Android app's AlbumPlan.MAX_FILES; Telegram's album limit too).
@@ -44,13 +48,65 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
                     date: createdAt, clientId: clientId, delivery: failed == nil ? "sending" : "failed", replyTo: replyTo)
     m.mentions = mentions ?? []
     if let failed { m.deliveryError = DeliveryError(status: 0, error: failed) }
-    // Files not uploaded yet show from this Mac ("local:" ids, FileCache reads them in place).
-    m.attachments = (uploads ?? []).map { path in
-      let u = URL(fileURLWithPath: path)
-      let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value ?? 0
-      return Attachment(fileId: "local:" + path, name: u.lastPathComponent, mimeType: Mime.of(u), size: size)
-    }
+    // Files on this Mac (uploaded, then still to upload, in the order they go) show from here: "local:" ids, which
+    // ChatImage and FileCache read in place. Their pixel size goes with them, so the bubble has its final shape before
+    // the picture is decoded (and keeps it when the server's copy takes over).
+    let mine = fileIds.compactMap { uploaded?[$0] } + (uploads ?? [])
+    m.attachments = mine.map(Attachment.local(path:))
     return m
+  }
+}
+
+public extension Attachment {
+  /// The id prefix of a file on this Mac that the server does not have yet ("local:/Users/…/Pasted Image.png").
+  static let localPrefix = "local:"
+
+  /// The file at [path] on this Mac as an attachment of a waiting message (its size and, for a picture, its pixels).
+  static func local(path: String) -> Attachment {
+    let u = URL(fileURLWithPath: path)
+    let mime = Mime.of(u)
+    let info = LocalFileInfo.of(path, mimeType: mime)
+    return Attachment(fileId: localPrefix + path, name: u.lastPathComponent, mimeType: mime, size: info.size, width: info.width, height: info.height)
+  }
+
+  /// The file on this Mac this attachment is, while its message waits to be sent.
+  var localPath: String? { fileId.hasPrefix(Attachment.localPrefix) ? String(fileId.dropFirst(Attachment.localPrefix.count)) : nil }
+}
+
+// feature: chat.images
+/// Where a chat picture's pixels come from.
+public enum PictureSource: Hashable, Sendable {
+  /// A file on this Mac in a message still waiting for the server (the outbox bubble).
+  case local(path: String)
+  /// The server's copy. [sentFrom]: the file on this Mac it was uploaded from, drawn until the server's copy is ready, so
+  /// the switch from the waiting bubble to the sent one shows the same picture at the same size.
+  case server(fileId: String, sentFrom: String?)
+
+  /// [sentFrom]: files this Mac sent, server id → path (Store.sentFrom).
+  public static func of(_ a: Attachment, sentFrom: [String: String]) -> PictureSource {
+    if let path = a.localPath { return .local(path: path) }
+    return .server(fileId: a.fileId, sentFrom: sentFrom[a.fileId])
+  }
+}
+
+/// A file's size and a picture's pixels, read once per version of the file (a waiting message is drawn many times;
+/// ImageIO reads only the header).
+enum LocalFileInfo {
+  struct Info: Sendable { var size: Int64 = 0; var width = 0; var height = 0 }
+  private static let memo = Mutex<[String: (stamp: String, info: Info)]>([:])
+
+  static func of(_ path: String, mimeType: String) -> Info {
+    let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+    let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+    let stamp = "\(size):\((attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+    if let hit = memo.withLock({ $0[path] }), hit.stamp == stamp { return hit.info }
+    var info = Info(size: size)
+    if mimeType.hasPrefix("image/") {
+      let meta = FileMeta.of(URL(fileURLWithPath: path), mimeType: mimeType)
+      info.width = meta.width; info.height = meta.height
+    }
+    memo.withLock { $0[path] = (stamp, info) }
+    return info
   }
 }
 

@@ -19,10 +19,23 @@ final class FileCache {
     return root.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(safe.isEmpty ? "file" : safe)
   }
 
-  /// Downloaded already (no request needed).
-  func has(fileId: String, name: String) -> Bool { FileManager.default.fileExists(atPath: path(fileId, name).path) }
+  /// Downloaded already, or a file on this Mac (no request needed).
+  func has(fileId: String, name: String) -> Bool {
+    if let local = FileCache.local(fileId) { return FileManager.default.fileExists(atPath: local.path) }
+    return FileManager.default.fileExists(atPath: path(fileId, name).path)
+  }
+
+  /// A file of a message still waiting to be sent ("local:" ids, PendingSend.localMessage): read where it is, as the
+  /// server has nothing under that id.
+  nonisolated static func local(_ fileId: String) -> URL? {
+    Attachment(fileId: fileId).localPath.map { URL(fileURLWithPath: $0) }
+  }
 
   func url(fileId: String, name: String, backend: Backend) async throws -> URL {
+    if let local = FileCache.local(fileId) {
+      guard FileManager.default.fileExists(atPath: local.path) else { throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: local.path]) }
+      return local
+    }
     let dest = path(fileId, name)
     if FileManager.default.fileExists(atPath: dest.path) { return dest }
     if let t = inflight[fileId] { return try await t.value }

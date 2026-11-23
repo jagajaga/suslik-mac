@@ -52,6 +52,9 @@ public final class Store {
 
   @ObservationIgnored public let backend: Backend
   @ObservationIgnored public let outbox: Outbox
+  /// Files this Mac sent, server id → the path on this Mac: a sent picture is drawn from here at once while the
+  /// server's copy loads (PictureSource), so the bubble does not go blank when the server confirms it. This run only.
+  @ObservationIgnored public private(set) var sentFrom: [String: String] = [:]
   @ObservationIgnored private var eventsTask: Task<Void, Never>?
   @ObservationIgnored private var outboxTask: Task<Void, Never>?
   @ObservationIgnored private var started = false
@@ -242,7 +245,7 @@ public final class Store {
       background = background.filter { $0.value.chatId != id }
       finishedRuns.forget(chatId: id)
     case .message(let m):
-      if let cid = m.clientId { outbox.remove(clientId: cid) }
+      if let cid = m.clientId { sent(clientId: cid) }
       // A reply that a catch-up fetched finished before its own event came is still news here (once).
       let caughtUp = unannounced.remove(m.id) != nil
       let wasStreaming = (messages[m.chatId]?.first(where: { $0.id == m.id })?.streaming ?? true) || caughtUp
@@ -711,6 +714,7 @@ public final class Store {
         let a = try await backend.upload(fileURL: url, mimeType: Mime.of(url))
         p.fileIds.append(a.fileId)
         p.uploads?.removeFirst()
+        p.uploaded = (p.uploaded ?? [:]).merging([a.fileId: path]) { $1 }
         outbox.update(p)
       } catch let e as GatewayError where e.status == 413 {
         if let max = Store.limit(from: e.message) { maxUploadBytes = max }
@@ -720,6 +724,12 @@ public final class Store {
         throw GatewayError(status: e.status, message: "\(url.lastPathComponent): \(e.message)")
       }
     }
+  }
+
+  /// The server has the message [clientId]: out of the outbox, its uploaded files remembered by their server ids.
+  private func sent(clientId: String) {
+    if let p = outbox.all.first(where: { $0.clientId == clientId }) { sentFrom.merge(p.uploaded ?? [:]) { $1 } }
+    outbox.remove(clientId: clientId)
   }
 
   private func runOutbox() async {
@@ -735,7 +745,7 @@ public final class Store {
         try await uploadFiles(&p)
         let m = try await backend.send(chatId: p.chatId, clientId: p.clientId, text: p.text, fileIds: p.fileIds, replyTo: p.replyTo, prompt: p.prompt,
                                        mentions: p.mentions ?? [], draftAt: Int64(p.createdAt * 1000))
-        outbox.remove(clientId: p.clientId)
+        sent(clientId: p.clientId)
         apply(.message(m))
       } catch let e as GatewayError where !e.isNetwork && e.status < 500 {
         p.failed = e.message; outbox.update(p); messages[p.chatId] = messages[p.chatId] ?? []
