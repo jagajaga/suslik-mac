@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints the features one Suslik app has and the other lacks (from the vendored features.yml).
 #   scripts/parity-report [android|mac]      both platforms when no argument
-# For the gateway's current registry instead: SUSLIK_GATEWAY_DIR=<checkout> or run it in suslik-gateway.
+# For the current registry instead: scripts/sync-features.sh first, or run it in the suslik/ folder of jagajaga/suslik.
 set -u
 cd "$(dirname "$0")/.."
 exec python3 scripts/features.py report --registry features.yml ${1:+--platform "$1"}

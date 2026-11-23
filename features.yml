@@ -6,8 +6,8 @@
 #   - each app marks the code that implements a feature with a comment `// feature: <id>`; every done/partial
 #     feature needs at least one marker, and every marker must name a done/partial id (CI fails otherwise)
 #
-# Home: jagajaga/suslik-gateway (both apps depend on the gateway; it is the one repo both sides already change for
-# a cross-app feature). The apps keep a vendored copy (features.yml + scripts/features.py) so their CI runs offline;
+# Home: suslik/features.yml in jagajaga/suslik, next to the server (both apps depend on it; it is the one place
+# both sides already change for a cross-app feature). The apps keep a vendored copy (features.yml + scripts/features.py) so their CI runs offline;
 # refresh with their scripts/sync-features.sh. Change a feature here first, then sync each app in the same PR pair.
 #
 # Format (parsed by scripts/features.py, Python standard library only): a `features:` list of flat maps.
@@ -326,7 +326,7 @@ features:
     android: done
     mac: done
   - id: meetings
-    title: "Meetings list (Meeting Sync recordings) with summaries"
+    title: "Meetings list (recordings) with summaries"
     android: done
     mac: done
   - id: meetings.recording
@@ -353,7 +353,7 @@ features:
     android: done
     mac: done
     android_notes: "the existing progress sheet still opens after a pick; added: picked name + spinner + step on the speaker / Voices to name row, a bar under the transcript player and on Summary, People, Voices to name and the person page (Review / Undo / Retry), app-wide store (sus VoiceNaming) saved across restarts, adoption from /v1/voices/tasks"
-    notes: "Meeting Sync voice tasks (?async=true, /v1/voices/tasks); the gateway adds `asked` (meeting, speaker, person) to them, docs/API.md Naming a voice"
+    notes: "Meetings service voice tasks (?async=true, /v1/voices/tasks); the gateway adds `asked` (meeting, speaker, person) to them, docs/API.md Naming a voice"
   - id: people
     title: "People list with voices to name"
     android: done
@@ -541,25 +541,37 @@ features:
 
   - id: live.session
     title: "Live meeting assistant: listens to a call (your mic + the call app's sound), live transcript on the device"
-    android: missing
+    android: partial
     mac: done
     notes: "transcript only, never audio; Russian and English, detected per call; any call app (gateway /api/v1/live)"
-    deferred: "Mac first (owner, 2026-11-20); Android later"
+    android_notes: "in-person meetings only (live.room): Android gives no app a call's sound and silences the microphone for other apps during a call; calls are followed from the Mac (live.companion)"
   - id: live.ask
     title: "Ask during a call: a shortcut opens the question box, typed or spoken, answer from the transcript and memory"
-    android: missing
+    android: done
     mac: done
     notes: "answers on screen only, with the quoted moments"
-    deferred: "Mac first (owner, 2026-11-20); Android later"
+    android_notes: "type in the live screen's ask field, or hold its mic row and speak (the transcript pauses meanwhile)"
   - id: live.panel
     title: "Private live panel: always on top, left out of screen sharing; menu bar shows when it listens"
-    android: missing
+    android: partial
     mac: done
     notes: "consent reminder line; start/stop in the panel and the menu bar"
-    deferred: "Mac first (owner, 2026-11-20); Android later"
+    android_notes: "a live screen (FLAG_SECURE: left out of screenshots and screen sharing), not floating over other apps; the listening notification with Stop and a quick-settings tile show and stop it"
   - id: live.meeting
     title: "After the call: a Meetings entry from the transcript (summary, decisions, action items, people)"
-    android: missing
+    android: done
     mac: done
-    notes: "through meeting-sync POST /v1/transcripts, no audio; lands in the vault and the graph like any meeting"
-    deferred: "Mac first (owner, 2026-11-20); Android later"
+    notes: "through the meetings service POST /v1/transcripts, no audio; lands in the vault and the graph like any meeting"
+    android_notes: "opens by itself after Stop"
+  - id: live.room
+    title: "In-person meeting: the phone on the table listens to the room (one microphone, speakers not told apart)"
+    android: done
+    mac: missing
+    notes: "gateway live.start mode room, speaker room; on-device recognition, the sound fed to the recognizer from memory so restarts lose nothing"
+    deferred: "the Mac hears calls; in-person mode on the Mac is v2 in the design notes"
+  - id: live.companion
+    title: "Follow a live call from another device: the same transcript and answers, and ask from it"
+    android: done
+    mac: missing
+    notes: "gateway live.join; questions asked on the phone are answered on the phone"
+    deferred: "the Mac runs the call itself; it does not show the phone's questions yet (it would send live.join)"
