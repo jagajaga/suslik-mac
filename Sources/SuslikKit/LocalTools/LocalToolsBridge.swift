@@ -150,7 +150,11 @@ public final class LocalToolsBridge {
       let result = await self.host.call(server: call.server, tool: call.tool, arguments: call.arguments)
       guard !Task.isCancelled else { return }
       self.running[call.callId] = nil
-      let content = self.shrink(result.content)
+      // Re-encoding a big screenshot takes seconds: off the main thread, or the app (and its live socket) stalls.
+      let (side, bytes) = (self.maxPicture, self.pictureBytes)
+      let raw = result.content
+      let content = await Task.detached(priority: .userInitiated) { Self.shrink(raw, maxSide: side, limit: bytes) }.value
+      guard !Task.isCancelled else { return }
       let summary = Self.summary(call, result)
       let ms = Int(Date().timeIntervalSince(started) * 1000)
       var out: [String: Any] = ["type": "mcp.result", "callId": call.callId, "content": content.map(\.any), "isError": result.isError, "summary": summary]
@@ -197,16 +201,18 @@ public final class LocalToolsBridge {
 
   // MARK: pictures
 
-  func shrink(_ content: [JSONValue]) -> [JSONValue] {
+  /// Pictures larger than `limit` bytes of base64 as smaller JPEGs; anything else as it is. Seconds of work for a big
+  /// screenshot: never on the main thread.
+  nonisolated static func shrink(_ content: [JSONValue], maxSide: CGFloat, limit: Int) -> [JSONValue] {
     content.map { item in
-      guard item["type"]?.string == "image", let b64 = item["data"]?.string, b64.count > pictureBytes,
-            let data = Data(base64Encoded: b64), let small = Self.jpeg(data, maxSide: maxPicture, limit: pictureBytes) else { return item }
+      guard item["type"]?.string == "image", let b64 = item["data"]?.string, b64.count > limit,
+            let data = Data(base64Encoded: b64), let small = jpeg(data, maxSide: maxSide, limit: limit) else { return item }
       return .object(["type": .string("image"), "mimeType": .string("image/jpeg"), "data": .string(small.base64EncodedString())])
     }
   }
 
   /// The picture as a JPEG no larger than `maxSide` (and smaller again until it fits `limit` bytes of base64).
-  static func jpeg(_ data: Data, maxSide: CGFloat, limit: Int) -> Data? {
+  nonisolated static func jpeg(_ data: Data, maxSide: CGFloat, limit: Int) -> Data? {
     guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
     var side = maxSide
     for quality in [0.8, 0.7, 0.6, 0.5] {

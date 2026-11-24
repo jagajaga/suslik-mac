@@ -483,31 +483,6 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
     #expect(CallLog(url: logURL).entries().last?.ok == false, "a refused call is logged too")
   }
 
-  @Test func bigPicturesAreMadeSmaller() throws {
-    let b = LocalToolsBridge(host: LocalToolsHost(folder: nil), log: CallLog(url: nil)) { _ in true }
-    // A noisy 3000×2000 PNG: several MB.
-    let w = 3000, hgt = 2000
-    var px = [UInt8](repeating: 0, count: w * hgt * 4)
-    var seed: UInt32 = 7
-    for i in 0..<px.count { seed = seed &* 1664525 &+ 1013904223; px[i] = UInt8(truncatingIfNeeded: seed >> 24) }
-    let cs = CGColorSpaceCreateDeviceRGB()
-    let ctx = try #require(CGContext(data: &px, width: w, height: hgt, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    let img = try #require(ctx.makeImage())
-    let data = NSMutableData()
-    let dest = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
-    CGImageDestinationAddImage(dest, img, nil)
-    #expect(CGImageDestinationFinalize(dest))
-    let big = JSONValue.object(["type": .string("image"), "mimeType": .string("image/png"), "data": .string((data as Data).base64EncodedString())])
-    let small = b.shrink([big, .object(["type": .string("text"), "text": .string("t")])])
-    #expect(small[1] == .object(["type": .string("text"), "text": .string("t")]))
-    let out = try #require(small[0]["data"]?.string)
-    #expect(small[0]["mimeType"]?.string == "image/jpeg")
-    #expect(out.count <= 700_000 || out.count < (data as Data).base64EncodedString().count / 4)
-    let src = try #require(CGImageSourceCreateWithData(Data(base64Encoded: out)! as CFData, nil))
-    let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-    #expect((props?[kCGImagePropertyPixelWidth] as? Int ?? 9999) <= 1600)
-  }
-
   @Test func argumentSummariesStayShort() {
     #expect(LocalToolsBridge.argumentsSummary(.object(["text": .string(String(repeating: "x", count: 200)), "n": .number(3), "list": .array([.null, .null])]))
             == "list=[2], n=3, text=" + String(repeating: "x", count: 79) + "…")
@@ -526,5 +501,33 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
     let m = try JSONDecoder().decode(Message.self, from: Data(#"{"id":5,"chatId":1,"role":"assistant","text":"Done","localTools":[{"server":"Firefox","tool":"navigate_page","summary":"example.com — Example Domain","ok":true,"ms":1200}]}"#.utf8))
     #expect(m.localTools == [LocalToolRun(server: "Firefox", tool: "navigate_page", summary: "example.com — Example Domain", ok: true, ms: 1200)])
     #expect(try JSONDecoder().decode(Message.self, from: Data(#"{"id":5}"#.utf8)).localTools.isEmpty)
+  }
+}
+
+/// Off the main actor, as the bridge runs it: seconds of CPU on the main thread here made DraftSyncTests' "within a
+/// second" fail whenever the two ran in one process at once (suslik-mac CI, 2026-11-24).
+@Suite struct LocalToolsPictureTests {
+  @Test func bigPicturesAreMadeSmaller() throws {
+    // A noisy 3000×2000 PNG: several MB.
+    let w = 3000, hgt = 2000
+    var px = [UInt8](repeating: 0, count: w * hgt * 4)
+    var seed: UInt32 = 7
+    for i in 0..<px.count { seed = seed &* 1664525 &+ 1013904223; px[i] = UInt8(truncatingIfNeeded: seed >> 24) }
+    let cs = CGColorSpaceCreateDeviceRGB()
+    let ctx = try #require(CGContext(data: &px, width: w, height: hgt, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let img = try #require(ctx.makeImage())
+    let data = NSMutableData()
+    let dest = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(dest, img, nil)
+    #expect(CGImageDestinationFinalize(dest))
+    let big = JSONValue.object(["type": .string("image"), "mimeType": .string("image/png"), "data": .string((data as Data).base64EncodedString())])
+    let small = LocalToolsBridge.shrink([big, .object(["type": .string("text"), "text": .string("t")])], maxSide: 1600, limit: 700_000)
+    #expect(small[1] == .object(["type": .string("text"), "text": .string("t")]))
+    let out = try #require(small[0]["data"]?.string)
+    #expect(small[0]["mimeType"]?.string == "image/jpeg")
+    #expect(out.count <= 700_000 || out.count < (data as Data).base64EncodedString().count / 4)
+    let src = try #require(CGImageSourceCreateWithData(Data(base64Encoded: out)! as CFData, nil))
+    let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+    #expect((props?[kCGImagePropertyPixelWidth] as? Int ?? 9999) <= 1600)
   }
 }
