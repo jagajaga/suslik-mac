@@ -9,7 +9,7 @@ Prints `key=value` lines for $GITHUB_OUTPUT:
     test     true/false   `swift test` on suslik-mac
     bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on suslik-mac
 
-The public-safety job (private terms, gitleaks, the workflow guard, the feature registry) is not decided here: it
+The guards job (gitleaks, the workflow guard, the feature registry) is not decided here: it
 runs for every pull request and push.
 
 Anything that is not a pull request (a push to main, a manual run), or a pull request whose base cannot be read,
@@ -20,7 +20,7 @@ request, not the last push), and:
     bundle   what the app is made of besides the code: Package.*, Vendor/, Resources/, Sources/Suslik/Resources/,
              the bundle and release scripts, VERSION, or CI's own plumbing
 
-Nothing on the Mac for docs (*.md, docs/, LICENSE, NOTICE), for the checks that run on Linux (the public-safety
+Nothing on the Mac for docs (*.md, docs/, LICENSE, NOTICE), for the checks that run on Linux (the guard
 scripts and their configs, the feature registry) and for the manual workflows (looks.yml, build.yml,
 crash-hunt.yml, the screen-session scripts they use). Stdlib only.
 """
@@ -36,12 +36,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # CI's own plumbing: a change to it runs every job, so the change is tested by the jobs it moves.
 CI_FILES = {".github/workflows/ci.yml", "scripts/ci-changes.py", "scripts/ci-scratch.sh", "scripts/ci-test.sh"}
 DOCS_FILES = {"LICENSE", "NOTICE"}
-# Run on Linux in the public-safety job, whatever the pull request touches.
+# Run on Linux in the guards job, whatever the pull request touches.
 LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
-               "scripts/sync-features.sh", "scripts/check_public_safety.py", "scripts/test_check_public_safety.py",
-               "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
+               "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
                "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", ".gitignore"}
-LINUX_PREFIXES = (".public-safety/",)
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
                 "scripts/looks.sh", "scripts/screen-session.sh"}
@@ -57,7 +55,7 @@ def area(path: str) -> str:
         return "ci"
     if path.endswith(".md") or path.startswith("docs/") or path in DOCS_FILES:
         return "docs"
-    if path in LINUX_FILES or path.startswith(LINUX_PREFIXES):
+    if path in LINUX_FILES:
         return "linux"
     if path in MANUAL_FILES:
         return "manual"

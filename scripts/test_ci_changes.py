@@ -42,7 +42,7 @@ class Plan(unittest.TestCase):
             self.assertEqual(plan(f), {"test": True, "bundle": True}, f)
 
     def test_linux_checks_and_manual_workflows_run_nothing_on_the_mac(self):
-        for f in ("features.yml", "scripts/check_workflows.py", ".public-safety/terms.enc", ".gitleaks.toml",
+        for f in ("features.yml", "scripts/check_workflows.py", ".gitleaks.toml",
                   ".github/workflows/looks.yml", "scripts/screen-session.sh"):
             self.assertEqual(plan(f), {"test": False, "bundle": False}, f)
 
