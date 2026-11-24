@@ -75,7 +75,7 @@ struct MeetingRow: View {
         HStack(alignment: .firstTextBaseline) {
           Text(recording.displayTitle).font(.headline).lineLimit(1)
           Spacer(minLength: 4)
-          Text(When.short(recording.start)).font(.caption).foregroundStyle(.secondary)
+          Text(When.listTime(recording)).font(.caption).foregroundStyle(.secondary)
         }
         HStack(alignment: .top) {
           Text(line).font(.subheadline).foregroundStyle(recording.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).lineLimit(2)

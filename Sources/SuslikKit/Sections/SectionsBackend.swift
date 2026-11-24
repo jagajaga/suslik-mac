@@ -64,7 +64,7 @@ public extension SectionsBackend {
   // MARK: meetings (Meeting Sync, owner only)
 
   func recordings(person: String? = nil, limit: Int = 500) async throws -> [Recording] {
-    try await get("api/v1/meetings/v1/recordings", ["limit": String(limit), "person": person])["recordings"].array.map(Recording.init)
+    Recording.newestFirst(try await get("api/v1/meetings/v1/recordings", ["limit": String(limit), "person": person])["recordings"].array.map(Recording.init))
   }
   func recording(_ id: String) async throws -> MeetingDetail {
     try MeetingDetail.parse(try await sectionsData("GET", "api/v1/meetings/v1/recordings/\(Self.seg(id))/detail", query: [], body: nil))
