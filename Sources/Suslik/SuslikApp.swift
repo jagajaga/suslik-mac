@@ -70,6 +70,8 @@ final class AppModel {
     if persistOutbox { store.sweepComposerFiles() }
     self.store = store
     Notifier.shared.store = store
+    // feature: local_mcp.relay
+    LocalTools.shared.attach(store)
     DiagnosticsReporter.report(store)
   }
 
@@ -96,6 +98,7 @@ final class AppModel {
     signingOut = true
     Task {
       try? await store.backend.logout()
+      LocalTools.shared.detach()
       store.stop()
       self.store = nil
       signingOut = false
@@ -222,6 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.activate()
     _ = Updates.shared  // starts Sparkle: its scheduled check, and the menu item's state
     if !LaunchOptions.current.demo { Notifier.shared.requestPermission() }
+    // feature: local_mcp.host
+    LocalTools.shared.launch()
     HotKey.pressed = { QuickAsk.shared.toggle(store: AppModel.shared?.store) }
     HotKey.livePressed = { LivePanel.shared.toggle() }
     NSApp.servicesProvider = self

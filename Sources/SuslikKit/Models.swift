@@ -84,6 +84,9 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
   public var widget: JSONValue?
   /// The owner's @-mentions in [text] (gateway docs/MENTIONS.md).
   public var mentions: [Mention] = []
+  // feature: local_mcp.activity
+  /// What the bot ran on the owner's Mac during this reply's turn (shown as a small card under it).
+  public var localTools: [LocalToolRun] = []
 
   public var fromBot: Bool { role != "user" }
 
@@ -110,6 +113,7 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     card = try? c.decodeIfPresent(Card.self, forKey: .card)
     widget = try? c.decodeIfPresent(JSONValue.self, forKey: .widget)
     mentions = (try? c.decodeIfPresent([Mention].self, forKey: .mentions)) ?? []
+    localTools = (try? c.decodeIfPresent([LocalToolRun].self, forKey: .localTools)) ?? []
   }
 }
 
@@ -325,6 +329,11 @@ public enum LiveEvent: Sendable, Equatable {
   /// A chat's unsent draft set or cleared on any device (this one too), and the whole list on every connect.
   case draft(RemoteDraft)
   case drafts([RemoteDraft])
+  // feature: local_mcp.relay
+  /// The gateway takes this Mac's local tools (owner's devices only); a call from the bot; a call it gave up on.
+  case mcpHello
+  case mcpCall(LocalToolCall)
+  case mcpCancel(String)
   case unknown(String)
 
   public static func decode(_ data: Data) -> LiveEvent? {
@@ -355,6 +364,9 @@ public enum LiveEvent: Sendable, Equatable {
       return .favourite(FavouriteChange(chatId: c, messageId: m, favourite: obj["favourite"] as? Bool ?? false, entry: sub("entry", Favourite.self)))
     case "draft": return sub("draft", RemoteDraft.self).map { .draft($0) }
     case "drafts": return sub("drafts", [RemoteDraft].self).map { .drafts($0) }
+    case "mcp.hello": return .mcpHello
+    case "mcp.call": return LocalToolCall(obj).map { .mcpCall($0) } ?? .unknown(type)
+    case "mcp.cancel": return (obj["callId"] as? String).map { .mcpCancel($0) } ?? .unknown(type)
     default: return .unknown(type)
     }
   }

@@ -92,10 +92,13 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func events() -> AsyncThrowingStream<LiveEvent, Error>
   /// Checks the live stream now (the Mac woke up, the app came to the front): a stream that no longer answers ends.
   func checkLive() async
+  /// One message to the server on the live stream (this Mac's local tools); false when no stream is open.
+  func sendLive(_ message: [String: Any]) -> Bool
 }
 
 public extension Backend {
   func checkLive() async {}
+  func sendLive(_ message: [String: Any]) -> Bool { false }
 
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
     try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt)
@@ -491,6 +494,14 @@ public final class GatewayClient: Backend, @unchecked Sendable {
         self?.liveSocket.withLock { if $0 === task { $0 = nil } }
       }
     }
+  }
+
+  // feature: local_mcp.relay
+  public func sendLive(_ message: [String: Any]) -> Bool {
+    guard let task = liveSocket.withLock({ $0 }), task.state == .running,
+          let data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return false }
+    task.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
+    return true
   }
 
   public func checkLive() async {

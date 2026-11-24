@@ -62,6 +62,9 @@ public final class Store {
   @ObservationIgnored private var eventsTask: Task<Void, Never>?
   @ObservationIgnored private var outboxTask: Task<Void, Never>?
   @ObservationIgnored private var started = false
+  /// This Mac's local tools (LocalToolsBridge): the live stream's hello and its end (`.status(connected: false)`), and
+  /// the gateway's `mcp.*` messages.
+  @ObservationIgnored public var onLocalTools: ((LiveEvent) -> Void)?
   /// Called for every finished bot reply, with whether its chat is the one on screen (notifications decide).
   @ObservationIgnored public var onBotReply: ((Chat, Message, Bool) -> Void)?
   @ObservationIgnored public var visibleChatId: Int64?
@@ -171,11 +174,18 @@ public final class Store {
     while !Task.isCancelled {
       do {
         for try await ev in backend.events() {
-          if case .hello = ev { live = true; delay = 1; await catchUp() }
+          // feature: local_mcp.relay
+          // This Mac's local tools hear their calls at once (not after a catch-up).
+          switch ev {
+          case .mcpHello, .mcpCall, .mcpCancel: onLocalTools?(ev); continue
+          default: break
+          }
+          if case .hello = ev { live = true; delay = 1; onLocalTools?(ev); await catchUp() }
           apply(ev)
         }
       } catch {}
       live = false
+      onLocalTools?(.status(connected: false))
       try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
       delay = min(delay * 2, 30)
     }
@@ -292,7 +302,7 @@ public final class Store {
     case .drafts(let list): applyDraftSnapshot(list)
     case .pins(let order): applyPins(order)
     case .favourite(let f): applyFavourite(f)
-    case .unknown: break
+    case .unknown, .mcpHello, .mcpCall, .mcpCancel: break
     }
   }
 

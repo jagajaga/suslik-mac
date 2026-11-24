@@ -57,6 +57,16 @@
         }
       }
     },
+    "%@ (your default)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (по умолчанию)"
+          }
+        }
+      }
+    },
     "%@ active days a month before, %@ lately": {
       "localizations": {
         "ru": {
@@ -207,8 +217,28 @@
         }
       }
     },
+    "%@ was not found on this Mac.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ не найден на этом Mac."
+          }
+        }
+      }
+    },
     "%@ · %@": {
       "shouldTranslate": false
+    },
+    "%@ · %@%@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@%3$@"
+          }
+        }
+      }
     },
     "%@ · %lld days ago": {
       "localizations": {
@@ -1543,6 +1573,58 @@
         }
       }
     },
+    "%lld more on your Mac": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more on your Mac"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more on your Mac"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld на вашем Mac"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld на вашем Mac"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld на вашем Mac"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ещё %lld на вашем Mac"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld mutual contacts": {
       "localizations": {
         "en": {
@@ -2540,6 +2622,16 @@
         }
       }
     },
+    "A local web address": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальный веб-адрес"
+          }
+        }
+      }
+    },
     "A message holds up to %lld files: the other %lld wait under it, to send with Resend": {
       "localizations": {
         "ru": {
@@ -2646,6 +2738,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Новая папка с этим чатом, затем поиск похожих чатов"
+          }
+        }
+      }
+    },
+    "A program on this Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Программа на этом Mac"
+          }
+        }
+      }
+    },
+    "A separate profile: the bot only reaches what you sign in to there.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отдельный профиль: бот видит только то, во что вы войдёте в нём."
           }
         }
       }
@@ -2810,6 +2922,46 @@
         }
       }
     },
+    "Add Firefox": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить Firefox"
+          }
+        }
+      }
+    },
+    "Add Firefox…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить Firefox…"
+          }
+        }
+      }
+    },
+    "Add Server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сервер"
+          }
+        }
+      }
+    },
+    "Add Server…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сервер…"
+          }
+        }
+      }
+    },
     "Add a Slack Workspace": {
       "localizations": {
         "ru": {
@@ -2906,6 +3058,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Добавлено: %@"
+          }
+        }
+      }
+    },
+    "Added: %@.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавлено: %@."
+          }
+        }
+      }
+    },
+    "Address": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адрес"
           }
         }
       }
@@ -3302,6 +3474,16 @@
         }
       }
     },
+    "Arguments": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аргументы"
+          }
+        }
+      }
+    },
     "As written": {
       "localizations": {
         "ru": {
@@ -3504,6 +3686,16 @@
         }
       }
     },
+    "Authorization: Bearer …": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorization: Bearer …"
+          }
+        }
+      }
+    },
     "Automatically check for updates": {
       "localizations": {
         "ru": {
@@ -3580,6 +3772,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Основано на"
+          }
+        }
+      }
+    },
+    "Basic": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Базовые"
           }
         }
       }
@@ -3954,6 +4156,16 @@
         }
       }
     },
+    "Check Again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить снова"
+          }
+        }
+      }
+    },
     "Check Now": {
       "localizations": {
         "ru": {
@@ -4040,6 +4252,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Город"
+          }
+        }
+      }
+    },
+    "Claude Desktop's settings were not found on this Mac.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки Claude Desktop на этом Mac не найдены."
           }
         }
       }
@@ -4180,6 +4402,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Закрыть"
+          }
+        }
+      }
+    },
+    "Command": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Команда"
           }
         }
       }
@@ -4424,6 +4656,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скопировать код"
+          }
+        }
+      }
+    },
+    "Copy Log": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировать журнал"
           }
         }
       }
@@ -5076,6 +5318,16 @@
         }
       }
     },
+    "Developer": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для разработчика"
+          }
+        }
+      }
+    },
     "Device": {
       "localizations": {
         "ru": {
@@ -5480,12 +5732,32 @@
         }
       }
     },
+    "Edit Server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить сервер"
+          }
+        }
+      }
+    },
     "Editing your unsent message": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Правка неотправленного сообщения"
+          }
+        }
+      }
+    },
+    "Edit…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить…"
           }
         }
       }
@@ -5563,12 +5835,32 @@
         }
       }
     },
+    "Enter the command that starts it, e.g. npx.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите команду запуска, например npx."
+          }
+        }
+      }
+    },
     "Entries in your people that are bots, questions or addresses.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Записи среди людей, которые на самом деле боты, вопросы или адреса."
+          }
+        }
+      }
+    },
+    "Environment": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переменные окружения"
           }
         }
       }
@@ -5709,6 +6001,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Факты, которые кончаются раньше, чем начинаются, или датированы далёким будущим."
+          }
+        }
+      }
+    },
+    "Failed on your Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось на вашем Mac"
           }
         }
       }
@@ -5919,6 +6221,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Заканчиваю…"
+          }
+        }
+      }
+    },
+    "Firefox did not quit (a dialog may be asking something).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firefox не закрылся (возможно, он что-то спрашивает в окне)."
+          }
+        }
+      }
+    },
+    "Firefox is closed: the bot opens it with this profile when it needs it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firefox закрыт: бот откроет его с этим профилем, когда понадобится."
+          }
+        }
+      }
+    },
+    "Firefox is not installed.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firefox не установлен."
+          }
+        }
+      }
+    },
+    "Firefox is open for remote control.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firefox открыт для удалённого управления."
+          }
+        }
+      }
+    },
+    "Firefox is open without remote control. Reopen it once; your windows and tabs come back.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firefox открыт без удалённого управления. Перезапустите его один раз — окна и вкладки вернутся."
           }
         }
       }
@@ -6307,6 +6659,16 @@
         }
       }
     },
+    "Get Firefox": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачать Firefox"
+          }
+        }
+      }
+    },
     "Getting ready…": {
       "localizations": {
         "ru": {
@@ -6333,6 +6695,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Получаю голос… (нажмите, чтобы отменить)"
+          }
+        }
+      }
+    },
+    "Give it a name.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дайте ему имя."
           }
         }
       }
@@ -6533,6 +6905,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "С файлом"
+          }
+        }
+      }
+    },
+    "Headers": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заголовки"
           }
         }
       }
@@ -6791,6 +7173,16 @@
         }
       }
     },
+    "Import from Claude Desktop": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт из Claude Desktop"
+          }
+        }
+      }
+    },
     "Important": {
       "localizations": {
         "ru": {
@@ -6921,6 +7313,36 @@
         }
       }
     },
+    "Install Firefox (firefox.com), then Start.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установите Firefox (firefox.com) и нажмите «Запустить»."
+          }
+        }
+      }
+    },
+    "Install Node.js 20.19 or newer (brew install node, or nodejs.org), then Start.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установите Node.js 20.19 или новее (brew install node или nodejs.org) и нажмите «Запустить»."
+          }
+        }
+      }
+    },
+    "Install Node.js 20.19 or newer: brew install node, or nodejs.org": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установите Node.js 20.19 или новее: brew install node или nodejs.org"
+          }
+        }
+      }
+    },
     "Issues": {
       "localizations": {
         "ru": {
@@ -6937,6 +7359,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Оно будет удалено из чата на всех ваших устройствах."
+          }
+        }
+      }
+    },
+    "It stops, and the bot can no longer use its tools.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Он остановится, и бот больше не сможет пользоваться его инструментами."
           }
         }
       }
@@ -7037,6 +7469,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "К группе"
+          }
+        }
+      }
+    },
+    "KEY=value, one per line": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "КЛЮЧ=значение, по одному в строке"
           }
         }
       }
@@ -7439,6 +7881,16 @@
         }
       }
     },
+    "Left out: %@.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено: %@."
+          }
+        }
+      }
+    },
     "Legend": {
       "localizations": {
         "ru": {
@@ -7691,6 +8143,26 @@
         }
       }
     },
+    "Local tools": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальные инструменты"
+          }
+        }
+      }
+    },
+    "Local tools are off": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальные инструменты выключены"
+          }
+        }
+      }
+    },
     "Locations": {
       "localizations": {
         "ru": {
@@ -7721,12 +8193,32 @@
         }
       }
     },
+    "Log": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал"
+          }
+        }
+      }
+    },
     "Logins": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Входы"
+          }
+        }
+      }
+    },
+    "Looking…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ищу…"
           }
         }
       }
@@ -8778,6 +9270,16 @@
         }
       }
     },
+    "No local tools yet. Add Firefox to let the bot browse in your Firefox.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальных инструментов пока нет. Добавьте Firefox, чтобы бот мог пользоваться вашим Firefox."
+          }
+        }
+      }
+    },
     "No longer on the server": {
       "localizations": {
         "ru": {
@@ -9026,6 +9528,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Никто из тех, с кем вы общаетесь, не общается с ними."
+          }
+        }
+      }
+    },
+    "Node.js": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node.js"
+          }
+        }
+      }
+    },
+    "Node.js %@ is too old: 20.19 or newer is needed": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node.js %@ слишком старый: нужен 20.19 или новее"
+          }
+        }
+      }
+    },
+    "Node.js %@ is too old: install 20.19 or newer (brew upgrade node), then Start.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node.js %@ слишком старый: установите 20.19 или новее (brew upgrade node) и нажмите «Запустить»."
           }
         }
       }
@@ -9370,12 +9902,32 @@
         }
       }
     },
+    "Nothing logged yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В журнале пока пусто."
+          }
+        }
+      }
+    },
     "Nothing new": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Ничего нового"
+          }
+        }
+      }
+    },
+    "Nothing new to add.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нового нечего добавить."
           }
         }
       }
@@ -9480,6 +10032,16 @@
         }
       }
     },
+    "Off": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключено"
+          }
+        }
+      }
+    },
     "Off in System Settings": {
       "localizations": {
         "ru": {
@@ -9526,6 +10088,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Включено"
+          }
+        }
+      }
+    },
+    "On your Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На вашем Mac"
           }
         }
       }
@@ -9600,6 +10172,16 @@
         }
       }
     },
+    "Only servers on this Mac: http://127.0.0.1:… or http://localhost:…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только серверы на этом Mac: http://127.0.0.1:… или http://localhost:…"
+          }
+        }
+      }
+    },
     "Only the owner can see this.": {
       "localizations": {
         "ru": {
@@ -9646,6 +10228,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть чат"
+          }
+        }
+      }
+    },
+    "Open Firefox": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть Firefox"
           }
         }
       }
@@ -10470,6 +11062,26 @@
         }
       }
     },
+    "Profile": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Профиль"
+          }
+        }
+      }
+    },
+    "Programs on this Mac the bot can use while Suslik is running. What it runs shows under its reply and in the call log.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Программы на этом Mac, которыми бот может пользоваться, пока Суслик запущен. Что он запускал, видно под его ответом и в журнале вызовов."
+          }
+        }
+      }
+    },
     "Pulse": {
       "localizations": {
         "ru": {
@@ -10546,6 +11158,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Завершить"
+          }
+        }
+      }
+    },
+    "Ran on your Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выполнено на вашем Mac"
           }
         }
       }
@@ -10832,6 +11454,16 @@
         }
       }
     },
+    "Remove %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@?"
+          }
+        }
+      }
+    },
     "Remove a Permission": {
       "localizations": {
         "ru": {
@@ -11022,6 +11654,16 @@
         }
       }
     },
+    "Reopen Firefox": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перезапустить Firefox"
+          }
+        }
+      }
+    },
     "Replace Card…": {
       "localizations": {
         "ru": {
@@ -11102,6 +11744,16 @@
         }
       }
     },
+    "Restart": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перезапустить"
+          }
+        }
+      }
+    },
     "Resume": {
       "localizations": {
         "ru": {
@@ -11178,6 +11830,68 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нажмите на сообщение правой кнопкой и выберите «В избранное»."
+          }
+        }
+      }
+    },
+    "Running · %lld tools": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Running · %lld tool"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Running · %lld tools"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Работает · %lld инструмента"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Работает · %lld инструментов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Работает · %lld инструмент"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Работает · %lld инструмента"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Runs as": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск"
           }
         }
       }
@@ -11974,12 +12688,42 @@
         }
       }
     },
+    "Separate": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отдельный"
+          }
+        }
+      }
+    },
+    "Separate Suslik profile": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отдельный профиль Суслика"
+          }
+        }
+      }
+    },
     "Server": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Сервер"
+          }
+        }
+      }
+    },
+    "Servers": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Серверы"
           }
         }
       }
@@ -12190,6 +12934,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Показать"
+          }
+        }
+      }
+    },
+    "Show Call Log": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать журнал вызовов"
           }
         }
       }
@@ -12574,6 +13328,16 @@
         }
       }
     },
+    "Slim": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Минимум"
+          }
+        }
+      }
+    },
     "Smaller": {
       "localizations": {
         "ru": {
@@ -12714,6 +13478,16 @@
         }
       }
     },
+    "Start": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить"
+          }
+        }
+      }
+    },
     "Start Chat": {
       "localizations": {
         "ru": {
@@ -12734,12 +13508,32 @@
         }
       }
     },
+    "Start with Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускать вместе с Сусликом"
+          }
+        }
+      }
+    },
     "Starting…": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Начинает…"
+          }
+        }
+      }
+    },
+    "Starts by hand": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск вручную"
           }
         }
       }
@@ -12864,12 +13658,42 @@
         }
       }
     },
+    "Stopped": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановлен"
+          }
+        }
+      }
+    },
     "Stopped · %@": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Остановлено · %@"
+          }
+        }
+      }
+    },
+    "Stopped: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановлен: %@"
+          }
+        }
+      }
+    },
+    "Stopped: %@ · starting again %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановлен: %1$@ · снова запустится %2$@"
           }
         }
       }
@@ -13143,6 +13967,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удаётся воспроизвести звук"
+          }
+        }
+      }
+    },
+    "The bot browses with Mozilla's Firefox MCP.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бот пользуется браузером через Firefox MCP от Mozilla."
           }
         }
       }
@@ -13833,6 +14667,68 @@
           "stringUnit": {
             "state": "translated",
             "value": "Слишком много изменений; попробуйте через %lld с."
+          }
+        }
+      }
+    },
+    "Tools": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Инструменты"
+          }
+        }
+      }
+    },
+    "Tools (%lld)": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tools (%lld)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tools (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Инструменты (%lld)"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Инструменты (%lld)"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Инструменты (%lld)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Инструменты (%lld)"
+                }
+              }
+            }
           }
         }
       }
@@ -14913,6 +15809,26 @@
         }
       }
     },
+    "Without a window (headless)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без окна (headless)"
+          }
+        }
+      }
+    },
+    "Working folder": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рабочая папка"
+          }
+        }
+      }
+    },
     "Working for %@": {
       "localizations": {
         "ru": {
@@ -15159,6 +16075,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ваше название; предложено: %@"
+          }
+        }
+      }
+    },
+    "Your own profile: the bot acts in everything you're signed in to, and while remote control is on, sites can tell Firefox is automated.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш собственный профиль: бот действует везде, где вы вошли, а пока включено удалённое управление, сайты видят, что Firefox управляется автоматически."
           }
         }
       }
@@ -15969,12 +16895,32 @@
         }
       }
     },
+    "one per line": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "по одному в строке"
+          }
+        }
+      }
+    },
     "only named together": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "только упомянуты вместе"
+          }
+        }
+      }
+    },
+    "optional": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "необязательно"
           }
         }
       }

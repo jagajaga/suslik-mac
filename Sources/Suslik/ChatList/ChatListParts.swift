@@ -68,6 +68,8 @@ enum RowPart: Hashable {
   case caret
   case card(Card)
   case widget
+  /// What the bot ran on this Mac during the turn (feature: local_mcp.activity).
+  case localTools([LocalToolRun])
   case sources([SourceLink])
   case answer
   case meta
@@ -84,6 +86,7 @@ enum RowPart: Hashable {
     case .caret: "ca"
     case .card(let c): "cd\(c.hashValue)"
     case .widget: "wi"
+    case .localTools(let r): "lt\(r.hashValue)"
     case .sources(let s): "so\(s.hashValue)"
     case .answer: "an"
     case .meta: "me"
@@ -116,6 +119,7 @@ extension RowModel {
         if m.streaming { out.append(.caret) }
         if let card = m.card, !m.streaming { out.append(.card(card)) }
         if !m.streaming, WidgetInfo(m.widget) != nil { out.append(.widget) }
+        if !m.streaming, !m.localTools.isEmpty { out.append(.localTools(m.localTools)) }
         let sources = m.streaming ? [] : Markdown.sources(m.text)
         if !sources.isEmpty { out.append(.sources(sources)) }
         if !m.streaming, m.id > 0 { out.append(.answer) }
@@ -215,6 +219,8 @@ struct RowPartsView: View {
       CardView(card: card, chatId: model.chat.id, store: store).id(card.id + card.state)
     case .widget:
       if let w = WidgetInfo(m.widget) { WidgetBlock(info: w, chatId: model.chat.id, store: store) }
+    case .localTools(let runs):
+      LocalToolsLines(runs: runs)
     case .sources(let s):
       SourceChips(sources: s)
     case .answer:

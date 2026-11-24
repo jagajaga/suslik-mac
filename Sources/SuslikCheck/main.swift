@@ -63,6 +63,123 @@ final class FileKeySigner: SecretsSigner, @unchecked Sendable {
   func forget() async {}
 }
 
+// feature: local_mcp.relay
+// This Mac's local tools through the app's own host and bridge (the design notes), Firefox first:
+//   [SUSLIK_FIREFOX_APP=…/Firefox.app] [SUSLIK_FIREFOX_HEADLESS=1] swift run SuslikCheck --local-tools [--profile DIR | --separate]
+//       runs Firefox MCP here and checks it alone: tools listed, example.com opened, its title read
+//   SUSLIK_SERVER=… SUSLIK_TOKEN_FILE=… swift run SuslikCheck --local-tools --serve SECONDS [--profile DIR | --separate]
+//       then offers the tools to that server on the live stream (an owner session) and answers the bot's calls
+//   --profile DIR: "his own" profile: Firefox is opened with it and remote control (firefox-mcp --connect-existing);
+//   --separate: firefox-mcp starts Firefox itself with a separate profile. --expect-reopen: Firefox is open with the profile
+//   but without remote control; the check reopens it.
+if CommandLine.arguments.contains("--local-tools") {
+  let a = CommandLine.arguments
+  func value(_ flag: String) -> String? { a.firstIndex(of: flag).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent("suslik-local-tools-check-\(ProcessInfo.processInfo.processIdentifier)")
+  let headless = env["SUSLIK_FIREFOX_HEADLESS"] == "1"
+  let (host, bridgeBox) = await MainActor.run { () -> (LocalToolsHost, Box) in
+    let h = LocalToolsHost(folder: folder)
+    h.firefoxControl = ProcessFirefox(headless: headless)
+    return (h, Box())
+  }
+  let profile = value("--profile")
+  await MainActor.run {
+    host.add(LocalServerConfig(id: "firefox", name: "Firefox", firefox: FirefoxSettings(profilePath: a.contains("--separate") ? nil : profile,
+                                                                                   profileName: profile == nil ? "Separate" : "check", headless: headless)))
+  }
+  var running = false
+  for _ in 0..<720 {
+    let st = await MainActor.run { host.runtime["firefox"]?.status }
+    if st == .running { running = true; break }
+    if case .waiting(let why)? = st { step("firefox-mcp starts", false, why) }
+    try? await Task.sleep(for: .milliseconds(250))
+  }
+  let logTail = await MainActor.run { host.runtime["firefox"]?.log.suffix(8).map(\.text).joined(separator: " | ") ?? "" }
+  step("firefox-mcp starts", running, logTail)
+  let tools = await MainActor.run { host.runtime["firefox"]?.tools.map(\.name) ?? [] }
+  step("tools listed", tools.contains("navigate_page"), "\(tools.count): \(tools.joined(separator: ", "))")
+  if a.contains("--expect-reopen") {
+    // Firefox was started by hand without remote control: the bot is told to ask; Reopen brings it back with it.
+    let refused = await host.call(server: "firefox", tool: "list_pages", arguments: .object([:]))
+    step("a Firefox without remote control is not used", refused.isError && refused.text.contains("Reopen Firefox"), refused.text)
+    do { try await host.reopenFirefox() } catch { step("reopen Firefox", false, error.localizedDescription) }
+    let state = await MainActor.run { host.firefoxState }
+    step("reopen Firefox", state == .ready, "\(state)")
+  }
+  if !a.contains("--serve") {
+    let nav = await host.call(server: "firefox", tool: "navigate_page", arguments: .object(["url": .string("https://example.com")]))
+    step("navigate to example.com", !nav.isError, String(nav.text.prefix(200)))
+    let title = await host.call(server: "firefox", tool: "evaluate_script", arguments: .object(["function": .string("() => document.title")]))
+    step("read the title", title.text.contains("Example Domain"), String(title.text.prefix(200)))
+  } else {
+    guard let server = env["SUSLIK_SERVER"], let file = env["SUSLIK_TOKEN_FILE"],
+          let token = try? String(contentsOfFile: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) else {
+      print("set SUSLIK_SERVER and SUSLIK_TOKEN_FILE"); exit(2)
+    }
+    let api = GatewayClient(server: server, token: token)
+    let seconds = Double(value("--serve") ?? "600") ?? 600
+    let log = CallLog(url: folder.appendingPathComponent("calls.jsonl"))
+    await MainActor.run {
+      bridgeBox.bridge = LocalToolsBridge(host: host, log: log) { m in
+        if m["type"] as? String == "mcp.result" { print("     → result \(m["callId"] ?? "") error=\(m["isError"] ?? "") \(m["summary"] ?? "")") }
+        return api.sendLive(m)
+      }
+    }
+    let serve = Task {
+      while !Task.isCancelled {
+        do {
+          for try await ev in api.events() {
+            switch ev {
+            case .mcpHello: print("ok   live stream: the server takes this Mac's tools"); await MainActor.run { bridgeBox.bridge?.liveConnected() }
+            case .mcpCall(let c): print("     ← call \(c.callId) \(c.server)/\(c.tool) \(c.arguments.data().count) bytes, chat \(c.chatTitle ?? "-")"); await MainActor.run { bridgeBox.bridge?.handle(c) }
+            case .mcpCancel(let id): await MainActor.run { bridgeBox.bridge?.cancel(id) }
+            default: break
+            }
+          }
+        } catch { print("     live stream ended: \(error.localizedDescription); reconnecting") }
+        await MainActor.run { bridgeBox.bridge?.liveDisconnected() }
+        try? await Task.sleep(for: .seconds(2))
+      }
+    }
+    print("ok   serving for \(Int(seconds)) s")
+    try? await Task.sleep(for: .seconds(seconds))
+    serve.cancel()
+    let entries = log.entries()
+    print("ok   \(entries.count) calls: " + entries.map { "\($0.tool) \($0.ok ? "ok" : "failed") \($0.ms) ms" }.joined(separator: ", "))
+  }
+  await MainActor.run { host.stopAll() }
+  try? await Task.sleep(for: .seconds(4))
+  exit(0)
+}
+
+@MainActor final class Box { var bridge: LocalToolsBridge? }
+
+/// Firefox for the check, as a plain process (no screen session here: headless).
+struct ProcessFirefox: FirefoxControl {
+  let headless: Bool
+  private func pids() -> [Int32] {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    p.arguments = ["-f", "Firefox.app/Contents/MacOS/firefox"]
+    let out = Pipe(); p.standardOutput = out
+    try? p.run(); p.waitUntilExit()
+    return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").compactMap { Int32($0) }
+  }
+  func isRunning() async -> Bool { !pids().isEmpty }
+  func open(app: String, arguments: [String]) async throws {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: Firefox.binary(inApp: app))
+    p.arguments = arguments + (headless ? ["--headless"] : [])
+    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    try p.run()
+  }
+  func quit(timeout: Double) async -> Bool {
+    for pid in pids() { kill(pid, SIGTERM) }
+    for _ in 0..<Int(timeout * 4) { if pids().isEmpty { return true }; try? await Task.sleep(for: .milliseconds(250)) }
+    return false
+  }
+}
+
 if CommandLine.arguments.contains("--secrets") {
   guard let server = env["SUSLIK_SERVER"], let file = env["SUSLIK_TOKEN_FILE"], let keyFile = env["SUSLIK_SECRETS_KEY"],
         let token = try? String(contentsOfFile: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty,

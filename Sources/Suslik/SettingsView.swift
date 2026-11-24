@@ -29,6 +29,12 @@ struct SettingsView: View {
           .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
         }
       }
+      // feature: local_mcp.host
+      Tab("Tools", systemImage: "wrench.and.screwdriver", value: SettingsTab.tools) {
+        LocalToolsSettings(host: LocalTools.shared.host, callLog: LocalTools.shared.callLog)
+          .formStyle(.grouped)
+          .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
+      }
       Tab("Advanced", systemImage: "gearshape.2", value: SettingsTab.advanced) { AdvancedSettings(model: model).page(400) }
     }
     .task(id: model.store?.session.token) {
