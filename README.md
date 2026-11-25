@@ -1,8 +1,12 @@
 # Suslik for macOS
 
 Native SwiftUI client (macOS 26+) for Suslik, a personal assistant you talk to in chats: it answers, streams its work,
-shows cards to approve, and keeps your meetings, notes, people and files searchable. The app talks to a Suslik gateway
-(a separate server, not public yet); without one it runs in a self-contained demo mode with an invented cast.
+shows cards to approve, and keeps your meetings, notes, people and files searchable. The app talks to a Suslik server:
+the gateway in `suslik/` of [jagajaga/suslik](https://github.com/jagajaga/suslik), the monorepo that also holds the
+assistant stack and the setup page. Without a server it runs in a self-contained demo mode with an invented cast.
+
+Suslik is three repositories: `jagajaga/suslik` (the server and everything it runs), `jagajaga/suslik-android` (the
+Android app) and this one (the Mac app). How the pieces fit together: [the system architecture](https://github.com/jagajaga/suslik/blob/main/docs/ARCHITECTURE.md).
 
 **Status:** work in progress. The app and the gateway change together and without notice; there is no stable API for
 other servers yet.
@@ -32,9 +36,11 @@ GPL. This repository's own code is GPL-2.0-or-later; the app links Telegram's GP
 the app as built is distributed under GPL-2.0-only. Full text in [LICENSE](LICENSE); vendored components and their
 licences (Sparkle: MIT) in [NOTICE](NOTICE).
 
-## Publishing, signing and notarization (the author's setup)
+## CI, publishing, signing and notarization (the author's setup)
 
-How `main` is published as a Sparkle update, the signing and notarization secrets, and the self-hosted runners are in
+CI runs only on self-hosted runners on the project's Mac builder (label `suslik-mac`), never on GitHub-hosted ones, and
+never for a fork's pull request; `ci.yml`'s job **CI verdict** is the one check a merge waits for. How `main` is
+published as a Sparkle update, the signing and notarization secrets, and the runners are in
 [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 ## Scroll benchmark
@@ -76,4 +82,22 @@ jagajaga/suslik, next to the server (not public yet; rules: its `suslik/docs/FEA
 - New or changed feature: update `suslik/features.yml` in jagajaga/suslik first, then `scripts/sync-features.sh` here
   (`SUSLIK_SERVER_DIR=<jagajaga/suslik checkout>` to sync from a local branch), add the markers, commit both.
 - `scripts/parity-report` prints what each app lacks.
+
+Where this app stands (generated from `features.yml` by `scripts/docs_check.py --write`):
+
+<!-- generated:features -->
+| Status on this app | Features |
+|---|---|
+| done | 108 |
+| partial | 3 |
+| missing | 5 |
+
+116 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
+<!-- /generated:features -->
+
+## Docs follow the code
+
+`scripts/docs_check.py` fails when a generated table in the docs differs from the code, a relative link or `#anchor`
+does not resolve, or a repository path named in backticks does not exist; `python3 scripts/docs_check.py --write`
+regenerates the tables, and `python3 scripts/test_docs_check.py` is its self-test.
 

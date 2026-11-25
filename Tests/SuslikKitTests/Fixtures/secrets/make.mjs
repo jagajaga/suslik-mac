@@ -1,6 +1,6 @@
 // Golden vector for the Mac app's Secrets signing (golden.json): a FAKE key, fixed, checked with the gateway's own
-// verifySignature and keyId (jagajaga/suslik-gateway src/secrets.js).
-//   GATEWAY=<suslik-gateway checkout> node make.mjs '<payload>' [<signature made by the Mac app's code>]
+// verifySignature and keyId (jagajaga/suslik suslik/src/secrets.js).
+//   GATEWAY=<jagajaga/suslik checkout>/suslik node make.mjs '<payload>' [<signature made by the Mac app's code>]
 // The Mac's signature: SUSLIK_GOLDEN_SIG=/tmp/sig swift test --filter spkiAndKeyIdAreTheGateways
 import crypto from 'node:crypto';
 const { verifySignature, keyId } = await import(`${process.env.GATEWAY}/src/secrets.js`);
