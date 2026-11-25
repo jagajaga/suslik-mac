@@ -40,12 +40,14 @@ DOCS_FILES = {"LICENSE", "NOTICE"}
 LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
                "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
                "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", ".gitignore"}
-# Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt).
+# Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
+                ".github/workflows/local-setup.yml",
                 "scripts/looks.sh", "scripts/screen-session.sh"}
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
 BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/", "Sources/Suslik/Resources/",
                    "scripts/bundle.sh", "scripts/defaults.sh", "scripts/next-version.sh", "scripts/publish.sh",
+                   "scripts/sign-lib.sh", "scripts/notarize.sh", "scripts/github-release.sh",
                    "scripts/make-icon.swift", "VERSION")
 
 

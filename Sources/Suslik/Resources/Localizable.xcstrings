@@ -155,6 +155,16 @@
         }
       }
     },
+    "%@ did not finish": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» не завершился"
+          }
+        }
+      }
+    },
     "%@ entities · %@ facts · %@ episodes · %@ chats and threads": {
       "localizations": {
         "ru": {
@@ -251,6 +261,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ отстаёт"
+          }
+        }
+      }
+    },
+    "%@ is installed. Suslik still uses its own small Linux system, because its server needs Linux.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ установлен. Суслик всё равно использует собственную небольшую систему Linux: его серверу нужен Linux."
           }
         }
       }
@@ -483,6 +503,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld GB of disk is free; Suslik needs 6 GB to install.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На диске свободно %lld ГБ; для установки Суслику нужно 6 ГБ."
           }
         }
       }
@@ -3226,6 +3256,16 @@
         }
       }
     },
+    "A field has a character that cannot be used: a quote, $, backslash or a line break.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В одном из полей есть недопустимый символ: кавычка, $, обратная косая черта или перевод строки."
+          }
+        }
+      }
+    },
     "A field is too long.": {
       "localizations": {
         "ru": {
@@ -3858,6 +3898,16 @@
         }
       }
     },
+    "Allow the public address": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешите публичный адрес"
+          }
+        }
+      }
+    },
     "Allowed": {
       "localizations": {
         "ru": {
@@ -4036,6 +4086,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ответ сохранён"
+          }
+        }
+      }
+    },
+    "Anthropic API key": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ Anthropic API"
+          }
+        }
+      }
+    },
+    "Anthropic API key (Claude)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ Anthropic API (Claude)"
           }
         }
       }
@@ -4534,6 +4604,16 @@
         }
       }
     },
+    "Before Suslik downloads anything": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прежде чем Суслик что-либо скачает"
+          }
+        }
+      }
+    },
     "Behind": {
       "localizations": {
         "ru": {
@@ -4942,6 +5022,16 @@
         }
       }
     },
+    "ChatGPT subscription": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписка ChatGPT"
+          }
+        }
+      }
+    },
     "Chats": {
       "localizations": {
         "ru": {
@@ -4982,6 +5072,16 @@
         }
       }
     },
+    "Checking this Mac…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю этот Mac…"
+          }
+        }
+      }
+    },
     "Choose": {
       "localizations": {
         "ru": {
@@ -4998,6 +5098,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выбрать другую папку"
+          }
+        }
+      }
+    },
+    "Choose a time zone.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите часовой пояс."
           }
         }
       }
@@ -5094,6 +5204,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Настройки Claude Desktop на этом Mac не найдены."
+          }
+        }
+      }
+    },
+    "Claude subscription": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписка Claude"
           }
         }
       }
@@ -5350,6 +5470,26 @@
         }
       }
     },
+    "Connect a Device": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить устройство"
+          }
+        }
+      }
+    },
+    "Connect a Device…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить устройство…"
+          }
+        }
+      }
+    },
     "Connect a Google Account": {
       "localizations": {
         "ru": {
@@ -5366,6 +5506,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подключить в браузере…"
+          }
+        }
+      }
+    },
+    "Connect your phone": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите телефон"
           }
         }
       }
@@ -5406,6 +5556,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Контакты"
+          }
+        }
+      }
+    },
+    "Container runtime": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Среда контейнеров"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить"
+          }
+        }
+      }
+    },
+    "Continue Setup": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить настройку"
           }
         }
       }
@@ -5688,6 +5868,16 @@
         }
       }
     },
+    "Could not check the key now; it will be used as typed.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас не удалось проверить ключ; он будет использован как введён."
+          }
+        }
+      }
+    },
     "Could not hear the call (%@: %lld).": {
       "localizations": {
         "ru": {
@@ -5790,6 +5980,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось остановить"
+          }
+        }
+      }
+    },
+    "Could not write a file in the Linux system.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось записать файл в системе Linux."
           }
         }
       }
@@ -5910,6 +6110,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Данные по: %@. Активный день — день, когда с человеком было сообщение, письмо или встреча."
+          }
+        }
+      }
+    },
+    "Database": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "База данных"
           }
         }
       }
@@ -6526,6 +6736,16 @@
         }
       }
     },
+    "Docker could not be prepared in the Linux system.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подготовить Docker в системе Linux."
+          }
+        }
+      }
+    },
     "Document": {
       "localizations": {
         "ru": {
@@ -6616,6 +6836,26 @@
         }
       }
     },
+    "Download Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка Суслика"
+          }
+        }
+      }
+    },
+    "Download and Continue": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачать и продолжить"
+          }
+        }
+      }
+    },
     "Download files automatically": {
       "localizations": {
         "ru": {
@@ -6632,6 +6872,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скачанные файлы и картинки на этом Mac. Чаты и сообщения хранятся на вашем сервере и не затрагиваются."
+          }
+        }
+      }
+    },
+    "Downloading %lld%%": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка: %lld%%"
           }
         }
       }
@@ -6809,12 +7059,42 @@
         }
       }
     },
+    "Enter the API key.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите ключ API."
+          }
+        }
+      }
+    },
     "Enter the command that starts it, e.g. npx.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Введите команду запуска, например npx."
+          }
+        }
+      }
+    },
+    "Enter the monthly limit as a whole number of US dollars.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите месячный лимит целым числом долларов США."
+          }
+        }
+      }
+    },
+    "Enter your name.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите ваше имя."
           }
         }
       }
@@ -7653,6 +7933,26 @@
         }
       }
     },
+    "Get the Android app": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение для Android"
+          }
+        }
+      }
+    },
+    "Getting a code…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получаю код…"
+          }
+        }
+      }
+    },
     "Getting ready…": {
       "localizations": {
         "ru": {
@@ -8137,6 +8437,16 @@
         }
       }
     },
+    "I saved these": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Я сохранил(а)"
+          }
+        }
+      }
+    },
     "Image": {
       "localizations": {
         "ru": {
@@ -8293,6 +8603,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Инспектор"
+          }
+        }
+      }
+    },
+    "Install": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка"
           }
         }
       }
@@ -8467,12 +8787,62 @@
         }
       }
     },
+    "Keep Suslik running": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы Суслик работал"
+          }
+        }
+      }
+    },
+    "Keep this Mac awake and online while Suslik sets up.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не давайте этому Mac уснуть и не отключайте интернет, пока Суслик настраивается."
+          }
+        }
+      }
+    },
+    "Keep this Mac awake and online.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не давайте этому Mac уснуть и не отключайте интернет."
+          }
+        }
+      }
+    },
+    "Keep this Mac awake while Suslik runs": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не давать этому Mac засыпать, пока работает Суслик"
+          }
+        }
+      }
+    },
     "Key points": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Главное"
+          }
+        }
+      }
+    },
+    "Keys": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи"
           }
         }
       }
@@ -8911,6 +9281,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Возможные дубликаты"
+          }
+        }
+      }
+    },
+    "Limit in USD": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лимит в долларах"
           }
         }
       }
@@ -9880,6 +10260,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Новый чат об этих чатах"
+          }
+        }
+      }
+    },
+    "New Code": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый код"
           }
         }
       }
@@ -11164,6 +11554,16 @@
         }
       }
     },
+    "Only https downloads are allowed.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачивать можно только по https."
+          }
+        }
+      }
+    },
     "Only named together": {
       "localizations": {
         "ru": {
@@ -11230,6 +11630,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть: %@"
+          }
+        }
+      }
+    },
+    "Open Again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть снова"
           }
         }
       }
@@ -11474,6 +11884,16 @@
         }
       }
     },
+    "Open this link on your Android phone to install Suslik.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте эту ссылку на телефоне с Android, чтобы установить Суслика."
+          }
+        }
+      }
+    },
     "Open this voice or its meeting": {
       "localizations": {
         "ru": {
@@ -11500,6 +11920,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть «%@»"
+          }
+        }
+      }
+    },
+    "OpenAI API key": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ OpenAI API"
           }
         }
       }
@@ -11630,6 +12060,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Пароль"
+          }
+        }
+      }
+    },
+    "Paste the code Claude shows": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставьте код, который показывает Claude"
           }
         }
       }
@@ -12054,6 +12494,16 @@
         }
       }
     },
+    "Prepare Docker": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка Docker"
+          }
+        }
+      }
+    },
     "Previous": {
       "localizations": {
         "ru": {
@@ -12160,6 +12610,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Собираю, что знает Суслик…"
+          }
+        }
+      }
+    },
+    "QR code for your authenticator app": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-код для приложения-аутентификатора"
+          }
+        }
+      }
+    },
+    "QR code to sign in on your phone": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-код для входа на телефоне"
           }
         }
       }
@@ -12404,6 +12874,16 @@
         }
       }
     },
+    "Refusing an unsafe path in the Linux system.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Небезопасный путь в системе Linux отклонён."
+          }
+        }
+      }
+    },
     "Relabelled %lld recordings": {
       "localizations": {
         "en": {
@@ -12492,6 +12972,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить %@?"
+          }
+        }
+      }
+    },
+    "Remove Suslik from This Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить Суслика с этого Mac"
+          }
+        }
+      }
+    },
+    "Remove Suslik from This Mac?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить Суслика с этого Mac?"
+          }
+        }
+      }
+    },
+    "Remove Suslik from This Mac…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить Суслика с этого Mac…"
           }
         }
       }
@@ -12862,6 +13372,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нажмите на сообщение правой кнопкой и выберите «В избранное»."
+          }
+        }
+      }
+    },
+    "Run Suslik on This Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить Суслика на этом Mac"
+          }
+        }
+      }
+    },
+    "Run Suslik on This Mac…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить Суслика на этом Mac…"
+          }
+        }
+      }
+    },
+    "Running": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Работает"
+          }
+        }
+      }
+    },
+    "Running at %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Работает по адресу %@"
           }
         }
       }
@@ -13242,6 +13792,16 @@
         }
       }
     },
+    "Save these now. They are shown only once and are how you get back in if you lose your devices.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраните это сейчас. Это показывается только один раз, и именно так вы войдёте снова, если потеряете устройства."
+          }
+        }
+      }
+    },
     "Save this meeting's summary and transcript as a Markdown file": {
       "localizations": {
         "ru": {
@@ -13348,6 +13908,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Произнести вопрос вместо набора"
+          }
+        }
+      }
+    },
+    "Scan the code with an authenticator app, and enter the 6 digits it shows when you sign in.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отсканируйте код приложением-аутентификатором и вводите 6 цифр, которые оно показывает, когда входите."
+          }
+        }
+      }
+    },
+    "Scan with your phone's camera, then tap Open in Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Наведите камеру телефона и нажмите «Открыть в Суслике»"
+          }
+        }
+      }
+    },
+    "Scan with your phone's camera, then tap Open in Suslik. Or open this link on the device.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Наведите камеру телефона и нажмите «Открыть в Суслике». Или откройте эту ссылку на устройстве."
           }
         }
       }
@@ -13662,6 +14252,16 @@
         }
       }
     },
+    "Secure public address": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Защищённый публичный адрес"
+          }
+        }
+      }
+    },
     "Select": {
       "localizations": {
         "ru": {
@@ -13862,6 +14462,16 @@
         }
       }
     },
+    "Set Up Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить Суслика"
+          }
+        }
+      }
+    },
     "Set Up This Mac": {
       "localizations": {
         "ru": {
@@ -13908,6 +14518,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сначала настройте этот Mac."
+          }
+        }
+      }
+    },
+    "Setting up Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройка Суслика"
+          }
+        }
+      }
+    },
+    "Setup did not finish": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройка не завершилась"
+          }
+        }
+      }
+    },
+    "Setup lost its answers. Remove Suslik from this Mac and set it up again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройка потеряла ваши ответы. Удалите Суслика с этого Mac и настройте его заново."
           }
         }
       }
@@ -14138,6 +14778,16 @@
         }
       }
     },
+    "Show a New Code": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать новый код"
+          }
+        }
+      }
+    },
     "Show all %lld": {
       "localizations": {
         "ru": {
@@ -14278,6 +14928,26 @@
         }
       }
     },
+    "Sign In to %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти в %@"
+          }
+        }
+      }
+    },
+    "Sign In with This Link": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти по этой ссылке"
+          }
+        }
+      }
+    },
     "Sign In…": {
       "localizations": {
         "ru": {
@@ -14308,6 +14978,36 @@
         }
       }
     },
+    "Sign in to %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в %@"
+          }
+        }
+      }
+    },
+    "Sign in to %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти на %@?"
+          }
+        }
+      }
+    },
+    "Sign in to Tailscale": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в Tailscale"
+          }
+        }
+      }
+    },
     "Sign in with Google again in your browser for a fresh token (fixes an expired one; tokens of a Google app in testing expire every 7 days).": {
       "localizations": {
         "ru": {
@@ -14334,6 +15034,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выйти из Суслика на этом Mac?"
+          }
+        }
+      }
+    },
+    "Sign this Mac in to the Suslik you just set up when you are ready.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Когда будете готовы, войдите этим Mac в Суслика, которого вы только что настроили."
           }
         }
       }
@@ -14498,6 +15208,16 @@
         }
       }
     },
+    "So your phone reaches this Mac from anywhere, Suslik gives it a secure public address through Tailscale Funnel. You will sign in to Tailscale (free) with your Apple, Google, GitHub or Microsoft account. Tailscale passes the encrypted traffic on and cannot read it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы телефон мог связаться с этим Mac откуда угодно, Суслик даёт ему защищённый публичный адрес через Tailscale Funnel. Вы войдёте в Tailscale (бесплатно) через аккаунт Apple, Google, GitHub или Microsoft. Tailscale лишь передаёт зашифрованный трафик и не может его прочитать."
+          }
+        }
+      }
+    },
     "Someone Else…": {
       "localizations": {
         "ru": {
@@ -14524,6 +15244,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Что-то пошло не так"
+          }
+        }
+      }
+    },
+    "Something went wrong (%@).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что-то пошло не так (%@)."
+          }
+        }
+      }
+    },
+    "Something went wrong.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что-то пошло не так."
           }
         }
       }
@@ -14648,6 +15388,36 @@
         }
       }
     },
+    "Start Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить Суслика"
+          }
+        }
+      }
+    },
+    "Start Suslik when I log in": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускать Суслика при входе в систему"
+          }
+        }
+      }
+    },
+    "Start Suslik's Linux system": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск системы Linux для Суслика"
+          }
+        }
+      }
+    },
     "Start with Suslik": {
       "localizations": {
         "ru": {
@@ -14744,6 +15514,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Остановить запись"
+          }
+        }
+      }
+    },
+    "Stop Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить Суслика"
           }
         }
       }
@@ -14888,6 +15668,16 @@
         }
       }
     },
+    "Subscription sign-in is not an officially supported way for other apps to use these plans. It may stop working without notice and counts against your plan's limits. API keys are the dependable choice.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход по подписке — не поддерживаемый официально способ использовать эти тарифы в других приложениях. Он может перестать работать без предупреждения и расходует лимиты вашего тарифа. Надёжный выбор — ключи API."
+          }
+        }
+      }
+    },
     "Suggest questions": {
       "localizations": {
         "ru": {
@@ -14978,6 +15768,26 @@
         }
       }
     },
+    "Suslik could not be downloaded.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось скачать Суслика."
+          }
+        }
+      }
+    },
+    "Suslik could not be removed": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось удалить Суслика"
+          }
+        }
+      }
+    },
     "Suslik files": {
       "localizations": {
         "ru": {
@@ -14988,12 +15798,112 @@
         }
       }
     },
+    "Suslik fits, but %lld GB free is tight as your data grows.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик поместится, но %lld ГБ свободного места мало: данных со временем станет больше."
+          }
+        }
+      }
+    },
+    "Suslik is installed on this Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик установлен на этом Mac"
+          }
+        }
+      }
+    },
+    "Suslik is not running on this Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик не работает на этом Mac"
+          }
+        }
+      }
+    },
+    "Suslik is running on this Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик работает на этом Mac"
+          }
+        }
+      }
+    },
+    "Suslik needs a small Linux system to run in. It will download Colima, an open-source container runtime (about %lld MB), and a Linux image (about 300 MB) into Application Support and a hidden .suslik folder in your home folder, and use up to 4 GB of memory and up to 60 GB of disk as it grows. Nothing is installed system-wide and no administrator password is needed.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслику нужна небольшая система Linux, в которой он работает. Он скачает Colima, среду контейнеров с открытым кодом (около %lld МБ), и образ Linux (около 300 МБ) в Application Support и скрытую папку .suslik в вашей домашней папке и будет использовать до 4 ГБ памяти и, по мере роста данных, до 60 ГБ диска. Ничего не устанавливается на весь компьютер, пароль администратора не нужен."
+          }
+        }
+      }
+    },
+    "Suslik on This Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик на этом Mac"
+          }
+        }
+      }
+    },
+    "Suslik runs on this Mac. While the Mac is asleep or off, Suslik does not answer, in the app or on your phone.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик работает на этом Mac. Пока Mac спит или выключен, Суслик не отвечает ни в приложении, ни на телефоне."
+          }
+        }
+      }
+    },
+    "Suslik server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер Суслика"
+          }
+        }
+      }
+    },
     "Suslik tells your server its version, the Mac's system and whether notifications can reach this Mac, so problems can be seen from there. Nothing from your chats is sent.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Суслик сообщает серверу свою версию, систему Mac и доходят ли сюда уведомления, чтобы проблемы были видны оттуда. Ничего из чатов не отправляется."
+          }
+        }
+      }
+    },
+    "Suslik was being set up on this Mac when the app stopped. Continue where it left off; if the server needs your answers again, Suslik asks for them.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик настраивался на этом Mac, когда приложение закрылось. Продолжите с того места, где он остановился; если серверу снова понадобятся ваши ответы, Суслик их спросит."
+          }
+        }
+      }
+    },
+    "Suslik will run on this Mac, in its own small Linux system. It asks you a few questions, downloads what it needs and starts itself. Your notes, chats and files stay on this Mac, and your phone can reach it through a secure address.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик будет работать на этом Mac, в собственной небольшой системе Linux. Он задаст несколько вопросов, скачает всё нужное и запустится сам. Ваши заметки, чаты и файлы остаются на этом Mac, а телефон подключается к нему по защищённому адресу."
           }
         }
       }
@@ -15014,6 +15924,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Голос системы"
+          }
+        }
+      }
+    },
+    "Tailscale Funnel was not approved in time. Approve it in the Tailscale admin page and try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale Funnel не разрешили вовремя. Разрешите его на странице администратора Tailscale и попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "Tailscale asks you once to allow Funnel for this Mac. Approve it in your browser; Suslik continues by itself.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale один раз спросит, разрешить ли Funnel для этого Mac. Подтвердите в браузере; Суслик продолжит сам."
+          }
+        }
+      }
+    },
+    "Tailscale could not be installed in the Linux system.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось установить Tailscale в системе Linux."
+          }
+        }
+      }
+    },
+    "Tailscale could not sign out.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось выйти из Tailscale."
+          }
+        }
+      }
+    },
+    "Tailscale did not report this computer's address.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale не сообщил адрес этого компьютера."
+          }
+        }
+      }
+    },
+    "Tailscale sign-in did not finish.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход в Tailscale не завершился."
           }
         }
       }
@@ -15077,6 +16047,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "CVC — 3 или 4 цифры."
+          }
+        }
+      }
+    },
+    "The Linux system could not be checked.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить систему Linux."
+          }
+        }
+      }
+    },
+    "The Linux system could not be removed.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось удалить систему Linux."
+          }
+        }
+      }
+    },
+    "The Linux system did not start.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Система Linux не запустилась."
+          }
+        }
+      }
+    },
+    "The Linux system did not stop.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Система Linux не остановилась."
+          }
+        }
+      }
+    },
+    "The answers are not complete. Go back, check them and try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответы неполные. Вернитесь, проверьте их и попробуйте ещё раз."
           }
         }
       }
@@ -15201,12 +16221,102 @@
         }
       }
     },
+    "The code could not be sent.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отправить код."
+          }
+        }
+      }
+    },
+    "The code could not be sent: the server did not answer. Try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отправить код: сервер не ответил. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
     "The code is 6 digits.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Код — 6 цифр."
+          }
+        }
+      }
+    },
+    "The code was not accepted. Copy it again from the sign-in page and send it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код не принят. Скопируйте его снова со страницы входа и отправьте."
+          }
+        }
+      }
+    },
+    "The download could not be saved.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить скачанное."
+          }
+        }
+      }
+    },
+    "The download did not contain %@.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В скачанном нет %@."
+          }
+        }
+      }
+    },
+    "The download failed (%lld).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачать не удалось (%lld)."
+          }
+        }
+      }
+    },
+    "The download failed: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачать не удалось: %@"
+          }
+        }
+      }
+    },
+    "The download of %@ could not be unpacked.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось распаковать скачанный %@."
+          }
+        }
+      }
+    },
+    "The download of %@ did not match its pinned checksum.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачанный %@ не совпал с закреплённой контрольной суммой."
           }
         }
       }
@@ -15247,6 +16357,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Граф перезапускается. Попробуйте через несколько минут."
+          }
+        }
+      }
+    },
+    "The installer did not start.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установщик не запустился."
+          }
+        }
+      }
+    },
+    "The knowledge graph is off. Suslik answers without it; see Settings ▸ Secrets.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Граф знаний выключен. Суслик отвечает и без него; см. Настройки ▸ Секреты."
+          }
+        }
+      }
+    },
+    "The last lines of the log": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последние строки журнала"
           }
         }
       }
@@ -15301,12 +16441,52 @@
         }
       }
     },
+    "The new server answered %lld instead of its setup status.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый сервер вернул код %lld, а не состояние настройки."
+          }
+        }
+      }
+    },
+    "The new server answered, but not with its setup status. %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый сервер ответил, но не состоянием настройки. %@"
+          }
+        }
+      }
+    },
+    "The new server did not start the step again (%lld).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый сервер не запустил шаг заново (%lld)."
+          }
+        }
+      }
+    },
     "The picture was not changed": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Картинка не изменилась"
+          }
+        }
+      }
+    },
+    "The secure address %@ did not answer within 20 minutes. Check that Funnel is on at login.tailscale.com/admin, then Try Again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Защищённый адрес %@ не ответил за 20 минут. Проверьте, что Funnel включён на login.tailscale.com/admin, и нажмите «Повторить»."
           }
         }
       }
@@ -15321,12 +16501,42 @@
         }
       }
     },
+    "The server answered %lld.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер ответил %lld."
+          }
+        }
+      }
+    },
+    "The server could not be reached.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось связаться с сервером."
+          }
+        }
+      }
+    },
     "The server does not have the live assistant yet.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "На сервере пока нет ассистента звонка."
+          }
+        }
+      }
+    },
+    "The server gave no answer.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер не ответил."
           }
         }
       }
@@ -15347,6 +16557,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сервер недоступен. Расшифровка продолжается и хранится на этом Mac, пока сервер её не получит."
+          }
+        }
+      }
+    },
+    "The server name is not valid.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неверное имя сервера."
+          }
+        }
+      }
+    },
+    "The server refused the code (%lld).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер отклонил код (%lld)."
+          }
+        }
+      }
+    },
+    "The server's answer was not understood.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответ сервера непонятен."
+          }
+        }
+      }
+    },
+    "The setup result was already read and cannot be shown again. Remove Suslik from this Mac and set it up again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Результат настройки уже прочитан, и показать его снова нельзя. Удалите Суслика с этого Mac и настройте его заново."
           }
         }
       }
@@ -15481,6 +16731,16 @@
         }
       }
     },
+    "These could not be kept on this Mac; save them now.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Их не удалось сохранить на этом Mac; сохраните их сейчас."
+          }
+        }
+      }
+    },
     "They are deleted from this chat on all your devices.": {
       "localizations": {
         "ru": {
@@ -15551,6 +16811,26 @@
         }
       }
     },
+    "This Mac could not sign itself in: %@ Sign in with the owner details instead.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот Mac не смог войти сам: %@ Войдите с данными владельца."
+          }
+        }
+      }
+    },
+    "This Mac has %lld GB of memory; Suslik needs 8 GB (its Linux system uses 4 GB).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этом Mac %lld ГБ памяти; Суслику нужно 8 ГБ (его система Linux занимает 4 ГБ)."
+          }
+        }
+      }
+    },
     "This Mac has no Secure Enclave.": {
       "localizations": {
         "ru": {
@@ -15571,12 +16851,42 @@
         }
       }
     },
+    "This Mac is not signed in to Suslik yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот Mac ещё не вошёл в Суслика."
+          }
+        }
+      }
+    },
+    "This Mac is signed in to another server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот Mac вошёл в другой сервер"
+          }
+        }
+      }
+    },
     "This Mac is signed out on the server too. You sign in again with your password and authenticator code.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Этот Mac выйдет и на сервере. Войти снова можно с паролем и кодом аутентификатора."
+          }
+        }
+      }
+    },
+    "This Mac's setup code was not accepted by the new server.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый сервер не принял код настройки этого Mac."
           }
         }
       }
@@ -15641,6 +16951,66 @@
         }
       }
     },
+    "This code has expired.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код устарел."
+          }
+        }
+      }
+    },
+    "This code works for up to 5 devices, until %@.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код действует для 5 устройств, до %@."
+          }
+        }
+      }
+    },
+    "This code works until %@.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код действует до %@."
+          }
+        }
+      }
+    },
+    "This connects Suslik on this Mac to the server at %@. Continue only if you just set up this server or someone you trust sent you this link.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик на этом Mac подключится к серверу %@. Продолжайте, только если вы сами только что настроили этот сервер или ссылку прислал кто-то, кому вы доверяете."
+          }
+        }
+      }
+    },
+    "This deletes Suslik's Linux system and its data on this Mac, and signs it out of Tailscale.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Система Linux Суслика и её данные на этом Mac будут удалены, а вход в Tailscale завершён."
+          }
+        }
+      }
+    },
+    "This deletes this Mac's Suslik and everything in it: chats, notes, the graph. Devices signed in to it stop working.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это удалит Суслика на этом Mac и всё в нём: чаты, заметки, граф. Устройства, которые в него вошли, перестанут работать."
+          }
+        }
+      }
+    },
     "This file is no longer on the server": {
       "localizations": {
         "ru": {
@@ -15667,6 +17037,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Это не настроено на сервере."
+          }
+        }
+      }
+    },
+    "This key is not accepted by Anthropic.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anthropic не принимает этот ключ."
+          }
+        }
+      }
+    },
+    "This key is not accepted by OpenAI.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI не принимает этот ключ."
           }
         }
       }
@@ -15717,6 +17107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Этот сервер пока не умеет открывать файлы ассистента."
+          }
+        }
+      }
+    },
+    "This setup link has expired or was already used. Show a new code in Suslik on a device that is signed in (Settings ▸ Devices ▸ Connect a Device).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ссылка для входа устарела или уже использована. Покажите новый код в Суслике на устройстве, где вы уже вошли (Настройки ▸ Устройства ▸ Подключить устройство)."
           }
         }
       }
@@ -15785,6 +17185,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Связей с вашими людьми: %lld"
+          }
+        }
+      }
+    },
+    "Time zone": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Часовой пояс"
           }
         }
       }
@@ -15865,6 +17275,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Слишком много изменений; попробуйте через %lld с."
+          }
+        }
+      }
+    },
+    "Too many tries. Wait %lld minutes and try again.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Too many tries. Wait %lld minute and try again."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Too many tries. Wait %lld minutes and try again."
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много попыток. Подождите %lld минуты и попробуйте снова."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много попыток. Подождите %lld минут и попробуйте снова."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много попыток. Подождите %lld минуту и попробуйте снова."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много попыток. Подождите %lld минуты и попробуйте снова."
+                }
+              }
+            }
           }
         }
       }
@@ -16495,6 +17957,16 @@
         }
       }
     },
+    "Use a subscription instead": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать подписку"
+          }
+        }
+      }
+    },
     "Use a-z, 0-9 and _ (up to 16), starting with a letter.": {
       "localizations": {
         "ru": {
@@ -16853,6 +18325,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Где вы общаетесь"
+          }
+        }
+      }
+    },
+    "Which AI should Suslik use?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Какой ИИ использовать Суслику?"
           }
         }
       }
@@ -17227,6 +18709,16 @@
         }
       }
     },
+    "You will be signed out of %@.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы выйдете из %@."
+          }
+        }
+      }
+    },
     "You: ": {
       "localizations": {
         "ru": {
@@ -17253,6 +18745,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ваши круги"
+          }
+        }
+      }
+    },
+    "Your answers": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваши ответы"
+          }
+        }
+      }
+    },
+    "Your browser opened Tailscale's sign-in page. Sign in (it is free); Suslik continues by itself.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Браузер открыл страницу входа Tailscale. Войдите (это бесплатно); Суслик продолжит сам."
+          }
+        }
+      }
+    },
+    "Your browser opened the sign-in page. Sign in and approve Suslik.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Браузер открыл страницу входа. Войдите и подтвердите доступ для Суслика."
           }
         }
       }
@@ -17287,6 +18809,26 @@
         }
       }
     },
+    "Your monthly spend limit at the provider (USD), so Suslik warns you before it is reached": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш месячный лимит расходов у провайдера (в долларах США): Суслик предупредит, прежде чем он будет достигнут"
+          }
+        }
+      }
+    },
+    "Your name": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваше имя"
+          }
+        }
+      }
+    },
     "Your name for it": {
       "localizations": {
         "ru": {
@@ -17313,6 +18855,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ваш собственный профиль: бот действует везде, где вы вошли, а пока включено удалённое управление, сайты видят, что Firefox управляется автоматически."
+          }
+        }
+      }
+    },
+    "Your owner sign-in": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход владельца"
           }
         }
       }
@@ -18279,6 +19831,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "меньше восьми показанных кругов"
+          }
+        }
+      }
+    },
+    "suslik.apk": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "suslik.apk"
           }
         }
       }

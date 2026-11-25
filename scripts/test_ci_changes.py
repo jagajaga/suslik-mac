@@ -33,6 +33,10 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan("scripts/bundle.sh"), {"test": False, "bundle": True})
         self.assertEqual(plan("Sources/Suslik/Resources/Localizable.xcstrings"), {"test": True, "bundle": True})
 
+    def test_signing_scripts_run_the_bundle(self):
+        for f in ("scripts/notarize.sh", "scripts/sign-lib.sh", "scripts/github-release.sh", "Resources/Suslik.entitlements"):
+            self.assertEqual(plan(f), {"test": False, "bundle": True}, f)
+
     def test_dependencies_run_both(self):
         for f in ("Package.swift", "Package.resolved", "Vendor/TelegramUI/packages/TGUIKit/Sources/TGUIKit/TableView.swift"):
             self.assertEqual(plan(f), {"test": True, "bundle": True}, f)
@@ -43,7 +47,7 @@ class Plan(unittest.TestCase):
 
     def test_linux_checks_and_manual_workflows_run_nothing_on_the_mac(self):
         for f in ("features.yml", "scripts/check_workflows.py", ".gitleaks.toml",
-                  ".github/workflows/looks.yml", "scripts/screen-session.sh"):
+                  ".github/workflows/looks.yml", ".github/workflows/local-setup.yml", "scripts/screen-session.sh"):
             self.assertEqual(plan(f), {"test": False, "bundle": False}, f)
 
     def test_an_unknown_file_runs_the_tests(self):

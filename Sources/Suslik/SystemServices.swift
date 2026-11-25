@@ -10,7 +10,9 @@ import SuslikKit
 enum DeepLinks {
   /// A suslik:// link, or an https:// one (opened in the browser).
   static func open(_ s: String) {
-    if let link = DeepLink(string: s) { route(link) }
+    // A setup link always asks first: feature: auth.pair
+    if let pair = PairLink(string: s) { AppModel.shared?.receive(pair) }
+    else if let link = DeepLink(string: s) { route(link) }
     // Links only the search hands out (suslik://file, folder, chat/new ...): feature: search.universal
     else if let link = SuslikLink(string: s) { SearchPalette.route(link) }
     else if let u = URL(string: s), u.scheme == "https" || u.scheme == "http" { NSWorkspace.shared.open(u) }

@@ -36,7 +36,7 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "ANTHROPIC_API_KEY", description: "REQUIRED — the assistant's model (Claude). Get one at console.anthropic.com → API Keys.", required: true, set: true, last4: "x9Qa",
           changedAt: now - 12 * day, changedBy: "web:alex"),
       Key(key: "TELEGRAM_BOT_TOKEN", description: "REQUIRED — the Telegram bot you write to, from @BotFather (/newbot).", required: true, set: true, last4: "Hk2w"),
-      Key(key: "OPENAI_API_KEY", description: "Speech to text, image understanding and the knowledge graph's embeddings.", set: true, last4: "7fQe",
+      Key(key: "OPENAI_API_KEY", description: "Speech to text and image understanding.", set: true, last4: "7fQe",
           changedAt: now - 3 * 3600, changedBy: "app:Pixel 9 Pro"),
       Key(key: "ELEVENLABS_API_KEY", description: "OPTIONAL — ElevenLabs API key for voice-note transcription and read aloud.", set: true, last4: "b81c"),
       Key(key: "DEEPSEEK_API_KEY", description: "The cheap model for background summaries.", set: false),

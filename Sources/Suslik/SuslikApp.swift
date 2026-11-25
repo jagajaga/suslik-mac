@@ -41,6 +41,16 @@ final class AppModel {
   var store: Store?
   var signingIn = false
   var error: String?
+  /// A pairing link waiting for the user's yes; every route (suslik:// link, pasted link) ends here and nowhere else. feature: auth.pair
+  var pendingPair: PairLink?
+  /// Pairs with a server: link and device name in, session out. Tests swap it.
+  var pairer: @Sendable (PairLink, String) async throws -> Session = { link, device in
+    try await GatewayClient(server: link.server, token: nil).pair(code: link.code, deviceName: device, deviceID: DeviceID.current())
+  }
+  /// The backend a session talks to; tests give a demo one.
+  var backendFor: @MainActor (Session) -> Backend = { GatewayClient(server: $0.server, token: $0.token) }
+  /// False in tests: nothing reaches the Keychain, the disk or the updater.
+  var persists = true
 
   init() {
     defer { AppModel.shared = self }
@@ -51,6 +61,9 @@ final class AppModel {
       open(s, backend: GatewayClient(server: s.server, token: s.token), persistOutbox: true)
     }
   }
+
+  /// Test-only: no session loaded, no demo, no keychain.
+  init(testing: Void) { persists = false }
 
   func open(_ s: Session, backend: Backend, persistOutbox: Bool) {
     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
@@ -95,6 +108,49 @@ final class AppModel {
     }
   }
 
+  // feature: auth.pair
+  /// Any route's pairing link: ask first, never pair on arrival.
+  func receive(_ link: PairLink) {
+    error = nil
+    pendingPair = link
+    if persists { MainWindow.show() }
+  }
+
+  /// The only caller of `pairer`. Pairs first, then (if another session is open) signs it out, so a refused code
+  /// never costs the user the session they have.
+  func confirmPair() async {
+    guard let link = pendingPair else { return }
+    await pair(with: link)
+  }
+
+  /// Pairs with [link] after the user has said yes: through the sheet, or by running this Mac's own setup
+  /// (the done screen), which is the only caller that skips the sheet.
+  func pair(with link: PairLink) async {
+    guard !signingIn else { return }
+    signingIn = true; error = nil
+    defer { signingIn = false }
+    do {
+      let device = "Mac · " + (Host.current().localizedName ?? "Suslik for macOS")
+      let s = try await pairer(link, device)
+      if let old = store {
+        Task { try? await old.backend.logout() }
+        LocalTools.shared.detach()
+        old.stop()
+        self.store = nil
+        if persists { Notifier.shared.store = nil; Notifier.shared.signedOut() }
+      }
+      if persists { SessionStore.save(s); Updates.shared.startIfSignedIn() }
+      pendingPair = nil
+      open(s, backend: backendFor(s), persistOutbox: persists)
+    } catch PairError.invalid {
+      error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a device that is signed in (Settings ▸ Devices ▸ Connect a Device).")
+    } catch PairError.tooManyTries(let seconds) {
+      error = String(localized: "Too many tries. Wait \(max(1, seconds / 60)) minutes and try again.")
+    } catch {
+      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+    }
+  }
+
   var signingOut = false
 
   /// Revokes this Mac's token on the server first (so it is no longer valid anywhere), then forgets the session here.
@@ -108,11 +164,28 @@ final class AppModel {
       store.stop()
       self.store = nil
       signingOut = false
-      Notifier.shared.store = nil
-      Notifier.shared.signedOut()
-      SessionStore.clear()
+      if persists {
+        Notifier.shared.store = nil
+        Notifier.shared.signedOut()
+        SessionStore.clear()
+      }
     }
   }
+
+  // feature: setup.local_mac
+  /// After this Mac's Suslik was removed: a session on it (its public name [host]) would talk to nothing, so it ends.
+  /// A session on any other server is left alone.
+  func signOut(ifOn host: String?) {
+    guard let host, !host.isEmpty, let s = store?.session,
+          URLComponents(string: ServerAddress.normalize(s.server) ?? s.server)?.host?.lowercased() == host.lowercased() else { return }
+    signOut()
+  }
+}
+
+/// Suslik's menu entry for "Run Suslik on This Mac". feature: setup.local_mac
+private struct RunOnThisMacButton: View {
+  @Environment(\.openWindow) private var openWindow
+  var body: some View { Button("Run Suslik on This Mac…") { openWindow(id: "setup") } }
 }
 
 // feature: i18n.ru
@@ -131,6 +204,7 @@ struct SuslikApp: App {
         }
       }
       .frame(minWidth: 720, minHeight: 480)
+      .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) { PairConfirmSheet(model: model) }
       .modifier(CatchOpenSettings())
       .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil)
     }
@@ -147,6 +221,7 @@ struct SuslikApp: App {
         Button("Search Everything…") { SearchPalette.shared.toggle(store: model.store) }.keyboardShortcut("k")
       }
       CommandGroup(after: .newItem) {
+        RunOnThisMacButton()
         Button("Ask Суслик…") { QuickAsk.shared.show(store: model.store) }
           // The global shortcut (Settings ▸ General) opens it from anywhere; no fixed menu shortcut to go stale.
         // feature: live.session
@@ -189,6 +264,12 @@ struct SuslikApp: App {
         }
       }
     }
+    // feature: setup.local_mac
+    Window("Run Suslik on This Mac", id: "setup") {
+      LocalSetupView(setup: LocalMacSetup.shared, model: model)
+        .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil)
+    }
+    .defaultSize(width: 760, height: 640)
     Settings {
       SettingsView(model: model)
     }
@@ -233,6 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if !LaunchOptions.current.demo { Notifier.shared.requestPermission() }
     // feature: local_mcp.host
     LocalTools.shared.launch()
+    // feature: setup.local_mac
+    if !LaunchOptions.current.demo { Task { await LocalLifecycle.shared.launch() } }
     HotKey.pressed = { QuickAsk.shared.toggle(store: AppModel.shared?.store) }
     HotKey.livePressed = { LivePanel.shared.toggle() }
     NSApp.servicesProvider = self

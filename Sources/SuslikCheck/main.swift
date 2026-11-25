@@ -34,6 +34,11 @@ let send = CommandLine.arguments.contains("--send")
 let stepTwo = CommandLine.arguments.contains("--step2")
 let cardCheck = CommandLine.arguments.contains("--card")
 
+// "Run Suslik on this Mac" end to end, on a real Mac (LocalSetupCheck.swift):
+//   E2E_AI_PROVIDER=openai SUSLIK_E2E_OPENAI_KEY=… SUSLIK_E2E_TS_AUTHKEY=… SUSLIK_FETCH_TOKEN=… swift run SuslikCheck --local-setup
+//   (E2E_AI_PROVIDER=anthropic takes SUSLIK_E2E_ANTHROPIC_KEY instead)
+if CommandLine.arguments.contains("--local-setup") { await runLocalSetupCheck(env) }
+
 // Settings ▸ Secrets against a real server, through the app's own SecretsModel (feature: secrets.keys), with a
 // throwaway software key instead of the Secure Enclave (no Touch ID without a screen session):
 //   swift run SuslikCheck --secrets-keygen KEYFILE        a new P-256 key (hex, 0600); prints its public key (SPKI, base64)

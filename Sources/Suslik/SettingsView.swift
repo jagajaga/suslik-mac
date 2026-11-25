@@ -14,7 +14,7 @@ struct SettingsView: View {
   var body: some View {
     TabView(selection: $router.tab) {
       Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
-      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(470) }
+      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height(local: LocalMacSetup.shared.installed)) }
       Tab("Notifications", systemImage: "bell.badge", value: SettingsTab.notifications) { NotificationSettings().page(360) }
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
       Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
@@ -154,8 +154,18 @@ private struct AccountSettings: View {
 
 // MARK: General
 
-private struct GeneralSettings: View {
+struct GeneralSettings: View {
   @Bindable var model: AppModel
+  /// This Mac's Suslik section (feature: setup.local_mac), when it is installed; tests pass their own.
+  var local: (lifecycle: LocalLifecycle, setup: LocalSetup)? = LocalMacSetup.shared.installed ? (.shared, LocalMacSetup.shared) : nil
+
+  /// The page's height, measured at its real width (LocalLifecycleTests.generalPageFitsTheSection): without this Mac's
+  /// section the content ends at 696 pt, so 740 shows all of it. With the section it ends at 975 pt (running) and
+  /// 1015 pt (stopped, a two-line problem): more than a 13-inch screen holds under the tab bar, so the page stops at
+  /// `tallest` and scrolls there, as any page taller than the screen must.
+  static func height(local: Bool) -> CGFloat { local ? tallest : 740 }
+  static let tallest: CGFloat = 760
+
   @State private var quickAsk = HotKey.enabled
   @State private var liveShortcut = HotKey.liveEnabled
   @AppStorage(LiveController.languageKey) private var liveLanguage = "auto"
@@ -189,6 +199,8 @@ private struct GeneralSettings: View {
           .font(.caption).foregroundStyle(.secondary)
       }
       UpdateSettingsSection()
+      // feature: setup.local_mac
+      if let local { LocalMacSettingsSection(lifecycle: local.lifecycle, setup: local.setup, model: model) }
       if mirrorAvailable {
         Section {
           Toggle("Copy chats to Telegram", isOn: Binding(get: { mirrorOn }, set: { on in Task { await setMirror(on) } }))
@@ -294,6 +306,7 @@ private struct DevicesSettings: View {
   @State private var loading = true
   @State private var error: String?
   @State private var revoking: DeviceInfo?
+  @State private var connecting = false
 
   var body: some View {
     Form {
@@ -322,6 +335,15 @@ private struct DevicesSettings: View {
       } footer: {
         Text("Signing a device out ends its session at once; it signs in again with your password and code.")
           .font(.caption).foregroundStyle(.secondary)
+      }
+      // feature: auth.pair
+      Section {
+        Button("Connect a Device…") { connecting = true }.disabled(model.store == nil)
+      }
+    }
+    .sheet(isPresented: $connecting) {
+      if let s = model.store?.session {
+        ConnectDeviceSheet(server: s.server, mint: { try await GatewayClient(server: s.server, token: s.token).mintPairCode() })
       }
     }
     .task(id: model.store?.session.token) { await load() }
@@ -359,6 +381,51 @@ private struct DevicesSettings: View {
   private func revoke(_ d: DeviceInfo) async {
     guard let backend = model.store?.backend else { return }
     do { try await backend.revokeDevice(id: d.id); devices.removeAll { $0.id == d.id } } catch { self.error = message(error) }
+  }
+}
+
+// feature: auth.pair
+/// "Connect a Device": a new pairing code from this signed-in Mac, as a QR code for a phone's camera and as a link.
+struct ConnectDeviceSheet: View {
+  let server: String
+  let mint: @MainActor () async throws -> PairCode
+  @Environment(\.dismiss) private var dismiss
+  @State private var code: PairCode?
+  @State private var error: String?
+
+  private var link: PairLink? { code.flatMap { PairLink(server: server, code: $0.code) } }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Connect a Device").font(.title3.weight(.semibold))
+      if let code, let link {
+        Text("Scan with your phone's camera, then tap Open in Suslik. Or open this link on the device.")
+          .fixedSize(horizontal: false, vertical: true)
+        HStack { Spacer(); PairQR(link: link, points: 230); Spacer() }
+        Text(link.landingURL.absoluteString).font(.callout.monospaced()).textSelection(.enabled)
+          .lineLimit(3).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+        Text("This code works for up to 5 devices, until \(code.expires.formatted(date: .omitted, time: .shortened)).")
+          .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      } else if let error {
+        Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+      } else {
+        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Getting a code…") }
+      }
+      HStack {
+        Button("New Code") { Task { await load() } }.disabled(code == nil && error == nil)
+        Spacer()
+        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding(24)
+    .frame(width: 440)
+    .frame(minHeight: 400, alignment: .top)
+    .task { await load() }
+  }
+
+  private func load() async {
+    error = nil
+    do { code = try await mint() } catch { self.error = (error as? GatewayError)?.message ?? error.localizedDescription }
   }
 }
 

@@ -1,0 +1,54 @@
+name: Local setup
+# "Run Suslik on this Mac" end to end on the Mac builder suslik-mac: the app's own LocalSetup installs the runtime and a Colima
+# VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged ephemeral Tailscale key, pairs as this Mac, gets a
+# streamed chat reply, checks the TLS key is in the VM, and removes everything (Sources/SuslikCheck/LocalSetupCheck.swift).
+# On demand only (Actions > Local setup); needs the repository secrets named in docs/PUBLISHING.md.
+# E2E_AI_PROVIDER picks the chat provider: openai (default, SUSLIK_E2E_OPENAI_KEY) or anthropic (SUSLIK_E2E_ANTHROPIC_KEY).
+on:
+  workflow_dispatch:
+    inputs:
+      ai_provider:
+        description: "Chat provider for the e2e (openai: SUSLIK_E2E_OPENAI_KEY, anthropic: SUSLIK_E2E_ANTHROPIC_KEY)"
+        type: choice
+        options: [openai, anthropic]
+        default: openai
+concurrency:
+  group: local-setup
+  cancel-in-progress: false
+jobs:
+  e2e:
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 90
+    env:
+      E2E_AI_PROVIDER: ${{ inputs.ai_provider || 'openai' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build directory (kept on this runner, scripts/ci-scratch.sh)
+        run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      - name: Set up Suslik on this Mac, use it, remove it
+        env:
+          SUSLIK_E2E_TS_AUTHKEY: ${{ secrets.SUSLIK_E2E_TS_AUTHKEY }}
+          SUSLIK_E2E_ANTHROPIC_KEY: ${{ secrets.SUSLIK_E2E_ANTHROPIC_KEY }}
+          SUSLIK_E2E_OPENAI_KEY: ${{ secrets.SUSLIK_E2E_OPENAI_KEY }}
+          SUSLIK_FETCH_TOKEN: ${{ secrets.SUSLIK_FETCH_TOKEN }}
+        run: swift run --scratch-path "$SUSLIK_SCRATCH" SuslikCheck --local-setup
+      - name: Remove a leftover suslik-e2e VM
+        if: always()
+        run: |
+          root="$RUNNER_TEMP/suslik-e2e/runtime"
+          # The VM's state is under a short home (its ssh socket path must stay under 104 bytes): Runtime.vmHome.
+          vmhome="$HOME/.suslik-e2e"
+          if [ -x "$root/bin/colima" ]; then
+            export PATH="$root/bin:/usr/bin:/bin:/usr/sbin:/sbin" COLIMA_HOME="$vmhome/colima" LIMA_HOME="$vmhome/lima"
+            # Take this run's own node (suslik-e2e-<run id>) out of the tailnet; never any other node.
+            if colima status -p suslik-e2e >/dev/null 2>&1; then
+              colima ssh -p suslik-e2e -- sudo tailscale logout || true
+            fi
+            colima delete suslik-e2e --force || true
+          fi
+          pkill -f "$root/" || true
+          pkill -f "$vmhome/" || true
+          rm -rf "$RUNNER_TEMP/suslik-e2e" "$vmhome"
+          pgrep -af suslik-e2e || echo "no suslik-e2e process left"

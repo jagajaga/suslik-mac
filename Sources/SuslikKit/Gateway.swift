@@ -8,7 +8,11 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var message: String
   /// The error answer's JSON, for the few calls that read more than its `error` (Graphs: a 409's `candidates`).
   public var body: Data?
-  public init(status: Int, message: String, body: Data? = nil) { self.status = status; self.message = message; self.body = body }
+  /// The `Retry-After` header of the answer, in seconds, when it had one.
+  public var retryAfter: Int?
+  public init(status: Int, message: String, body: Data? = nil, retryAfter: Int? = nil) {
+    self.status = status; self.message = message; self.body = body; self.retryAfter = retryAfter
+  }
   public var errorDescription: String? { message }
   /// No answer at all (offline, DNS, timeout): the outbox keeps the message and retries.
   public var isNetwork: Bool { status == 0 }
@@ -129,13 +133,15 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     public static let standard = Heartbeat(every: 15, timeout: 10)
   }
 
-  public init(server: String, token: String?, heartbeat: Heartbeat = .standard) {
+  /// [protocols]: URLProtocol classes tried first (tests stub the network with them).
+  public init(server: String, token: String?, heartbeat: Heartbeat = .standard, protocols: [AnyClass] = []) {
     base = URL(string: server.hasSuffix("/") ? String(server.dropLast()) : server)!
     self.token = token
     self.heartbeat = heartbeat
     let cfg = URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = 30
     cfg.waitsForConnectivity = false
+    if !protocols.isEmpty { cfg.protocolClasses = protocols + (cfg.protocolClasses ?? []) }
     session = URLSession(configuration: cfg)
   }
 
@@ -158,7 +164,8 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(code) else {
       let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-      throw GatewayError(status: code, message: msg ?? "HTTP \(code)", body: data.isEmpty ? nil : data)
+      let retry = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+      throw GatewayError(status: code, message: msg ?? "HTTP \(code)", body: data.isEmpty ? nil : data, retryAfter: retry)
     }
     return data
   }
