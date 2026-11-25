@@ -29,6 +29,14 @@ private func day(_ t: TimeInterval?) -> String {
 // feature: secrets.step_up
 /// This Mac's set-up, the server's keys (required first, then the rest, as the web lists them), the last apply and the
 /// device keys that may make changes.
+extension SecretsKeysPage {
+  /// The keys under Required and under Optional: exactly as the server marks them (`required`, from its AI provider and
+  /// the modules switched on); the app decides nothing about it.
+  static func groups(_ keys: [SecretKey]) -> [(String, [SecretKey])] {
+    [(String(localized: "Required"), keys.filter(\.required)), (String(localized: "Optional"), keys.filter { !$0.required })]
+  }
+}
+
 struct SecretsKeysPage: View {
   let model: SecretsModel
   @Binding var sheet: SecretsSheetKind?
@@ -56,7 +64,7 @@ struct SecretsKeysPage: View {
                           : "Once, with the 6-digit code of your authenticator app. After that every change asks for Touch ID or your password.")
         .font(.caption).foregroundStyle(.secondary)
     }
-    let groups: [(String, [SecretKey])] = [(String(localized: "Required"), keys.filter(\.required)), (String(localized: "Optional"), keys.filter { !$0.required })]
+    let groups = SecretsKeysPage.groups(keys)
     ForEach(groups.filter { !$0.1.isEmpty }, id: \.0) { title, list in
       Section {
         ForEach(list) { s in

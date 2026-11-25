@@ -30,17 +30,21 @@ public struct DemoSecrets: @unchecked Sendable {
   /// For tests: how many changes were taken.
   public private(set) var taken = 0
   /// As a server set up from the setup page answers: API keys only (`only: ["keys"]`), payments and requests unpublished.
+  /// It runs on a Claude subscription: no key of its own is required, only the keys of the modules switched on
+  /// ([moduleKeys], from Settings ▸ Connections' demo).
   var onlyKeys = false
+  var moduleKeys: Set<String> = []
 
   init(now: TimeInterval = Date().timeIntervalSince1970) {
     let day = 86_400.0
     keys = [
-      Key(key: "ANTHROPIC_API_KEY", description: "REQUIRED — the assistant's model (Claude). Get one at console.anthropic.com → API Keys.", required: true, set: true, last4: "x9Qa",
+      // An Anthropic-key server: its own key is the one required (the full demo); nothing else is until a module is on.
+      Key(key: "ANTHROPIC_API_KEY", description: "The assistant's model (Claude). Get one at console.anthropic.com → API Keys.", required: true, set: true, last4: "x9Qa",
           changedAt: now - 12 * day, changedBy: "web:alex"),
-      Key(key: "TELEGRAM_BOT_TOKEN", description: "REQUIRED — the Telegram bot you write to, from @BotFather (/newbot).", required: true, set: true, last4: "Hk2w"),
+      Key(key: "TELEGRAM_BOT_TOKEN", description: "The Telegram bot you write to, from @BotFather (/newbot).", set: true, last4: "Hk2w"),
       Key(key: "OPENAI_API_KEY", description: "Speech to text and image understanding.", set: true, last4: "7fQe",
           changedAt: now - 3 * 3600, changedBy: "app:Pixel 9 Pro"),
-      Key(key: "ELEVENLABS_API_KEY", description: "OPTIONAL — ElevenLabs API key for voice-note transcription and read aloud.", set: true, last4: "b81c"),
+      Key(key: "ELEVENLABS_API_KEY", description: "Voice-note transcription and read aloud.", set: true, last4: "b81c"),
       Key(key: "DEEPSEEK_API_KEY", description: "The cheap model for background summaries.", set: false),
       Key(key: "TG_API_ID", description: "MODULE telegram — your own Telegram application, for the backup (my.telegram.org → API development tools).", set: false),
       Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64-character key of your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ Use 64-digit key).",
@@ -163,7 +167,8 @@ public struct DemoSecrets: @unchecked Sendable {
       "generated": now.timeIntervalSince1970, "panelUrl": "https://suslik.example.com/secrets/",
       "thisDevice": ["id": device, "name": deviceName],
       "secrets": keys.map { k -> [String: Any] in
-        ["key": k.key, "label": k.label.isEmpty ? KeyNames.catalog[k.key] ?? "" : k.label, "description": k.description, "required": k.required, "set": k.set, "last4": k.last4 as Any? ?? NSNull(), "kind": k.kind,
+        ["key": k.key, "label": k.label.isEmpty ? KeyNames.catalog[k.key] ?? "" : k.label, "description": k.description,
+         "required": onlyKeys ? moduleKeys.contains(k.key) : k.required, "set": k.set, "last4": k.last4 as Any? ?? NSNull(), "kind": k.kind,
          "restartsAssistant": k.restarts, "format": ["hint": k.hint, "pattern": k.pattern],
          "changed": k.changedAt.map { ["at": $0, "by": k.changedBy ?? "host"] as [String: Any] } as Any? ?? NSNull()]
       },
@@ -376,7 +381,8 @@ public struct DemoSecrets: @unchecked Sendable {
 
 extension DemoBackend {
   func secretsData(_ method: String, _ path: String, body: Data?) throws -> Data {
-    try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
+    account.secrets.moduleKeys = account.connect.moduleKeys
+    return try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
   }
 
   /// For tests: refuse the next change with a gateway error.
