@@ -123,6 +123,15 @@ public actor LiveClient {
     return id
   }
 
+  /// A quick action (feature: live.quick); its answer comes back as `.answer` frames with the returned id.
+  public func ask(_ action: LiveQuickAction, label: String) async throws -> String {
+    guard let sid = session?.id else { throw LiveClientError(status: 0, message: "Not listening") }
+    guard let conn else { throw LiveClientError(status: 0, message: "Not connected: try again in a moment") }
+    let id = nextId("q")
+    try await conn.send(LiveOutFrame.quick(id: id, session: sid, action: action, question: label).json())
+    return id
+  }
+
   /// Ends the call: waits (up to `timeout`) until the gateway has saved it, discarded it or failed.
   public func end(discard: Bool, timeout: Double = 300) async throws -> LiveSessionInfo? {
     guard let sid = session?.id else { return nil }

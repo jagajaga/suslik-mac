@@ -2579,6 +2579,16 @@
         }
       }
     },
+    "3–5 sharp questions to ask next, from the call so far and what Suslik knows about the people on it": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3–5 точных вопросов, которые стоит задать дальше: по звонку и по тому, что Суслик знает об участниках"
+          }
+        }
+      }
+    },
     "99+": {
       "shouldTranslate": false
     },
@@ -2768,6 +2778,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отдельный профиль: бот видит только то, во что вы войдёте в нём."
+          }
+        }
+      }
+    },
+    "A short summary of the call so far and the decisions made": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Краткие итоги звонка на сейчас и принятые решения"
           }
         }
       }
@@ -4092,6 +4112,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Номер карты"
+          }
+        }
+      }
+    },
+    "Catch up": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что я пропустил"
+          }
+        }
+      }
+    },
+    "Catch up (last 1 min)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что я пропустил (последняя минута)"
           }
         }
       }
@@ -13798,6 +13838,16 @@
         }
       }
     },
+    "Suggest questions": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подсказать вопросы"
+          }
+        }
+      }
+    },
     "Suggested:": {
       "localizations": {
         "ru": {
@@ -13824,6 +13874,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Готовим итоги…"
+          }
+        }
+      }
+    },
+    "Summarize so far": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Итоги на сейчас"
           }
         }
       }
@@ -15639,6 +15699,16 @@
         }
       }
     },
+    "What was said in the last minute, in two or three lines": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что сказали за последнюю минуту, в двух-трёх строках"
+          }
+        }
+      }
+    },
     "What your assistant asks to change about itself. Nothing here runs without you.": {
       "localizations": {
         "ru": {
@@ -15765,6 +15835,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Кто появился, кто отдалился"
+          }
+        }
+      }
+    },
+    "Who owes what so far": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кто что должен сделать"
           }
         }
       }
@@ -16679,6 +16759,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "последняя %@"
+          }
+        }
+      }
+    },
+    "last 1 min": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 мин"
           }
         }
       }

@@ -217,6 +217,7 @@ struct LivePanelView: View {
   private var listening: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
+        QuickActions(live: live).padding(.bottom, 4)
         consent
         if !live.people.isEmpty { PeopleLine(people: live.people) }
         if live.micOff { hint("Microphone is off: only the other side is transcribed.", action: LiveController.openMicrophoneSettings) }
@@ -224,7 +225,7 @@ struct LivePanelView: View {
         if let n = live.notice { Label(n, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         AskField(live: live, focused: $askFocused)
       }
-      .padding(.horizontal, 16).padding(.bottom, 12)
+      .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 12)
       Divider().opacity(0.5)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
@@ -344,13 +345,178 @@ private struct AskField: View {
   }
 }
 
+// feature: live.quick
+/// What each quick action looks like: the button (title, a grey detail, a tinted symbol) and the card's question.
+extension LiveQuickAction {
+  /// The grid's order: as Fireflies' Live Assist, which the owner compared it with.
+  static let grid: [LiveQuickAction] = [.questions, .catchup, .summary, .actions]
+
+  var title: String {
+    switch self {
+    case .questions: String(localized: "Suggest questions")
+    case .catchup: String(localized: "Catch up")
+    case .summary: String(localized: "Summarize so far")
+    case .actions: String(localized: "Action items")
+    }
+  }
+
+  /// The grey part after the title.
+  var detail: String? { self == .catchup ? String(localized: "last 1 min") : nil }
+
+  /// The card's question, in the app's language: also what the gateway gets as the question.
+  var question: String {
+    switch self {
+    case .questions: String(localized: "Suggest questions")
+    case .catchup: String(localized: "Catch up (last 1 min)")
+    case .summary: String(localized: "Summarize so far")
+    case .actions: String(localized: "Action items")
+    }
+  }
+
+  var help: String {
+    switch self {
+    case .questions: String(localized: "3–5 sharp questions to ask next, from the call so far and what Suslik knows about the people on it")
+    case .catchup: String(localized: "What was said in the last minute, in two or three lines")
+    case .summary: String(localized: "A short summary of the call so far and the decisions made")
+    case .actions: String(localized: "Who owes what so far")
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .questions: "bubble.left"
+    case .catchup: "clock"
+    case .summary: "text.alignleft"
+    case .actions: "checkmark.square"
+    }
+  }
+
+  /// AppKit's system colours: on the panel's glass SwiftUI's own (.orange…) are drawn without their colour.
+  var tint: Color {
+    switch self {
+    case .questions: Color(nsColor: .systemOrange)
+    case .catchup: Color(nsColor: .systemPink)
+    case .summary: Color(nsColor: .systemIndigo)
+    case .actions: Color(nsColor: .systemTeal)
+    }
+  }
+}
+
+/// The quick actions, two by two at the top of the call: one click asks the predefined question.
+struct QuickActions: View {
+  @Bindable var live: LiveController
+  /// Set by tests only: other titles, a layout probe.
+  @Environment(\.liveQuickHooks) private var hooks
+  private var probe: (@MainActor @Sendable (LiveQuickAction, QuickProbe) -> Void)? { hooks?.probe }
+
+  var body: some View {
+    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+      GridRow { button(LiveQuickAction.grid[0]); button(LiveQuickAction.grid[1]) }
+      GridRow { button(LiveQuickAction.grid[2]); button(LiveQuickAction.grid[3]) }
+    }
+    // As tall as the titles need: the two tiles of a row share the taller one's height.
+    .fixedSize(horizontal: false, vertical: true)
+    .disabled(!live.listening || live.client == nil)
+  }
+
+  private func title(_ a: LiveQuickAction, detail: Bool) -> Text {
+    let (t, d) = hooks?.titles?(a) ?? (a.title, a.detail)
+    var s = AttributedString(t)
+    if detail, let d {
+      var grey = AttributedString(" " + d)
+      grey.foregroundColor = Color(nsColor: .secondaryLabelColor)  // (.secondary is lost on the glass)
+      s += grey
+    }
+    return Text(s)
+  }
+
+  /// The title as drawn in one of its forms (see `button`), measured for layout tests.
+  private func shown(_ a: LiveQuickAction, _ form: Int, detail: Bool, lines: Int) -> some View {
+    title(a, detail: detail).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in probe?(a, .shown(form: form, height: h)) }
+      .background {
+        if probe != nil {
+          title(a, detail: detail).fixedSize(horizontal: false, vertical: true).hidden()
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in probe?(a, .full(h)) }
+        }
+      }
+  }
+
+  private func button(_ a: LiveQuickAction) -> some View {
+    Button { live.quick(a) } label: {
+      HStack(alignment: .firstTextBaseline, spacing: 7) {
+        Image(systemName: a.symbol).foregroundStyle(a.tint).frame(width: 16)
+        // One line with the grey detail when it fits, else one line without it, else (the panel at its narrowest)
+        // two lines: never cut.
+        ViewThatFits(in: .horizontal) {
+          shown(a, 0, detail: true, lines: 1)
+          shown(a, 1, detail: false, lines: 1)
+          shown(a, 2, detail: false, lines: 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    .buttonStyle(QuickTileStyle())
+    .help(a.help)
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { r in probe?(a, .frame(r)) }
+    .accessibilityIdentifier("live.quick.\(a.rawValue)")
+  }
+}
+
+/// A quick action's tile: the panel's own surface (as the ask box and the answer cards), a hairline edge, darker on
+/// hover and press; the same in light and dark because it is drawn in the primary colour's tints.
+private struct QuickTileStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View { Tile(configuration: configuration) }
+
+  private struct Tile: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isEnabled) private var enabled
+    @State private var hover = false
+    var body: some View {
+      configuration.label
+        .font(.callout)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(configuration.isPressed ? 0.12 : hover && enabled ? 0.08 : 0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .opacity(enabled ? 1 : 0.45)
+        .onHover { hover = $0 }
+    }
+  }
+}
+
+/// What a layout test hears about a quick action's button.
+enum QuickProbe: Equatable {
+  case frame(CGRect)
+  /// The title's height as drawn (in its form: 0 one line with the detail, 1 one line without, 2 two lines), and as
+  /// tall as it would be with every line it needs (taller: something was cut).
+  case shown(form: Int, height: CGFloat), full(CGFloat)
+}
+
+/// Test hooks for the quick actions (nil in the app).
+final class QuickActionsHooks: Sendable {
+  /// Other titles: the Russian ones from the string catalog (tests have no localized bundle).
+  let titles: (@Sendable (LiveQuickAction) -> (String, String?))?
+  /// Each button's frame and its title's shown and full heights.
+  let probe: (@MainActor @Sendable (LiveQuickAction, QuickProbe) -> Void)?
+  init(titles: (@Sendable (LiveQuickAction) -> (String, String?))? = nil, probe: (@MainActor @Sendable (LiveQuickAction, QuickProbe) -> Void)? = nil) {
+    self.titles = titles; self.probe = probe
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var liveQuickHooks: QuickActionsHooks? = nil
+}
+
 private struct AnswerCard: View {
   let answer: LiveAnswer
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Image(systemName: answer.voice ? "mic" : "questionmark.bubble").font(.caption).foregroundStyle(.secondary)
+        Image(systemName: answer.action?.symbol ?? (answer.voice ? "mic" : "questionmark.bubble")).font(.caption)
+          .foregroundStyle(answer.action?.tint ?? .secondary)
         Text(answer.question).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 4)
         Text(LiveController.clock(answer.askedAt)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)

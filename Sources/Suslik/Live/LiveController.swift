@@ -15,6 +15,8 @@ struct LiveAnswer: Identifiable, Equatable {
   var quotes: [LiveQuote] = []
   var error: String?
   var askedAt: Double
+  /// A quick action's card (feature: live.quick); nil for a typed or spoken question.
+  var action: LiveQuickAction?
 }
 
 /// The live meeting assistant: capture, on-device transcription, the session with the gateway, the answers.
@@ -57,7 +59,8 @@ final class LiveController {
   var listening: Bool { phase == .listening }
   var active: Bool { if case .preparing = phase { return true }; return phase == .listening || phase == .ending }
 
-  private var client: LiveClient?
+  /// The session's link (internal: tests give the controller one on a scripted gateway).
+  var client: LiveClient?
   private var mic: MicCapture?
   private var tap: CallAudioTap?
   /// Recognizers by channel and language (two languages while detecting).
@@ -355,6 +358,23 @@ final class LiveController {
     }
   }
 
+  // feature: live.quick
+  /// A quick action from the panel's grid: a card with the action's label at once, its answer streams into it as a
+  /// typed question's does. Returns the task that sends it (nil when nothing is live to ask about).
+  @discardableResult
+  func quick(_ action: LiveQuickAction) -> Task<Void, Never>? {
+    guard listening, let client else { return nil }
+    let label = action.question
+    return Task {
+      do {
+        let id = try await client.ask(action, label: label)
+        answers.insert(LiveAnswer(id: id, question: label, voice: false, askedAt: elapsed, action: action), at: 0)
+      } catch {
+        answers.insert(LiveAnswer(id: UUID().uuidString, question: label, voice: false, state: "error", error: Self.message(error), askedAt: elapsed, action: action), at: 0)
+      }
+    }
+  }
+
   /// The mic button: what he says goes into the question until he sends it or presses the button again.
   func toggleDictation() {
     guard listening, mic != nil else { return }
@@ -371,7 +391,7 @@ final class LiveController {
     if let i = dictation.indices.last, dictation[i].end == nil { dictation[i].end = elapsed }
   }
 
-  private func handle(_ f: LiveInFrame) {
+  func handle(_ f: LiveInFrame) {
     switch f {
     case .context(_, let ev, let ppl):
       event = ev; people = ppl

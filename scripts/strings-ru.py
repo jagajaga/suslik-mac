@@ -8,6 +8,16 @@ import json, os, sys
 
 RU = {
  # The live meeting assistant (feature: live.session, live.ask, live.panel; 2026-11-20).
+ # Live quick actions (feature: live.quick; 2026-11-25).
+ "Suggest questions": "Подсказать вопросы",
+ "Catch up": "Что я пропустил",
+ "last 1 min": "1 мин",
+ "Catch up (last 1 min)": "Что я пропустил (последняя минута)",
+ "Summarize so far": "Итоги на сейчас",
+ "3–5 sharp questions to ask next, from the call so far and what Suslik knows about the people on it": "3–5 точных вопросов, которые стоит задать дальше: по звонку и по тому, что Суслик знает об участниках",
+ "What was said in the last minute, in two or three lines": "Что сказали за последнюю минуту, в двух-трёх строках",
+ "A short summary of the call so far and the decisions made": "Краткие итоги звонка на сейчас и принятые решения",
+ "Who owes what so far": "Кто что должен сделать",
  "All sound on this Mac": "Весь звук этого Mac",
  "Ask (Return)": "Спросить (Return)",
  "Ask about the call…": "Спросите о звонке…",

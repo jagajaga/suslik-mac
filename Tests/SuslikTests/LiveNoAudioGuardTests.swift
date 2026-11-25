@@ -63,7 +63,8 @@ import Testing
     let frames: [LiveOutFrame] = [
       .start(id: "s", lang: "auto", app: "Zoom", event: LiveEventInfo(title: "t", attendees: [LiveAttendee(name: "A")])),
       .resume(id: "r", session: "S"), .segment(session: "S", LiveSegment(seq: 1, speaker: .me, t0: 0, t1: 1, text: "hi")),
-      .lang(session: "S", lang: "ru"), .ask(id: "q", session: "S", question: "?", voice: true), .end(id: "e", session: "S", discard: false),
+      .lang(session: "S", lang: "ru"), .ask(id: "q", session: "S", question: "?", voice: true),
+      .quick(id: "q", session: "S", action: .catchup, question: "Catch up"), .end(id: "e", session: "S", discard: false),
     ]
     for f in frames {
       let j = f.json()

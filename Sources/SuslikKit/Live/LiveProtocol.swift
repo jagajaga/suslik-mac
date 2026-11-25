@@ -80,6 +80,20 @@ public struct LiveSegment: Codable, Sendable, Hashable, Identifiable {
   }
 }
 
+// feature: live.quick
+/// The live panel's one-tap asks (like Fireflies' Live Assist). The gateway turns each into its own instruction for
+/// the bot; for catch-up it takes the last minute of the transcript by the segments' timestamps.
+public enum LiveQuickAction: String, CaseIterable, Sendable, Codable, Hashable {
+  /// 3–5 sharp questions he could ask next (the conversation so far and what is known about the attendees).
+  case questions
+  /// What was said in the last ~60 s, in 2–3 lines.
+  case catchup
+  /// A short running summary and the decisions so far.
+  case summary
+  /// Who owes what so far.
+  case actions
+}
+
 /// What the app sends. Every case carries text and numbers only.
 public enum LiveOutFrame: Sendable, Equatable {
   case start(id: String, lang: String, app: String?, event: LiveEventInfo?)
@@ -87,6 +101,8 @@ public enum LiveOutFrame: Sendable, Equatable {
   case segment(session: String, LiveSegment)
   case lang(session: String, lang: String)
   case ask(id: String, session: String, question: String, voice: Bool)
+  /// A quick action: `question` is its label as the card shows it (the language of the app).
+  case quick(id: String, session: String, action: LiveQuickAction, question: String)
   case end(id: String, session: String, discard: Bool)
 
   /// The JSON text frame (keys sorted, so equal frames are equal strings).
@@ -106,6 +122,8 @@ public enum LiveOutFrame: Sendable, Equatable {
       o = ["type": "live.lang", "session": session, "lang": lang]
     case let .ask(id, session, question, voice):
       o = ["type": "live.ask", "id": id, "session": session, "question": String(question.prefix(1000)), "via": voice ? "voice" : "typed"]
+    case let .quick(id, session, action, question):
+      o = ["type": "live.ask", "id": id, "session": session, "action": action.rawValue, "question": String(question.prefix(1000)), "via": "typed"]
     case let .end(id, session, discard):
       o = ["type": "live.end", "id": id, "session": session, "discard": discard]
     }

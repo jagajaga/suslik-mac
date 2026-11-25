@@ -52,9 +52,12 @@ import Testing
 enum LiveTestSupport {
   @MainActor static func plain(_ s: String) -> String { LivePanelView.plainAnswer(s) }
 
-  /// A call well under way, in English, with two answers (one with quotes), a hint, and the transcript open.
-  @MainActor static func sample(phase: LiveController.Phase = .listening) -> LiveController {
+  /// A call well under way, in English, with three answers (a quick action's catch-up, one with quotes, one still
+  /// thinking), and the transcript open. [ru]: the quick-action card in Russian.
+  @MainActor static func sample(phase: LiveController.Phase = .listening, ru: Bool = false) -> LiveController {
     let live = LiveController()
+    // Connected (the quick actions are enabled): a client that is never used here.
+    live.client = LiveClient(transport: IdleLiveTransport())
     live.phase = phase
     live.startedAt = Date().addingTimeInterval(-754)
     live.language = "en"
@@ -69,6 +72,10 @@ enum LiveTestSupport {
     ]
     live.partial = [.me: "So if we start in January"]
     live.answers = [
+      LiveAnswer(id: "q3", question: ru ? "Что я пропустил (последняя минута)" : LiveQuickAction.catchup.question, voice: false,
+                 text: ru ? "• Они предлагают пилот за 40 тысяч на три месяца, оплата вперёд [00:30].\n• Ссылаются на Globex, который продлил договор [00:44]."
+                   : "• They offer the pilot at $40k for three months, paid upfront [00:30].\n• They cite Globex, who renewed last year [00:44].",
+                 state: "done", quotes: [LiveQuote(t: 44, speaker: .them, text: "We did the same with Globex last year and they renewed.")], askedAt: 730, action: .catchup),
       LiveAnswer(id: "q2", question: "Did Globex really renew?", voice: true, text: "", state: "thinking", askedAt: 700),
       LiveAnswer(id: "q1", question: "How much is the pilot and when do we pay?", voice: false,
                  text: "$40k for three months [00:05], paid upfront [00:30]. That covers setup, training for 20 people and support.",
@@ -95,21 +102,104 @@ enum LiveTestSupport {
         for (state, live) in states {
           let view = LivePanelView(live: live, close: {})
           // Twice: symbols load on the first drawing and are only there on the second.
-          _ = await Offscreen.draw(view, size: NSSize(width: width, height: 640), look: look, settle: 0.2)
-          let rep = await Offscreen.draw(view, size: NSSize(width: width, height: 640), look: look)
+          _ = await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look, settle: 0.2)
+          let rep = await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look)
           try Offscreen.write(rep, "\(dir)/live-\(state)-\(Int(width))-\(name).png")
+        }
+        // The quick actions in Russian (the longest titles).
+        let ru = LivePanelView(live: LiveTestSupport.sample(ru: true), close: {}).environment(\.liveQuickHooks, QuickActionsHooks(titles: LiveQuickActionsTests.russianTitles))
+        _ = await Offscreen.draw(ru, size: NSSize(width: width, height: Self.height), look: look, settle: 0.2)
+        try Offscreen.write(await Offscreen.draw(ru, size: NSSize(width: width, height: Self.height), look: look), "\(dir)/live-listening-ru-\(Int(width))-\(name).png")
+      }
+    }
+  }
+
+  static let height: CGFloat = LivePanelView.listeningHeight + 2 * LivePanelView.margin
+
+  /// The most saturated pixel in [rect] (points from the top left): max − min of its channels, 0…1.
+  static func colour(_ rep: NSBitmapImageRep, in rect: CGRect) -> Double {
+    let k = CGFloat(rep.pixelsWide) / rep.size.width
+    var best = 0.0
+    for y in Int(rect.minY * k)..<min(rep.pixelsHigh, Int(rect.maxY * k)) {
+      for x in Int(rect.minX * k)..<min(rep.pixelsWide, Int(rect.maxX * k)) {
+        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+        best = max(best, Double(max(c.redComponent, c.greenComponent, c.blueComponent) - min(c.redComponent, c.greenComponent, c.blueComponent)))
+      }
+    }
+    return best
+  }
+
+  /// feature: live.quick. All four quick actions are drawn whole at the panel's narrowest and widest, in English and
+  /// in Russian, light and dark: inside the card, titles not cut, each button with ink, two to a row and aligned.
+  @Test func theQuickActionsAreDrawnWhole() async throws {
+    for width in [344, 420] as [CGFloat] {
+      for ru in [false, true] {
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+          let m = QuickMeasure()
+          let view = LivePanelView(live: LiveTestSupport.sample(ru: ru), close: {})
+            .environment(\.liveQuickHooks, QuickActionsHooks(titles: ru ? LiveQuickActionsTests.russianTitles : nil, probe: { a, p in m.take(a, p) }))
+          _ = await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look, settle: 0.2)
+          let rep = try #require(await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look))
+          let at = "\(Int(width)) \(ru ? "ru" : "en") \(look == .aqua ? "light" : "dark")"
+          let frames = m.frames, shown = m.shown, full = m.full
+          #expect(frames.count == 4, "\(at): \(frames.count) buttons laid out")
+          // The card's inside: the window margin plus the content's 16-point inset.
+          let inside = CGRect(x: LivePanelView.margin + 16, y: 0, width: width - 2 * (LivePanelView.margin + 16), height: Self.height)
+          for a in LiveQuickAction.grid {
+            guard let r = frames[a], let s = shown[a], let f = full[a] else { Issue.record("\(at): \(a) not measured"); continue }
+            // A tile is one or two lines tall, not stretched to fill the panel.
+            #expect(r.width > 100 && r.height >= 28 && r.height <= 56, "\(at): \(a) is \(r)")
+            // Its symbol keeps its colour (on the glass SwiftUI's own colours come out grey).
+            #expect(Self.colour(rep, in: CGRect(x: r.minX + 6, y: r.minY + 4, width: 24, height: r.height - 8)) > 0.3, "\(at): \(a)'s symbol has no colour")
+            #expect(r.minX >= inside.minX - 0.5 && r.maxX <= inside.maxX + 0.5, "\(at): \(a) at \(r) outside \(inside)")
+            #expect(s >= f - 0.5, "\(at): \(a)'s title cut: \(s) of its \(f) points")
+            #expect(m.forms[a]?.count == 1, "\(at): \(a) drawn in forms \(m.forms[a] ?? [])")
+            // At the panel's own width (420) every title is one line, in Russian too; in English with its detail.
+            if width == 420 {
+              #expect(s < 20, "\(at): \(a)'s title wraps (\(s) points)")
+              if !ru { #expect(m.forms[a] == [0], "\(at): \(a) without its detail") }
+            }
+            #expect(Offscreen.ink(rep, in: r.insetBy(dx: 4, dy: 4)) > 0.02, "\(at): \(a) not drawn")
+          }
+          // Two by two, aligned: the rows share their tops and heights, the columns their edges.
+          if let q = frames[.questions], let c = frames[.catchup], let s = frames[.summary], let ac = frames[.actions] {
+            #expect(abs(q.minY - c.minY) < 0.5 && abs(s.minY - ac.minY) < 0.5 && s.minY > q.maxY)
+            #expect(abs(q.height - c.height) < 0.5 && abs(s.height - ac.height) < 0.5)
+            #expect(abs(q.minX - s.minX) < 0.5 && abs(c.maxX - ac.maxX) < 0.5 && abs(q.width - c.width) < 1)
+          }
         }
       }
     }
   }
 
-  /// What the panel says is drawn: the consent line and the answer are on it at both widths (not clipped away).
+  /// What the panel says is drawn: the consent line (under the quick actions) and the answers are on it at both
+  /// widths (not clipped away).
   @Test func theConsentLineAndAnswersAreDrawn() async throws {
     for width in [344, 420] as [CGFloat] {
-      let rep = try #require(await Offscreen.draw(LivePanelView(live: LiveTestSupport.sample(), close: {}), size: NSSize(width: width, height: 640)))
-      // The header and consent band (below the top margin), and the answers area below the ask box.
-      #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: 70, width: width - 60, height: 20)) > 0.01, "consent line at \(width)")
-      #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: 200, width: width - 60, height: 200)) > 0.02, "answers at \(width)")
+      let m = QuickMeasure()
+      let view = LivePanelView(live: LiveTestSupport.sample(), close: {}).environment(\.liveQuickHooks, QuickActionsHooks(probe: { a, p in m.take(a, p) }))
+      let rep = try #require(await Offscreen.draw(view, size: NSSize(width: width, height: Self.height)))
+      let bottom = m.frames.values.map(\.maxY).max() ?? 0
+      #expect(bottom > 60, "quick actions not laid out at \(width)")
+      // The consent band just under the quick actions, and the answers area below the ask box.
+      #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: bottom + 8, width: width - 60, height: 20)) > 0.01, "consent line at \(width)")
+      #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: bottom + 140, width: width - 60, height: 200)) > 0.02, "answers at \(width)")
+    }
+  }
+}
+
+/// What the quick actions' probe reported (feature: live.quick).
+@MainActor final class QuickMeasure {
+  var frames: [LiveQuickAction: CGRect] = [:]
+  var shown: [LiveQuickAction: CGFloat] = [:]
+  /// The forms each title was drawn in (one, if only the shown form reports).
+  var forms: [LiveQuickAction: Set<Int>] = [:]
+  var full: [LiveQuickAction: CGFloat] = [:]
+  func take(_ a: LiveQuickAction, _ p: QuickProbe) {
+    switch p {
+    case .frame(let r): frames[a] = r
+    case .shown(let form, let h): shown[a] = h; forms[a, default: []].insert(form)
+    case .full(let w): full[a] = w
     }
   }
 }

@@ -19,6 +19,33 @@ import Testing
     #expect(long.count < 2200)
   }
 
+  /// feature: live.quick. A quick action is a live.ask with its action; the question is the label the card shows.
+  @Test func quickActionsAreAsksWithTheirAction() throws {
+    #expect(LiveQuickAction.allCases.map(\.rawValue) == ["questions", "catchup", "summary", "actions"])
+    #expect(LiveOutFrame.quick(id: "q2", session: "S", action: .catchup, question: "Catch up (last 1 min)").json()
+            == #"{"action":"catchup","id":"q2","question":"Catch up (last 1 min)","session":"S","type":"live.ask","via":"typed"}"#)
+    for a in LiveQuickAction.allCases {
+      let o = try #require(try JSONSerialization.jsonObject(with: Data(LiveOutFrame.quick(id: "q", session: "S", action: a, question: "Задачи").json().utf8)) as? [String: Any])
+      #expect(o["type"] as? String == "live.ask" && o["action"] as? String == a.rawValue && o["question"] as? String == "Задачи" && o["via"] as? String == "typed")
+      #expect(Set(o.keys) == ["type", "id", "session", "action", "question", "via"])
+    }
+    // The gateway's limit on a question holds for a label too.
+    #expect(LiveOutFrame.quick(id: "q", session: "S", action: .summary, question: String(repeating: "a", count: 1500)).json().count < 1200)
+  }
+
+  @Test func aQuickActionGoesOutOnTheSessionAndIsAnswered() async throws {
+    let gw = FakeGateway()
+    let client = LiveClient(transport: gw)
+    _ = try await client.start(lang: "auto", app: nil, event: nil)
+    let qid = try await client.ask(.summary, label: "Итоги на сейчас")
+    var answered = false
+    for await f in client.frames { if case .answer(qid, "done", _, _, _) = f { answered = true; break } }
+    #expect(answered)
+    let sent = try #require(gw.sent.withLock { $0 }.last { $0.contains(#""type":"live.ask""#) })
+    #expect(sent == #"{"action":"summary","id":"\#(qid)","question":"Итоги на сейчас","session":"S","type":"live.ask","via":"typed"}"#)
+    await client.close()
+  }
+
   @Test func incomingFramesDecode() {
     let started = LiveInFrame.decode(#"{"type":"live.started","id":"s1","session":{"id":"S","startedAt":"2026-11-20T10:00:00.000Z","state":"open","lang":"auto","app":"zoom","event":null,"people":[],"lastSeq":0,"meeting":null}}"#)
     guard case .started("s1", let s)? = started else { Issue.record("not started: \(String(describing: started))"); return }
