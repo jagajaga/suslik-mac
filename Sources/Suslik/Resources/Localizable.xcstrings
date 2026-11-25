@@ -11392,6 +11392,16 @@
         }
       }
     },
+    "Reconnecting…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переподключаюсь…"
+          }
+        }
+      }
+    },
     "Record Voice Message": {
       "localizations": {
         "ru": {
@@ -14291,6 +14301,16 @@
         }
       }
     },
+    "The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер недоступен. Расшифровка продолжается и хранится на этом Mac, пока сервер её не получит."
+          }
+        }
+      }
+    },
     "The skill": {
       "localizations": {
         "ru": {
@@ -15635,6 +15655,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ждёт сервер"
+          }
+        }
+      }
+    },
+    "Waiting for the server. The transcript is kept on this Mac and saved when it is back.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жду сервер. Расшифровка хранится на этом Mac и сохранится, когда он вернётся."
           }
         }
       }

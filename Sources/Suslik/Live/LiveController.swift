@@ -55,6 +55,9 @@ final class LiveController {
   var event: LiveEventInfo?
   var people: [LivePerson] = []
   var notice: String?
+  /// The gateway is out of reach mid-call or while saving (a deploy, the network): the panel says "Reconnecting…";
+  /// the transcript goes on and is kept on disk until the gateway has it.
+  var reconnecting = false
 
   var listening: Bool { phase == .listening }
   var active: Bool { if case .preparing = phase { return true }; return phase == .listening || phase == .ending }
@@ -99,7 +102,7 @@ final class LiveController {
   }
 
   private func reset() {
-    lines = []; partial = [:]; answers = []; question = ""; dictating = false; micOff = false; callSilent = false
+    lines = []; partial = [:]; answers = []; question = ""; dictating = false; micOff = false; callSilent = false; reconnecting = false
     event = nil; people = []; notice = nil; language = nil; source = nil; startedAt = nil
     held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); picker = LanguagePicker(candidates: ["en-US", "ru-RU"])
     dictation = []; outgoing = []; sender = nil
@@ -118,7 +121,11 @@ final class LiveController {
         try await LiveRecognizer.prepare(Locale(identifier: id)) { _ in }
       }
       phase = .preparing(String(localized: "Connecting…"))
-      let client = LiveClient(transport: GatewayLiveTransport(server: server, token: token))
+      let transport = GatewayLiveTransport(server: server, token: token)
+      // An earlier call still on this Mac goes first: this start would end it on the gateway if it were still open there.
+      await LiveRecovery.shared.run(transport: transport, mayStartSession: Self.noCallLive)
+      await LiveRecovery.shared.settle(timeout: 10)
+      let client = LiveClient(transport: transport, journalDir: LiveJournal.directory)
       self.client = client
       let pick = CallApps.pick(CallAudioTap.processes())
       let info = try await client.start(lang: setting, app: pick.name, event: nil)
@@ -311,8 +318,12 @@ final class LiveController {
     dictation.contains { t >= $0.start - 0.3 && t <= ($0.end.map { $0 + 0.3 } ?? .infinity) }
   }
 
-  /// Every second: the elapsed time moves, quiet speakers' text is sent, the call app is checked again.
+  /// Every second: the elapsed time moves, quiet speakers' text is sent, the call app is checked again, and whether
+  /// the gateway is in reach shows.
   private func tick() {
+    if let client {
+      Task { let up = await client.connected; if self.reconnecting == up { self.reconnecting = !up } }
+    }
     guard listening else { return }
     let now = elapsed
     if language == nil { decideLanguage(force: false) }
@@ -417,6 +428,9 @@ final class LiveController {
     default: break
     }
   }
+
+  /// Whether no call is going on in this app (a recovered call may then open a new session on the gateway).
+  nonisolated static let noCallLive: @Sendable () async -> Bool = { await MainActor.run { !LiveController.shared.active } }
 
   static func message(_ e: Error) -> String {
     if let c = e as? LiveClientError {

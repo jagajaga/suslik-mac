@@ -96,6 +96,9 @@ enum LiveTestSupport {
       ("idle", { let l = LiveController(); return l }()),
       ("saved", LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1")))),
       ("hints", { let l = LiveTestSupport.sample(); l.micOff = true; l.callSilent = true; l.answers = []; return l }()),
+      // The gateway out of reach mid-call, and after Stop.
+      ("reconnecting", { let l = LiveTestSupport.sample(); l.reconnecting = true; return l }()),
+      ("waiting", { let l = LiveTestSupport.sample(phase: .ending); l.reconnecting = true; return l }()),
     ]
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       for width in [344, 420] as [CGFloat] {

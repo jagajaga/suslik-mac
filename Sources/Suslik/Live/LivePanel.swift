@@ -129,11 +129,20 @@ struct LivePanelView: View {
       }
       if live.listening {
         HStack(spacing: 8) {
-          Text(callLine).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+          if live.reconnecting {
+            // The gateway is out of reach (a deploy, the network): the transcript goes on and waits on this Mac.
+            Label("Reconnecting…", systemImage: "arrow.triangle.2.circlepath").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+              .lineLimit(1).help("The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.")
+          } else {
+            Text(callLine).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+          }
           Spacer(minLength: 6)
           LanguageSwitch(current: live.language, set: live.setLanguage)
           StopButton { live.stop() }
         }
+      } else if live.phase == .ending, live.reconnecting {
+        Text("Waiting for the server. The transcript is kept on this Mac and saved when it is back.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if case .preparing(let what) = live.phase {
         Text(what).font(.caption).foregroundStyle(.secondary).lineLimit(2)
       }

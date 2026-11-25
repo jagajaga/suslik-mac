@@ -56,6 +56,13 @@ public struct LiveSessionInfo: Codable, Sendable, Hashable {
   public var people: [LivePerson]
   public var lastSeq: Int
   public var meeting: LiveMeetingRef?
+  /// How many segments the gateway holds for the call (gateways from before 2026-11-25 leave it out).
+  public var stored: Int?
+  public init(id: String, startedAt: String = "", state: String = "open", lang: String = "auto", app: String? = nil, event: LiveEventInfo? = nil,
+              people: [LivePerson] = [], lastSeq: Int = 0, meeting: LiveMeetingRef? = nil, stored: Int? = nil) {
+    self.id = id; self.startedAt = startedAt; self.state = state; self.lang = lang; self.app = app; self.event = event
+    self.people = people; self.lastSeq = lastSeq; self.meeting = meeting; self.stored = stored
+  }
 }
 
 /// A moment an answer relies on: when (seconds from the start), who, what.
@@ -103,7 +110,8 @@ public enum LiveOutFrame: Sendable, Equatable {
   case ask(id: String, session: String, question: String, voice: Bool)
   /// A quick action: `question` is its label as the card shows it (the language of the app).
   case quick(id: String, session: String, action: LiveQuickAction, question: String)
-  case end(id: String, session: String, discard: Bool)
+  /// `count`: how many segments the app made for the call; the gateway ends it only once it has them all (409 until then).
+  case end(id: String, session: String, discard: Bool, count: Int? = nil)
 
   /// The JSON text frame (keys sorted, so equal frames are equal strings).
   public func json() -> String {
@@ -124,8 +132,9 @@ public enum LiveOutFrame: Sendable, Equatable {
       o = ["type": "live.ask", "id": id, "session": session, "question": String(question.prefix(1000)), "via": voice ? "voice" : "typed"]
     case let .quick(id, session, action, question):
       o = ["type": "live.ask", "id": id, "session": session, "action": action.rawValue, "question": String(question.prefix(1000)), "via": "typed"]
-    case let .end(id, session, discard):
+    case let .end(id, session, discard, count):
       o = ["type": "live.end", "id": id, "session": session, "discard": discard]
+      if let count { o["count"] = count }
     }
     let d = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
     return String(decoding: d, as: UTF8.self)

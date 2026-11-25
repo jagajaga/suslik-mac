@@ -8,6 +8,10 @@ import json, os, sys
 
 RU = {
  # The live meeting assistant (feature: live.session, live.ask, live.panel; 2026-11-20).
+ # Live calls survive the server going away (feature: live.session; 2026-11-25).
+ "Reconnecting…": "Переподключаюсь…",
+ "The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.": "Сервер недоступен. Расшифровка продолжается и хранится на этом Mac, пока сервер её не получит.",
+ "Waiting for the server. The transcript is kept on this Mac and saved when it is back.": "Жду сервер. Расшифровка хранится на этом Mac и сохранится, когда он вернётся.",
  # Live quick actions (feature: live.quick; 2026-11-25).
  "Suggest questions": "Подсказать вопросы",
  "Catch up": "Что я пропустил",

@@ -70,6 +70,12 @@ final class AppModel {
     if persistOutbox { store.sweepComposerFiles() }
     self.store = store
     Notifier.shared.store = store
+    // feature: live.session
+    // Live calls an earlier run could not hand over (the gateway was away at Stop, the app quit mid-call): finished now.
+    if persistOutbox {
+      let transport = GatewayLiveTransport(server: s.server, token: s.token)
+      Task { await LiveRecovery.shared.run(transport: transport, mayStartSession: LiveController.noCallLive) }
+    }
     // feature: local_mcp.relay
     LocalTools.shared.attach(store)
     DiagnosticsReporter.report(store)

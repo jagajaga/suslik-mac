@@ -11,6 +11,7 @@ import Testing
     #expect(LiveOutFrame.segment(session: "S", seg).json() == #"{"lang":"en","seq":3,"session":"S","speaker":"them","t0":12.35,"t1":15,"text":"Payment upfront.","type":"live.segment"}"#)
     #expect(LiveOutFrame.ask(id: "q1", session: "S", question: "Сколько?", voice: true).json() == #"{"id":"q1","question":"Сколько?","session":"S","type":"live.ask","via":"voice"}"#)
     #expect(LiveOutFrame.end(id: "e1", session: "S", discard: false).json() == #"{"discard":false,"id":"e1","session":"S","type":"live.end"}"#)
+    #expect(LiveOutFrame.end(id: "e2", session: "S", discard: false, count: 40).json() == #"{"count":40,"discard":false,"id":"e2","session":"S","type":"live.end"}"#)
     let ev = LiveEventInfo(title: "Pilot", attendees: [LiveAttendee(name: "Ann", email: "ann@example.com")])
     #expect(LiveOutFrame.start(id: "s", lang: "ru", app: nil, event: ev).json() == #"{"event":{"attendees":[{"email":"ann@example.com","name":"Ann"}],"title":"Pilot"},"id":"s","lang":"ru","type":"live.start"}"#)
     // The gateway's limits are kept on this side too.
