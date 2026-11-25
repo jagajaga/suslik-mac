@@ -1415,6 +1415,45 @@ RU.update({
  "%lld meetings in %lld places": "",  # SUBS
 })
 
+# The memory import's status (feature: memory.import; 2026-11-25): Settings ▸ Account and Data Health.
+RU.update({
+ "Memory import": "Импорт в память",
+ "Counting what to import…": "Считаю, что перенести…",
+ "Importing your history into memory": "Переношу историю в память",
+ "Your history is in memory": "История перенесена в память",
+ "The memory graph is off": "Граф памяти выключен",
+ "%lld conversation-days imported": {"one": "Перенесён %lld день переписки", "few": "Перенесено %lld дня переписки",
+                                     "many": "Перенесено %lld дней переписки", "other": "Перенесено %lld дня переписки"},
+ "%lld of %lld conversation-days": "",  # SUBS
+ "time left is known after the first hour of importing": "сколько осталось, станет известно после первого часа импорта",
+ "time left is not known yet": "сколько осталось, пока неизвестно",
+ "less than an hour left": "осталось меньше часа",
+ "about %lld hours left": {"one": "осталось около %lld часа", "few": "осталось около %lld часов", "many": "осталось около %lld часов", "other": "осталось около %lld часа"},
+ "about %lld days left": {"one": "осталось около %lld дня", "few": "осталось около %lld дней", "many": "осталось около %lld дней", "other": "осталось около %lld дня"},
+ "about %lld weeks left": {"one": "осталось около %lld недели", "few": "осталось около %lld недель", "many": "осталось около %lld недель", "other": "осталось около %lld недели"},
+ "about %lld months left": {"one": "осталось около %lld месяца", "few": "осталось около %lld месяцев", "many": "осталось около %lld месяцев", "other": "осталось около %lld месяца"},
+ "about %lld years left": {"one": "осталось около %lld года", "few": "осталось около %lld лет", "many": "осталось около %lld лет", "other": "осталось около %lld года"},
+ "about %@ more": "ещё около %@",
+ "Cap: %@": "Лимит: %@",
+ "Sources: %@": "Источники: %@",
+ "%@ a day": "%@ в день",
+ "%@ a month": "%@ в месяц",
+ "%@ of your weekly limit": "%@ недельной квоты",
+ "%@ used today": "сегодня потрачено %@",
+ "%@ used this month": "в этом месяце потрачено %@",
+ "%@ used this week": "на этой неделе использовано %@",
+ "Paused by your cap until %@": "На паузе из-за вашего лимита до %@",
+ "Paused by your cap": "На паузе из-за вашего лимита",
+ "Paused: your monthly AI limit is reached until %@": "На паузе до %@: месячный лимит ИИ исчерпан",
+ "Paused: your monthly AI limit is reached": "На паузе: месячный лимит ИИ исчерпан",
+ "Paused: the import used its %@ of this week until %@": "На паузе до %2$@: импорт израсходовал свои %1$@ этой недели",
+ "Paused: the import used its %@ of this week": "На паузе: импорт израсходовал свои %@ этой недели",
+ "Paused: the import used its share of this week until %@": "На паузе до %@: импорт израсходовал свою долю этой недели",
+ "Paused: the import used its share of this week": "На паузе: импорт израсходовал свою долю этой недели",
+ "Paused until %@": "На паузе до %@",
+ "Paused": "На паузе",
+})
+
 # English singulars for the plural keys ("1 message", not "1 messages").
 EN_ONE = {
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",
@@ -1455,6 +1494,9 @@ EN_ONE = {
  "Through %lld people": "Through %lld person",
  "A circle's name is at most %lld characters.": "A circle's name is at most %lld character.", "At most %lld characters.": "At most %lld character.",
  "%lld steps": "%lld step", "%lld rows": "%lld row", "%lld lines": "%lld line", "%lld lines added": "%lld line added",
+ "%lld conversation-days imported": "%lld conversation-day imported", "about %lld hours left": "about %lld hour left",
+ "about %lld days left": "about %lld day left", "about %lld weeks left": "about %lld week left",
+ "about %lld months left": "about %lld month left", "about %lld years left": "about %lld year left",
 }
 
 # Strings with more than one argument whose count is followed by a word: each language's format, the counted parts as
@@ -1485,6 +1527,10 @@ SUBS = {
    "ru": ("%#@files@: в сообщении не больше %2$lld. Отправьте их снова следующим сообщением",
           {"files": (1, {"one": "%arg файл не поместился", "few": "%arg файла не поместились", "many": "%arg файлов не поместились",
                          "other": "%arg файла не поместились"})})},
+ "%lld of %lld conversation-days": {
+   "en": ("%1$lld of %#@all@", {"all": (2, en("%arg conversation-day", "%arg conversation-days"))}),
+   "ru": ("%1$lld из %#@all@", {"all": (2, {"one": "%arg дня переписки", "few": "%arg дней переписки", "many": "%arg дней переписки",
+                                            "other": "%arg дня переписки"})})},
  "%lld meetings in %lld places": {
    "en": ("%#@meetings@ in %#@places@", {"meetings": (1, en("%arg meeting", "%arg meetings")), "places": (2, en("%arg place", "%arg places"))}),
    "ru": ("%#@meetings@ в %#@places@", {"meetings": (1, {"one": "%arg встреча", "few": "%arg встречи", "many": "%arg встреч", "other": "%arg встречи"}),

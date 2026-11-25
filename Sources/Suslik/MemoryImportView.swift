@@ -1,0 +1,242 @@
+import SwiftUI
+import SuslikKit
+
+// feature: memory.import
+/// The memory import's status, the one look for it wherever it shows (Settings ▸ Account, Graphs ▸ Data Health): what it
+/// is doing in a line, a bar of done/total, how much is left in time and money, why and until when it is paused, the cap
+/// he chose. No container of its own: the host puts it in its Form section or card (MemoryImportGuardTests).
+struct MemoryImportStatus: View {
+  let status: MemoryImport
+  var now = Date()
+
+  var body: some View {
+    let t = MemoryImportText(status: status, now: now)
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        icon.frame(width: 18)
+        Text(t.headline)
+          .font(.headline)
+          .foregroundStyle(status.state == .off ? .secondary : .primary)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if let p = t.percent { Text(p).font(.callout).monospacedDigit().foregroundStyle(.secondary) }
+      }
+      if let f = t.bar {
+        ProgressView(value: f)
+          .tint(status.state == .paused ? Color.secondary : Color.accentColor)
+          .accessibilityLabel(Text(t.headline))
+          .accessibilityValue(Text(t.progress ?? ""))
+      }
+      if let p = t.progress { line(p, font: .callout) }
+      if let c = t.cap { line(c, font: .caption) }
+      if let s = t.sources { line(s, font: .caption) }
+    }
+    .padding(.vertical, 2)
+  }
+
+  /// A detail line; when it wraps, it wraps after a "·", never before one (a line does not start with the separator).
+  private func line(_ text: String, font: Font) -> some View {
+    Text(text.replacingOccurrences(of: " · ", with: "\u{00A0}· ")).font(font).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  @ViewBuilder private var icon: some View {
+    switch status.state {
+    case .waiting: ProgressView().controlSize(.mini)
+    case .importing: Image(systemName: "square.and.arrow.down.on.square").foregroundStyle(Color.accentColor)
+    case .paused: Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
+    case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+    case .off: Image(systemName: "brain").foregroundStyle(.secondary)
+    }
+  }
+}
+
+/// What the status says, in his language (the catalog's plural forms) and his Mac's locale and time zone. The bundle
+/// and locale are the tests' (the compiled catalog's en/ru), the app's own otherwise.
+struct MemoryImportText {
+  let status: MemoryImport
+  var now = Date()
+  var locale = Locale.current
+  var calendar = Calendar.current
+  var bundle = Bundle.main
+
+  private var b: Bundle { bundle }
+  private var l: Locale { locale }
+
+  var headline: String {
+    switch status.state {
+    case .waiting: String(localized: "Counting what to import…", bundle: b, locale: l)
+    case .importing: String(localized: "Importing your history into memory", bundle: b, locale: l)
+    case .paused: pause
+    case .done: String(localized: "Your history is in memory", bundle: b, locale: l)
+    case .off: String(localized: "The memory graph is off", bundle: b, locale: l)
+    }
+  }
+
+  /// done/total for the bar, once there is a count.
+  var bar: Double? {
+    guard status.state != .off, status.state != .waiting, status.total > 0 else { return nil }
+    return status.fraction
+  }
+
+  /// "28%" beside the line while it imports or waits for the cap.
+  var percent: String? {
+    guard status.state == .importing || status.state == .paused, let f = bar else { return nil }
+    // Under 1% but started: "<1%", not a "0%" that reads as stuck.
+    if f > 0 && f < 0.005 { return "<" + 0.01.formatted(.percent.precision(.fractionLength(0)).locale(l)) }
+    return f.formatted(.percent.precision(.fractionLength(0)).locale(l))
+  }
+
+  /// "3,400 of 12,000 conversation-days · about 2 months left · about $172 more".
+  var progress: String? {
+    switch status.state {
+    case .off, .waiting: return nil
+    case .done:
+      return status.total > 0 ? String(localized: "\(status.total) conversation-days imported", bundle: b, locale: l) : nil
+    case .importing, .paused:
+      guard status.total > 0 else { return nil }
+      var parts = [String(localized: "\(status.done) of \(status.total) conversation-days", bundle: b, locale: l)]
+      if status.left > 0 {
+        if let s = status.secondsLeft { parts.append(timeLeft(s)) }
+        else if status.ai == .subscription { parts.append(String(localized: "time left is known after the first hour of importing", bundle: b, locale: l)) }
+        else { parts.append(String(localized: "time left is not known yet", bundle: b, locale: l)) }
+        if status.ai != .subscription, let usd = status.usdLeft, usd > 0 { parts.append(String(localized: "about \(money(usd)) more", bundle: b, locale: l)) }
+      }
+      return parts.joined(separator: " · ")
+    }
+  }
+
+  /// "Cap: $5 a day · $1.24 used today".
+  var cap: String? {
+    guard status.state != .off, let cap = status.cap else { return nil }
+    var parts = [String(localized: "Cap: \(amount(cap))", bundle: b, locale: l)]
+    if status.state != .done, let spent = status.spent { parts.append(used(spent)) }
+    return parts.joined(separator: " · ")
+  }
+
+  /// "Sources: Telegram, WhatsApp and Gmail".
+  var sources: String? {
+    guard status.state != .off, !status.sources.isEmpty else { return nil }
+    let names = status.sources.map { source($0.id) }
+    return String(localized: "Sources: \(names.formatted(.list(type: .and).locale(l)))", bundle: b, locale: l)
+  }
+
+  // MARK: parts
+
+  var pause: String {
+    let until = status.pausedUntil.flatMap { $0 > now ? self.until($0) : nil }
+    switch (status.pausedReason, until) {
+    case (.cap, let u?): return String(localized: "Paused by your cap until \(u)", bundle: b, locale: l)
+    case (.cap, nil): return String(localized: "Paused by your cap", bundle: b, locale: l)
+    case (.monthlyLimit, let u?): return String(localized: "Paused: your monthly AI limit is reached until \(u)", bundle: b, locale: l)
+    case (.monthlyLimit, nil): return String(localized: "Paused: your monthly AI limit is reached", bundle: b, locale: l)
+    case (.subscription, let u?):
+      if case .share(let s)? = status.cap { return String(localized: "Paused: the import used its \(percent(s)) of this week until \(u)", bundle: b, locale: l) }
+      return String(localized: "Paused: the import used its share of this week until \(u)", bundle: b, locale: l)
+    case (.subscription, nil):
+      if case .share(let s)? = status.cap { return String(localized: "Paused: the import used its \(percent(s)) of this week", bundle: b, locale: l) }
+      return String(localized: "Paused: the import used its share of this week", bundle: b, locale: l)
+    case (nil, let u?): return String(localized: "Paused until \(u)", bundle: b, locale: l)
+    case (nil, nil): return String(localized: "Paused", bundle: b, locale: l)
+    }
+  }
+
+  /// "19:00" today, "Mon 19:00" within the week, "1 Dec" for a day's start or further off (in his locale and zone).
+  func until(_ d: Date) -> String {
+    let tz = calendar.timeZone
+    let hm = calendar.dateComponents([.hour, .minute], from: d)
+    let startOfDay = hm.hour == 0 && hm.minute == 0
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: d)).day ?? 0
+    var style = Date.FormatStyle(locale: l, calendar: calendar, timeZone: tz, capitalizationContext: .middleOfSentence)
+    if days == 0 && !startOfDay { return d.formatted(style.hour().minute()) }
+    if days < 7 && !startOfDay {
+      // Inside a sentence: "до чт 19:00". The Mac's Russian data writes "Чт" whatever the context asks for.
+      let s = d.formatted(style.weekday(.abbreviated).hour().minute())
+      return l.language.languageCode == .russian ? s.prefix(1).lowercased() + s.dropFirst() : s
+    }
+    style = style.day().month(.abbreviated)
+    if calendar.component(.year, from: d) != calendar.component(.year, from: now) { style = style.year() }
+    return d.formatted(startOfDay ? style : style.hour().minute())
+  }
+
+  /// "about 2 months left": the unit that reads best, rounded.
+  func timeLeft(_ seconds: Double) -> String {
+    let hour = 3600.0, day = 86_400.0
+    if seconds < hour { return String(localized: "less than an hour left", bundle: b, locale: l) }
+    if seconds < 36 * hour { return String(localized: "about \(Int((seconds / hour).rounded())) hours left", bundle: b, locale: l) }
+    if seconds < 14 * day { return String(localized: "about \(Int((seconds / day).rounded())) days left", bundle: b, locale: l) }
+    if seconds < 56 * day { return String(localized: "about \(Int((seconds / (7 * day)).rounded())) weeks left", bundle: b, locale: l) }
+    if seconds < 690 * day { return String(localized: "about \(Int((seconds / (30.44 * day)).rounded())) months left", bundle: b, locale: l) }
+    return String(localized: "about \(Int((seconds / (365.25 * day)).rounded())) years left", bundle: b, locale: l)
+  }
+
+  /// "$172", "$1.24", "$5": cents only where they say something.
+  func money(_ usd: Double) -> String {
+    let whole = usd >= 100 || usd == usd.rounded()
+    return usd.formatted(.currency(code: "USD").precision(.fractionLength(whole ? 0 : 2)).locale(l))
+  }
+
+  func percent(_ share: Double) -> String { share.formatted(.percent.precision(.fractionLength(0)).locale(l)) }
+
+  /// The cap he chose: "$5 a day", "$40 a month", "20% of your weekly limit".
+  func amount(_ a: MemoryImport.Amount) -> String {
+    switch a {
+    case .usd(let v, .day): String(localized: "\(money(v)) a day", bundle: b, locale: l)
+    case .usd(let v, .month): String(localized: "\(money(v)) a month", bundle: b, locale: l)
+    case .share(let s): String(localized: "\(percent(s)) of your weekly limit", bundle: b, locale: l)
+    }
+  }
+
+  /// What the import used in the cap's window: "$1.24 used today", "7% used this week".
+  func used(_ a: MemoryImport.Amount) -> String {
+    switch a {
+    case .usd(let v, .day): String(localized: "\(money(v)) used today", bundle: b, locale: l)
+    case .usd(let v, .month): String(localized: "\(money(v)) used this month", bundle: b, locale: l)
+    case .share(let s): String(localized: "\(percent(s)) used this week", bundle: b, locale: l)
+    }
+  }
+
+  func source(_ id: String) -> String {
+    switch id {
+    case "telegram": "Telegram"
+    case "whatsapp": "WhatsApp"
+    case "gmail": "Gmail"
+    case "meetings": String(localized: "Meetings", bundle: b, locale: l)
+    default: id.prefix(1).uppercased() + id.dropFirst()
+    }
+  }
+}
+
+/// The server's answer, kept fresh while a view that shows it is on screen: fetched when it appears, then every
+/// minute (it is cheap). One for the app, so Settings and Data Health say the same thing.
+@MainActor @Observable
+final class MemoryImportFeed {
+  static let shared = MemoryImportFeed()
+  static let interval: Duration = .seconds(60)
+
+  /// The last answer; nil before it, on a server without the import (404) and after signing in elsewhere.
+  private(set) var status: MemoryImport?
+  @ObservationIgnored private var account: String?
+
+  /// The status to show, when there is one to show.
+  var shown: MemoryImport? { status?.shown == true ? status : nil }
+
+  /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
+  /// same one: another account's status is not shown for a moment.
+  func follow(_ backend: AccountBackend, account: String) async {
+    if self.account != account { self.account = account; status = nil }
+    while !Task.isCancelled {
+      await refresh(backend)
+      try? await Task.sleep(for: Self.interval)
+    }
+  }
+
+  func refresh(_ backend: AccountBackend) async {
+    do { status = try await backend.memoryImport() }
+    catch let e as GatewayError where (400..<500).contains(e.status) { status = nil }
+    catch {}  // offline for a moment: the last answer stays
+  }
+
+  /// The tests' and the captures' own status.
+  func show(_ s: MemoryImport?) { status = s }
+}

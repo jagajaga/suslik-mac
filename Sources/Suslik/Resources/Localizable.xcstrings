@@ -115,6 +115,26 @@
         }
       }
     },
+    "%@ a day": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ в день"
+          }
+        }
+      }
+    },
+    "%@ a month": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ в месяц"
+          }
+        }
+      }
+    },
     "%@ active days a month before, %@ lately": {
       "localizations": {
         "ru": {
@@ -291,6 +311,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ больше нет в рабочей папке ассистента. Попросите Суслика прислать его снова."
+          }
+        }
+      }
+    },
+    "%@ of your weekly limit": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ недельной квоты"
+          }
+        }
+      }
+    },
+    "%@ used this month": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в этом месяце потрачено %@"
+          }
+        }
+      }
+    },
+    "%@ used this week": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "на этой неделе использовано %@"
+          }
+        }
+      }
+    },
+    "%@ used today": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сегодня потрачено %@"
           }
         }
       }
@@ -978,6 +1038,58 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld комментария"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld conversation-days imported": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversation-day imported"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversation-days imported"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесено %lld дня переписки"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесено %lld дней переписки"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесён %lld день переписки"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесено %lld дня переписки"
                 }
               }
             }
@@ -2265,6 +2377,78 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld из %lld"
+          }
+        }
+      }
+    },
+    "%lld of %lld conversation-days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %#@all@"
+          },
+          "substitutions": {
+            "all": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg conversation-day"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg conversation-days"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld из %#@all@"
+          },
+          "substitutions": {
+            "all": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дней переписки"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дней переписки"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дня переписки"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дня переписки"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4902,6 +5086,16 @@
         }
       }
     },
+    "Cap: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лимит: %@"
+          }
+        }
+      }
+    },
     "Card": {
       "localizations": {
         "ru": {
@@ -6040,6 +6234,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не сохранилось. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "Counting what to import…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Считаю, что перенести…"
           }
         }
       }
@@ -8497,6 +8701,16 @@
         }
       }
     },
+    "Importing your history into memory": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переношу историю в память"
+          }
+        }
+      }
+    },
     "Imports Behind": {
       "localizations": {
         "ru": {
@@ -9838,6 +10052,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Встречи за"
+          }
+        }
+      }
+    },
+    "Memory import": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт в память"
           }
         }
       }
@@ -12130,6 +12354,106 @@
           "stringUnit": {
             "state": "translated",
             "value": "Пауза (⌥-нажатие — стоп)"
+          }
+        }
+      }
+    },
+    "Paused": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе"
+          }
+        }
+      }
+    },
+    "Paused by your cap": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе из-за вашего лимита"
+          }
+        }
+      }
+    },
+    "Paused by your cap until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе из-за вашего лимита до %@"
+          }
+        }
+      }
+    },
+    "Paused until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе до %@"
+          }
+        }
+      }
+    },
+    "Paused: the import used its %@ of this week": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе: импорт израсходовал свои %@ этой недели"
+          }
+        }
+      }
+    },
+    "Paused: the import used its %@ of this week until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе до %2$@: импорт израсходовал свои %1$@ этой недели"
+          }
+        }
+      }
+    },
+    "Paused: the import used its share of this week": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе: импорт израсходовал свою долю этой недели"
+          }
+        }
+      }
+    },
+    "Paused: the import used its share of this week until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе до %@: импорт израсходовал свою долю этой недели"
+          }
+        }
+      }
+    },
+    "Paused: your monthly AI limit is reached": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе: месячный лимит ИИ исчерпан"
+          }
+        }
+      }
+    },
+    "Paused: your monthly AI limit is reached until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На паузе до %@: месячный лимит ИИ исчерпан"
           }
         }
       }
@@ -15338,6 +15662,16 @@
         }
       }
     },
+    "Sources: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Источники: %@"
+          }
+        }
+      }
+    },
     "Speak your question…": {
       "localizations": {
         "ru": {
@@ -16457,6 +16791,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Встреча, о которой этот чат"
+          }
+        }
+      }
+    },
+    "The memory graph is off": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Граф памяти выключен"
           }
         }
       }
@@ -18859,6 +19203,16 @@
         }
       }
     },
+    "Your history is in memory": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "История перенесена в память"
+          }
+        }
+      }
+    },
     "Your last message, to correct: it goes as a new message": {
       "localizations": {
         "ru": {
@@ -19015,6 +19369,276 @@
           "stringUnit": {
             "state": "translated",
             "value": "в месяц"
+          }
+        }
+      }
+    },
+    "about %@ more": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ещё около %@"
+          }
+        }
+      }
+    },
+    "about %lld days left": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld day left"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld days left"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld дней"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld дней"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld дня"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld дня"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "about %lld hours left": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld hour left"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld hours left"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld часов"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld часов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld часа"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld часа"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "about %lld months left": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld month left"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld months left"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld месяцев"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld месяцев"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld месяца"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld месяца"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "about %lld weeks left": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld week left"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld weeks left"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld недель"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld недель"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld недели"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld недели"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "about %lld years left": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld year left"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "about %lld years left"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld лет"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld лет"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld года"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "осталось около %lld года"
+                }
+              }
+            }
           }
         }
       }
@@ -19469,6 +20093,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 мин"
+          }
+        }
+      }
+    },
+    "less than an hour left": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "осталось меньше часа"
           }
         }
       }
@@ -19961,6 +20595,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "думает…"
+          }
+        }
+      }
+    },
+    "time left is known after the first hour of importing": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сколько осталось, станет известно после первого часа импорта"
+          }
+        }
+      }
+    },
+    "time left is not known yet": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сколько осталось, пока неизвестно"
           }
         }
       }

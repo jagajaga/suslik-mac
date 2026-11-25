@@ -9,6 +9,8 @@ public struct DemoAccount: Sendable {
   var diagnostics: Diagnostics?
   var loggedOut = false
   var secrets = DemoSecrets()
+  /// Settings ▸ Account's and Data Health's memory import (feature: memory.import); the captures step through the states.
+  var memoryImport = MemoryImport.Demo.importingAPIKey
 
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970
@@ -39,6 +41,11 @@ extension DemoBackend {
   }
 
   public func serverSettings() async throws -> ServerSettings { account.settings }
+
+  public func memoryImport() async throws -> MemoryImport? { MemoryImport.demo(account.memoryImport) }
+
+  /// Shows [demo] from now on (the captures step through them).
+  public func showMemoryImport(_ demo: MemoryImport.Demo) { account.memoryImport = demo }
 
   public func setTelegramMirror(_ on: Bool) async throws -> ServerSettings {
     guard account.settings.telegramMirror.available else { throw GatewayError(status: 409, message: "The Telegram mirror is not available for this account") }

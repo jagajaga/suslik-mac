@@ -24,6 +24,8 @@ public protocol AccountBackend: Sendable {
   func retitleChat(chatId: Int64) async throws
   /// The chat's emoji on its colour, no picture.
   func useEmojiAvatar(chatId: Int64) async throws
+  /// GET /api/v1/memory-import (feature: memory.import): nil when the server has none (404, an older server).
+  func memoryImport() async throws -> MemoryImport?
 }
 
 // feature: settings.devices
@@ -217,4 +219,5 @@ public extension AccountBackend {
   func regenerateAvatar(chatId: Int64) async throws { throw none() }
   func retitleChat(chatId: Int64) async throws { throw none() }
   func useEmojiAvatar(chatId: Int64) async throws { throw none() }
+  func memoryImport() async throws -> MemoryImport? { nil }
 }

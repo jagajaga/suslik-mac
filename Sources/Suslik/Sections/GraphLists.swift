@@ -192,6 +192,7 @@ struct HealthPage: View {
   @State private var confirming: (issue: GraphIssue, action: GraphIssue.Action)?
 
   private var model: GraphsModel { sections.graphs }
+  private var memory: MemoryImportFeed { .shared }
 
   var body: some View {
     Group {
@@ -204,6 +205,10 @@ struct HealthPage: View {
                   Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
               }
+            }
+            // feature: memory.import
+            if let m = memory.shown, m.state != .off {
+              InspectorSection("Memory import") { GraphCard(padding: 12) { MemoryImportStatus(status: m) } }
             }
             InspectorSection("Sources") {
               LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
@@ -235,6 +240,7 @@ struct HealthPage: View {
     .navigationTitle("Data Health")
     .navigationSubtitle(model.issues.value.map { String(localized: "\($0.count) issues") } ?? "")
     .task { await model.load(.health) }
+    .task(id: model.store.session.token) { await memory.follow(model.backend, account: model.store.session.token) }
     .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Name", text: $newName)
       Button("Rename") {

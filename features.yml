@@ -398,6 +398,13 @@ features:
     android: done
     mac: done
     notes: "gateway GET /api/v1/graphs/health|issues; fixes call the existing people actions (rename, same, different) or ask Suslik"
+  - id: memory.import
+    title: "Memory import: the chat history's backlog going into the memory graph under the cap chosen at setup, time and cost left, progress and why it is paused"
+    android: missing
+    mac: done
+    notes: "gateway GET /api/v1/memory-import (owner only; 404 on older servers: hidden)"
+    mac_notes: "MemoryImportStatus in Settings > Account and Graphs > Data Health, refreshed every minute"
+    deferred: "Android lands with its own memory import PR"
   - id: cache.offline
     title: "People and Meetings open from the copy on the device and refresh in the background"
     android: done

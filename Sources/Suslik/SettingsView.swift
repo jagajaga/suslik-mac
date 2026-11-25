@@ -13,7 +13,7 @@ struct SettingsView: View {
 
   var body: some View {
     TabView(selection: $router.tab) {
-      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
+      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(MemoryImportFeed.shared.shown == nil ? 420 : 610) }
       Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height) }
       // feature: setup.local_mac
       if localInstalled {
@@ -91,6 +91,7 @@ private struct AccountSettings: View {
   @State private var loading = true
   @State private var error: String?
   @State private var removing: Passkey?
+  private var memory: MemoryImportFeed { .shared }
 
   var body: some View {
     Form {
@@ -103,6 +104,10 @@ private struct AccountSettings: View {
             Text(!store.live ? "Connecting…" : store.botConnected ? "Connected" : "Assistant offline")
               .foregroundStyle(!store.live || !store.botConnected ? .secondary : .primary)
           }
+        }
+        // feature: memory.import
+        if let m = memory.shown {
+          Section("Memory import") { MemoryImportStatus(status: m) }
         }
         Section {
           ForEach(passkeys) { p in
@@ -137,6 +142,9 @@ private struct AccountSettings: View {
       }
     }
     .task(id: model.store?.session.token) { await load() }
+    .task(id: model.store?.session.token) {
+      if let store = model.store { await memory.follow(store.backend, account: store.session.token) }
+    }
     .confirmationDialog("Sign out of Suslik on this Mac?", isPresented: $confirming) {
       Button("Sign Out", role: .destructive) { model.signOut() }
     } message: {

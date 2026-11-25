@@ -17,6 +17,7 @@ import Testing
     results replies links cards tools servers matches issues facts episodes topics transcripts recordings scopes samples
     summaries characters contacts questions answers pictures images attachments folders steps calls devices keys secrets
     updates changes persons speakers participants mentions pages documents groups accounts skills attempts
+    conversations conversation-days
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 
   /// Calls whose first argument, a string literal, is looked up in the string catalog.
