@@ -1211,6 +1211,13 @@ RU = {
  "Your own profile: the bot acts in everything you're signed in to, and while remote control is on, sites can tell Firefox is automated.": "Ваш собственный профиль: бот действует везде, где вы вошли, а пока включено удалённое управление, сайты видят, что Firefox управляется автоматически.",
  "one per line": "по одному в строке",
  "optional": "необязательно",
+ # Assistant workspace documents in the note viewer (feature: notes; 2026-11-24).
+ "Assistant workspace": "Рабочая папка ассистента",
+ "File not found": "Файл не найден",
+ "%@ is no longer in the assistant's workspace. Ask Suslik to send it again.": "%@ больше нет в рабочей папке ассистента. Попросите Суслика прислать его снова.",
+ "Can't open this document": "Не удаётся открыть документ",
+ "This server can't open assistant files yet.": "Этот сервер пока не умеет открывать файлы ассистента.",
+ "Open Document": "Открыть документ",
 }
 
 # English singulars for the plural keys ("1 message", not "1 messages").

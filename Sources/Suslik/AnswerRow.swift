@@ -116,6 +116,7 @@ private extension SourceLink.Kind {
     case .inbox: "envelope.fill"
     case .note: "doc.text.fill"
     case .person: "person.fill"
+    case .workspace: "doc.richtext.fill"
     }
   }
 
@@ -126,6 +127,7 @@ private extension SourceLink.Kind {
     case .inbox: Color(red: 0.88, green: 0.33, blue: 0.50)
     case .note: Color(red: 0.88, green: 0.54, blue: 0.17)
     case .person: Color(red: 0.16, green: 0.62, blue: 0.69)
+    case .workspace: Color(red: 0.36, green: 0.55, blue: 0.40)
     }
   }
 
@@ -135,6 +137,7 @@ private extension SourceLink.Kind {
     case .inbox: String(localized: "Email")
     case .note: String(localized: "Note")
     case .person: String(localized: "Person")
+    case .workspace: String(localized: "Assistant workspace")
     }
   }
 }

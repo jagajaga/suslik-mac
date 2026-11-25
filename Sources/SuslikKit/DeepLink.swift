@@ -9,6 +9,7 @@ import Foundation
 ///     suslik://people[/<page>]                People, or one of its pages (voices)
 ///     suslik://person/<id>[?tab=]             a person
 ///     suslik://notes | note/<vault path>      Notes, or one note ('/' kept, the rest percent-encoded)
+///     suslik://workspace/<path>               a document in the assistant's workspace (same encoding as a note)
 ///     suslik://skill/<name>[?at=<ms>]         a learned skill
 ///     suslik://map[/person/<id>|/meeting/<id>] the meetings map
 ///     suslik://inbox[/<id>]                   the bot's inbox, or one item
@@ -22,7 +23,11 @@ public enum DeepLink: Hashable, Sendable {
   case people(page: String?)
   case person(id: String, tab: String?)
   case notes
+  /// The path as the link has it, decoded and otherwise untouched: the server is the authority on what it may open,
+  /// and it opens what the bot got wrong ("../../../home/node/.openclaw/workspace/x.md", "/home/...") too.
   case note(path: String)
+  /// A document in the assistant's (OpenClaw's) workspace, by its path in there.
+  case workspace(path: String)
   case skill(name: String, at: Int64?)
   case map(person: String?, meeting: String?)
   case inbox(id: String?)
@@ -73,9 +78,12 @@ public enum DeepLink: Hashable, Sendable {
       if path.isEmpty { self = .people(page: nil) } else { guard let p = single(path) else { return nil }; self = .people(page: p) }
     case "person": guard let id = single(path) else { return nil }; self = .person(id: id, tab: tab())
     case "notes": guard path.isEmpty else { return nil }; self = .notes
-    case "note":
-      guard let p = dec(path), !p.isEmpty, !p.hasPrefix("/"), !p.contains("\\"), !("/" + p + "/").contains("/../") else { return nil }
-      self = .note(path: p)
+    case "note", "workspace":
+      // feature: notes
+      // Not refused for "..", a leading "/" or an absolute path: the server normalises what the bot got wrong and
+      // refuses what it must (CONTRACT: workspace documents). Only what cannot be a path at all is refused here.
+      guard let p = DeepLink.documentPath(path) else { return nil }
+      self = host == "note" ? .note(path: p) : .workspace(path: p)
     case "skill":
       guard path.range(of: #"^[a-z0-9][a-z0-9._-]{0,99}$"#, options: .regularExpression) != nil else { return nil }
       self = .skill(name: path, at: params["at"].flatMap { Int64($0) }.flatMap { $0 > 0 ? $0 : nil })
@@ -110,6 +118,7 @@ public enum DeepLink: Hashable, Sendable {
     case .person(let id, _): "person:\(id)"
     case .notes: "notes"
     case .note(let p): "note:\(p)"
+    case .workspace(let p): "workspace:\(p)"
     case .skill(let n, let at): at.map { "skill:\(n):\($0)" } ?? "skill:\(n)"
     case .map(let person, let meeting): person.map { "map:person:\($0)" } ?? meeting.map { "map:meeting:\($0)" } ?? "map"
     case .inbox(let id): id.map { "inbox:\($0)" } ?? "inbox"
@@ -134,6 +143,7 @@ public enum DeepLink: Hashable, Sendable {
     case .person(let id, let tab): "person/\(enc(id))" + (tab.map { "?tab=\(enc($0))" } ?? "")
     case .notes: "notes"
     case .note(let p): "note/\(enc(p, keepSlash: true))"
+    case .workspace(let p): "workspace/\(enc(p, keepSlash: true))"
     case .skill(let n, let at): "skill/\(n)" + (at.map { "?at=\($0)" } ?? "")
     case .map(let person, let meeting): "map" + (person.map { "/person/\(enc($0))" } ?? meeting.map { "/meeting/\(enc($0))" } ?? "")
     case .inbox(let id): "inbox" + (id.map { "/\(enc($0))" } ?? "")
@@ -141,5 +151,12 @@ public enum DeepLink: Hashable, Sendable {
     case .settings(let p): "settings" + (p.map { "/\(enc($0))" } ?? "")
     }
     return URL(string: "suslik://" + s)!
+  }
+
+  /// A note's or a workspace document's path from the link's percent-encoded rest (after "note/"): decoded once, a
+  /// literal "+" kept; nil when empty, not valid percent-encoding, or holding a NUL. "..", "/" and "\\" pass.
+  public static func documentPath(_ encoded: String) -> String? {
+    guard let p = encoded.replacingOccurrences(of: "+", with: "%2B").removingPercentEncoding, !p.isEmpty, !p.contains("\0") else { return nil }
+    return p
   }
 }

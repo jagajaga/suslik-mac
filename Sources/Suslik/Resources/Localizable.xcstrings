@@ -217,6 +217,16 @@
         }
       }
     },
+    "%@ is no longer in the assistant's workspace. Ask Suslik to send it again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ больше нет в рабочей папке ассистента. Попросите Суслика прислать его снова."
+          }
+        }
+      }
+    },
     "%@ was not found on this Mac.": {
       "localizations": {
         "ru": {
@@ -3646,6 +3656,16 @@
         }
       }
     },
+    "Assistant workspace": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рабочая папка ассистента"
+          }
+        }
+      }
+    },
     "At most %lld characters.": {
       "localizations": {
         "ru": {
@@ -3962,6 +3982,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удаётся открыть заметки"
+          }
+        }
+      }
+    },
+    "Can't open this document": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удаётся открыть документ"
           }
         }
       }
@@ -6041,6 +6071,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Файл"
+          }
+        }
+      }
+    },
+    "File not found": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл не найден"
           }
         }
       }
@@ -10228,6 +10268,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть чат"
+          }
+        }
+      }
+    },
+    "Open Document": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть документ"
           }
         }
       }
@@ -14537,6 +14587,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Запрос выполнится сейчас, и ассистент больше не будет спрашивать о таких изменениях. Это можно отозвать ниже."
+          }
+        }
+      }
+    },
+    "This server can't open assistant files yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот сервер пока не умеет открывать файлы ассистента."
           }
         }
       }

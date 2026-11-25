@@ -196,6 +196,7 @@ struct InboxDetail: View {
     case .meeting: return String(localized: "Open Meeting")
     case .person: return String(localized: "Open Person")
     case .note: return String(localized: "Open Note")
+    case .workspace: return String(localized: "Open Document")
     case .chat: return String(localized: "Open Chat")
     case .skill: return String(localized: "Open Skill")
     default: return url.scheme?.hasPrefix("http") == true ? String(localized: "Open Link") : String(localized: "Open")
@@ -208,6 +209,7 @@ struct InboxDetail: View {
     case .meeting: return "waveform"
     case .person: return "person.crop.circle"
     case .note: return "note.text"
+    case .workspace: return "doc.text"
     default: return url.scheme?.hasPrefix("http") == true ? "safari" : "arrow.up.forward.square"
     }
   }

@@ -305,17 +305,27 @@ final class Sections {
 
   // MARK: notes
 
-  var notePath: String?
+  /// The note on the page: a vault note, or a document of the assistant's workspace (feature: notes).
+  var noteTarget: NoteTarget?
+  /// The vault note on the page (what the list selects); setting it opens that note.
+  var notePath: String? {
+    get { if case .vault(let p)? = noteTarget { p } else { nil } }
+    set { noteTarget = newValue.map(NoteTarget.vault) }
+  }
   /// Notes opened before this one by following links (the page's back button).
-  var noteBack: [String] = []
+  var noteBack: [NoteTarget] = []
   var recent: [NoteRow] = Sections.loadRecent()
 
-  func openNote(_ path: String, fromLink: Bool) {
-    if fromLink, let cur = notePath, cur != path { noteBack.append(cur) } else if !fromLink { noteBack = [] }
-    notePath = path
+  func openNote(_ path: String, fromLink: Bool) { openNote(.vault(path), fromLink: fromLink) }
+
+  func openNote(_ target: NoteTarget, fromLink: Bool) {
+    if fromLink, let cur = noteTarget, cur != target { noteBack.append(cur) } else if !fromLink { noteBack = [] }
+    noteTarget = target
   }
 
+  /// Recent lists the vault's notes: a workspace document (also one a note link led to) is not one of them.
   func noteOpened(_ n: Note) {
+    guard !n.isWorkspace else { return }
     recent.removeAll { $0.path == n.path }
     recent.insert(NoteRow(path: n.path, title: n.title, mtime: n.mtime), at: 0)
     recent = Array(recent.prefix(12))
@@ -337,7 +347,7 @@ final class Sections {
   // MARK: links in
 
   /// `.suslikShow` targets of the sections: "inbox[:<id>]", "meeting:<id>[:<tab>]", "meetings", "person:<id>", "people",
-  /// "voices", "note:<path>", "notes", "map", "graphs[:<view>]", "graph-person:<id>", "graph-path:<id>",
+  /// "voices", "note:<path>", "workspace:<path>", "notes", "map", "graphs[:<view>]", "graph-person:<id>", "graph-path:<id>",
   /// "graph-pick:<node id>" (the demo captures). The place to show, or nil when the target is not one of these.
   func show(_ target: String) -> SectionPlace? {
     let kind = target.split(separator: ":", maxSplits: 1).first.map(String.init) ?? target
@@ -386,6 +396,10 @@ final class Sections {
     case "notes": return .notes
     case "note":
       if let rest { openNote(rest, fromLink: false) }
+      return .notes
+    // feature: notes
+    case "workspace":
+      if let rest { openNote(.workspace(rest), fromLink: false) }
       return .notes
     case "map":
       if let rest { mapPlace = rest }

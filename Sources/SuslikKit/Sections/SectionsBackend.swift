@@ -164,6 +164,20 @@ public extension SectionsBackend {
     try await get("api/v1/notes/search", ["q": q, "limit": String(limit)])["notes"].array.map(NoteRow.init)
   }
   func note(path: String) async throws -> Note { try Note.parse(try await sectionsData("GET", "api/v1/notes/note", query: [URLQueryItem(name: "path", value: path)], body: nil)) }
+  // feature: notes
+  /// A note, or a document of the assistant's workspace: what a suslik://note or suslik://workspace link opens. The
+  /// path goes to the server as the link had it; the answer's `source` says which it is.
+  func note(_ target: NoteTarget) async throws -> Note {
+    switch target {
+    case .vault(let p): try await note(path: p)
+    case .workspace(let p):
+      try Note.parse(try await sectionsData("GET", "api/v1/notes/workspace", query: [URLQueryItem(name: "path", value: p)], body: nil))
+    }
+  }
+  /// A workspace document's bytes (a `.file` one: a PDF, a picture, a zip...), by its path in the workspace.
+  func workspaceFile(path: String) async throws -> Data {
+    try await sectionsData("GET", "api/v1/notes/workspace/file", query: [URLQueryItem(name: "path", value: path)], body: nil)
+  }
   /// Today's daily note, if there is one.
   func dailyNote(date: Date = Date()) async throws -> NoteRow? {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
@@ -190,7 +204,7 @@ extension GatewayClient: SectionsBackend {
   public func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     // The path is already percent-encoded (ids, names), so it is joined as text, not appended as a component.
     guard var comps = URLComponents(string: base.absoluteString + "/" + path) else { throw GatewayError(status: 400, message: "Bad path") }
-    if !query.isEmpty { comps.queryItems = query }
+    if !query.isEmpty { comps.percentEncodedQuery = GatewayClient.encodedQuery(query) }
     guard let url = comps.url else { throw GatewayError(status: 400, message: "Bad path") }
     var r = URLRequest(url: url)
     r.httpMethod = method
@@ -200,6 +214,15 @@ extension GatewayClient: SectionsBackend {
       r.httpBody = body
     }
     return try await call(r)
+  }
+
+  /// [items] as a query string, each name and value percent-encoded but for unreserved characters: a "+", "&", "="
+  /// or "#" in a value (a file named "c++ notes.md") reaches the server as itself, not as a space or a new item.
+  public static func encodedQuery(_ items: [URLQueryItem]) -> String {
+    var allowed = CharacterSet.alphanumerics
+    allowed.insert(charactersIn: "-._~/")
+    func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
+    return items.map { i in enc(i.name) + (i.value.map { "=" + enc($0) } ?? "") }.joined(separator: "&")
   }
 
   public func audioSource(_ path: String) async -> AudioSource? {

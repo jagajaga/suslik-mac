@@ -2,9 +2,9 @@ import Foundation
 
 // feature: chat.sources
 /// A source the bot read for a reply: one of its suslik:// links to a meeting, a mail (inbox), a note or a person
-/// (Android SusSources). Shown as chips under the reply and counted in its action row.
+/// (Android SusSources), or a document in the assistant's workspace. Shown as chips under the reply and counted in its action row.
 public struct SourceLink: Hashable, Sendable, Identifiable {
-  public enum Kind: String, Sendable { case meeting, inbox, note, person }
+  public enum Kind: String, Sendable { case meeting, inbox, note, person, workspace }
   public var kind: Kind
   /// The meeting id, inbox item id, note path or person id.
   public var target: String
@@ -14,11 +14,14 @@ public struct SourceLink: Hashable, Sendable, Identifiable {
 
   public init?(url: URL, title: String) {
     guard url.scheme == "suslik", let host = url.host, let kind = Kind(rawValue: host) else { return nil }
-    // A note's path keeps its slashes ("suslik://note/People/Marcus Fairweather").
-    let path = url.path.hasPrefix("/") ? String(url.path.dropFirst()) : url.path
-    guard !path.isEmpty else { return nil }
+    // A note's path keeps its slashes ("suslik://note/People/Marcus Fairweather"), and whatever else the bot wrote
+    // ("../../../home/…", "//home/…"): decoded once, from the link's text (feature: notes).
+    var path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+    if path.hasPrefix("/") { path.removeFirst() }
+    let decoded = kind == .note || kind == .workspace ? DeepLink.documentPath(path) : (path.removingPercentEncoding ?? path)
+    guard let target = decoded, !target.isEmpty else { return nil }
     self.kind = kind
-    self.target = path.removingPercentEncoding ?? path
+    self.target = target
     self.url = url
     let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
     self.title = t.isEmpty ? (target as NSString).lastPathComponent : t
@@ -28,6 +31,7 @@ public struct SourceLink: Hashable, Sendable, Identifiable {
   public var showTarget: String? {
     switch kind {
     case .note: "note:\(target)"
+    case .workspace: "workspace:\(target)"
     case .inbox: "inbox:\(target)"
     case .meeting, .person: nil
     }

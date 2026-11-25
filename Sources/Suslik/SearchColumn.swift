@@ -117,6 +117,7 @@ struct FindPreview: View {
     case .meeting(let id, _)?: RecordingPage(sections: sections, id: id).id("find-\(id)")
     case .person(let id)?: PersonPage(sections: sections, id: id).id("find-\(id)")
     case .note(let path)?: NotePage(sections: sections, path: path).id("find-\(path)")
+    case .workspace(let path)?: NotePage(sections: sections, target: .workspace(path)).id("find-workspace-\(path)")
     case .inbox(let id?)?:
       if let n = sections.inbox.first(where: { $0.id == id }) { InboxDetail(sections: sections, item: n).id("find-\(id)") } else { card }
     default: card

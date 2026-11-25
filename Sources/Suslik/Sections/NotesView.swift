@@ -1,5 +1,7 @@
+import AppKit
 import SwiftUI
 import SuslikKit
+import UniformTypeIdentifiers
 
 // feature: notes
 /// The owner's vault: Today's daily note, the folders (open them in place, as in Notes), the recently read, search.
@@ -174,44 +176,55 @@ struct NoteRowView: View {
 }
 
 /// A note, drawn from its Markdown: [[links]] open the notes they name right here (Back returns), chips lead to the
-/// person or the meeting it is about, and "Linked from" lists the notes that point here.
+/// person or the meeting it is about, and "Linked from" lists the notes that point here. A document of the assistant's
+/// workspace is drawn the same way, labelled as such and without the vault's parts; one that is a file (a PDF, a
+/// picture) shows its name and size and opens with the Mac's app for it (feature: notes).
 struct NotePage: View {
   @Bindable var sections: Sections
-  let path: String
+  let target: NoteTarget
   @State private var note: Note?
   @State private var error: String?
+  @State private var failure: NoteFailure?
   @State private var lastMeeting: Recording?
   @State private var meetingCount = 0
+
+  init(sections: Sections, target: NoteTarget) { self.sections = sections; self.target = target }
+  init(sections: Sections, path: String) { self.init(sections: sections, target: .vault(path)) }
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
-        if let n = note {
-          if !sections.noteBack.isEmpty {
-            Button { if let p = sections.noteBack.popLast() { sections.notePath = p } } label: {
-              Label("Back", systemImage: "chevron.left")
-            }
-            .buttonStyle(.borderless)
-            .keyboardShortcut("[", modifiers: .command)
+        if !sections.noteBack.isEmpty, note != nil || error != nil {
+          Button { if let t = sections.noteBack.popLast() { sections.noteTarget = t } } label: {
+            Label("Back", systemImage: "chevron.left")
           }
+          .buttonStyle(.borderless)
+          .keyboardShortcut("[", modifiers: .command)
+        }
+        if let n = note {
           Text(n.title).font(.largeTitle.weight(.bold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-          Text(meta(n)).font(.callout).foregroundStyle(.secondary)
-          chips(n)
-          MarkdownView(text: n.rendered)
-          if !n.backlinks.isEmpty {
-            Divider().padding(.top, 8)
-            InspectorSection("Linked from") {
-              ForEach(n.backlinks) { b in
-                Button { sections.openNote(b.path, fromLink: true) } label: {
-                  Label { NoteRowView(note: b) } icon: { Image(systemName: "arrow.turn.up.left").foregroundStyle(Color.accentColor) }
-                    .contentShape(Rectangle())
+          ForEach(NotePage.parts(n), id: \.self) { part in
+            switch part {
+            case .meta: Text(meta(n)).font(.callout).foregroundStyle(.secondary)
+            case .workspaceLabel: workspaceLine(n)
+            case .chips: chips(n)
+            case .body: MarkdownView(text: n.rendered)
+            case .file: WorkspaceFileCard(sections: sections, note: n)
+            case .backlinks:
+              Divider().padding(.top, 8)
+              InspectorSection("Linked from") {
+                ForEach(n.backlinks) { b in
+                  Button { sections.openNote(b.path, fromLink: true) } label: {
+                    Label { NoteRowView(note: b) } icon: { Image(systemName: "arrow.turn.up.left").foregroundStyle(Color.accentColor) }
+                      .contentShape(Rectangle())
+                  }
+                  .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
               }
             }
           }
         } else if let error {
-          ContentUnavailableView("Can't open this note", systemImage: "note.text", description: Text(error)).frame(maxWidth: .infinity)
+          failed(error)
         } else {
           ProgressView().frame(maxWidth: .infinity)
         }
@@ -223,19 +236,61 @@ struct NotePage: View {
     // Wiki-links open the note here; other suslik:// links go to their section.
     .environment(\.openURL, OpenURLAction { url in
       guard let l = SuslikLink(url) else { return .systemAction }
-      if case .note(let p) = l { sections.openNote(p, fromLink: true) } else { NotificationCenter.default.post(name: .suslikShow, object: l.showTarget) }
+      switch l {
+      case .note(let p): sections.openNote(.vault(p), fromLink: true)
+      case .workspace(let p): sections.openNote(.workspace(p), fromLink: true)
+      default: NotificationCenter.default.post(name: .suslikShow, object: l.showTarget)
+      }
       return .handled
     })
     .navigationTitle(note?.title ?? "Notes")
-    .task(id: path) { await load() }
+    .task(id: target) { await load() }
+  }
+
+  /// The page's parts under the title, in order. A vault note: when it changed, its meetings and folder, the person or
+  /// meeting chips, the text, what links here. A workspace document: a small "Assistant workspace" label where the
+  /// folder would be, then its text or, for a file, the file; none of the vault's parts.
+  enum Part: Hashable { case meta, workspaceLabel, chips, body, file, backlinks }
+
+  static func parts(_ n: Note) -> [Part] {
+    if n.isWorkspace { return [.workspaceLabel, n.kind == .file ? .file : .body] }
+    var out: [Part] = [.meta]
+    if n.personId != nil || n.meetingId != nil { out.append(.chips) }
+    out.append(.body)
+    if !n.backlinks.isEmpty { out.append(.backlinks) }
+    return out
+  }
+
+  /// "Assistant workspace · Updated Nov 24": the meta line, where a note says its folder, in its type.
+  private func workspaceLine(_ n: Note) -> some View {
+    Text(([String(localized: "Assistant workspace")] + [meta(n)].filter { !$0.isEmpty }).joined(separator: " · "))
+      .font(.callout).foregroundStyle(.secondary)
   }
 
   private func meta(_ n: Note) -> String {
     var parts: [String] = []
     if n.mtime > 0 { parts.append(String(localized: "Updated \(Date(timeIntervalSince1970: n.mtime).formatted(.dateTime.month(.abbreviated).day()))")) }
     if meetingCount > 0 { parts.append(String(localized: "\(meetingCount) meetings")) }
-    if !n.folder.isEmpty { parts.append(n.folder.replacingOccurrences(of: "/", with: " / ")) }
+    if !n.isWorkspace, !n.folder.isEmpty { parts.append(n.folder.replacingOccurrences(of: "/", with: " / ")) }
     return parts.joined(separator: " · ")
+  }
+
+  /// Why it did not open: a workspace file that is gone says so and what to do; the rest as the server put it.
+  @ViewBuilder private func failed(_ error: String) -> some View {
+    switch failure {
+    case .fileGone(let name)?:
+      ContentUnavailableView {
+        Label("File not found", systemImage: "questionmark.folder")
+      } description: {
+        Text("\(name) is no longer in the assistant's workspace. Ask Suslik to send it again.")
+      }
+      .frame(maxWidth: .infinity)
+    case .workspaceUnavailable?:
+      ContentUnavailableView("Can't open this document", systemImage: "doc.questionmark",
+                             description: Text("This server can't open assistant files yet.")).frame(maxWidth: .infinity)
+    default:
+      ContentUnavailableView("Can't open this note", systemImage: "note.text", description: Text(error)).frame(maxWidth: .infinity)
+    }
   }
 
   @ViewBuilder private func chips(_ n: Note) -> some View {
@@ -257,16 +312,102 @@ struct NotePage: View {
   }
 
   private func load() async {
-    note = nil; error = nil; lastMeeting = nil; meetingCount = 0
+    note = nil; error = nil; failure = nil; lastMeeting = nil; meetingCount = 0
     do {
-      let n = try await sections.backend.note(path: path)
+      let n = try await sections.backend.note(target)
       note = n
       sections.noteOpened(n)
-      if let p = n.personId {
+      if !n.isWorkspace, let p = n.personId {
         let recs = ((try? await sections.backend.recordings(person: p)) ?? []).filter(\.done)
         meetingCount = recs.count
         lastMeeting = recs.max { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }
       }
-    } catch { self.error = Sections.message(error) }
+    } catch {
+      failure = NoteFailure.of(error, target: target)
+      self.error = Sections.message(error)
+    }
+  }
+}
+
+/// A workspace document that is a file: its icon, name and size, and Open (the Mac's app for it) and Show in Finder
+/// (a copy in Downloads), as a chat's file opens (AttachmentsView). Fetched once per page, kept in the app's caches.
+struct WorkspaceFileCard: View {
+  let sections: Sections
+  let note: Note
+  @State private var busy = false
+  @State private var error: String?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      // The buttons beside the name while the whole name fits on one line, under it when not (a name is never broken
+      // to make room for them).
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 12) {
+          info(fits: true)
+          Spacer(minLength: 12)
+          buttons
+        }
+        VStack(alignment: .leading, spacing: 10) {
+          info(fits: false)
+          HStack(spacing: 8) { buttons }.padding(.leading, 52)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(12)
+      .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
+      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+      if let error { Text(error).font(.callout).foregroundStyle(.red) }
+    }
+  }
+
+  private func info(fits: Bool) -> some View {
+    HStack(spacing: 12) {
+      Image(nsImage: NSWorkspace.shared.icon(for: type)).resizable().frame(width: 40, height: 40)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(note.name).font(.headline).textSelection(.enabled)
+          .lineLimit(fits ? 1 : 3).fixedSize(horizontal: fits, vertical: !fits)
+        if let size = note.size {
+          Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)).font(.callout).foregroundStyle(.secondary)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var buttons: some View {
+    if busy { ProgressView().controlSize(.small) }
+    Button("Show in Finder") { fetch { FileActions.showInFinder([$0]) } }.disabled(busy)
+    Button("Open") { fetch { NSWorkspace.shared.open($0) } }.buttonStyle(.borderedProminent).disabled(busy)
+  }
+
+  private var type: UTType {
+    note.contentType.flatMap { UTType(mimeType: String($0.split(separator: ";")[0])) } ?? UTType(filenameExtension: (note.name as NSString).pathExtension) ?? .data
+  }
+
+  private func fetch(_ then: @escaping (URL) -> Void) {
+    busy = true; error = nil
+    Task {
+      defer { busy = false }
+      do { then(try await WorkspaceFiles.url(note, backend: sections.backend)) } catch {
+        switch NoteFailure.of(error, target: note.target) {
+        case .fileGone(let name): self.error = String(localized: "\(name) is no longer in the assistant's workspace. Ask Suslik to send it again.")
+        default: self.error = Sections.message(error)
+        }
+      }
+    }
+  }
+}
+
+/// Workspace files downloaded for Open / Show in Finder: Caches/Suslik/files/workspace-<hash of path and time>/<name>,
+/// so a changed file is fetched again and the same one is not.
+@MainActor enum WorkspaceFiles {
+  static func url(_ note: Note, backend: SectionsBackend) async throws -> URL {
+    var h: UInt64 = 0xcbf29ce484222325
+    for b in "\(note.path)|\(note.mtime)|\(note.size ?? -1)".utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+    let dest = ComposerFiles.standard.downloaded(fileId: "workspace-" + String(h, radix: 16), name: note.name)
+    if FileManager.default.fileExists(atPath: dest.path) { return dest }
+    let data = try await backend.workspaceFile(path: note.path)
+    try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try data.write(to: dest, options: .atomic)
+    return dest
   }
 }

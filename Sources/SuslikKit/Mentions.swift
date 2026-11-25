@@ -72,6 +72,7 @@ public enum MentionRef {
     case "chat": return "suslik://chat/" + id
     case "file": return "suslik://file/" + enc(id)
     case "note": return "suslik://note/" + path(id)
+    case "workspace": return "suslik://workspace/" + path(id)
     case "folder": return "suslik://folder/" + id
     case "inbox": return "suslik://inbox/" + enc(id)
     default: return nil

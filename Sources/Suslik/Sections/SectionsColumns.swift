@@ -73,8 +73,8 @@ struct SectionDetail: View {
         ContentUnavailableView("People", systemImage: "person.2", description: Text("Pick a person to see what Суслик knows about them."))
       }
     case .notes:
-      if let p = sections.notePath {
-        NotePage(sections: sections, path: p).id(p)
+      if let t = sections.noteTarget {
+        NotePage(sections: sections, target: t).id(t)
       } else {
         ContentUnavailableView("Notes", systemImage: "note.text", description: Text("Pick a note from your vault."))
       }
