@@ -30,6 +30,57 @@ and the app checks that server for updates once signed in. Publishing builds to 
 (`scripts/defaults.sh`). Updates are signed: a fork also needs its own Sparkle key pair (`SU_PUBLIC_KEY` for
 `scripts/bundle.sh`); see [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
+## Download
+
+Every push to `main` that passes CI is signed with Developer ID, notarized by Apple and attached to a GitHub release
+of this repository as `Suslik.zip` (also `Suslik-<version>.zip`); the newest is always at
+`https://github.com/jagajaga/suslik-mac/releases/latest/download/Suslik.zip`. Unzip it and move `Suslik.app` to
+Applications. Once signed in, the app updates itself (Sparkle). How the builds are made:
+[docs/PUBLISHING.md](docs/PUBLISHING.md).
+
+## Run Suslik on This Mac
+
+No server yet? **Run Suslik on This Mac…** (on the sign-in screen and in the app menu) sets one up on this Mac and
+signs in to it. It asks for the AI provider and its key or subscription, a few answers about you, and consent to what
+it downloads, then shows each step until the server answers.
+
+- **What runs where.** The server runs in a small Linux VM: a Colima profile named `suslik` (Lima, `vz`, 2 CPUs,
+  4 GB of memory, a disk that grows up to 60 GB) with Docker inside. Setup gives the VM a 2 GB swap file when it prepares it
+  (`/suslik.swap`, kept in its `/etc/fstab`) so a memory peak of the stack slows it down instead of killing a
+  service. Nothing is installed system-wide and no administrator password is needed.
+- **What is downloaded, and where.** Colima, Lima and the Docker CLI, each pinned by version and SHA-256
+  (`RuntimeManifest`, `Sources/SuslikKit/Setup/Runtime.swift`), go to `~/Library/Application Support/Suslik/runtime`.
+  The VM's own state (Colima's and Lima's homes) is in a hidden `~/.suslik`: Lima's control socket must fit in
+  macOS's 104-byte limit, which the Application Support path does not. Colima downloads its Linux image (about
+  300 MB) into `~/Library/Caches/colima`. Tailscale (pinned the same way) and the Suslik server release (checked
+  against the release's `SHA256SUMS`) are downloaded inside the VM. The setup's non-secret progress is
+  `~/Library/Application Support/Suslik/local-setup.json`; the setup code and the result (owner password,
+  authenticator secret, pairing code) are only in the Keychain.
+- **Disk.** Setup refuses to start with less than 6 GB free and notes when less than 15 GB is free, as the data grows.
+  The Mac needs at least 8 GB of memory.
+- **The public address.** Tailscale in the VM joins your tailnet as `suslik` (you sign in to Tailscale, or approve
+  Funnel, in the browser when it asks) and Tailscale Funnel publishes the server at `https://suslik.<tailnet>.ts.net`
+  with a certificate from Tailscale. Your phone reaches it from anywhere, without opening a port.
+- **The AI model.** The server, not the app, picks the model: it asks the provider which models the key can use and
+  tries each candidate in its order of preference with a one-token request, then sets the first usable one as the
+  assistant's model, the next usable ones as fallbacks and a small one for titles. A key that can use none of them
+  fails the assistant step, and setup asks for a key again.
+- **Afterwards.** The done screen shows the owner password and authenticator code once (save them) and a QR code for
+  the phone. Settings ▸ This Mac starts and stops the server and can open Suslik at login and keep the Mac awake
+  while it runs; **Remove Suslik from This Mac…** signs the VM out of Tailscale and deletes the VM, the runtime,
+  `~/.suslik`, the image cache and the saved setup.
+
+## Pairing links
+
+A device signs in to a server with an 8-symbol pairing code instead of the password and authenticator code. A code
+is valid for 15 minutes and up to 5 devices; a signed-in Mac shows a new one in Settings ▸ Devices ▸ Connect a Device.
+
+- `suslik://pair?server=<https URL, percent-encoded>&code=<code>` is the app link: opening it (from another app, or
+  pasted into the sign-in form) asks before it signs in and names the server.
+- `https://<server>/pair?code=<code>` is the landing link the QR codes encode. A phone's camera opens it in the
+  browser; the server's small static page offers **Open in Suslik** (Android and Mac), the app downloads and the code
+  as text. The app accepts this link too: the server is its origin.
+
 ## Licence
 
 GPL. This repository's own code is GPL-2.0-or-later; the app links Telegram's GPL-2.0 UI kit (`Vendor/TelegramUI`), so
@@ -41,7 +92,8 @@ licences (Sparkle: MIT) in [NOTICE](NOTICE).
 CI runs only on self-hosted runners on the project's Mac builder (label `suslik-mac`), never on GitHub-hosted ones, and
 never for a fork's pull request; `ci.yml`'s job **CI verdict** is the one check a merge waits for. How `main` is
 published as a Sparkle update, the signing and notarization secrets, and the runners are in
-[docs/PUBLISHING.md](docs/PUBLISHING.md).
+[docs/PUBLISHING.md](docs/PUBLISHING.md). `local-setup.yml` runs [Run Suslik on This Mac](#run-suslik-on-this-mac)
+end to end, on demand only; its secrets, `E2E_AI_PROVIDER` and its Tailscale naming are in the same document.
 
 ## Scroll benchmark
 
@@ -88,16 +140,17 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 <!-- generated:features -->
 | Status on this app | Features |
 |---|---|
-| done | 108 |
+| done | 110 |
 | partial | 3 |
 | missing | 5 |
 
-116 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
+118 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
 <!-- /generated:features -->
 
 ## Docs follow the code
 
 `scripts/docs_check.py` fails when a generated table in the docs differs from the code, a relative link or `#anchor`
 does not resolve, or a repository path named in backticks does not exist; `python3 scripts/docs_check.py --write`
-regenerates the tables, and `python3 scripts/test_docs_check.py` is its self-test.
+regenerates the tables, and `python3 scripts/test_docs_check.py` is its self-test. Both run in CI (`ci.yml`, job
+"guards"), so **CI verdict** fails on a document that has drifted.
 
