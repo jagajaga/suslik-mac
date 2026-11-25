@@ -41,7 +41,7 @@ extension GatewayClient {
       throw PairError.tooManyTries(retryAfter: e.retryAfter ?? 600)
     }
     let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-    guard let t = obj["token"] as? String else { throw GatewayError(status: 500, message: "No token in the answer") }
+    guard let t = obj["token"] as? String else { throw GatewayError(status: 500, message: String(localized: "No token in the answer")) }
     let owner = (obj["owner"] as? [String: Any])?["name"] as? String ?? ""
     let bot = (obj["bot"] as? [String: Any])?["name"] as? String ?? "Суслик"
     return Session(server: base.absoluteString, token: t, ownerName: owner, botName: bot)
@@ -52,7 +52,7 @@ extension GatewayClient {
     let data = try await call(try request("api/v1/pair/codes", method: "POST", json: [String: Any]()))
     let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     guard let c = obj["pair_code"] as? String, let e = (obj["pair_expires"] as? NSNumber)?.doubleValue else {
-      throw GatewayError(status: 500, message: "No pairing code in the answer")
+      throw GatewayError(status: 500, message: String(localized: "No pairing code in the answer"))
     }
     return PairCode(code: c, expires: Date(timeIntervalSince1970: e))
   }

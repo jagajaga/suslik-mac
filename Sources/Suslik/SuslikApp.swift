@@ -155,11 +155,14 @@ final class AppModel {
 
   /// Revokes this Mac's token on the server first (so it is no longer valid anywhere), then forgets the session here.
   /// Offline, the local sign-out still happens; the device stays listed until it is signed out from another one.
-  func signOut() {
+  func signOut() { signOut(revoke: true) }
+
+  /// [revoke] false skips the server (one that no longer exists would only make it wait for the request to time out).
+  func signOut(revoke: Bool) {
     guard let store, !signingOut else { return }
     signingOut = true
     Task {
-      try? await store.backend.logout()
+      if revoke { try? await store.backend.logout() }
       LocalTools.shared.detach()
       store.stop()
       self.store = nil
@@ -173,12 +176,12 @@ final class AppModel {
   }
 
   // feature: setup.local_mac
-  /// After this Mac's Suslik was removed: a session on it (its public name [host]) would talk to nothing, so it ends.
-  /// A session on any other server is left alone.
+  /// After this Mac's Suslik was removed: a session on it (its public name [host]) would talk to nothing, so it ends
+  /// here at once, without asking the deleted server. A session on any other server is left alone.
   func signOut(ifOn host: String?) {
     guard let host, !host.isEmpty, let s = store?.session,
           URLComponents(string: ServerAddress.normalize(s.server) ?? s.server)?.host?.lowercased() == host.lowercased() else { return }
-    signOut()
+    signOut(revoke: false)
   }
 }
 

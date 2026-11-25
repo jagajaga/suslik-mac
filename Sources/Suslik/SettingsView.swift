@@ -14,7 +14,13 @@ struct SettingsView: View {
   var body: some View {
     TabView(selection: $router.tab) {
       Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
-      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height(local: LocalMacSetup.shared.installed)) }
+      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height) }
+      // feature: setup.local_mac
+      if localInstalled {
+        Tab("This Mac", systemImage: "desktopcomputer", value: SettingsTab.thisMac) {
+          LocalMacSettingsPage(lifecycle: .shared, setup: LocalMacSetup.shared, model: model).page(LocalMacSettingsPage.height)
+        }
+      }
       Tab("Notifications", systemImage: "bell.badge", value: SettingsTab.notifications) { NotificationSettings().page(360) }
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
       Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
@@ -43,7 +49,11 @@ struct SettingsView: View {
       catch { secretsHidden = SecretsProblem(error) == .unavailable }
       if secretsHidden && router.tab == .secure { router.tab = .account }
     }
+    // Removed while its tab was open: the tab is gone, General is shown.
+    .onChange(of: localInstalled) { _, on in if !on && router.tab == .thisMac { router.tab = .general } }
   }
+
+  private var localInstalled: Bool { LocalMacSetup.shared.installed }
 }
 
 private extension View {
@@ -156,15 +166,11 @@ private struct AccountSettings: View {
 
 struct GeneralSettings: View {
   @Bindable var model: AppModel
-  /// This Mac's Suslik section (feature: setup.local_mac), when it is installed; tests pass their own.
-  var local: (lifecycle: LocalLifecycle, setup: LocalSetup)? = LocalMacSetup.shared.installed ? (.shared, LocalMacSetup.shared) : nil
 
-  /// The page's height, measured at its real width (LocalLifecycleTests.generalPageFitsTheSection): without this Mac's
-  /// section the content ends at 696 pt, so 740 shows all of it. With the section it ends at 975 pt (running) and
-  /// 1015 pt (stopped, a two-line problem): more than a 13-inch screen holds under the tab bar, so the page stops at
-  /// `tallest` and scrolls there, as any page taller than the screen must.
-  static func height(local: Bool) -> CGFloat { local ? tallest : 740 }
-  static let tallest: CGFloat = 760
+  /// The page's height, measured at its real width (LocalLifecycleTests.settingsPagesFitTheirContent): the content
+  /// ends at 696 pt, so 740 shows all of it. This Mac's Suslik has its own tab (LocalMacSettingsPage): in General it
+  /// made the page about 1015 pt, taller than a 13-inch screen holds, and it scrolled.
+  static let height: CGFloat = 740
 
   @State private var quickAsk = HotKey.enabled
   @State private var liveShortcut = HotKey.liveEnabled
@@ -199,8 +205,6 @@ struct GeneralSettings: View {
           .font(.caption).foregroundStyle(.secondary)
       }
       UpdateSettingsSection()
-      // feature: setup.local_mac
-      if let local { LocalMacSettingsSection(lifecycle: local.lifecycle, setup: local.setup, model: model) }
       if mirrorAvailable {
         Section {
           Toggle("Copy chats to Telegram", isOn: Binding(get: { mirrorOn }, set: { on in Task { await setMirror(on) } }))

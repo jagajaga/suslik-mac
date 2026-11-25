@@ -185,7 +185,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       "totp": totp.replacingOccurrences(of: " ", with: ""), "deviceName": deviceName,
     ]))
     let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-    guard let t = obj["token"] as? String else { throw GatewayError(status: 500, message: "No token in the answer") }
+    guard let t = obj["token"] as? String else { throw GatewayError(status: 500, message: String(localized: "No token in the answer")) }
     let owner = (obj["owner"] as? [String: Any])?["name"] as? String ?? ""
     let bot = (obj["bot"] as? [String: Any])?["name"] as? String ?? "Суслик"
     return Session(server: base.absoluteString, token: t, ownerName: owner, botName: bot)

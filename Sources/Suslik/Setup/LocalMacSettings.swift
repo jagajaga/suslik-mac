@@ -3,7 +3,23 @@ import SuslikKit
 
 // feature: setup.local_mac
 
-/// Settings ▸ General ▸ "Suslik on This Mac", shown when Suslik is installed on this Mac.
+/// Settings ▸ This Mac: a tab of its own, shown when Suslik is installed on this Mac, so "Open Settings" in the setup
+/// window lands on all of it with nothing to scroll.
+struct LocalMacSettingsPage: View {
+  @Bindable var lifecycle: LocalLifecycle
+  let setup: LocalSetup
+  var model: AppModel?
+
+  /// The page's height, measured at its real width (LocalLifecycleTests.settingsPagesFitTheirContent): the content
+  /// ends at 268 pt when running and 308 pt when stopped with a two-line problem.
+  static let height: CGFloat = 350
+
+  var body: some View {
+    Form { LocalMacSettingsSection(lifecycle: lifecycle, setup: setup, model: model) }
+  }
+}
+
+/// "Suslik on This Mac": its state, Start / Stop, the stay-on choices and Remove.
 struct LocalMacSettingsSection: View {
   @Bindable var lifecycle: LocalLifecycle
   let setup: LocalSetup

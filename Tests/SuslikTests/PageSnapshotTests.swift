@@ -90,7 +90,8 @@ import Testing
       // Settings, each tab at its own height.
       let model = AppModel()
       model.open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: DemoBackend(wordDelay: 0), persistOutbox: false)
-      for tab in SettingsTab.allCases {
+      // This Mac shows only with Suslik installed here (LocalLifecycleTests draws it).
+      for tab in SettingsTab.allCases where tab != .thisMac {
         SettingsRouter.shared.tab = tab
         let rep = await Offscreen.draw(SettingsView(model: model), size: NSSize(width: 640, height: 640), look: look, settle: 1.2)
         try Offscreen.write(rep, "\(dir)/settings-\(tab.rawValue)-\(name).png")

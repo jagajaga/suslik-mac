@@ -34,6 +34,16 @@ final class SetupDoneState {
   }
 
   static var notSignedIn: String { String(localized: "This Mac is not signed in to Suslik yet.") }
+  /// Signed in, but to another server: its session cannot mint a code for this one.
+  static func signedInElsewhere(_ host: String) -> String {
+    String(localized: "This Mac is signed in to another server. Sign in to \(host) first to show a new code.")
+  }
+
+  /// Why this Mac cannot show a new code for this server: not signed in at all, or signed in to another one.
+  var cannotMint: String {
+    guard model.store != nil else { return Self.notSignedIn }
+    return Self.signedInElsewhere(PairLink(server: result.serverURL, code: code)?.host ?? result.serverURL)
+  }
 
   var link: PairLink? { PairLink(server: result.serverURL, code: code) }
   var expired: Bool { now() >= expires }
@@ -51,7 +61,7 @@ final class SetupDoneState {
   /// A new code for the phone, minted by this Mac's session on this server; signed in anywhere else, it says so.
   func newCode() async {
     guard !minting else { return }
-    guard signedInHere else { mintError = Self.notSignedIn; return }
+    guard signedInHere else { mintError = cannotMint; return }
     minting = true; mintError = nil
     defer { minting = false }
     do {
@@ -149,18 +159,23 @@ struct SetupDoneView: View {
         SetupNotice(kind: .warning, text: String(localized: "These could not be kept on this Mac; save them now."))
           .setupFrame("not-kept")
       }
+      // The checkbox ends the left column, beside the code rather than under it: under it, the code's height left an
+      // empty band between the details and the checkbox.
       HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 12) {
           field(String(localized: "User name"), result.owner.username, secret: false)
           field(String(localized: "Password"), result.owner.password, secret: true)
           Text("Scan the code with an authenticator app, and enter the 6 digits it shows when you sign in.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 0)
+          Toggle("I saved these", isOn: Binding(get: { state.saved }, set: { if $0 { state.confirmSaved() } }))
+            .toggleStyle(.checkbox)
+            .setupFrame("saved-toggle")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         PairQR(text: result.owner.totpURI, points: 180, frameName: "totp-qr", label: String(localized: "QR code for your authenticator app"))
       }
-      Toggle("I saved these", isOn: Binding(get: { state.saved }, set: { if $0 { state.confirmSaved() } }))
-        .toggleStyle(.checkbox)
+      .fixedSize(horizontal: false, vertical: true)
     }
     .setupFrame("owner-signin")
   }

@@ -210,9 +210,12 @@ final class FakePower: PowerAssertion, @unchecked Sendable {
   /// Removing this Mac's Suslik ends a session on it (the server is gone); a session elsewhere stays.
   @Test func removeSignsOutOfTheRemovedServerOnly() async {
     let on = AppModel.forTests(signedInTo: "https://suslik.tail1.ts.net")
+    let gone = on.store?.backend as? DemoBackend
     on.signOut(ifOn: "suslik.tail1.ts.net")
     for _ in 0..<200 where on.store != nil { try? await Task.sleep(for: .milliseconds(10)) }
     #expect(on.store == nil)
+    // The removed server is not asked to log out: it is gone, and the request would only wait for its timeout.
+    #expect(await gone?.account.loggedOut == false)
     let elsewhere = AppModel.forTests(signedInTo: "https://other.example.com")
     elsewhere.signOut(ifOn: "suslik.tail1.ts.net")
     elsewhere.signOut(ifOn: nil)
@@ -243,43 +246,63 @@ final class FakePower: PowerAssertion, @unchecked Sendable {
     return 0
   }
 
-  /// Settings ▸ General at its real size (640 wide) with this Mac's section: running, and stopped with a problem that
-  /// takes two lines. Drawn tall, the content's bottom says how much the page needs; the page's height fits it with a
-  /// margin and no large gap.
-  @Test func generalPageFitsTheSection() async throws {
+  /// Settings ▸ General and Settings ▸ This Mac at their real size (640 wide), light and dark: General without this
+  /// Mac's section (it had made the page 889 pt, taller than a 13-inch screen, so it scrolled), This Mac running and
+  /// stopped with a problem that takes two lines. Drawn tall, the content's bottom says how much a page needs; each
+  /// page shows all of it (nothing to scroll) with a margin and no large gap.
+  @Test func settingsPagesFitTheirContent() async throws {
     let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
     if let dir { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
     let model = AppModel.forTests(pairer: { _, _ in throw PairError.invalid })
     var needed: [String: CGFloat] = [:]
-    for name in ["none", "running", "stopped-problem"] {
+    for name in ["general", "running", "stopped-problem"] {
       let r = Self.rig(installed: true, vm: name == "running" ? "Running" : "Stopped")
       await r.lifecycle.refresh()
       if name == "stopped-problem" {
         r.lifecycle.problem = "The Linux system did not start: colima reported that the disk image could not be resized, so the VM was left stopped."
-      }
-      let local = name == "none" ? nil : (lifecycle: r.lifecycle, setup: LocalSetupHolder.setup(r))
-      for (look, lname) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-        let tall = GeneralSettings(model: model, local: local).formStyle(.grouped).frame(width: 640, height: 1400, alignment: .top)
-        let rep = try #require(await Offscreen.draw(tall, size: NSSize(width: 640, height: 1400), look: look, settle: 0.5))
-        needed[name] = max(needed[name] ?? 0, Self.inkBottom(rep))
-        let h = GeneralSettings.height(local: local != nil)
-        let page = try #require(await Offscreen.draw(GeneralSettings(model: model, local: local).formStyle(.grouped).frame(width: 640, height: h), size: NSSize(width: 640, height: h), look: look, settle: 0.5))
-        if let dir { try Offscreen.write(page, "\(dir)/settings-general-\(name)-\(lname).png") }
-      }
-      if name == "stopped-problem" {
         #expect(r.lifecycle.statusText.count > 60, "the problem is long enough to take two lines")
       }
+      func page() -> AnyView {
+        name == "general" ? AnyView(GeneralSettings(model: model))
+          : AnyView(LocalMacSettingsPage(lifecycle: r.lifecycle, setup: LocalSetupHolder.setup(r), model: model))
+      }
+      let h = name == "general" ? GeneralSettings.height : LocalMacSettingsPage.height
+      for (look, lname) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+        let tall = page().formStyle(.grouped).frame(width: 640, height: 1400, alignment: .top)
+        let rep = try #require(await Offscreen.draw(tall, size: NSSize(width: 640, height: 1400), look: look, settle: 0.5))
+        needed[name] = max(needed[name] ?? 0, Self.inkBottom(rep))
+        let shot = try #require(await Offscreen.draw(page().formStyle(.grouped).frame(width: 640, height: h), size: NSSize(width: 640, height: h), look: look, settle: 0.5))
+        if let dir { try Offscreen.write(shot, "\(dir)/settings-\(name == "general" ? "general" : "this-mac-\(name)")-\(lname).png") }
+      }
     }
-    print("general page content bottom:", needed.sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value))" }.joined(separator: " "))
-    let none = try #require(needed["none"]), worst = max(try #require(needed["running"]), try #require(needed["stopped-problem"]))
-    // Without the section: all of it, with the last section's box and the form's margin, and no large gap.
-    let base = GeneralSettings.height(local: false)
-    #expect(base >= none + 30 && base <= none + 70, "the page (\(base)) for content ending at \(none)")
-    // With it: all of it when that fits a 13-inch screen, else the tallest page that does.
-    let h = GeneralSettings.height(local: true)
-    #expect(h == min(GeneralSettings.tallest, (worst + 24).rounded(.up)) || (h == GeneralSettings.tallest && worst + 24 > h),
-            "the page (\(h)) for the section (content ends at \(worst))")
-    #expect(h > base)
+    print("settings content bottom:", needed.sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value))" }.joined(separator: " "))
+    let general = try #require(needed["general"]), local = max(try #require(needed["running"]), try #require(needed["stopped-problem"]))
+    #expect(GeneralSettings.height >= general + 30 && GeneralSettings.height <= general + 70, "General (\(GeneralSettings.height)) for content ending at \(general)")
+    #expect(LocalMacSettingsPage.height >= local + 30 && LocalMacSettingsPage.height <= local + 70,
+            "This Mac (\(LocalMacSettingsPage.height)) for content ending at \(local)")
+  }
+
+  /// "Open Settings" on the installed screen lands on the tab that holds this Mac's section, and only that tab has it:
+  /// it is in view at once, never below General's other sections.
+  @Test func openSettingsLandsOnThisMac() throws {
+    #expect(SetupInstalledView.settingsTab == .thisMac)
+    #expect(SettingsTab(page: "this-mac") == .thisMac)
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let settings = try String(contentsOf: root.appendingPathComponent("Sources/Suslik/SettingsView.swift"), encoding: .utf8)
+    #expect(!settings.contains("LocalMacSettingsSection("), "General (or any other tab) does not hold the section")
+    let page = try String(contentsOf: root.appendingPathComponent("Sources/Suslik/Setup/LocalMacSettings.swift"), encoding: .utf8)
+    #expect(page.contains("Form { LocalMacSettingsSection("))
+  }
+
+  /// The installed screen says the address once: under its title, not again in the status line.
+  @Test func theInstalledScreenSaysTheAddressOnce() async {
+    let r = Self.rig(installed: true, vm: "Running")
+    await r.lifecycle.refresh()
+    let address = "suslik.tail1.ts.net"
+    #expect(r.lifecycle.address == address)
+    #expect(r.lifecycle.statusText.contains(address), "Settings has no title line: its status names the address")
+    let line = SetupInstalledView(lifecycle: r.lifecycle).statusLine
+    #expect(line == "Running", "the installed screen's status line: \(line)")
   }
 
   @Test func settingsSectionStates() async throws {

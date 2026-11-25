@@ -16,7 +16,7 @@ import SuslikKit
     let runner = ProcessRunner()
     // The VM's state under ~/.suslik: its socket paths must stay under macOS's 104 bytes (Runtime.vmHome).
     let runtime = Runtime(root: support.appendingPathComponent("runtime", isDirectory: true), runner: runner, downloader: URLSessionDownloader(),
-                          vmHome: Runtime.vmHome(home: NSHomeDirectory()))
+                          vmHome: Runtime.vmHome(home: NSHomeDirectory()), colimaCache: Runtime.colimaCache(home: NSHomeDirectory()))
     let vm = LocalVM(runtime: runtime, runner: runner)
     let store = LocalSetupStore(dir: support)
     return (LocalSetup(runtime: runtime, vm: vm, funnel: Funnel(vm: vm), status: { SetupStatusClient(publicName: $0, code: $1) },
@@ -152,6 +152,10 @@ struct SetupContinueView: View {
 struct SetupInstalledView: View {
   @Bindable var lifecycle: LocalLifecycle
   @Environment(\.openSettings) private var openSettings
+  /// Where "Open Settings" lands: the tab that is this Mac's Suslik and nothing else.
+  static let settingsTab = SettingsTab.thisMac
+  /// The status card's line: the address is the line under the title already, so it is not said twice.
+  var statusLine: String { lifecycle.status(withAddress: false) }
 
   var body: some View {
     SetupScreen {
@@ -164,7 +168,7 @@ struct SetupInstalledView: View {
       SetupCard(title: String(localized: "Status")) {
         HStack(spacing: 8) {
           if lifecycle.busy != nil { ProgressView().controlSize(.small) }
-          Text(lifecycle.statusText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          Text(statusLine).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
         .setupFrame("installed-status")
       }
@@ -172,7 +176,7 @@ struct SetupInstalledView: View {
     } footer: {
       Spacer(minLength: 0)
       Button("Open Settings") {
-        SettingsRouter.shared.tab = .general
+        SettingsRouter.shared.tab = Self.settingsTab
         openSettings()
       }
       if lifecycle.vmState == .stopped {

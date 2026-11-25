@@ -148,7 +148,7 @@ private struct Probe<V: View>: View {
     #expect(PairConfirmSheet.leaving(try #require(st.leaving)) == "You will be signed out of old.example.com.")
     // Not signed in here: no code is minted with the other server's session.
     await st.newCode()
-    #expect(st.mintError == SetupDoneState.notSignedIn)
+    #expect(st.mintError == SetupDoneState.signedInElsewhere("suslik.tail1.ts.net"))
     await st.signInSelf(confirmed: true)
     #expect(called.count == 1)
     #expect(m.store?.session.server == "https://suslik.tail1.ts.net")
@@ -209,6 +209,20 @@ private struct Probe<V: View>: View {
     #expect(st.signedInHere)
     await st.newCode()
     #expect(st.mintError == "Not signed in"); #expect(st.code == "K7M2QX9P")
+  }
+
+  /// Signed in to another server, a new code needs this one's session: the words say so, not "not signed in yet".
+  @Test func aNewCodeWhileSignedInElsewhereSaysWhere() async {
+    let minted = CallCounter()
+    let elsewhere = AppModel.forTests(signedInTo: "https://old.example.com")
+    let (st, _) = Self.state(model: elsewhere, mint: { minted.bump(); return PairCode(code: "A2B3C4D5", expires: Self.expires) })
+    await st.newCode()
+    #expect(minted.count == 0)
+    #expect(st.mintError == SetupDoneState.signedInElsewhere("suslik.tail1.ts.net"))
+    #expect(st.mintError?.contains("another server") == true)
+    let (out, _) = Self.state(model: AppModel.forTests(pairer: { _, _ in throw PairError.invalid }))
+    await out.newCode()
+    #expect(out.mintError == SetupDoneState.notSignedIn)
   }
 
   @Test func graphOffIsSaid() async throws {
@@ -284,6 +298,46 @@ private struct Probe<V: View>: View {
           if let dir { try Offscreen.write(rep, "\(dir)/\(name)-\(Int(width))-\(lname).png") }
         }
       }
+    }
+  }
+
+  /// The owner card has no empty band: the checkbox ends the column beside the authenticator code (it sat under the
+  /// code, ~70 pt below the details), and the card ends just under the taller of the two. Narrow and wide, light and dark.
+  @Test func theOwnerCardHasNoEmptyBand() async throws {
+    for (look, lname) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+      for width in [720, 1180] as [CGFloat] {
+        let (st, _) = Self.state()
+        let f = Frames()
+        _ = try #require(await Offscreen.draw(Probe(frames: f, view: SetupDoneView(result: Self.result, model: st.model, setup: st.setup, state: st)),
+                                              size: NSSize(width: width, height: 1500), look: look, settle: 0.3))
+        let card = try #require(f.all["owner-signin"]), qr = try #require(f.all["totp-qr"]), saved = try #require(f.all["saved-toggle"])
+        let at = "\(lname) \(Int(width))"
+        #expect(saved.maxX < qr.minX, "\(at): the checkbox is beside the code: \(saved) vs \(qr)")
+        #expect(saved.maxY <= qr.maxY + 1, "\(at): the checkbox is not under the code: \(saved) vs \(qr)")
+        #expect(card.maxY - max(qr.maxY, saved.maxY) <= 20, "\(at): the card (bottom \(card.maxY)) ends under its content (\(max(qr.maxY, saved.maxY)))")
+      }
+    }
+  }
+
+  /// A QR code's white tile has a visible edge on a light card too, so the code reads as one square that lines up with
+  /// the words above it, as it does on a dark card (an edgeless quiet zone made the modules look ~30 pt indented).
+  @Test func theQRTileShowsItsEdgeInLightMode() async throws {
+    for width in [720, 1180] as [CGFloat] {
+      let (st, _) = Self.state()
+      let f = Frames()
+      let rep = try #require(await Offscreen.draw(Probe(frames: f, view: SetupDoneView(result: Self.result, model: st.model, setup: st.setup, state: st)),
+                                                  size: NSSize(width: width, height: 1500), look: .aqua, settle: 0.3))
+      let k = CGFloat(rep.pixelsWide) / rep.size.width
+      for name in ["phone-qr", "totp-qr"] {
+        let qr = try #require(f.all[name])
+        func gray(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+          guard let c = rep.colorAt(x: Int(x * k), y: Int(y * k))?.usingColorSpace(.sRGB) else { return -1 }
+          return (c.redComponent + c.greenComponent + c.blueComponent) / 3
+        }
+        let edge = gray(qr.minX + 0.5, qr.midY), outside = gray(qr.minX - 4, qr.midY), inside = gray(qr.minX + 4, qr.midY)
+        #expect(outside - edge > 0.05 && inside - edge > 0.05, "\(name) \(Int(width)): the tile's left edge is drawn (edge \(edge), card \(outside), quiet zone \(inside))")
+      }
+      #expect(qrMessages(rep, in: try #require(f.all["phone-qr"])) == [Self.landing], "the code still scans")
     }
   }
 

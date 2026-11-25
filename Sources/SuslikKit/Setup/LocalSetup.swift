@@ -257,6 +257,9 @@ public enum BrowserReason: Sendable, Equatable {
   @ObservationIgnored private var activity: NSObjectProtocol?
   /// `resume()` started this run: no answers in memory, the VM's own answers file is used.
   @ObservationIgnored private var resumed = false
+  /// The user gave answers that no `setup_boot.py` has been started with yet: a setup still running in the VM from an
+  /// earlier run has the old ones, so it is stopped (it resumes from its kept state) and started again with these.
+  @ObservationIgnored private var freshAnswers = false
   @ObservationIgnored private var triedSelfSignIn = false
   /// The Tailscale machine name: "suslik" for the app; the end-to-end check passes its own so it never meets the owner's node.
   @ObservationIgnored private let hostname: String
@@ -297,7 +300,7 @@ public enum BrowserReason: Sendable, Equatable {
     guard work == nil else { return }
     if case .done = phase { return }
     self.answers = answers
-    canContinue = false; resumed = false; needsAnswers = false
+    canContinue = false; resumed = false; needsAnswers = false; freshAnswers = true
     // A fresh run redoes every Mac step (each is quick when already done; the VM may have stopped since).
     store.doneSteps = []
     local = MacSteps.ids.map { SetupStep(id: $0) }
@@ -337,7 +340,7 @@ public enum BrowserReason: Sendable, Equatable {
   /// written and `setup_boot.py` starts again, resuming from its kept state.
   public func continueWithAnswers(_ answers: SetupAnswers) async {
     guard work == nil, needsAnswers else { return }
-    needsAnswers = false; resumed = false
+    needsAnswers = false; resumed = false; freshAnswers = true
     self.answers = answers
     await go(.local)
   }
@@ -409,11 +412,13 @@ public enum BrowserReason: Sendable, Equatable {
     }
     try? fm.removeItem(at: runtime.root)
     try? fm.removeItem(at: runtime.vmHome)
+    // The downloaded Linux image. Only a cache: another Colima on this Mac would download it again for a new VM.
+    if let cache = runtime.colimaCache { try? fm.removeItem(at: cache) }
     try? fm.removeItem(at: vm.shareDir)
     store.forgetAll()
     answers = nil; code = nil; client = nil; remote = []; opened = []; action = nil; signInError = nil
     failedStep = nil; resume = .local; downloadProgress = 0
-    canContinue = false; resumed = false; needsAnswers = false; resultSaved = false; resultNotKept = false; triedSelfSignIn = false
+    canContinue = false; resumed = false; freshAnswers = false; needsAnswers = false; resultSaved = false; resultNotKept = false; triedSelfSignIn = false
     local = MacSteps.ids.map { SetupStep(id: $0) }
     refresh()
     installed = false
@@ -483,12 +488,22 @@ public enum BrowserReason: Sendable, Equatable {
     let token = self.token, tag = value("SUSLIK_FETCH_TAG") ?? Self.releaseTag
     return await step("fetch", {
       // Never under a running setup_boot.py (an earlier run of the app): the fetch replaces /opt/suslik.
-      if try await vm.unitActive(Self.setupUnit) { return }
+      if try await self.setupRunning() { return }
       // The token reaches the script as a 0600 file (the script deletes it), never inside the script.
       if let token { try await vm.write(Data(token.utf8), to: Self.tokenPath, mode: "600") }
       try await self.script(VMScripts.fetch(tokenFile: token == nil ? nil : Self.tokenPath, tag: tag),
                             failure: String(localized: "Suslik could not be downloaded."))
     })
+  }
+
+  /// Whether `setup_boot.py` runs in the VM and is to be only watched. One started with older answers than the user
+  /// just gave is stopped first, so the new answers are not ignored.
+  private func setupRunning() async throws -> Bool {
+    guard try await vm.unitActive(Self.setupUnit) else { return false }
+    guard freshAnswers else { return true }
+    log("stopping the earlier setup in the VM: new answers were given")
+    try await vm.stopUnit(Self.setupUnit)
+    return false
   }
 
   static var lostAnswers: String { String(localized: "Setup lost its answers. Remove Suslik from this Mac and set it up again.") }
@@ -504,7 +519,7 @@ public enum BrowserReason: Sendable, Equatable {
     let vm = self.vm, token = self.token, answers = self.answers
     var missingAnswers = false
     let ok = await attempt("install") {
-      let running = try await vm.unitActive(Self.setupUnit)
+      let running = try await self.setupRunning()
       if !running {
         if let answers {
           let file: String
@@ -523,7 +538,10 @@ public enum BrowserReason: Sendable, Equatable {
       self.client = self.makeClient(name, code)
       // Funnel first, so /setup/status is reachable the moment setup_boot.py serves it on 127.0.0.1:8780.
       self.startTurnOn()
-      if !running { try await self.script(VMScripts.install, failure: String(localized: "The installer did not start.")) }
+      if !running {
+        try await self.script(VMScripts.install, failure: String(localized: "The installer did not start."))
+        self.freshAnswers = false
+      }
     }
     if ok && missingAnswers {
       mark("install", .pending)

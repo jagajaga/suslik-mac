@@ -111,14 +111,23 @@ public final class Runtime: Sendable {
   /// OpenSSH's 17-character temp suffix, and macOS allows 104 bytes in a socket path: Application Support is too long
   /// (and has a space), so the app uses `~/.suslik` (`vmHome(home:)`).
   public let vmHome: URL
+  /// Where Colima keeps the Linux images it downloaded (about 330 MB): Go's user cache directory, which on macOS is
+  /// always `~/Library/Caches`, whatever COLIMA_HOME says. Removing Suslik deletes it. nil: none (tests).
+  public let colimaCache: URL?
 
   /// root: ~/Library/Application Support/Suslik/runtime (the binaries); vmHome: the VM's state (nil: inside root,
   /// for tests, which never touch the user's home).
   public init(root: URL, runner: CommandRunner, downloader: Downloader, arch: Arch = .current,
-              manifest: [PinnedDownload]? = nil, vmHome: URL? = nil) {
+              manifest: [PinnedDownload]? = nil, vmHome: URL? = nil, colimaCache: URL? = nil) {
     self.root = root; self.runner = runner; self.downloader = downloader
     self.manifest = manifest ?? RuntimeManifest.mac(arch)
     self.vmHome = vmHome ?? root
+    self.colimaCache = colimaCache
+  }
+
+  /// Colima's image cache for the user whose home is [home] (`colimaCache`).
+  public static func colimaCache(home: String) -> URL {
+    URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent("Library/Caches/colima", isDirectory: true)
   }
 
   /// The app's short home for the VM's state: `<home>/<name>`.

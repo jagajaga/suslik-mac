@@ -16,7 +16,11 @@ struct SetupFramesKey: PreferenceKey {
 }
 
 extension View {
-  func setupFrame(_ name: String) -> some View { anchorPreference(key: SetupFramesKey.self, value: .bounds) { [name: $0] } }
+  /// Adds this view's frame to what its pieces report (a plain anchorPreference would replace theirs: a named card
+  /// hid the frames of the named pieces inside it).
+  func setupFrame(_ name: String) -> some View {
+    transformAnchorPreference(key: SetupFramesKey.self, value: .bounds) { $0[name] = $1 }
+  }
 }
 
 /// The one container of every setup screen.
@@ -174,6 +178,8 @@ struct PairQR: View {
     return (cg, total)
   }
 
+  static let corner: CGFloat = 8
+
   var body: some View {
     let image = Self.image(text, points: points, scale: scale)
     Group {
@@ -183,7 +189,11 @@ struct PairQR: View {
           .foregroundStyle(.quaternary)
           .accessibilityHidden(true)
       } else {
+        // The white tile has a visible edge in light and dark alike: on a light card an edgeless quiet zone vanished
+        // and the modules seemed to start ~30 pt right of the words above them. The edge sits inside the quiet zone.
         Image(nsImage: image).interpolation(.none).resizable()
+          .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+          .overlay(RoundedRectangle(cornerRadius: Self.corner, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
           .accessibilityLabel(Text(label))
       }
     }

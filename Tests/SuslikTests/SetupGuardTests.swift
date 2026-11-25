@@ -61,4 +61,30 @@ import Testing
     let secure = try Self.files().flatMap { $0.1 }.filter { $0.contains("SecureField(") }
     #expect(secure.count >= 2, "the key field (all keys) and the pasted code")
   }
+
+  /// SuslikKit's setup messages reach the user (an alert, a failed step): each is `String(localized:)` with Russian in
+  /// the catalog, never a bare English literal.
+  @Test func setupMessagesAreLocalized() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let dir = root.appendingPathComponent("Sources/SuslikKit/Setup")
+    let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("Sources/Suslik/Resources/Localizable.xcstrings"))) as? [String: Any]
+    let strings = catalog?["strings"] as? [String: Any] ?? [:]
+    let literal = try NSRegularExpression(pattern: #"String\(localized: "((?:[^"\\]|\\.)*)"\)"#)
+    var bare: [String] = [], missing: [String] = []
+    for url in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) where url.pathExtension == "swift" {
+      let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+      for (i, l) in lines.enumerated() {
+        let code = l.components(separatedBy: "//").first ?? l
+        if code.contains("message: \"") { bare.append("\(url.lastPathComponent):\(i + 1)") }
+        for m in literal.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
+          let key = (code as NSString).substring(with: m.range(at: 1))
+          if key.contains("\\(") { continue }  // interpolated: its key has %@ / %lld in place of the values
+          let ru = ((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?["ru"]
+          if ru == nil { missing.append("\(url.lastPathComponent):\(i + 1): \(key)") }
+        }
+      }
+    }
+    #expect(bare.isEmpty, "messages as bare literals:\n\(bare.joined(separator: "\n"))")
+    #expect(missing.isEmpty, "no Russian (scripts/strings-ru.py, then scripts/strings.sh):\n\(missing.joined(separator: "\n"))")
+  }
 }

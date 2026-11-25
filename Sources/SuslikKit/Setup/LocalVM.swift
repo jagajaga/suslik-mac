@@ -76,6 +76,14 @@ public struct LocalVM: Sendable {
 
   static func unitActiveScript(_ unit: String) -> String { "systemctl is-active --quiet \(VMScripts.shellQuote(unit))" }
 
+  /// Stops systemd [unit] in the VM and waits until it has stopped.
+  public func stopUnit(_ unit: String) async throws {
+    let r = try await root(Self.stopUnitScript(unit))
+    guard r.status == 0 else { throw CommandError(message: String(localized: "An earlier setup in the Linux system could not be stopped."), tail: r.tail) }
+  }
+
+  static func stopUnitScript(_ unit: String) -> String { "systemctl stop \(VMScripts.shellQuote(unit))" }
+
   /// Writes `data` to `path` in the VM (parents created) with `mode`; the data goes on stdin.
   public func write(_ data: Data, to path: String, mode: String) async throws {
     let safe = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._-")

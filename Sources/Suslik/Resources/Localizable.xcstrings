@@ -4080,6 +4080,16 @@
         }
       }
     },
+    "An earlier setup in the Linux system could not be stopped.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось остановить прежнюю настройку в системе Linux."
+          }
+        }
+      }
+    },
     "Answer saved": {
       "localizations": {
         "ru": {
@@ -10804,6 +10814,16 @@
         }
       }
     },
+    "No pairing code in the answer": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В ответе нет кода для подключения"
+          }
+        }
+      }
+    },
     "No passkeys.": {
       "localizations": {
         "ru": {
@@ -10890,6 +10910,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Связей пока нет"
+          }
+        }
+      }
+    },
+    "No token in the answer": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В ответе нет токена"
           }
         }
       }
@@ -14933,7 +14963,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Войти в %@"
+            "value": "Войти на %@"
           }
         }
       }
@@ -15043,7 +15073,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Когда будете готовы, войдите этим Mac в Суслика, которого вы только что настроили."
+            "value": "Когда будете готовы, войдите на этом Mac в Суслика, которого вы только что настроили."
           }
         }
       }
@@ -16261,6 +16291,16 @@
         }
       }
     },
+    "The command is empty.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Команда пуста."
+          }
+        }
+      }
+    },
     "The download could not be saved.": {
       "localizations": {
         "ru": {
@@ -16477,6 +16517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Картинка не изменилась"
+          }
+        }
+      }
+    },
+    "The program to run was not found.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Программа для запуска не найдена."
           }
         }
       }
@@ -16816,7 +16866,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот Mac не смог войти сам: %@ Войдите с данными владельца."
+            "value": "Не удалось автоматически войти на этом Mac: %@ Войдите с данными владельца."
           }
         }
       }
@@ -16856,7 +16906,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот Mac ещё не вошёл в Суслика."
+            "value": "На этом Mac ещё не выполнен вход в Суслика."
           }
         }
       }
@@ -16866,7 +16916,17 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот Mac вошёл в другой сервер"
+            "value": "На этом Mac выполнен вход на другой сервер"
+          }
+        }
+      }
+    },
+    "This Mac is signed in to another server. Sign in to %@ first to show a new code.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом Mac выполнен вход на другой сервер. Чтобы показать новый код, сначала войдите на %@."
           }
         }
       }
@@ -16966,7 +17026,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Код действует для 5 устройств, до %@."
+            "value": "По этому коду можно подключить не больше 5 устройств; он действует до %@."
           }
         }
       }
@@ -18714,7 +18774,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вы выйдете из %@."
+            "value": "Вы выйдете с сервера %@."
           }
         }
       }

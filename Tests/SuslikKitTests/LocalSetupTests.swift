@@ -97,6 +97,7 @@ private struct Rig {
   let vault: MemoryVault
   let opened: Opened
   let clock: Clock
+  let runtimeCache: URL?
 }
 
 @MainActor
@@ -106,7 +107,7 @@ private func rig(runner: FakeRunner = vmRunner(), store: LocalSetupStore? = nil,
   let base = tempDir()
   let dl = CountingDownloader()
   let rt = Runtime(root: base.appendingPathComponent("runtime"), runner: runner, downloader: dl, arch: .arm64,
-                   manifest: [pin("colima"), pin("limactl"), pin("docker")])
+                   manifest: [pin("colima"), pin("limactl"), pin("docker")], colimaCache: base.appendingPathComponent("Caches/colima"))
   let vm = LocalVM(runtime: rt, runner: runner)
   let st = store ?? LocalSetupStore(dir: base, vault: vault)
   let opened = Opened()
@@ -115,7 +116,7 @@ private func rig(runner: FakeRunner = vmRunner(), store: LocalSetupStore? = nil,
                          store: st, openURL: { opened.add($0) }, now: { clock.now },
                          sleep: sleep ?? { s in clock.advance(s); await Task.yield() }, environment: env,
                          tailscaleAuthKey: authKey)
-  return Rig(setup: setup, runner: runner, downloader: dl, store: st, vault: vault, opened: opened, clock: clock)
+  return Rig(setup: setup, runner: runner, downloader: dl, store: st, vault: vault, opened: opened, clock: clock, runtimeCache: rt.colimaCache)
 }
 
 private let answers = SetupAnswers(ownerName: "Ada", timeZone: "Europe/Berlin", provider: .anthropicKey,
@@ -394,7 +395,12 @@ extension StubbedNetworkTests {
       let r = rig(runner: runner)
       await r.setup.run(answers)
       #expect(r.vault.count == 2)
+      // What Colima downloaded into its cache while booting (the Linux image).
+      let cache = try #require(r.runtimeCache)
+      try FileManager.default.createDirectory(at: cache.appendingPathComponent("caches"), withIntermediateDirectories: true)
+      try Data("image".utf8).write(to: cache.appendingPathComponent("caches/b0992ab8"))
       try await r.setup.remove()
+      #expect(!FileManager.default.fileExists(atPath: cache.path), "Colima's image cache is deleted")
       let logout = r.runner.calls.firstIndex { script($0.stdin).contains("tailscale logout") }
       let delete = r.runner.calls.firstIndex { $0.argv == ["colima", "delete", "suslik", "--force"] }
       #expect(logout != nil && delete != nil && logout! < delete!)
@@ -539,13 +545,41 @@ extension StubbedNetworkTests {
       guard case .consent = r.setup.phase else { Issue.record("not consent: \(r.setup.phase)"); return }
     }
 
-    @Test func aNewRunNeverFetchesUnderARunningSetup() async throws {
+    /// New answers while an earlier run's setup_boot.py still runs in the VM (with the old answers): it is stopped
+    /// before anything is fetched, then started again with the new answers, which are not ignored.
+    @Test func aNewRunStopsAnEarlierSetupBeforeFetching() async throws {
       StubURLProtocol.reply { _ in (200, doneStatus) }
-      let r = rig(runner: vmRunner(unitActive: true))
+      let stopped = Counter()
+      let r = rig(runner: vmRunner(unitActive: true, fail: { _, s in
+        if s == LocalVM.stopUnitScript("suslik-setup") { _ = stopped.next(); return CommandResult(status: 0, tail: []) }
+        if s == LocalVM.unitActiveScript("suslik-setup") && stopped.value > 0 { return CommandResult(status: 3, tail: []) }
+        return nil
+      }))
       await r.setup.run(answers)
       #expect(r.setup.phase == .done(try expectedResult()))
-      #expect(!r.runner.calls.contains { script($0.stdin).contains("rm -rf /opt/suslik") })
-      #expect(!r.runner.calls.contains { script($0.stdin).contains("systemd-run") })
+      let scripts = r.runner.calls.map { script($0.stdin) }
+      let stop = try #require(scripts.firstIndex(of: LocalVM.stopUnitScript("suslik-setup")), "the earlier setup is stopped")
+      let fetch = try #require(scripts.firstIndex { $0.contains("rm -rf /opt/suslik") }, "then fetched")
+      #expect(stop < fetch, "never fetched under the running setup")
+      let answersCall = try #require(r.runner.calls.first { $0.argv.last == "/etc/suslik/answers.env" }, "the new answers are written")
+      #expect(script(answersCall.stdin) == (try answers.answersFile(publicName: name, fetchToken: nil)))
+      #expect(scripts.contains { $0.contains("systemd-run --unit=suslik-setup") }, "and the setup starts with them")
+      #expect(stopped.value == 1)
+    }
+
+    /// A continued setup (no new answers) only watches a setup that still runs: nothing is stopped or fetched.
+    @Test func aContinuedSetupNeverStopsTheRunningOne() async throws {
+      let base = tempDir()
+      let vault = MemoryVault()
+      let store = LocalSetupStore(dir: base, vault: vault)
+      store.doneSteps = ["runtime", "boot", "docker", "certificate", "fetch"]
+      store.publicName = name
+      store.keepCode(SetupCode.generate())
+      StubURLProtocol.reply { _ in (200, doneStatus) }
+      let r = rig(runner: vmRunner(unitActive: true), store: store, vault: vault)
+      await r.setup.resume()
+      #expect(r.setup.phase == .done(try expectedResult()))
+      #expect(!r.runner.calls.contains { script($0.stdin) == LocalVM.stopUnitScript("suslik-setup") })
     }
 
     @Test func aRemoteRetryPostsRetry() async throws {

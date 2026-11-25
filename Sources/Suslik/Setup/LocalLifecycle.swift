@@ -92,12 +92,15 @@ final class SystemPowerAssertion: PowerAssertion {
   var installed: Bool { setup.installed }
   var address: String? { publicName() }
 
-  /// The state line of Settings and the setup window's installed screen.
-  var statusText: String {
+  /// The state line of Settings ("Running at <address>").
+  var statusText: String { status(withAddress: true) }
+
+  /// The state line; without the address where the screen already shows it (the setup window's installed screen).
+  func status(withAddress: Bool) -> String {
     switch (busy, vmState) {
     case (.starting, _): String(localized: "Starting…")
     case (.stopping, _): String(localized: "Stopping…")
-    case (_, .running): address.map { String(localized: "Running at \($0)") } ?? String(localized: "Running")
+    case (_, .running): (withAddress ? address : nil).map { String(localized: "Running at \($0)") } ?? String(localized: "Running")
     default: problem.map { String(localized: "Stopped: \($0)") } ?? String(localized: "Stopped")
     }
   }

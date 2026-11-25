@@ -26,9 +26,9 @@ public struct ProcessRunner: CommandRunner {
 
   public func run(_ argv: [String], stdin: Data?, env: [String: String],
                   onLine: @escaping @Sendable (String) -> Void) async throws -> CommandResult {
-    guard let program = argv.first else { throw CommandError(message: "empty command") }
+    guard let program = argv.first else { throw CommandError(message: String(localized: "The command is empty.")) }
     let merged = ProcessInfo.processInfo.environment.merging(env) { _, new in new }
-    guard let exe = Self.resolve(program, path: merged["PATH"]) else { throw CommandError(message: "program not found") }
+    guard let exe = Self.resolve(program, path: merged["PATH"]) else { throw CommandError(message: String(localized: "The program to run was not found.")) }
     var args = argv; args.removeFirst()
     let box = RunningProcess()
     let result: CommandResult = try await withTaskCancellationHandler {
