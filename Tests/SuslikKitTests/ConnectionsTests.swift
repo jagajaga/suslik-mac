@@ -94,6 +94,38 @@ import Testing
 
   // MARK: what he types
 
+  // feature: connect.list
+  /// Keys by what they are called: the server's label, else this app's, else the description's first part, never the
+  /// variable name.
+  @Test func keysAreNamedInWords() throws {
+    #expect(KeyNames.name(key: "WHATSAPP_DECRYPTION_KEY", label: "WhatsApp backup key") == "WhatsApp backup key")
+    #expect(KeyNames.name(key: "WHATSAPP_DECRYPTION_KEY") == "WhatsApp backup key", "the web panel sends no label")
+    #expect(KeyNames.name(key: "MY_CUSTOM_KEY", description: "MODULE notes — the notes service's token (from its settings page).")
+            == "The notes service's token")
+    #expect(KeyNames.name(key: "MY_CUSTOM_KEY", description: "REQUIRED — the model. Get one somewhere.") == "The model")
+    #expect(KeyNames.name(key: "MY_CUSTOM_API_KEY") == "My custom API key", "nothing else to go by: its words")
+    #expect(KeyNames.name(key: "MY_CUSTOM_KEY", description: "Set OTHER_KEY first") == "My custom key", "a description naming a variable is not used")
+    #expect(KeyNames.name(key: "GOOGLE_REFRESH_TOKEN_WORK") == "Google token of «work»")
+    #expect(KeyNames.name(key: "SLACK_USER_TOKEN_ACME") == "Slack «acme» User OAuth Token")
+    #expect(KeyNames.words(in: "Set WHATSAPP_DECRYPTION_KEY and ANTHROPIC_API_KEY first") == "Set WhatsApp backup key and Anthropic API key first")
+    // Secrets: a key's name, and its description in words.
+    let s = SecretKey(key: "DEEPSEEK_API_KEY", description: "Cheaper than OPENAI_API_KEY for summaries.")
+    #expect(s.name == "DeepSeek API key" && s.shownDescription == "Cheaper than OpenAI API key for summaries.")
+    #expect(SecretKey(key: "A_KEY", description: "REQUIRED — the model (Claude).").shownDescription == "The model (Claude).", "no marker")
+    #expect(SecretKey(key: "OPENAI_API_KEY", description: "OpenAI — speech to text").shownDescription == "OpenAI — speech to text", "a name is not a marker")
+    let o = try SecretsOverview.parse(Data(#"{"thisDevice":{"id":1},"secrets":[{"key":"X_TOKEN","label":"The X token","description":"x"}]}"#.utf8))
+    #expect(o.secrets.first?.name == "The X token" && o.name(of: "X_TOKEN") == "The X token")
+    // Connections: needsKeys' labels; without them (an older server), this app's names; a detail naming a variable.
+    let c = try Connections.parse(Data(#"""
+      {"connections":[{"id":"whatsapp","kind":"signin","state":"needs_keys","detail":"Needs WHATSAPP_DECRYPTION_KEY","needs":["WHATSAPP_DECRYPTION_KEY"],
+        "needsKeys":[{"key":"WHATSAPP_DECRYPTION_KEY","label":"backup key"}]},
+       {"id":"meetings","kind":"toggle","state":"needs_keys","detail":"","needs":["ELEVENLABS_API_KEY"]}],"busy":null}
+      """#.utf8))
+    #expect(c["whatsapp"]?.needsKeys == [.init(key: "WHATSAPP_DECRYPTION_KEY", label: "backup key")])
+    #expect(c["whatsapp"]?.detail == "Needs backup key")
+    #expect(c["meetings"]?.needsKeys.map(\.label) == ["ElevenLabs API key"])
+  }
+
   // feature: connect.telegram
   @Test func telegramCodesFromWhatIsPasted() {
     #expect(ConnectFormat.telegramCode("12345") == "12345")
@@ -223,7 +255,7 @@ import Testing
     let (m, _) = await Self.model()
     await m.setModule("whatsapp", on: true)
     #expect(m["whatsapp"]?.module?.on == false)
-    #expect(m.errors["whatsapp"]?.contains("WHATSAPP_DECRYPTION_KEY") == true)
+    #expect(m.errors["whatsapp"]?.contains("WhatsApp backup key") == true)
   }
 
   @Test @MainActor func theBotSignsInAndIsFollowedToTheEnd() async throws {

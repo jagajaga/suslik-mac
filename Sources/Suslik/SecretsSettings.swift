@@ -57,7 +57,7 @@ struct SecretsSettings: View {
       .formStyle(.grouped)
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if let s = model.status { SecretsStatusBar(status: s) { model.dismissStatus() } }
+      if let s = model.status { SecretsStatusBar(status: s, overview: model.overview) { model.dismissStatus() } }
     }
     .task { await model.load() }
     // Back from Google's or Slack's sign-in in the browser: read what the host did.
@@ -214,11 +214,8 @@ struct SecretKeyRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        if let title {
-          Text(title)
-        } else {
-          Text(secret.key).font(.body.monospaced()).lineLimit(1).truncationMode(.middle)
-        }
+        // What it is called, never its variable name.
+        Text(title ?? secret.name).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         SecretsBadge(text: secret.set ? String(localized: "Set") : String(localized: "Not set"), tone: secret.set ? .good : .off)
         if secret.required && !secret.set { SecretsBadge(text: String(localized: "Required"), tone: .bad) }
         Spacer(minLength: 8)
@@ -227,12 +224,9 @@ struct SecretKeyRow: View {
           .help(secret.kind == "google_token" ? String(localized: "A Google token is made by signing in: use Re-login.") : "")
         if secret.set { Button("Clear…", action: clear) }
       }
-      if title != nil {
-        Text(secret.key).font(.caption.monospaced()).foregroundStyle(.secondary)
-      }
-      if !secret.description.isEmpty {
+      if !secret.shownDescription.isEmpty {
         // Whole: the owner wrote these (where to get the key, its format); cut, they lose the part that matters.
-        Text(secret.description).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(secret.shownDescription).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       let meta = SecretKeyRow.meta(secret)
       if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -293,6 +287,8 @@ struct SecretsSheet<Content: View>: View {
 /// The answer to the last change, word for word, and its apply on the server (staged → applying → applied/failed).
 struct SecretsStatusBar: View {
   let status: SecretsModel.Status
+  /// The keys' names.
+  var overview: SecretsOverview?
   let dismiss: () -> Void
 
   var body: some View {
@@ -303,9 +299,9 @@ struct SecretsStatusBar: View {
       }
       .frame(width: 18)
       VStack(alignment: .leading, spacing: 2) {
-        Text(status.message).foregroundStyle(failed ? Color.red : Color.primary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        Text(KeyNames.words(in: status.message) { overview?.name(of: $0) ?? KeyNames.name(key: $0) }).foregroundStyle(failed ? Color.red : Color.primary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         if let a = status.apply {
-          Text(SecretsStatusBar.applyLine(a)).font(.caption).foregroundStyle(a.failed ? Color.red : Color.secondary)
+          Text(SecretsStatusBar.applyLine(a, overview)).font(.caption).foregroundStyle(a.failed ? Color.red : Color.secondary)
             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
       }
@@ -322,8 +318,8 @@ struct SecretsStatusBar: View {
 
   private var failed: Bool { !status.ok || status.apply?.failed == true }
 
-  /// "Applied: TEST_DUMMY_KEY · applied (nothing restarted)"
-  static func applyLine(_ a: ApplyState) -> String {
+  /// "Applied: Test key · applied (nothing restarted)": the keys by what they are called ([overview]'s names).
+  static func applyLine(_ a: ApplyState, _ overview: SecretsOverview? = nil) -> String {
     let state: String = switch a.state {
     case "staged": String(localized: "Waiting for the server")
     case "applying": String(localized: "Applying")
@@ -332,8 +328,8 @@ struct SecretsStatusBar: View {
     case "rejected": String(localized: "Refused")
     default: a.state
     }
-    let keys = a.keys.joined(separator: ", ")
-    return [keys.isEmpty ? state : "\(state): \(keys)", a.message].filter { !$0.isEmpty }.joined(separator: " · ")
+    let keys = a.keys.map { overview?.name(of: $0) ?? KeyNames.name(key: $0) }.joined(separator: ", ")
+    return [keys.isEmpty ? state : "\(state): \(keys)", KeyNames.words(in: a.message)].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 }
 
@@ -407,10 +403,10 @@ struct SetKeySheet: View {
 
   var body: some View {
     let verdict = SecretFormat.check(entry.value, pattern: secret.pattern)
-    SecretsSheet(title: secret.key, monospacedTitle: true, action: String(localized: "Save"), canAct: verdict == .ok && !model.busy,
+    SecretsSheet(title: secret.name, action: String(localized: "Save"), canAct: verdict == .ok && !model.busy,
                  act: save, close: { entry.clear(); close() }) {
-      if !secret.description.isEmpty {
-        Text(secret.description).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      if !secret.shownDescription.isEmpty {
+        Text(secret.shownDescription).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       }
       SecureField(secret.set ? "New value (replaces the current one)" : "Value", text: $entry.value)
         .textFieldStyle(.roundedBorder).textContentType(nil).autocorrectionDisabled()
@@ -430,10 +426,11 @@ struct SetKeySheet: View {
   }
 
   private func save() {
-    let key = secret.key
+    let key = secret.key, name = secret.name
     Task {
-      // The value leaves the field only into the signed change; the model empties the field once it was sent.
-      if await model.setSecret(key, from: entry, reason: String(localized: "set \(key)")) != .cancelled { close() }
+      // The value leaves the field only into the signed change; the model empties the field once it was sent. The
+      // reason is what Touch ID's prompt says: the key by its name.
+      if await model.setSecret(key, from: entry, reason: String(localized: "set \(name)")) != .cancelled { close() }
     }
   }
 }
@@ -476,7 +473,7 @@ struct AddSlackSheet: View {
     let keys = SlackWorkspace.keys(label)
     Task {
       for (entry, key) in [(token, keys.userToken), (clientId, keys.clientId), (clientSecret, keys.clientSecret)] where !entry.value.isEmpty {
-        let outcome = await model.setSecret(key, from: entry, reason: String(localized: "set \(key)"))
+        let outcome = await model.setSecret(key, from: entry, reason: String(localized: "set \(KeyNames.name(key: key))"))
         if outcome != .done { return }
       }
       clearAll()

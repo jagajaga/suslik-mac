@@ -15,11 +15,11 @@ private func day(_ t: TimeInterval?) -> String {
 /// Asks before a key is cleared.
 @MainActor private func clearing(_ s: SecretKey, _ model: SecretsModel, _ confirm: Binding<SecretsConfirm?>) {
   confirm.wrappedValue = SecretsConfirm(
-    title: String(localized: "Clear \(s.key)?"),
+    title: String(localized: "Clear \(s.name)?"),
     message: s.restartsAssistant ? String(localized: "The value is removed from the server and the assistant restarts (about a minute).")
                                  : String(localized: "The value is removed from the server."),
     button: String(localized: "Clear")) {
-      Task { await model.send(SecretChange("secret.clear", ["key": s.key], reason: String(localized: "clear \(s.key)"))) }
+      Task { await model.send(SecretChange("secret.clear", ["key": s.key], reason: String(localized: "clear \(s.name)"))) }
     }
 }
 
@@ -77,7 +77,7 @@ struct SecretsKeysPage: View {
           Text(when(a.at)).foregroundStyle(.secondary)
         } label: {
           VStack(alignment: .leading, spacing: 2) {
-            SecretsBadge(text: SecretsStatusBar.applyLine(a), tone: a.failed ? .bad : a.state == "applied" ? .good : .warn)
+            SecretsBadge(text: SecretsStatusBar.applyLine(a, o), tone: a.failed ? .bad : a.state == "applied" ? .good : .warn)
             if let src = a.source { Text(SecretsKeysPage.source(src)).font(.caption).foregroundStyle(.secondary) }
           }
         }
@@ -184,7 +184,7 @@ struct SecretsGooglePage: View {
                                                                                : "Use a-z, 0-9 and _ (up to 16), starting with a letter.")
           .font(.caption).foregroundStyle(label.isEmpty || SecretsLabel.valid(l, pattern: g.labelPattern) ? Color.secondary : Color.orange)
       } else {
-        Text("To link accounts, set \(g.needs.isEmpty ? "GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET" : g.needs.joined(separator: ", ")) below first.")
+        Text("To link accounts, set \((g.needs.isEmpty ? ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"] : g.needs).map { o.name(of: $0) }.joined(separator: ", ")) below first.")
           .foregroundStyle(.secondary)
       }
       if let r = g.lastResult {

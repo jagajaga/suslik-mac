@@ -121,12 +121,16 @@ struct ConnectionRow: View {
           Text("Can be switched once this is done: \(busy.message)").font(.caption).foregroundStyle(SecretsBadge.quietText)
             .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) busy")
         }
-        if !c.needs.isEmpty {
-          HStack(spacing: 8) {
-            ForEach(c.needs, id: \.self) { k in
-              Button("Set \(k)…") { SettingsRouter.shared.openSecret(k) }
-                .help(String(localized: "Opens Settings ▸ Secrets ▸ API Keys"))
-            }
+        if !c.needsKeys.isEmpty {
+          // Each key by what it is called ("Set the WhatsApp backup key…"); its variable name only opens it. Side by side
+          // when they fit, one under the other when not.
+          let buttons = ForEach(c.needsKeys) { k in
+            Button(ConnectionRow.setTitle(k)) { SettingsRouter.shared.openSecret(k.key) }
+              .help(String(localized: "Opens Settings ▸ Secrets ▸ API Keys"))
+          }
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { buttons }
+            VStack(alignment: .leading, spacing: 6) { buttons }
           }
           .padding(.top, 2)
         }
@@ -209,17 +213,21 @@ extension ConnectionRow {
     }
   }
 
+  /// The button that opens a missing key: by what it is called ("Set the WhatsApp backup key…").
+  static func setTitle(_ k: Connection.NeededKey) -> String { String(localized: "Set the \(k.label)…") }
+
   /// Half the height of the title's capitals (13 pt body text): where its middle sits above the baseline.
   static let capMiddle: CGFloat = 4.5
 
   /// The server's sentence, unless it only says what the badge says, or only names the keys the Set buttons under it
-  /// name ("Needs WHATSAPP_DECRYPTION_KEY" above "Set WHATSAPP_DECRYPTION_KEY…").
+  /// name ("Needs the WhatsApp backup key" above "Set the WhatsApp backup key…").
   static func showsDetail(_ c: Connection) -> Bool {
     let d = c.detail.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".…"))
     // The server's words are English: the badge's English word counts too ("Off" under "Выключено").
     let said = [badge(c).text, englishBadge(c)].map { $0.lowercased() }
     if d.isEmpty || said.contains(d.lowercased()) { return false }
-    if !c.needs.isEmpty, c.needs.allSatisfy(d.contains), d.split(separator: " ").count <= c.needs.count + 2 { return false }
+    let low = d.lowercased(), labels = c.needsKeys.map { $0.label.lowercased() }
+    if !labels.isEmpty, labels.allSatisfy(low.contains), low.count <= labels.reduce(0) { $0 + $1.count } + 8 * labels.count + 8 { return false }
     return true
   }
 

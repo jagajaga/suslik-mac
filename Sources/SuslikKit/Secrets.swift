@@ -58,7 +58,10 @@ public enum SecretsOps {
 
 /// One key of the panel (`secrets[]`).
 public struct SecretKey: Hashable, Sendable, Identifiable {
+  /// The variable name: for calls and navigation only, never shown (`name` is).
   public var key: String
+  /// What to call it ("" from the web panel's server).
+  public var label: String
   public var description: String
   public var required: Bool
   public var set: Bool
@@ -74,17 +77,26 @@ public struct SecretKey: Hashable, Sendable, Identifiable {
   public var changedBy: String?
   public var id: String { key }
 
-  public init(key: String, description: String = "", required: Bool = false, set: Bool = false, last4: String? = nil, kind: String = "secret",
+  public init(key: String, label: String = "", description: String = "", required: Bool = false, set: Bool = false, last4: String? = nil, kind: String = "secret",
               restartsAssistant: Bool = false, hint: String = "", pattern: String = "", changedAt: TimeInterval? = nil, changedBy: String? = nil) {
-    self.key = key; self.description = description; self.required = required; self.set = set; self.last4 = last4; self.kind = kind
+    self.key = key; self.label = label; self.description = description; self.required = required; self.set = set; self.last4 = last4; self.kind = kind
     self.restartsAssistant = restartsAssistant; self.hint = hint; self.pattern = pattern; self.changedAt = changedAt; self.changedBy = changedBy
   }
 
   init(_ j: J) {
-    self.init(key: j["key"].string, description: j["description"].string, required: j["required"].bool ?? false, set: j["set"].bool ?? false,
+    self.init(key: j["key"].string, label: j["label"].string, description: j["description"].string, required: j["required"].bool ?? false, set: j["set"].bool ?? false,
               last4: j["last4"].str, kind: j["kind"].str ?? "secret", restartsAssistant: j["restartsAssistant"].bool ?? false,
               hint: j["format"]["hint"].string, pattern: j["format"]["pattern"].string,
               changedAt: j["changed"]["at"].double, changedBy: j["changed"]["by"].str)
+  }
+
+  /// What the owner reads for it (KeyNames): its label, never the variable name.
+  public var name: String { KeyNames.name(key: key, label: label, description: description) }
+  /// Its description as shown: without the web panel's marker ("REQUIRED —"), any variable name in it put in words;
+  /// empty when it says no more than the name.
+  public var shownDescription: String {
+    let d = KeyNames.words(in: KeyNames.withoutMarker(description))
+    return d.trimmingCharacters(in: CharacterSet(charactersIn: " .")).lowercased() == name.lowercased() ? "" : d
   }
 }
 
@@ -276,6 +288,8 @@ public struct SecretsOverview: Hashable, Sendable {
   /// The plain API keys (the web page's list before the Google and Slack cards).
   public var apiKeys: [SecretKey] { secrets.filter { $0.kind == "secret" } }
   public func key(_ name: String) -> SecretKey? { secrets.first { $0.key == name } }
+  /// What the owner reads for [key] (KeyNames), listed here or not.
+  public func name(of key: String) -> String { self.key(key)?.name ?? KeyNames.name(key: key) }
   /// Google tokens that no account lists (cleared with `secret.clear`).
   public var strayGoogleTokens: [SecretKey] {
     let known = Set(google.accounts.map(\.tokenKey))

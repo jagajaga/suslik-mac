@@ -33,15 +33,31 @@ public struct Connection: Hashable, Sendable, Identifiable {
   public var state: State
   /// One sentence for the owner, shown as it is.
   public var detail: String
-  /// Keys still missing (set in Settings ▸ Secrets).
+  /// Keys still missing (set in Settings ▸ Secrets): variable names, for navigation only.
   public var needs: [String]
+  /// The same with what to call each one (`needsKeys`; from this app's names on a server that sends none).
+  public var needsKeys: [NeededKey]
   public var module: Module?
   public var accounts: [Account]
   public var login: ConnectLogin?
 
+  public struct NeededKey: Hashable, Sendable, Identifiable {
+    /// The variable name: for navigation only.
+    public var key: String
+    /// What to show.
+    public var label: String
+    public var id: String { key }
+    public init(key: String, label: String = "") { self.key = key; self.label = KeyNames.name(key: key, label: label) }
+  }
+
   public init(id: String, title: String, blurb: String = "", kind: Kind, state: State, detail: String = "", needs: [String] = [],
-              module: Module? = nil, accounts: [Account] = [], login: ConnectLogin? = nil) {
-    self.id = id; self.title = title; self.blurb = blurb; self.kind = kind; self.state = state; self.detail = detail; self.needs = needs
+              needsKeys: [NeededKey]? = nil, module: Module? = nil, accounts: [Account] = [], login: ConnectLogin? = nil) {
+    // The server's detail in words even when it names a key by its variable ("Needs WHATSAPP_DECRYPTION_KEY").
+    let labelled = needsKeys ?? needs.map { NeededKey(key: $0) }
+    let names = Dictionary(labelled.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
+    self.id = id; self.title = title; self.blurb = blurb; self.kind = kind; self.state = state
+    self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
+    self.needs = needs; self.needsKeys = labelled
     self.module = module; self.accounts = accounts; self.login = login
   }
 
@@ -52,6 +68,7 @@ public struct Connection: Hashable, Sendable, Identifiable {
     self.init(id: id, title: j["title"].str ?? id, blurb: j["blurb"].string, kind: kind,
               state: State(rawValue: j["state"].string) ?? .off, detail: j["detail"].string,
               needs: j["needs"].array.compactMap(\.str),
+              needsKeys: j["needsKeys"].v is [Any] ? j["needsKeys"].array.compactMap { k in k["key"].str.map { NeededKey(key: $0, label: k["label"].string) } } : nil,
               module: m["name"].str.map { Module(name: $0, on: m["on"].bool ?? false) },
               accounts: j["accounts"].array.compactMap { a in
                 let label = a["label"].string, email = a["email"].string
@@ -257,7 +274,8 @@ public enum ConnectProblem: Hashable, Sendable {
   public var message: String {
     switch self {
     case .unavailable: String(localized: "Connections are not available on this server.")
-    case .needsKeys(let m, _), .busy(let m), .tryLater(let m), .signedOut(let m), .failed(let m): m
+    // The server's words; a key named by its variable in them is put in words (an older server's "Set X first").
+    case .needsKeys(let m, _), .busy(let m), .tryLater(let m), .signedOut(let m), .failed(let m): KeyNames.words(in: m)
     }
   }
 }
@@ -426,6 +444,8 @@ public final class ConnectionsModel {
         guard !Task.isCancelled else { return }
         do {
           let l = try await backend.connectLogin(id)
+          // Unfollowed while asking (a cancel, a new sign-in): this answer is stale.
+          guard !Task.isCancelled else { return }
           logins[id] = l
           if l.finished { await load(); return }
         } catch {

@@ -11,7 +11,7 @@ public struct DemoSecrets: @unchecked Sendable {
   public static let code = "123456"
   public static let deviceId: Int64 = 31
 
-  struct Key { var key: String, description: String, required = false, set = false, last4: String? = nil, kind = "secret", restarts = true
+  struct Key { var key: String, label = "", description: String, required = false, set = false, last4: String? = nil, kind = "secret", restarts = true
                var hint = "", pattern = "", changedAt: TimeInterval? = nil, changedBy: String? = nil }
 
   var keys: [Key]
@@ -45,7 +45,7 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "TG_API_ID", description: "MODULE telegram — your own Telegram application, for the backup (my.telegram.org → API development tools).", set: false),
       Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64-character key of your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ Use 64-digit key).",
           set: false, hint: "64 characters 0-9 a-f", pattern: "^[0-9a-fA-F]{64}$"),
-      Key(key: "TEST_DUMMY_KEY", description: "A throwaway key for trying changes: saving it restarts nothing.", set: false, restarts: false),
+      Key(key: "TEST_DUMMY_KEY", label: "Test key", description: "A throwaway key for trying changes: saving it restarts nothing.", set: false, restarts: false),
       Key(key: "GOOGLE_OAUTH_CLIENT_ID", description: "GOOGLE OAUTH — the OAuth client of your Google Cloud project.", set: true, last4: ".com",
           hint: "the OAuth client's Client ID: ends with .apps.googleusercontent.com", pattern: "^.+\\.apps\\.googleusercontent\\.com$"),
       Key(key: "GOOGLE_OAUTH_CLIENT_SECRET", description: "", set: true, last4: "Qz0P", hint: "the OAuth client's Client secret (not the Client ID, not an access or refresh token)"),
@@ -163,7 +163,7 @@ public struct DemoSecrets: @unchecked Sendable {
       "generated": now.timeIntervalSince1970, "panelUrl": "https://suslik.example.com/secrets/",
       "thisDevice": ["id": device, "name": deviceName],
       "secrets": keys.map { k -> [String: Any] in
-        ["key": k.key, "description": k.description, "required": k.required, "set": k.set, "last4": k.last4 as Any? ?? NSNull(), "kind": k.kind,
+        ["key": k.key, "label": k.label.isEmpty ? KeyNames.catalog[k.key] ?? "" : k.label, "description": k.description, "required": k.required, "set": k.set, "last4": k.last4 as Any? ?? NSNull(), "kind": k.kind,
          "restartsAssistant": k.restarts, "format": ["hint": k.hint, "pattern": k.pattern],
          "changed": k.changedAt.map { ["at": $0, "by": k.changedBy ?? "host"] as [String: Any] } as Any? ?? NSNull()]
       },

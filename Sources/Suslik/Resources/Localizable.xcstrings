@@ -8527,6 +8527,16 @@
         }
       }
     },
+    "Google token of «%@»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Токен Google «%@»"
+          }
+        }
+      }
+    },
     "Google · %@": {
       "localizations": {
         "ru": {
@@ -15306,6 +15316,16 @@
         }
       }
     },
+    "Set the %@…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задать: %@…"
+          }
+        }
+      }
+    },
     "Set up Touch ID on this Mac first (System Settings ▸ Touch ID & Password).": {
       "localizations": {
         "ru": {
@@ -16028,6 +16048,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Slack «%@»"
+          }
+        }
+      }
+    },
+    "Slack «%@» Client ID": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack «%@»: Client ID"
+          }
+        }
+      }
+    },
+    "Slack «%@» Client Secret": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack «%@»: Client Secret"
+          }
+        }
+      }
+    },
+    "Slack «%@» User OAuth Token": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack «%@»: User OAuth Token"
           }
         }
       }
