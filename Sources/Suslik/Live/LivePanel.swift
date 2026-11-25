@@ -131,8 +131,13 @@ struct LivePanelView: View {
         HStack(spacing: 8) {
           if live.reconnecting {
             // The gateway is out of reach (a deploy, the network): the transcript goes on and waits on this Mac.
-            Label("Reconnecting…", systemImage: "arrow.triangle.2.circlepath").font(.caption.weight(.semibold)).foregroundStyle(.orange)
-              .lineLimit(1).help("The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.")
+            // The symbol in orange, the words in the text colour: orange words were 1.8–2.5:1 on the light glass.
+            Label {
+              Text("Reconnecting…")
+            } icon: {
+              Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color(nsColor: .systemOrange))
+            }
+            .font(.caption.weight(.semibold)).lineLimit(1).help("The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.")
           } else {
             Text(callLine).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
           }
@@ -430,13 +435,9 @@ struct QuickActions: View {
 
   private func title(_ a: LiveQuickAction, detail: Bool) -> Text {
     let (t, d) = hooks?.titles?(a) ?? (a.title, a.detail)
-    var s = AttributedString(t)
-    if detail, let d {
-      var grey = AttributedString(" " + d)
-      grey.foregroundColor = Color(nsColor: .secondaryLabelColor)  // (.secondary is lost on the glass)
-      s += grey
-    }
-    return Text(s)
+    guard detail, let d else { return Text(verbatim: t) }
+    // The glass's own grey (vibrant): AppKit's secondaryLabelColor was 2.6–3.8:1 on it.
+    return Text(verbatim: t) + Text(verbatim: " " + d).foregroundStyle(.secondary)
   }
 
   /// The title as drawn in one of its forms (see `button`), measured for layout tests.

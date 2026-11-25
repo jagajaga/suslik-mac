@@ -424,10 +424,16 @@ struct MenuChatRow: View {
   }
 }
 
+/// How much of the window's background lies over the floating panels' glass (floatingCard).
+let floatingVeil = 0.6
+
 extension View {
-  /// The glass card of the app's floating panels (Ask Суслик, the ⌘K search): one look for both.
+  /// The glass card of the app's floating panels (Ask Суслик, the ⌘K search, the live assistant): one look for all.
+  /// A veil of the window's own background over the glass, so whatever is behind it (a white page under a dark panel,
+  /// a black call window under a light one) cannot turn it a mid grey where its grey text is hard to read (2.9:1).
   func floatingCard() -> some View {
-    glassEffect(.regular, in: .rect(cornerRadius: 26))
+    background(Color(nsColor: .windowBackgroundColor).opacity(floatingVeil), in: .rect(cornerRadius: 26))
+      .glassEffect(.regular, in: .rect(cornerRadius: 26))
       .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
       .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
   }
