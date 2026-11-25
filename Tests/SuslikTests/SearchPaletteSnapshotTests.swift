@@ -11,7 +11,8 @@ import Testing
   @Test func paletteSnapshots() async throws {
     guard let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] else { return }
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-    let demo = DemoBackend(wordDelay: 0)
+    // "vfhrec" is "маркус" on a US keyboard: the US and Russian layouts whatever this Mac has enabled.
+    let demo = DemoBackend(wordDelay: 0, keyboard: KeyboardLayouts(ids: ["com.apple.keylayout.US", "com.apple.keylayout.Russian"]))
     for (query, name) in [("sample", "results"), ("fundation", "typo"), ("type:meeting from:jan", "chips"), ("vfhrec", "layout"), ("semester", "moment")] {
       let model = SearchPaletteModel(backend: demo, history: nil)
       model.debounce = 0

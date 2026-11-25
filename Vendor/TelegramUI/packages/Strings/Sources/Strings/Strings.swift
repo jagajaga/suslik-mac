@@ -53,24 +53,6 @@ public extension String {
     }
 
     
-    var transformKeyboard:[String] {
-        let russianQwerty = "йцукенгшщзфывапролдячсмить".map { String($0) }
-        let englishQwerty = "qwertyuiopasdfghjklzxcvbnm".map { String($0) }
-
-        
-        let value = self.lowercased()
-        
-        var _: [String] = value.map { String($0) }
-        var english: [String] = value.map { String($0) }
-        
-        for (i, char) in value.enumerated() {
-            if let index = russianQwerty.firstIndex(of: String(char)) {
-                english[i] = englishQwerty[index]
-            }
-        }
-        return [english.joined()]
-    }
-    
     func fromSuffix(_ by:Int) -> String {
         if let index = index(startIndex, offsetBy: by, limitedBy: endIndex) {
             return String(self[index..<self.endIndex])

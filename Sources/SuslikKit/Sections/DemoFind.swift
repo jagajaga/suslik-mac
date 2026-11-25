@@ -67,11 +67,6 @@ struct DemoFind {
     return latin(name).contains { n in ps.contains { n.contains($0) } }
   }
 
-  static let en = Array("qwertyuiop[]asdfghjkl;'zxcvbnm,.`"), ru = Array("йцукенгшщзхъфывапролджэячсмитьбюё")
-  static func layout(_ w: String) -> String {
-    String(w.map { c in en.firstIndex(of: c).map { ru[$0] } ?? ru.firstIndex(of: c).map { en[$0] } ?? c })
-  }
-
   static func distance(_ a: String, _ b: String) -> Int {
     let a = Array(a), b = Array(b)
     if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
@@ -85,14 +80,14 @@ struct DemoFind {
   }
 
   /// How a query term matches a word of the text: nil, or why ("exact", "prefix", "stem", "typo", "translit", "layout").
-  static func match(_ term: String, _ word: String, last: Bool) -> String? {
+  /// `swapped`: the term as the same keys type it in the user's other keyboard layouts (KeyboardLayouts.swaps).
+  static func match(_ term: String, _ word: String, last: Bool, swapped: [String] = []) -> String? {
     if word == term { return "exact" }
     if last, term.count >= 2, word.hasPrefix(term) { return "prefix" }
     if term.count >= 4, word.count > term.count, word.hasPrefix(String(term.prefix(max(4, term.count - 2)))),
        word.count - term.count <= 3, term.unicodeScalars.first.map({ $0.value > 0x400 }) == true { return "stem" }
     if sameSpelling(term, word, last: last) { return "translit" }
-    let lay = layout(term)
-    if lay != term, word == lay || (last && lay.count >= 3 && word.hasPrefix(lay)) { return "layout" }
+    if swapped.contains(where: { word == $0 || (last && $0.count >= 3 && word.hasPrefix($0)) }) { return "layout" }
     let n = term.count
     let allowed = n >= 9 ? 2 : n >= 5 ? 1 : 0
     if allowed > 0, abs(word.count - n) <= allowed, distance(term, word) <= allowed { return "typo" }
@@ -145,6 +140,8 @@ struct DemoFind {
 
   let docs: [Doc]
   var frecency: [String: Int] = [:]
+  /// The keyboard layouts a wrong-layout query is read back through.
+  let keyboard: KeyboardLayouts
 
   func answer(_ q: String, types: [String], limit: Int?, cursor: String?) -> [String: Any] {
     let parsed = DemoFind.parse(q)
@@ -174,10 +171,11 @@ struct DemoFind {
       var momentAt: (Double, String, [Range<Int>])?
       for (i, term) in parsed.terms.enumerated() {
         let last = i == parsed.terms.count - 1
+        let swapped = keyboard.swaps(term)
         var hit = false
         func check(_ list: [(word: String, range: Range<Int>)], _ spans: inout [Range<Int>], weight: Double) {
           for w in list {
-            guard let how = DemoFind.match(term, w.word, last: last) else { continue }
+            guard let how = DemoFind.match(term, w.word, last: last, swapped: swapped) else { continue }
             hit = true; spans.append(w.range); score += weight * (how == "exact" ? 1 : how == "prefix" ? 0.8 : 0.6)
             if how != "exact" {
               why.insert(how)
@@ -190,7 +188,7 @@ struct DemoFind {
         if !hit { var none: [Range<Int>] = []; check(keyWords, &none, weight: 1); if hit { why.insert("alias") } }
         for (t, text) in d.lines {
           var spans: [Range<Int>] = []
-          for w in DemoFind.words(text) where DemoFind.match(term, w.word, last: last) != nil { spans.append(w.range) }
+          for w in DemoFind.words(text) where DemoFind.match(term, w.word, last: last, swapped: swapped) != nil { spans.append(w.range) }
           if !spans.isEmpty {
             hit = true; score += 0.5
             if momentAt == nil { momentAt = (t, text, spans) }
@@ -384,7 +382,7 @@ extension DemoBackend {
       return ["recorded": true]
     }
     guard method == "GET", p.count == 1 else { throw GatewayError(status: 404, message: "not found") }
-    var f = DemoFind(docs: DemoFind.corpus(chats: chatList, messages: msgs, folders: folderList, now: Date()))
+    var f = DemoFind(docs: DemoFind.corpus(chats: chatList, messages: msgs, folders: folderList, now: Date()), keyboard: keyboard)
     f.frecency = findOpened
     let types = (q("types") ?? "").split(separator: ",").map(String.init)
     return f.answer(q("q") ?? "", types: types, limit: q("limit").flatMap(Int.init), cursor: q("cursor"))
@@ -436,7 +434,7 @@ extension DemoBackend {
   /// `GET /api/v1/mentions` of the demo.
   func mentionsData(query: [URLQueryItem]) throws -> Data {
     func q(_ k: String) -> String? { query.first { $0.name == k }?.value }
-    let f = DemoFind(docs: DemoFind.corpus(chats: chatList, messages: msgs, folders: folderList, now: Date()))
+    let f = DemoFind(docs: DemoFind.corpus(chats: chatList, messages: msgs, folders: folderList, now: Date()), keyboard: keyboard)
     return try JSONSerialization.data(withJSONObject: f.mentions(q("q") ?? "", type: q("type"), limit: min(20, max(1, q("limit").flatMap(Int.init) ?? 8))))
   }
 }
