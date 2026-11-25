@@ -3,8 +3,8 @@
 useDefault = true
 
 [[allowlists]]
-description = "The Secrets golden vector: a FAKE P-256 key, sha256 of a fixed test phrase (Fixtures/secrets/make.mjs)"
-paths = ['''^Tests/SuslikKitTests/Fixtures/secrets/golden\.json$''']
+description = "The Secrets golden vector: a FAKE P-256 key, sha256 of a fixed test phrase (Fixtures/secrets/make.mjs). Anchored at a directory boundary, not the start: the release audit scans the tree as tree/Tests/..."
+paths = ['''(^|/)Tests/SuslikKitTests/Fixtures/secrets/golden\.json$''']
 regexes = ['''"privateKeyHex": "[0-9a-f]{64}"''']
 regexTarget = "match"
 
