@@ -2,7 +2,9 @@
 """Writes Sources/Suslik/Resources/Localizable.xcstrings: every user-visible string in English (the key) and Russian.
 
 The keys are what the compiler extracts (`swift build -Xswiftc -emit-localized-strings ...`); add the Russian for new
-ones here and run it again. Plurals: a dict of CLDR forms (one / few / many / other) for the %lld placeholder.
+ones here and run it again. Plurals: a dict of CLDR forms (one / few / many / other) for the %lld placeholder, with the
+English singular in EN_ONE; a string with more than one argument varies through SUBS. A count followed by a word
+("3 meetings", "3 встречи") always varies by plural, in both languages: PluralGuardTests fails otherwise.
 """
 import json, os, sys
 
@@ -75,9 +77,9 @@ RU = {
  "%lld chats left out, and why": {"one": "%lld чат не вошёл, и почему", "few": "%lld чата не вошли, и почему", "many": "%lld чатов не вошли, и почему", "other": "%lld чата не вошли, и почему"},
  "%lld of %lld shown — zoom in for more": "показано %1$lld из %2$lld — приблизьте, чтобы увидеть больше",
  "%lld ties here": {"one": "%lld связь здесь", "few": "%lld связи здесь", "many": "%lld связей здесь", "other": "%lld связи здесь"},
- "A circle's name is at most %lld characters.": "Название круга — не длиннее %lld знаков.",
+ "A circle's name is at most %lld characters.": {"one": "Название круга — не длиннее %lld знака.", "few": "Название круга — не длиннее %lld знаков.", "many": "Название круга — не длиннее %lld знаков.", "other": "Название круга — не длиннее %lld знака."},
  "Also made of": "Также включает",
- "At most %lld characters.": "Не длиннее %lld знаков.",
+ "At most %lld characters.": {"one": "Не длиннее %lld знака.", "few": "Не длиннее %lld знаков.", "many": "Не длиннее %lld знаков.", "other": "Не длиннее %lld знака."},
  "Grew from": "Вырос из",
  "In touch %@": "На связи %@",
  "Its people's meetings": "Встречи его людей",
@@ -411,7 +413,7 @@ RU = {
  "Save %lld Summaries…": "Сохранить итоги (%lld)…",
  "Choose where to save %lld meeting summaries": "Выберите, куда сохранить итоги встреч (%lld)",
  "Save this meeting's summary as a Markdown file": "Сохранить итоги встречи в файл Markdown",
- "Could not rename %lld of %lld chats": "Не удалось переименовать %lld из %lld чатов",
+ "Could not rename %lld of %lld chats": "Не удалось переименовать чаты (%lld из %lld)",
  "A name you give stays: Суслик no longer renames this chat. Leave just a space and Суслик names it from the conversation.": "Ваше название сохранится: Суслик больше не будет переименовывать этот чат. Оставьте только пробел — и Суслик назовёт его сам по переписке.",
  "Copy Text": "Скопировать текст",
  "Save as Zip": "Сохранить в Zip",
@@ -1234,6 +1236,20 @@ RU = {
  "Open Document": "Открыть документ",
 }
 
+# Plural counts (2026-11-25): every count followed by a word varies by plural (PluralGuardTests).
+RU.update({
+ "%lld steps": {"one": "%lld шаг", "few": "%lld шага", "many": "%lld шагов", "other": "%lld шага"},
+ "%lld rows": {"one": "%lld строка", "few": "%lld строки", "many": "%lld строк", "other": "%lld строки"},
+ "%lld lines": {"one": "%lld строка", "few": "%lld строки", "many": "%lld строк", "other": "%lld строки"},
+ "%lld lines added": {"one": "%lld строка добавлена", "few": "%lld строки добавлены", "many": "%lld строк добавлено", "other": "%lld строки добавлено"},
+ "%lld removed": "удалено: %lld",
+ "Could not mark the chat as read": "Не удалось отметить чат прочитанным",
+ "Could not mark %lld of %lld chats as read": "Не удалось отметить чаты прочитанными (%lld из %lld)",
+ "Could not change %lld of %lld chats: %@": "Не удалось изменить чаты (%lld из %lld): %@",
+ "%lld files didn't fit: a message holds up to %lld. Resend to send them as the next one": "",  # SUBS
+ "%lld meetings in %lld places": "",  # SUBS
+})
+
 # English singulars for the plural keys ("1 message", not "1 messages").
 EN_ONE = {
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",
@@ -1266,6 +1282,47 @@ EN_ONE = {
  "Relabelled %lld recordings": "Relabelled %lld recording", "Learned from %lld samples": "Learned from %lld sample",
  "%lld scopes": "%lld scope",
  "%lld more on your Mac": "%lld more on your Mac", "Running · %lld tools": "Running · %lld tool", "Tools (%lld)": "Tools (%lld)",
+ # Only English varies here: the Russian says "файлы (3)", "через людей: 3".
+ "Choose where to save %lld files": "Choose where to save %lld file", "Choose where to save %lld meeting summaries": "Choose where to save %lld meeting summary",
+ "Save %lld Files…": "Save %lld File…", "Save %lld Meetings": "Save %lld Meeting", "Save %lld Meetings…": "Save %lld Meeting…",
+ "Save %lld Summaries…": "Save %lld Summary…", "Share %lld Meetings": "Share %lld Meeting", "Share %lld Meetings…": "Share %lld Meeting…",
+ "Through %lld people": "Through %lld person",
+ "A circle's name is at most %lld characters.": "A circle's name is at most %lld character.", "At most %lld characters.": "At most %lld character.",
+ "%lld steps": "%lld step", "%lld rows": "%lld row", "%lld lines": "%lld line", "%lld lines added": "%lld line added",
+}
+
+# Strings with more than one argument whose count is followed by a word: each language's format, the counted parts as
+# %#@name@, and for each name (argument number, CLDR forms with %arg for the number). A language left out keeps RU's
+# plain string (the Russian puts the number where no word follows it).
+def en(one, other): return {"one": one, "other": other}
+SUBS = {
+ "%@ (%lld chats) goes into %@ (%lld chats). Its chats stay in their other folders.": {
+   "en": ("%1$@ (%#@from@) goes into %3$@ (%#@into@). Its chats stay in their other folders.",
+          {"from": (2, en("%arg chat", "%arg chats")), "into": (4, en("%arg chat", "%arg chats"))})},
+ "%@ · %lld days ago": {"en": ("%1$@ · %#@days@", {"days": (2, en("%arg day ago", "%arg days ago"))})},
+ "%lld of %lld people": {
+   "en": ("%1$lld of %#@people@", {"people": (2, en("%arg person", "%arg people"))}),
+   "ru": ("%1$lld из %#@people@", {"people": (2, {"one": "%arg человека", "few": "%arg человек", "many": "%arg человек", "other": "%arg человека"})})},
+ "A message holds up to %lld files: the other %lld wait under it, to send with Resend": {
+   "en": ("A message holds up to %#@files@: the other %2$lld wait under it, to send with Resend", {"files": (1, en("%arg file", "%arg files"))}),
+   "ru": ("В сообщении не больше %#@files@: остальные (%2$lld) ждут под ним, отправьте их кнопкой «Отправить снова»",
+          {"files": (1, {"one": "%arg файла", "few": "%arg файлов", "many": "%arg файлов", "other": "%arg файла"})})},
+ "Both in group «%@» (%lld members)": {"en": ("Both in group «%1$@» (%#@members@)", {"members": (2, en("%arg member", "%arg members"))})},
+ "Could not change %lld of %lld suggestions: %@": {"en": ("Could not change %1$lld of %#@all@: %3$@", {"all": (2, en("%arg suggestion", "%arg suggestions"))})},
+ "Could not rename %lld of %lld chats": {"en": ("Could not rename %1$lld of %#@all@", {"all": (2, en("%arg chat", "%arg chats"))})},
+ "Could not mark %lld of %lld chats as read": {"en": ("Could not mark %1$lld of %#@all@ as read", {"all": (2, en("%arg chat", "%arg chats"))})},
+ "Could not change %lld of %lld chats: %@": {"en": ("Could not change %1$lld of %#@all@: %3$@", {"all": (2, en("%arg chat", "%arg chats"))})},
+ "New folder %@ %@ (%lld chats)": {"en": ("New folder %1$@ %2$@ (%#@chats@)", {"chats": (3, en("%arg chat", "%arg chats"))})},
+ "%lld files didn't fit: a message holds up to %lld. Resend to send them as the next one": {
+   "en": ("%#@files@: a message holds up to %2$lld. Resend to send them as the next one",
+          {"files": (1, en("%arg file didn't fit", "%arg files didn't fit"))}),
+   "ru": ("%#@files@: в сообщении не больше %2$lld. Отправьте их снова следующим сообщением",
+          {"files": (1, {"one": "%arg файл не поместился", "few": "%arg файла не поместились", "many": "%arg файлов не поместились",
+                         "other": "%arg файла не поместились"})})},
+ "%lld meetings in %lld places": {
+   "en": ("%#@meetings@ in %#@places@", {"meetings": (1, en("%arg meeting", "%arg meetings")), "places": (2, en("%arg place", "%arg places"))}),
+   "ru": ("%#@meetings@ в %#@places@", {"meetings": (1, {"one": "%arg встреча", "few": "%arg встречи", "many": "%arg встреч", "other": "%arg встречи"}),
+                                         "places": (2, {"one": "%arg месте", "few": "%arg местах", "many": "%arg местах", "other": "%arg места"})})},
 }
 
 def unit(v): return {"stringUnit": {"state": "translated", "value": v}}
@@ -1283,11 +1340,15 @@ def main(keys_path, out_path):
         if ru is None:
             strings[k] = {"shouldTranslate": False}
             continue
-        if isinstance(ru, dict):
-            loc = {"ru": {"variations": {"plural": {f: unit(v) for f, v in ru.items()}}},
-                   "en": {"variations": {"plural": {"one": unit(EN_ONE[k]), "other": unit(k)}}}}
-        else:
-            loc = {"ru": unit(ru)}
+        loc = {"ru": {"variations": {"plural": {f: unit(v) for f, v in ru.items()}}} if isinstance(ru, dict) else unit(ru)}
+        if isinstance(ru, dict) or k in EN_ONE:
+            loc["en"] = {"variations": {"plural": {"one": unit(EN_ONE[k]), "other": unit(k)}}}
+        for lang, (fmt, subs) in SUBS.get(k, {}).items():
+            loc[lang] = {**unit(fmt), "substitutions": {
+                name: {"argNum": n, "formatSpecifier": "lld", "variations": {"plural": {f: unit(v) for f, v in forms.items()}}}
+                for name, (n, forms) in subs.items()}}
+        if any(isinstance(v, str) and not v for v in [ru]) and "ru" not in SUBS.get(k, {}):
+            sys.exit(f"no Russian for {k!r}")
         strings[k] = {"localizations": loc}
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:

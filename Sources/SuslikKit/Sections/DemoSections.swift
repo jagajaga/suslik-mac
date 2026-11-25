@@ -533,7 +533,7 @@ public actor DemoSections {
     case ("POST", "discussions"):
       let ids = b["recordingIds"].strings
       let titles = ids.compactMap { id in recs.first { $0.id == id }?.title }
-      let c = await demo.seed(title: titles.count == 1 ? titles[0] : "\(ids.count) meetings",
+      let c = await demo.seed(title: titles.count == 1 ? titles[0] : EnglishCount.of(ids.count, "meeting"),
                               text: "I have read \(titles.map { "**\($0)**" }.joined(separator: ", ")). What would you like to know?", meetingIds: ids)
       return try JSONSerialization.jsonObject(with: try JSONEncoder().encode(c))
 

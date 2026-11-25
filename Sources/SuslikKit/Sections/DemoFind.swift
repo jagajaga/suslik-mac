@@ -271,7 +271,7 @@ extension DemoFind {
     var docs: [Doc] = []
     func folderOf(_ chat: Int64) -> Int64? { folders.first { $0.chatIds.contains(chat) }?.id }
     for f in folders {
-      docs.append(Doc(type: "folder", kind: "folder", ref: "folder:\(f.id)", title: f.title, subtitle: "\(f.chatIds.count) chats", body: "",
+      docs.append(Doc(type: "folder", kind: "folder", ref: "folder:\(f.id)", title: f.title, subtitle: EnglishCount.of(f.chatIds.count, "chat"), body: "",
                       link: "suslik://folder/\(f.id)", at: nil, extra: ["emoji": f.emoji, "folderId": f.id]))
     }
     for c in chats {

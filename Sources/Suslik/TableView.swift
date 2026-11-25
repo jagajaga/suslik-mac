@@ -172,7 +172,7 @@ struct TableWindow: View {
   }
 
   static func open(_ table: MarkdownTable) {
-    let rows = table.rows.count == 1 ? "1 row" : "\(table.rows.count) rows"
+    let rows = String(localized: "\(table.rows.count) rows")
     let width = min(1100, max(480, CGFloat(table.columns) * 170))
     let height = min(720, max(260, CGFloat(table.rows.count) * 24 + 120))
     AuxWindow.show(title: Markdown.plain(table.header.first ?? "Table"), subtitle: rows, size: CGSize(width: width, height: height)) {
@@ -238,7 +238,7 @@ struct CodeWindow: View {
     let w = min(1100, max(520, CGFloat(longest) * 7.4 + 60))
     let h = min(760, max(220, CGFloat(lines.count) * 17 + 100))
     AuxWindow.show(title: language.isEmpty ? "Code" : language.capitalized,
-                   subtitle: lines.count == 1 ? "1 line" : "\(lines.count) lines", size: CGSize(width: w, height: h)) {
+                   subtitle: String(localized: "\(lines.count) lines"), size: CGSize(width: w, height: h)) {
       CodeWindow(language: language, code: code)
     }
   }

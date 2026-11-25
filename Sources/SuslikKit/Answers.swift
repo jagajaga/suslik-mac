@@ -116,7 +116,7 @@ public struct FinishedRun: Codable, Hashable, Sendable {
   }
 
   /// "4 steps".
-  public var stepsCount: String { steps.count == 1 ? "1 step" : "\(steps.count) steps" }
+  public var stepsCount: String { String(localized: "\(steps.count) steps") }
 }
 
 // feature: chat.thinking

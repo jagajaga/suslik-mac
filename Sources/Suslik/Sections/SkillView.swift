@@ -80,8 +80,8 @@ struct SkillView: View {
   private func counts(_ c: SkillPage.Change) -> String {
     var parts = [When.long(Date(timeIntervalSince1970: c.at / 1000))]
     if !c.created {
-      parts.append(c.added == 1 ? "1 line added" : "\(c.added) lines added")
-      parts.append("\(c.removed) removed")
+      parts.append(String(localized: "\(c.added) lines added"))
+      parts.append(String(localized: "\(c.removed) removed"))
     }
     return parts.joined(separator: " · ")
   }

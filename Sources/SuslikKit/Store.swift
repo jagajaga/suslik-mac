@@ -690,7 +690,7 @@ public final class Store {
 
   /// "3 files didn't fit: a message holds up to 20. Resend to send them as the next one" (Android SusEngine.tooMany).
   nonisolated static func tooMany(_ n: Int) -> String {
-    "\(n == 1 ? "1 file" : "\(n) files") didn't fit: a message holds up to \(PendingSend.maxFiles). Resend to send them as the next one"
+    String(localized: "\(n) files didn't fit: a message holds up to \(PendingSend.maxFiles). Resend to send them as the next one")
   }
 
   /// The first file larger than the server takes (known after its first 413), as the failure to show; nil when all fit.

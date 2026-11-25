@@ -326,7 +326,7 @@ extension Store {
     // His own words first (the fragments are the bot's): "move the dentist", "2 comments: move the dentist · due Friday?".
     let said = list.map { TextComment.oneLine($0.text) }.filter { !$0.isEmpty }
     if said.isEmpty { return ChatDraft(text: "«\(TextComment.shortQuote(first.quote, max: 60))»") }
-    return ChatDraft(text: list.count == 1 ? said[0] : "\(list.count) comments: " + said.joined(separator: " · "))
+    return ChatDraft(text: list.count == 1 ? said[0] : EnglishCount.of(list.count, "comment") + ": " + said.joined(separator: " · "))
   }
 
   /// A deleted chat's draft goes with it.

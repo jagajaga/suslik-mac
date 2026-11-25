@@ -274,7 +274,7 @@ public final class LocalToolsHost {
       r.tools = tools
       r.startedAt = Date()
       runtime[id] = r
-      log(id, "Running · \(tools.count) tools")
+      log(id, "Running · \(EnglishCount.of(tools.count, "tool"))")
       onToolsChanged?()
     } catch {
       guard generation[id] == gen else { return }
@@ -286,7 +286,7 @@ public final class LocalToolsHost {
   private func relist(_ id: String, gen: Int) async {
     guard generation[id] == gen, let client = clients[id], let tools = try? await client.listTools(), generation[id] == gen else { return }
     runtime[id]?.tools = tools
-    log(id, "Tools changed · \(tools.count) tools")
+    log(id, "Tools changed · \(EnglishCount.of(tools.count, "tool"))")
     onToolsChanged?()
   }
 

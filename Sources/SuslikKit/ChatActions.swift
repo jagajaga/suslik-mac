@@ -67,7 +67,7 @@ public struct ChatDraft: Codable, Hashable, Sendable {
   public var preview: String {
     let t = Markdown.preview(text, limit: 120)
     if !t.isEmpty { return t }
-    if let f = files.first { return files.count == 1 ? f.lastPathComponent : "\(files.count) files" }
+    if let f = files.first { return files.count == 1 ? f.lastPathComponent : String(localized: "\(files.count) files") }
     return "Reply"
   }
 }
@@ -424,7 +424,7 @@ public extension Store {
       // Put back only what nothing else has changed since (a new message, read elsewhere).
       let back = before.filter { b in failed.contains(b.id) && chat(b.id).map { $0.unreadCount == 0 && !$0.markedUnread && $0.lastMessage == b.lastMessage } == true }
       if !back.isEmpty { replace(back) }
-      lastError = before.count == 1 ? "Could not mark the chat as read" : "Could not mark \(failed.count) of \(before.count) chats as read"
+      lastError = before.count == 1 ? String(localized: "Could not mark the chat as read") : String(localized: "Could not mark \(failed.count) of \(before.count) chats as read")
     }
     if !byPatch.isEmpty { await update(byPatch, ChatPatch(markedUnread: false)) }
   }
@@ -457,7 +457,7 @@ public extension Store {
   /// "Could not change 2 of 5 chats: <the server's words>", or just its words when there was one chat.
   private static func batchError(_ e: Error, failed: Int, of total: Int) -> String {
     let words = (e as? GatewayError)?.message ?? e.localizedDescription
-    return total <= 1 ? words : "Could not change \(failed) of \(total) chats: \(words)"
+    return total <= 1 ? words : String(localized: "Could not change \(failed) of \(total) chats: \(words)")
   }
 
   private func replace(_ list: [Chat]) {

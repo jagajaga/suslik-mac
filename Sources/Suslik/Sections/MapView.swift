@@ -94,7 +94,7 @@ struct MeetingsMap: View {
 
   private func subtitle(_ places: [MapPlaces.Place]) -> String {
     let n = places.reduce(0) { $0 + $1.points.count }
-    return "\(n == 1 ? "1 meeting" : "\(n) meetings") in \(places.count == 1 ? "1 place" : "\(places.count) places")"
+    return String(localized: "\(n) meetings in \(places.count) places")
   }
 }
 
