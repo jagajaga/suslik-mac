@@ -30,7 +30,7 @@ enum DeepLinks {
 
 /// The Settings window's tabs; suslik://settings/<page> picks one (the phone's page names map onto them).
 enum SettingsTab: String, CaseIterable, Hashable {
-  case account, general, thisMac, notifications, devices, readAloud, storage, secure, tools, advanced
+  case account, general, thisMac, notifications, devices, readAloud, storage, connections, secure, tools, advanced
 
   init(page: String?) {
     switch page?.lowercased() {
@@ -40,6 +40,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case "read-aloud", "readaloud", "tts": self = .readAloud
     case "storage": self = .storage
     case let p? where p.hasPrefix("secure") || p == "secrets": self = .secure
+    case "connections", "connect": self = .connections
     case "updates", "advanced", "diagnostics": self = .advanced
     case "tools", "local-tools", "mcp": self = .tools
     case "interface", "themes", "general", "chats", "appearance": self = .general
@@ -53,6 +54,8 @@ enum SettingsTab: String, CaseIterable, Hashable {
 final class SettingsRouter {
   static let shared = SettingsRouter()
   var tab: SettingsTab = .account
+  /// A key Settings ▸ Secrets is asked to open (its Set sheet), from a connection that needs it.
+  var secretKey: String?
   /// SwiftUI's openSettings, kept by the main window's content.
   @ObservationIgnored var openSettings: (() -> Void)?
 
@@ -60,6 +63,13 @@ final class SettingsRouter {
     if page != nil { tab = SettingsTab(page: page) }
     NSApp.activate()
     openSettings?()
+  }
+
+  // feature: connect.list
+  /// Settings ▸ Secrets ▸ API Keys with [key]'s sheet open: what a connection that needs it offers.
+  func openSecret(_ key: String) {
+    secretKey = key
+    tab = .secure
   }
 }
 

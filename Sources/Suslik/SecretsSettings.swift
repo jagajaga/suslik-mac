@@ -28,16 +28,22 @@ struct SecretsSettings: View {
     _page = State(initialValue: page)
   }
 
+  @Bindable private var router = SettingsRouter.shared
+
   var body: some View {
+    let pages = SecretsPage.shown(model.overview)
     VStack(spacing: 0) {
-      Picker("Page", selection: $page) {
-        ForEach(SecretsPage.allCases) { p in Text(p.title(model)).tag(p) }
+      // A server that publishes API keys only (one set up from the setup page) has no pages to pick from.
+      if pages.count > 1 {
+        Picker("Page", selection: $page) {
+          ForEach(pages) { p in Text(p.title(model)).tag(p) }
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+        .padding(.top, 14).padding(.bottom, 2)
       }
-      .pickerStyle(.segmented).labelsHidden().fixedSize()
-      .padding(.top, 14).padding(.bottom, 2)
       Form {
         if model.overview != nil {
-          switch page {
+          switch pages.contains(page) ? page : .keys {
           case .keys: SecretsKeysPage(model: model, sheet: $sheet, confirm: $confirm)
           case .google: SecretsGooglePage(model: model, sheet: $sheet, confirm: $confirm)
           case .slack: SecretsSlackPage(model: model, sheet: $sheet, confirm: $confirm)
@@ -60,6 +66,11 @@ struct SecretsSettings: View {
     .onChange(of: model.wantsEnrollment) { _, want in
       if want { model.wantsEnrollment = false; sheet = .setUp }
     }
+    // feature: connect.list
+    // A connection that needs a key opens it here (SettingsRouter.openSecret): its page, its Set sheet.
+    .onChange(of: model.overview) { _, _ in openRequestedKey() }
+    .onChange(of: router.secretKey) { _, _ in openRequestedKey() }
+    .onAppear { openRequestedKey() }
     .sheet(item: $sheet) { kind in SecretsSheetContent(kind: kind, model: model) { sheet = nil } }
     .confirmationDialog(confirm?.title ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { c in
       Button(c.button, role: c.destructive ? .destructive : nil) { c.action() }
@@ -69,9 +80,28 @@ struct SecretsSettings: View {
   }
 }
 
+extension SecretsSettings {
+  /// Opens the key a connection asked for, once the keys are read: on the API Keys page, its Set sheet (when this
+  /// server lists it; otherwise the page alone).
+  private func openRequestedKey() {
+    guard let k = router.secretKey, let o = model.overview, sheet == nil else { return }
+    router.secretKey = nil
+    page = .keys
+    if let s = o.key(k), s.kind == "secret" { sheet = .setKey(s) }
+  }
+}
+
 enum SecretsPage: String, CaseIterable, Identifiable {
   case keys, google, slack, approvals, payments
   var id: String { rawValue }
+
+  /// The server's name for the page in the overview's `only`.
+  var published: String { self == .approvals ? "selfadmin" : rawValue }
+
+  /// The pages the server publishes (all of them unless its overview says `only`); API Keys always.
+  static func shown(_ o: SecretsOverview?) -> [SecretsPage] {
+    allCases.filter { $0 == .keys || o?.publishes($0.published) != false }
+  }
 
   @MainActor func title(_ model: SecretsModel) -> String {
     switch self {
@@ -125,14 +155,30 @@ struct SecretsBadge: View {
   enum Tone { case good, off, warn, bad }
   let text: String
   let tone: Tone
+  /// The name its words are measured by in `--captures` (TextContrast), when they are.
+  var probe: String?
 
   var body: some View {
     Label {
-      Text(text).foregroundStyle(tone == .bad ? Color.red : tone == .warn ? Color.orange : Color.secondary)
+      Text(text).foregroundStyle(tone == .bad ? SecretsBadge.badText : tone == .warn ? SecretsBadge.warnText : SecretsBadge.quietText)
+        .contrastProbe(probe)
     } icon: {
       Image(systemName: symbol).foregroundStyle(color)
     }
     .font(.callout).labelStyle(.titleAndIcon).lineLimit(1).fixedSize()
+  }
+
+  /// The words in orange and red, darker in the light look: the system orange on a light form was 2.3:1, under WCAG's
+  /// 4.5:1 (measured in `--captures connections`); in the dark look the system colours read at 5.9:1 and stay.
+  static let warnText = tone(0xA85000, dark: .systemOrange)
+  static let badText = tone(0xC4211A, dark: .systemRed)
+  /// Second-rank words (what a row does, a hint, a footer): the system's secondary grey read 3.9:1 on a light form and
+  /// sheet, under WCAG's 4.5:1 (measured in `--captures connections`); this one reads about 5:1, the dark look's as it was.
+  static let quietText = tone(0x636363, dark: .secondaryLabelColor)
+
+  private static func tone(_ light: UInt32, dark: NSColor) -> Color {
+    let l = NSColor(srgbRed: CGFloat(light >> 16 & 0xFF) / 255, green: CGFloat(light >> 8 & 0xFF) / 255, blue: CGFloat(light & 0xFF) / 255, alpha: 1)
+    return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : l })
   }
 
   private var symbol: String {
@@ -216,6 +262,8 @@ struct SecretsSheet<Content: View>: View {
   var action: String?
   var canAct = true
   var act: () -> Void = {}
+  /// What the only button says in a sheet without an action ("Done" unless given: "Cancel" while a sign-in runs).
+  var closeTitle: String?
   let close: () -> Void
   @ViewBuilder var content: Content
 
@@ -228,6 +276,8 @@ struct SecretsSheet<Content: View>: View {
         if let action {
           Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
           Button(action, action: act).keyboardShortcut(.defaultAction).disabled(!canAct)
+        } else if let closeTitle {
+          Button(closeTitle, role: .cancel, action: close).keyboardShortcut(.cancelAction)
         } else {
           Button("Done", action: close).keyboardShortcut(.defaultAction)
         }

@@ -29,6 +29,8 @@ public struct DemoSecrets: @unchecked Sendable {
   public var nextError: (Int, String, [String: Any])?
   /// For tests: how many changes were taken.
   public private(set) var taken = 0
+  /// As a server set up from the setup page answers: API keys only (`only: ["keys"]`), payments and requests unpublished.
+  var onlyKeys = false
 
   init(now: TimeInterval = Date().timeIntervalSince1970) {
     let day = 86_400.0
@@ -41,6 +43,8 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "ELEVENLABS_API_KEY", description: "OPTIONAL — ElevenLabs API key for voice-note transcription and read aloud.", set: true, last4: "b81c"),
       Key(key: "DEEPSEEK_API_KEY", description: "The cheap model for background summaries.", set: false),
       Key(key: "TG_API_ID", description: "MODULE telegram — your own Telegram application, for the backup (my.telegram.org → API development tools).", set: false),
+      Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64-character key of your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ Use 64-digit key).",
+          set: false, hint: "64 characters 0-9 a-f", pattern: "^[0-9a-fA-F]{64}$"),
       Key(key: "TEST_DUMMY_KEY", description: "A throwaway key for trying changes: saving it restarts nothing.", set: false, restarts: false),
       Key(key: "GOOGLE_OAUTH_CLIENT_ID", description: "GOOGLE OAUTH — the OAuth client of your Google Cloud project.", set: true, last4: ".com",
           hint: "the OAuth client's Client ID: ends with .apps.googleusercontent.com", pattern: "^.+\\.apps\\.googleusercontent\\.com$"),
@@ -126,9 +130,12 @@ public struct DemoSecrets: @unchecked Sendable {
     let parts = path.split(separator: "/").map(String.init)   // api v1 secrets …
     let rest = Array(parts.dropFirst(3))
     switch (method, rest.count, rest.first) {
-    case ("GET", 0, _): return json(overview(device: device, deviceName: deviceName, now: now))
-    case ("GET", 1, "payments"): return json(payments)
-    case ("GET", 1, "selfadmin"): return json(selfadmin)
+    case ("GET", 0, _):
+      var o = overview(device: device, deviceName: deviceName, now: now)
+      if onlyKeys { o["only"] = ["keys"] }
+      return json(o)
+    case ("GET", 1, "payments"): return json(onlyKeys ? ["published": false] : payments)
+    case ("GET", 1, "selfadmin"): return json(onlyKeys ? ["published": false] : selfadmin)
     case ("GET", 3, "selfadmin"):
       let id = rest[1]
       guard let p = (selfadmin["pending"] as? [[String: Any]])?.first(where: { $0["id"] as? String == id }) else { throw err(404, "not_found", "No such request") }
@@ -374,6 +381,9 @@ extension DemoBackend {
 
   /// For tests: refuse the next change with a gateway error.
   public func refuseNextChange(status: Int, code: String, extra: [String: any Sendable] = [:]) { account.secrets.nextError = (status, code, extra as [String: Any]) }
+  /// Settings ▸ Secrets as a server set up from the setup page answers it (API keys only), or as a full one.
+  public func demoSecretsOnlyKeys(_ on: Bool) { account.secrets.onlyKeys = on }
+
   /// For tests: how many changes the demo server took.
   public var secretsChangesTaken: Int { account.secrets.taken }
 }

@@ -81,6 +81,23 @@ is valid for 15 minutes and up to 5 devices; a signed-in Mac shows a new one in 
   browser; the server's small static page offers **Open in Suslik** (Android and Mac), the app downloads and the code
   as text. The app accepts this link too: the server is its origin.
 
+## Connections
+
+Settings ▸ Connections (the owner's, on a server with the connector: `GET /api/v1/connect`, the "Connections"
+section of the server's API document in jagajaga/suslik) connects what a server set up from the setup page still needs, without a terminal:
+
+- **Gmail and Calendar**: a nickname, then Google's consent page in the system browser. The app listens on
+  `http://127.0.0.1:<random port>/` for Google's redirect, answers it with a "You can go back to Suslik" page, checks
+  that its `state` is this sign-in's and sends the code to the server, which keeps the token.
+- **WhatsApp**: the backup's Google account and the WhatsApp numbers, then Google's sign-in in a web view with a cookie
+  store in memory only; Google's `oauth_token` cookie goes to the server and the store is wiped.
+- **Telegram account**: the QR code (Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device) and the two-step password.
+- **Telegram bot**: the token from @BotFather, then one message to the bot.
+- **Meeting notes** and **Tailscale**: switches (Tailscale's sign-in opens in the browser).
+
+A key a connection needs opens in Settings ▸ Secrets ▸ API Keys. On such a server Secrets shows API keys only (the
+overview's `only: ["keys"]`). `--demo --captures connections` takes the pictures (scripts/looks.sh).
+
 ## Licence
 
 GPL. This repository's own code is GPL-2.0-or-later; the app links Telegram's GPL-2.0 UI kit (`Vendor/TelegramUI`), so
@@ -140,11 +157,11 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 <!-- generated:features -->
 | Status on this app | Features |
 |---|---|
-| done | 111 |
+| done | 117 |
 | partial | 3 |
 | missing | 5 |
 
-119 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
+125 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
 <!-- /generated:features -->
 
 ## Docs follow the code

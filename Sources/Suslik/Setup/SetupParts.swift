@@ -148,6 +148,43 @@ struct PairQR: View {
     self.text = text; self.points = points; self.frameName = frameName; self.label = label
   }
 
+  // feature: connect.telegram
+  /// A code made elsewhere, as its modules (Telegram's login code, from the server: no quiet zone), drawn the same way.
+  var matrix: [[Bool]]?
+
+  init(matrix: [[Bool]], points: CGFloat, frameName: String, label: String) {
+    text = ""; self.matrix = matrix; self.points = points; self.frameName = frameName; self.label = label
+  }
+
+  /// [modules] ([row][column], true = dark) as a crisp code at least [points] wide, as `image(_:points:scale:)`.
+  static func image(matrix modules: [[Bool]], points: CGFloat, scale: CGFloat = 2) -> NSImage {
+    let scale = max(1, scale.rounded())
+    guard let (cg, _) = pixels(matrix: modules, points: points, scale: scale) else { return NSImage(size: NSSize(width: points, height: points)) }
+    return NSImage(cgImage: cg, size: NSSize(width: CGFloat(cg.width) / scale, height: CGFloat(cg.width) / scale))
+  }
+
+  /// [modules] with 4 modules of white round them, each module a whole number of pixels: black on white.
+  static func pixels(matrix modules: [[Bool]], points: CGFloat, scale: CGFloat) -> (CGImage, modules: Int)? {
+    let n = modules.count
+    guard n > 0, modules.allSatisfy({ $0.count == n }) else { return nil }
+    let total = n + 8
+    let k = max(1, Int((points * max(1, scale.rounded()) / CGFloat(total)).rounded(.up)))
+    let px = total * k
+    guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: px, height: px))
+    ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+    for (r, row) in modules.enumerated() {
+      for (c, dark) in row.enumerated() where dark {
+        // The context's origin is its bottom left: row 0 is the top.
+        ctx.fill(CGRect(x: (4 + c) * k, y: (total - 5 - r) * k, width: k, height: k))
+      }
+    }
+    guard let cg = ctx.makeImage() else { return nil }
+    return (cg, total)
+  }
+
   /// [s] as a crisp QR code at least [points] wide: error correction M, nearest neighbour, 4 modules of quiet zone,
   /// each module a whole number of pixels at [scale] (the screen's backing scale), so no module is blurred or uneven.
   static func image(_ s: String, points: CGFloat, scale: CGFloat = 2) -> NSImage {
@@ -181,7 +218,7 @@ struct PairQR: View {
   static let corner: CGFloat = 8
 
   var body: some View {
-    let image = Self.image(text, points: points, scale: scale)
+    let image = matrix.map { Self.image(matrix: $0, points: points, scale: scale) } ?? Self.image(text, points: points, scale: scale)
     Group {
       if expired {
         // The old code is not drawn at all (a dimmed one still scans): a faint mark holds its place.

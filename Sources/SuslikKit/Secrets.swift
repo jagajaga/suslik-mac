@@ -223,6 +223,9 @@ public struct SecretsOverview: Hashable, Sendable {
   public var devices: [DeviceKey]
   public var unsigned: Set<String>
   public var windowSec: Int
+  /// The pages this server publishes (`only: ["keys"]` on a server set up from the setup page, where only API keys
+  /// exist); nil = all of them.
+  public var only: Set<String>?
 
   public init(deviceId: Int64, deviceName: String = "", secrets: [SecretKey] = [], google: GoogleInfo = GoogleInfo(), slack: SlackInfo = SlackInfo(),
               apply: ApplyState? = nil, devices: [DeviceKey] = [], unsigned: Set<String> = SecretsOps.unsigned, windowSec: Int = 300,
@@ -230,6 +233,9 @@ public struct SecretsOverview: Hashable, Sendable {
     self.deviceId = deviceId; self.deviceName = deviceName; self.secrets = secrets; self.google = google; self.slack = slack; self.apply = apply
     self.devices = devices; self.unsigned = unsigned; self.windowSec = windowSec; self.generated = generated; self.panelUrl = panelUrl
   }
+
+  /// Whether the server publishes [page] ("keys", "google", "slack", "payments", "selfadmin").
+  public func publishes(_ page: String) -> Bool { only?.contains(page) ?? true }
 
   public static func parse(_ d: Data) throws -> SecretsOverview {
     let j = try J.parse(d)
@@ -257,12 +263,14 @@ public struct SecretsOverview: Hashable, Sendable {
         return ws
       })
     let unsigned = j["stepUp"]["unsigned"].array.compactMap(\.str)
-    return SecretsOverview(
+    var o = SecretsOverview(
       deviceId: device, deviceName: j["thisDevice"]["name"].string,
       secrets: j["secrets"].array.map(SecretKey.init).filter { !$0.key.isEmpty }, google: google, slack: slack, apply: ApplyState(j["apply"]),
       devices: j["devices"].array.compactMap { d in d["id"].str.map { DeviceKey(id: $0, name: d["name"].string, enrolled: d["enrolled"].double) } },
       unsigned: unsigned.isEmpty ? SecretsOps.unsigned : Set(unsigned), windowSec: j["stepUp"]["windowSec"].int ?? 300,
       generated: j["generated"].double, panelUrl: j["panelUrl"].str.flatMap(URL.init(string:)))
+    if j["only"].v is [Any] { o.only = Set(j["only"].array.compactMap(\.str)) }
+    return o
   }
 
   /// The plain API keys (the web page's list before the Google and Slack cards).
@@ -700,8 +708,11 @@ public final class SecretsModel {
       loadProblem = SecretsProblem(error)
       return
     }
-    async let p = try? backend.secretsPayments()
-    async let s = try? backend.secretsSelfAdmin()
+    // A set-up server publishes API keys only: its payments and requests are not asked for.
+    let backend = backend
+    let pays = overview?.publishes("payments") != false, asks = overview?.publishes("selfadmin") != false
+    async let p: SecretsPayments? = { () async -> SecretsPayments? in if pays { try? await backend.secretsPayments() } else { nil } }()
+    async let s: SelfAdminView? = { () async -> SelfAdminView? in if asks { try? await backend.secretsSelfAdmin() } else { nil } }()
     let (pay, sa) = await (p, s)
     if let pay { payments = pay }
     if let sa { selfAdmin = sa }

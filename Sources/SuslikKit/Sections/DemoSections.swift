@@ -741,6 +741,7 @@ extension DemoBackend {
 
   public nonisolated func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     if path == "api/v1/secrets" || path.hasPrefix("api/v1/secrets/") { return try await secretsData(method, path, body: body) }
+    if path == "api/v1/connect" || path.hasPrefix("api/v1/connect/") { return try await connectData(method, path, body: body) }
     return try await sections.handle(method, path, query: query, body: body, demo: self)
   }
 

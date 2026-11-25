@@ -10,6 +10,9 @@ struct SettingsView: View {
   @Bindable private var router = SettingsRouter.shared
   /// Settings ▸ Secrets is the owner's only (403) and needs the server's panel (501): hidden otherwise.
   @State private var secretsHidden = false
+  /// Settings ▸ Connections likewise: the owner's only (403), and only on a server with the connector (501 otherwise).
+  /// Hidden until the server says it has them, so a server without them never shows the tab for a moment.
+  @State private var connectionsHidden = true
 
   var body: some View {
     TabView(selection: $router.tab) {
@@ -25,14 +28,27 @@ struct SettingsView: View {
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
       Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
       Tab("Storage", systemImage: "internaldrive", value: SettingsTab.storage) { StorageSettings().page(300) }
-      if !secretsHidden {
-        Tab("Secrets", systemImage: "lock.shield", value: SettingsTab.secure) {
-          Group {
-            if let backend = model.store?.backend { SecretsSettings(backend: backend).id(model.store?.session.token) }
-            else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
+      // (A tab builder takes ten pieces at most: the server's two owner-only tabs are one.)
+      Group {
+        // feature: connect.list
+        if !connectionsHidden {
+          Tab("Connections", systemImage: "link", value: SettingsTab.connections) {
+            Group {
+              if let backend = model.store?.backend { ConnectionsSettings(backend: backend).id(model.store?.session.token) }
+              else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
+            }
+            .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
           }
-          // The one page that grows with the window: 19 keys, diffs and payment pages read better taller and wider.
-          .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
+        }
+        if !secretsHidden {
+          Tab("Secrets", systemImage: "lock.shield", value: SettingsTab.secure) {
+            Group {
+              if let backend = model.store?.backend { SecretsSettings(backend: backend).id(model.store?.session.token) }
+              else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
+            }
+            // The one page that grows with the window: 19 keys, diffs and payment pages read better taller and wider.
+            .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
+          }
         }
       }
       // feature: local_mcp.host
@@ -48,6 +64,12 @@ struct SettingsView: View {
       do { _ = try await backend.secretsOverview(); secretsHidden = false }
       catch { secretsHidden = SecretsProblem(error) == .unavailable }
       if secretsHidden && router.tab == .secure { router.tab = .account }
+    }
+    .task(id: model.store?.session.token) {
+      guard let backend = model.store?.backend else { connectionsHidden = true; return }
+      do { _ = try await backend.connections(); connectionsHidden = false }
+      catch { connectionsHidden = ConnectProblem(error) == .unavailable }
+      if connectionsHidden && router.tab == .connections { router.tab = .account }
     }
     // Removed while its tab was open: the tab is gone, General is shown.
     .onChange(of: localInstalled) { _, on in if !on && router.tab == .thisMac { router.tab = .general } }

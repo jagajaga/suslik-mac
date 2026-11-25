@@ -1,0 +1,430 @@
+import CoreGraphics
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import Foundation
+
+// feature: connect.list
+/// The demo's Settings ▸ Connections: the gateway's `/api/v1/connect` routes in memory, with the states a server set up
+/// from the setup page goes through: Gmail and Calendar connected with one account, WhatsApp still needing its key,
+/// the Telegram account ready to sign in, the bot ready for its token, meeting notes off and Tailscale switching on.
+/// Telegram's and WhatsApp's history imports are off until he signs in; then the first import starts at once
+/// (`importing`), as the server's does. A QR code is "scanned" by itself a few looks after it shows (the demo has no
+/// phone). Checks what it is sent as the server does (label, address, numbers, token) and never keeps a value.
+public struct DemoConnections: Sendable {
+  struct Item: Sendable {
+    var id: String, title: String, blurb: String, kind: String
+    var state: String, detail: String
+    /// The keys it needs (missing ones are read from the demo's Secrets).
+    var keys: [String]
+    var module: String?
+    var on: Bool
+    var accounts: [[String: String]] = []
+    /// telegram, whatsapp: the history import (`history` in the contract) once it is not derived from the state.
+    var history: (state: String, message: String, at: TimeInterval)?
+  }
+
+  struct Login: Sendable {
+    var state: String
+    var message: String
+    var at: TimeInterval
+    var url: String?
+    var withQR = false
+    /// The demo's account has a cloud password: the QR code, once scanned, asks for it.
+    var twoStep = false
+    var expires: TimeInterval?
+    var hint: String?
+    /// Polls left before it moves on by itself (waiting → done, starting → qr, qr → scanned); 99: it stays.
+    var polls = 2
+    /// google: the consent page's state; whatsapp: the email; bot: the bot's name; google: the label.
+    var note = ""
+  }
+
+  var items: [Item]
+  var logins: [String: Login] = [:]
+  /// The switch running now and when it is over.
+  var busy: (id: String, message: String, at: TimeInterval, until: TimeInterval)?
+
+  init(now: TimeInterval = Date().timeIntervalSince1970) {
+    items = [
+      Item(id: "google", title: "Gmail and Calendar", blurb: "Your assistant reads your mail and calendar, and drafts replies for you to send.",
+           kind: "signin", state: "connected", detail: "Connected: alex@example.com",
+           keys: ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"], module: "gmail", on: true,
+           accounts: [["label": "personal", "email": "alex@example.com"]]),
+      Item(id: "whatsapp", title: "WhatsApp", blurb: Self.whatsAppBlurb,
+           kind: "signin", state: "needs_keys", detail: "Needs your backup's 64-digit key",
+           keys: ["WHATSAPP_DECRYPTION_KEY"], module: "whatsapp", on: false),
+      Item(id: "telegram", title: "Telegram account", blurb: Self.telegramBlurb,
+           kind: "signin", state: "ready", detail: "On; not signed in yet",
+           keys: [], module: "telegram", on: true),
+      Item(id: "bot", title: "Telegram bot", blurb: "Talk to your assistant in Telegram, from any device.",
+           kind: "token", state: "ready", detail: "Paste the token @BotFather gave you", keys: [], module: nil, on: false),
+      Item(id: "meetings", title: "Meeting notes", blurb: "Transcribes and summarises the meetings you record on your devices.",
+           kind: "toggle", state: "off", detail: "Off", keys: ["ELEVENLABS_API_KEY", "ANTHROPIC_API_KEY"], module: "meetings", on: false),
+      Item(id: "tailnet", title: "Tailscale", blurb: "Reach your server privately from your own devices, without the public address.",
+           kind: "toggle", state: "switching", detail: "Switching Tailscale on…", keys: [], module: "tailscale", on: true),
+    ]
+    busy = ("tailnet", "Switching on Tailscale…", now, now + 45)
+  }
+
+  /// The owner's opt-in sentences, as the server sends them (docs/API.md "Connections").
+  public static let telegramBlurb = "Import your Telegram chats into Suslik's memory. Suslik signs in as one more device on your account; you can remove it anytime in Telegram ▸ Settings ▸ Devices."
+  public static let whatsAppBlurb = "Import your WhatsApp chats from your Google Drive backup into Suslik's memory. Needs your backup's 64-digit key and a Google sign-in; nothing is sent to WhatsApp."
+  /// The server's words for each step (scripts/connector.py).
+  static let qrMessage = "Open the link in Telegram and confirm the new device, or scan the code from another device: Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device"
+  static let passwordMessage = "Your Telegram account has a cloud password. Enter it here to finish signing in."
+  static let wrongPassword = "That cloud password is not right; start again"
+  /// The history lines as the server writes them: short enough for a row (jagajaga/suslik #26).
+  static let importing = "Importing"
+  static let imported = "Imported; new messages daily"
+  static let notImported = "Not imported"
+  /// The demo's login link: low in entropy, so no secret scan reads it as a token.
+  public static let link = "tg://login?token=demo-demo-demo-demo-demo"
+
+  /// The demo's stand-in for a Telegram login code: a real QR code of a `tg://login` link, its quiet zone cut off as
+  /// the server sends it.
+  static let qrRows: [String] = {
+    let f = CIFilter.qrCodeGenerator()
+    f.message = Data(link.utf8)
+    f.correctionLevel = "M"
+    guard let out = f.outputImage, let cg = CIContext(options: [.useSoftwareRenderer: true]).createCGImage(out, from: out.extent) else { return [] }
+    let w = cg.width, h = cg.height
+    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                              bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return [] }
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+    guard let data = ctx.data else { return [] }
+    let px = data.bindMemory(to: UInt8.self, capacity: w * h)
+    // Row 0 of the bitmap is the image's top.
+    let dark = (0..<h).map { y in (0..<w).map { x in px[y * w + x] < 128 } }
+    let rows = dark.indices.filter { dark[$0].contains(true) }, cols = (0..<w).filter { x in dark.contains { $0[x] } }
+    guard let r0 = rows.first, let r1 = rows.last, let c0 = cols.first, let c1 = cols.last else { return [] }
+    return (r0...r1).map { y in String((c0...c1).map { dark[y][$0] ? "1" : "0" }) }
+  }()
+
+  // MARK: The routes
+
+  mutating func handle(_ method: String, _ path: String, body: Data?, missing: (String) -> Bool, now: Date) throws -> Data {
+    let t = now.timeIntervalSince1970
+    settle(t)
+    let rest = Array(path.split(separator: "/").map(String.init).dropFirst(3))   // api v1 connect …
+    let b = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    switch (method, rest.count, rest.first) {
+    case ("GET", 0, _): return json(list(missing, t))
+    case ("PUT", 2, _) where rest[1] == "module":
+      return json(try module(rest[0], on: b["on"] as? Bool, missing, t))
+    case ("POST", 2, _) where rest[1] == "login":
+      return json(try start(rest[0], b, missing, t))
+    case ("GET", 2, _) where rest[1] == "login":
+      guard index(rest[0]) != nil else { throw err(404, "unknown", "No such connection") }
+      guard var l = logins[rest[0]] else { throw err(404, "no_login", "No sign-in ran") }
+      advance(rest[0], &l, t)
+      logins[rest[0]] = l
+      return json(login(rest[0], l))
+    case ("DELETE", 2, _) where rest[1] == "login":
+      guard var l = logins[rest[0]] else { throw err(404, "no_login", "No sign-in ran") }
+      if !["done", "failed", "cancelled"].contains(l.state) { l.state = "cancelled"; l.message = "Cancelled."; l.at = t; l.url = nil; l.withQR = false }
+      logins[rest[0]] = l
+      return json(login(rest[0], l))
+    case ("POST", 2, "google") where rest[1] == "code":
+      guard var l = logins["google"], l.state == "open_url" else { throw err(409, "wrong_state", "This sign-in is not waiting for a code") }
+      guard let state = b["state"] as? String, state == l.note.split(separator: "|").first.map(String.init),
+            let code = b["code"] as? String, !code.isEmpty else { throw err(409, "wrong_state", "This sign-in was started elsewhere or is too old: start it again") }
+      l.state = "waiting"; l.message = "Linking your Google account…"; l.at = t; l.url = nil; l.polls = 2
+      logins["google"] = l
+      return json(login("google", l))
+    case ("POST", 2, "whatsapp") where rest[1] == "token":
+      guard var l = logins["whatsapp"], l.state == "open_url" else { throw err(409, "wrong_state", "This sign-in is not waiting for a token") }
+      guard (b["token"] as? String)?.isEmpty == false else { throw err(400, "bad_request", "No token") }
+      l.state = "waiting"; l.message = "Reading your WhatsApp backup's list…"; l.at = t; l.url = nil; l.polls = 2
+      logins["whatsapp"] = l
+      return json(login("whatsapp", l))
+    case ("POST", 2, "telegram") where rest[1] == "password":
+      guard var l = logins["telegram"], l.state == "password" else { throw err(409, "wrong_state", "This sign-in is not asking for a password") }
+      guard let password = b["password"] as? String, !password.isEmpty else { throw err(400, "bad_request", "No password") }
+      // As Telegram: a wrong password ends the sign-in ("wrong" is the demo's wrong one).
+      if password == "wrong" {
+        l = Login(state: "failed", message: Self.wrongPassword, at: t)
+      } else {
+        l.state = "waiting"; l.message = "Checking the password…"; l.at = t; l.hint = nil; l.polls = 2
+      }
+      logins["telegram"] = l
+      return json(login("telegram", l))
+    default: throw err(404, "unknown", "Not found")
+    }
+  }
+
+  /// For the captures: [id]'s sign-in in [state] (telegram "qr", "password" or "failed", bot "waiting", google
+  /// "open_url", whatsapp "open_url"); it stays there.
+  mutating func show(_ id: String, _ state: String, now: TimeInterval) {
+    switch (id, state) {
+    case ("telegram", "password"):
+      logins[id] = Login(state: "password", message: Self.passwordMessage, at: now, hint: "my usual one", polls: 99)
+    case ("telegram", "failed"):
+      logins[id] = Login(state: "failed", message: Self.wrongPassword, at: now)
+    case ("telegram", "qr"):
+      logins[id] = Login(state: "qr", message: Self.qrMessage, at: now, withQR: true, expires: now + 30, polls: 99)
+    case ("whatsapp", "open_url"):
+      logins[id] = Login(state: "open_url", message: "Sign in to alex@example.com in the window that opens.", at: now,
+                         url: WhatsAppSignIn.setupURL.absoluteString, polls: 99, note: "alex@example.com")
+    case ("bot", "waiting"):
+      logins[id] = Login(state: "waiting", message: "Send @suslik_alex_bot any message in Telegram: the first one makes you its owner.", at: now,
+                         url: "https://t.me/suslik_alex_bot", polls: 99, note: "suslik_alex_bot")
+    case ("google", "open_url"):
+      logins[id] = Login(state: "open_url", message: "Sign in to Google in your browser, then come back here.", at: now,
+                         url: "https://accounts.google.com/o/oauth2/v2/auth?state=demo", polls: 99, note: "demo|work")
+    default:
+      logins[id] = nil
+    }
+  }
+
+  /// For the captures: [id]'s history import in [state] (off, connecting, importing, done, failed), with the server's
+  /// words; a source with its history on is signed in.
+  mutating func showHistory(_ id: String, _ state: String, now: TimeInterval) {
+    guard let i = index(id) else { return }
+    let message = switch state {
+    case "connecting": "Connecting"
+    case "importing": Self.importing
+    case "done": Self.imported
+    case "failed": "Stopped; tries again daily"
+    case "off": Self.notImported
+    default: ""
+    }
+    items[i].history = state == "off" ? nil : (state, message, now - 3600)
+    if state == "off" {
+      if id == "whatsapp" { items[i].state = "needs_keys"; items[i].on = false } else { items[i].state = "ready" }
+      items[i].accounts = []
+      items[i].detail = id == "whatsapp" ? "Needs your backup's 64-digit key" : "On; not signed in yet"
+      logins[id] = nil
+    } else if state != "connecting" {
+      items[i].state = "connected"; items[i].on = true
+      items[i].accounts = id == "telegram" ? [["label": "@alex", "email": ""]] : [["label": "", "email": "alex@example.com"]]
+      items[i].detail = id == "telegram" ? "Connected: @alex" : "Connected: alex@example.com"
+    }
+  }
+
+  // MARK: The list
+
+  /// The keys the modules switched on need: what a set-up server marks required (with a Claude subscription, nothing
+  /// else is).
+  var moduleKeys: Set<String> { Set(items.filter { $0.module != nil && $0.on }.flatMap(\.keys)) }
+
+  func index(_ id: String) -> Int? { items.firstIndex { $0.id == id } }
+
+  func needs(_ item: Item, _ missing: (String) -> Bool) -> [String] { item.keys.filter(missing) }
+
+  func list(_ missing: (String) -> Bool, _ t: TimeInterval) -> [String: Any] {
+    [
+      "connections": items.map { connection($0, missing, t) },
+      "busy": busy.map { ["id": $0.id, "message": $0.message, "at": $0.at] as [String: Any] } as Any? ?? NSNull(),
+    ]
+  }
+
+  func connection(_ i: Item, _ missing: (String) -> Bool, _ t: TimeInterval) -> [String: Any] {
+    // Signed in: what it needed was there (a capture's state set by hand says so too).
+    let needs = i.state == "connected" ? [] : needs(i, missing)
+    var state = i.state, detail = i.detail
+    let labels = needs.map { KeyNames.catalog[$0] ?? "key" }
+    if !needs.isEmpty && state != "connected" { state = "needs_keys"; detail = "Needs the " + labels.joined(separator: " and the ") }
+    else if state == "needs_keys" { state = i.module == nil || i.on ? "ready" : "off"; detail = state == "off" ? "Off" : "Ready to connect" }
+    return [
+      "id": i.id, "title": i.title, "blurb": i.blurb, "kind": i.kind, "state": state, "detail": detail, "needs": needs,
+      "needsKeys": zip(needs, labels).map { ["key": $0, "label": $1] },
+      "module": i.module.map { ["name": $0, "on": i.on] as [String: Any] } as Any? ?? NSNull(),
+      "accounts": i.accounts,
+      "login": logins[i.id].map { login(i.id, $0) } as Any? ?? NSNull(),
+      "history": history(i, state) as Any? ?? NSNull(),
+    ]
+  }
+
+  /// As the server derives it: the import's own state once one ran, else done when connected, connecting while a
+  /// sign-in runs, off until then.
+  func history(_ i: Item, _ state: String) -> [String: Any]? {
+    guard i.id == "telegram" || i.id == "whatsapp" else { return nil }
+    if let h = i.history { return ["state": h.state, "message": h.message, "at": h.at] }
+    if state == "connected" { return ["state": "done", "message": Self.imported, "at": 0] }
+    if let l = logins[i.id], !["done", "failed", "cancelled"].contains(l.state) { return ["state": "connecting", "message": "Connecting", "at": 0] }
+    return ["state": "off", "message": Self.notImported, "at": 0]
+  }
+
+  func login(_ id: String, _ l: Login) -> [String: Any] {
+    var out: [String: Any] = ["id": id, "state": l.state, "message": l.message, "at": l.at]
+    if let u = l.url { out["url"] = u }
+    if l.withQR {
+      out["qr"] = ["size": Self.qrRows.count, "rows": Self.qrRows]; out["expires"] = l.expires ?? l.at + 30
+      if id == "telegram" { out["link"] = Self.link }
+    }
+    if let h = l.hint { out["hint"] = h }
+    return out
+  }
+
+  /// A switch's time is up: its module is on or off.
+  mutating func settle(_ t: TimeInterval) {
+    guard let b = busy, t >= b.until, let i = index(b.id) else { return }
+    busy = nil
+    let on = items[i].on
+    items[i].state = on ? (items[i].kind == "toggle" && items[i].id != "tailnet" ? "connected" : "ready") : "off"
+    items[i].detail = switch (items[i].id, on) {
+    case ("tailnet", true): "On: sign in to add this server to your tailnet"
+    case ("meetings", true): "On: meetings you record are summarised"
+    case (_, true): "Ready to connect"
+    default: "Off"
+    }
+  }
+
+  mutating func module(_ id: String, on: Bool?, _ missing: (String) -> Bool, _ t: TimeInterval) throws -> [String: Any] {
+    guard let i = index(id) else { throw err(404, "unknown", "No such connection") }
+    guard let on, items[i].module != nil else { throw err(400, "bad_request", "This connection has no switch") }
+    if items[i].on == on && items[i].state != "switching" { return connection(items[i], missing, t) }
+    let needs = needs(items[i], missing)
+    if on && !needs.isEmpty { throw err(400, "needs_keys", "Set the \(needs.map { KeyNames.catalog[$0] ?? "key" }.joined(separator: " and the ")) first (Settings ▸ Secrets)", ["needs": needs]) }
+    if let b = busy, b.id != id { throw err(409, "busy", "\(b.message) Try again when it is done.") }
+    items[i].on = on
+    items[i].state = "switching"
+    items[i].detail = on ? "Switching \(items[i].title.lowercased()) on…" : "Switching \(items[i].title.lowercased()) off…"
+    busy = (id, on ? "Switching on \(items[i].title.lowercased())…" : "Switching off \(items[i].title.lowercased())…", t, t + 4)
+    return connection(items[i], missing, t)
+  }
+
+  mutating func start(_ id: String, _ b: [String: Any], _ missing: (String) -> Bool, _ t: TimeInterval) throws -> [String: Any] {
+    guard let i = index(id) else { throw err(404, "unknown", "No such connection") }
+    let needs = needs(items[i], missing)
+    if !needs.isEmpty { throw err(400, "needs_keys", "Set the \(needs.map { KeyNames.catalog[$0] ?? "key" }.joined(separator: " and the ")) first (Settings ▸ Secrets)", ["needs": needs]) }
+    var l: Login
+    switch id {
+    case "google":
+      let label = b["label"] as? String ?? "", redirect = b["redirectUri"] as? String ?? ""
+      guard SecretsLabel.valid(label) else { throw err(400, "bad_request", "A nickname is lowercase letters, digits and _, up to 16") }
+      guard redirect.range(of: #"^http://(127\.0\.0\.1|\[::1\]):\d{1,5}/$"#, options: .regularExpression) != nil else {
+        throw err(400, "bad_request", "The redirect address must be this computer's loopback address")
+      }
+      let state = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+      var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+      c.queryItems = [.init(name: "client_id", value: "demo.apps.googleusercontent.com"), .init(name: "redirect_uri", value: redirect),
+                      .init(name: "response_type", value: "code"), .init(name: "scope", value: "openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"),
+                      .init(name: "access_type", value: "offline"), .init(name: "prompt", value: "consent"), .init(name: "state", value: state),
+                      .init(name: "code_challenge", value: "demo"), .init(name: "code_challenge_method", value: "S256")]
+      l = Login(state: "open_url", message: "Sign in to Google in your browser, then come back here.", at: t, url: c.url?.absoluteString, note: state + "|" + label)
+    case "whatsapp":
+      let email = b["email"] as? String ?? "", numbers = b["numbers"] as? String ?? ""
+      guard ConnectFormat.validEmail(email) else { throw err(400, "bad_request", "That is not an email address") }
+      guard ConnectFormat.matches(numbers, ConnectFormat.numbersPattern) else { throw err(400, "bad_request", "Numbers are digits with the country code") }
+      l = Login(state: "open_url", message: "Sign in to \(email) in the window that opens.", at: t, url: WhatsAppSignIn.setupURL.absoluteString, note: email)
+    case "telegram":
+      // The QR code and its link only: the server takes no phone number.
+      guard b.isEmpty else { throw err(400, "bad_request", "The Telegram sign-in takes no fields") }
+      l = Login(state: "starting", message: "Asking Telegram for a code…", at: t, twoStep: twoStep, polls: 1)
+    case "bot":
+      let token = b["token"] as? String ?? ""
+      guard ConnectFormat.matches(token, ConnectFormat.botTokenPattern) else { throw err(400, "bad_request", "That does not look like a token from @BotFather") }
+      if token.hasPrefix("00000") {
+        l = Login(state: "failed", message: "Telegram does not know this token", at: t)
+      } else {
+        l = Login(state: "waiting", message: "Send @suslik_alex_bot any message in Telegram: the first one makes you its owner.", at: t,
+                  url: "https://t.me/suslik_alex_bot", polls: 3, note: "suslik_alex_bot")
+      }
+    case "tailnet":
+      l = Login(state: "open_url", message: "Sign in to Tailscale in your browser.", at: t, url: "https://login.tailscale.com/a/1f2e3d4c5b6a", polls: 3)
+    default:
+      throw err(400, "bad_request", "\(items[i].title) has no sign-in: switch it on")
+    }
+    logins[id] = l
+    return login(id, l)
+  }
+
+  /// A sign-in moves on by itself as the server's would: starting → qr, waiting → done, a browser's sign-in → done;
+  /// and as his phone would: a QR code is scanned a few looks after it shows (then the cloud password when the demo's
+  /// account has one).
+  mutating func advance(_ id: String, _ l: inout Login, _ t: TimeInterval) {
+    guard !["done", "failed", "cancelled", "password"].contains(l.state), l.polls < 99 else { return }
+    if l.state == "open_url" && id != "tailnet" { return }   // waits for the redirect or the cookie
+    l.polls -= 1
+    guard l.polls <= 0, let i = index(id) else { return }
+    switch l.state {
+    case "starting" where id == "telegram":
+      l = Login(state: "qr", message: Self.qrMessage, at: t, withQR: true, twoStep: l.twoStep, expires: t + 30, polls: Self.scanAfter)
+    case "qr" where l.twoStep:
+      l = Login(state: "password", message: Self.passwordMessage, at: t, hint: "", polls: 99)
+    default:
+      l.state = "done"; l.at = t; l.url = nil; l.withQR = false
+      switch id {
+      case "google":
+        let label = String(l.note.split(separator: "|").last ?? "work")
+        items[i].accounts.removeAll { $0["label"] == label }
+        items[i].accounts.append(["label": label, "email": "alex+\(label)@example.com"])
+        items[i].detail = "Connected: " + items[i].accounts.compactMap { $0["email"] }.joined(separator: ", ")
+        l.message = "Google account «\(label)» linked."
+      case "whatsapp":
+        items[i].accounts = [["label": "", "email": l.note]]
+        items[i].detail = "Connected: \(l.note)"
+        l.message = "Connected: \(l.note). Importing your chats now"
+        items[i].history = ("importing", Self.importing, t)
+      case "telegram":
+        items[i].accounts = [["label": "@alex", "email": ""]]
+        items[i].detail = "Connected: @alex"
+        l.message = "Connected: @alex. Importing your chats now"
+        items[i].history = ("importing", Self.importing, t)
+      case "bot":
+        items[i].detail = "Connected: @\(l.note)"
+        l.message = "The bot knows you now."
+      case "tailnet":
+        items[i].detail = "Connected: suslik.tail1234.ts.net"
+        l.message = "This server is in your tailnet."
+      default: break
+      }
+      items[i].state = "connected"
+      if items[i].module != nil { items[i].on = true }
+    }
+  }
+
+  /// Looks at a QR code before the demo's phone scans it (1.5 s each in the app: about 6 s to see it).
+  static let scanAfter = 4
+  /// The demo's Telegram account has a cloud password (DemoBackend.demoTelegramTwoStep).
+  var twoStep = false
+
+  func err(_ status: Int, _ code: String, _ message: String, _ extra: [String: Any] = [:]) -> GatewayError {
+    var b: [String: Any] = ["error": message, "code": code]
+    b.merge(extra) { $1 }
+    return GatewayError(status: status, message: message, body: try? JSONSerialization.data(withJSONObject: b))
+  }
+
+  func json(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8) }
+}
+
+extension DemoBackend {
+  func connectData(_ method: String, _ path: String, body: Data?) throws -> Data {
+    let keys = account.secrets.keys
+    return try account.connect.handle(method, path, body: body, missing: { k in !(keys.first { $0.key == k }?.set ?? false) }, now: Date())
+  }
+
+  /// For the captures: [id]'s module switched on or off at once.
+  public func showConnectModule(_ id: String, on: Bool) {
+    guard let i = account.connect.index(id) else { return }
+    account.connect.items[i].on = on
+    account.connect.items[i].state = on ? (account.connect.items[i].kind == "toggle" ? "connected" : "ready") : "off"
+    account.connect.items[i].detail = on ? "On" : "Off"
+  }
+
+  /// For the captures: [id]'s sign-in shown in [state] (telegram "qr", "password" or "failed", bot "waiting", google and
+  /// whatsapp "open_url").
+  public func showConnectLogin(_ id: String, _ state: String) { account.connect.show(id, state, now: Date().timeIntervalSince1970) }
+
+  /// For the captures: [id]'s (telegram, whatsapp) history import in [state].
+  public func showConnectHistory(_ id: String, _ state: String) { account.connect.showHistory(id, state, now: Date().timeIntervalSince1970) }
+
+  /// The graph sources whose module is off (feature: memory.page): Telegram's chats and groups while its history is
+  /// not imported, WhatsApp's likewise. Data health says them "off", not behind, as the server does.
+  func graphSourcesOff() -> Set<String> {
+    let list = account.connect.list({ _ in false }, Date().timeIntervalSince1970)["connections"] as? [[String: Any]] ?? []
+    var off: Set<String> = []
+    for c in list where (c["history"] as? [String: Any])?["state"] as? String == "off" {
+      switch c["id"] as? String {
+      case "telegram": off.formUnion(["telegram", "groups"])
+      case "whatsapp": off.insert("whatsapp")
+      default: break
+      }
+    }
+    return off
+  }
+
+  /// The demo's Telegram account asks for its cloud password after the QR code (the tests' and the captures' step).
+  public func demoTelegramTwoStep(_ on: Bool) { account.connect.twoStep = on }
+}

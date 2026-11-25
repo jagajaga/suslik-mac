@@ -9,6 +9,8 @@ public struct DemoAccount: Sendable {
   var diagnostics: Diagnostics?
   var loggedOut = false
   var secrets = DemoSecrets()
+  /// Settings ▸ Connections (DemoConnections.swift).
+  var connect = DemoConnections()
   /// Settings ▸ Account's and Data Health's memory import (feature: memory.import); the captures step through the states.
   var memoryImport = MemoryImport.Demo.importingAPIKey
 

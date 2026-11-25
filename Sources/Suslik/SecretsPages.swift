@@ -36,8 +36,9 @@ struct SecretsKeysPage: View {
 
   var body: some View {
     let o = model.overview!
-    // The Google client and Slack keys are on their own pages, with their accounts.
-    let keys = o.apiKeys.filter { !$0.key.hasPrefix("GOOGLE_OAUTH_") }
+    // The Google client and Slack keys are on their own pages, with their accounts; the Google client's here when the
+    // server has no Google page (a server set up from the setup page: Settings ▸ Connections signs the account in).
+    let keys = o.publishes("google") ? o.apiKeys.filter { !$0.key.hasPrefix("GOOGLE_OAUTH_") } : o.apiKeys
     Section {
       HStack {
         if model.enrolled {

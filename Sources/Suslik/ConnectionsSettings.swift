@@ -1,0 +1,232 @@
+import AppKit
+import SwiftUI
+import SuslikKit
+
+// feature: connect.list
+/// Settings ▸ Connections (owner only): the sign-ins and switches a server set up from the setup page needs after the
+/// fact, so nobody has to run `./install module …` on the server: Gmail and Calendar, the WhatsApp backup, the Telegram
+/// account, the Telegram bot (sign-ins, each in its sheet), meeting notes and Tailscale (switches). The list is read
+/// again while the page is open (every 1.5 s while something moves). A key a connection still needs opens in Settings ▸
+/// Secrets ▸ API Keys.
+///
+/// Built from the shared pieces of Settings only (SecretsBadge for every state, SecretsSheet for every sheet, PairQR for
+/// the Telegram code, inside the standard grouped Form): ConnectionsGuardTests fails when a page draws its own.
+struct ConnectionsSettings: View {
+  @State private var model: ConnectionsModel
+  @State private var sheet: ConnectSheet?
+
+  init(backend: Backend) {
+    _model = State(initialValue: ConnectionsModel(backend: backend))
+  }
+
+  /// For pictures and tests: a model already loaded.
+  init(model: ConnectionsModel, sheet: ConnectSheet? = nil) {
+    _model = State(initialValue: model)
+    _sheet = State(initialValue: sheet)
+  }
+
+  var body: some View {
+    Form {
+      if let list = model.list {
+        let signins = list.connections.filter { $0.kind != .toggle }, switches = list.connections.filter { $0.kind == .toggle }
+        Section {
+          ForEach(signins) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }) }
+        } header: {
+          Text("Accounts")
+        } footer: {
+          Text("Each sign-in goes straight to your server. This Mac keeps no password, code or token.")
+            .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("accounts footer")
+        }
+        Section {
+          ForEach(switches) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }) }
+        } header: {
+          Text("On Your Server")
+        } footer: {
+          Text("Switching one on or off takes up to a few minutes, one at a time; the rest of your assistant keeps working.")
+            .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("switches footer")
+        }
+      } else if let p = model.loadProblem {
+        HStack {
+          Label(p.message, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)
+          Spacer()
+          if p != .unavailable { Button("Try Again") { Task { await model.load() } } }
+        }
+      } else {
+        HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(SecretsBadge.quietText) }
+      }
+    }
+    .formStyle(.grouped)
+    .task { await model.poll() }
+    .onDisappear { model.stop() }
+    .sheet(item: $sheet) { s in ConnectSheetContent(kind: s, model: model) { sheet = nil } }
+  }
+}
+
+/// The sheets of the page: one per sign-in.
+enum ConnectSheet: String, Identifiable {
+  case google, whatsapp, telegram, bot
+  var id: String { rawValue }
+}
+
+/// One connection: its symbol, title and state, what it does, the server's sentence about it, the accounts it has,
+/// the keys it still needs and what can be done (a sign-in's sheet, or a switch).
+struct ConnectionRow: View {
+  let connection: Connection
+  let model: ConnectionsModel
+  let open: (ConnectSheet) -> Void
+  /// The Tailscale sign-in page this row opened in the browser (once per sign-in).
+  @State private var opened: URL?
+
+  private var c: Connection { connection }
+  private var login: ConnectLogin? { model.login(c.id) }
+  private var active: Bool { login.map { !$0.finished && $0.state != .cancelled } ?? false }
+
+  var body: some View {
+    // The symbol's middle on the middle of the title's capitals (its bottom on the baseline sat it a few points high).
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Image(systemName: ConnectionRow.symbol(c.id)).font(.title2).foregroundStyle(.secondary).frame(width: 30)
+        .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + ConnectionRow.capMiddle }
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(c.title).contrastProbe("\(c.id) title")
+          let b = ConnectionRow.badge(c)
+          SecretsBadge(text: b.text, tone: b.tone, probe: "\(c.id) badge")
+          Spacer(minLength: 8)
+          actions
+        }
+        if !c.blurb.isEmpty {
+          Text(c.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("\(c.id) blurb")
+        }
+        if ConnectionRow.showsDetail(c) {
+          Text(c.detail).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
+            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(c.id) detail")
+        }
+        if c.id == "google", c.accounts.count > 1 || (c.accounts.count == 1 && !c.detail.contains(c.accounts[0].email)) {
+          ForEach(c.accounts) { a in
+            Text(a.label.isEmpty ? a.email : a.email.isEmpty ? a.label : "\(a.label) · \(a.email)")
+              .font(.caption).foregroundStyle(SecretsBadge.quietText).textSelection(.enabled)
+          }
+        }
+        // A sign-in at work (starting, waiting, Tailscale's page in the browser): its words. A code or a password
+        // waits for him in its sheet ("Continue…"), not here.
+        if active, let login, [.starting, .waiting, .openURL].contains(login.state), c.state != .switching, !login.message.isEmpty {
+          HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text(login.message).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+        if c.kind == .toggle, let busy = model.list?.busy, busy.id != c.id, !busy.message.isEmpty {
+          Text("Can be switched once this is done: \(busy.message)").font(.caption).foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) busy")
+        }
+        if !c.needs.isEmpty {
+          HStack(spacing: 8) {
+            ForEach(c.needs, id: \.self) { k in
+              Button("Set \(k)…") { SettingsRouter.shared.openSecret(k) }
+                .help(String(localized: "Opens Settings ▸ Secrets ▸ API Keys"))
+            }
+          }
+          .padding(.top, 2)
+        }
+        if let e = model.errors[c.id] {
+          Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }
+      }
+    }
+    .padding(.vertical, 3)
+    // feature: connect.modules
+    // Tailscale's sign-in page, once the server has it (it may switch the module on first).
+    .onChange(of: login?.url) { _, url in openTailscale(url) }
+  }
+
+  @ViewBuilder private var actions: some View {
+    switch c.kind {
+    case .toggle:
+      HStack(spacing: 8) {
+        if c.state == .switching || model.sending.contains(c.id) { ProgressView().controlSize(.small) }
+        if c.id == "tailnet", c.module?.on == true, c.state == .ready || c.state == .failed, !active {
+          Button("Sign In…") { Task { if let l = await model.start(c.id) { openTailscale(l.url) } } }
+        }
+        Toggle(c.title, isOn: Binding(get: { c.module?.on ?? false }, set: { on in Task { await model.setModule(c.id, on: on) } }))
+          .labelsHidden().toggleStyle(.switch)
+          .disabled(c.module == nil || c.state == .switching || model.sending.contains(c.id)
+                    || (c.state == .needsKeys && c.module?.on != true) || (model.list?.busy.map { $0.id != c.id } ?? false))
+      }
+    case .signin, .token:
+      if c.state == .switching {
+        ProgressView().controlSize(.small)
+      } else if let s = ConnectSheet(rawValue: c.id) {
+        Button(ConnectionRow.action(c, active: active)) { open(s) }
+          .disabled(c.state == .needsKeys && !active)
+      }
+    }
+  }
+
+  private func openTailscale(_ url: URL?) {
+    guard c.id == "tailnet", let url, url != opened, login?.state == .openURL else { return }
+    opened = url
+    NSWorkspace.shared.open(url)
+  }
+}
+
+extension ConnectionRow {
+  static func symbol(_ id: String) -> String {
+    switch id {
+    case "google": "envelope"
+    case "whatsapp": "phone.bubble"
+    case "telegram": "paperplane"
+    case "bot": "bubble.left.and.text.bubble.right"
+    case "meetings": "waveform"
+    case "tailnet": "network"
+    default: "link"
+    }
+  }
+
+  /// The state, in one or two words.
+  static func badge(_ c: Connection) -> (text: String, tone: SecretsBadge.Tone) {
+    switch c.state {
+    case .needsKeys: (String(localized: "Needs a key"), .warn)
+    case .off: (String(localized: "Off"), .off)
+    case .switching: (c.module?.on == false ? String(localized: "Switching off") : String(localized: "Switching on"), .off)
+    case .ready: c.kind == .toggle && c.id != "tailnet" ? (String(localized: "On"), .good)
+      : c.kind == .toggle ? (String(localized: "Not signed in"), .warn) : (String(localized: "Not connected"), .off)
+    case .connected: c.kind == .toggle && c.id != "tailnet" ? (String(localized: "On"), .good) : (String(localized: "Connected"), .good)
+    case .failed: (String(localized: "Failed"), .bad)
+    }
+  }
+
+  /// The badge's word in English, as the server would say it.
+  static func englishBadge(_ c: Connection) -> String {
+    switch c.state {
+    case .needsKeys: "Needs a key"
+    case .off: "Off"
+    case .switching: c.module?.on == false ? "Switching off" : "Switching on"
+    case .ready: c.kind == .toggle && c.id != "tailnet" ? "On" : c.kind == .toggle ? "Not signed in" : "Not connected"
+    case .connected: c.kind == .toggle && c.id != "tailnet" ? "On" : "Connected"
+    case .failed: "Failed"
+    }
+  }
+
+  /// Half the height of the title's capitals (13 pt body text): where its middle sits above the baseline.
+  static let capMiddle: CGFloat = 4.5
+
+  /// The server's sentence, unless it only says what the badge says, or only names the keys the Set buttons under it
+  /// name ("Needs WHATSAPP_DECRYPTION_KEY" above "Set WHATSAPP_DECRYPTION_KEY…").
+  static func showsDetail(_ c: Connection) -> Bool {
+    let d = c.detail.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".…"))
+    // The server's words are English: the badge's English word counts too ("Off" under "Выключено").
+    let said = [badge(c).text, englishBadge(c)].map { $0.lowercased() }
+    if d.isEmpty || said.contains(d.lowercased()) { return false }
+    if !c.needs.isEmpty, c.needs.allSatisfy(d.contains), d.split(separator: " ").count <= c.needs.count + 2 { return false }
+    return true
+  }
+
+  /// The sign-in button's words.
+  static func action(_ c: Connection, active: Bool) -> String {
+    if active { return String(localized: "Continue…") }
+    if c.state == .connected { return c.id == "google" ? String(localized: "Add Account…") : String(localized: "Sign In Again…") }
+    return c.state == .failed ? String(localized: "Try Again…") : String(localized: "Connect…")
+  }
+}

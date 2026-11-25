@@ -3622,6 +3622,16 @@
         }
       }
     },
+    "A new code comes by itself every half minute. Suslik signs in as a linked device, like Telegram on a computer.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый код появляется сам каждые полминуты. Суслик входит как подключённое устройство, как Telegram на компьютере."
+          }
+        }
+      }
+    },
     "A new folder with the selected chats, then find chats like them": {
       "localizations": {
         "ru": {
@@ -3688,6 +3698,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "От А до Я"
+          }
+        }
+      }
+    },
+    "A token looks like 123456789:AAE… (digits, a colon, then 30 or more letters).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Токен выглядит как 123456789:AAE… (цифры, двоеточие и ещё 30 или больше букв)."
           }
         }
       }
@@ -3762,6 +3782,16 @@
         }
       }
     },
+    "Accounts": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунты"
+          }
+        }
+      }
+    },
     "Action items": {
       "localizations": {
         "ru": {
@@ -3808,6 +3838,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Добавить"
+          }
+        }
+      }
+    },
+    "Add Account…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить аккаунт…"
           }
         }
       }
@@ -4946,6 +4986,16 @@
         }
       }
     },
+    "Can be switched once this is done: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно будет переключить, когда закончится: %@"
+          }
+        }
+      }
+    },
     "Can make changes": {
       "localizations": {
         "ru": {
@@ -5082,6 +5132,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отменить запись"
+          }
+        }
+      }
+    },
+    "Cancelled": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменено"
           }
         }
       }
@@ -5272,6 +5332,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверить обновления…"
+          }
+        }
+      }
+    },
+    "Checking the token with Telegram…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем токен в Telegram…"
           }
         }
       }
@@ -5674,6 +5744,16 @@
         }
       }
     },
+    "Connect": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить"
+          }
+        }
+      }
+    },
     "Connect a Device": {
       "localizations": {
         "ru": {
@@ -5714,6 +5794,26 @@
         }
       }
     },
+    "Connect the Telegram Bot": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить бота Telegram"
+          }
+        }
+      }
+    },
+    "Connect the WhatsApp Backup": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить резервную копию WhatsApp"
+          }
+        }
+      }
+    },
     "Connect your phone": {
       "localizations": {
         "ru": {
@@ -5729,7 +5829,17 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "На связи"
+            "value": "Подключено"
+          }
+        }
+      }
+    },
+    "Connected now: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже подключены: %@"
           }
         }
       }
@@ -5750,6 +5860,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подключение…"
+          }
+        }
+      }
+    },
+    "Connections": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключения"
+          }
+        }
+      }
+    },
+    "Connections are not available on this server.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом сервере подключения недоступны."
+          }
+        }
+      }
+    },
+    "Connect…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить…"
           }
         }
       }
@@ -5790,6 +5930,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Продолжить настройку"
+          }
+        }
+      }
+    },
+    "Continue in Browser": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить в браузере"
+          }
+        }
+      }
+    },
+    "Continue…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить…"
           }
         }
       }
@@ -7140,6 +7300,16 @@
         }
       }
     },
+    "Each sign-in goes straight to your server. This Mac keeps no password, code or token.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каждый вход идёт прямо на ваш сервер. Этот Mac не хранит ни паролей, ни кодов, ни токенов."
+          }
+        }
+      }
+    },
     "Earlier match (⌘G)": {
       "localizations": {
         "ru": {
@@ -7469,6 +7639,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Факты, которые кончаются раньше, чем начинаются, или датированы далёким будущим."
+          }
+        }
+      }
+    },
+    "Failed": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка"
           }
         }
       }
@@ -8287,6 +8467,46 @@
         }
       }
     },
+    "Google account of the backup": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт Google с резервной копией"
+          }
+        }
+      }
+    },
+    "Google did not allow it": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google не разрешил доступ"
+          }
+        }
+      }
+    },
+    "Google did not link the account (%@).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google не подключил аккаунт (%@)."
+          }
+        }
+      }
+    },
+    "Google sign-in was cancelled. Nothing was linked.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход в Google отменён. Ничего не подключено."
+          }
+        }
+      }
+    },
     "Google · %@": {
       "localizations": {
         "ru": {
@@ -8591,6 +8811,16 @@
         }
       }
     },
+    "Hint: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подсказка: %@"
+          }
+        }
+      }
+    },
     "How %@ Knows %@": {
       "localizations": {
         "ru": {
@@ -8757,6 +8987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "В избранном"
+          }
+        }
+      }
+    },
+    "In Telegram, open @BotFather, send /newbot and pick a name. It answers with your bot's token; paste it here.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Telegram откройте @BotFather, отправьте /newbot и выберите имя. В ответ придёт токен бота; вставьте его сюда."
           }
         }
       }
@@ -9821,6 +10061,16 @@
         }
       }
     },
+    "Lowercase letters, digits and _, up to 16. Not your email: it names the account on your server.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Строчные латинские буквы, цифры и _, до 16 знаков. Не ваш email: это имя аккаунта на вашем сервере."
+          }
+        }
+      }
+    },
     "MM/YY": {
       "localizations": {
         "ru": {
@@ -10438,6 +10688,16 @@
         }
       }
     },
+    "Needs a key": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен ключ"
+          }
+        }
+      }
+    },
     "Network": {
       "localizations": {
         "ru": {
@@ -10732,6 +10992,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ярлык"
+          }
+        }
+      }
+    },
+    "Nickname (e.g. personal or work)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Короткое имя (например, personal или work)"
           }
         }
       }
@@ -11348,6 +11618,16 @@
         }
       }
     },
+    "Not connected": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не подключено"
+          }
+        }
+      }
+    },
     "Not hearing the call. Allow Suslik in Screen & System Audio Recording.": {
       "localizations": {
         "ru": {
@@ -11474,6 +11754,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не задан"
+          }
+        }
+      }
+    },
+    "Not signed in": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход не выполнен"
           }
         }
       }
@@ -11648,6 +11938,16 @@
         }
       }
     },
+    "Nothing was linked. You can close this tab and try again in Suslik.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего не подключено. Закройте эту вкладку и попробуйте ещё раз в Суслике."
+          }
+        }
+      }
+    },
     "Notifications": {
       "localizations": {
         "ru": {
@@ -11748,12 +12048,32 @@
         }
       }
     },
+    "On Your Server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На вашем сервере"
+          }
+        }
+      }
+    },
     "On your Mac": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "На вашем Mac"
+          }
+        }
+      }
+    },
+    "On your phone, open Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device, and scan this code.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На телефоне откройте Telegram ▸ Настройки ▸ Устройства ▸ Подключить устройство и отсканируйте этот код."
           }
         }
       }
@@ -11884,6 +12204,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть: %@"
+          }
+        }
+      }
+    },
+    "Open %@ in Telegram": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть %@ в Telegram"
           }
         }
       }
@@ -12128,6 +12458,16 @@
         }
       }
     },
+    "Open the Page Again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть страницу ещё раз"
+          }
+        }
+      }
+    },
     "Open the meeting at %@": {
       "localizations": {
         "ru": {
@@ -12184,6 +12524,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ключ OpenAI API"
+          }
+        }
+      }
+    },
+    "Opening Google's page in your browser…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открываем страницу Google в браузере…"
+          }
+        }
+      }
+    },
+    "Opens Settings ▸ Secrets ▸ API Keys": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывает Настройки ▸ Секреты ▸ API-ключи"
           }
         }
       }
@@ -12984,6 +13344,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "QR-код для входа на телефоне"
+          }
+        }
+      }
+    },
+    "QR code to sign in to Telegram": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-код для входа в Telegram"
           }
         }
       }
@@ -14216,6 +14586,16 @@
         }
       }
     },
+    "Saving restarts the assistant (about a minute). The token is sent once and never shown again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранение перезапустит ассистента (около минуты). Токен отправляется один раз и больше не показывается."
+          }
+        }
+      }
+    },
     "Saving restarts the assistant (about a minute). The value is sent once, signed on this Mac, and never shown again.": {
       "localizations": {
         "ru": {
@@ -14706,6 +15086,16 @@
         }
       }
     },
+    "Send your bot any message in Telegram: the first one makes you its owner.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправьте боту любое сообщение в Telegram: первое сделает вас его владельцем."
+          }
+        }
+      }
+    },
     "Sending…": {
       "localizations": {
         "ru": {
@@ -14732,6 +15122,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отправитель"
+          }
+        }
+      }
+    },
+    "Sent once to your server, never kept on this Mac.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправляется один раз на ваш сервер и не хранится на этом Mac."
           }
         }
       }
@@ -14802,6 +15202,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Задать %@"
+          }
+        }
+      }
+    },
+    "Set %@…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задать %@…"
           }
         }
       }
@@ -15282,12 +15692,32 @@
         }
       }
     },
+    "Sign In Again…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти заново…"
+          }
+        }
+      }
+    },
     "Sign In to %@": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Войти на %@"
+          }
+        }
+      }
+    },
+    "Sign In to Telegram": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход в Telegram"
           }
         }
       }
@@ -15348,6 +15778,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Войти на %@?"
+          }
+        }
+      }
+    },
+    "Sign in to Google below. This window closes by itself once Google lets Suslik in.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в Google ниже. Окно закроется само, когда Google впустит Суслика."
           }
         }
       }
@@ -15782,12 +16222,32 @@
         }
       }
     },
+    "Start it again in Suslik.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начните его заново в Суслике."
+          }
+        }
+      }
+    },
     "Start with Suslik": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Запускать вместе с Сусликом"
+          }
+        }
+      }
+    },
+    "Starting the Telegram backup…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускаем резервную копию Telegram…"
           }
         }
       }
@@ -16152,6 +16612,16 @@
         }
       }
     },
+    "Suslik could not wait for Google's answer on this Mac.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик не смог дождаться ответа Google на этом Mac."
+          }
+        }
+      }
+    },
     "Suslik files": {
       "localizations": {
         "ru": {
@@ -16178,6 +16648,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Суслик установлен на этом Mac"
+          }
+        }
+      }
+    },
+    "Suslik is linking your Google account. You can close this tab.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик подключает ваш аккаунт Google. Эту вкладку можно закрыть."
           }
         }
       }
@@ -16282,6 +16762,36 @@
         }
       }
     },
+    "Switching off": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключается"
+          }
+        }
+      }
+    },
+    "Switching on": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включается"
+          }
+        }
+      }
+    },
+    "Switching one on or off takes up to a few minutes, one at a time; the rest of your assistant keeps working.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включение и выключение занимает до нескольких минут, по одному за раз; остальной ассистент при этом работает."
+          }
+        }
+      }
+    },
     "System voice": {
       "localizations": {
         "ru": {
@@ -16371,6 +16881,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Предупредите собеседников, что звонок расшифровывается."
+          }
+        }
+      }
+    },
+    "That answer came from another sign-in. Start again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот ответ пришёл от другого входа. Начните заново."
           }
         }
       }
@@ -17315,6 +17835,16 @@
         }
       }
     },
+    "This account has a two-step password: type it to finish.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У этого аккаунта есть облачный пароль: введите его, чтобы закончить."
+          }
+        }
+      }
+    },
     "This can't be done from here.": {
       "localizations": {
         "ru": {
@@ -17525,6 +18055,16 @@
         }
       }
     },
+    "This sign-in is out of date": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот вход устарел"
+          }
+        }
+      }
+    },
     "This speaker is not %@: take the name off again": {
       "localizations": {
         "ru": {
@@ -17649,6 +18189,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сегодня: %@ из %@ символов"
+          }
+        }
+      }
+    },
+    "Token from @BotFather": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Токен от @BotFather"
           }
         }
       }
@@ -17917,6 +18467,16 @@
         }
       }
     },
+    "Try Again…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попробовать снова…"
+          }
+        }
+      }
+    },
     "Try another name or kind.": {
       "localizations": {
         "ru": {
@@ -17973,6 +18533,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Две записи, которые могут быть одним человеком."
+          }
+        }
+      }
+    },
+    "Two-step password": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачный пароль"
           }
         }
       }
@@ -18613,6 +19183,16 @@
         }
       }
     },
+    "Waiting for your message…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ждём вашего сообщения…"
+          }
+        }
+      }
+    },
     "What This Circle Is Made Of": {
       "localizations": {
         "ru": {
@@ -18893,6 +19473,16 @@
         }
       }
     },
+    "With the country code, e.g. +44 7700 900123. Several numbers: separate them with commas.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С кодом страны, например +7 916 123-45-67. Несколько номеров разделяйте запятыми."
+          }
+        }
+      }
+    },
     "With the selected chats (%lld). Суслик then looks for similar chats to add.": {
       "localizations": {
         "ru": {
@@ -19083,6 +19673,16 @@
         }
       }
     },
+    "You can go back to Suslik": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно вернуться в Суслика"
+          }
+        }
+      }
+    },
     "You owe them": {
       "localizations": {
         "ru": {
@@ -19153,12 +19753,42 @@
         }
       }
     },
+    "Your WhatsApp number": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш номер в WhatsApp"
+          }
+        }
+      }
+    },
     "Your answers": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Ваши ответы"
+          }
+        }
+      }
+    },
+    "Your assistant reads the WhatsApp chats your phone backs up to Google Drive. Sign in to the Google account the backup goes to.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистент будет читать чаты WhatsApp из резервной копии телефона на Google Диске. Войдите в аккаунт Google, куда сохраняется копия."
+          }
+        }
+      }
+    },
+    "Your assistant reads this account's Gmail and Calendar. Google asks you to allow it in your browser; then come back here.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистент будет читать Gmail и Календарь этого аккаунта. Google попросит разрешить это в браузере; потом вернитесь сюда."
           }
         }
       }
