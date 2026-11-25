@@ -3470,6 +3470,16 @@
         }
       }
     },
+    "A login code is 5 digits.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код входа — 5 цифр."
+          }
+        }
+      }
+    },
     "A message holds up to %lld files: the other %lld wait under it, to send with Resend": {
       "localizations": {
         "en": {
@@ -5628,6 +5638,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Закрыть"
+          }
+        }
+      }
+    },
+    "Code %@ found in what you pasted.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Во вставленном тексте найден код %@."
           }
         }
       }
@@ -10031,6 +10051,16 @@
         }
       }
     },
+    "Login code": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код входа"
+          }
+        }
+      }
+    },
     "Logins": {
       "localizations": {
         "ru": {
@@ -12978,6 +13008,16 @@
         }
       }
     },
+    "Phone number, e.g. +44 7700 900123": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Номер телефона, например +7 916 123-45-67"
+          }
+        }
+      }
+    },
     "Photos": {
       "localizations": {
         "ru": {
@@ -15076,6 +15116,16 @@
         }
       }
     },
+    "Send Code": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получить код"
+          }
+        }
+      }
+    },
     "Send Now": {
       "localizations": {
         "ru": {
@@ -15722,6 +15772,16 @@
         }
       }
     },
+    "Sign In with Phone Number Instead": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти по номеру телефона"
+          }
+        }
+      }
+    },
     "Sign In with This Link": {
       "localizations": {
         "ru": {
@@ -16168,6 +16228,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Запустить"
+          }
+        }
+      }
+    },
+    "Start Again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать заново"
           }
         }
       }
@@ -16871,6 +16941,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Группы в Telegram"
+          }
+        }
+      }
+    },
+    "Telegram sent you a login code. Type or paste it here.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram прислал вам код входа. Введите или вставьте его сюда."
           }
         }
       }
@@ -18577,6 +18657,16 @@
         }
       }
     },
+    "Type the phone number of your Telegram account. Telegram sends a login code to the Telegram app, or by SMS.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите номер телефона вашего аккаунта Telegram. Telegram пришлёт код входа в приложение Telegram или по SMS."
+          }
+        }
+      }
+    },
     "Undated": {
       "localizations": {
         "ru": {
@@ -18927,6 +19017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вернуть предложенное"
+          }
+        }
+      }
+    },
+    "Use a QR Code Instead": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти по QR-коду"
           }
         }
       }
@@ -19483,6 +19583,16 @@
         }
       }
     },
+    "With the country code. Spaces, dashes and brackets are fine.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С кодом страны. Пробелы, дефисы и скобки можно оставить."
+          }
+        }
+      }
+    },
     "With the selected chats (%lld). Суслик then looks for similar chats to add.": {
       "localizations": {
         "ru": {
@@ -19679,6 +19789,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Можно вернуться в Суслика"
+          }
+        }
+      }
+    },
+    "You can paste Telegram's whole message: Suslik takes the code from it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно вставить всё сообщение Telegram: Суслик возьмёт из него код."
           }
         }
       }

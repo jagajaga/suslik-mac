@@ -94,6 +94,26 @@ import Testing
 
   // MARK: what he types
 
+  // feature: connect.telegram
+  @Test func telegramCodesFromWhatIsPasted() {
+    #expect(ConnectFormat.telegramCode("12345") == "12345")
+    #expect(ConnectFormat.telegramCode(" 12345\n") == "12345")
+    #expect(ConnectFormat.telegramCode("Login code: 12345. Do not give this code to anyone, even if they say they are from Telegram!") == "12345")
+    #expect(ConnectFormat.telegramCode("Код для входа в Telegram: 54321") == "54321")
+    #expect(ConnectFormat.telegramCode("Your code is 123456") == "123456", "six digits too")
+    #expect(ConnectFormat.telegramCode("On 2026-11-25 your code: 77777") == "77777", "a date's numbers are not the code")
+    for none in ["", "1234", "code", "1234567", "+447700900123"] { #expect(ConnectFormat.telegramCode(none) == nil, "\(none)") }
+  }
+
+  @Test func telegramPhoneNumbers() {
+    #expect(ConnectFormat.telegramPhone("+44 7700 900123") == "+447700900123")
+    #expect(ConnectFormat.telegramPhone("+7 (916) 123-45-67") == "+79161234567")
+    #expect(ConnectFormat.telegramPhone("447700900123") == "+447700900123")
+    for bad in ["", "+44", "12345", "+44 7700 9001x3", "44+7700900123", "++447700900123", "+1234567890123456"] {
+      #expect(ConnectFormat.telegramPhone(bad) == nil, "\(bad)")
+    }
+  }
+
   @Test func botTokens() {
     // (Fake tokens, split at the colon so no literal reads as a real one to the secret scan.)
     #expect(ConnectFormat.validBotToken("123456789" + ":" + "AAEhBP0av28aIA6xqLMbP8kZ9fT0SoE_q-w"))
@@ -235,6 +255,34 @@ import Testing
     #expect(m.logins["telegram"]?.qr != nil, "starting, then the code")
     await m.cancel("telegram")
     #expect(m.logins["telegram"]?.state == .cancelled)
+  }
+
+  /// By phone number: the number, the code (pasted as Telegram's whole message), the two-step password, done; a wrong
+  /// code ends as failed with Telegram's reason as the server passes it on.
+  @Test @MainActor func telegramSignsInByPhoneNumber() async throws {
+    let (m, _) = await Self.model()
+    #expect(await m.start("telegram", ["method": "phone", "phone": "12"]) == nil)
+    #expect(m.errors["telegram"]?.contains("country code") == true)
+    let l = try #require(await m.start("telegram", ["method": "phone", "phone": "+447700900123"]))
+    #expect(l.state == .starting && m.errors["telegram"] == nil)
+    await Self.until { m.logins["telegram"]?.state == .code }
+    #expect(m.logins["telegram"]?.state == .code && m.logins["telegram"]?.qr == nil)
+    let pasted = try #require(ConnectFormat.telegramCode("Login code: 12345. Do not give this code to anyone"))
+    await m.answer("telegram") { try await m.backend.sendTelegramCode(pasted) }
+    await Self.until { m.logins["telegram"]?.state == .password }
+    #expect(m.logins["telegram"]?.state == .password)
+    await m.answer("telegram") { try await m.backend.sendTelegramPassword("correct horse") }
+    await Self.until { m.logins["telegram"]?.state == .done }
+    #expect(m["telegram"]?.state == .connected)
+    // Again, with a wrong code: failed, Telegram's words as they are.
+    _ = await m.start("telegram", ["method": "phone", "phone": "+44 7700 900123"])
+    await Self.until { m.logins["telegram"]?.state == .code }
+    await m.answer("telegram") { try await m.backend.sendTelegramCode("00000") }
+    #expect(m.logins["telegram"]?.state == .failed && m.logins["telegram"]?.finished == true)
+    #expect(m.logins["telegram"]?.message == "That code is not right. Start again: Telegram sends a new code")
+    // A code for a sign-in that is not waiting for one: the server's 409, shown.
+    await m.answer("telegram") { try await m.backend.sendTelegramCode("12345") }
+    #expect(m.errors["telegram"]?.isEmpty == false)
   }
 
   @Test @MainActor func googleTakesTheRedirectsCodeOnce() async throws {

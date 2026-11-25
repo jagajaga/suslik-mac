@@ -76,7 +76,7 @@ public struct Connection: Hashable, Sendable, Identifiable {
 /// A sign-in, running or just finished (`Login`).
 public struct ConnectLogin: Hashable, Sendable {
   public enum State: String, Sendable {
-    case starting, openURL = "open_url", qr, password, waiting, done, failed, cancelled
+    case starting, openURL = "open_url", qr, code, password, waiting, done, failed, cancelled
   }
   public var id: String
   public var state: State
@@ -194,6 +194,27 @@ public enum ConnectFormat {
     return !parts.isEmpty && matches(out, numbersPattern) ? out : nil
   }
 
+  // feature: connect.telegram
+  /// A phone number for Telegram's sign-in as he types it ("+44 7700 900123", "+7 (916) 123-45-67"): "+" and its
+  /// digits, nil unless it has 7 to 15 digits and nothing but spaces, dashes, dots and brackets between them.
+  public static func telegramPhone(_ s: String) -> String? {
+    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard t.allSatisfy({ ($0.isASCII && $0.isNumber) || " -.()+".contains($0) }), t.filter({ $0 == "+" }).count <= 1,
+          !t.contains("+") || t.hasPrefix("+") else { return nil }
+    let digits = t.filter { $0.isASCII && $0.isNumber }
+    return (7...15).contains(digits.count) ? "+" + digits : nil
+  }
+
+  /// The login code Telegram sent, from what he typed or pasted ("12345", "Login code: 12345. Do not give this
+  /// code to anyone…"): the first run of 5 or 6 digits, alone (not part of a longer number); nil when there is none.
+  public static func telegramCode(_ s: String) -> String? {
+    var runs: [String] = [], run = ""
+    for ch in s + " " {
+      if ch.isASCII && ch.isNumber { run.append(ch) } else { if !run.isEmpty { runs.append(run) }; run = "" }
+    }
+    return runs.first { (5...6).contains($0.count) }
+  }
+
   public static func validEmail(_ s: String) -> Bool {
     matches(s.trimmingCharacters(in: .whitespaces), #"^[^@\s]+@[^@\s]+\.[^@\s]+$"#)
   }
@@ -254,7 +275,7 @@ public extension SectionsBackend {
   }
 
   /// Starts a sign-in: [body] per connection (google `{label, redirectUri}`, whatsapp `{email, numbers}`, bot `{token}`,
-  /// telegram and tailnet `{}`).
+  /// telegram `{}` for the QR code or `{method: "phone", phone}`, tailnet `{}`).
   func startConnectLogin(_ id: String, _ body: [String: String] = [:]) async throws -> ConnectLogin {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/\(Self.connectId(id))/login", query: [], body: JSONBody.data(body)))
   }
@@ -275,6 +296,11 @@ public extension SectionsBackend {
   /// The `oauth_token` cookie Google set in the WhatsApp sign-in's web view.
   func sendWhatsAppToken(_ token: String) async throws -> ConnectLogin {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/whatsapp/token", query: [], body: JSONBody.data(["token": token])))
+  }
+
+  /// The login code Telegram sent to the Telegram app or by SMS (its digits).
+  func sendTelegramCode(_ code: String) async throws -> ConnectLogin {
+    try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/telegram/code", query: [], body: JSONBody.data(["code": code])))
   }
 
   /// The Telegram account's two-step password.

@@ -35,6 +35,39 @@ import Testing
     }
   }
 
+  /// Telegram by phone number (feature: connect.telegram): the number form, the code, and a failure, whose reason is
+  /// drawn in the failure colour with Start Again.
+  @Test func telegramByPhoneDrawsEachStep() async throws {
+    let (m, demo) = await Self.model()
+    func red(_ rep: NSBitmapImageRep) -> Int {
+      var n = 0
+      for y in stride(from: 0, to: rep.pixelsHigh, by: 1) {
+        for x in stride(from: 0, to: rep.pixelsWide, by: 1) {
+          guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+          if c.redComponent > 0.55 && c.greenComponent < 0.35 && c.blueComponent < 0.35 { n += 1 }
+        }
+      }
+      return n
+    }
+    let size = NSSize(width: 440, height: 420)
+    await demo.showConnectLogin("telegram", "none")
+    let phone = try #require(await Offscreen.draw(TelegramConnectSheet(model: m, close: {}, phone: true).frame(maxHeight: .infinity, alignment: .top), size: size))
+    #expect(Offscreen.ink(phone, in: CGRect(x: 20, y: 50, width: 400, height: 120)) > 0.01, "the number form")
+    await demo.showConnectLogin("telegram", "code")
+    await m.load()
+    #expect(m.login("telegram")?.state == .code)
+    let code = try #require(await Offscreen.draw(TelegramConnectSheet(model: m, close: {}).frame(maxHeight: .infinity, alignment: .top), size: size))
+    #expect(Offscreen.ink(code, in: CGRect(x: 20, y: 50, width: 400, height: 120)) > 0.01, "the code step")
+    #expect(red(code) == 0, "no failure drawn while the code is asked for")
+    await demo.showConnectLogin("telegram", "failed")
+    await m.load()
+    #expect(m.login("telegram")?.state == .failed)
+    let failed = try #require(await Offscreen.draw(TelegramConnectSheet(model: m, close: {}, byPhone: true).frame(maxHeight: .infinity, alignment: .top), size: size))
+    #expect(red(failed) > 40, "Telegram's reason, in the failure colour")
+    // The failure stays on the screen: the sheet did not start a new sign-in over it.
+    #expect(m.login("telegram")?.state == .failed)
+  }
+
   /// The server's sentence is shown unless it repeats the badge (in English too: the server's words are English) or
   /// only names the keys the Set buttons under it name.
   @Test func theDetailIsShownWhenItSaysMore() {
