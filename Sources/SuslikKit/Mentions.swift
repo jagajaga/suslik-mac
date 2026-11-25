@@ -132,24 +132,40 @@ public extension SectionsBackend {
   }
 }
 
-/// A leading type prefix of the query ("meeting:", "m:", "встреча:"), as the gateway reads it.
+/// A leading type prefix of the query ("meeting:", "m:", "встр:"), as the gateway reads it (src/mentions.js): the type's
+/// id, or the start of the type's own name as the picker's chips show it in one of the app's languages ("Meetings",
+/// "Встречи"), when no other type's name starts so.
 public enum MentionQuery {
-  /// The gateway's table (src/mentions.js PREFIXES).
-  static let prefixes: [String: [String]] = [
-    "person": ["person", "people", "p", "who", "человек", "люди", "кто", "ч"],
-    "meeting": ["meeting", "meetings", "m", "call", "встреча", "встречи", "созвон", "в"],
-    "chat": ["chat", "chats", "c", "чат", "чаты"],
-    "file": ["file", "files", "f", "doc", "файл", "файлы", "ф"],
-    "note": ["note", "notes", "n", "заметка", "заметки", "з"],
-    "folder": ["folder", "folders", "папка", "папки"],
-    "inbox": ["inbox", "входящие", "уведомление"],
-  ]
-  static let aliases: [String: String] = Dictionary(uniqueKeysWithValues: prefixes.flatMap { t, ws in ws.map { ($0, t) } })
+  /// The chips' names of the types: the keys of the app's strings (Localizable.xcstrings), as MentionPicker shows them.
+  public static let titleKeys: [String: String] = ["person": "People", "meeting": "Meetings", "chat": "Chats", "file": "Files",
+                                                   "note": "Notes", "folder": "Folders", "inbox": "Inbox"]
 
-  public static func split(_ q: String) -> (type: String?, text: String) {
+  /// Each type's names in every language the app has strings for (its .lproj folders), nothing else.
+  public static let names: [String: [String]] = {
+    let bundles = Bundle.main.localizations.compactMap { Bundle.main.path(forResource: $0, ofType: "lproj").flatMap(Bundle.init(path:)) }
+    return titleKeys.mapValues { key in
+      var all = [key]
+      for b in bundles {
+        let s = b.localizedString(forKey: key, value: key, table: nil)
+        if !all.contains(s) { all.append(s) }
+      }
+      return all
+    }
+  }()
+
+  /// The type `head` names, or nil: a type id, else the type whose name alone starts with it.
+  public static func type(_ head: String, names: [String: [String]] = names) -> String? {
+    let w = head.trimmingCharacters(in: .whitespaces).lowercased()
+    guard !w.isEmpty else { return nil }
+    if MentionRef.types.contains(w) { return w }
+    let hits = Set(names.filter { $0.value.contains { $0.lowercased().hasPrefix(w) } }.keys)
+    return hits.count == 1 ? hits.first : nil
+  }
+
+  public static func split(_ q: String, names: [String: [String]] = names) -> (type: String?, text: String) {
     guard let colon = q.firstIndex(of: ":") else { return (nil, q) }
-    let head = q[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-    guard !head.isEmpty, head.allSatisfy(\.isLetter), let t = aliases[head] else { return (nil, q) }
+    let head = q[..<colon].trimmingCharacters(in: .whitespaces)
+    guard !head.isEmpty, head.allSatisfy(\.isLetter), let t = type(head, names: names) else { return (nil, q) }
     return (t, String(q[q.index(after: colon)...]).trimmingCharacters(in: .whitespaces))
   }
 }

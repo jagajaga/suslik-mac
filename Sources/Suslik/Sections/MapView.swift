@@ -64,7 +64,7 @@ struct MeetingsMap: View {
                 ForEach(p.points) { m in
                   Button { NotificationCenter.default.post(name: .suslikShow, object: "meeting:\(m.id)") } label: {
                     HStack {
-                      Text(MeetingLook.emoji(m.title, id: m.id))
+                      Text(m.emoji)
                       Text(m.title).lineLimit(1)
                       Spacer()
                       Text(When.short(m.start)).font(.caption).foregroundStyle(.secondary)

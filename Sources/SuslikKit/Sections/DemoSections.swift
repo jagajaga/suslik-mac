@@ -117,8 +117,13 @@ public actor DemoSections {
     return voiceName(voice) ?? "Speaker \(speaker + 1)"
   }
 
+  /// The picture each demo meeting's summary chose (Meeting Sync's `emoji`); one still processing has none yet.
+  static let emoji: [String: String] = ["rec_coffee": "☕", "rec_pitch": "🚀", "rec_kickoff": "🗓️", "rec_bank": "🗂️", "rec_hiring": "🧑‍💼",
+                                        "rec_design": "🎨"]
+
   private func recordingRow(_ r: Rec) -> [String: Any] {
     var o: [String: Any] = ["id": r.id, "filename": r.filename, "status": r.status, "meeting_start": DemoSections.stamp(r.start), "duration_s": r.duration]
+    if r.status == "done", let e = DemoSections.emoji[r.id] { o["emoji"] = e }
     if let title = r.title { o["title"] = title }
     if let s = r.stage { o["stage"] = s }
     if let p = r.place {

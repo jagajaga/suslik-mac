@@ -217,7 +217,8 @@ struct RecordingPage: View {
   private func header(compact: Bool) -> some View {
     HStack(alignment: .center, spacing: 14) {
       let title = detail?.title ?? row?.displayTitle ?? ""
-      Badge(text: MeetingLook.emoji(title, id: id), color: MeetingLook.color(title, id: id), size: 48, emoji: true)
+      let picture = detail?.emoji ?? row?.picture
+      Badge(text: MeetingLook.emoji(picture, id: id), color: MeetingLook.color(picture, id: id), size: 48, emoji: true)
       VStack(alignment: .leading, spacing: 3) {
         Text(title).font(.title2.weight(.semibold)).lineLimit(compact ? 2 : 1).textSelection(.enabled)
         // (Its wish for one long line does not decide which form the buttons take.)

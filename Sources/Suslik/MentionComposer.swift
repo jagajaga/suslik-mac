@@ -620,17 +620,9 @@ struct MentionPicker: View {
     .lineLimit(1)
   }
 
+  /// The chip's name of a type ("People"), in the app's language: the names a typed prefix is read against too.
   nonisolated static func typeTitle(_ type: String) -> String {
-    switch type {
-    case "person": String(localized: "People")
-    case "meeting": String(localized: "Meetings")
-    case "chat": String(localized: "Chats")
-    case "file": String(localized: "Files")
-    case "note": String(localized: "Notes")
-    case "folder": String(localized: "Folders")
-    case "inbox": String(localized: "Inbox")
-    default: type
-    }
+    MentionQuery.titleKeys[type].map { String(localized: String.LocalizationValue($0)) } ?? type
   }
 
   nonisolated static func icon(_ type: String) -> String {

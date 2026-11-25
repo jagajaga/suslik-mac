@@ -41,10 +41,31 @@ struct DemoFind {
     return out
   }
 
-  static let cyr: [Character: String] = ["а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z", "и": "i",
-    "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh",
-    "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya"]
-  static func latin(_ w: String) -> String { w.map { cyr[$0] ?? String($0) }.joined() }
+  /// Unicode's ways of writing a Cyrillic word in Latin letters (ICU's "Russian-Latin/BGN": "zhenya"; "Any-Latin":
+  /// "elena"), its letters and digits only, lower case: the gateway's search matches either spelling.
+  static let spellings: [StringTransform] = [StringTransform("Russian-Latin/BGN; Any-Latin; Latin-ASCII"), StringTransform("Any-Latin; Latin-ASCII")]
+  static func latin(_ w: String) -> [String] {
+    var out: [String] = []
+    for t in spellings {
+      guard let l = w.applyingTransform(t, reverse: false) else { continue }
+      let clean = String(l.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }).lowercased()
+      if !out.contains(clean) { out.append(clean) }
+    }
+    return out
+  }
+
+  /// Whether `term` spells `word` (or, as the last word, its start) in the other script.
+  static func sameSpelling(_ term: String, _ word: String, last: Bool) -> Bool {
+    let ts = latin(term), ws = latin(word)
+    if ts == [term] && ws == [word] { return false }
+    return ts.contains { tl in ws.contains { wl in tl == wl || (last && tl.count >= 3 && wl.hasPrefix(tl)) } }
+  }
+
+  /// Whether one of `name`'s spellings contains one of `part`'s.
+  static func spelledIn(_ name: String, _ part: String) -> Bool {
+    let ps = latin(part)
+    return latin(name).contains { n in ps.contains { n.contains($0) } }
+  }
 
   static let en = Array("qwertyuiop[]asdfghjkl;'zxcvbnm,.`"), ru = Array("йцукенгшщзхъфывапролджэячсмитьбюё")
   static func layout(_ w: String) -> String {
@@ -69,10 +90,7 @@ struct DemoFind {
     if last, term.count >= 2, word.hasPrefix(term) { return "prefix" }
     if term.count >= 4, word.count > term.count, word.hasPrefix(String(term.prefix(max(4, term.count - 2)))),
        word.count - term.count <= 3, term.unicodeScalars.first.map({ $0.value > 0x400 }) == true { return "stem" }
-    let tl = latin(term), wl = latin(word)
-    if tl != term || wl != word {
-      if tl == wl || (last && tl.count >= 3 && wl.hasPrefix(tl)) { return "translit" }
-    }
+    if sameSpelling(term, word, last: last) { return "translit" }
     let lay = layout(term)
     if lay != term, word == lay || (last && lay.count >= 3 && word.hasPrefix(lay)) { return "layout" }
     let n = term.count
@@ -140,7 +158,7 @@ struct DemoFind {
     for d in docs {
       if !wanted.isEmpty, !wanted.contains(d.type) { continue }
       if parsed.hasFile, !d.hasFile { continue }
-      if !parsed.people.isEmpty, !parsed.people.allSatisfy({ p in d.people.contains { $0.lowercased().contains(p) || DemoFind.latin($0.lowercased()).contains(DemoFind.latin(p)) } }) { continue }
+      if !parsed.people.isEmpty, !parsed.people.allSatisfy({ p in d.people.contains { $0.lowercased().contains(p) || DemoFind.spelledIn($0.lowercased(), p) } }) { continue }
       if !parsed.folders.isEmpty {
         guard let f = d.folder, let name = docs.first(where: { $0.type == "folder" && $0.extra["folderId"] as? Int64 == f })?.title.lowercased(),
               parsed.folders.allSatisfy({ name.contains($0) }) else { continue }
@@ -334,15 +352,16 @@ extension DemoFind {
     for (id, title, body) in inbox {
       docs.append(Doc(type: "inbox", kind: "inbox", ref: "inbox:\(id)", title: title, subtitle: nil, body: body, link: "suslik://inbox/\(id)", at: t - 3_600))
     }
+    // Each found by its name in either of the apps' languages (as they show it), no other words.
     let actions: [(String, String, String, String)] = [
-      ("new-chat", "New Chat", "suslik://chat/new", "create start новый чат"), ("new-folder", "New Folder", "suslik://folder/new", "create новая папка"),
-      ("inbox", "Inbox", "suslik://inbox", "notifications входящие"), ("meetings", "Meetings", "suslik://meetings", "recordings встречи"),
-      ("people", "People", "suslik://people", "contacts люди"), ("notes", "Notes", "suslik://notes", "vault obsidian заметки"),
-      ("files", "Files", "suslik://files", "attachments файлы"), ("settings", "Settings", "suslik://settings", "preferences настройки"),
-      ("settings-notifications", "Settings › Notifications", "suslik://settings/notifications", "уведомления"),
-      ("settings-appearance", "Settings › Appearance", "suslik://settings/appearance", "theme dark light оформление"),
-      ("settings-devices", "Settings › Devices", "suslik://settings/devices", "устройства"),
-      ("settings-updates", "Settings › Updates", "suslik://settings/updates", "sparkle version обновления"),
+      ("new-chat", "New Chat", "suslik://chat/new", "Новый чат"), ("new-folder", "New Folder", "suslik://folder/new", "Новая папка"),
+      ("inbox", "Inbox", "suslik://inbox", "Входящие"), ("meetings", "Meetings", "suslik://meetings", "Встречи"),
+      ("people", "People", "suslik://people", "Люди"), ("notes", "Notes", "suslik://notes", "Заметки"),
+      ("files", "Files", "suslik://files", "Файлы"), ("settings", "Settings", "suslik://settings", "Настройки"),
+      ("settings-notifications", "Settings › Notifications", "suslik://settings/notifications", "Настройки уведомлений"),
+      ("settings-appearance", "Settings › Appearance", "suslik://settings/appearance", "Оформление"),
+      ("settings-devices", "Settings › Devices", "suslik://settings/devices", "Устройства"),
+      ("settings-updates", "Settings › Updates", "suslik://settings/updates", "Обновления"),
     ]
     for (id, title, link, keys) in actions {
       docs.append(Doc(type: "action", kind: "action", ref: "action:\(id)", title: title, subtitle: nil, body: "", link: link, at: nil, keys: keys))
