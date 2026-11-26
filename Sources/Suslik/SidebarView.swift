@@ -172,16 +172,9 @@ struct FoldersView: View {
     }
     .listStyle(.sidebar)
     // Notes' sidebar: New Folder at the foot of the column, always there.
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      HStack {
-        Button { sheet = .new(chatIds: []) } label: { Label("New Folder", systemImage: "plus.circle") }
-          .buttonStyle(.borderless)
-          .foregroundStyle(.secondary)
-          .help("New folder (⌥⌘N)")
-        Spacer()
-      }
-      .padding(.horizontal, 14).padding(.vertical, 10)
-    }
+    .columnFooter(ColumnFooterButton(title: String(localized: "New Folder"), icon: "plus.circle", help: String(localized: "New folder (⌥⌘N)")) {
+      sheet = .new(chatIds: [])
+    })
     .sheet(item: $sheet) { mode in
       FolderSheet(store: store, mode: mode) { f in place = .folder(f.id) }
     }
@@ -214,6 +207,41 @@ struct FoldersView: View {
   }
 }
 
+/// A column's action at its foot, always there (Notes' New Folder): quiet and borderless, its symbol and its words. The
+/// folders' New Folder and Memory's Connections… are this one.
+struct ColumnFooterButton: View {
+  let title: String
+  let icon: String
+  let help: String
+  let action: () -> Void
+
+  var body: some View {
+    HStack {
+      Button(action: action) { Label(title, systemImage: icon) }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .help(help)
+      Spacer()
+    }
+    .padding(.horizontal, 14).padding(.vertical, 10)
+  }
+}
+
+extension View {
+  /// [footer] under the column, in a row of its own: the list ends above it. (As a safe-area inset the sidebar's list
+  /// still drew its last rows under it: "Personal" under New Folder once Memory made the list taller, at 900x640.)
+  @ViewBuilder func columnFooter(_ footer: ColumnFooterButton?) -> some View {
+    if let footer {
+      VStack(spacing: 0) {
+        self
+        footer
+      }
+    } else {
+      self
+    }
+  }
+}
+
 struct FolderRow: View {
   let title: String
   let icon: String?
@@ -223,6 +251,8 @@ struct FolderRow: View {
   /// Work going on in this place (voices being named): a small spinner at the row's end, as Mail shows a mailbox it
   /// is busy with, and what it does as the row's tooltip.
   var busy: String? = nil
+  /// The name its title is measured by in `--captures` (TextContrast), when it is.
+  var probe: String? = nil
 
   // A sidebar label as in Mail: the system tints the symbol with the accent colour and draws the count.
   var body: some View {
@@ -238,7 +268,7 @@ struct FolderRow: View {
 
   @ViewBuilder private var row: some View {
     let label = Label {
-      Text(title).lineLimit(1)
+      Text(title).lineLimit(1).contrastProbe(probe)
     } icon: {
       if let emoji, !emoji.isEmpty { Text(emoji) } else if let icon { Image(systemName: icon) }
     }

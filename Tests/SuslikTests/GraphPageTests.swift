@@ -255,6 +255,7 @@ import Testing
     g.showPerson("p_marcus")
     g.showIntro(to: "p_jan")
     for t in GraphTab.allCases { await g.load(t) }
+    await g.loadHealth()
     try await Self.shoot(sections, into: dir, prefix: "demo")
     if let fx = ProcessInfo.processInfo.environment["SUSLIK_GRAPH_FIXTURES"] {
       func data(_ n: String) -> Data? { FileManager.default.contents(atPath: "\(fx)/\(n).json") }
@@ -325,7 +326,7 @@ import Testing
         w.setContentSize(size)
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         for (targets, shot) in [(["graph-path:p_jan"], "intro"), (["graphs:pulse"], "pulse"), (["graphs:circles", "graph-pick:p_anna"], "circles-picked"),
-                                (["graph-person:p_marcus"], "person"), (["graphs:meetings"], "meetings"), (["graphs:health"], "health")] {
+                                (["graph-person:p_marcus"], "person"), (["graphs:meetings"], "meetings"), (["memory:health"], "memory-health")] {
           for t in targets {
             NotificationCenter.default.post(name: .suslikShow, object: t)
             try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -347,7 +348,7 @@ import Testing
         for t in GraphTab.allCases {
           sections.graphs.tab = t
           let page = GraphsDetail(sections: sections).environment(sections)
-          let rep = await Offscreen.draw(page, size: NSSize(width: width, height: t == .health ? 1100 : 700), look: look, settle: 1.2)
+          let rep = await Offscreen.draw(page, size: NSSize(width: width, height: 700), look: look, settle: 1.2)
           try Offscreen.write(rep, "\(dir)/\(prefix)-\(t.rawValue)-\(Int(width))-\(name).png")
         }
       }

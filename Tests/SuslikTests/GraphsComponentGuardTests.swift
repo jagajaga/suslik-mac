@@ -2,15 +2,15 @@ import Foundation
 import Testing
 
 /// The Graphs section has one card (GraphCard) and one floating panel (GraphPanel): every list, legend, details and
-/// control is drawn in them. This fails when a Graphs view draws its own rounded box or glass (restyling copies one at
-/// a time leaves some behind). feature: graphs
+/// control is drawn in them, and the Memory page's cards are GraphCard too. This fails when a Graphs or Memory view draws
+/// its own rounded box or glass (restyling copies one at a time leaves some behind). feature: graphs, memory.page
 @Suite struct GraphsComponentGuardTests {
   static let shapes = [".glassEffect(", "RoundedRectangle(cornerRadius", ".background(.regularMaterial", ".background(.thinMaterial", "Capsule().fill("]
   static let owners = ["struct GraphCard<", "struct GraphPanel<", "struct GraphDot:", "struct GraphTag:"]
 
   @Test func oneCardOnePanel() throws {
     let files = try SelectionSummaryGuardTests.swiftFiles()
-      .filter { $0.lastPathComponent.hasPrefix("Graph") }
+      .filter { $0.lastPathComponent.hasPrefix("Graph") || $0.lastPathComponent.hasPrefix("Memory") }
       .map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8).components(separatedBy: "\n")) }
     #expect(files.count >= 5, "the Graphs views: \(files.map(\.0))")
     var own: [String] = []
@@ -26,7 +26,8 @@ import Testing
     #expect(definitions == Self.owners.count)
     #expect(own.isEmpty, "Use GraphCard or GraphPanel:\n\(own.joined(separator: "\n"))")
     // The pages are built from them.
-    for (name, uses) in [("GraphsView.swift", ["GraphPanel", "GraphCard"]), ("GraphLists.swift", ["GraphCard"])] {
+    for (name, uses) in [("GraphsView.swift", ["GraphPanel", "GraphCard"]), ("GraphLists.swift", ["GraphCard"]),
+                         ("MemoryView.swift", ["GraphCard"]), ("MemoryHealth.swift", ["GraphCard"])] {
       let lines = try #require(files.first { $0.0 == name }?.1)
       for u in uses {
         #expect(lines.contains { ($0.contains(u + "(") || $0.contains(u + " {")) && !$0.contains("struct ") }, "\(name) uses \(u)")

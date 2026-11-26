@@ -4,7 +4,7 @@ import SuslikKit
 
 /// The sections beside the chats, as sidebar places (Mail's layout: the place, its list, the item).
 enum SectionPlace: String, CaseIterable, Hashable {
-  case inbox, meetings, people, graphs, notes, map
+  case inbox, meetings, people, graphs, memory, notes, map
 
   var title: String {
     switch self {
@@ -12,6 +12,7 @@ enum SectionPlace: String, CaseIterable, Hashable {
     case .meetings: String(localized: "Meetings")
     case .people: String(localized: "People")
     case .graphs: String(localized: "Graphs")
+    case .memory: String(localized: "Memory")
     case .notes: String(localized: "Notes")
     case .map: String(localized: "Map")
     }
@@ -23,6 +24,7 @@ enum SectionPlace: String, CaseIterable, Hashable {
     case .meetings: "waveform"
     case .people: "person.2"
     case .graphs: "point.3.connected.trianglepath.dotted"
+    case .memory: "brain"
     case .notes: "note.text"
     case .map: "map"
     }
@@ -71,6 +73,8 @@ final class Sections {
   var namingSheet: NamingSheetTarget?
   /// The Graphs section (owner only). feature: graphs
   let graphs: GraphsModel
+  /// The Memory page's part picked in its list (the page scrolls to it). feature: memory.page
+  var memoryPart: MemoryPart?
 
   /// A naming as the naming sheet starts it: shown at once, and its progress sheet over the page once the naming
   /// sheet has gone (as the phone opens its progress sheet after a pick).
@@ -348,7 +352,8 @@ final class Sections {
 
   /// `.suslikShow` targets of the sections: "inbox[:<id>]", "meeting:<id>[:<tab>]", "meetings", "person:<id>", "people",
   /// "voices", "note:<path>", "workspace:<path>", "notes", "map", "graphs[:<view>]", "graph-person:<id>", "graph-path:<id>",
-  /// "graph-pick:<node id>" (the demo captures). The place to show, or nil when the target is not one of these.
+  /// "graph-pick:<node id>" (the demo captures), "memory[:<part>]" (and "graphs:health", Data Health's old place). The
+  /// place to show, or nil when the target is not one of these.
   func show(_ target: String) -> SectionPlace? {
     let kind = target.split(separator: ":", maxSplits: 1).first.map(String.init) ?? target
     let rest = target.count > kind.count + 1 ? String(target.dropFirst(kind.count + 1)) : nil
@@ -404,8 +409,13 @@ final class Sections {
     case "map":
       if let rest { mapPlace = rest }
       return .map
+    // feature: memory.page
+    case "memory":
+      memoryPart = rest.flatMap(MemoryPart.init(rawValue:)) ?? memoryPart
+      return .memory
     // feature: graphs
     case "graphs":
+      if rest == "health" { memoryPart = .health; return .memory }
       if let rest, let t = GraphTab(rawValue: rest) { graphs.tab = t }
       return .graphs
     case "graph-person":

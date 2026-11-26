@@ -315,6 +315,16 @@
         }
       }
     },
+    "%@ needs a key": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: нужен ключ"
+          }
+        }
+      }
+    },
     "%@ of your weekly limit": {
       "localizations": {
         "ru": {
@@ -2453,6 +2463,16 @@
         }
       }
     },
+    "%lld of %lld on": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включено: %lld из %lld"
+          }
+        }
+      }
+    },
     "%lld of %lld people": {
       "localizations": {
         "en": {
@@ -3177,6 +3197,16 @@
         }
       }
     },
+    "%lld to look at": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Посмотреть: %lld"
+          }
+        }
+      }
+    },
     "%lld topics": {
       "localizations": {
         "en": {
@@ -3860,6 +3890,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Аккаунты"
+          }
+        }
+      }
+    },
+    "Accounts and their sign-ins are in Settings ▸ Connections.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунты и вход в них — в Настройках ▸ Подключения."
           }
         }
       }
@@ -5916,6 +5956,16 @@
         }
       }
     },
+    "Connect your accounts: what Suslik imports from them, and how fresh it is, shows here.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите аккаунты: здесь будет видно, что Суслик из них импортирует и насколько это свежее."
+          }
+        }
+      }
+    },
     "Connect your phone": {
       "localizations": {
         "ru": {
@@ -5982,6 +6032,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "На этом сервере подключения недоступны."
+          }
+        }
+      }
+    },
+    "Connections…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключения…"
           }
         }
       }
@@ -10548,6 +10608,16 @@
         }
       }
     },
+    "Memory": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Память"
+          }
+        }
+      }
+    },
     "Memory import": {
       "localizations": {
         "ru": {
@@ -10936,6 +11006,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нужен ключ"
+          }
+        }
+      }
+    },
+    "Needs the %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен ключ: %@"
           }
         }
       }
@@ -12090,12 +12170,32 @@
         }
       }
     },
+    "Nothing in memory yet": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В памяти пока ничего нет"
+          }
+        }
+      }
+    },
     "Nothing is always allowed: every change asks you.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Ничего не разрешено навсегда: каждое изменение спрашивает вас."
+          }
+        }
+      }
+    },
+    "Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Из выключенного источника ничего не импортируется и на него ничего не тратится. Ваш лимит начнёт действовать, когда вы его включите."
           }
         }
       }
@@ -12516,6 +12616,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть чат"
+          }
+        }
+      }
+    },
+    "Open Connections…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть подключения…"
           }
         }
       }
@@ -15654,6 +15764,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Настройка Суслика"
+          }
+        }
+      }
+    },
+    "Settings ▸ Connections: the accounts Suslik signs in to": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки ▸ Подключения: аккаунты, в которые входит Суслик"
           }
         }
       }

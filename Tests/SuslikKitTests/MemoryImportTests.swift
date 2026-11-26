@@ -66,6 +66,7 @@ import Testing
       #expect(m.shown, "\(d)")
       switch d {
       case .importingAPIKey: #expect(m.state == .importing && m.ai == .apiKey && m.usdLeft == 172.4 && m.secondsLeft == 5_184_000)
+      case .importingGmail: #expect(m.state == .importing && m.sources.map(\.id) == ["gmail"] && m.left == 1200)
       case .pausedByCap:
         #expect(m.state == .paused && m.pausedReason == .cap)
         #expect(cal.dateComponents([.day, .hour], from: m.pausedUntil!) == DateComponents(day: 25, hour: 19))

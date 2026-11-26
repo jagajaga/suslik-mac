@@ -2,7 +2,7 @@ import SwiftUI
 import SuslikKit
 
 /// What the first column shows: chats (all, or one folder), the starred messages, every file, the AI's folder
-/// suggestions, or one of the sections (Inbox, Meetings, People, Notes, Map).
+/// suggestions, or one of the sections (Inbox, Meetings, People, Graphs, Memory, Notes, Map).
 enum Place: Hashable {
   case all, folder(Int64), favourites, files, suggestions, archive
   case section(SectionPlace)
@@ -65,7 +65,10 @@ struct RootView: View {
       .modifier(ChatSelectionHandler(store: store, chosen: $chosen, selection: $selection, place: $place))
       .environment(sections)
       .task { await sections.loadInbox() }
-      .task { await sections.graphs.checkAvailable() }
+      // Graphs' place in the sidebar, and the Memory badge's answers (feature: memory.page): the import and the
+      // connections every minute, data health every five.
+      .task { await sections.followMemory() }
+      .task(id: store.session.token) { await MemoryImportFeed.shared.follow(store.backend, account: store.session.token) }
       .onChange(of: store.live) { _, live in if live { Task { await sections.loadInbox() } } }
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
       .onChange(of: inspector) { _, new in inspectorBeside = new.flatMap { t in shownChat.map { (t, $0.id) } } }
@@ -304,6 +307,7 @@ struct RootView: View {
     case .suggestions: let n = store.reviewCount; return String(localized: "\(n) to decide")
     case .archive: let n = store.archived.count; return n == 0 ? "" : String(localized: "\(n) chats")
     case .section(.inbox): let n = sections.inboxUnread; return n == 0 ? "" : String(localized: "\(n) unread")
+    case .section(.memory): let n = sections.memoryOverview.badge; return n == 0 ? "" : String(localized: "\(n) to look at")
     case .section: return ""
     default: let n = store.unread(inFolder: place.folderId); return n == 0 ? "" : String(localized: "\(n) unread")
     }

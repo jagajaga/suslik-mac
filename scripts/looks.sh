@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One capture run of the bundled app in demo mode: scripts/looks.sh LOOK SIZE [LANG]
 #   LOOK light|dark, SIZE 1180x780, LANG en|ru  ->  out/screenshots/LOOK-SIZE[-LANG]/*.png and log.txt
-#   LOOKS_CAPTURES=live|counts|graphs|login|memory-import|connections|import: only that set (the app's --captures), in out/screenshots/LOOK-SIZE[-LANG]-SET
+#   LOOKS_CAPTURES=live|counts|graphs|login|memory|memory-import|connections|import: only that set (the app's --captures), in out/screenshots/LOOK-SIZE[-LANG]-SET
 # The run is red unless the app reached its last capture (it logs "captures done"): a run cut short by the time
 # limit, a hang or a crash must not pass as a quietly smaller set of pictures. LOOKS_LIMIT is the limit in seconds.
 set -euo pipefail

@@ -1,0 +1,74 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import Suslik
+@testable import SuslikKit
+
+/// Memory, its own place in the sidebar (feature: memory.page), drawn offscreen against the demo server: the page draws
+/// its words at a narrow and a wide detail column, light and dark (`SUSLIK_SNAPSHOTS=DIR swift test --filter
+/// MemoryPageTests` writes them); the place sits among the sections with its badge; old and new links land on it.
+@MainActor @Suite(.serialized) struct MemoryPageTests {
+  /// The demo's store and sections with the Memory page's three answers in: Gmail importing, Telegram and WhatsApp
+  /// offered, two graph sources behind.
+  static func demo() async -> (Store, Sections) {
+    let (store, sections) = await GraphPageTests.demo()
+    // As the window follows it, under the demo's account: a window another test opens (the same account) then keeps it
+    // rather than starting it afresh.
+    let feed = MemoryImportFeed.shared
+    let follow = Task { await feed.follow(store.backend, account: store.session.token) }
+    for _ in 0..<200 where feed.status == nil || feed.connections == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+    follow.cancel()
+    await sections.graphs.checkAvailable()
+    await sections.graphs.loadHealth()
+    return (store, sections)
+  }
+
+  @Test func pagesDrawTheirWords() async throws {
+    let (_, sections) = await Self.demo()
+    #expect(sections.memoryOverview.memoryImport?.state == .importing)
+    #expect(sections.memoryOverview.sources.map(\.id) == ["telegram", "whatsapp", "gmail", "meetings"])
+    let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
+    if let dir { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
+    for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+      for width in [560, 900] as [CGFloat] {
+        let page = MemoryPage(sections: sections).environment(sections)
+        let rep = try #require(await Offscreen.draw(page, size: NSSize(width: width, height: 1400), look: look, settle: 1.2))
+        if let dir { try Offscreen.write(rep, "\(dir)/memory-page-\(Int(width))-\(name).png") }
+        // The import's card at the top, the sources' card under it, data health further down.
+        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 20, width: width - 48, height: 120)) > 0.01, "\(name) \(width): the import")
+        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 200, width: width - 48, height: 200)) > 0.01, "\(name) \(width): the sources")
+        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 560, width: width - 48, height: 400)) > 0.01, "\(name) \(width): data health")
+      }
+      let list = try #require(await Offscreen.draw(MemoryList(sections: sections).environment(sections), size: NSSize(width: 300, height: 400), look: look, settle: 0.8))
+      if let dir { try Offscreen.write(list, "\(dir)/memory-list-\(name).png") }
+      #expect(Offscreen.ink(list, in: CGRect(x: 16, y: 10, width: 268, height: 150)) > 0.01, "\(name): the parts")
+      let sidebar = FoldersView(store: sections.store, place: .constant(.section(.memory))).environment(sections)
+      let side = try #require(await Offscreen.draw(sidebar, size: NSSize(width: 220, height: 640), look: look, settle: 1))
+      if let dir { try Offscreen.write(side, "\(dir)/memory-sidebar-\(name).png") }
+    }
+  }
+
+  /// Memory is a section of its own, after Graphs, always there; its badge is the page's count of things to look at,
+  /// and the list's parts share it out.
+  @Test func theSidebarHasMemoryWithItsBadge() async {
+    #expect(SectionPlace.allCases.map(\.rawValue) == ["inbox", "meetings", "people", "graphs", "memory", "notes", "map"])
+    #expect(SectionPlace.memory.title == "Memory" && SectionPlace.memory.icon == "brain")
+    let (_, sections) = await Self.demo()
+    let o = sections.memoryOverview
+    #expect(o.badge == 2)
+    let parts = MemoryList.parts(o, health: true)
+    #expect(parts == [.importing, .sources, .health])
+    #expect(parts.map { MemoryList.count($0, o) } == [0, 0, 2])
+    #expect(parts.map { MemoryList.count($0, o) }.reduce(0, +) == o.badge)
+  }
+
+  /// suslik://memory, the page's parts, and Data Health's old place in Graphs all open Memory.
+  @Test func linksLandOnMemory() async throws {
+    let (_, sections) = await Self.demo()
+    #expect(sections.show(try #require(DeepLink(string: "suslik://memory")).showTarget) == .memory)
+    #expect(sections.show("memory:sources") == .memory && sections.memoryPart == .sources)
+    #expect(sections.show("graphs:health") == .memory && sections.memoryPart == .health)
+    #expect(sections.show("graphs:pulse") == .graphs && sections.graphs.tab == .pulse)
+    #expect(!GraphTab.allCases.map(\.rawValue).contains("health"), "Data Health is Memory's, not a second copy in Graphs")
+  }
+}

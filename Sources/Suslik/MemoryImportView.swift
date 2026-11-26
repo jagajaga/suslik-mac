@@ -2,9 +2,9 @@ import SwiftUI
 import SuslikKit
 
 // feature: memory.import
-/// The memory import's status, the one look for it wherever it shows (Settings ▸ Account, Graphs ▸ Data Health): what it
-/// is doing in a line, a bar of done/total, how much is left in time and money, why and until when it is paused, the cap
-/// he chose. No container of its own: the host puts it in its Form section or card (MemoryImportGuardTests).
+/// The memory import's status, the one look for it (on the Memory page, feature: memory.page): what it is doing in a
+/// line, a bar of done/total, how much is left in time and money, why and until when it is paused, the cap he chose. No
+/// container of its own: the host puts it in its card (MemoryImportGuardTests).
 struct MemoryImportStatus: View {
   let status: MemoryImport
   var now = Date()
@@ -18,8 +18,9 @@ struct MemoryImportStatus: View {
           .font(.headline)
           .foregroundStyle(status.state == .off ? .secondary : .primary)
           .fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("memory import headline")
           .frame(maxWidth: .infinity, alignment: .leading)
-        if let p = t.percent { Text(p).font(.callout).monospacedDigit().foregroundStyle(.secondary) }
+        if let p = t.percent { Text(p).font(.callout).monospacedDigit().foregroundStyle(SecretsBadge.quietText).contrastProbe("memory import percent") }
       }
       if let f = t.bar {
         ProgressView(value: f)
@@ -27,16 +28,31 @@ struct MemoryImportStatus: View {
           .accessibilityLabel(Text(t.headline))
           .accessibilityValue(Text(t.progress ?? ""))
       }
-      if let p = t.progress { line(p, font: .callout) }
-      if let c = t.cap { line(c, font: .caption) }
-      if let s = t.sources { line(s, font: .caption) }
+      if let p = t.progress { line(p, font: .callout, probe: "progress") }
+      if let c = t.cap { line(c, font: .caption, probe: "cap") }
+      if let s = t.sources { line(s, font: .caption, probe: "sources") }
     }
     .padding(.vertical, 2)
   }
 
-  /// A detail line; when it wraps, it wraps after a "·", never before one (a line does not start with the separator).
-  private func line(_ text: String, font: Font) -> some View {
-    Text(text.replacingOccurrences(of: " · ", with: "\u{00A0}· ")).font(font).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+  /// The import in a few words, for the Memory list's line under "Memory import": "Importing · 28%", "Paused · 28%".
+  static func summary(_ status: MemoryImport) -> String {
+    let t = MemoryImportText(status: status)
+    switch status.state {
+    case .importing: return [String(localized: "Importing"), t.percent].compactMap { $0 }.joined(separator: " · ")
+    case .paused: return [String(localized: "Paused"), t.percent].compactMap { $0 }.joined(separator: " · ")
+    case .done: return String(localized: "Imported")
+    case .waiting, .off: return t.headline
+    }
+  }
+
+  /// A detail line; when it wraps, it wraps after a "·", never before one (a line does not start with the separator),
+  /// and a short part stays whole ("about 2 months" / "left" read as two thoughts, at 900x640).
+  /// In the page's second-rank grey (SecretsBadge.quietText): the system's secondary read under 4.5:1 on a light card.
+  private func line(_ text: String, font: Font, probe: String) -> some View {
+    let parts = text.components(separatedBy: " · ").map { $0.count <= 28 ? $0.replacingOccurrences(of: " ", with: "\u{00A0}") : $0 }
+    return Text(parts.joined(separator: "\u{00A0}· ")).font(font).foregroundStyle(SecretsBadge.quietText).monospacedDigit()
+      .fixedSize(horizontal: false, vertical: true).contrastProbe("memory import \(probe)")
       .frame(maxWidth: .infinity, alignment: .leading)
   }
 
@@ -196,19 +212,22 @@ struct MemoryImportText {
     }
   }
 
-  func source(_ id: String) -> String {
+  func source(_ id: String) -> String { Self.name(id, bundle: b, locale: l) }
+
+  /// A source by its import id: "Telegram", "Gmail", "Meetings" (the Memory page's rows say it so too).
+  static func name(_ id: String, bundle: Bundle = .main, locale: Locale = .current) -> String {
     switch id {
     case "telegram": "Telegram"
     case "whatsapp": "WhatsApp"
     case "gmail": "Gmail"
-    case "meetings": String(localized: "Meetings", bundle: b, locale: l)
+    case "meetings": String(localized: "Meetings", bundle: bundle, locale: locale)
     default: id.prefix(1).uppercased() + id.dropFirst()
     }
   }
 }
 
-/// The server's answer, kept fresh while a view that shows it is on screen: fetched when it appears, then every
-/// minute (it is cheap). One for the app, so Settings and Data Health say the same thing.
+/// The server's answer, kept fresh while the main window is open (the sidebar's Memory badge reads it): fetched at
+/// once, then every minute (it is cheap). One for the app, so the badge and the Memory page say the same thing.
 @MainActor @Observable
 final class MemoryImportFeed {
   static let shared = MemoryImportFeed()
@@ -216,28 +235,13 @@ final class MemoryImportFeed {
 
   /// The last answer; nil before it, on a server without the import (404) and after signing in elsewhere.
   private(set) var status: MemoryImport?
-  /// The connections, for the sources whose history is off (MemoryImportOptIns); nil on a server without them, or
-  /// for an account that is not the owner.
+  /// The connections, for the Memory page's sources (their history, the keys they lack); nil on a server without
+  /// them, or for an account that is not the owner.
   private(set) var connections: Connections?
   @ObservationIgnored private var account: String?
 
   /// The status to show, when there is one to show.
   var shown: MemoryImport? { status?.shown == true ? status : nil }
-
-  /// Telegram and WhatsApp while their history is off: offered as opt-ins under the status (on a server with the
-  /// memory import).
-  var optIns: [Connection] {
-    guard status != nil else { return [] }
-    return connections.map(Self.optIns) ?? []
-  }
-
-  /// [list]'s Telegram and WhatsApp while their history is off, in the choice's order (not the list's).
-  static func optIns(_ list: Connections) -> [Connection] {
-    HistorySource.allCases.compactMap { list[$0.rawValue] }.filter { $0.history?.state == .off }
-  }
-
-  /// The section has something to show: the status, or a source to turn on.
-  var hasSection: Bool { shown != nil || !optIns.isEmpty }
 
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
   /// same one: another account's status is not shown for a moment.
@@ -261,43 +265,4 @@ final class MemoryImportFeed {
 
   /// The tests' and the captures' own status (and connections).
   func show(_ s: MemoryImport?, connections c: Connections? = nil) { status = s; if let c { connections = c } }
-}
-
-// feature: memory.import
-/// The sources whose history is off, as opt-in rows under the memory import's status: nothing is imported from them,
-/// nor spent, until he turns one on, and the cap applies only then. Import… opens Import My History on that source.
-/// No container of its own, like MemoryImportStatus.
-struct MemoryImportOptIns: View {
-  let sources: [Connection]
-  let backend: SectionsBackend
-  /// After the sheet closed: read the state again.
-  var refresh: () -> Void = {}
-  /// Its words are measured in a capture (off where it sits in a tab that stays alive behind another one, whose frames
-  /// would be measured over the tab shown).
-  var probes = false
-  @State private var open: HistorySource?
-  @State private var model: ConnectionsModel?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      ForEach(sources) { c in
-        if let s = HistorySource(rawValue: c.id) {
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: s == .telegram ? "paperplane" : "phone.bubble").foregroundStyle(.secondary).frame(width: 18)
-            Text(HistoryBadge.name(s)).contrastProbe(probes ? "opt-in \(s.rawValue) name" : nil)
-            HistoryBadge(history: c.history, probe: probes ? "opt-in \(s.rawValue) badge" : nil)
-            Spacer(minLength: 8)
-            Button("Import…") { model = ConnectionsModel(backend: backend); open = s }
-          }
-        }
-      }
-      Text("Off: nothing is imported from these, or spent on them. Your cap applies only once you turn one on.")
-        .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-        .contrastProbe(probes ? "opt-in note" : nil)
-    }
-    .padding(.vertical, 2)
-    .sheet(item: $open, onDismiss: { model = nil; refresh() }) { s in
-      if let model { HistoryImportSheet(model: model, only: s) { open = nil } }
-    }
-  }
 }

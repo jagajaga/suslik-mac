@@ -9,8 +9,19 @@ struct SectionPlaces: View {
     Section("Suslik") {
       // Graphs only where the server has them for this account (the owner). feature: graphs
       ForEach(SectionPlace.allCases.filter { $0 != .graphs || sections?.graphs.available == true }, id: \.self) { s in
-        FolderRow(title: s.title, icon: s.icon, emoji: nil, unread: s == .inbox ? sections?.inboxUnread ?? 0 : 0, busy: busy(s)).tag(Place.section(s))
+        FolderRow(title: s.title, icon: s.icon, emoji: nil, unread: count(s), busy: busy(s), probe: "sidebar \(s.rawValue)")
+          .tag(Place.section(s))
       }
+    }
+  }
+
+  /// Inbox: its unread notifications. Memory: what needs a look (a paused import, a missing key, a stale source), drawn
+  /// as the inbox's count is. feature: memory.page
+  private func count(_ s: SectionPlace) -> Int {
+    switch s {
+    case .inbox: sections?.inboxUnread ?? 0
+    case .memory: sections?.memoryOverview.badge ?? 0
+    default: 0
     }
   }
 
@@ -35,6 +46,7 @@ struct SectionContent: View {
     case .meetings: MeetingsList(sections: sections)
     case .people: PeopleList(sections: sections)
     case .graphs: GraphsList(sections: sections)
+    case .memory: MemoryList(sections: sections)
     case .notes: NotesList(sections: sections)
     case .map: PlacesList(sections: sections)
     }
@@ -82,6 +94,30 @@ struct SectionDetail: View {
       MeetingsMap(sections: sections)
     case .graphs:
       GraphsDetail(sections: sections)
+    case .memory:
+      MemoryPage(sections: sections)
     }
+  }
+}
+
+/// A row of a section's list that names one of its views: its symbol, its name and a line on what it shows now, and a
+/// count when something there needs a look (Graphs' views, Memory's parts: one look for both).
+struct SectionListRow: View {
+  let title: String
+  let summary: String
+  let icon: String
+  var count = 0
+  /// Its words' name in `--captures` (TextContrast), when they are measured.
+  var probe: String? = nil
+
+  var body: some View {
+    Label {
+      VStack(alignment: .leading, spacing: 1) {
+        Text(title).lineLimit(1).contrastProbe(probe.map { "\($0) title" })
+        Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1).contrastProbe(probe.map { "\($0) summary" })
+      }
+    } icon: { Image(systemName: icon) }
+    .badge(count)
+    .padding(.vertical, 2)
   }
 }

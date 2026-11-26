@@ -88,15 +88,7 @@ struct GraphsList: View {
       } else {
         Section {
           ForEach(GraphTab.allCases) { t in
-            Label {
-              VStack(alignment: .leading, spacing: 1) {
-                Text(t.title).lineLimit(1)
-                Text(summary(t)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-              }
-            } icon: { Image(systemName: t.icon) }
-            .badge(t == .health ? model.issues.value?.count ?? 0 : 0)
-            .padding(.vertical, 2)
-            .tag(GraphListItem.tab(t))
+            SectionListRow(title: t.title, summary: summary(t), icon: t.icon).tag(GraphListItem.tab(t))
           }
         }
         if !model.recent.isEmpty {
@@ -121,8 +113,6 @@ struct GraphsList: View {
       try? await Task.sleep(nanoseconds: 200_000_000)
       found = await people(matching: q)
     }
-    // The issue count beside Data Health, and the circles' summary.
-    .task { await model.load(.health) }
   }
 
   private func personRow(_ p: GraphRef) -> some View {
@@ -179,10 +169,6 @@ struct GraphsList: View {
       return GraphText.circles(Int(c.metrics["circles"] ?? Double(c.groups.count)))
     case .person: return model.person.value?.answer.subject?.name ?? String(localized: "Anyone's ties")
     case .meetings: return String(localized: "Last \(model.meetingsDays) days")
-    case .health:
-      guard let h = model.health.value else { return String(localized: "What is off in your data") }
-      let behind = h.sources.filter(\.isStale)
-      return behind.isEmpty ? String(localized: "Imports up to date") : String(localized: "\(GraphText.source(behind[0].id, label: behind[0].label)) is behind")
     }
   }
 }
@@ -194,7 +180,6 @@ struct GraphsDetail: View {
   var body: some View {
     switch sections.graphs.tab {
     case .pulse: PulsePage(sections: sections)
-    case .health: HealthPage(sections: sections)
     case let t: GraphPage(sections: sections, tab: t).id(t)
     }
   }

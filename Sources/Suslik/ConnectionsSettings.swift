@@ -117,7 +117,8 @@ struct ConnectionRow: View {
             Text("History:").font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("\(c.id) history label")
             HistoryBadge(history: h, probe: "\(c.id) history")
           }
-          if h.state == .failed || h.state == .importing, !h.message.isEmpty {
+          // The server's line, unless it only repeats the badge ("Importing").
+          if h.state == .failed || h.state == .importing, !h.message.isEmpty, h.message != HistoryBadge.badge(h).text {
             Text(h.message).font(.caption).foregroundStyle(h.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
               .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) history message")
           }

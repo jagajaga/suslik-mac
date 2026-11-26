@@ -4,9 +4,9 @@ import SuslikKit
 
 // feature: graphs
 /// The Graphs section's views, in the list column (the most useful first: who can introduce him, who is new or gone,
-/// his worlds, his meetings, then the database's own health).
+/// his worlds, his meetings). The database's own health is on the Memory page (feature: memory.page).
 enum GraphTab: String, CaseIterable, Identifiable, Hashable {
-  case intro, pulse, circles, person, meetings, health
+  case intro, pulse, circles, person, meetings
   var id: String { rawValue }
 
   var title: String {
@@ -16,7 +16,6 @@ enum GraphTab: String, CaseIterable, Identifiable, Hashable {
     case .intro: String(localized: "How You Know")
     case .pulse: String(localized: "Pulse")
     case .meetings: String(localized: "Meetings")
-    case .health: String(localized: "Data Health")
     }
   }
 
@@ -27,7 +26,6 @@ enum GraphTab: String, CaseIterable, Identifiable, Hashable {
     case .intro: "point.topleft.down.to.point.bottomright.curvepath"
     case .pulse: "waveform.path.ecg"
     case .meetings: "person.2.wave.2"
-    case .health: "stethoscope"
     }
   }
 
@@ -152,20 +150,25 @@ final class GraphsModel {
       pulse.loading = true
       let backend = backend
       Self.apply(await Self.fetch { try await backend.graphPulse() }, to: &pulse)
-    case .health:
-      let wantHealth = force || (health.value == nil && !health.loading)
-      let wantIssues = force || (issues.value == nil && !issues.loading)
-      guard wantHealth || wantIssues else { return }
-      let backend = backend
-      if wantHealth { health.loading = true }
-      if wantIssues { issues.loading = true }
-      async let h: Result<GraphHealth, Error>? = wantHealth ? Self.fetch { try await backend.graphHealth() } : nil
-      async let i: Result<GraphIssues, Error>? = wantIssues ? Self.fetch { try await backend.graphIssues() } : nil
-      if let r = await h { Self.apply(r, to: &health) }
-      if let r = await i { Self.apply(r, to: &issues) }
-      // The gateway keeps its answer for five minutes: what was fixed here stays gone meanwhile.
-      for id in fixed { issues.value?.drop(id) }
     }
+  }
+
+  // feature: graphs.debug, memory.page
+  /// Data health (on the Memory page): each source's freshness and the counts, and with [issues] what is off. The
+  /// sidebar's Memory badge reads the freshness alone.
+  func loadHealth(force: Bool = false, issues withIssues: Bool = true) async {
+    let wantHealth = force || (health.value == nil && !health.loading)
+    let wantIssues = withIssues && (force || (issues.value == nil && !issues.loading))
+    guard wantHealth || wantIssues else { return }
+    let backend = backend
+    if wantHealth { health.loading = true }
+    if wantIssues { issues.loading = true }
+    async let h: Result<GraphHealth, Error>? = wantHealth ? Self.fetch { try await backend.graphHealth() } : nil
+    async let i: Result<GraphIssues, Error>? = wantIssues ? Self.fetch { try await backend.graphIssues() } : nil
+    if let r = await h { Self.apply(r, to: &health) }
+    if let r = await i { Self.apply(r, to: &issues) }
+    // The gateway keeps its answer for five minutes: what was fixed here stays gone meanwhile.
+    for id in fixed { issues.value?.drop(id) }
   }
 
   /// [f] in a task of its own: the view that asked (a SwiftUI `.task`) is often replaced while the answer is on its
@@ -293,7 +296,7 @@ final class GraphsModel {
         issues.value?.drop(issue.id)
         // The people's names and pairs changed: the graphs drawn before are out of date.
         circles.key = ""; person.key = ""; intro.key = ""
-        await load(.health, force: true)
+        await loadHealth(force: true)
       } catch {
         fixError = Sections.message(error)
         NSSound.beep()

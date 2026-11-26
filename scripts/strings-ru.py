@@ -1415,6 +1415,22 @@ RU.update({
  "%lld meetings in %lld places": "",  # SUBS
 })
 
+# The Memory page (feature: memory.page; 2026-11-26): its own place in the sidebar.
+RU.update({
+ "Memory": "Память",
+ "%@ needs a key": "%@: нужен ключ",
+ "%lld to look at": "Посмотреть: %lld",
+ "%lld of %lld on": "Включено: %lld из %lld",
+ "Accounts and their sign-ins are in Settings ▸ Connections.": "Аккаунты и вход в них — в Настройках ▸ Подключения.",
+ "Connect your accounts: what Suslik imports from them, and how fresh it is, shows here.": "Подключите аккаунты: здесь будет видно, что Суслик из них импортирует и насколько это свежее.",
+ "Connections…": "Подключения…",
+ "Needs the %@": "Нужен ключ: %@",
+ "Nothing in memory yet": "В памяти пока ничего нет",
+ "Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.": "Из выключенного источника ничего не импортируется и на него ничего не тратится. Ваш лимит начнёт действовать, когда вы его включите.",
+ "Open Connections…": "Открыть подключения…",
+ "Settings ▸ Connections: the accounts Suslik signs in to": "Настройки ▸ Подключения: аккаунты, в которые входит Суслик",
+})
+
 # The memory import's status (feature: memory.import; 2026-11-25): Settings ▸ Account and Data Health.
 RU.update({
  "Memory import": "Импорт в память",

@@ -11,8 +11,9 @@ public struct DemoAccount: Sendable {
   var secrets = DemoSecrets()
   /// Settings ▸ Connections (DemoConnections.swift).
   var connect = DemoConnections()
-  /// Settings ▸ Account's and Data Health's memory import (feature: memory.import); the captures step through the states.
-  var memoryImport = MemoryImport.Demo.importingAPIKey
+  /// The Memory page's import (feature: memory.import, memory.page): Gmail, as its connections have it; the captures
+  /// step through the states.
+  var memoryImport = MemoryImport.Demo.importingGmail
 
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970

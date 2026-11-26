@@ -95,6 +95,9 @@ extension MemoryImport {
   public enum Demo: String, CaseIterable, Sendable {
     /// Importing on an API key: the backlog, the time at a $5-a-day cap, the cost of what is left.
     case importingAPIKey = "importing-api-key"
+    /// Importing Gmail alone, Telegram's and WhatsApp's history still off: the demo's own state (its connections say
+    /// the same; feature: memory.page).
+    case importingGmail = "importing-gmail"
     /// Paused by the daily cap until 19:00 (today, or tomorrow once it is past 19:00).
     case pausedByCap = "paused-cap"
     /// On a subscription, before its first hour: no estimate yet.
@@ -122,6 +125,8 @@ extension MemoryImport {
     let s: String = switch demo {
     case .importingAPIKey:
       #"{"state":"importing","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":\#(sources),"episodes":{"total":12000,"done":3400,"left":8600},"estimate":{"seconds":5184000,"usd":172.4},"spent":{"usd":1.24,"period":"day"},"paused_until":null,"paused_reason":null,"updated":\#(t)}"#
+    case .importingGmail:
+      #"{"state":"importing","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":[{"id":"gmail","total":1700,"done":500}],"episodes":{"total":1700,"done":500,"left":1200},"estimate":{"seconds":777600,"usd":24},"spent":{"usd":1.1,"period":"day"},"paused_until":null,"paused_reason":null,"updated":\#(t)}"#
     case .pausedByCap:
       #"{"state":"paused","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":\#(sources),"episodes":{"total":12000,"done":3400,"left":8600},"estimate":{"seconds":5184000,"usd":172.4},"spent":{"usd":5,"period":"day"},"paused_until":\#(at(19)),"paused_reason":"cap","updated":\#(t)}"#
     case .subscriptionUnknownTime:

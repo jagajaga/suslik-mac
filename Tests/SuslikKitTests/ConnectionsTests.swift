@@ -14,7 +14,7 @@ import Testing
      "module":{"name":"gmail","on":true},"accounts":[{"label":"personal","email":"ann@gmail.com"}],"login":null},
     {"id":"whatsapp","title":"WhatsApp","blurb":"","kind":"signin","state":"needs_keys","detail":"Needs your key","needs":["WHATSAPP_DECRYPTION_KEY"],
      "module":{"name":"whatsapp","on":false},"accounts":[],"login":null,
-     "history":{"state":"off","message":"Not imported: nothing is, until you turn it on","at":0}},
+     "history":{"state":"off","message":"Not imported","at":0}},
     {"id":"telegram","title":"Telegram account","kind":"signin","state":"ready","detail":"","needs":[],"module":{"name":"telegram","on":true},"accounts":[],
      "login":{"id":"telegram","state":"qr","message":"Scan it","at":1795000000,"qr":{"size":21,"rows":ROWS},"link":"tg://login?token=demo-demo-demo",
               "expires":1795000030},
@@ -49,7 +49,7 @@ import Testing
     #expect(t.qr?.modules[0][0] == true && t.qr?.modules[0][1] == false)
     #expect(t.link?.absoluteString == "tg://login?token=demo-demo-demo")
     // The history import: Telegram's and WhatsApp's; none for the rest (and none from an older server).
-    #expect(w.history == .init(state: .off, message: "Not imported: nothing is, until you turn it on") && w.history?.on == false)
+    #expect(w.history == .init(state: .off, message: "Not imported") && w.history?.on == false)
     #expect(l["telegram"]?.history?.state == .connecting && l["telegram"]?.history?.on == true)
     #expect(g.history == nil && l["bot"]?.history == nil)
     // A missing kind is the contract's for that id; an unknown state reads as off.
@@ -82,8 +82,8 @@ import Testing
     for s in ["off", "connecting", "importing", "done", "failed"] {
       #expect(try h(#"{"state":"\#(s)","message":"m","at":1795000000}"#)?.state.rawValue == s)
     }
-    let importing = try #require(try h(#"{"state":"importing","message":"Importing your history; this can take a while the first time","at":1795000000}"#))
-    #expect(importing.message == "Importing your history; this can take a while the first time" && importing.at == 1_795_000_000)
+    let importing = try #require(try h(#"{"state":"importing","message":"Importing","at":1795000000}"#))
+    #expect(importing.message == "Importing" && importing.at == 1_795_000_000)
     #expect(try h(#"{"state":"done","message":"","at":0}"#)?.at == nil, "0 is no time")
     #expect(try h(#"{"state":"paused"}"#) == nil, "a state this app does not know: none")
     #expect(try h("null") == nil)

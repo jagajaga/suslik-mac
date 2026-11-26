@@ -98,11 +98,18 @@ section of the server's API document in jagajaga/suslik) connects what a server 
 - **Meeting notes** and **Tailscale**: switches (Tailscale's sign-in opens in the browser).
 
 Telegram's and WhatsApp's sign-ins are their history imports: **Import My History** (the first row of Connections, the
-first run's last screen, and the memory import's section, which lists the sources still off) is one choice of the two;
+first run's last screen, and the Memory page's sources, where a source still off offers Import…) is one choice of the two;
 signing in is the opt-in, and the server starts the first import at once. Each source shows its import's state (off,
 signing in, importing, imported, stopped). The clicks and screens from Import My History to "importing" are pinned by
 HistoryImportTests (Telegram 3 clicks, 3 screens; WhatsApp 5 clicks, 5 screens). `--demo --captures import` takes its
 pictures.
+
+**Memory** is its own place in the sidebar's Suslik section, after Graphs (`suslik://memory`): one page with the memory
+import's progress, backlog, cap and pauses, each source (Telegram, WhatsApp, Gmail, meetings) with its state and its
+opt-in, data health per source (moved here from Graphs; `graphs:health` links land here), and a link to Settings ▸
+Connections, where the sign-ins stay. Its badge counts what needs a look: a paused import, a missing key for a source
+that is on, a source behind in the graph (MemoryOverview, MemoryOverviewTests). `--demo --captures memory` takes its
+pictures, the words measured against what is behind them.
 
 A key a connection needs opens in Settings ▸ Secrets ▸ API Keys. On such a server Secrets shows API keys only (the
 overview's `only: ["keys"]`). `--demo --captures connections` takes the pictures (scripts/looks.sh).
@@ -166,11 +173,11 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 <!-- generated:features -->
 | Status on this app | Features |
 |---|---|
-| done | 117 |
+| done | 118 |
 | partial | 3 |
 | missing | 5 |
 
-125 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
+126 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
 <!-- /generated:features -->
 
 ## Docs follow the code

@@ -148,17 +148,19 @@ import Testing
   }
 }
 
-/// The memory import has one look (MemoryImportStatus): Settings and Data Health show that, never words or a bar of
-/// their own, and only MemoryImportStatus reads MemoryImportText (restyling copies one at a time leaves some behind).
+/// The memory import has one look (MemoryImportStatus): the Memory page shows that, never words or a bar of its own,
+/// and only MemoryImportStatus reads MemoryImportText (restyling copies one at a time leaves some behind). The badge's
+/// answers are followed once, for the window (RootView), not by each page that shows them.
 @Suite struct MemoryImportGuardTests {
   @Test func oneComponentShowsIt() throws {
     let files = try SelectionSummaryGuardTests.swiftFiles().map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }
     let readers = files.filter { $0.1.contains("MemoryImportText(") }.map(\.0)
     #expect(readers == ["MemoryImportView.swift"], "MemoryImportText outside the component: \(readers)")
     let hosts = files.filter { $0.0 != "MemoryImportView.swift" && $0.1.contains("MemoryImportFeed") }
-    #expect(Set(hosts.map(\.0)) == ["SettingsView.swift", "GraphLists.swift", "Support.swift"], "\(hosts.map(\.0))")
-    for (name, src) in hosts where name != "Support.swift" {
-      #expect(src.contains("MemoryImportStatus(status:"), "\(name) shows the feed through MemoryImportStatus")
-    }
+    #expect(Set(hosts.map(\.0)) == ["MemoryView.swift", "RootView.swift", "Support.swift"], "\(hosts.map(\.0))")
+    let page = try #require(files.first { $0.0 == "MemoryView.swift" }?.1)
+    #expect(page.contains("MemoryImportStatus(status:"), "the Memory page shows the feed through MemoryImportStatus")
+    let follows = files.filter { $0.1.contains("MemoryImportFeed.shared.follow(") || $0.1.contains("memory.follow(") || $0.1.contains("feed.follow(") }.map(\.0)
+    #expect(follows == ["RootView.swift"], "one follower for the window: \(follows)")
   }
 }

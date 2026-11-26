@@ -16,7 +16,7 @@ struct SettingsView: View {
 
   var body: some View {
     TabView(selection: $router.tab) {
-      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(AccountSettings.height(MemoryImportFeed.shared)) }
+      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
       Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height) }
       // feature: setup.local_mac
       if localInstalled {
@@ -107,21 +107,12 @@ private func ago(_ t: TimeInterval) -> String {
 
 // feature: auth.passkeys
 private struct AccountSettings: View {
-  /// The page's height: with the memory import's status, and a row for each source still off under it.
-  @MainActor static func height(_ memory: MemoryImportFeed) -> CGFloat {
-    let rows = CGFloat(memory.optIns.count)
-    let optIns = rows == 0 ? 0 : rows * 30 + 36
-    if memory.shown != nil { return 610 + optIns }
-    return memory.hasSection ? 420 + 52 + optIns : 420
-  }
-
   @Bindable var model: AppModel
   @State private var confirming = false
   @State private var passkeys: [Passkey] = []
   @State private var loading = true
   @State private var error: String?
   @State private var removing: Passkey?
-  private var memory: MemoryImportFeed { .shared }
 
   var body: some View {
     Form {
@@ -133,15 +124,6 @@ private struct AccountSettings: View {
           LabeledContent("Status") {
             Text(!store.live ? "Connecting…" : store.botConnected ? "Connected" : "Assistant offline")
               .foregroundStyle(!store.live || !store.botConnected ? .secondary : .primary)
-          }
-        }
-        // feature: memory.import
-        if memory.hasSection {
-          Section("Memory import") {
-            if let m = memory.shown { MemoryImportStatus(status: m) }
-            if !memory.optIns.isEmpty {
-              MemoryImportOptIns(sources: memory.optIns, backend: store.backend) { Task { await memory.refresh(store.backend) } }
-            }
           }
         }
         Section {
@@ -177,9 +159,6 @@ private struct AccountSettings: View {
       }
     }
     .task(id: model.store?.session.token) { await load() }
-    .task(id: model.store?.session.token) {
-      if let store = model.store { await memory.follow(store.backend, account: store.session.token) }
-    }
     .confirmationDialog("Sign out of Suslik on this Mac?", isPresented: $confirming) {
       Button("Sign Out", role: .destructive) { model.signOut() }
     } message: {

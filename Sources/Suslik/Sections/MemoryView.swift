@@ -1,0 +1,261 @@
+import SwiftUI
+import SuslikKit
+
+// feature: memory.page
+/// The Memory page's parts, in its list column: picking one scrolls the page to it.
+enum MemoryPart: String, CaseIterable, Identifiable, Hashable {
+  case importing = "import", sources, health
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .importing: String(localized: "Memory import")
+    case .sources: String(localized: "Sources")
+    case .health: String(localized: "Data Health")
+    }
+  }
+
+  var icon: String {
+    switch self {
+    case .importing: "square.and.arrow.down.on.square"
+    case .sources: "tray.2"
+    case .health: "stethoscope"
+    }
+  }
+}
+
+extension Sections {
+  /// The Memory page and its sidebar badge, from the answers the app keeps: the import and the connections
+  /// (MemoryImportFeed, every minute) and data health (GraphsModel), the last only where Graphs are on (the owner's).
+  var memoryOverview: MemoryOverview {
+    let feed = MemoryImportFeed.shared
+    return MemoryOverview(memoryImport: feed.status, connections: feed.connections,
+                          health: graphs.available == true ? graphs.health.value : nil)
+  }
+
+  /// Keeps data health fresh for the badge while the window is open: at once, then every five minutes (the gateway
+  /// keeps its answer that long). The import and the connections follow on their own (MemoryImportFeed.follow).
+  func followMemory() async {
+    await graphs.checkAvailable()
+    var round = 0
+    while !Task.isCancelled {
+      if graphs.available == true { await graphs.loadHealth(force: round > 0, issues: false) }
+      round += 1
+      try? await Task.sleep(for: .seconds(300))
+    }
+  }
+}
+
+/// Memory's list column: its parts, each with what it says now and a count where something needs a look (the counts
+/// add up to the sidebar's badge), and the way to Settings ▸ Connections at its foot.
+struct MemoryList: View {
+  @Bindable var sections: Sections
+  private var feed: MemoryImportFeed { .shared }
+
+  var body: some View {
+    let o = sections.memoryOverview
+    let parts = MemoryList.parts(o, health: sections.graphs.available == true)
+    List(selection: Binding<MemoryPart?>(get: { sections.memoryPart ?? parts.first }, set: { if let p = $0 { sections.memoryPart = p } })) {
+      Section {
+        ForEach(parts) { p in
+          SectionListRow(title: p.title, summary: summary(p, o), icon: p.icon, count: MemoryList.count(p, o), probe: "memory list \(p.rawValue)")
+            .tag(p)
+        }
+      }
+    }
+    .listStyle(.sidebar)
+    .overlay { if parts.isEmpty { ContentUnavailableView("Nothing in memory yet", systemImage: "brain") } }
+    .columnFooter(feed.connections == nil ? nil : ColumnFooterButton(
+      title: String(localized: "Connections…"), icon: "link",
+      help: String(localized: "Settings ▸ Connections: the accounts Suslik signs in to")) { MemoryPage.openConnections() })
+  }
+
+  static func parts(_ o: MemoryOverview, health: Bool) -> [MemoryPart] {
+    MemoryPart.allCases.filter {
+      switch $0 {
+      case .importing: o.memoryImport != nil
+      case .sources: !o.sources.isEmpty
+      case .health: health
+      }
+    }
+  }
+
+  /// The part's share of the badge.
+  static func count(_ p: MemoryPart, _ o: MemoryOverview) -> Int {
+    o.attention.filter {
+      switch ($0, p) {
+      case (.paused, .importing), (.missingKey, .sources), (.stale, .health): true
+      default: false
+      }
+    }.count
+  }
+
+  private func summary(_ p: MemoryPart, _ o: MemoryOverview) -> String {
+    switch p {
+    case .importing:
+      return o.memoryImport.map(MemoryImportStatus.summary) ?? ""
+    case .sources:
+      if let s = o.sources.first(where: { $0.on && !$0.missingKeys.isEmpty }) {
+        return String(localized: "\(MemoryImportText.name(s.id)) needs a key")
+      }
+      return String(localized: "\(o.sources.filter(\.inMemory).count) of \(o.sources.count) on")
+    case .health:
+      guard let h = sections.graphs.health.value else { return String(localized: "What is off in your data") }
+      let behind = h.sources.filter(\.isStale)
+      return behind.isEmpty ? String(localized: "Imports up to date")
+        : String(localized: "\(GraphText.source(behind[0].id, label: behind[0].label)) is behind")
+    }
+  }
+}
+
+/// The Memory page: the import's progress, backlog, cap and pauses (MemoryImportStatus), each source with its opt-in,
+/// data health per source, and the way to Settings ▸ Connections, where the sign-ins stay.
+struct MemoryPage: View {
+  static let spacing: CGFloat = 18
+  @Bindable var sections: Sections
+  private var feed: MemoryImportFeed { .shared }
+  private var graphs: GraphsModel { sections.graphs }
+
+  var body: some View {
+    let o = sections.memoryOverview
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: Self.spacing) {
+          if let m = o.memoryImport {
+            InspectorSection("Memory import") { GraphCard(padding: 12) { MemoryImportStatus(status: m) } }
+              .id(MemoryPart.importing)
+          }
+          if !o.sources.isEmpty {
+            InspectorSection("Sources") {
+              MemorySources(sources: o.sources, backend: sections.backend, connections: feed.connections != nil) {
+                Task { await feed.refresh(sections.backend) }
+              }
+            }
+            .id(MemoryPart.sources)
+          }
+          if graphs.available == true { DataHealthSection(sections: sections) }
+        }
+        .padding(20)
+        .frame(maxWidth: 980, alignment: .leading)
+        .frame(maxWidth: .infinity)
+      }
+      .onChange(of: sections.memoryPart, initial: true) { _, p in
+        guard let p else { return }
+        // After this frame: a part the deep link names may only now be laid out.
+        DispatchQueue.main.async { withAnimation { proxy.scrollTo(p, anchor: .top) } }
+      }
+    }
+    .overlay {
+      if o.memoryImport == nil && o.sources.isEmpty && graphs.available != true {
+        ContentUnavailableView {
+          Label("Nothing in memory yet", systemImage: "brain")
+        } description: {
+          Text("Connect your accounts: what Suslik imports from them, and how fresh it is, shows here.")
+        } actions: {
+          if feed.connections != nil { Button("Open Connections…") { Self.openConnections() } }
+        }
+      }
+    }
+    .task {
+      await feed.refresh(sections.backend)
+      if graphs.available == true { await graphs.loadHealth() }
+    }
+  }
+
+  /// Settings ▸ Connections: the accounts' sign-ins live there, not here.
+  static func openConnections() { SettingsRouter.shared.open(page: "connections") }
+}
+
+/// The sources of his memory, a row each (MemorySourceRow), in one card: Telegram's and WhatsApp's history while it is
+/// off offers Import… (Import My History on that source); under them, the way to Settings ▸ Connections for the
+/// accounts' sign-ins (a link, not a copy of its rows). Its words are measured in the captures (TextContrast).
+struct MemorySources: View {
+  let sources: [MemoryOverview.Source]
+  let backend: SectionsBackend
+  /// Settings ▸ Connections is there (the owner's, on a server with it).
+  var connections = true
+  /// After Import My History closed: read the state again.
+  var refresh: () -> Void = {}
+  @State private var open: HistorySource?
+  @State private var model: ConnectionsModel?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      GraphCard(padding: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(sources) { s in
+            if s.id != sources.first?.id { Divider().padding(.leading, 40) }
+            MemorySourceRow(source: s) {
+              guard let h = s.history else { return }
+              model = ConnectionsModel(backend: backend)
+              open = h
+            }
+          }
+        }
+      }
+      if sources.contains(where: \.optIn) {
+        Text("Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.")
+          .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("memory opt-in note")
+      }
+      if connections {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text("Accounts and their sign-ins are in Settings ▸ Connections.")
+            .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("memory connections text")
+          Spacer(minLength: 8)
+          Button("Open Connections…") { MemoryPage.openConnections() }
+        }
+      }
+    }
+    .sheet(item: $open, onDismiss: { model = nil; refresh() }) { s in
+      if let model { HistoryImportSheet(model: model, only: s) { open = nil } }
+    }
+  }
+}
+
+/// One source: its symbol and name, its state (the history's for Telegram and WhatsApp, as Import My History says it;
+/// the connection's for the rest, as Settings ▸ Connections says it), its part of the import, and a key it lacks.
+struct MemorySourceRow: View {
+  let source: MemoryOverview.Source
+  let importHistory: () -> Void
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Image(systemName: ConnectionRow.symbol(source.connection?.id ?? source.id)).foregroundStyle(.secondary).frame(width: 18)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(MemoryImportText.name(source.id)).lineLimit(1).contrastProbe(probe("name"))
+          badge
+          Spacer(minLength: 8)
+          if source.optIn { Button("Import…", action: importHistory) }
+        }
+        if let p = source.progress, p.total > 0 {
+          Text(p.done >= p.total ? String(localized: "\(p.total) conversation-days imported") : String(localized: "\(p.done) of \(p.total) conversation-days"))
+            .font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText).contrastProbe(probe("progress"))
+        }
+        if source.on, !source.missingKeys.isEmpty {
+          Text("Needs the \(source.missingKeys.map(\.label).formatted(.list(type: .and)))")
+            .font(.caption).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true).contrastProbe(probe("key"))
+        }
+      }
+    }
+    .padding(.horizontal, 12).padding(.vertical, 9)
+  }
+
+  @ViewBuilder private var badge: some View {
+    if source.history != nil {
+      HistoryBadge(history: source.connection?.history, probe: probe("badge"))
+    } else if let c = source.connection {
+      let b = ConnectionRow.badge(c)
+      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
+    } else if source.progress != nil {
+      let b = HistoryBadge.badge(Connection.History(state: .importing))
+      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
+    }
+  }
+
+  /// Its words' names in a capture's contrast log (TextContrast; nothing is recorded outside the captures).
+  private func probe(_ what: String) -> String { "memory \(source.id) \(what)" }
+}
