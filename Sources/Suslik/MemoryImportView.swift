@@ -216,15 +216,33 @@ final class MemoryImportFeed {
 
   /// The last answer; nil before it, on a server without the import (404) and after signing in elsewhere.
   private(set) var status: MemoryImport?
+  /// The connections, for the sources whose history is off (MemoryImportOptIns); nil on a server without them, or
+  /// for an account that is not the owner.
+  private(set) var connections: Connections?
   @ObservationIgnored private var account: String?
 
   /// The status to show, when there is one to show.
   var shown: MemoryImport? { status?.shown == true ? status : nil }
 
+  /// Telegram and WhatsApp while their history is off: offered as opt-ins under the status (on a server with the
+  /// memory import).
+  var optIns: [Connection] {
+    guard status != nil else { return [] }
+    return connections.map(Self.optIns) ?? []
+  }
+
+  /// [list]'s Telegram and WhatsApp while their history is off, in the choice's order (not the list's).
+  static func optIns(_ list: Connections) -> [Connection] {
+    HistorySource.allCases.compactMap { list[$0.rawValue] }.filter { $0.history?.state == .off }
+  }
+
+  /// The section has something to show: the status, or a source to turn on.
+  var hasSection: Bool { shown != nil || !optIns.isEmpty }
+
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
   /// same one: another account's status is not shown for a moment.
   func follow(_ backend: AccountBackend, account: String) async {
-    if self.account != account { self.account = account; status = nil }
+    if self.account != account { self.account = account; status = nil; connections = nil }
     while !Task.isCancelled {
       await refresh(backend)
       try? await Task.sleep(for: Self.interval)
@@ -235,8 +253,51 @@ final class MemoryImportFeed {
     do { status = try await backend.memoryImport() }
     catch let e as GatewayError where (400..<500).contains(e.status) { status = nil }
     catch {}  // offline for a moment: the last answer stays
+    guard let sections = backend as? SectionsBackend else { return }
+    do { connections = try await sections.connections() }
+    catch let e as GatewayError where (400..<600).contains(e.status) && e.status != 502 && e.status != 503 { connections = nil }
+    catch {}
   }
 
-  /// The tests' and the captures' own status.
-  func show(_ s: MemoryImport?) { status = s }
+  /// The tests' and the captures' own status (and connections).
+  func show(_ s: MemoryImport?, connections c: Connections? = nil) { status = s; if let c { connections = c } }
+}
+
+// feature: memory.import
+/// The sources whose history is off, as opt-in rows under the memory import's status: nothing is imported from them,
+/// nor spent, until he turns one on, and the cap applies only then. Import… opens Import My History on that source.
+/// No container of its own, like MemoryImportStatus.
+struct MemoryImportOptIns: View {
+  let sources: [Connection]
+  let backend: SectionsBackend
+  /// After the sheet closed: read the state again.
+  var refresh: () -> Void = {}
+  /// Its words are measured in a capture (off where it sits in a tab that stays alive behind another one, whose frames
+  /// would be measured over the tab shown).
+  var probes = false
+  @State private var open: HistorySource?
+  @State private var model: ConnectionsModel?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      ForEach(sources) { c in
+        if let s = HistorySource(rawValue: c.id) {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: s == .telegram ? "paperplane" : "phone.bubble").foregroundStyle(.secondary).frame(width: 18)
+            Text(HistoryBadge.name(s)).contrastProbe(probes ? "opt-in \(s.rawValue) name" : nil)
+            HistoryBadge(history: c.history, probe: probes ? "opt-in \(s.rawValue) badge" : nil)
+            Spacer(minLength: 8)
+            Button("Import…") { model = ConnectionsModel(backend: backend); open = s }
+          }
+        }
+      }
+      Text("Off: nothing is imported from these, or spent on them. Your cap applies only once you turn one on.")
+        .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+        .contrastProbe(probes ? "opt-in note" : nil)
+    }
+    .padding(.vertical, 2)
+    .sheet(item: $open, onDismiss: { model = nil; refresh() }) { s in
+      if let model { HistoryImportSheet(model: model, only: s) { open = nil } }
+    }
+  }
 }

@@ -24,8 +24,9 @@ import Testing
     #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: 500, width: 580, height: 300)) > 0.01, "the switches")
     let sheets: [(String, AnyView)] = [
       ("google", AnyView(GoogleConnectSheet(model: m, close: {}))),
-      ("whatsapp", AnyView(WhatsAppConnectSheet(model: m, close: {}))),
-      ("telegram", AnyView(TelegramConnectSheet(model: m, close: {}))),
+      ("whatsapp", AnyView(HistoryImportSheet(model: m, only: .whatsapp, polls: false, close: {}))),
+      ("telegram", AnyView(HistoryImportSheet(model: m, only: .telegram, polls: false, close: {}))),
+      ("history", AnyView(HistoryImportSheet(model: m, polls: false, close: {}))),
       ("bot", AnyView(BotConnectSheet(model: m, close: {}))),
     ]
     for (name, v) in sheets {
@@ -35,37 +36,66 @@ import Testing
     }
   }
 
-  /// Telegram by phone number (feature: connect.telegram): the number form, the code, and a failure, whose reason is
-  /// drawn in the failure colour with Start Again.
-  @Test func telegramByPhoneDrawsEachStep() async throws {
-    let (m, demo) = await Self.model()
+  /// Import My History (feature: connect.list): each step of both flows draws its words; the Telegram step draws the
+  /// QR code (no phone number form); a failed sign-in draws its reason in the failure colour; the import's state shows
+  /// on the Connections page's first row.
+  @Test func historyImportDrawsEachStep() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let m = ConnectionsModel(backend: demo, fast: 0.05, slow: 60)
+    await m.load()
     func red(_ rep: NSBitmapImageRep) -> Int {
       var n = 0
-      for y in stride(from: 0, to: rep.pixelsHigh, by: 1) {
-        for x in stride(from: 0, to: rep.pixelsWide, by: 1) {
+      for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
           guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
           if c.redComponent > 0.55 && c.greenComponent < 0.35 && c.blueComponent < 0.35 { n += 1 }
         }
       }
       return n
     }
-    let size = NSSize(width: 440, height: 420)
-    await demo.showConnectLogin("telegram", "none")
-    let phone = try #require(await Offscreen.draw(TelegramConnectSheet(model: m, close: {}, phone: true).frame(maxHeight: .infinity, alignment: .top), size: size))
-    #expect(Offscreen.ink(phone, in: CGRect(x: 20, y: 50, width: 400, height: 120)) > 0.01, "the number form")
-    await demo.showConnectLogin("telegram", "code")
-    await m.load()
-    #expect(m.login("telegram")?.state == .code)
-    let code = try #require(await Offscreen.draw(TelegramConnectSheet(model: m, close: {}).frame(maxHeight: .infinity, alignment: .top), size: size))
-    #expect(Offscreen.ink(code, in: CGRect(x: 20, y: 50, width: 400, height: 120)) > 0.01, "the code step")
-    #expect(red(code) == 0, "no failure drawn while the code is asked for")
+    func draw(_ f: HistoryImportFlow, height: CGFloat = 520) async throws -> NSBitmapImageRep {
+      try #require(await Offscreen.draw(HistoryImportSheet(flow: f).frame(maxHeight: .infinity, alignment: .top), size: NSSize(width: 480, height: height), settle: 0.4))
+    }
+    func flow(_ m: ConnectionsModel) -> HistoryImportFlow {
+      HistoryImportFlow(connections: m, secrets: SecretsModel(backend: m.backend, signer: PictureSigner()), demoSetUpCode: DemoSecrets.code)
+    }
+    let f = flow(m)
+    await f.load()
+    let choose = try await draw(f)
+    #expect(Offscreen.ink(choose, in: CGRect(x: 20, y: 50, width: 440, height: 220)) > 0.01, "the choice")
+    f.toggle(.telegram); f.next()
+    // Once its sign-in started: the code stays (the demo's phone does not scan it).
+    for _ in 0..<100 where m.logins["telegram"] == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await demo.showConnectLogin("telegram", "qr")
+    for _ in 0..<100 where m.login("telegram")?.state != .qr { try? await Task.sleep(nanoseconds: 20_000_000) }
+    let qr = try await draw(f)
+    if let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] { try Offscreen.write(qr, "\(dir)/history-qr.png") }
+    // The code's quiet zone and modules: a white square with dark modules in the middle of the sheet.
+    #expect(Offscreen.ink(qr, in: CGRect(x: 160, y: 140, width: 160, height: 160)) > 0.15, "the QR code")
+    #expect(red(qr) == 0, "no failure drawn while the code is shown")
     await demo.showConnectLogin("telegram", "failed")
+    m.follow("telegram")
+    for _ in 0..<100 where m.login("telegram")?.state != .failed { try? await Task.sleep(nanoseconds: 20_000_000) }
+    #expect(red(try await draw(f)) > 40, "Telegram's reason, in the failure colour")
+    f.close()
+    // WhatsApp's key, a short paste, the account.
+    let w = flow(m)
+    await w.load()
+    w.toggle(.whatsapp); w.next()
+    #expect(w.step == .whatsappKey)
+    let key = try await draw(w)
+    #expect(Offscreen.ink(key, in: CGRect(x: 20, y: 50, width: 440, height: 220)) > 0.01, "the key's steps")
+    await w.pasteKey("1234 5678")
+    #expect(red(try await draw(w)) > 40, "a short paste says why, in the failure colour")
+    await w.pasteKey(String(repeating: "1234 5678\n", count: 8))
+    #expect(w.step == .whatsappAccount)
+    let account = try await draw(w, height: 360)
+    #expect(Offscreen.ink(account, in: CGRect(x: 20, y: 50, width: 440, height: 200)) > 0.01, "the account form")
+    // The page: its first row says what each source's history is doing.
+    await demo.showConnectHistory("telegram", "importing")
     await m.load()
-    #expect(m.login("telegram")?.state == .failed)
-    let failed = try #require(await Offscreen.draw(TelegramConnectSheet(model: m, close: {}, byPhone: true).frame(maxHeight: .infinity, alignment: .top), size: size))
-    #expect(red(failed) > 40, "Telegram's reason, in the failure colour")
-    // The failure stays on the screen: the sheet did not start a new sign-in over it.
-    #expect(m.login("telegram")?.state == .failed)
+    let page = try #require(await Offscreen.draw(ConnectionsSettings(model: m), size: NSSize(width: 640, height: 900), settle: 0.8))
+    #expect(Offscreen.ink(page, in: CGRect(x: 30, y: 20, width: 580, height: 140)) > 0.01, "Your Chat History")
   }
 
   /// The server's sentence is shown unless it repeats the badge (in English too: the server's words are English) or
@@ -146,8 +176,9 @@ import Testing
       }
       let views: [(String, AnyView)] = [
         ("google", AnyView(GoogleConnectSheet(model: m, close: {}))),
-        ("whatsapp", AnyView(WhatsAppConnectSheet(model: m, close: {}))),
-        ("telegram-qr", AnyView(TelegramConnectSheet(model: m, close: {}))),
+        ("history", AnyView(HistoryImportSheet(model: m, polls: false, close: {}))),
+        ("whatsapp", AnyView(HistoryImportSheet(model: m, only: .whatsapp, polls: false, close: {}))),
+        ("telegram", AnyView(HistoryImportSheet(model: m, only: .telegram, polls: false, close: {}))),
         ("bot", AnyView(BotConnectSheet(model: m, close: {}))),
       ]
       for (n, v) in views {
@@ -156,7 +187,7 @@ import Testing
       }
       await demo.showConnectLogin("telegram", "password")
       await m.load()
-      try Offscreen.write(await Offscreen.draw(TelegramConnectSheet(model: m, close: {}).frame(maxHeight: .infinity, alignment: .top),
+      try Offscreen.write(await Offscreen.draw(HistoryImportSheet(model: m, only: .telegram, polls: false, close: {}).frame(maxHeight: .infinity, alignment: .top),
                                                size: NSSize(width: 440, height: 300), look: look, settle: 0.6),
                           "\(dir)/connect-telegram-password-\(name).png")
     }

@@ -7,6 +7,20 @@ import ImageIO
 /// The demo's Settings ▸ Secrets: the gateway's `/api/v1/secrets` routes in memory, checking changes the way the
 /// gateway does (a real P-256 signature over the payload, this device, 5 minutes, one nonce, a set-up key) so that
 /// `--demo` and the tests meet the same refusals as the live server. Values are never kept: a set key keeps its last 4.
+/// The demo's stand-in for this Mac's Secure Enclave key: a software key, one for the app's run, that signs without a
+/// prompt (the demo's history import sets the WhatsApp key with it).
+public final class DemoSigner: SecretsSigner, @unchecked Sendable {
+  public static let shared = DemoSigner()
+  private let key = P256.Signing.PrivateKey()
+  public init() {}
+  public func publicKey() async -> String? { SecretsOps.spki(x963: key.publicKey.x963Representation)?.base64EncodedString() }
+  public func ensureKey() async throws -> String { await publicKey() ?? "" }
+  public func sign(_ payload: String, reason: String) async throws -> String? {
+    try key.signature(for: Data(payload.utf8)).derRepresentation.base64EncodedString()
+  }
+  public func forget() async {}
+}
+
 public struct DemoSecrets: @unchecked Sendable {
   public static let code = "123456"
   public static let deviceId: Int64 = 31
@@ -47,8 +61,8 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "ELEVENLABS_API_KEY", description: "Voice-note transcription and read aloud.", set: true, last4: "b81c"),
       Key(key: "DEEPSEEK_API_KEY", description: "The cheap model for background summaries.", set: false),
       Key(key: "TG_API_ID", description: "MODULE telegram — your own Telegram application, for the backup (my.telegram.org → API development tools).", set: false),
-      Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64-character key of your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ Use 64-digit key).",
-          set: false, hint: "64 characters 0-9 a-f", pattern: "^[0-9a-fA-F]{64}$"),
+      Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64 digits that unlock your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ Use 64-digit key).",
+          set: false, hint: "64 digits", pattern: "^[0-9]{64}$"),
       Key(key: "TEST_DUMMY_KEY", label: "Test key", description: "A throwaway key for trying changes: saving it restarts nothing.", set: false, restarts: false),
       Key(key: "GOOGLE_OAUTH_CLIENT_ID", description: "GOOGLE OAUTH — the OAuth client of your Google Cloud project.", set: true, last4: ".com",
           hint: "the OAuth client's Client ID: ends with .apps.googleusercontent.com", pattern: "^.+\\.apps\\.googleusercontent\\.com$"),

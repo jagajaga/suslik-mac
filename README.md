@@ -89,11 +89,20 @@ section of the server's API document in jagajaga/suslik) connects what a server 
 - **Gmail and Calendar**: a nickname, then Google's consent page in the system browser. The app listens on
   `http://127.0.0.1:<random port>/` for Google's redirect, answers it with a "You can go back to Suslik" page, checks
   that its `state` is this sign-in's and sends the code to the server, which keeps the token.
-- **WhatsApp**: the backup's Google account and the WhatsApp numbers, then Google's sign-in in a web view with a cookie
-  store in memory only; Google's `oauth_token` cookie goes to the server and the store is wiped.
-- **Telegram account**: the QR code (Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device) and the two-step password.
+- **WhatsApp**: the backup's 64-digit key (Paste; set through the signed Secrets change), the backup's Google account
+  (filled in from a linked one) and the WhatsApp number, then Google's Android sign-in (EmbeddedSetup) in a web view with
+  a cookie store in memory only; Google's `oauth_token` cookie goes to the server and the store is wiped.
+- **Telegram account**: the QR code (Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device), or its login link opened in
+  Telegram on this Mac, and the cloud password when the account has one. Never a phone number or a login code.
 - **Telegram bot**: the token from @BotFather, then one message to the bot.
 - **Meeting notes** and **Tailscale**: switches (Tailscale's sign-in opens in the browser).
+
+Telegram's and WhatsApp's sign-ins are their history imports: **Import My History** (the first row of Connections, the
+first run's last screen, and the memory import's section, which lists the sources still off) is one choice of the two;
+signing in is the opt-in, and the server starts the first import at once. Each source shows its import's state (off,
+signing in, importing, imported, stopped). The clicks and screens from Import My History to "importing" are pinned by
+HistoryImportTests (Telegram 3 clicks, 3 screens; WhatsApp 5 clicks, 5 screens). `--demo --captures import` takes its
+pictures.
 
 A key a connection needs opens in Settings ▸ Secrets ▸ API Keys. On such a server Secrets shows API keys only (the
 overview's `only: ["keys"]`). `--demo --captures connections` takes the pictures (scripts/looks.sh).

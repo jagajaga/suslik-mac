@@ -150,9 +150,10 @@ enum SecretsSheetKind: Identifiable {
 // MARK: - Shared pieces
 
 /// The one status mark of the Secrets pane: a symbol in the state's colour and a word ("Set", "Not set", "Linked",
-/// "Required", "HIGH risk"), as System Settings marks a state.
+/// "Required", "HIGH risk", a history import's "Importing"), as System Settings marks a state.
 struct SecretsBadge: View {
-  enum Tone { case good, off, warn, bad }
+  /// busy: under way (a history import), in the accent colour.
+  enum Tone { case good, off, warn, bad, busy }
   let text: String
   let tone: Tone
   /// The name its words are measured by in `--captures` (TextContrast), when they are.
@@ -188,6 +189,7 @@ struct SecretsBadge: View {
     case .off: "circle.dashed"
     case .warn: "exclamationmark.circle.fill"
     case .bad: "exclamationmark.triangle.fill"
+    case .busy: "arrow.down.circle.fill"
     }
   }
 
@@ -197,6 +199,7 @@ struct SecretsBadge: View {
     case .off: .secondary
     case .warn: .orange
     case .bad: .red
+    case .busy: .accentColor
     }
   }
 }

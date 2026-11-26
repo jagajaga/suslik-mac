@@ -40,6 +40,27 @@ public struct Connection: Hashable, Sendable, Identifiable {
   public var module: Module?
   public var accounts: [Account]
   public var login: ConnectLogin?
+  /// telegram, whatsapp: the history import (nil for the rest, and from a server older than it).
+  public var history: History?
+
+  /// The history import of a Telegram or WhatsApp connection: off until he opts in by signing in; the server then
+  /// starts the first import at once (`connecting`, `importing`) and new messages follow daily (`done`).
+  public struct History: Hashable, Sendable {
+    public enum State: String, Sendable { case off, connecting, importing, done, failed }
+    public var state: State
+    /// One sentence, shown as it is ("" when the server has none).
+    public var message: String
+    public var at: TimeInterval?
+    public init(state: State, message: String = "", at: TimeInterval? = nil) { self.state = state; self.message = message; self.at = at }
+
+    init?(_ j: J) {
+      guard j.exists, let s = State(rawValue: j["state"].string) else { return nil }
+      self.init(state: s, message: j["message"].string, at: j["at"].double.flatMap { $0 > 0 ? $0 : nil })
+    }
+
+    /// Signed in, or on its way: the import is his choice already.
+    public var on: Bool { state != .off }
+  }
 
   public struct NeededKey: Hashable, Sendable, Identifiable {
     /// The variable name: for navigation only.
@@ -51,14 +72,14 @@ public struct Connection: Hashable, Sendable, Identifiable {
   }
 
   public init(id: String, title: String, blurb: String = "", kind: Kind, state: State, detail: String = "", needs: [String] = [],
-              needsKeys: [NeededKey]? = nil, module: Module? = nil, accounts: [Account] = [], login: ConnectLogin? = nil) {
+              needsKeys: [NeededKey]? = nil, module: Module? = nil, accounts: [Account] = [], login: ConnectLogin? = nil, history: History? = nil) {
     // The server's detail in words even when it names a key by its variable ("Needs WHATSAPP_DECRYPTION_KEY").
     let labelled = needsKeys ?? needs.map { NeededKey(key: $0) }
     let names = Dictionary(labelled.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     self.id = id; self.title = title; self.blurb = blurb; self.kind = kind; self.state = state
     self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
     self.needs = needs; self.needsKeys = labelled
-    self.module = module; self.accounts = accounts; self.login = login
+    self.module = module; self.accounts = accounts; self.login = login; self.history = history
   }
 
   init?(_ j: J) {
@@ -74,7 +95,7 @@ public struct Connection: Hashable, Sendable, Identifiable {
                 let label = a["label"].string, email = a["email"].string
                 return label.isEmpty && email.isEmpty ? nil : Account(label: label, email: email)
               },
-              login: ConnectLogin(j["login"]))
+              login: ConnectLogin(j["login"]), history: History(j["history"]))
   }
 
   /// The contract's kinds, for an answer that leaves `kind` out.
@@ -93,7 +114,7 @@ public struct Connection: Hashable, Sendable, Identifiable {
 /// A sign-in, running or just finished (`Login`).
 public struct ConnectLogin: Hashable, Sendable {
   public enum State: String, Sendable {
-    case starting, openURL = "open_url", qr, code, password, waiting, done, failed, cancelled
+    case starting, openURL = "open_url", qr, password, waiting, done, failed, cancelled
   }
   public var id: String
   public var state: State
@@ -103,14 +124,18 @@ public struct ConnectLogin: Hashable, Sendable {
   /// open_url: where to go (https only).
   public var url: URL?
   public var qr: ConnectQR?
+  /// qr, telegram: Telegram's login link (`tg://login?token=…`), the QR code's text: opened on the device Telegram runs
+  /// on, Telegram asks to log the server in.
+  public var link: URL?
   /// qr: unix seconds; a new code replaces it by itself.
   public var expires: TimeInterval?
   /// password: the account's password hint ("" when none).
   public var hint: String?
 
   public init(id: String, state: State, message: String = "", at: TimeInterval? = nil, url: URL? = nil, qr: ConnectQR? = nil,
-              expires: TimeInterval? = nil, hint: String? = nil) {
-    self.id = id; self.state = state; self.message = message; self.at = at; self.url = url; self.qr = qr; self.expires = expires; self.hint = hint
+              link: URL? = nil, expires: TimeInterval? = nil, hint: String? = nil) {
+    self.id = id; self.state = state; self.message = message; self.at = at; self.url = url; self.qr = qr; self.link = link
+    self.expires = expires; self.hint = hint
   }
 
   init?(_ j: J) {
@@ -118,12 +143,19 @@ public struct ConnectLogin: Hashable, Sendable {
     // Only https leaves the app for a browser or a web view; the bot's t.me link is https too.
     let url = j["url"].str.flatMap(URL.init(string:)).flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil }
     self.init(id: j["id"].string, state: s, message: j["message"].string, at: j["at"].double, url: url, qr: ConnectQR(j["qr"]),
-              expires: j["expires"].double, hint: j["hint"].v == nil ? nil : j["hint"].string)
+              link: j["link"].str.flatMap(ConnectLogin.telegramLink), expires: j["expires"].double, hint: j["hint"].v == nil ? nil : j["hint"].string)
   }
 
   public static func parse(_ d: Data) throws -> ConnectLogin {
     guard let l = ConnectLogin(try J.parse(d)) else { throw GatewayError(status: 500, message: "The server's answer could not be read") }
     return l
+  }
+
+  /// Telegram's login link as the server checks it (`tg://login?token=` and the token's characters); nil for anything
+  /// else, so only that link is ever opened.
+  public static func telegramLink(_ s: String) -> URL? {
+    guard s.range(of: #"^tg://login\?token=[A-Za-z0-9_=-]{8,512}$"#, options: .regularExpression) != nil else { return nil }
+    return URL(string: s)
   }
 
   /// done, failed and cancelled are final.
@@ -211,26 +243,32 @@ public enum ConnectFormat {
     return !parts.isEmpty && matches(out, numbersPattern) ? out : nil
   }
 
-  // feature: connect.telegram
-  /// A phone number for Telegram's sign-in as he types it ("+44 7700 900123", "+7 (916) 123-45-67"): "+" and its
-  /// digits, nil unless it has 7 to 15 digits and nothing but spaces, dashes, dots and brackets between them.
-  public static func telegramPhone(_ s: String) -> String? {
-    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard t.allSatisfy({ ($0.isASCII && $0.isNumber) || " -.()+".contains($0) }), t.filter({ $0 == "+" }).count <= 1,
-          !t.contains("+") || t.hasPrefix("+") else { return nil }
-    let digits = t.filter { $0.isASCII && $0.isNumber }
-    return (7...15).contains(digits.count) ? "+" + digits : nil
+  // feature: connect.whatsapp
+  /// The WhatsApp backup's key as he pastes or types it: its 64 digits, in groups with spaces, dashes or line breaks
+  /// between them as WhatsApp shows and a copy brings them. Anything else in it (letters, other signs) is not a key.
+  public enum WhatsAppKey: Equatable, Sendable {
+    case empty
+    /// Exactly 64 digits: the key.
+    case key(String)
+    /// Only digits and separators, but not 64 of them.
+    case digits(Int)
+    /// Something else than digits and separators.
+    case notAKey
+
+    public init(_ s: String) {
+      guard !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self = .empty; return }
+      let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}"))
+      guard s.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) || separators.contains($0) }) else { self = .notAKey; return }
+      let digits = String(s.unicodeScalars.filter { ("0"..."9").contains($0) }.map(Character.init))
+      self = digits.count == 64 ? .key(digits) : .digits(digits.count)
+    }
+
+    /// The 64 digits, when it is the key.
+    public var value: String? { if case .key(let k) = self { k } else { nil } }
   }
 
-  /// The login code Telegram sent, from what he typed or pasted ("12345", "Login code: 12345. Do not give this
-  /// code to anyone…"): the first run of 5 or 6 digits, alone (not part of a longer number); nil when there is none.
-  public static func telegramCode(_ s: String) -> String? {
-    var runs: [String] = [], run = ""
-    for ch in s + " " {
-      if ch.isASCII && ch.isNumber { run.append(ch) } else { if !run.isEmpty { runs.append(run) }; run = "" }
-    }
-    return runs.first { (5...6).contains($0.count) }
-  }
+  /// The pattern the server checks the key against (`^[0-9]{64}$`).
+  public static let whatsAppKeyPattern = #"^[0-9]{64}$"#
 
   public static func validEmail(_ s: String) -> Bool {
     matches(s.trimmingCharacters(in: .whitespaces), #"^[^@\s]+@[^@\s]+\.[^@\s]+$"#)
@@ -293,7 +331,7 @@ public extension SectionsBackend {
   }
 
   /// Starts a sign-in: [body] per connection (google `{label, redirectUri}`, whatsapp `{email, numbers}`, bot `{token}`,
-  /// telegram `{}` for the QR code or `{method: "phone", phone}`, tailnet `{}`).
+  /// telegram `{}`: its QR code and login link, never a phone number; tailnet `{}`).
   func startConnectLogin(_ id: String, _ body: [String: String] = [:]) async throws -> ConnectLogin {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/\(Self.connectId(id))/login", query: [], body: JSONBody.data(body)))
   }
@@ -316,12 +354,7 @@ public extension SectionsBackend {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/whatsapp/token", query: [], body: JSONBody.data(["token": token])))
   }
 
-  /// The login code Telegram sent to the Telegram app or by SMS (its digits).
-  func sendTelegramCode(_ code: String) async throws -> ConnectLogin {
-    try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/telegram/code", query: [], body: JSONBody.data(["code": code])))
-  }
-
-  /// The Telegram account's two-step password.
+  /// The Telegram account's cloud password: the one thing its sign-in asks for, when the account has one.
   func sendTelegramPassword(_ password: String) async throws -> ConnectLogin {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/telegram/password", query: [], body: JSONBody.data(["password": password])))
   }

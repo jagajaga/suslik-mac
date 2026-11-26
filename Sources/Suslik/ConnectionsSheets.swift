@@ -12,8 +12,10 @@ struct ConnectSheetContent: View {
   var body: some View {
     switch kind {
     case .google: GoogleConnectSheet(model: model, close: close)
-    case .whatsapp: WhatsAppConnectSheet(model: model, close: close)
-    case .telegram: TelegramConnectSheet(model: model, close: close)
+    // Telegram's and WhatsApp's sign-ins are their history imports: the import's sheet, on that source.
+    case .whatsapp: HistoryImportSheet(model: model, only: .whatsapp, polls: false, close: close)
+    case .telegram: HistoryImportSheet(model: model, only: .telegram, polls: false, close: close)
+    case .history: HistoryImportSheet(model: model, polls: false, close: close)
     case .bot: BotConnectSheet(model: model, close: close)
     }
   }
@@ -164,74 +166,6 @@ private final class ExpectedState: @unchecked Sendable {
 // MARK: - WhatsApp
 
 // feature: connect.whatsapp
-/// The WhatsApp backup's Google account: its email and his WhatsApp numbers, then Google's own sign-in in a web view of
-/// this sheet, with a cookie store of its own that is never written to disk. Once Google sets `oauth_token`, the view
-/// closes, its store is wiped and the token goes to the server (and nowhere else).
-struct WhatsAppConnectSheet: View {
-  let model: ConnectionsModel
-  let close: () -> Void
-  @State private var email = ""
-  @State private var numbers = ""
-  @State private var started = false
-  @State private var page: URL?
-  @State private var sent = false
-
-  var body: some View {
-    let normalized = ConnectFormat.numbers(numbers)
-    let ok = ConnectFormat.validEmail(email) && normalized != nil
-    let login = started ? model.logins["whatsapp"] : nil
-    let over = login?.finished ?? false
-    SecretsSheet(title: String(localized: "Connect the WhatsApp Backup"), width: page != nil && !sent ? 560 : 460,
-                 action: started ? nil : String(localized: "Continue"), canAct: ok,
-                 act: { start(email.trimmingCharacters(in: .whitespaces), normalized ?? "") },
-                 closeTitle: started && !over ? String(localized: "Cancel") : nil, close: finish) {
-      if !started {
-        Text("Your assistant reads the WhatsApp chats your phone backs up to Google Drive. Sign in to the Google account the backup goes to.")
-          .foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("whatsapp intro")
-        TextField("Google account of the backup", text: $email).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-          .textContentType(.emailAddress)
-        TextField("Your WhatsApp number", text: $numbers).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-        Text("With the country code, e.g. +44 7700 900123. Several numbers: separate them with commas.")
-          .font(.caption).foregroundStyle(!numbers.isEmpty && normalized == nil ? SecretsBadge.warnText : SecretsBadge.quietText)
-          .fixedSize(horizontal: false, vertical: true).contrastProbe("whatsapp hint")
-        if let e = model.errors["whatsapp"] { Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
-      } else if let page, !sent {
-        Text("Sign in to Google below. This window closes by itself once Google lets Suslik in.")
-          .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-        GoogleSignInView(url: page) { token in send(token) }
-          .frame(height: 560)
-          .border(Color(nsColor: .separatorColor))
-      } else {
-        ConnectProgress(login: login, error: model.errors["whatsapp"])
-      }
-    }
-    .onDisappear { model.unfollow("whatsapp") }
-  }
-
-  private func start(_ email: String, _ numbers: String) {
-    started = true
-    Task {
-      guard await model.start("whatsapp", ["email": email, "numbers": numbers]) != nil else { started = false; return }
-      guard let l = await model.page("whatsapp"), !l.finished else { return }
-      // Google's own page only, whatever the answer names.
-      page = l.url?.host() == "accounts.google.com" ? l.url : WhatsAppSignIn.setupURL
-    }
-  }
-
-  private func send(_ token: String) {
-    guard !sent else { return }
-    sent = true
-    Task { await model.answer("whatsapp") { try await model.backend.sendWhatsAppToken(token) } }
-  }
-
-  private func finish() {
-    let running = started && !(model.logins["whatsapp"]?.finished ?? true)
-    model.unfollow("whatsapp")
-    if running { Task { await model.cancel("whatsapp") } }
-    close()
-  }
-}
-
 /// Google's sign-in page in a web view with a fresh cookie store that lives in memory only; hands over the
 /// `oauth_token` cookie once Google sets it, then empties the store.
 struct GoogleSignInView: NSViewRepresentable {
@@ -281,155 +215,6 @@ struct GoogleSignInView: NSViewRepresentable {
       store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
       self.store = nil
     }
-  }
-}
-
-// MARK: - Telegram account
-
-// feature: connect.telegram
-/// The Telegram backup's sign-in: a QR code to scan in Telegram (a new one comes by itself), or, instead, his phone
-/// number and the login code Telegram sends (pasted as the whole message if he likes); then the account's two-step
-/// password when it has one. A failure shows Telegram's reason as it is, with Start Again.
-struct TelegramConnectSheet: View {
-  let model: ConnectionsModel
-  let close: () -> Void
-  @State private var password = SecretEntry()
-  @State private var code = SecretEntry()
-  @State private var phone = ""
-  /// The phone number form is shown (before its sign-in starts, and again after one failed).
-  @State private var askingPhone: Bool
-  /// This sheet's sign-in is by phone number: Start Again goes back to the number.
-  @State private var byPhone: Bool
-
-  /// [phone]: open on the phone number form; [byPhone]: the sign-in shown is one by phone number (the captures and
-  /// tests; the sheet itself opens on the QR code).
-  init(model: ConnectionsModel, close: @escaping () -> Void, phone: Bool = false, byPhone: Bool = false) {
-    self.model = model; self.close = close
-    _askingPhone = State(initialValue: phone)
-    _byPhone = State(initialValue: phone || byPhone)
-  }
-
-  var body: some View {
-    let login = model.logins["telegram"] ?? model["telegram"]?.login
-    let state = askingPhone ? nil : login?.state
-    let over = !askingPhone && (login?.finished ?? false)
-    let number = ConnectFormat.telegramPhone(phone)
-    let typedCode = ConnectFormat.telegramCode(code.value)
-    let (action, canAct): (String?, Bool) = switch state {
-    case _ where askingPhone: (String(localized: "Send Code"), number != nil)
-    case .code?: (String(localized: "Sign In"), typedCode != nil)
-    case .password?: (String(localized: "Sign In"), !password.value.isEmpty)
-    case .failed?, .cancelled?: (String(localized: "Start Again"), true)
-    default: (nil, true)
-    }
-    SecretsSheet(title: String(localized: "Sign In to Telegram"), width: 440, action: action, canAct: canAct,
-                 act: { act(state, number: number, code: typedCode) },
-                 closeTitle: !over ? String(localized: "Cancel") : state == .done ? nil : String(localized: "Close"),
-                 close: { finish(over: over) }) {
-      if askingPhone {
-        Text("Type the phone number of your Telegram account. Telegram sends a login code to the Telegram app, or by SMS.")
-          .fixedSize(horizontal: false, vertical: true)
-        TextField("Phone number, e.g. +44 7700 900123", text: $phone).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-          .textContentType(.telephoneNumber).onSubmit { if let number { act(nil, number: number, code: nil) } }
-        Text("With the country code. Spaces, dashes and brackets are fine.")
-          .font(.caption).foregroundStyle(!phone.isEmpty && number == nil ? SecretsBadge.warnText : SecretsBadge.quietText)
-          .fixedSize(horizontal: false, vertical: true).contrastProbe("telegram phone hint")
-        if let e = model.errors["telegram"] { Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
-        Button("Use a QR Code Instead") { useQR() }.buttonStyle(.link)
-      } else {
-        switch state {
-        case .qr?:
-          Text("On your phone, open Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device, and scan this code.")
-            .fixedSize(horizontal: false, vertical: true)
-          if let qr = login?.qr {
-            HStack { Spacer(); PairQR(matrix: qr.modules, points: 230, frameName: "telegram-qr", label: String(localized: "QR code to sign in to Telegram")); Spacer() }
-          }
-          Text("A new code comes by itself every half minute. Suslik signs in as a linked device, like Telegram on a computer.")
-            .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("telegram qr note")
-          // Telegram on this Mac cannot scan its own screen; nor can a phone without a second device.
-          Button("Sign In with Phone Number Instead") { usePhone() }.buttonStyle(.link)
-        case .code?:
-          Text(login?.message.isEmpty == false ? login!.message : String(localized: "Telegram sent you a login code. Type or paste it here."))
-            .fixedSize(horizontal: false, vertical: true)
-          TextField("Login code", text: $code.value).textFieldStyle(.roundedBorder).textContentType(.oneTimeCode).autocorrectionDisabled()
-            .onSubmit { if let typedCode { act(.code, number: nil, code: typedCode) } }
-          Group {
-            if let typedCode, typedCode != code.value.trimmingCharacters(in: .whitespacesAndNewlines) {
-              Text("Code \(typedCode) found in what you pasted.").foregroundStyle(SecretsBadge.quietText)
-            } else if !code.value.isEmpty && typedCode == nil {
-              Text("A login code is 5 digits.").foregroundStyle(SecretsBadge.warnText)
-            } else {
-              Text("You can paste Telegram's whole message: Suslik takes the code from it.").foregroundStyle(SecretsBadge.quietText)
-            }
-          }
-          .font(.caption).fixedSize(horizontal: false, vertical: true).contrastProbe("telegram code hint")
-          if let e = model.errors["telegram"] { Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
-        case .password?:
-          Text(login?.message.isEmpty == false ? login!.message : String(localized: "This account has a two-step password: type it to finish."))
-            .fixedSize(horizontal: false, vertical: true)
-          SecureField("Two-step password", text: $password.value).textFieldStyle(.roundedBorder).textContentType(nil).autocorrectionDisabled()
-          if let h = login?.hint, !h.isEmpty {
-            Text("Hint: \(h)").font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("telegram hint")
-          }
-          Text("Sent once to your server, never kept on this Mac.").font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("telegram kept")
-          if let e = model.errors["telegram"] { Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
-        default:
-          ConnectProgress(login: login, error: model.errors["telegram"], starting: String(localized: "Starting the Telegram backup…"))
-        }
-      }
-    }
-    .task {
-      // A sign-in under way is followed; a failed one stays on the screen with its reason (Start Again); else the QR code.
-      if let l = model.login("telegram"), !l.finished { model.follow("telegram") }
-      else if !askingPhone && model.login("telegram")?.state != .failed { await model.start("telegram") }
-    }
-    .onDisappear { password.clear(); code.clear(); model.unfollow("telegram") }
-  }
-
-  private func act(_ state: ConnectLogin.State?, number: String?, code typed: String?) {
-    if askingPhone {
-      guard let number else { return }
-      askingPhone = false
-      byPhone = true
-      Task { if await model.start("telegram", ["method": "phone", "phone": number]) == nil { askingPhone = true } }
-      return
-    }
-    switch state {
-    case .code?:
-      guard let typed else { return }
-      code.clear()
-      Task { await model.answer("telegram") { try await model.backend.sendTelegramCode(typed) } }
-    case .password?:
-      let p = password.value
-      password.clear()
-      Task { await model.answer("telegram") { try await model.backend.sendTelegramPassword(p) } }
-    default:
-      // Start Again: the same way as before (the number is kept).
-      code.clear(); password.clear()
-      if byPhone { model.errors["telegram"] = nil; askingPhone = true } else { useQR() }
-    }
-  }
-
-  /// From the QR code to the phone number: the QR sign-in is cancelled on the server.
-  private func usePhone() {
-    askingPhone = true
-    byPhone = true
-    model.errors["telegram"] = nil
-    if let l = model.login("telegram"), !l.finished { Task { await model.cancel("telegram") } }
-  }
-
-  private func useQR() {
-    askingPhone = false
-    byPhone = false
-    model.errors["telegram"] = nil
-    Task { await model.start("telegram") }
-  }
-
-  private func finish(over: Bool) {
-    password.clear(); code.clear()
-    model.unfollow("telegram")
-    if !over, let l = model.login("telegram"), !l.finished { Task { await model.cancel("telegram") } }
-    close()
   }
 }
 

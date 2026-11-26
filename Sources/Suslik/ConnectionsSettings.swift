@@ -29,6 +29,14 @@ struct ConnectionsSettings: View {
     Form {
       if let list = model.list {
         let signins = list.connections.filter { $0.kind != .toggle }, switches = list.connections.filter { $0.kind == .toggle }
+        // "Import my history" first: the one choice of the sources whose chats go into Suslik's memory.
+        if list["telegram"] != nil || list["whatsapp"] != nil {
+          Section {
+            HistoryImportEntry(model: model)
+          } header: {
+            Text("Your Chat History")
+          }
+        }
         Section {
           ForEach(signins) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }) }
         } header: {
@@ -62,9 +70,9 @@ struct ConnectionsSettings: View {
   }
 }
 
-/// The sheets of the page: one per sign-in.
+/// The sheets of the page: one per sign-in, and Import My History.
 enum ConnectSheet: String, Identifiable {
-  case google, whatsapp, telegram, bot
+  case google, whatsapp, telegram, bot, history
   var id: String { rawValue }
 }
 
@@ -103,13 +111,24 @@ struct ConnectionRow: View {
           Text(c.detail).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(c.id) detail")
         }
+        // Telegram, WhatsApp: the history import's state, and the server's words about it.
+        if let h = c.history {
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("History:").font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("\(c.id) history label")
+            HistoryBadge(history: h, probe: "\(c.id) history")
+          }
+          if h.state == .failed || h.state == .importing, !h.message.isEmpty {
+            Text(h.message).font(.caption).foregroundStyle(h.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
+              .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) history message")
+          }
+        }
         if c.id == "google", c.accounts.count > 1 || (c.accounts.count == 1 && !c.detail.contains(c.accounts[0].email)) {
           ForEach(c.accounts) { a in
             Text(a.label.isEmpty ? a.email : a.email.isEmpty ? a.label : "\(a.label) · \(a.email)")
               .font(.caption).foregroundStyle(SecretsBadge.quietText).textSelection(.enabled)
           }
         }
-        // A sign-in at work (starting, waiting, Tailscale's page in the browser): its words. A code or a password
+        // A sign-in at work (starting, waiting, Tailscale's page in the browser): its words. A QR code or a password
         // waits for him in its sheet ("Continue…"), not here.
         if active, let login, [.starting, .waiting, .openURL].contains(login.state), c.state != .switching, !login.message.isEmpty {
           HStack(spacing: 6) {

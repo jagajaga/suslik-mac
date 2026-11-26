@@ -118,6 +118,9 @@ struct SetupDoneView: View {
       }
       if !state.saved { owner }
       phone
+      // feature: connect.list
+      // His chats into Suslik's memory, once this Mac is signed in to the server it set up (the owner's account).
+      if state.signedInHere, let backend = model.store?.backend { HistoryFirstRun(backend: backend) }
       SetupCard(title: String(localized: "Get the Android app")) {
         Text("Open this link on your Android phone to install Suslik.").fixedSize(horizontal: false, vertical: true)
         Link("suslik.apk", destination: Self.apk)
@@ -247,5 +250,27 @@ struct SetupDoneView: View {
       .setupFrame("new-code")
       if let e = state.mintError { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
     }
+  }
+}
+
+// feature: connect.list
+/// The first run's "Import your history": the sources and their state, and Import My History… (HistoryImportEntry),
+/// on a server with Connections (hidden otherwise, like the Settings tab).
+struct HistoryFirstRun: View {
+  @State private var model: ConnectionsModel
+
+  init(backend: SectionsBackend) { _model = State(initialValue: ConnectionsModel(backend: backend)) }
+  /// For pictures and tests: a model already loaded.
+  init(model: ConnectionsModel) { _model = State(initialValue: model) }
+
+  var body: some View {
+    Group {
+      if model.list?["telegram"] != nil || model.list?["whatsapp"] != nil {
+        SetupCard(title: String(localized: "Import your history")) { HistoryImportEntry(model: model) }
+          .setupFrame("import-history")
+      }
+    }
+    .task { await model.poll() }
+    .onDisappear { model.stop() }
   }
 }

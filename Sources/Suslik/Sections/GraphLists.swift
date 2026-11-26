@@ -193,6 +193,10 @@ struct HealthPage: View {
 
   private var model: GraphsModel { sections.graphs }
   private var memory: MemoryImportFeed { .shared }
+  /// The sources still off, to turn on from here (MemoryImportOptIns).
+  private var optIns: some View {
+    MemoryImportOptIns(sources: memory.optIns, backend: model.backend) { Task { await memory.refresh(model.backend) } }
+  }
 
   var body: some View {
     Group {
@@ -208,7 +212,16 @@ struct HealthPage: View {
             }
             // feature: memory.import
             if let m = memory.shown, m.state != .off {
-              InspectorSection("Memory import") { GraphCard(padding: 12) { MemoryImportStatus(status: m) } }
+              InspectorSection("Memory import") {
+                GraphCard(padding: 12) {
+                  VStack(alignment: .leading, spacing: 12) {
+                    MemoryImportStatus(status: m)
+                    if !memory.optIns.isEmpty { Divider(); optIns }
+                  }
+                }
+              }
+            } else if !memory.optIns.isEmpty {
+              InspectorSection("Memory import") { GraphCard(padding: 12) { optIns } }
             }
             InspectorSection("Sources") {
               LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {

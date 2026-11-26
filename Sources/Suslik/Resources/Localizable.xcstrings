@@ -2545,6 +2545,58 @@
         }
       }
     },
+    "%lld of 64 digits.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld of 64 digits."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld of 64 digits."
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld из 64 цифр."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld из 64 цифр."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld из 64 цифр."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld из 64 цифр."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld people": {
       "localizations": {
         "en": {
@@ -3355,6 +3407,16 @@
         }
       }
     },
+    "64 digits: Continue saves the key.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "64 цифры: «Продолжить» сохранит ключ."
+          }
+        }
+      }
+    },
     "99+": {
       "shouldTranslate": false
     },
@@ -3466,16 +3528,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Локальный веб-адрес"
-          }
-        }
-      }
-    },
-    "A login code is 5 digits.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Код входа — 5 цифр."
           }
         }
       }
@@ -3638,6 +3690,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Новый код появляется сам каждые полминуты. Суслик входит как подключённое устройство, как Telegram на компьютере."
+          }
+        }
+      }
+    },
+    "A new code comes by itself every half minute. The import starts as soon as Telegram lets Suslik in.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый код появляется сам каждые полминуты. Импорт начнётся, как только Telegram впустит Суслика."
           }
         }
       }
@@ -4616,6 +4678,16 @@
         }
       }
     },
+    "Asking Telegram for a code…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запрашиваем код у Telegram…"
+          }
+        }
+      }
+    },
     "Ask…": {
       "localizations": {
         "ru": {
@@ -5346,6 +5418,16 @@
         }
       }
     },
+    "Checking Google's sign-in…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем вход в Google…"
+          }
+        }
+      }
+    },
     "Checking the token with Telegram…": {
       "localizations": {
         "ru": {
@@ -5642,12 +5724,12 @@
         }
       }
     },
-    "Code %@ found in what you pasted.": {
+    "Cloud password": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Во вставленном тексте найден код %@."
+            "value": "Облачный пароль"
           }
         }
       }
@@ -6132,6 +6214,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Копировать чаты в Telegram"
+          }
+        }
+      }
+    },
+    "Copy the 64 digits, or write them down, and finish. Then tap Back Up, so the backup in Google Drive uses this key.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопируйте 64 цифры или запишите их и завершите. Затем нажмите «Создать копию», чтобы копия на Google Диске была с этим ключом."
           }
         }
       }
@@ -8287,6 +8379,16 @@
         }
       }
     },
+    "From your linked Google account. Change it if your backup goes to another one.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Из вашего подключённого аккаунта Google. Измените, если копия сохраняется в другой."
+          }
+        }
+      }
+    },
     "From Суслик": {
       "localizations": {
         "ru": {
@@ -8543,6 +8645,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Google · %@"
+          }
+        }
+      }
+    },
+    "Google's sign-in page shows here.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь откроется страница входа Google."
           }
         }
       }
@@ -8851,6 +8963,16 @@
         }
       }
     },
+    "History:": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "История:"
+          }
+        }
+      }
+    },
     "How %@ Knows %@": {
       "localizations": {
         "ru": {
@@ -8941,6 +9063,26 @@
         }
       }
     },
+    "Import My History": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт моей истории"
+          }
+        }
+      }
+    },
+    "Import My History…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импортировать мою историю…"
+          }
+        }
+      }
+    },
     "Import from Claude Desktop": {
       "localizations": {
         "ru": {
@@ -8951,12 +9093,62 @@
         }
       }
     },
+    "Import stopped": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт остановился"
+          }
+        }
+      }
+    },
+    "Import your history": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импортируйте свою историю"
+          }
+        }
+      }
+    },
     "Important": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Важное"
+          }
+        }
+      }
+    },
+    "Imported": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импортирована"
+          }
+        }
+      }
+    },
+    "Importing": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импортируется"
+          }
+        }
+      }
+    },
+    "Importing Your History": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт вашей истории"
           }
         }
       }
@@ -9001,6 +9193,16 @@
         }
       }
     },
+    "Import…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импортировать…"
+          }
+        }
+      }
+    },
     "In %@": {
       "localizations": {
         "ru": {
@@ -9037,6 +9239,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вместе в группе"
+          }
+        }
+      }
+    },
+    "In the demo, Suslik signs in by itself in a moment.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В демо Суслик войдёт сам через мгновение."
           }
         }
       }
@@ -10057,16 +10269,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Журнал"
-          }
-        }
-      }
-    },
-    "Login code": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Код входа"
           }
         }
       }
@@ -11678,6 +11880,16 @@
         }
       }
     },
+    "Not imported": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не импортирована"
+          }
+        }
+      }
+    },
     "Not in the graph yet": {
       "localizations": {
         "ru": {
@@ -11764,6 +11976,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не сохранено"
+          }
+        }
+      }
+    },
+    "Not saved: it was not confirmed. Try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сохранено: действие не подтверждено. Попробуйте ещё раз."
           }
         }
       }
@@ -12058,6 +12280,16 @@
         }
       }
     },
+    "Off: nothing is imported from these, or spent on them. Your cap applies only once you turn one on.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключено: отсюда ничего не импортируется и на это ничего не тратится. Ваш лимит начнёт действовать, только когда вы включите источник."
+          }
+        }
+      }
+    },
     "Off: the server ignores every request and decision": {
       "localizations": {
         "ru": {
@@ -12114,6 +12346,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "На телефоне откройте Telegram ▸ Настройки ▸ Устройства ▸ Подключить устройство и отсканируйте этот код."
+          }
+        }
+      }
+    },
+    "On your phone, open WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На телефоне откройте WhatsApp ▸ Настройки ▸ Чаты ▸ Резервная копия чатов ▸ Сквозное шифрование резервной копии."
           }
         }
       }
@@ -12458,6 +12700,16 @@
         }
       }
     },
+    "Open in Telegram on This Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть в Telegram на этом Mac"
+          }
+        }
+      }
+    },
     "Open in Window": {
       "localizations": {
         "ru": {
@@ -12598,6 +12850,16 @@
         }
       }
     },
+    "Or type the 64 digits": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Или введите 64 цифры"
+          }
+        }
+      }
+    },
     "Order": {
       "localizations": {
         "ru": {
@@ -12718,12 +12980,32 @@
         }
       }
     },
+    "Paste saves the key at once. Saving asks for Touch ID or your password.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Вставить» сразу сохраняет ключ. Для сохранения понадобится Touch ID или ваш пароль."
+          }
+        }
+      }
+    },
     "Paste the code Claude shows": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Вставьте код, который показывает Claude"
+          }
+        }
+      }
+    },
+    "Paste the key here. Spaces, dashes and line breaks are fine.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставьте ключ сюда. Пробелы, дефисы и переносы строк можно оставить."
           }
         }
       }
@@ -13014,16 +13296,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Страница человека"
-          }
-        }
-      }
-    },
-    "Phone number, e.g. +44 7700 900123": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Номер телефона, например +7 916 123-45-67"
           }
         }
       }
@@ -14666,6 +14938,26 @@
         }
       }
     },
+    "Saving the key changes your server's secrets, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранение ключа меняет секреты вашего сервера, а это может только настроенный вами Mac. Настройте этот один раз: введите 6-значный код из приложения-аутентификатора."
+          }
+        }
+      }
+    },
+    "Saving the key on your server…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраняем ключ на вашем сервере…"
+          }
+        }
+      }
+    },
     "Saving your answer": {
       "localizations": {
         "ru": {
@@ -14702,6 +14994,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отсканируйте код приложением-аутентификатором и вводите 6 цифр, которые оно показывает, когда входите."
+          }
+        }
+      }
+    },
+    "Scan this code in Telegram on your phone: Settings ▸ Devices ▸ Link Desktop Device.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отсканируйте этот код в Telegram на телефоне: Настройки ▸ Устройства ▸ Подключить устройство."
           }
         }
       }
@@ -15122,16 +15424,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отправить"
-          }
-        }
-      }
-    },
-    "Send Code": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Получить код"
           }
         }
       }
@@ -15762,6 +16054,16 @@
         }
       }
     },
+    "Sign In Again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти снова"
+          }
+        }
+      }
+    },
     "Sign In Again…": {
       "localizations": {
         "ru": {
@@ -15782,22 +16084,22 @@
         }
       }
     },
+    "Sign In to Google": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход в Google"
+          }
+        }
+      }
+    },
     "Sign In to Telegram": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Вход в Telegram"
-          }
-        }
-      }
-    },
-    "Sign In with Phone Number Instead": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Войти по номеру телефона"
           }
         }
       }
@@ -15858,6 +16160,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Войти на %@?"
+          }
+        }
+      }
+    },
+    "Sign in to Google below, as an Android phone does: WhatsApp's backup can be read no other way. This closes by itself once Google lets Suslik in.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в Google ниже, как это делает телефон на Android: иначе копию WhatsApp не прочитать. Окно закроется само, как только Google впустит Суслика."
           }
         }
       }
@@ -15952,6 +16264,16 @@
         }
       }
     },
+    "Signed in: its history is imported.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход выполнен: его история импортируется."
+          }
+        }
+      }
+    },
     "Signed-in devices": {
       "localizations": {
         "ru": {
@@ -15968,6 +16290,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выход сразу завершает сеанс устройства; войти снова можно с паролем и кодом."
+          }
+        }
+      }
+    },
+    "Signing in": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Идёт вход"
           }
         }
       }
@@ -16372,6 +16704,16 @@
         }
       }
     },
+    "Starting the WhatsApp sign-in…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начинаем вход в WhatsApp…"
+          }
+        }
+      }
+    },
     "Starting…": {
       "localizations": {
         "ru": {
@@ -16762,6 +17104,16 @@
         }
       }
     },
+    "Suslik imports your history by itself and tells you in the inbox when it is done. New messages follow every day.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик импортирует вашу историю сам и сообщит во входящих, когда закончит. Новые сообщения будут добавляться каждый день."
+          }
+        }
+      }
+    },
     "Suslik is installed on this Mac": {
       "localizations": {
         "ru": {
@@ -16818,6 +17170,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Суслик на этом Mac"
+          }
+        }
+      }
+    },
+    "Suslik reads your chats into its memory, so it knows who said what and when. Pick where from: signing in is all it takes, and the import starts by itself.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик заносит ваши чаты в свою память, чтобы знать, кто что сказал и когда. Выберите, откуда: достаточно войти, и импорт начнётся сам."
           }
         }
       }
@@ -16995,16 +17357,6 @@
         }
       }
     },
-    "Telegram sent you a login code. Type or paste it here.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Telegram прислал вам код входа. Введите или вставьте его сюда."
-          }
-        }
-      }
-    },
     "Tell the others that you are transcribing this call.": {
       "localizations": {
         "ru": {
@@ -17035,6 +17387,68 @@
         }
       }
     },
+    "That is %lld digits; the key is 64. Copy all of it and paste again.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "That is %lld digit; the key is 64. Copy all of it and paste again."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "That is %lld digits; the key is 64. Copy all of it and paste again."
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Здесь %lld цифры, а в ключе их 64. Скопируйте его целиком и вставьте снова."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Здесь %lld цифр, а в ключе их 64. Скопируйте его целиком и вставьте снова."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Здесь %lld цифра, а в ключе их 64. Скопируйте его целиком и вставьте снова."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Здесь %lld цифры, а в ключе их 64. Скопируйте его целиком и вставьте снова."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "That is not the key: it is 64 digits and nothing else.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это не ключ: ключ — это 64 цифры и ничего больше."
+          }
+        }
+      }
+    },
     "That value cannot be saved (too long, or with control characters).": {
       "localizations": {
         "ru": {
@@ -17061,6 +17475,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "CVC — 3 или 4 цифры."
+          }
+        }
+      }
+    },
+    "The Google account your WhatsApp backs up to, and your WhatsApp number. Google's own sign-in comes next.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт Google, в который WhatsApp сохраняет копию, и ваш номер WhatsApp. Затем — вход в сам Google."
           }
         }
       }
@@ -17391,6 +17815,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Установщик не запустился."
+          }
+        }
+      }
+    },
+    "The key is digits only.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В ключе только цифры."
           }
         }
       }
@@ -17771,6 +18205,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Они"
+          }
+        }
+      }
+    },
+    "There was nothing to paste. Copy the 64 digits first.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставлять нечего. Сначала скопируйте 64 цифры."
           }
         }
       }
@@ -18637,6 +19081,16 @@
         }
       }
     },
+    "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите его и выберите «Использовать 64-значный ключ шифрования». Уже включено с паролем? Выключите и включите снова с ключом: копию, запертую паролем, прочитать нельзя."
+          }
+        }
+      }
+    },
     "Turn payments on": {
       "localizations": {
         "ru": {
@@ -18703,16 +19157,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Введите 6-значный код из приложения-аутентификатора (тот же, что спрашивает веб-панель). Этот Mac создаст собственный ключ в Secure Enclave; после этого каждое изменение спрашивает Touch ID или пароль, а ваш сервер его проверяет."
-          }
-        }
-      }
-    },
-    "Type the phone number of your Telegram account. Telegram sends a login code to the Telegram app, or by SMS.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Введите номер телефона вашего аккаунта Telegram. Telegram пришлёт код входа в приложение Telegram или по SMS."
           }
         }
       }
@@ -19067,16 +19511,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вернуть предложенное"
-          }
-        }
-      }
-    },
-    "Use a QR Code Instead": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Войти по QR-коду"
           }
         }
       }
@@ -19633,16 +20067,6 @@
         }
       }
     },
-    "With the country code. Spaces, dashes and brackets are fine.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "С кодом страны. Пробелы, дефисы и скобки можно оставить."
-          }
-        }
-      }
-    },
     "With the selected chats (%lld). Суслик then looks for similar chats to add.": {
       "localizations": {
         "ru": {
@@ -19843,16 +20267,6 @@
         }
       }
     },
-    "You can paste Telegram's whole message: Suslik takes the code from it.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Можно вставить всё сообщение Telegram: Суслик возьмёт из него код."
-          }
-        }
-      }
-    },
     "You owe them": {
       "localizations": {
         "ru": {
@@ -19913,12 +20327,72 @@
         }
       }
     },
+    "Your Chat History": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "История ваших чатов"
+          }
+        }
+      }
+    },
     "Your Circles": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Ваши круги"
+          }
+        }
+      }
+    },
+    "Your Telegram account has a cloud password. Enter it here to finish signing in.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У вашего аккаунта Telegram есть облачный пароль. Введите его здесь, чтобы завершить вход."
+          }
+        }
+      }
+    },
+    "Your Telegram and WhatsApp chats, in Suslik's memory. Signing in is all it takes: the import starts by itself, and the inbox tells you when it is done.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваши чаты из Telegram и WhatsApp — в памяти Суслика. Достаточно войти: импорт начнётся сам, а когда он закончится, придёт уведомление во входящие."
+          }
+        }
+      }
+    },
+    "Your WhatsApp Backup Key": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ резервной копии WhatsApp"
+          }
+        }
+      }
+    },
+    "Your WhatsApp Backup's Google Account": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт Google резервной копии WhatsApp"
+          }
+        }
+      }
+    },
+    "Your WhatsApp backup is locked with a 64-digit key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша резервная копия WhatsApp заперта 64-значным ключом. Суслику он нужен, чтобы прочитать копию; ключ уходит только на ваш сервер, подписанный на этом Mac."
           }
         }
       }
@@ -20089,6 +20563,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ваш ответ откроет чат с Сусликом об этом."
+          }
+        }
+      }
+    },
+    "Your server did not take it. Try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервер это не принял. Попробуйте ещё раз."
           }
         }
       }

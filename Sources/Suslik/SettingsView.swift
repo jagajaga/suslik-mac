@@ -16,7 +16,7 @@ struct SettingsView: View {
 
   var body: some View {
     TabView(selection: $router.tab) {
-      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(MemoryImportFeed.shared.shown == nil ? 420 : 610) }
+      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(AccountSettings.height(MemoryImportFeed.shared)) }
       Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height) }
       // feature: setup.local_mac
       if localInstalled {
@@ -107,6 +107,14 @@ private func ago(_ t: TimeInterval) -> String {
 
 // feature: auth.passkeys
 private struct AccountSettings: View {
+  /// The page's height: with the memory import's status, and a row for each source still off under it.
+  @MainActor static func height(_ memory: MemoryImportFeed) -> CGFloat {
+    let rows = CGFloat(memory.optIns.count)
+    let optIns = rows == 0 ? 0 : rows * 30 + 36
+    if memory.shown != nil { return 610 + optIns }
+    return memory.hasSection ? 420 + 52 + optIns : 420
+  }
+
   @Bindable var model: AppModel
   @State private var confirming = false
   @State private var passkeys: [Passkey] = []
@@ -128,8 +136,13 @@ private struct AccountSettings: View {
           }
         }
         // feature: memory.import
-        if let m = memory.shown {
-          Section("Memory import") { MemoryImportStatus(status: m) }
+        if memory.hasSection {
+          Section("Memory import") {
+            if let m = memory.shown { MemoryImportStatus(status: m) }
+            if !memory.optIns.isEmpty {
+              MemoryImportOptIns(sources: memory.optIns, backend: store.backend) { Task { await memory.refresh(store.backend) } }
+            }
+          }
         }
         Section {
           ForEach(passkeys) { p in

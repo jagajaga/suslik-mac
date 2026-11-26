@@ -13,9 +13,12 @@ import Testing
     {"id":"google","title":"Gmail and Calendar","blurb":"Mail","kind":"signin","state":"connected","detail":"Connected: ann@gmail.com","needs":[],
      "module":{"name":"gmail","on":true},"accounts":[{"label":"personal","email":"ann@gmail.com"}],"login":null},
     {"id":"whatsapp","title":"WhatsApp","blurb":"","kind":"signin","state":"needs_keys","detail":"Needs your key","needs":["WHATSAPP_DECRYPTION_KEY"],
-     "module":{"name":"whatsapp","on":false},"accounts":[],"login":null},
+     "module":{"name":"whatsapp","on":false},"accounts":[],"login":null,
+     "history":{"state":"off","message":"Not imported: nothing is, until you turn it on","at":0}},
     {"id":"telegram","title":"Telegram account","kind":"signin","state":"ready","detail":"","needs":[],"module":{"name":"telegram","on":true},"accounts":[],
-     "login":{"id":"telegram","state":"qr","message":"Scan it","at":1795000000,"qr":{"size":21,"rows":ROWS},"expires":1795000030}},
+     "login":{"id":"telegram","state":"qr","message":"Scan it","at":1795000000,"qr":{"size":21,"rows":ROWS},"link":"tg://login?token=demo-demo-demo",
+              "expires":1795000030},
+     "history":{"state":"connecting","message":"","at":0}},
     {"id":"bot","title":"Telegram bot","kind":"token","state":"failed","detail":"Telegram does not know this token","needs":[],"module":null,"accounts":[],
      "login":{"id":"bot","state":"waiting","message":"Send it a message","at":1795000000,"url":"http://t.me/insecure"}},
     {"id":"meetings","title":"Meeting notes","state":"brand_new","detail":"","needs":[],"module":{"name":"meetings","on":false},"accounts":[],"login":null},
@@ -44,6 +47,11 @@ import Testing
     let t = try #require(l["telegram"]?.login)
     #expect(t.state == .qr && t.qr?.size == 21 && t.expires == 1_795_000_030 && !t.finished)
     #expect(t.qr?.modules[0][0] == true && t.qr?.modules[0][1] == false)
+    #expect(t.link?.absoluteString == "tg://login?token=demo-demo-demo")
+    // The history import: Telegram's and WhatsApp's; none for the rest (and none from an older server).
+    #expect(w.history == .init(state: .off, message: "Not imported: nothing is, until you turn it on") && w.history?.on == false)
+    #expect(l["telegram"]?.history?.state == .connecting && l["telegram"]?.history?.on == true)
+    #expect(g.history == nil && l["bot"]?.history == nil)
     // A missing kind is the contract's for that id; an unknown state reads as off.
     #expect(l["meetings"]?.kind == .toggle && l["meetings"]?.state == .off)
     #expect(l["bot"]?.kind == .token && l["bot"]?.module == nil)
@@ -64,6 +72,34 @@ import Testing
     // The demo's code is a real one, square and without its quiet zone (a finder pattern in the top left corner).
     let demo = try #require(ConnectQR(rows: DemoConnections.qrRows))
     #expect(demo.modules[0].prefix(7).allSatisfy { $0 } && demo.modules[6].prefix(7).allSatisfy { $0 } && demo.modules[1][1] == false)
+  }
+
+  /// `history` as the contract has it: off, connecting, importing, done, failed, with the server's sentence and when.
+  @Test func readsTheHistoryImport() throws {
+    func h(_ j: String) throws -> Connection.History? {
+      try Connections.parse(Data(#"{"connections":[{"id":"telegram","kind":"signin","state":"connected","history":\#(j)}],"busy":null}"#.utf8))["telegram"]?.history
+    }
+    for s in ["off", "connecting", "importing", "done", "failed"] {
+      #expect(try h(#"{"state":"\#(s)","message":"m","at":1795000000}"#)?.state.rawValue == s)
+    }
+    let importing = try #require(try h(#"{"state":"importing","message":"Importing your history; this can take a while the first time","at":1795000000}"#))
+    #expect(importing.message == "Importing your history; this can take a while the first time" && importing.at == 1_795_000_000)
+    #expect(try h(#"{"state":"done","message":"","at":0}"#)?.at == nil, "0 is no time")
+    #expect(try h(#"{"state":"paused"}"#) == nil, "a state this app does not know: none")
+    #expect(try h("null") == nil)
+  }
+
+  /// Only Telegram's login link is ever opened: `tg://login?token=` and the token's characters, as the server checks it.
+  @Test func theTelegramLinkIsTelegramsOnly() throws {
+    #expect(ConnectLogin.telegramLink("tg://login?token=AQAzZ_-=demo") != nil)
+    for bad in ["https://t.me/login?token=demo-demo-demo", "tg://resolve?domain=evil", "tg://login?token=short", "tg://login?token=demo demo demo",
+                "tg://login?token=demo-demo-demo&x=1", "javascript:alert(1)", ""] {
+      #expect(ConnectLogin.telegramLink(bad) == nil, "\(bad)")
+    }
+    let l = try ConnectLogin.parse(Data(#"{"id":"telegram","state":"qr","link":"tg://resolve?domain=evil"}"#.utf8))
+    #expect(l.link == nil)
+    // A login in a state this app no longer has (the phone sign-in's "code") is not read.
+    #expect(throws: GatewayError.self) { try ConnectLogin.parse(Data(#"{"id":"telegram","state":"code"}"#.utf8)) }
   }
 
   @Test func readsALogin() throws {
@@ -126,24 +162,24 @@ import Testing
     #expect(c["meetings"]?.needsKeys.map(\.label) == ["ElevenLabs API key"])
   }
 
-  // feature: connect.telegram
-  @Test func telegramCodesFromWhatIsPasted() {
-    #expect(ConnectFormat.telegramCode("12345") == "12345")
-    #expect(ConnectFormat.telegramCode(" 12345\n") == "12345")
-    #expect(ConnectFormat.telegramCode("Login code: 12345. Do not give this code to anyone, even if they say they are from Telegram!") == "12345")
-    #expect(ConnectFormat.telegramCode("Код для входа в Telegram: 54321") == "54321")
-    #expect(ConnectFormat.telegramCode("Your code is 123456") == "123456", "six digits too")
-    #expect(ConnectFormat.telegramCode("On 2026-11-25 your code: 77777") == "77777", "a date's numbers are not the code")
-    for none in ["", "1234", "code", "1234567", "+447700900123"] { #expect(ConnectFormat.telegramCode(none) == nil, "\(none)") }
-  }
-
-  @Test func telegramPhoneNumbers() {
-    #expect(ConnectFormat.telegramPhone("+44 7700 900123") == "+447700900123")
-    #expect(ConnectFormat.telegramPhone("+7 (916) 123-45-67") == "+79161234567")
-    #expect(ConnectFormat.telegramPhone("447700900123") == "+447700900123")
-    for bad in ["", "+44", "12345", "+44 7700 9001x3", "44+7700900123", "++447700900123", "+1234567890123456"] {
-      #expect(ConnectFormat.telegramPhone(bad) == nil, "\(bad)")
+  // feature: connect.whatsapp
+  /// The WhatsApp key as it is pasted: its 64 digits kept from groups with spaces, dashes and line breaks; anything
+  /// else is not the key.
+  @Test func whatsAppKeyFromWhatIsPasted() {
+    let digits = String(repeating: "0123456789", count: 6) + "0123"
+    #expect(ConnectFormat.WhatsAppKey(digits) == .key(digits))
+    let grouped = stride(from: 0, to: 64, by: 4).map { String(Array(digits)[$0..<$0 + 4]) }
+    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: " ")).value == digits, "WhatsApp's groups of four")
+    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: "-")).value == digits, "dashes")
+    #expect(ConnectFormat.WhatsAppKey(" " + grouped.joined(separator: "\n") + "\n").value == digits, "line breaks, and round it")
+    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: " \u{2013} ")).value == digits, "a typographic dash")
+    #expect(ConnectFormat.WhatsAppKey(String(digits.dropLast())) == .digits(63))
+    #expect(ConnectFormat.WhatsAppKey(digits + "5") == .digits(65))
+    #expect(ConnectFormat.WhatsAppKey("") == .empty && ConnectFormat.WhatsAppKey(" \n ") == .empty)
+    for bad in ["Key: " + digits, String(repeating: "ab", count: 32), digits.replacingOccurrences(of: "5", with: "٥")] {
+      #expect(ConnectFormat.WhatsAppKey(bad) == .notAKey, "\(bad)")
     }
+    #expect(ConnectFormat.matches(digits, ConnectFormat.whatsAppKeyPattern) && !ConnectFormat.matches(digits + "1", ConnectFormat.whatsAppKeyPattern))
   }
 
   @Test func botTokens() {
@@ -237,7 +273,9 @@ import Testing
     #expect(l.connections.map(\.id) == Connections.order)
     #expect(m["google"]?.state == .connected && m["google"]?.accounts.count == 1)
     #expect(m["whatsapp"]?.state == .needsKeys && m["whatsapp"]?.needs == ["WHATSAPP_DECRYPTION_KEY"])
-    #expect(m.login("telegram")?.state == .qr && m.login("telegram")?.qr != nil)
+    #expect(m.login("telegram") == nil, "no sign-in runs until he asks for one")
+    #expect(m["telegram"]?.history?.state == .off && m["whatsapp"]?.history?.state == .off)
+    #expect(m["telegram"]?.blurb == DemoConnections.telegramBlurb && m["whatsapp"]?.blurb == DemoConnections.whatsAppBlurb)
     #expect(m["bot"]?.state == .ready && m["meetings"]?.state == .off && m["tailnet"]?.state == .switching)
     #expect(l.busy?.id == "tailnet" && m.moving)
   }
@@ -271,50 +309,43 @@ import Testing
     #expect(failed.state == .failed && failed.message == "Telegram does not know this token")
   }
 
+  /// Telegram: the QR code with its login link, the cloud password (a wrong one ends the sign-in with Telegram's
+  /// reason), and a cancel.
   @Test @MainActor func telegramAsksForThePasswordAndCanBeCancelled() async throws {
     let (m, demo) = await Self.model()
+    #expect(await m.start("telegram", ["phone": "+447700900123"]) == nil, "the sign-in takes no phone number")
+    await demo.showConnectLogin("telegram", "qr")
+    await m.load()
+    #expect(m.login("telegram")?.state == .qr && m.login("telegram")?.qr != nil)
+    #expect(m.login("telegram")?.link?.absoluteString == DemoConnections.link)
     await demo.showConnectLogin("telegram", "password")
     await m.load()
-    #expect(m.login("telegram")?.state == .password && m.login("telegram")?.hint?.isEmpty == false)
+    #expect(m.login("telegram")?.state == .password && m.login("telegram")?.message == "Your Telegram account has a cloud password. Enter it here to finish signing in.")
     await m.answer("telegram") { try await m.backend.sendTelegramPassword("correct horse") }
     #expect(m.logins["telegram"]?.state == .waiting)
     await Self.until { m.logins["telegram"]?.state == .done }
     #expect(m["telegram"]?.state == .connected && m["telegram"]?.accounts.first?.label == "@alex")
+    #expect(m["telegram"]?.history?.state == .importing, "signing in started the first import")
+    // A wrong password: failed, Telegram's words as they are.
+    await demo.showConnectLogin("telegram", "password")
+    await m.load()
+    await m.answer("telegram") { try await m.backend.sendTelegramPassword("wrong") }
+    #expect(m.logins["telegram"]?.state == .failed && m.logins["telegram"]?.message == "That cloud password is not right; start again")
     // A new sign-in, cancelled: the server says cancelled.
     _ = await m.start("telegram")
     #expect(m.logins["telegram"]?.state == .starting)
-    await Self.until { m.logins["telegram"]?.state == .qr }
-    #expect(m.logins["telegram"]?.qr != nil, "starting, then the code")
     await m.cancel("telegram")
     #expect(m.logins["telegram"]?.state == .cancelled)
   }
 
-  /// By phone number: the number, the code (pasted as Telegram's whole message), the two-step password, done; a wrong
-  /// code ends as failed with Telegram's reason as the server passes it on.
-  @Test @MainActor func telegramSignsInByPhoneNumber() async throws {
+  /// The QR code is scanned (the demo's phone does it a few looks later): connected, and the first import starts at
+  /// once, with no step of his.
+  @Test @MainActor func aScannedCodeStartsTheImport() async throws {
     let (m, _) = await Self.model()
-    #expect(await m.start("telegram", ["method": "phone", "phone": "12"]) == nil)
-    #expect(m.errors["telegram"]?.contains("country code") == true)
-    let l = try #require(await m.start("telegram", ["method": "phone", "phone": "+447700900123"]))
-    #expect(l.state == .starting && m.errors["telegram"] == nil)
-    await Self.until { m.logins["telegram"]?.state == .code }
-    #expect(m.logins["telegram"]?.state == .code && m.logins["telegram"]?.qr == nil)
-    let pasted = try #require(ConnectFormat.telegramCode("Login code: 12345. Do not give this code to anyone"))
-    await m.answer("telegram") { try await m.backend.sendTelegramCode(pasted) }
-    await Self.until { m.logins["telegram"]?.state == .password }
-    #expect(m.logins["telegram"]?.state == .password)
-    await m.answer("telegram") { try await m.backend.sendTelegramPassword("correct horse") }
+    _ = await m.start("telegram")
     await Self.until { m.logins["telegram"]?.state == .done }
-    #expect(m["telegram"]?.state == .connected)
-    // Again, with a wrong code: failed, Telegram's words as they are.
-    _ = await m.start("telegram", ["method": "phone", "phone": "+44 7700 900123"])
-    await Self.until { m.logins["telegram"]?.state == .code }
-    await m.answer("telegram") { try await m.backend.sendTelegramCode("00000") }
-    #expect(m.logins["telegram"]?.state == .failed && m.logins["telegram"]?.finished == true)
-    #expect(m.logins["telegram"]?.message == "That code is not right. Start again: Telegram sends a new code")
-    // A code for a sign-in that is not waiting for one: the server's 409, shown.
-    await m.answer("telegram") { try await m.backend.sendTelegramCode("12345") }
-    #expect(m.errors["telegram"]?.isEmpty == false)
+    #expect(m.logins["telegram"]?.state == .done && m["telegram"]?.state == .connected)
+    #expect(m["telegram"]?.history?.state == .importing && m["telegram"]?.history?.message.isEmpty == false)
   }
 
   @Test @MainActor func googleTakesTheRedirectsCodeOnce() async throws {

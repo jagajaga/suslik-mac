@@ -22,6 +22,7 @@ import Testing
       shown += [c.title, c.blurb, ConnectionRow.badge(c).text] + c.needsKeys.map(ConnectionRow.setTitle)
       if ConnectionRow.showsDetail(c) { shown.append(c.detail) }
       if let l = m.login(c.id) { shown.append(l.message) }
+      if let h = c.history { shown += [h.message, HistoryBadge.badge(h).text] }
     }
     await m.setModule("whatsapp", on: true)
     await m.setModule("meetings", on: true)
