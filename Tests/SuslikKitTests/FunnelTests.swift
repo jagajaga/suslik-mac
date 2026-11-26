@@ -46,6 +46,24 @@ private final class Counter: @unchecked Sendable {
     #expect(script?.contains("tailscale funnel --bg --yes http://127.0.0.1:8780") == true)
   }
 
+  /// Funnel forwards to the port the answers give the server as SUSLIK_HTTP_PORT, and to no other: the server's
+  /// installer keeps its own ports (the auth proxy's 8080/8443) off it.
+  @Test func forwardsToThePortTheAnswersGiveTheServer() async throws {
+    let runner = FakeRunner(scripted: { _, stdin in
+      let s = stdin.map { String(decoding: $0, as: UTF8.self) } ?? ""
+      if s.contains("serve status") { return CommandResult(status: 0, tail: [#"{"AllowFunnel":{"suslik.tail1.ts.net:443":true}}"#]) }
+      return CommandResult(status: 0, tail: [#"{"Self":{"DNSName":"suslik.tail1.ts.net."}}"#])
+    })
+    let (vm, _, _) = vmFixture(runner)
+    try await Funnel(vm: vm, retryInterval: .milliseconds(1), approvalTimeout: .seconds(5)).turnOn { _ in }
+    let script = runner.calls.compactMap { $0.stdin.map { String(decoding: $0, as: UTF8.self) } }.first { $0.contains("tailscale funnel") }
+    let answers = try SetupAnswersTests.base.answersFile(publicName: "suslik.tail1.ts.net")
+    let port = try #require(answers.split(separator: "\n").first { $0.hasPrefix("SUSLIK_HTTP_PORT=") }?.dropFirst("SUSLIK_HTTP_PORT=".count))
+    #expect(Int(port) == SetupAnswers.localHTTPPort)
+    #expect(script?.contains("tailscale funnel --bg --yes http://127.0.0.1:\(port) ") == true)
+    #expect(script?.contains("8443") == false)
+  }
+
   @Test func approvalThenOn() async throws {
     let n = Counter()
     let runner = FakeRunner(scripted: { _, stdin in

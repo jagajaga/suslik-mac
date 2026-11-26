@@ -11,6 +11,10 @@ public enum AIProvider: String, CaseIterable, Sendable {
 }
 
 public struct SetupAnswers: Equatable, Sendable {
+  /// The one port this Mac chooses on its server: the public proxy's plain HTTP port in the VM (SUSLIK_HTTP_PORT),
+  /// which Funnel forwards to. The server's installer picks every other port it publishes and keeps them apart.
+  public static let localHTTPPort = 8780
+
   public var ownerName: String
   public var timeZone: String
   public var provider: AIProvider = .anthropicKey
@@ -76,7 +80,7 @@ public struct SetupAnswers: Equatable, Sendable {
     lines.append("AI_MONTHLY_LIMIT_USD=\(usesLimit ? limit : "")")
     lines.append("SUSLIK_PUBLIC_NAME=\(Self.envValue(pub))")
     lines.append("SUSLIK_TLS=external")
-    lines.append("SUSLIK_HTTP_PORT=8780")
+    lines.append("SUSLIK_HTTP_PORT=\(Self.localHTTPPort)")
     if let t = token { lines.append("SUSLIK_FETCH_TOKEN=\(Self.envValue(t))") }
     return lines.joined(separator: "\n") + "\n"
   }

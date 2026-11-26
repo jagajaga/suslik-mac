@@ -461,7 +461,7 @@ public enum BrowserReason: Sendable, Equatable {
   }
 
   /// The server release this app sets up (pre-release period); `SUSLIK_FETCH_TAG` overrides it.
-  public static let releaseTag = "v0.9.0-setup.9"
+  public static let releaseTag = "v0.9.0-setup.17"
 
   private var token: String? { value("SUSLIK_FETCH_TOKEN") }
   private func value(_ key: String) -> String? {
@@ -536,7 +536,7 @@ public enum BrowserReason: Sendable, Equatable {
         try await vm.write(Data(code.utf8), to: Self.codePath, mode: "600")
       }
       self.client = self.makeClient(name, code)
-      // Funnel first, so /setup/status is reachable the moment setup_boot.py serves it on 127.0.0.1:8780.
+      // Funnel first, so /setup/status is reachable the moment setup_boot.py serves it on 127.0.0.1:SetupAnswers.localHTTPPort.
       self.startTurnOn()
       if !running {
         try await self.script(VMScripts.install, failure: String(localized: "The installer did not start."))

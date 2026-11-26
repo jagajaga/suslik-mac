@@ -20,7 +20,7 @@ public struct Funnel: Sendable {
   let approvalGrace: Duration
   static let authKeyPath = "/root/.ts-authkey"
 
-  public init(vm: LocalVM, localPort: Int = 8780, arch: Arch = .current,
+  public init(vm: LocalVM, localPort: Int = SetupAnswers.localHTTPPort, arch: Arch = .current,
               retryInterval: Duration = .seconds(5), approvalTimeout: Duration = .seconds(900), approvalGrace: Duration = .seconds(10)) {
     self.vm = vm; self.localPort = localPort; self.arch = arch
     self.retryInterval = retryInterval; self.approvalTimeout = approvalTimeout; self.approvalGrace = approvalGrace
