@@ -192,7 +192,7 @@ struct NotePage: View {
   init(sections: Sections, path: String) { self.init(sections: sections, target: .vault(path)) }
 
   var body: some View {
-    ScrollView {
+    DetailScroll {
       VStack(alignment: .leading, spacing: 14) {
         if !sections.noteBack.isEmpty, note != nil || error != nil {
           Button { if let t = sections.noteBack.popLast() { sections.noteTarget = t } } label: {

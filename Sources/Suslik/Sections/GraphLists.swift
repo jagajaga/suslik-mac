@@ -15,7 +15,7 @@ struct PulsePage: View {
   var body: some View {
     Group {
       if let p = model.pulse.value {
-        ScrollView {
+        DetailScroll {
           VStack(alignment: .leading, spacing: 16) {
             ForEach(p.lagging(), id: \.source) { lag in
               GraphCard(padding: 12) {

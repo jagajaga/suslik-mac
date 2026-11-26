@@ -128,7 +128,7 @@ struct InboxDetail: View {
   }
 
   var body: some View {
-    ScrollView {
+    DetailScroll {
       VStack(alignment: .leading, spacing: 18) {
         HStack(alignment: .top, spacing: 14) {
           Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 52, emoji: true)

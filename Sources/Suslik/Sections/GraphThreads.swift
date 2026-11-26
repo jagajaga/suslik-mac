@@ -31,7 +31,7 @@ struct GraphThreadsPage: View {
 
   var body: some View {
     let axis = self.axis
-    ScrollView {
+    DetailScroll(pinnedHeader: true) {
       LazyVStack(alignment: .leading, spacing: 10, pinnedViews: [.sectionHeaders]) {
         Section {
           ForEach(rows) { t in

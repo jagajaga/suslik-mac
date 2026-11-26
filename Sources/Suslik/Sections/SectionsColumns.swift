@@ -121,3 +121,34 @@ struct SectionListRow: View {
     .padding(.vertical, 2)
   }
 }
+
+/// A detail page that scrolls from the top of its column, where the window's floating toolbar sits over it. What scrolls
+/// up is gone behind the toolbar's band, with a short fade just below it, instead of showing beside and through the
+/// toolbar's glass ("Sources: Telegram, WhatsApp, a…" half visible left of the toolbar on Memory, 2026-11-26; a fade
+/// inside the band still left a note's path faint beside the pills). At rest nothing is faded: the fade ends inside the
+/// pages' top padding. Every such page is one (DetailScrollGuardTests).
+struct DetailScroll<Content: View>: View {
+  /// A page whose header pins at the band (Graphs ▸ Meetings' axis, its labels a little into it): the fade runs above
+  /// it, inside the band, so the header stays whole; the rows go under the header's own background.
+  var pinnedHeader = false
+  @ViewBuilder let content: Content
+  /// The toolbar's band over the column: the scroll view's top safe-area inset.
+  @State private var band: CGFloat = 0
+
+  /// How far the fade runs (inside the pages' top padding, 20 to 24 points).
+  static var fade: CGFloat { 12 }
+
+  var body: some View {
+    ScrollView { content }
+      .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { band = $0 }
+      .mask {
+        VStack(spacing: 0) {
+          // A pinned header sits a little into the band (its months' labels): the fade ends above them.
+          Color.clear.frame(height: max(0, pinnedHeader ? band - 28 : band))
+          LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+          Color.black
+        }
+        .ignoresSafeArea()
+      }
+  }
+}

@@ -119,7 +119,7 @@ struct MemoryPage: View {
   var body: some View {
     let o = sections.memoryOverview
     ScrollViewReader { proxy in
-      ScrollView {
+      DetailScroll {
         VStack(alignment: .leading, spacing: Self.spacing) {
           if let m = o.memoryImport {
             InspectorSection("Memory import") { GraphCard(padding: 12) { MemoryImportStatus(status: m) } }
@@ -135,10 +135,13 @@ struct MemoryPage: View {
           }
           if graphs.available == true { DataHealthSection(sections: sections) }
         }
-        .padding(20)
+        .padding([.horizontal, .bottom], 20)
         .frame(maxWidth: 980, alignment: .leading)
         .frame(maxWidth: .infinity)
       }
+      // The top padding as a content margin: a part picked in the list lands as the page's top sits at rest, below the
+      // toolbar band's fade, not in it ("DATA HEALTH" came out faint, scrolled to the band's edge).
+      .contentMargins(.top, 20, for: .scrollContent)
       .onChange(of: sections.memoryPart, initial: true) { _, p in
         guard let p else { return }
         // After this frame: a part the deep link names may only now be laid out.
