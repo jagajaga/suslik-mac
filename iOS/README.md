@@ -1,0 +1,113 @@
+# Suslik for iPhone
+
+The iPhone app lives in this repository next to the Mac app and shares its code with it: the owner's rule is that one
+kind of thing is one component, written once, and that a new screen or a fix lands on both Apple apps at the same
+time. Status: a first vertical slice (sign-in and pairing, chats, Memory, Settings ▸ Connections), working against a
+real Suslik server and the in-process demo.
+
+## How the code is shared
+
+| Layer | Where | Platforms | What is in it |
+|---|---|---|---|
+| Logic | `Sources/SuslikKit` | macOS, iOS | gateway client, models, `Store` (chats, messages, live stream, outbox, drafts), pairing, connections, memory import, graphs, Markdown, the demo backend |
+| Screens | `Sources/SuslikUI` | macOS, iOS | SwiftUI shared by both apps: sign-in and the pairing question, Settings ▸ Connections with its sheets, the memory import's status and cap, Memory's sources and data health cards, the chat row, cards, avatars, badges, sheets |
+| Adapters | `Sources/SuslikUI/Platform.swift` | macOS, iOS | the only place a shared screen meets AppKit or UIKit: opening links, the pasteboard, images, colours for light and dark, checkboxes (a round check mark on iPhone), sheets (a navigation bar on iPhone), keyboards |
+| Mac shell | `Sources/Suslik` | macOS | windows, menus, the menu bar, Sparkle updates, local tools, the TGUIKit chat list and conversation |
+| iPhone shell | `iOS/App` | iOS | the tab bar, navigation stacks, the conversation in SwiftUI, the session lifecycle (`PhoneModel`) |
+
+Why a package in this repository rather than a separate one: the Mac app already had SuslikKit as its own target, so
+sharing meant teaching it iOS (a few `#if os(macOS)` around processes and Carbon) and moving the platform-neutral
+SwiftUI into a second target, `SuslikUI`, with file moves that open branches rebase across. A repository of its own
+would have made every cross-app change two pull requests and the Mac's CI fetch a private dependency. The Mac app
+builds and ships from `main` exactly as before (`ci.yml`'s test, bundle and publish jobs do not depend on anything
+iOS).
+
+Guards:
+- `scripts/check_shared_ui.py` (guards job): a shared screen may not use AppKit or UIKit outside `Platform.swift` or
+  an `#if os(...)` block; a view type may not be defined twice across the Mac app, SuslikUI and the iPhone app (also
+  as `PhoneX`, `XMac`, …); every view the iPhone app keeps for itself says why on a `// iOS only:` line.
+- The Mac app's component guard tests (one card view, one badge, one sheet…) read `Sources/SuslikUI` too.
+
+What is still per platform, and why: the conversation and the chat list (the Mac's are TGUIKit's AppKit table, with
+its own selection and row layouts; the iPhone's are SwiftUI over the same `Store`, `Timeline` and `Markdown`), the
+top level (sidebar and windows vs. tab bar), and the session model's platform duties (windows, updater, local tools
+on the Mac). Next to move: `DataHealthSection`, `MemoryPage` and the rest of the Memory page once the Memory branches
+in flight have landed, then the Settings pages (devices, passkeys, notifications), then Inbox, People and Meetings.
+
+## Offline first
+
+The cache layer is SuslikKit's, shared with the Mac app: the offline-first stack (jagajaga/suslik-mac pull requests
+#29 to #33: per-account answers with ETags, the Store's chats and messages kept on disk, one freshness indicator,
+changes queued offline with idempotency keys) lands in `Sources/SuslikKit`, and the iPhone app takes it as the Mac does
+(its gateway gets the account's cache; the screens draw what is kept first). Until then the iPhone app keeps what the
+Store already does: unsent messages wait in the outbox and go out when the server answers, idempotent per `clientId`.
+
+Time to first content (the chat list's rows, from the process's start), measured by `scripts/ios-shots.sh` on suslik-mac's
+simulators with the demo backend and a Debug build: about 1.1–1.3 s on a warm cold start, 2–3 s on the first launch
+after install. CI prints the numbers in each run's summary.
+
+## Build, test, pictures
+
+On a Mac with Xcode 27 and the iOS simulator runtime (`xcodebuild -downloadPlatform iOS`):
+
+```sh
+open iOS/Suslik.xcodeproj                 # or:
+scripts/ios-test.sh                       # unit tests on a simulator of their own (deleted after)
+scripts/ios-shots.sh /tmp/ios-shots       # demo pictures: iPhone SE and iPhone 18 Pro Max, light and dark
+```
+
+Launch options: `-demo` (the in-process demo backend), `-screen login|chats|chat|memory|settings|connections`,
+`-appearance light|dark`. The app opens `suslik://pair?...` links and `https://<server>/pair?code=...` landing links
+(the pairing question asks first). The icon is made from the official picture by `scripts/make-ios-icon.sh`.
+
+CI (`ci.yml`, job "iPhone app (suslik-mac)"): builds, runs the unit tests and takes the pictures on the self-hosted suslik-mac
+runners whenever a change touches `iOS/` or the shared code (`scripts/ci-changes.py` decides); the pictures are the
+run's `ios-shots-…` artifact. It never gates the Mac app's publishing.
+
+## Distribution
+
+TestFlight upload is ready to run (`.github/workflows/ios-testflight.yml`, on demand, `scripts/ios-testflight.sh`) but
+waits for the owner: suslik-mac has the team's Developer ID and Apple Development certificates and a notarization profile,
+and no Apple Distribution certificate, App Store provisioning profile or App Store Connect API key the upload can use.
+What it needs, on suslik-mac only (nothing secret in GitHub):
+
+1. In Certificates, IDs & Profiles (team P7VZX463FJ): the App ID `me.jagajaga.suslik.ios` (or let the first run register it).
+2. In App Store Connect: a new app "Suslik" with that bundle id (the API cannot create apps).
+3. An App Store Connect API key (Users and Access ▸ Integrations ▸ Team Keys), role App Manager, or Admin so Xcode may
+   make the Apple Distribution certificate itself. Its `.p8` goes to `~/.suslik-signing/` on suslik-mac with an `asc.env`
+   (mode 600) naming `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` and `APPLE_TEAM_ID`.
+
+Then run "iPhone TestFlight" in Actions.
+
+## Parity with the Android app
+
+From the feature registry (`features.yml`, the features Android has): ✅ done on iPhone, ◐ partly, ☐ not yet.
+
+**Account and chats**
+- ✅ `auth.sign_in` sign in (server, user, password, code); demo · ✅ pairing links (`suslik://pair`, landing link) with the question first
+- ✅ `chats.list` list, previews, times, unread dots, badge on the tab · ✅ `chats.new` · ✅ `chats.telegram` marked, writable
+- ◐ `chats.search` (titles and last messages; not the server's message search) · ✅ `chats.actions` touch and hold: pin, read/unread, mute, rename (empty: Suslik names it), archive, delete; swipes for the usual ones · ✅ `chats.archive` with the archived list · ◐ `chats.picture` (shown; not regenerated)
+- ☐ `search.universal` · ☐ `chats.merge` · ☐ `chats.folders` and its suggestions, review, similar, multiselect · ☐ `chats.multiselect` · ☐ `inbox.multiselect` · ☐ `auth.passkeys`
+
+**In a chat**
+- ✅ `chat.stream` live replies, catch-up, recheck · ✅ `chat.outbox` sending / failed / Resend, offline · ✅ `chat.markdown` · ✅ `chat.cards` (the shared CardView) · ✅ `chat.long_messages` · ✅ `connection.status`
+- ◐ `chat.thinking` (live steps; not the finished runs) · ◐ `chat.code` (wrapped, no viewer) · ◐ `chat.tables` (no viewer) · ◐ `chat.images` (whole; not full size) · ◐ `chat.files` (rows; no open or share) · ◐ `chat.drafts` (text) · ◐ `chat.selection.text` (system selection) · ◐ `chat.message_actions` (copy)
+- ✅ `chat.reading_position` opens at the first unread under "New Messages"
+- ☐ ☐ `chat.background_work` cards · ☐ `chat.attach` · ☐ `chat.paste` · ☐ `chat.voice` · ☐ `chat.read_aloud` · ☐ `chat.sources` · ☐ `chat.answer_row` · ☐ `chat.widgets` · ☐ `chat.reply` · ☐ `chat.mentions` · ☐ `chat.comments.selection` · ☐ `chat.selection.document` · ☐ `chat.find` · ☐ `chat.forward` · ☐ `chat.favourites` · ☐ `chats.sync.pins_favourites` (pins sync through the Store; no favourites list) · ☐ `chats.sync.drafts` · ☐ `chat.export` · ☐ `chat.text_size` · ☐ `chat.skill_notices` · ☐ `chat.meeting_context` · ☐ `chat.edit_last` · ☐ `chat.inspector`
+
+**Memory, data, sections**
+- ✅ `memory.page` import progress, backlog, cap (Your Cap), pauses, sources with Import…, from the server's precomputed status · ◐ `cache.offline` (the outbox; the shared cache comes with suslik-mac #29–#33)
+- ◐ `graphs.debug` (each source's freshness and counts, warnings; not the issues list and its fixes)
+- ☐ `graphs` and the circles · ☐ `inbox` · ☐ `meetings`, recording page, export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills` · ☐ `files`
+
+**Settings**
+- ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `settings.devices` list and sign a device out
+- ◐ `connect.google`, `connect.whatsapp`, `connect.telegram`, `connect.bot`, `connect.modules`: the Mac's sheets, shared; not yet tried on a phone against the server (Google's loopback sign-in needs the app in front while Safari is)
+- ◐ `settings` (account, server, Connections, Devices, version, sign out) · ◐ `i18n.ru` (the shared strings are Russian; the iPhone's own few are English)
+- ☐ `settings.notifications` · ☐ `settings.appearance` · ☐ `settings.storage` · ☐ `settings.diagnostics` · ☐ `settings.telegram_mirror` · ☐ `settings.secrets` and `secrets.*` (the shared device key, `MacKey`, works on iPhone; the pages are not moved yet)
+
+**System**
+- ✅ `look.glass` (iOS 26's own Liquid Glass bars and tab bar)
+- ◐ `deeplinks` (pairing only)
+- ☐ `notify.push` and `notify.actions` (needs APNs on the gateway: a push route and the team's key) · ☐ `app.badge` · ☐ `share_in` (a share extension) · ☐ `updates` (TestFlight does it)
+- ☐ Live assistant: `live.session`, `live.ask`, `live.quick`, `live.panel` (on iPhone: a Live Activity and the Dynamic Island instead of a floating panel), `live.meeting`, `live.room` (the phone on the table), `live.companion`

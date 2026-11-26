@@ -8,6 +8,7 @@ Prints `key=value` lines for $GITHUB_OUTPUT:
 
     test     true/false   `swift test` on suslik-mac
     bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on suslik-mac
+    ios      true/false   the iPhone app: build, its tests and the simulator pictures (scripts/ios-shots.sh) on suslik-mac
 
 The guards job (gitleaks, the workflow guard, the feature registry) is not decided here: it
 runs for every pull request and push.
@@ -19,6 +20,9 @@ request, not the last push), and:
     test     Sources/, Tests/, Vendor/, Package.swift, Package.resolved, an unknown file, or CI's own plumbing
     bundle   what the app is made of besides the code: Package.*, Vendor/, Resources/, Sources/Suslik/Resources/,
              the bundle and release scripts, VERSION, or CI's own plumbing
+    ios      what the iPhone app is made of: iOS/, the shared code (Sources/SuslikKit/, Sources/SuslikUI/), Package.*,
+             the shared string catalog and picture, its scripts, or CI's own plumbing. A change to iOS/ alone runs
+             nothing of the Mac's.
 
 Nothing on the Mac for docs (*.md, docs/, LICENSE, NOTICE), for the checks that run on Linux (the guard
 scripts and their configs, the feature registry) and for the manual workflows (looks.yml, build.yml,
@@ -43,9 +47,14 @@ LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts
                "scripts/test_check_shared_ui.py", ".gitignore"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
-                ".github/workflows/local-setup.yml",
+                ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh",
                 "scripts/looks.sh", "scripts/screen-session.sh"}
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
+IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swift", "Package.resolved",
+                "Sources/Suslik/Resources/Localizable.xcstrings", "Resources/suslik-avatar.jpg",
+                "scripts/ios-shots.sh", "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
+# The iPhone app's own files: they run its job and nothing of the Mac's.
+IOS_ONLY = ("iOS/", "scripts/ios-shots.sh", "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
 BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/", "Sources/Suslik/Resources/",
                    "scripts/bundle.sh", "scripts/defaults.sh", "scripts/next-version.sh", "scripts/publish.sh",
                    "scripts/sign-lib.sh", "scripts/notarize.sh", "scripts/github-release.sh",
@@ -68,15 +77,21 @@ def area(path: str) -> str:
 def plan(changed: list[str] | None) -> dict:
     """What to run. `changed` is None when everything runs (not a pull request, or no base)."""
     if changed is None:
-        return {"test": True, "bundle": True}
-    code = [p for p in changed if area(p) == "code"]
+        return {"test": True, "bundle": True, "ios": True}
+    ios = ci_change(changed) or any(p.startswith(IOS_PREFIXES) for p in changed if area(p) == "code")
+    code = [p for p in changed if area(p) == "code" and not p.startswith(IOS_ONLY)]
     ci = any(area(p) == "ci" for p in changed)
     known = TEST_PREFIXES + BUNDLE_PREFIXES
     return {
         # An unknown file (a new script, a new top-level file) runs the tests: cheaper than a miss.
         "test": ci or any(p.startswith(TEST_PREFIXES) or not p.startswith(known) for p in code),
         "bundle": ci or any(p.startswith(BUNDLE_PREFIXES) for p in code),
+        "ios": ios,
     }
+
+
+def ci_change(changed: list[str]) -> bool:
+    return any(area(p) == "ci" for p in changed)
 
 
 def why(changed: list[str] | None, p: dict) -> list[str]:

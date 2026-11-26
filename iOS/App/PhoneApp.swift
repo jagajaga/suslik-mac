@@ -1,0 +1,144 @@
+import SwiftUI
+import SuslikKit
+import SuslikUI
+
+/// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
+/// <chats|chat|memory|settings|connections|login>` opens that screen, `-appearance light|dark` fixes the look.
+struct PhoneLaunch {
+  let demo: Bool
+  let screen: String?
+  let appearance: String?
+
+  static let current: PhoneLaunch = {
+    let a = ProcessInfo.processInfo.arguments
+    func value(_ k: String) -> String? { a.firstIndex(of: k).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
+    return PhoneLaunch(demo: a.contains("-demo"), screen: value("-screen"), appearance: value("-appearance"))
+  }()
+}
+
+// iOS only: the iPhone's session lifecycle (the Mac's AppModel also drives its windows, menu bar, updater and local
+// tools); the steps themselves are SuslikKit's and the screens SuslikUI's.
+@MainActor @Observable
+final class PhoneModel: SignInModel {
+  var store: Store?
+  var signingIn = false
+  var error: String?
+  var pendingPair: PairLink?
+  var currentServer: String? { store?.session.server }
+
+  static var support: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
+  }
+
+  init() {
+    AppRun.demo = PhoneLaunch.current.demo
+    if PhoneLaunch.current.demo {
+      if PhoneLaunch.current.screen != "login" {
+        open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: DemoBackend(), persist: false)
+      }
+    } else if let s = SessionStore.load() {
+      open(s, backend: Self.gateway(s), persist: true)
+    }
+  }
+
+  /// The gateway for [s]. The account's kept answers (offline first) come with SuslikKit's cache when it lands
+  /// (jagajaga/suslik-mac#29 and on): the iPhone uses the same one as the Mac.
+  static func gateway(_ s: Session) -> GatewayClient {
+    GatewayClient(server: s.server, token: s.token)
+  }
+
+  func open(_ s: Session, backend: Backend, persist: Bool) {
+    let dir = Self.support
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let store = Store(session: s, backend: backend, outbox: Outbox(url: persist ? dir.appendingPathComponent("outbox.json") : nil),
+                      finishedRuns: FinishedRuns(url: persist ? dir.appendingPathComponent("thinking-steps.json") : nil))
+    store.drafts = Drafts(url: persist ? dir.appendingPathComponent("drafts.json") : nil)
+    store.changes = PendingChanges(url: persist ? dir.appendingPathComponent("pending-changes.json") : nil)
+    store.draftClock = DraftClock(url: persist ? dir.appendingPathComponent("draft-sync.json") : nil)
+    store.start()
+    if persist { store.sweepComposerFiles() }
+    self.store = store
+  }
+
+  func signIn(server: String, username: String, password: String, totp: String) async {
+    signingIn = true; error = nil
+    defer { signingIn = false }
+    do {
+      let s = try await GatewayClient(server: server, token: nil).login(username: username, password: password, totp: totp, deviceName: Platform.deviceName)
+      SessionStore.save(s)
+      open(s, backend: Self.gateway(s), persist: true)
+    } catch {
+      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+    }
+  }
+
+  // feature: auth.pair
+  func receive(_ link: PairLink) { error = nil; pendingPair = link }
+
+  func confirmPair() async {
+    guard let link = pendingPair, !signingIn else { return }
+    signingIn = true; error = nil
+    defer { signingIn = false }
+    do {
+      let s = try await GatewayClient(server: link.server, token: nil).pair(code: link.code, deviceName: Platform.deviceName, deviceID: DeviceID.current())
+      if let old = store {
+        Task { try? await old.backend.logout() }
+        old.stop(); store = nil
+      }
+      SessionStore.save(s)
+      pendingPair = nil
+      open(s, backend: Self.gateway(s), persist: true)
+    } catch PairError.invalid {
+      error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a device that is signed in (Settings ▸ Devices ▸ Connect a Device).")
+    } catch PairError.tooManyTries(let seconds) {
+      error = String(localized: "Too many tries. Wait \(max(1, seconds / 60)) minutes and try again.")
+    } catch {
+      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+    }
+  }
+
+  /// Revokes this iPhone's token on the server, then forgets the session and everything cached for it.
+  func signOut() {
+    guard let store else { return }
+    Task {
+      try? await store.backend.logout()
+      store.stop()
+      self.store = nil
+      if !PhoneLaunch.current.demo {
+        SessionStore.clear()
+      }
+    }
+  }
+
+  /// A suslik:// or https://…/pair link opened from outside (the camera, Safari, Messages).
+  func handle(_ url: URL) {
+    if let link = PairLink(string: url.absoluteString) { receive(link) }
+  }
+}
+
+@main
+struct SuslikPhoneApp: App {
+  @State private var model = PhoneModel()
+  @Environment(\.scenePhase) private var phase
+
+  var body: some Scene {
+    WindowGroup {
+      Group {
+        if let store = model.store {
+          PhoneRoot(model: model, store: store).environment(\.backend, store.backend)
+        } else {
+          LoginView(model: model)
+        }
+      }
+      .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) {
+        PairConfirmSheet(model: model)
+      }
+      .onOpenURL { model.handle($0) }
+      .preferredColorScheme(PhoneLaunch.current.appearance == "dark" ? .dark : PhoneLaunch.current.appearance == "light" ? .light : nil)
+    }
+    .onChange(of: phase) { _, p in
+      model.store?.appActive = p == .active
+      if p == .active { model.store?.checkLive() }
+    }
+  }
+}

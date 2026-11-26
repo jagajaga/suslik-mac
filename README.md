@@ -11,6 +11,12 @@ Android app) and this one (the Mac app). How the pieces fit together: [the syste
 **Status:** work in progress. The app and the gateway change together and without notice; there is no stable API for
 other servers yet.
 
+## The iPhone app
+
+The iPhone app is in `iOS/` and shares the Mac app's code: its logic (`Sources/SuslikKit`) and its screens
+(`Sources/SuslikUI`, SwiftUI for both). How it is built, shared, tested on suslik-mac's simulators and what it still lacks
+next to the Android app: [iOS/README.md](iOS/README.md).
+
 ## Build and try it with `--demo`
 
 You need a Mac with macOS 26 and Xcode 26 or newer. No server, account or key is needed for the demo:

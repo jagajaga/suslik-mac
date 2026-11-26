@@ -94,6 +94,7 @@ Every workflow, generated from its header comment and triggers by `scripts/docs_
 | `build.yml` | workflow_dispatch | Tests, the app bundle (Developer ID signed, notarized and stapled from the suslik-mac signing keychain, scripts/notarize.sh), screenshots and the stress run, on the Mac builder suslik-mac. |
 | `ci.yml` | push, pull_request, workflow_dispatch | Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to wait for). |
 | `crash-hunt.yml` | workflow_dispatch | Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the person and meeting panels, quick ask, the menu bar window) many times and keeps every … |
+| `ios-testflight.yml` | workflow_dispatch | On demand: archives the iPhone app (iOS/) on suslik-mac, signs it for the App Store and uploads it to TestFlight (scripts/ios-testflight.sh). |
 | `local-setup.yml` | workflow_dispatch | "Run Suslik on this Mac" end to end on the Mac builder suslik-mac: the app's own LocalSetup installs the runtime and a Colima VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged … |
 | `looks.yml` | workflow_dispatch | Screenshots and the stress run on the Mac builder suslik-mac (tests: ci.yml): the app is bundled once, then one job per look, window size and language captures its own set (scripts/looks.sh: red unless … |
 <!-- /generated:workflows -->

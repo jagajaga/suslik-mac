@@ -13,12 +13,19 @@ spec.loader.exec_module(cc)
 
 
 def plan(*files):
-    return cc.plan(list(files))
+    """The Mac's jobs (the iPhone's: ios_plan)."""
+    p = cc.plan(list(files))
+    p.pop("ios")
+    return p
+
+
+def ios_plan(*files):
+    return cc.plan(list(files))["ios"]
 
 
 class Plan(unittest.TestCase):
     def test_not_a_pull_request_runs_everything(self):
-        self.assertEqual(cc.plan(None), {"test": True, "bundle": True})
+        self.assertEqual(cc.plan(None), {"test": True, "bundle": True, "ios": True})
 
     def test_docs_only_runs_nothing_on_the_mac(self):
         self.assertEqual(plan("README.md", "docs/PUBLISHING.md", "Vendor/TelegramUI/README.md", "LICENSE"),
@@ -53,6 +60,22 @@ class Plan(unittest.TestCase):
     def test_an_unknown_file_runs_the_tests(self):
         self.assertEqual(plan("scripts/strings.sh"), {"test": True, "bundle": False})
         self.assertEqual(plan("something-new.txt"), {"test": True, "bundle": False})
+
+    def test_the_iphone_app_alone_runs_only_its_job(self):
+        for f in ("iOS/App/ChatScreen.swift", "iOS/Suslik.xcodeproj/project.pbxproj", "scripts/ios-shots.sh"):
+            self.assertEqual(plan(f), {"test": False, "bundle": False}, f)
+            self.assertTrue(ios_plan(f), f)
+
+    def test_shared_code_runs_both_apps(self):
+        for f in ("Sources/SuslikKit/Store.swift", "Sources/SuslikUI/ConnectionsSettings.swift", "Package.swift"):
+            self.assertTrue(plan(f)["test"], f)
+            self.assertTrue(ios_plan(f), f)
+        self.assertTrue(ios_plan("Sources/Suslik/Resources/Localizable.xcstrings"))
+        self.assertTrue(ios_plan(".github/workflows/ci.yml"))
+
+    def test_the_mac_app_alone_skips_the_iphone(self):
+        for f in ("Sources/Suslik/ChatView.swift", "Tests/SuslikTests/ChatListTests.swift", "scripts/bundle.sh", "README.md"):
+            self.assertFalse(ios_plan(f), f)
 
     def test_every_workflow_is_classified(self):
         # A new workflow must be named in CI_FILES or MANUAL_FILES, not fall through to "code".

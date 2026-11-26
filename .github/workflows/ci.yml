@@ -39,6 +39,7 @@ jobs:
     outputs:
       test: ${{ steps.plan.outputs.test }}
       bundle: ${{ steps.plan.outputs.bundle }}
+      ios: ${{ steps.plan.outputs.ios }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -159,6 +160,35 @@ jobs:
           path: out/Suslik.zip
           retention-days: 7
 
+  # The iPhone app (iOS/, sharing SuslikKit and SuslikUI with the Mac app): built, unit-tested and pictured on the
+  # simulator, on the same Macs, in a build directory of its own. It never gates the Mac app's publishing (publish
+  # needs only test and bundle); the verdict owes it when it was planned. It waits for the Mac's jobs and runs whatever
+  # they did: a booted simulator next to `swift test` made the Mac's timing tests fail (theSentPictureNeverBlinks,
+  # TimeoutTests), so the two never share the Mac.
+  ios:
+    name: iPhone app (suslik-mac)
+    needs: [changes, test, bundle]
+    runs-on: [self-hosted, suslik-mac]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !cancelled() && needs.changes.outputs.ios == 'true'
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build directory (kept on this runner)
+        run: scripts/ci-scratch.sh ios >> "$GITHUB_ENV"
+      - name: Unit tests (a simulator of its own, deleted after)
+        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-test.sh
+      - name: Pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark (demo backend)
+        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-shots.sh "$RUNNER_TEMP/ios-shots" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-shots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-shots
+            ${{ runner.temp }}/ios-test.log
+          retention-days: 14
+
   publish:
     name: publish the update (main)
     needs: [test, bundle]
@@ -197,7 +227,7 @@ jobs:
   verdict:
     name: CI verdict
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && always()
-    needs: [changes, safety, test, bundle, publish]
+    needs: [changes, safety, test, bundle, ios, publish]
     runs-on: [self-hosted, suslik-mac]
     timeout-minutes: 5
     steps:
@@ -206,6 +236,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           TEST: ${{ needs.changes.outputs.test }}
           BUNDLE: ${{ needs.changes.outputs.bundle }}
+          IOS: ${{ needs.changes.outputs.ios }}
           MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
           OWNER: ${{ github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         run: |
@@ -218,7 +249,7 @@ jobs:
           must = {"changes", "safety"}
           # The Mac jobs a fork's pull request cannot run are not owed by it; the owner's runs owe every one planned.
           if on("OWNER"):
-              must |= {k for k, flag in (("test", "TEST"), ("bundle", "BUNDLE")) if on(flag)}
+              must |= {k for k, flag in (("test", "TEST"), ("bundle", "BUNDLE"), ("ios", "IOS")) if on(flag)}
               if on("MAIN"):
                   must |= {"test", "bundle", "publish"}
           bad = sorted({k for k, v in needs.items() if v in ("failure", "cancelled")} | {k for k in must if needs[k] != "success"})
