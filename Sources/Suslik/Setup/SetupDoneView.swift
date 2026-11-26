@@ -84,7 +84,8 @@ final class SetupDoneState {
     }
     if !confirmed { guard setup.claimSelfSignIn() else { return } }
     signInError = nil
-    await model.pair(with: link)
+    // The done screen offers "Connect your sources" itself (SourcesFirstRun), not the main window.
+    await model.pair(with: link, offerSources: false)
     if signedInHere { leaving = nil } else { signInError = model.error ?? String(localized: "Something went wrong.") }
   }
 }
@@ -120,8 +121,9 @@ struct SetupDoneView: View {
       if !state.saved { owner }
       phone
       // feature: connect.list
-      // His chats into Suslik's memory, once this Mac is signed in to the server it set up (the owner's account).
-      if state.signedInHere, let backend = model.store?.backend { HistoryFirstRun(backend: backend) }
+      // The optional "Connect your sources" (Google, Telegram, WhatsApp, more), once this Mac is signed in to the server it
+      // set up (the owner's account).
+      if state.signedInHere, let backend = model.store?.backend { SourcesFirstRun(backend: backend, server: result.serverURL) }
       SetupCard(title: String(localized: "Get the Android app")) {
         Text("Open this link on your Android phone to install Suslik.").fixedSize(horizontal: false, vertical: true)
         Link("suslik.apk", destination: Self.apk)
@@ -255,23 +257,42 @@ struct SetupDoneView: View {
 }
 
 // feature: connect.list
-/// The first run's "Import your history": the sources and their state, and Import My History… (HistoryImportEntry),
-/// on a server with Connections (hidden otherwise, like the Settings tab).
-struct HistoryFirstRun: View {
+/// The step as a card at the end of "Run Suslik on This Mac", once this Mac is signed in to the server it set up; it
+/// counts as offered there, so the main window does not offer it again.
+struct SourcesFirstRun: View {
   @State private var model: ConnectionsModel
+  let server: String
+  private let polls: Bool
 
-  init(backend: SectionsBackend) { _model = State(initialValue: ConnectionsModel(backend: backend)) }
+  /// Drawn at once from the last list kept for [server], else from the catalog this app ships; hidden when the server
+  /// says it has no Connections (or not for him).
+  init(backend: SectionsBackend, server: String) {
+    _model = State(initialValue: ConnectionsModel(backend: backend, cache: ConnectCache(server: server), bundled: true))
+    self.server = server; polls = true
+  }
+
   /// For pictures and tests: a model already loaded.
-  init(model: ConnectionsModel) { _model = State(initialValue: model) }
+  init(model: ConnectionsModel, server: String) {
+    _model = State(initialValue: model)
+    self.server = server; polls = false
+  }
 
   var body: some View {
     Group {
-      if model.list?["telegram"] != nil || model.list?["whatsapp"] != nil {
-        SetupCard(title: String(localized: "Import your history")) { HistoryImportEntry(model: model) }
-          .setupFrame("import-history")
+      if model.list != nil, !model.unavailable {
+        SetupCard(title: String(localized: "Connect your sources")) {
+          Text("Optional. You can connect any of these later in Settings ▸ Connections.").foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("setup card subtitle")
+          ConnectSources(model: model, server: server)
+            .environment(\.openSecret) { SettingsRouter.shared.openSecret($0); SettingsRouter.shared.open(page: nil) }
+            .environment(\.openLocalTools) { SettingsRouter.shared.open(page: "tools") }
+        }
+        .setupFrame("connect-sources")
+        // Offered once the server answered (the main window does not offer it again).
+        .onChange(of: model.source == .server, initial: true) { _, answered in if answered { SourcesStepMemory().markOffered(server) } }
       }
     }
-    .task { await model.poll() }
-    .onDisappear { model.stop() }
+    .task(id: model.round) { if polls { await model.poll() } }
+    .onDisappear { if polls { model.stop() } }
   }
 }

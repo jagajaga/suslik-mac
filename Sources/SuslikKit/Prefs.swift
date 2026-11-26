@@ -96,3 +96,23 @@ public enum AutoDownload: Hashable, Sendable {
     }
   }
 }
+
+// feature: connect.list
+/// The first run's optional "Connect your sources" on this Mac: offered once per server, and the sources he skipped
+/// there (Skip only marks the row; Connect still works). Kept apart from Connections' files, which keep nothing.
+@MainActor public struct SourcesStepMemory {
+  let defaults: UserDefaults
+
+  public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+  /// One entry per server, however its address was typed.
+  static func key(_ server: String, _ what: String) -> String { "sourcesStep.\(what)." + (ServerAddress.normalize(server) ?? server) }
+
+  public func offered(_ server: String) -> Bool { defaults.bool(forKey: Self.key(server, "offered")) }
+  public func markOffered(_ server: String) { defaults.set(true, forKey: Self.key(server, "offered")) }
+
+  public func skipped(_ server: String) -> Set<String> { Set(defaults.stringArray(forKey: Self.key(server, "skipped")) ?? []) }
+  public func skip(_ id: String, on server: String) {
+    defaults.set(Array(skipped(server).union([id])).sorted(), forKey: Self.key(server, "skipped"))
+  }
+}

@@ -196,8 +196,13 @@ public struct Connections: Hashable, Sendable {
   public var connections: [Connection]
   /// A switch is running (one at a time).
   public var busy: Busy?
+  /// The connectors beyond the six and his own MCP servers (`more`); nil from a server older than them: no catalog
+  /// beyond the six, no MCP server of his own.
+  public var more: MoreConnections?
 
-  public init(connections: [Connection], busy: Busy? = nil) { self.connections = connections; self.busy = busy }
+  public init(connections: [Connection], busy: Busy? = nil, more: MoreConnections? = nil) {
+    self.connections = connections; self.busy = busy; self.more = more
+  }
 
   /// The contract's order, whatever the server's: google, whatsapp, telegram, bot, meetings, tailnet; ids this app
   /// does not know yet come after them.
@@ -210,7 +215,8 @@ public struct Connections: Hashable, Sendable {
     let known = order.compactMap { id in all.first { $0.id == id } }
     let b = j["busy"]
     return Connections(connections: known + all.filter { !order.contains($0.id) },
-                       busy: b["id"].str.map { Busy(id: $0, message: b["message"].string, at: b["at"].double) })
+                       busy: b["id"].str.map { Busy(id: $0, message: b["message"].string, at: b["at"].double) },
+                       more: MoreConnections(j["more"]))
   }
 
   public subscript(_ id: String) -> Connection? { connections.first { $0.id == id } }
@@ -321,7 +327,10 @@ public enum ConnectProblem: Hashable, Sendable {
 // MARK: - Calls
 
 public extension SectionsBackend {
-  func connections() async throws -> Connections { try Connections.parse(try await sectionsData("GET", "api/v1/connect", query: [], body: nil)) }
+  func connections() async throws -> Connections { try Connections.parse(try await connectionsData()) }
+
+  /// The list as the server sent it (what ConnectCache keeps).
+  func connectionsData() async throws -> Data { try await sectionsData("GET", "api/v1/connect", query: [], body: nil) }
 
   /// Switches the connection's module on or off; answers the connection (`switching` while it runs).
   func setConnectModule(_ id: String, on: Bool) async throws -> Connection {
@@ -378,18 +387,47 @@ public final class ConnectionsModel {
   public var errors: [String: String] = [:]
   /// Switches sent and not answered yet.
   public private(set) var sending: Set<String> = []
+  /// More connectors (ConnectMore.swift): calls on their way, by `moreKey` / `customKey`.
+  public private(set) var working: Set<String> = []
+  /// A connector's answer while it waits for more from him (its new fields), by id.
+  public private(set) var moreAnswers: [String: MoreConnector] = [:]
+
+  /// Where the list on screen comes from: nothing yet, the catalog this app ships (no states), the last answer kept on
+  /// this Mac, or the server in this run.
+  public enum Source: Sendable { case none, bundled, cached, server }
+  public private(set) var source: Source = .none
+  /// Polling gave up after failing several times in a row: the page says so and offers Try Again.
+  public private(set) var stalled = false
 
   @ObservationIgnored public let backend: SectionsBackend
   /// Between two looks while something moves (a switch, a sign-in), and while nothing does.
   @ObservationIgnored let fast: Double
   @ObservationIgnored let slow: Double
+  @ObservationIgnored let cache: ConnectCache?
   @ObservationIgnored private var following: [String: Task<Void, Never>] = [:]
 
-  public init(backend: SectionsBackend, fast: Double = 1.5, slow: Double = 10) {
-    self.backend = backend; self.fast = fast; self.slow = slow
+  /// [cache]: the last answer kept on this Mac, drawn at once and replaced by the server's; [bundled]: without one, the
+  /// catalog this app ships (states unknown); [seed]: an answer just read (the first run's step, offered after it).
+  public init(backend: SectionsBackend, fast: Double = 1.5, slow: Double = 10, cache: ConnectCache? = nil, bundled: Bool = false,
+              seed: Connections? = nil) {
+    self.backend = backend; self.fast = fast; self.slow = slow; self.cache = cache
+    if let seed {
+      list = seed; source = .server
+    } else if let d = cache?.read(), let l = try? Connections.parse(d) {
+      list = l; source = .cached
+    } else if bundled {
+      list = .bundled; source = .bundled
+    }
   }
 
   public var unavailable: Bool { loadProblem == .unavailable }
+
+  /// The states on screen are the server's (from this run, or kept from the last): false for the shipped catalog,
+  /// whose rows say "Checking…" and offer nothing yet.
+  public var known: Bool { source == .cached || source == .server }
+
+  /// The server could not be reached (offline, or it is down): what is on screen is the last list known.
+  public var offline: Bool { if case .tryLater = loadProblem { true } else { false } }
 
   public subscript(_ id: String) -> Connection? { list?[id] }
 
@@ -403,28 +441,44 @@ public final class ConnectionsModel {
 
   public func load() async {
     do {
-      let l = try await backend.connections()
+      let d = try await backend.connectionsData()
+      let l = try Connections.parse(d)
+      cache?.write(d)
+      source = .server
       // A switch on its way keeps what the page shows until the server answers it.
       var shown = l
       for id in sending { if let c = list?[id], let i = shown.connections.firstIndex(where: { $0.id == id }) { shown.connections[i] = c } }
       list = shown
+      // A connector no longer waiting for him (connected, or given up on elsewhere): its sheet starts over.
+      for id in moreAnswers.keys where l.more?[id]?.state != .waiting { moreAnswers[id] = nil }
       loadProblem = nil
     } catch {
       loadProblem = ConnectProblem(error)
     }
   }
 
-  /// Reads the list while the page is open: every [fast] seconds while something moves, else every [slow].
+  /// Reads the list while the page is open: every [fast] seconds while something moves, else every [slow]. Three
+  /// failures in a row stop it (`stalled`): the page says why and offers Try Again, which polls again.
   public func poll() async {
+    var failures = 0
+    stalled = false
     while !Task.isCancelled {
       await load()
       if unavailable { return }
+      failures = loadProblem == nil ? 0 : failures + 1
+      if failures >= Self.giveUpAfter { stalled = true; return }
       let wait = moving ? fast : slow
       try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
     }
   }
 
   /// The module switch: shown at once, sent, and put back with the server's words when it refuses.
+  static let giveUpAfter = 3
+
+  /// Bumped by Try Again: the page's polling task (`.task(id: round)`) starts over.
+  public private(set) var round = 0
+  public func retry() { stalled = false; loadProblem = nil; round += 1 }
+
   public func setModule(_ id: String, on: Bool) async {
     guard var list, let i = list.connections.firstIndex(where: { $0.id == id }), list.connections[i].module != nil else { return }
     let before = list.connections[i]
@@ -444,6 +498,19 @@ public final class ConnectionsModel {
       sending.remove(id)
     }
   }
+
+  func begin(_ key: String) { working.insert(key) }
+  func end(_ key: String) { working.remove(key) }
+
+  /// A connector's answer: in the list at once, and kept for its sheet while it waits for more.
+  func take(_ c: MoreConnector) {
+    moreAnswers[c.id] = c.state == .waiting ? c : nil
+    guard let i = list?.more?.connectors.firstIndex(where: { $0.id == c.id }) else { return }
+    list?.more?.connectors[i] = c
+  }
+
+  /// Forgets a connector's waiting answer (its sheet closed): the next Connect starts with its first fields.
+  public func forgetAnswer(_ id: String) { moreAnswers[id] = nil }
 
   private func replace(_ c: Connection) {
     guard let i = list?.connections.firstIndex(where: { $0.id == c.id }) else { return }

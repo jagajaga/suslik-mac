@@ -64,6 +64,22 @@ extension OfflineNetworkTests {
       #expect(Date().timeIntervalSince(t0) >= 1.1, "a file is given the transfer limit, not a page's")
     }
 
+    /// A connector's Connect and an MCP server's Add: the server stays silent while it reaches the connector (up to about
+    /// two minutes), so they get their own limit, in all and without a byte, instead of a change's 30 s; a Disconnect
+    /// is an ordinary change. feature: connect.list
+    @Test func aConnectorsConnectWaitsLongerAndStillHasALimit() async throws {
+      NetStub.reset(.serve { _ in (200, Data(#"{"id":"linear","name":"Linear","url":"https://a.example/mcp","state":"connected","tools":1}"#.utf8), [:]) })
+      let gw = NetStub.client()
+      _ = try await gw.addCustomServer(name: "Linear", url: "https://a.example/mcp", header: "", value: "")
+      #expect(NetStub.requests.last?.timeoutInterval == GatewayClient.connectWait)
+      NetStub.reset(.serve { _ in (200, Data(#"{"id":"slack","title":"Slack","state":"off"}"#.utf8), [:]) })
+      _ = try await gw.connectMore("slack", values: ["label": "work"])
+      #expect(NetStub.requests.last?.timeoutInterval == GatewayClient.connectWait)
+      _ = try await gw.disconnectMore("slack", account: "work")
+      #expect(NetStub.requests.last?.timeoutInterval == gw.timeouts.mutation)
+      #expect(GatewayClient.connectWait > 120 && GatewayClient.connectWait <= 180)
+    }
+
     @Test func aRefusedConnectionIsNoAnswerAtOnceNotATimeout() async throws {
       NetStub.reset(.offline)
       let t0 = Date()

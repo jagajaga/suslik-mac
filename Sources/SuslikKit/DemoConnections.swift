@@ -41,6 +41,8 @@ public struct DemoConnections: Sendable {
 
   var items: [Item]
   var logins: [String: Login] = [:]
+  /// More connectors and his own MCP servers (`more`): the contract's demo data.
+  var more = DemoMore()
   /// The switch running now and when it is over.
   var busy: (id: String, message: String, at: TimeInterval, until: TimeInterval)?
 
@@ -102,11 +104,14 @@ public struct DemoConnections: Sendable {
 
   // MARK: The routes
 
-  mutating func handle(_ method: String, _ path: String, body: Data?, missing: (String) -> Bool, now: Date) throws -> Data {
+  mutating func handle(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data?, missing: (String) -> Bool, now: Date) throws -> Data {
     let t = now.timeIntervalSince1970
     settle(t)
     let rest = Array(path.split(separator: "/").map(String.init).dropFirst(3))   // api v1 connect …
     let b = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    if rest.first == "more" || rest.first == "custom" {
+      return json(try more.handle(method, rest, query: query, body: b, missing: missing, now: t))
+    }
     switch (method, rest.count, rest.first) {
     case ("GET", 0, _): return json(list(missing, t))
     case ("PUT", 2, _) where rest[1] == "module":
@@ -212,10 +217,12 @@ public struct DemoConnections: Sendable {
   func needs(_ item: Item, _ missing: (String) -> Bool) -> [String] { item.keys.filter(missing) }
 
   func list(_ missing: (String) -> Bool, _ t: TimeInterval) -> [String: Any] {
-    [
+    var out: [String: Any] = [
       "connections": items.map { connection($0, missing, t) },
       "busy": busy.map { ["id": $0.id, "message": $0.message, "at": $0.at] as [String: Any] } as Any? ?? NSNull(),
     ]
+    if more.on { out["more"] = more.list(missing) }
+    return out
   }
 
   func connection(_ i: Item, _ missing: (String) -> Bool, _ t: TimeInterval) -> [String: Any] {
@@ -390,10 +397,20 @@ public struct DemoConnections: Sendable {
 }
 
 extension DemoBackend {
-  func connectData(_ method: String, _ path: String, body: Data?) throws -> Data {
+  func connectData(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data?) throws -> Data {
     let keys = account.secrets.keys
-    return try account.connect.handle(method, path, body: body, missing: { k in !(keys.first { $0.key == k }?.set ?? false) }, now: Date())
+    return try account.connect.handle(method, path, query: query, body: body, missing: { k in !(keys.first { $0.key == k }?.set ?? false) }, now: Date())
   }
+
+  /// For the captures and tests: the demo server as one older than More connectors (no `more`), or back.
+  public func demoMoreConnectors(_ on: Bool) { account.connect.more.on = on }
+
+  /// For the captures: [id]'s connector in [state] (garmin "waiting" with the emailed code's field, "failed"; slack
+  /// "off": no workspace), or as the demo starts ("reset").
+  public func showMoreConnector(_ id: String, _ state: String) { account.connect.more.show(id, state) }
+
+  /// For the captures: his own MCP servers can not be added on this server (its `customWhy` instead).
+  public func demoCustomUnavailable(_ off: Bool) { account.connect.more.customAvailable = !off }
 
   /// For the captures: [id]'s module switched on or off at once.
   public func showConnectModule(_ id: String, on: Bool) {

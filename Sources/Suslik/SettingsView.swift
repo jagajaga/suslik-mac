@@ -35,8 +35,11 @@ struct SettingsView: View {
         if !connectionsHidden {
           Tab("Connections", systemImage: "link", value: SettingsTab.connections) {
             Group {
-              if let backend = model.store?.backend { ConnectionsSettings(backend: backend).id(model.store?.session.token)
-                .environment(\.openSecret) { SettingsRouter.shared.openSecret($0) } }
+              if let backend = model.store?.backend, let server = model.store?.session.server {
+                ConnectionsSettings(backend: backend, server: server).id(model.store?.session.token)
+                  .environment(\.openSecret) { SettingsRouter.shared.openSecret($0) }
+                  .environment(\.openLocalTools) { SettingsRouter.shared.tab = .tools }
+              }
               else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
             }
             .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)

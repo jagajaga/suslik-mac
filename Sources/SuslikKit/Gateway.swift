@@ -185,13 +185,15 @@ public final class GatewayClient: Backend, @unchecked Sendable {
 
   /// Sends [r] and returns the answer's body; any status but 2xx throws.
   /// [limit]: the request's own time limit in all (seconds); nil: `timeouts.read` for a GET, `timeouts.mutation` else.
-  func call(_ r: URLRequest, limit: Double? = nil) async throws -> Data {
+  /// [idle]: seconds without a byte before giving up, for a call whose server stays silent until it is done.
+  func call(_ r: URLRequest, limit: Double? = nil, idle: Double? = nil) async throws -> Data {
     var r = r
     let method = r.httpMethod ?? "GET"
     let read = method == "GET" || method == "HEAD"
     let total = limit ?? (read ? timeouts.read : timeouts.mutation)
     // Seconds without a byte before giving up: connecting included, so a dead address fails at [connect].
-    r.timeoutInterval = limit != nil ? min(total, max(timeouts.mutation, timeouts.connect)) : read ? timeouts.connect : timeouts.mutation
+    r.timeoutInterval = idle.map { min(total, $0) }
+      ?? (limit != nil ? min(total, max(timeouts.mutation, timeouts.connect)) : read ? timeouts.connect : timeouts.mutation)
     let (data, resp) = try await answer(to: r, within: total)
     let http = resp as? HTTPURLResponse
     let code = http?.statusCode ?? 0

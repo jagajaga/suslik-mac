@@ -213,9 +213,19 @@ extension GatewayClient: SectionsBackend {
       r.setValue("application/json", forHTTPHeaderField: "Content-Type")
       r.httpBody = body
     }
+    // feature: connect.list
+    // A connector's Connect and his own MCP server's Add wait, silent, while the server reaches it (up to about two
+    // minutes): a limit of their own, still bounded, with no byte expected before the answer.
+    if method == "POST", path.hasPrefix("api/v1/connect/more/") || path == "api/v1/connect/custom" {
+      return try await call(r, limit: Self.connectWait, idle: Self.connectWait)
+    }
     // A file's bytes take a download's time limit, not a page's.
     return try await call(r, limit: path.hasSuffix("/file") || path.hasSuffix("/shot") ? timeouts.transfer : nil)
   }
+
+  /// How long a connector's Connect or an MCP server's Add may take (the server checks it first: up to about 45 s, more
+  /// for a slow one).
+  static let connectWait: Double = 150
 
   /// [items] as a query string, each name and value percent-encoded but for unreserved characters: a "+", "&", "="
   /// or "#" in a value (a file named "c++ notes.md") reaches the server as itself, not as a space or a new item.

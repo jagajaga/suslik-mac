@@ -14,8 +14,9 @@ public struct ConnectionsSettings: View {
   @State private var model: ConnectionsModel
   @State private var sheet: ConnectSheet?
 
-  public init(backend: Backend) {
-    _model = State(initialValue: ConnectionsModel(backend: backend))
+  /// [server]: the last list kept for it on this device is drawn at once (ConnectCache), the server's replaces it.
+  public init(backend: Backend, server: String) {
+    _model = State(initialValue: ConnectionsModel(backend: backend, cache: ConnectCache(server: server)))
   }
 
   /// For pictures and tests: a model already loaded.
@@ -26,6 +27,9 @@ public struct ConnectionsSettings: View {
 
   public var body: some View {
     Form {
+      if model.list != nil, model.loadProblem != nil, model.loadProblem != .unavailable {
+        ConnectOfflineNote(model: model, text: String(localized: "Your server can't be reached right now. This is what it said last time."))
+      }
       if let list = model.list {
         let signins = list.connections.filter { $0.kind != .toggle }, switches = list.connections.filter { $0.kind == .toggle }
         // "Import my history" first: the one choice of the sources whose chats go into Suslik's memory.
@@ -52,18 +56,20 @@ public struct ConnectionsSettings: View {
           Text("Switching one on or off takes up to a few minutes, one at a time; the rest of your assistant keeps working.")
             .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("switches footer")
         }
+        // Slack, Garmin, his own MCP servers…: only from a server that has them (`more`).
+        if let more = list.more { MoreConnectorsSection(model: model, more: more) }
       } else if let p = model.loadProblem {
         HStack {
           Label(p.message, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)
           Spacer()
-          if p != .unavailable { Button("Try Again") { Task { await model.load() } } }
+          if p != .unavailable { Button("Try Again") { model.retry() } }
         }
       } else {
         HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(SecretsBadge.quietText) }
       }
     }
     .formStyle(.grouped)
-    .task { await model.poll() }
+    .task(id: model.round) { await model.poll() }
     .onDisappear { model.stop() }
     .sheet(item: $sheet) { s in ConnectSheetContent(kind: s, model: model) { sheet = nil } }
   }
@@ -90,77 +96,51 @@ public struct ConnectionRow: View {
   private var active: Bool { login.map { !$0.finished && $0.state != .cancelled } ?? false }
 
   public var body: some View {
-    // The symbol's middle on the middle of the title's capitals (its bottom on the baseline sat it a few points high).
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Image(systemName: ConnectionRow.symbol(c.id)).font(.title2).foregroundStyle(.secondary).frame(width: 30)
-        .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + ConnectionRow.capMiddle }
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 3) {
-        RowHeader {
-          Text(c.title).contrastProbe("\(c.id) title")
-        } badge: {
-          let b = ConnectionRow.badge(c)
-          SecretsBadge(text: b.text, tone: b.tone, probe: "\(c.id) badge")
-        } action: {
-          actions
+    ConnectorRowLayout(symbol: ConnectionRow.symbol(c.id), title: c.title, badge: model.known ? ConnectionRow.badge(c) : ConnectionRow.checking,
+                       probe: c.id) {
+      // Nothing to do until the server has said where it stands, or while it can't be reached.
+      actions.disabled(!model.known || model.offline)
+    } below: {
+      if !c.blurb.isEmpty {
+        Text(c.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("\(c.id) blurb")
+      }
+      if ConnectionRow.showsDetail(c) {
+        Text(c.detail).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
+          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(c.id) detail")
+      }
+      // Telegram, WhatsApp: the history import's state, and the server's words about it.
+      if let h = c.history {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text("History:").font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("\(c.id) history label")
+          HistoryBadge(history: h, probe: "\(c.id) history")
         }
-        if !c.blurb.isEmpty {
-          Text(c.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-            .contrastProbe("\(c.id) blurb")
-        }
-        if ConnectionRow.showsDetail(c) {
-          Text(c.detail).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
-            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(c.id) detail")
-        }
-        // Telegram, WhatsApp: the history import's state, and the server's words about it.
-        if let h = c.history {
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("History:").font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("\(c.id) history label")
-            HistoryBadge(history: h, probe: "\(c.id) history")
-          }
-          // The server's line, unless it only repeats the badge ("Importing").
-          if h.state == .failed || h.state == .importing, !h.message.isEmpty, h.message != HistoryBadge.badge(h).text {
-            Text(h.message).font(.caption).foregroundStyle(h.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
-              .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) history message")
-          }
-        }
-        if c.id == "google", c.accounts.count > 1 || (c.accounts.count == 1 && !c.detail.contains(c.accounts[0].email)) {
-          ForEach(c.accounts) { a in
-            Text(a.label.isEmpty ? a.email : a.email.isEmpty ? a.label : "\(a.label) · \(a.email)")
-              .font(.caption).foregroundStyle(SecretsBadge.quietText).textSelection(.enabled)
-          }
-        }
-        // A sign-in at work (starting, waiting, Tailscale's page in the browser): its words. A QR code or a password
-        // waits for him in its sheet ("Continue…"), not here.
-        if active, let login, [.starting, .waiting, .openURL].contains(login.state), c.state != .switching, !login.message.isEmpty {
-          HStack(spacing: 6) {
-            ProgressView().controlSize(.small)
-            Text(login.message).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-          }
-        }
-        if c.kind == .toggle, let busy = model.list?.busy, busy.id != c.id, !busy.message.isEmpty {
-          Text("Can be switched once this is done: \(busy.message)").font(.caption).foregroundStyle(SecretsBadge.quietText)
-            .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) busy")
-        }
-        if !c.needsKeys.isEmpty {
-          // Each key by what it is called ("Set the WhatsApp backup key…"); its variable name only opens it. Side by side
-          // when they fit, one under the other when not.
-          let buttons = ForEach(c.needsKeys) { k in
-            Button(ConnectionRow.setTitle(k)) { openSecret?(k.key) }
-              .help(String(localized: "Opens Settings ▸ Secrets ▸ API Keys"))
-          }
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { buttons }
-            VStack(alignment: .leading, spacing: 6) { buttons }
-          }
-          .padding(.top, 2)
-        }
-        if let e = model.errors[c.id] {
-          Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        // The server's line, unless it only repeats the badge ("Importing").
+        if h.state == .failed || h.state == .importing, !h.message.isEmpty, h.message != HistoryBadge.badge(h).text {
+          Text(h.message).font(.caption).foregroundStyle(h.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) history message")
         }
       }
+      if c.id == "google", c.accounts.count > 1 || (c.accounts.count == 1 && !c.detail.contains(c.accounts[0].email)) {
+        ForEach(c.accounts) { a in
+          Text(a.label.isEmpty ? a.email : a.email.isEmpty ? a.label : "\(a.label) · \(a.email)")
+            .font(.caption).foregroundStyle(SecretsBadge.quietText).textSelection(.enabled)
+        }
+      }
+      // A sign-in at work (starting, waiting, Tailscale's page in the browser): its words. A QR code or a password
+      // waits for him in its sheet ("Continue…"), not here.
+      if active, let login, [.starting, .waiting, .openURL].contains(login.state), c.state != .switching, !login.message.isEmpty {
+        ConnectWorking(text: login.message)
+      }
+      if c.kind == .toggle, let busy = model.list?.busy, busy.id != c.id, !busy.message.isEmpty {
+        Text("Can be switched once this is done: \(busy.message)").font(.caption).foregroundStyle(SecretsBadge.quietText)
+          .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) busy")
+      }
+      NeededKeyButtons(keys: c.needsKeys)
+      if let e = model.errors[c.id] {
+        Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
     }
-    .padding(.vertical, 3)
     // feature: connect.modules
     // Tailscale's sign-in page, once the server has it (it may switch the module on first).
     .onChange(of: login?.url) { _, url in openTailscale(url) }
@@ -170,7 +150,8 @@ public struct ConnectionRow: View {
     switch c.kind {
     case .toggle:
       HStack(spacing: 8) {
-        if c.state == .switching || model.sending.contains(c.id) { ProgressView().controlSize(.small) }
+        // A switch under way, unless the server can't be reached (then it is only the last state known).
+        if (c.state == .switching || model.sending.contains(c.id)) && !model.offline { ProgressView().controlSize(.small) }
         if c.id == "tailnet", c.module?.on == true, c.state == .ready || c.state == .failed, !active {
           Button("Sign In…") { Task { if let l = await model.start(c.id) { openTailscale(l.url) } } }
         }
@@ -180,10 +161,10 @@ public struct ConnectionRow: View {
                     || (c.state == .needsKeys && c.module?.on != true) || (model.list?.busy.map { $0.id != c.id } ?? false))
       }
     case .signin, .token:
-      if c.state == .switching {
+      if c.state == .switching && !model.offline {
         ProgressView().controlSize(.small)
       } else if let s = ConnectSheet(rawValue: c.id) {
-        Button(ConnectionRow.action(c, active: active)) { open(s) }
+        Button(ConnectionRow.action(c, active: active)) { s == .google ? ConnectionRow.connectGoogle(c, openSecret: openSecret, open: open) : open(s) }
           .disabled(c.state == .needsKeys && !active)
       }
     }
@@ -203,6 +184,19 @@ public struct ConnectionRow: View {
 }
 
 extension ConnectionRow {
+  // feature: connect.google
+  /// The one way into connecting Google: Settings ▸ Connections' Google row and the first run's "Connect your sources"
+  /// both come here. The guided Google setup (his own Cloud project, OAuth client and account linking) plugs in here
+  /// when it lands. Until then: a server without the OAuth client yet (`needs_keys`) opens the missing key where it is
+  /// set ([openSecret]: the Mac's Settings ▸ Secrets), as the row's Set buttons do; one with it opens the sign-in's sheet.
+  public static func connectGoogle(_ c: Connection?, openSecret: ((String) -> Void)?, open: (ConnectSheet) -> Void) {
+    if let c, c.state == .needsKeys, let k = c.needsKeys.first {
+      openSecret?(k.key)
+    } else {
+      open(.google)
+    }
+  }
+
   public static func symbol(_ id: String) -> String {
     switch id {
     case "google": "envelope"
@@ -227,6 +221,9 @@ extension ConnectionRow {
     case .failed: (String(localized: "Failed"), .bad)
     }
   }
+
+  /// A row drawn from the catalog this app ships, until the server says where it stands.
+  public static var checking: (text: String, tone: SecretsBadge.Tone) { (String(localized: "Checking…"), .off) }
 
   /// The badge's word in English, as the server would say it.
   public static func englishBadge(_ c: Connection) -> String {
@@ -263,5 +260,97 @@ extension ConnectionRow {
     if active { return String(localized: "Continue…") }
     if c.state == .connected { return c.id == "google" ? String(localized: "Add Account…") : String(localized: "Sign In Again…") }
     return c.state == .failed ? String(localized: "Try Again…") : String(localized: "Connect…")
+  }
+}
+
+/// One row of Settings ▸ Connections, the connector catalog and the first run's step: the symbol on the middle of the
+/// title's capitals, the title and its state, what can be done on the right, and the lines under it.
+public struct ConnectorRowLayout<Actions: View, Below: View>: View {
+  let symbol: String
+  let title: String
+  var badge: (text: String, tone: SecretsBadge.Tone)?
+  /// The name its words are measured by in `--captures`.
+  var probe: String
+  @ViewBuilder var actions: Actions
+  @ViewBuilder var below: Below
+
+  public init(symbol: String, title: String, badge: (text: String, tone: SecretsBadge.Tone)? = nil, probe: String,
+              @ViewBuilder actions: () -> Actions, @ViewBuilder below: () -> Below) {
+    self.symbol = symbol; self.title = title; self.badge = badge; self.probe = probe; self.actions = actions(); self.below = below()
+  }
+
+  public var body: some View {
+    // The symbol's middle on the middle of the title's capitals (its bottom on the baseline sat it a few points high).
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Image(systemName: symbol).font(.title2).foregroundStyle(.secondary).frame(width: 30)
+        .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + ConnectionRow.capMiddle }
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        // Side by side where they fit; on a narrow screen the button goes under the title and its state.
+        RowHeader {
+          Text(title).contrastProbe("\(probe) title")
+        } badge: {
+          if let badge { SecretsBadge(text: badge.text, tone: badge.tone, probe: "\(probe) badge") }
+        } action: {
+          actions
+        }
+        below
+      }
+    }
+    .padding(.vertical, 3)
+  }
+}
+
+/// Something under way, in a row: a small spinner and its words.
+struct ConnectWorking: View {
+  let text: String
+
+  var body: some View {
+    HStack(spacing: 6) {
+      ProgressView().controlSize(.small)
+      Text(text).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+/// The keys a connection or connector still needs, each by what it is called ("Set the WhatsApp backup key…"); its
+/// variable name only opens it where it is set (`openSecret`: the Mac's Settings ▸ Secrets ▸ API Keys). Side by side
+/// when they fit, one under the other when not.
+struct NeededKeyButtons: View {
+  let keys: [Connection.NeededKey]
+  /// Before the key opens (a sheet that would stand in its way closes).
+  var before: () -> Void = {}
+  @Environment(\.openSecret) private var openSecret
+
+  var body: some View {
+    if !keys.isEmpty {
+      let buttons = ForEach(keys) { k in
+        Button(ConnectionRow.setTitle(k)) { before(); openSecret?(k.key) }
+          .help(String(localized: "Opens Settings ▸ Secrets ▸ API Keys"))
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) { buttons }
+        VStack(alignment: .leading, spacing: 6) { buttons }
+      }
+      .padding(.top, 2)
+    }
+  }
+}
+
+/// The server could not be reached, or polling gave up: one plain line, with Try Again once polling stopped. What is on
+/// screen stays (the last list known) and nothing is in the way: Skip and Done keep working.
+struct ConnectOfflineNote: View {
+  let model: ConnectionsModel
+  let text: String
+
+  var body: some View {
+    if model.offline || (model.stalled && model.loadProblem != nil && !model.unavailable) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Label(text, systemImage: "wifi.slash").font(.callout).foregroundStyle(SecretsBadge.warnText)
+          .fixedSize(horizontal: false, vertical: true).contrastProbe("offline note")
+        Spacer(minLength: 8)
+        if model.stalled { Button("Try Again") { model.retry() } }
+      }
+    }
   }
 }

@@ -44,6 +44,8 @@ final class AppModel {
   var error: String?
   /// A pairing link waiting for the user's yes; every route (suslik:// link, pasted link) ends here and nowhere else. feature: auth.pair
   var pendingPair: PairLink?
+  /// The first run's optional "Connect your sources" (ConnectSourcesSheet), offered after a sign-in. feature: connect.list
+  var sourcesStep: SourcesStep?
   /// Pairs with a server: link and device name in, session out. Tests swap it.
   var pairer: @Sendable (PairLink, String) async throws -> Session = { link, device in
     try await GatewayClient(server: link.server, token: nil).pair(code: link.code, deviceName: device, deviceID: DeviceID.current())
@@ -105,6 +107,7 @@ final class AppModel {
       SessionStore.save(s)
       Updates.shared.startIfSignedIn()
       open(s, backend: GatewayClient(server: s.server, token: s.token), persistOutbox: true)
+      Task { await offerSources() }
     } catch {
       self.error = (error as? GatewayError)?.message ?? error.localizedDescription
     }
@@ -127,7 +130,8 @@ final class AppModel {
 
   /// Pairs with [link] after the user has said yes: through the sheet, or by running this Mac's own setup
   /// (the done screen), which is the only caller that skips the sheet.
-  func pair(with link: PairLink) async {
+  /// [offerSources] false: the caller offers "Connect your sources" itself (this Mac's own setup's done screen).
+  func pair(with link: PairLink, offerSources offer: Bool = true) async {
     guard !signingIn else { return }
     signingIn = true; error = nil
     defer { signingIn = false }
@@ -144,6 +148,7 @@ final class AppModel {
       if persists { SessionStore.save(s); Updates.shared.startIfSignedIn() }
       pendingPair = nil
       open(s, backend: backendFor(s), persistOutbox: persists)
+      if offer && persists { Task { await offerSources() } }
     } catch PairError.invalid {
       error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a device that is signed in (Settings ▸ Devices ▸ Connect a Device).")
     } catch PairError.tooManyTries(let seconds) {
@@ -173,8 +178,28 @@ final class AppModel {
         Notifier.shared.store = nil
         Notifier.shared.signedOut()
         SessionStore.clear()
+        // What Connections showed (account names) does not outlive the session.
+        ConnectCache(server: store.session.server).forget()
       }
     }
+  }
+
+  // feature: connect.list
+  /// The first run's optional "Connect your sources", once per server on this Mac (SourcesStepMemory), and only when the
+  /// server answers Connections (its owner, with the connector); otherwise nothing is said. The answer seeds the sheet.
+  func offerSources() async {
+    guard let store else { return }
+    let server = store.session.server
+    let memory = SourcesStepMemory()
+    guard !memory.offered(server), let list = try? await store.backend.connections(), self.store === store else { return }
+    memory.markOffered(server)
+    sourcesStep = SourcesStep(server: server, seed: list)
+  }
+
+  struct SourcesStep: Identifiable {
+    let server: String
+    let seed: Connections
+    var id: String { server }
   }
 
   // feature: setup.local_mac
@@ -215,6 +240,13 @@ struct SuslikApp: App {
       Group {
         if let store = model.store {
           RootView(store: store, signOut: model.signOut)
+            // feature: connect.list
+            .sheet(item: $model.sourcesStep) { step in
+              ConnectSourcesSheet(backend: store.backend, server: step.server, seed: step.seed) { model.sourcesStep = nil }
+                // A key opens in Settings ▸ Secrets, the MCP servers on this Mac in Settings ▸ Tools.
+                .environment(\.openSecret) { SettingsRouter.shared.openSecret($0); SettingsRouter.shared.open(page: nil) }
+                .environment(\.openLocalTools) { SettingsRouter.shared.open(page: "tools") }
+            }
         } else {
           LoginView(model: model) { RunOnThisMacLink() }
         }

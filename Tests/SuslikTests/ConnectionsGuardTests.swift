@@ -14,14 +14,15 @@ import Testing
   }
 
   static func kit() throws -> [(String, [String])] {
-    try ["Connections.swift", "ConnectLoopback.swift", "HistoryImport.swift"].map { name in
+    try ["Connections.swift", "ConnectLoopback.swift", "HistoryImport.swift", "ConnectMore.swift", "ConnectBundled.swift"].map { name in
       ("\(name) (kit)", try String(contentsOf: root.appendingPathComponent("Sources/SuslikKit/\(name)"), encoding: .utf8).components(separatedBy: "\n"))
     }
   }
 
   @Test func builtFromTheSharedPieces() throws {
     let files = try Self.files()
-    #expect(files.map(\.0).sorted() == ["ConnectionsImport.swift", "ConnectionsSettings.swift", "ConnectionsSheets.swift"])
+    #expect(files.map(\.0).sorted() == ["ConnectionsImport.swift", "ConnectionsMore.swift", "ConnectionsSettings.swift", "ConnectionsSetup.swift",
+                                         "ConnectionsSheets.swift"])
     var own: [String] = []
     for (name, lines) in files {
       for (i, l) in lines.enumerated() {
@@ -32,12 +33,21 @@ import Testing
       }
     }
     #expect(own.isEmpty, "Use SecretsBadge, SecretsSheet or PairQR:\n\(own.joined(separator: "\n"))")
-    // Every sheet is a SecretsSheet: Google's and the bot's, and Import My History (Telegram's and WhatsApp's rows open
-    // it on their source); the Telegram code is a PairQR.
+    // Every sheet is a SecretsSheet: Google's and the bot's, Import My History (Telegram's and WhatsApp's rows open it on
+    // their source), the first run's step, the catalog, a connector's form and his own MCP server's; the Telegram code
+    // is a PairQR.
     let all = files.flatMap(\.1).joined(separator: "\n").replacingOccurrences(of: "\npublic struct ", with: "\nstruct ").components(separatedBy: "\nstruct ")
-    let sheets = all.filter { $0.contains("ConnectSheet: View") || $0.hasPrefix("HistoryImportSheet: View") }
-    #expect(sheets.count == 3, "Google, the bot, Import My History")
+    let sheets = all.filter { $0.prefix(while: { $0 != "\n" }).range(of: #"^\w+Sheet: View"#, options: .regularExpression) != nil }
+    #expect(sheets.map { String($0.prefix { $0 != ":" }) }.sorted() == [
+      "BotConnectSheet", "ConnectSourcesSheet", "ConnectorCatalogSheet", "CustomServerSheet", "GoogleConnectSheet", "HistoryImportSheet",
+      "MoreConnectorSheet",
+    ])
     for s in sheets { #expect(s.contains("SecretsSheet("), "\(s.prefix(30)) uses SecretsSheet") }
+    // Every row of More connectors and of the step is the shared row (ConnectorRowLayout), as Connections' own are.
+    let rows = all.filter { $0.hasPrefix("MoreConnectorRow: View") || $0.hasPrefix("CustomServerRow: View") || $0.hasPrefix("ConnectSources: View")
+      || $0.hasPrefix("ConnectionRow: View") || $0.hasPrefix("ConnectorCatalogSheet: View") }
+    #expect(rows.count == 5)
+    for r in rows { #expect(r.contains("ConnectorRowLayout("), "\(r.prefix(30)) uses ConnectorRowLayout") }
     #expect(sheets.contains { $0.hasPrefix("HistoryImportSheet") && $0.contains("PairQR(matrix:") })
   }
 
@@ -58,7 +68,16 @@ import Testing
     let sheets = try Self.files().flatMap(\.1)
     let fields = sheets.filter { $0.contains("text: $token.value") || $0.contains("text: $password.value") || $0.contains("text: $key.value") }
     #expect(fields.count == 3 && fields.allSatisfy { $0.contains("SecureField(") })
-    #expect(sheets.filter { $0.contains(".onDisappear {") && $0.contains(".clear()") }.count == 2)
+    // A connector's secret fields and his own MCP server's key: secure, sent once (taken, emptied before the call),
+    // emptied when the sheet goes away.
+    let more = try #require(Self.files().first { $0.0 == "ConnectionsMore.swift" }?.1)
+    let secret = more.firstIndex { $0.contains("if f.secret {") }
+    #expect(secret.map { more[$0 + 1].contains("SecureField(") } == true)
+    #expect(more.filter { $0.contains("text: $value.value") }.allSatisfy { $0.contains("SecureField(") })
+    #expect(more.contains { $0.contains("let values = entry.take(fields)") })
+    let add = more.joined(separator: "\n").components(separatedBy: "private func add()").last ?? ""
+    #expect(add.range(of: "value.clear()")!.lowerBound < add.range(of: "model.addCustom(")!.lowerBound, "emptied before it is sent")
+    #expect(sheets.filter { $0.contains(".onDisappear {") && $0.contains(".clear()") }.count == 4)
     #expect(sheets.contains { $0.contains(".onDisappear {") && $0.contains("password.clear()") && $0.contains("key.clear()") })
     #expect(sheets.contains { $0.contains("websiteDataStore = .nonPersistent()") })
     #expect(!sheets.contains { $0.contains("WKWebsiteDataStore.default()") })
@@ -89,5 +108,18 @@ import Testing
     let view = try #require(Self.files().first { $0.0 == "ConnectionsImport.swift" }?.1).joined(separator: "\n")
     #expect(view.contains("GoogleSignInView(url:") && !view.contains("LoopbackListener"))
     #expect(!view.lowercased().contains("skip"), "no way round the key")
+  }
+
+  /// The first run's step goes into each source's existing flow, never a copy: Google through the one entry point its
+  /// Connections row uses (where the guided Google setup plugs in), Telegram and WhatsApp through their sheets.
+  @Test func theStepUsesTheExistingFlows() throws {
+    let files = try Self.files()
+    let step = try #require(files.first { $0.0 == "ConnectionsSetup.swift" }?.1).joined(separator: "\n")
+    #expect(step.contains("ConnectionRow.connectGoogle(") && step.contains("MoreSheetContent("))
+    for copy in ["GoogleConnectSheet(", "HistoryImportSheet(", "LoopbackListener", "startConnectLogin", "SecureField("] {
+      #expect(!step.contains(copy), "the step draws no flow of its own: \(copy)")
+    }
+    let page = try #require(files.first { $0.0 == "ConnectionsSettings.swift" }?.1).joined(separator: "\n")
+    #expect(page.contains("s == .google ? ConnectionRow.connectGoogle(c, openSecret: openSecret, open: open)"))
   }
 }

@@ -3381,6 +3381,58 @@
         }
       }
     },
+    "%lld tools": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tool"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tools"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld инструмента"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld инструментов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld инструмент"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld инструмента"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld topics": {
       "localizations": {
         "en": {
@@ -4218,6 +4270,36 @@
         }
       }
     },
+    "Add Your Own MCP Server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить свой MCP-сервер"
+          }
+        }
+      }
+    },
+    "Add a Connector": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить подключение"
+          }
+        }
+      }
+    },
+    "Add a Connector…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить подключение…"
+          }
+        }
+      }
+    },
     "Add a Slack Workspace": {
       "localizations": {
         "ru": {
@@ -4344,6 +4426,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Адрес, строка 2 (необязательно)"
+          }
+        }
+      }
+    },
+    "Add…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить…"
           }
         }
       }
@@ -4620,6 +4712,16 @@
         }
       }
     },
+    "An https:// address, as the server's page gives it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адрес https://, как его даёт страница сервера."
+          }
+        }
+      }
+    },
     "Answer saved": {
       "localizations": {
         "ru": {
@@ -4656,6 +4758,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Любой чат"
+          }
+        }
+      }
+    },
+    "Any MCP server on the internet: a URL and, if it needs one, a key.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Любой MCP-сервер в интернете: адрес и, если он нужен, ключ."
           }
         }
       }
@@ -5180,6 +5292,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Базовые"
+          }
+        }
+      }
+    },
+    "Bearer … (optional)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bearer … (необязательно)"
           }
         }
       }
@@ -5712,6 +5834,16 @@
         }
       }
     },
+    "Checking the server… This can take up to two minutes.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем сервер… Это может занять до двух минут."
+          }
+        }
+      }
+    },
     "Checking the token with Telegram…": {
       "localizations": {
         "ru": {
@@ -5728,6 +5860,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверяю этот Mac…"
+          }
+        }
+      }
+    },
+    "Checking…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем…"
           }
         }
       }
@@ -6140,6 +6282,26 @@
         }
       }
     },
+    "Connect %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить %@"
+          }
+        }
+      }
+    },
+    "Connect Your Sources": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите источники"
+          }
+        }
+      }
+    },
     "Connect a Device": {
       "localizations": {
         "ru": {
@@ -6216,6 +6378,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подключите телефон"
+          }
+        }
+      }
+    },
+    "Connect your sources": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите источники"
           }
         }
       }
@@ -7378,6 +7550,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Личный чат «%@»"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить"
+          }
+        }
+      }
+    },
+    "Disconnect %@ from %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить %1$@ от %2$@?"
+          }
+        }
+      }
+    },
+    "Disconnect…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить…"
           }
         }
       }
@@ -8863,6 +9065,16 @@
         }
       }
     },
+    "Gmail, Calendar and Contacts: Suslik remembers your mail and knows your calendar.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gmail, Календарь и Контакты: Суслик помнит вашу почту и знает ваш календарь."
+          }
+        }
+      }
+    },
     "Go": {
       "localizations": {
         "ru": {
@@ -9089,6 +9301,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "С файлом"
+          }
+        }
+      }
+    },
+    "Header": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заголовок"
           }
         }
       }
@@ -9873,6 +10095,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не давать этому Mac засыпать, пока работает Суслик"
+          }
+        }
+      }
+    },
+    "Kept on your server; never shown again and never given to the assistant.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранится на вашем сервере; больше нигде не показывается и не передаётся ассистенту."
           }
         }
       }
@@ -10667,6 +10899,16 @@
         }
       }
     },
+    "MCP servers on this Mac": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP-серверы на этом Mac"
+          }
+        }
+      }
+    },
     "MM/YY": {
       "localizations": {
         "ru": {
@@ -11058,6 +11300,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ещё"
+          }
+        }
+      }
+    },
+    "More Connectors": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие подключения"
+          }
+        }
+      }
+    },
+    "More connectors": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие подключения"
           }
         }
       }
@@ -11678,6 +11940,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет ответа"
+          }
+        }
+      }
+    },
+    "No answer from your server. If you are offline, try again when you are back; otherwise it may still finish, so look here again in a minute.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервер не ответил. Если вы офлайн, попробуйте снова, когда появится связь; если нет — он может ещё закончить, загляните сюда через минуту."
           }
         }
       }
@@ -13074,6 +13346,16 @@
         }
       }
     },
+    "Open Tools…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть инструменты…"
+          }
+        }
+      }
+    },
     "Open Voice": {
       "localizations": {
         "ru": {
@@ -13260,6 +13542,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Необязательные"
+          }
+        }
+      }
+    },
+    "Optional. You can connect any of these later in Settings ▸ Connections.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Необязательно. Любой из них можно подключить позже в Настройках ▸ Подключения."
           }
         }
       }
@@ -15962,6 +16254,16 @@
         }
       }
     },
+    "Server URL": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адрес сервера"
+          }
+        }
+      }
+    },
     "Servers": {
       "localizations": {
         "ru": {
@@ -16808,6 +17110,16 @@
         }
       }
     },
+    "Skipped": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено"
+          }
+        }
+      }
+    },
     "Slack": {
       "localizations": {
         "ru": {
@@ -16864,6 +17176,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Slack «%@»: User OAuth Token"
+          }
+        }
+      }
+    },
+    "Slack, Garmin, your own MCP server and more.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack, Garmin, свой MCP-сервер и не только."
           }
         }
       }
@@ -17638,6 +17960,26 @@
         }
       }
     },
+    "Suslik remembers your Telegram chats.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик помнит ваши чаты в Telegram."
+          }
+        }
+      }
+    },
+    "Suslik remembers your WhatsApp chats, from your phone's backup.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик помнит ваши чаты в WhatsApp — из резервной копии телефона."
+          }
+        }
+      }
+    },
     "Suslik runs on this Mac. While the Mac is asleep or off, Suslik does not answer, in the app or on your phone.": {
       "localizations": {
         "ru": {
@@ -17654,6 +17996,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сервер Суслика"
+          }
+        }
+      }
+    },
+    "Suslik stops reading it. What it already remembers stays. You can connect it again anytime.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик перестанет его читать. То, что он уже запомнил, останется. Подключить снова можно в любой момент."
           }
         }
       }
@@ -18009,6 +18361,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ассистент снова будет спрашивать вас о таких изменениях."
+          }
+        }
+      }
+    },
+    "The assistant can no longer use its tools, and its key is deleted from your server.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистент больше не сможет пользоваться его инструментами, а его ключ будет удалён с вашего сервера."
+          }
+        }
+      }
+    },
+    "The assistant can read everything this server returns, and the server sees what the assistant sends it. Add only servers you trust.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ассистент может прочитать всё, что вернёт этот сервер, а сервер видит всё, что ему отправит ассистент. Добавляйте только серверы, которым доверяете."
           }
         }
       }
@@ -18953,6 +19325,16 @@
         }
       }
     },
+    "This connector is not on your server any more.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого подключения на вашем сервере больше нет."
+          }
+        }
+      }
+    },
     "This connects Suslik on this Mac to the server at %@. Continue only if you just set up this server or someone you trust sent you this link.": {
       "localizations": {
         "ru": {
@@ -18979,6 +19361,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Это удалит Суслика на этом Mac и всё в нём: чаты, заметки, граф. Устройства, которые в него вошли, перестанут работать."
+          }
+        }
+      }
+    },
+    "This does not look right.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Похоже, здесь что-то не так."
           }
         }
       }
@@ -19385,6 +19777,16 @@
         }
       }
     },
+    "Tools on this Mac, like a browser, set up in Settings ▸ Tools.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Инструменты на этом Mac, например браузер, — настраиваются в Настройках ▸ Инструменты."
+          }
+        }
+      }
+    },
     "Top Hit": {
       "localizations": {
         "ru": {
@@ -19621,6 +20023,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Введите 6-значный код из приложения-аутентификатора (тот же, что спрашивает веб-панель). Этот Mac создаст собственный ключ в Secure Enclave; после этого каждое изменение спрашивает Touch ID или пароль, а ваш сервер его проверяет."
+          }
+        }
+      }
+    },
+    "Unavailable": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недоступно"
           }
         }
       }
@@ -20261,6 +20673,16 @@
         }
       }
     },
+    "What each one can read is in its sheet. The assistant writes anywhere only after you approve the text.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что каждое из них может читать, написано в его окне. Ассистент пишет куда-либо только после того, как вы одобрите текст."
+          }
+        }
+      }
+    },
     "What is off in your data": {
       "localizations": {
         "ru": {
@@ -20791,6 +21213,16 @@
         }
       }
     },
+    "You're offline, or your server can't be reached. You can connect these later in Settings ▸ Connections.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет связи с интернетом или с вашим сервером. Подключить их можно позже в Настройках ▸ Подключения."
+          }
+        }
+      }
+    },
     "You: ": {
       "localizations": {
         "ru": {
@@ -21041,6 +21473,16 @@
         }
       }
     },
+    "Your own MCP server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свой MCP-сервер"
+          }
+        }
+      }
+    },
     "Your own profile: the bot acts in everything you're signed in to, and while remote control is on, sites can tell Firefox is automated.": {
       "localizations": {
         "ru": {
@@ -21071,12 +21513,32 @@
         }
       }
     },
+    "Your server can't be reached right now. This is what it said last time.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер сейчас недоступен. Здесь показано то, что он сообщил в прошлый раз."
+          }
+        }
+      }
+    },
     "Your server did not take it. Try again.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Ваш сервер это не принял. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "Your server does not take MCP servers of your own yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервер пока не принимает собственные MCP-серверы."
           }
         }
       }
@@ -21627,6 +22089,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "удалить платёжную карту"
+          }
+        }
+      }
+    },
+    "e.g. Linear": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "например, Linear"
           }
         }
       }

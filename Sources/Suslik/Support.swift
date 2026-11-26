@@ -575,6 +575,19 @@ enum Screenshots {
     await sheet("bot-waiting", BotConnectSheet(model: await loaded(), close: {}))
     await demo.showConnectLogin("bot", "none")
     await demo.showConnectLogin("telegram", "none")
+    // More connectors: the first run's step, the catalog, a connector's form (Slack; Garmin asking for its code), his own
+    // MCP server, and the step offline (its last list kept, the server away).
+    await sheet("sources", ConnectSourcesSheet(model: await loaded(), server: "demo"))
+    await sheet("catalog", ConnectorCatalogSheet(model: await loaded(), close: {}).environment(\.openLocalTools) {})
+    await sheet("form-slack", MoreConnectorSheet(id: "slack", model: await loaded(), close: {}))
+    await demo.showMoreConnector("garmin", "waiting")
+    await sheet("form-garmin-code", MoreConnectorSheet(id: "garmin", model: await loaded(), close: {}))
+    await demo.showMoreConnector("garmin", "reset")
+    await sheet("custom", CustomServerSheet(model: await loaded(), close: {}))
+    // The last list kept, the server away: polling gives up after three looks and says so (fast, for the picture).
+    let away = ConnectionsModel(backend: DemoUnreachable(), fast: 0.2, slow: 0.2, seed: (await loaded()).list)
+    await away.poll()
+    await sheet("sources-offline", ConnectSourcesSheet(model: away, server: "demo"))
     // A key WhatsApp needs: Settings ▸ Secrets ▸ API Keys with its sheet open.
     SettingsRouter.shared.openSecret("WHATSAPP_DECRYPTION_KEY")
     try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -728,12 +741,12 @@ enum Screenshots {
     await shoot("96-import-9-importing-\(look)", HistoryImportSheet(flow: wa))
     wa.close()
 
-    // The first run's card, at the setup window's width and a wider one.
+    // The first run's "Connect your sources" card, at the setup window's width and a wider one.
     for id in ["telegram", "whatsapp"] { await demo.showConnectHistory(id, "off") }
     let first = await loaded()
     for width in [640, 900] as [CGFloat] {
       await shoot("97-import-first-run-\(look)-\(Int(width))",
-                  SetupScreen { HistoryFirstRun(model: first) } footer: { EmptyView() }, size: CGSize(width: width, height: 260), titled: true)
+                  SetupScreen { SourcesFirstRun(model: first, server: "demo") } footer: { EmptyView() }, size: CGSize(width: width, height: 520), titled: true)
     }
 
     // The Memory page's sources with their opt-ins (feature: memory.page): Gmail importing, Telegram and WhatsApp off,

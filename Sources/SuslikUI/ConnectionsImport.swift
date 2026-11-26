@@ -290,16 +290,7 @@ public struct HistoryImportSheet: View {
   @ViewBuilder private var whatsAppKey: some View {
     Text("Your WhatsApp backup is locked with a 64-digit key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.")
       .fixedSize(horizontal: false, vertical: true).contrastProbe("key intro")
-    VStack(alignment: .leading, spacing: 6) {
-      ForEach(Array(Self.keySteps.enumerated()), id: \.offset) { i, step in
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-          Text(verbatim: "\(i + 1).").monospacedDigit().frame(width: 18, alignment: .trailing)
-          Text(step).fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.callout)
-        .contrastProbe("key step \(i + 1)")
-      }
-    }
+    ConnectSteps(steps: Self.keySteps, probe: "key step")
     HStack(spacing: 8) {
       PasteButton(payloadType: String.self) { strings in
         Task { @MainActor in await flow.pasteKey(strings.first) }
@@ -411,6 +402,26 @@ public struct HistoryImportSheet: View {
       }
     }
     .padding(.vertical, 4)
+  }
+}
+
+/// Short steps, numbered, one under the other (where WhatsApp's key is; a connector's way to its token).
+struct ConnectSteps: View {
+  let steps: [String]
+  /// Each step's words are measured as "<probe> <n>" in `--captures`.
+  var probe: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text(verbatim: "\(i + 1).").monospacedDigit().frame(width: 18, alignment: .trailing)
+          Text(step).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .contrastProbe("\(probe) \(i + 1)")
+      }
+    }
   }
 }
 
