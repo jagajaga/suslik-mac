@@ -123,6 +123,11 @@ struct DataHealthSection: View {
         if let e = model.fixError {
           Label(e, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout)
         }
+        if !model.waiting.isEmpty {
+          // Made offline: taken here, sent once the server can be reached (a note, never a spinner).
+          Label(String(localized: "Waiting to sync: \(model.waiting.count). Sent when the server can be reached."), systemImage: "arrow.triangle.2.circlepath")
+            .foregroundStyle(SecretsBadge.quietText).font(.callout).contrastProbe("issues waiting")
+        }
         if issues.items.isEmpty {
           Label("Nothing to fix", systemImage: "checkmark.circle").foregroundStyle(.secondary)
         }
@@ -137,11 +142,12 @@ struct DataHealthSection: View {
               VStack(alignment: .leading, spacing: 0) {
                 ForEach(group.items) { issue in
                   if issue.id != group.items.first?.id { Divider().padding(.leading, 30) }
-                  IssueRow(issue: issue, busy: model.fixing.contains(issue.id)) { act($0, issue) }
+                  IssueRow(issue: issue, busy: model.fixing.contains(issue.id), pending: pendingText(issue.id)) { act($0, issue) }
                 }
               }
             }
           }
+          .id("issues:" + group.kind)
         }
       }
     } else if let p = model.issues.problem {
@@ -158,6 +164,14 @@ struct DataHealthSection: View {
     case .notOwner: String(localized: "Only the owner can see this.")
     case .notSetUp: String(localized: "Graphs are not set up on this server")
     }
+  }
+
+  /// A fix taken here and not confirmed yet, as its row says it: "Not a Person · waiting to sync".
+  private func pendingText(_ id: String) -> String? {
+    guard let kind = model.pending[id] else { return nil }
+    let what = GraphText.action(GraphIssue.Action(kind: kind, label: kind))
+    return model.waiting.contains(id) ? String(localized: "\(what) · waiting to sync, sent when the server can be reached")
+      : String(localized: "\(what) · sending")
   }
 
   private func act(_ a: GraphIssue.Action, _ issue: GraphIssue) {
@@ -291,6 +305,8 @@ struct SourceCard: View {
 struct IssueRow: View {
   let issue: GraphIssue
   let busy: Bool
+  /// Its fix, taken and not confirmed yet: said instead of the fixes (no spinner).
+  var pending: String? = nil
   let act: (GraphIssue.Action) -> Void
 
   var body: some View {
@@ -301,15 +317,20 @@ struct IssueRow: View {
         if !issue.detail.isEmpty {
           Text(issue.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
-        FlowRow(spacing: 6) {
-          ForEach(issue.actions) { a in
-            Button(GraphText.action(a)) { act(a) }
-              .disabled(!a.available || busy)
-              .help(a.available ? help(a) : (a.why ?? String(localized: "Not possible yet")))
+        if let pending {
+          Label(pending, systemImage: "arrow.triangle.2.circlepath").font(.callout).foregroundStyle(SecretsBadge.quietText)
+            .contrastProbe("issue \(issue.id) pending")
+        } else {
+          FlowRow(spacing: 6) {
+            ForEach(issue.actions) { a in
+              Button(GraphText.action(a)) { act(a) }
+                .disabled(!a.available || busy)
+                .help(a.available ? help(a) : (a.why ?? String(localized: "Not possible yet")))
+            }
+            if busy { ProgressView().controlSize(.small) }
           }
-          if busy { ProgressView().controlSize(.small) }
+          .controlSize(.small)
         }
-        .controlSize(.small)
         let why = issue.actions.filter { !$0.available }.compactMap(\.why)
         if !why.isEmpty {
           Text(why.joined(separator: " ")).font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
@@ -333,6 +354,7 @@ struct IssueRow: View {
   private func help(_ a: GraphIssue.Action) -> String {
     switch a.kind {
     case "ask": String(localized: "A new chat with the question written for you: read it and send it yourself.")
+    case "not_person": String(localized: "A bot, a channel, a group or junk: it leaves your people, graphs and suggestions for good. Ask Суслик to undo it.")
     case "open": a.link.map { DeepLink(string: $0) != nil ? String(localized: "Open it in Suslik") : $0 } ?? ""
     default: ""
     }

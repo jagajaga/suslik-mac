@@ -83,6 +83,13 @@ final class GraphsModel {
   /// Issues fixed here (gone from the list, whatever an older answer says).
   var fixed: Set<String> = []
   var fixError: String?
+  /// Fixes taken here that wait for the network or the server (GraphFixQueue): "waiting to sync" on the page.
+  var waiting: Set<String> = []
+  /// Fixes taken here the server has not confirmed yet: problem → the fix's kind. Their rows say so instead of offering
+  /// the fixes again.
+  var pending: [String: String] = [:]
+  @ObservationIgnored let fixQueue: GraphFixQueue
+  @ObservationIgnored private var retry: Task<Void, Never>?
   /// A circle being renamed (its sheet waits), and what went wrong with the last rename.
   var renaming: String?
   var renameError: String?
@@ -99,6 +106,8 @@ final class GraphsModel {
   init(store: Store, defaults: UserDefaults? = .standard) {
     self.store = store
     self.defaults = defaults
+    fixQueue = GraphFixQueue(defaults: defaults)
+    pending = Dictionary(fixQueue.all.map { ($0.issueId, $0.kind) }, uniquingKeysWith: { $1 })
     if let defaults {
       available = defaults.object(forKey: "graphs.available") as? Bool
       recent = ((defaults.array(forKey: "graphs.recent") as? [[String: String]]) ?? []).compactMap { r in
@@ -169,6 +178,7 @@ final class GraphsModel {
     if let r = await i { Self.apply(r, to: &issues) }
     // The gateway keeps its answer for five minutes: what was fixed here stays gone meanwhile.
     for id in fixed { issues.value?.drop(id) }
+    if wantIssues { Task { await flushFixes() } }
   }
 
   /// [f] in a task of its own: the view that asked (a SwiftUI `.task`) is often replaced while the answer is on its
@@ -287,20 +297,61 @@ final class GraphsModel {
       guard let prompt = action.prompt else { return }
       await ask(prompt)
     default:
-      fixing.insert(issue.id)
-      defer { fixing.remove(issue.id) }
-      do {
-        try await backend.graphFix(action, input: input)
-        fixError = nil
-        fixed.insert(issue.id)
-        issues.value?.drop(issue.id)
-        // The people's names and pairs changed: the graphs drawn before are out of date.
-        circles.key = ""; person.key = ""; intro.key = ""
-        await loadHealth(force: true)
-      } catch {
+      // Taken at once, online or not: the problem leaves the list and the fix is queued before it is sent.
+      let fix: PendingGraphFix
+      do { fix = try PendingGraphFix(action, issue: issue.id, input: input) } catch {
         fixError = Sections.message(error)
         NSSound.beep()
+        return
       }
+      fixQueue.add(fix)
+      pending[issue.id] = fix.kind
+      await send(fix)
+    }
+  }
+
+  /// One queued fix to the server: done, waiting (no network, no server: tried again in 20 s), or refused (its problem
+  /// comes back with the reason).
+  private func send(_ fix: PendingGraphFix) async {
+    guard !fixing.contains(fix.issueId) else { return }
+    fixing.insert(fix.issueId)
+    defer { fixing.remove(fix.issueId) }
+    do {
+      try await backend.graphFix(fix)
+      fixQueue.remove(fix.issueId)
+      waiting.remove(fix.issueId)
+      pending[fix.issueId] = nil
+      fixed.insert(fix.issueId)
+      issues.value?.drop(fix.issueId)
+      fixError = nil
+      // The people's names and pairs changed: the graphs drawn before are out of date.
+      circles.key = ""; person.key = ""; intro.key = ""
+      await loadHealth(force: true)
+    } catch let e where GraphFixQueue.retryable(e) {
+      waiting.insert(fix.issueId)
+      retryLater()
+    } catch {
+      fixQueue.remove(fix.issueId)
+      waiting.remove(fix.issueId)
+      pending[fix.issueId] = nil
+      fixError = Sections.message(error)
+      NSSound.beep()
+      await loadHealth(force: true)
+    }
+  }
+
+  /// Every fix waiting to be sent (made offline, or before a restart).
+  func flushFixes() async {
+    for f in fixQueue.all where !fixing.contains(f.issueId) { await send(f) }
+  }
+
+  private func retryLater() {
+    guard retry == nil else { return }
+    retry = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: 20_000_000_000)
+      guard let self else { return }
+      self.retry = nil
+      if !self.waiting.isEmpty { await self.flushFixes() }
     }
   }
 

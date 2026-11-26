@@ -548,12 +548,32 @@
         }
       }
     },
+    "%@ · sending": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · отправляется"
+          }
+        }
+      }
+    },
     "%@ · today": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ · сегодня"
+          }
+        }
+      }
+    },
+    "%@ · waiting to sync, sent when the server can be reached": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ждёт отправки, отправится, когда будет связь с сервером"
           }
         }
       }
@@ -3620,6 +3640,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Чат из Telegram"
+          }
+        }
+      }
+    },
+    "A bot, a channel, a group or junk: it leaves your people, graphs and suggestions for good. Ask Суслик to undo it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бот, канал, группа или мусор: уходит из ваших людей, графов и подсказок насовсем. Отменить — попросите Суслика."
           }
         }
       }
@@ -20207,6 +20237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ждём вашего сообщения…"
+          }
+        }
+      }
+    },
+    "Waiting to sync: %lld. Sent when the server can be reached.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ждут отправки: %lld. Отправятся, когда будет связь с сервером."
           }
         }
       }

@@ -695,6 +695,10 @@ public actor DemoSections {
       guard let other = body["other"].str, other != rest[1] else { throw GatewayError(status: 400, message: "other required") }
       graphs.decide(rest[1], other: other, same: rest[2] == "same")
       return ["ok": true, "id": rest[1], "other": other]
+    case ("POST", "people") where rest.count == 3 && rest[2] == "not-person" && graphs.knows(rest[1]):
+      // feature: graphs.debug
+      graphs.notPeople.insert(rest[1])
+      return ["id": rest[1], "name": graphs.name(rest[1]), "notPerson": body["what"].str ?? "junk"]
     case ("POST", "people") where rest.count == 3 && rest[2] == "rename" && card(rest[1]) == nil && graphs.knows(rest[1]):
       let name = body["name"].string.trimmingCharacters(in: .whitespaces)
       guard !name.isEmpty else { throw GatewayError(status: 400, message: "name required") }

@@ -164,6 +164,11 @@ struct MemoryPage: View {
         // After this frame: a part the deep link names may only now be laid out.
         DispatchQueue.main.async { withAnimation { proxy.scrollTo(p, anchor: .top) } }
       }
+      .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in
+        // "memory-issues:<kind>" (the demo captures): that kind of data problem at the top, as he would scroll to it.
+        guard let t = n.object as? String, t.hasPrefix("memory-issues:") else { return }
+        withAnimation { proxy.scrollTo("issues:" + t.dropFirst(14), anchor: .top) }
+      }
     }
     .overlay {
       if o.memoryImport == nil && o.sources.isEmpty && graphs.available != true {
