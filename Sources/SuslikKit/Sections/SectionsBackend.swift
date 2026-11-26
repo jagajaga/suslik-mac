@@ -213,7 +213,8 @@ extension GatewayClient: SectionsBackend {
       r.setValue("application/json", forHTTPHeaderField: "Content-Type")
       r.httpBody = body
     }
-    return try await call(r)
+    // A file's bytes take a download's time limit, not a page's.
+    return try await call(r, limit: path.hasSuffix("/file") || path.hasSuffix("/shot") ? timeouts.transfer : nil)
   }
 
   /// [items] as a query string, each name and value percent-encoded but for unreserved characters: a "+", "&", "="

@@ -9,6 +9,8 @@ English singular in EN_ONE; a string with more than one argument varies through 
 import json, os, sys
 
 RU = {
+ # Every request's time limit (feature: offline.timeouts): the contract's wording, the same on the phone.
+ "The server didn't answer in %lld s.": "Сервер не ответил за %lld с.",
  # Final review of this Mac's setup (feature: setup.local_mac, auth.pair): SuslikKit's messages and the new screens.
  "Suslik needs a small Linux system to run in. It will download Colima, an open-source container runtime (about %lld MB), and a Linux image (about 300 MB) into Application Support and a hidden .suslik folder in your home folder, and use up to 4 GB of memory and up to 60 GB of disk as it grows. Nothing is installed system-wide and no administrator password is needed.": "Суслику нужна небольшая система Linux, в которой он работает. Он скачает Colima, среду контейнеров с открытым кодом (около %lld МБ), и образ Linux (около 300 МБ) в Application Support и скрытую папку .suslik в вашей домашней папке и будет использовать до 4 ГБ памяти и, по мере роста данных, до 60 ГБ диска. Ничего не устанавливается на весь компьютер, пароль администратора не нужен.",
  "This code works for up to 5 devices, until %@.": "По этому коду можно подключить не больше 5 устройств; он действует до %@.",

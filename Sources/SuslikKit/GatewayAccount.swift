@@ -23,15 +23,13 @@ extension GatewayClient {
   public func ttsInfo() async throws -> TTSInfo { try decode(TTSInfo.self, try await call(try request("api/v1/tts/voices"))) }
 
   public func ttsPreview(voice: String) async throws -> Data {
-    try await call(try request("api/v1/tts/preview", method: "POST", json: ["voice": voice]))
+    try await call(try request("api/v1/tts/preview", method: "POST", json: ["voice": voice]), limit: timeouts.transfer)
   }
 
   public func speech(chatId: Int64, messageId: Int64, voice: String?) async throws -> Data {
     var body: [String: Any] = ["chatId": chatId, "messageId": messageId]
     if let voice, !voice.isEmpty { body["voice"] = voice }
-    var r = try request("api/v1/tts", method: "POST", json: body)
-    r.timeoutInterval = 120
-    return try await call(r)
+    return try await call(try request("api/v1/tts", method: "POST", json: body), limit: timeouts.transfer)
   }
 
   public func reportDiagnostics(_ d: Diagnostics) async throws {

@@ -18423,6 +18423,16 @@
         }
       }
     },
+    "The server didn't answer in %lld s.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер не ответил за %lld с."
+          }
+        }
+      }
+    },
     "The server does not have the live assistant yet.": {
       "localizations": {
         "ru": {

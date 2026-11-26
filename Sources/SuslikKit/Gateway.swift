@@ -10,12 +10,19 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var body: Data?
   /// The `Retry-After` header of the answer, in seconds, when it had one.
   public var retryAfter: Int?
-  public init(status: Int, message: String, body: Data? = nil, retryAfter: Int? = nil) {
-    self.status = status; self.message = message; self.body = body; self.retryAfter = retryAfter
+  /// No answer within the request's time limit (`GatewayClient.Timeouts`): "The server didn't answer in 15 s."
+  public var timedOut = false
+  public init(status: Int, message: String, body: Data? = nil, retryAfter: Int? = nil, timedOut: Bool = false) {
+    self.status = status; self.message = message; self.body = body; self.retryAfter = retryAfter; self.timedOut = timedOut
   }
   public var errorDescription: String? { message }
   /// No answer at all (offline, DNS, timeout): the outbox keeps the message and retries.
   public var isNetwork: Bool { status == 0 }
+
+  /// The request got no answer in [seconds] (the contract's wording, both apps).
+  public static func timedOut(after seconds: Double) -> GatewayError {
+    GatewayError(status: 0, message: String(localized: "The server didn't answer in \(Int(seconds.rounded())) s."), timedOut: true)
+  }
 }
 
 /// Everything the app asks the server for. `GatewayClient` talks to suslik-gateway; `DemoBackend` is the
@@ -133,13 +140,31 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     public static let standard = Heartbeat(every: 15, timeout: 10)
   }
 
+  /// How long a request may take in all (the contract's numbers, the same in both apps). A read on screen gives up after
+  /// [read] seconds (and after [connect] without a byte), a change after [mutation]; uploads, downloads, read-aloud and
+  /// the live stream have their own limits (per chunk, per file, the heartbeat). Never an endless spinner.
+  public struct Timeouts: Sendable {
+    public var read: Double
+    public var connect: Double
+    public var mutation: Double
+    /// A file's download, a chunk's upload, read-aloud's speech.
+    public var transfer: Double
+    public init(read: Double, connect: Double, mutation: Double, transfer: Double) {
+      self.read = read; self.connect = connect; self.mutation = mutation; self.transfer = transfer
+    }
+    public static let standard = Timeouts(read: 15, connect: 10, mutation: 30, transfer: 120)
+  }
+
+  public let timeouts: Timeouts
+
   /// [protocols]: URLProtocol classes tried first (tests stub the network with them).
-  public init(server: String, token: String?, heartbeat: Heartbeat = .standard, protocols: [AnyClass] = []) {
+  public init(server: String, token: String?, heartbeat: Heartbeat = .standard, protocols: [AnyClass] = [], timeouts: Timeouts = .standard) {
     base = URL(string: server.hasSuffix("/") ? String(server.dropLast()) : server)!
     self.token = token
     self.heartbeat = heartbeat
+    self.timeouts = timeouts
     let cfg = URLSessionConfiguration.default
-    cfg.timeoutIntervalForRequest = 30
+    cfg.timeoutIntervalForRequest = timeouts.mutation
     cfg.waitsForConnectivity = false
     if !protocols.isEmpty { cfg.protocolClasses = protocols + (cfg.protocolClasses ?? []) }
     session = URLSession(configuration: cfg)
@@ -158,16 +183,47 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return r
   }
 
-  func call(_ r: URLRequest) async throws -> Data {
-    let (data, resp): (Data, URLResponse)
-    do { (data, resp) = try await session.data(for: r) } catch { throw GatewayError(status: 0, message: error.localizedDescription) }
-    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+  /// Sends [r] and returns the answer's body; any status but 2xx throws.
+  /// [limit]: the request's own time limit in all (seconds); nil: `timeouts.read` for a GET, `timeouts.mutation` else.
+  func call(_ r: URLRequest, limit: Double? = nil) async throws -> Data {
+    var r = r
+    let method = r.httpMethod ?? "GET"
+    let read = method == "GET" || method == "HEAD"
+    let total = limit ?? (read ? timeouts.read : timeouts.mutation)
+    // Seconds without a byte before giving up: connecting included, so a dead address fails at [connect].
+    r.timeoutInterval = limit != nil ? min(total, max(timeouts.mutation, timeouts.connect)) : read ? timeouts.connect : timeouts.mutation
+    let (data, resp) = try await answer(to: r, within: total)
+    let http = resp as? HTTPURLResponse
+    let code = http?.statusCode ?? 0
     guard (200..<300).contains(code) else {
       let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-      let retry = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+      let retry = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
       throw GatewayError(status: code, message: msg ?? "HTTP \(code)", body: data.isEmpty ? nil : data, retryAfter: retry)
     }
     return data
+  }
+
+  /// The answer to [r], or a GatewayError: no answer (status 0), or none within [seconds] in all (`timedOut`).
+  private func answer(to r: URLRequest, within seconds: Double) async throws -> (Data, URLResponse) {
+    let session = session
+    do {
+      return try await withThrowingTaskGroup(of: (Data, URLResponse).self) { g in
+        g.addTask { try await session.data(for: r) }
+        g.addTask {
+          try await Task.sleep(for: .seconds(seconds))
+          throw GatewayError.timedOut(after: seconds)
+        }
+        defer { g.cancelAll() }
+        guard let first = try await g.next() else { throw GatewayError.timedOut(after: seconds) }
+        return first
+      }
+    } catch let e as GatewayError {
+      throw e
+    } catch let e as URLError where e.code == .timedOut {
+      throw GatewayError.timedOut(after: seconds)
+    } catch {
+      throw GatewayError(status: 0, message: error.localizedDescription)
+    }
   }
 
   func decode<T: Decodable>(_ t: T.Type, _ data: Data, key: String? = nil) throws -> T {
@@ -346,7 +402,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       r.setValue(String(offset), forHTTPHeaderField: "Upload-Offset")
       r.setValue("application/offset+octet-stream", forHTTPHeaderField: "Content-Type")
       r.httpBody = data.subdata(in: offset..<end)
-      let st = try JSONSerialization.jsonObject(with: try await call(r)) as? [String: Any] ?? [:]
+      let st = try JSONSerialization.jsonObject(with: try await call(r, limit: timeouts.transfer)) as? [String: Any] ?? [:]
       offset = (st["offset"] as? NSNumber)?.intValue ?? end
     }
     var a = Attachment(fileId: id, name: obj["name"] as? String ?? fileURL.lastPathComponent, mimeType: mimeType, size: Int64(data.count),
@@ -355,12 +411,10 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return a
   }
 
-  public func fileData(fileId: String) async throws -> Data { try await call(try request("api/v1/files/\(fileId)")) }
+  public func fileData(fileId: String) async throws -> Data { try await call(try request("api/v1/files/\(fileId)"), limit: timeouts.transfer) }
 
   public func speech(chatId: Int64, messageId: Int64) async throws -> Data {
-    var r = try request("api/v1/tts", method: "POST", json: ["chatId": chatId, "messageId": messageId])
-    r.timeoutInterval = 120
-    return try await call(r)
+    try await call(try request("api/v1/tts", method: "POST", json: ["chatId": chatId, "messageId": messageId]), limit: timeouts.transfer)
   }
 
   public func widgetDocument(chatId: Int64, widgetId: String) async throws -> String {
