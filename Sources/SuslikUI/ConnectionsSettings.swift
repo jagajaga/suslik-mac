@@ -13,6 +13,7 @@ import SuslikKit
 public struct ConnectionsSettings: View {
   @State private var model: ConnectionsModel
   @State private var sheet: ConnectSheet?
+  @Bindable private var google = GoogleSetupRouter.shared
 
   /// [server]: the last list kept for it on this device is drawn at once (ConnectCache), the server's replaces it.
   public init(backend: Backend, server: String) {
@@ -72,12 +73,22 @@ public struct ConnectionsSettings: View {
     .task(id: model.round) { await model.poll() }
     .onDisappear { model.stop() }
     .sheet(item: $sheet) { s in ConnectSheetContent(kind: s, model: model) { sheet = nil } }
+    // feature: connect.google_setup
+    // The guided Google setup, whoever asked for it (this page's Google row, a Data health row, a link, first-run setup).
+    .sheet(item: $google.request) { r in
+      GoogleSetupSheet(connections: model, start: r.start) { result in
+        google.request = nil
+        r.done(result)
+        Task { await model.load() }
+      }
+    }
   }
 }
 
-/// The sheets of the page: one per sign-in, and Import My History.
+/// The sheets of the page: one per sign-in, and Import My History. (Google's is the guided setup: GoogleSetupSheet,
+/// opened through GoogleSetupRouter from here and from elsewhere.)
 public enum ConnectSheet: String, Identifiable {
-  case google, whatsapp, telegram, bot, history
+  case whatsapp, telegram, bot, history
   public var id: String { rawValue }
 }
 
@@ -136,7 +147,8 @@ public struct ConnectionRow: View {
         Text("Can be switched once this is done: \(busy.message)").font(.caption).foregroundStyle(SecretsBadge.quietText)
           .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) busy")
       }
-      NeededKeyButtons(keys: c.needsKeys)
+      // Google's keys are the guided setup's first step (Set Up…), not keys to find in Secrets.
+      NeededKeyButtons(keys: c.id == "google" ? [] : c.needsKeys)
       if let e = model.errors[c.id] {
         Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       }
@@ -163,8 +175,10 @@ public struct ConnectionRow: View {
     case .signin, .token:
       if c.state == .switching && !model.offline {
         ProgressView().controlSize(.small)
+      } else if c.id == "google" {
+        Button(ConnectionRow.action(c, active: active)) { ConnectionRow.connectGoogle(c) }
       } else if let s = ConnectSheet(rawValue: c.id) {
-        Button(ConnectionRow.action(c, active: active)) { s == .google ? ConnectionRow.connectGoogle(c, openSecret: openSecret, open: open) : open(s) }
+        Button(ConnectionRow.action(c, active: active)) { open(s) }
           .disabled(c.state == .needsKeys && !active)
       }
     }
@@ -189,12 +203,13 @@ extension ConnectionRow {
   /// both come here. The guided Google setup (his own Cloud project, OAuth client and account linking) plugs in here
   /// when it lands. Until then: a server without the OAuth client yet (`needs_keys`) opens the missing key where it is
   /// set ([openSecret]: the Mac's Settings ▸ Secrets), as the row's Set buttons do; one with it opens the sign-in's sheet.
-  public static func connectGoogle(_ c: Connection?, openSecret: ((String) -> Void)?, open: (ConnectSheet) -> Void) {
-    if let c, c.state == .needsKeys, let k = c.needsKeys.first {
-      openSecret?(k.key)
-    } else {
-      open(.google)
-    }
+  /// Google's Connect, from every place that offers it (this page's row, the first run's step): the guided Google setup
+  /// (GoogleSetupSheet), which sets the client itself; connected, it opens on linking another account. [present] shows
+  /// it where the caller is (a sheet of its own), or nil for GoogleSetupRouter (Settings ▸ Connections).
+  // feature: connect.google_setup
+  public static func connectGoogle(_ c: Connection?, present: ((GoogleSetup.Step?) -> Void)? = nil) {
+    let start: GoogleSetup.Step? = c?.state == .connected ? .link : nil
+    if let present { present(start) } else { GoogleSetupRouter.shared.open(start: start) }
   }
 
   public static func symbol(_ id: String) -> String {
@@ -211,7 +226,9 @@ extension ConnectionRow {
 
   /// The state, in one or two words.
   public static func badge(_ c: Connection) -> (text: String, tone: SecretsBadge.Tone) {
-    switch c.state {
+    // Google's keys are the guided setup's first step, not a key to find in Secrets.
+    if c.id == "google" && c.state == .needsKeys { return (String(localized: "Not set up"), .off) }
+    return switch c.state {
     case .needsKeys: (String(localized: "Needs a key"), .warn)
     case .off: (String(localized: "Off"), .off)
     case .switching: (c.module?.on == false ? String(localized: "Switching off") : String(localized: "Switching on"), .off)
@@ -227,7 +244,8 @@ extension ConnectionRow {
 
   /// The badge's word in English, as the server would say it.
   public static func englishBadge(_ c: Connection) -> String {
-    switch c.state {
+    if c.id == "google" && c.state == .needsKeys { return "Not set up" }
+    return switch c.state {
     case .needsKeys: "Needs a key"
     case .off: "Off"
     case .switching: c.module?.on == false ? "Switching off" : "Switching on"
@@ -246,6 +264,8 @@ extension ConnectionRow {
   /// The server's sentence, unless it only says what the badge says, or only names the keys the Set buttons under it
   /// name ("Needs the WhatsApp backup key" above "Set the WhatsApp backup key…").
   public static func showsDetail(_ c: Connection) -> Bool {
+    // "Needs your Google OAuth client (Settings ▸ Secrets)": Set Up… does that now.
+    if c.id == "google" && c.state == .needsKeys { return false }
     let d = c.detail.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".…"))
     // The server's words are English: the badge's English word counts too ("Off" under "Выключено").
     let said = [badge(c).text, englishBadge(c)].map { $0.lowercased() }
@@ -258,6 +278,7 @@ extension ConnectionRow {
   /// The sign-in button's words.
   public static func action(_ c: Connection, active: Bool) -> String {
     if active { return String(localized: "Continue…") }
+    if c.id == "google" && (c.state == .needsKeys || c.state == .off || c.state == .ready) { return String(localized: "Set Up…") }
     if c.state == .connected { return c.id == "google" ? String(localized: "Add Account…") : String(localized: "Sign In Again…") }
     return c.state == .failed ? String(localized: "Try Again…") : String(localized: "Connect…")
   }

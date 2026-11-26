@@ -14,7 +14,7 @@ public enum SecretsOps {
   /// What only takes power away: no signature (and no prompt), as on the web panel.
   public static let unsigned: Set<String> = ["pay.off", "approval.deny", "selfadmin.lock"]
   /// Every change the gateway knows (an unknown one is refused with `unknown_op`).
-  public static let all: [String] = ["device.enroll", "device.forget", "secret.set", "secret.clear", "google.unlink", "slack.unlink",
+  public static let all: [String] = ["device.enroll", "device.forget", "secret.set", "secret.clear", "google.client", "google.unlink", "slack.unlink",
                                      "grant.revoke", "card.save", "card.delete", "pay.save", "pay.limits", "pay.on", "pay.off",
                                      "approval.approve", "approval.always", "approval.deny", "selfadmin.lock", "selfadmin.unlock"]
 
@@ -615,7 +615,7 @@ public struct SecretChange: Sendable {
 
   public static func setSecret(_ key: String, value: String, reason: String) -> SecretChange { SecretChange("secret.set", ["key": key, "value": value], reason: reason) }
   /// Whether its answer comes with an apply to follow (staged → applied).
-  public var applies: Bool { op == "secret.set" || op == "secret.clear" || op == "google.unlink" || op == "slack.unlink" }
+  public var applies: Bool { op == "secret.set" || op == "secret.clear" || op == "google.client" || op == "google.unlink" || op == "slack.unlink" }
 }
 
 /// The card form's values (`Card` in docs/API.md). Never kept after sending: `clear()`.

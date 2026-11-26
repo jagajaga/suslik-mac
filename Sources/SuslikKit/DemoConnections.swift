@@ -43,6 +43,8 @@ public struct DemoConnections: Sendable {
   var logins: [String: Login] = [:]
   /// More connectors and his own MCP servers (`more`): the contract's demo data.
   var more = DemoMore()
+  /// The guided Google setup's own state (DemoGoogleSetup).
+  var google = DemoGoogleSetup()
   /// The switch running now and when it is over.
   var busy: (id: String, message: String, at: TimeInterval, until: TimeInterval)?
 
@@ -112,6 +114,7 @@ public struct DemoConnections: Sendable {
     if rest.first == "more" || rest.first == "custom" {
       return json(try more.handle(method, rest, query: query, body: b, missing: missing, now: t))
     }
+    if rest.count == 2, rest[0] == "google", let d = try googleSetupRoute(method, rest[1], missing, t) { return d }
     switch (method, rest.count, rest.first) {
     case ("GET", 0, _): return json(list(missing, t))
     case ("PUT", 2, _) where rest[1] == "module":
@@ -298,10 +301,20 @@ public struct DemoConnections: Sendable {
     var l: Login
     switch id {
     case "google":
-      let label = b["label"] as? String ?? "", redirect = b["redirectUri"] as? String ?? ""
+      let label = b["label"] as? String ?? ""
+      let server = b["via"] as? String == "server"
+      let redirect = server ? DemoGoogleSetup.callback : b["redirectUri"] as? String ?? ""
       guard SecretsLabel.valid(label) else { throw err(400, "bad_request", "A nickname is lowercase letters, digits and _, up to 16") }
-      guard redirect.range(of: #"^http://(127\.0\.0\.1|\[::1\]):\d{1,5}/$"#, options: .regularExpression) != nil else {
+      guard server || redirect.range(of: #"^http://(127\.0\.0\.1|\[::1\]):\d{1,5}/$"#, options: .regularExpression) != nil else {
         throw err(400, "bad_request", "The redirect address must be this computer's loopback address")
+      }
+      if let parts = b["parts"] as? [String] {
+        guard !parts.isEmpty, parts.allSatisfy({ ["gmail", "calendar", "contacts"].contains($0) }) else {
+          throw err(400, "bad_request", "parts are gmail, calendar and contacts")
+        }
+        google.notes[label] = .init(parts: parts, actions: b["actions"] as? Bool ?? false, triage: b["triage"] as? Bool ?? false, linkedAt: 0)
+      } else {
+        google.notes[label] = .init(parts: ["gmail", "calendar", "contacts"], actions: false, triage: false, linkedAt: 0)
       }
       let state = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
       var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
@@ -309,7 +322,9 @@ public struct DemoConnections: Sendable {
                       .init(name: "response_type", value: "code"), .init(name: "scope", value: "openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"),
                       .init(name: "access_type", value: "offline"), .init(name: "prompt", value: "consent"), .init(name: "state", value: state),
                       .init(name: "code_challenge", value: "demo"), .init(name: "code_challenge_method", value: "S256")]
-      l = Login(state: "open_url", message: "Sign in to Google in your browser, then come back here.", at: t, url: c.url?.absoluteString, note: state + "|" + label)
+      // Google's answer to the server: the demo plays it a few looks later (as if he approved in the browser).
+      l = Login(state: "open_url", message: "Approve in your browser, then come back", at: t, url: c.url?.absoluteString, polls: server ? 3 : 2,
+                note: state + "|" + label + (server ? "|server" : ""))
     case "whatsapp":
       let email = b["email"] as? String ?? "", numbers = b["numbers"] as? String ?? ""
       guard ConnectFormat.validEmail(email) else { throw err(400, "bad_request", "That is not an email address") }
@@ -342,7 +357,8 @@ public struct DemoConnections: Sendable {
   /// account has one).
   mutating func advance(_ id: String, _ l: inout Login, _ t: TimeInterval) {
     guard !["done", "failed", "cancelled", "password"].contains(l.state), l.polls < 99 else { return }
-    if l.state == "open_url" && id != "tailnet" { return }   // waits for the redirect or the cookie
+    // waits for the redirect or the cookie; Google's answer to the server comes by itself in the demo
+    if l.state == "open_url" && id != "tailnet" && !(id == "google" && l.note.hasSuffix("|server")) { return }
     l.polls -= 1
     guard l.polls <= 0, let i = index(id) else { return }
     switch l.state {
@@ -354,11 +370,16 @@ public struct DemoConnections: Sendable {
       l.state = "done"; l.at = t; l.url = nil; l.withQR = false
       switch id {
       case "google":
-        let label = String(l.note.split(separator: "|").last ?? "work")
+        let label = String(l.note.split(separator: "|").dropFirst().first ?? "work")
+        google.notes[label]?.linkedAt = t
+        if google.testing { google.notes[label]?.expiresAt = t + 7 * 86_400 }
         items[i].accounts.removeAll { $0["label"] == label }
-        items[i].accounts.append(["label": label, "email": "alex+\(label)@example.com"])
+        let email = ["personal": "alex@example.com", "work": "alex@northwind.example"][label] ?? "alex+\(label)@example.com"
+        items[i].accounts.append(["label": label, "email": email])
         items[i].detail = "Connected: " + items[i].accounts.compactMap { $0["email"] }.joined(separator: ", ")
-        l.message = "Google account «\(label)» linked."
+        l.message = google.testing
+          ? "Connected: \(items[i].accounts.last?["email"] ?? label). Google ends this link in 7 days because your Google app is still in Testing: publish it (Audience ▸ Publish app), then link this account again."
+          : "Connected: \(items[i].accounts.last?["email"] ?? label)"
       case "whatsapp":
         items[i].accounts = [["label": "", "email": l.note]]
         items[i].detail = "Connected: \(l.note)"

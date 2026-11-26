@@ -520,11 +520,19 @@ public final class ConnectionsModel {
   /// Starts [id]'s sign-in and follows it until it is final.
   @discardableResult
   public func start(_ id: String, _ body: [String: String] = [:]) async -> ConnectLogin? {
+    let backend = backend
+    return await start(id) { try await backend.startConnectLogin(id, body) }
+  }
+
+  /// Starts [id]'s sign-in with [call] (a body that is not only text: the Google setup's parts and switches) and
+  /// follows it until it is final.
+  @discardableResult
+  public func start(_ id: String, with call: () async throws -> ConnectLogin) async -> ConnectLogin? {
     errors[id] = nil
     unfollow(id)
     logins[id] = nil
     do {
-      let l = try await backend.startConnectLogin(id, body)
+      let l = try await call()
       logins[id] = l
       follow(id)
       return l

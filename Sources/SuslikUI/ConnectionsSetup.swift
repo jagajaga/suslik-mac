@@ -16,7 +16,6 @@ public struct ConnectSources: View {
   let server: String
   @State private var skipped: Set<String>
   @State private var sheet: MoreSheet?
-  @Environment(\.openSecret) private var openSecret
   private let memory: SourcesStepMemory
 
   public init(model: ConnectionsModel, server: String, memory: SourcesStepMemory = SourcesStepMemory()) {
@@ -86,7 +85,7 @@ public struct ConnectSources: View {
   /// Into the source's own flow: Google through its one entry point, Telegram and WhatsApp through their sheets.
   private func connect(_ c: Connection) {
     if c.id == "google" {
-      ConnectionRow.connectGoogle(c, openSecret: openSecret) { sheet = .connection($0) }
+      ConnectionRow.connectGoogle(c) { sheet = .google($0) }
     } else if let s = ConnectSheet(rawValue: c.id) {
       sheet = .connection(s)
     }

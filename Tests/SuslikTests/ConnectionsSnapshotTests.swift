@@ -24,7 +24,7 @@ import Testing
     #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: 20, width: 580, height: 200)) > 0.01, "the accounts")
     #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: 500, width: 580, height: 300)) > 0.01, "the switches")
     let sheets: [(String, AnyView)] = [
-      ("google", AnyView(GoogleConnectSheet(model: m, close: {}))),
+      ("google", AnyView(GoogleSetupSheet(connections: m) { _ in })),
       ("whatsapp", AnyView(HistoryImportSheet(model: m, only: .whatsapp, polls: false, close: {}))),
       ("telegram", AnyView(HistoryImportSheet(model: m, only: .telegram, polls: false, close: {}))),
       ("history", AnyView(HistoryImportSheet(model: m, polls: false, close: {}))),
@@ -176,7 +176,7 @@ import Testing
                             "\(dir)/connections-\(Int(width))-\(name).png")
       }
       let views: [(String, AnyView)] = [
-        ("google", AnyView(GoogleConnectSheet(model: m, close: {}))),
+        ("google", AnyView(GoogleSetupSheet(connections: m) { _ in })),
         ("history", AnyView(HistoryImportSheet(model: m, polls: false, close: {}))),
         ("whatsapp", AnyView(HistoryImportSheet(model: m, only: .whatsapp, polls: false, close: {}))),
         ("telegram", AnyView(HistoryImportSheet(model: m, only: .telegram, polls: false, close: {}))),

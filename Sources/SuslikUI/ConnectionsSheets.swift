@@ -10,7 +10,6 @@ public struct ConnectSheetContent: View {
 
   public var body: some View {
     switch kind {
-    case .google: GoogleConnectSheet(model: model, close: close)
     // Telegram's and WhatsApp's sign-ins are their history imports: the import's sheet, on that source.
     case .whatsapp: HistoryImportSheet(model: model, only: .whatsapp, polls: false, close: close)
     case .telegram: HistoryImportSheet(model: model, only: .telegram, polls: false, close: close)
@@ -61,121 +60,6 @@ public struct ConnectProgress: View {
     self.login = login
     self.error = error
     self.starting = starting
-  }
-}
-
-// MARK: - Google
-
-// feature: connect.google
-/// A Google account for Gmail and Calendar: its nickname, then Google's consent page in the system browser. Google
-/// sends the browser back to a listener of this app on 127.0.0.1 (LoopbackListener), whose code and state go to the
-/// server; the server links the account.
-public struct GoogleConnectSheet: View {
-  public let model: ConnectionsModel
-  public let close: () -> Void
-  @State private var label = ""
-  @State private var started = false
-  @State private var consent: URL?
-  @State private var work: Task<Void, Never>?
-  @State private var listener: LoopbackListener?
-
-  public var body: some View {
-    let l = SecretsLabel.normalize(label)
-    let ok = SecretsLabel.valid(l)
-    let login = started ? model.logins["google"] : nil
-    let over = login?.finished ?? false
-    SecretsSheet(title: String(localized: "Connect a Google Account"), action: started ? nil : String(localized: "Continue in Browser"),
-                 canAct: ok, act: { start(l) }, closeTitle: started && !over ? String(localized: "Cancel") : nil, close: finish) {
-      if !started {
-        Text("Your assistant reads this account's Gmail and Calendar. Google asks you to allow it in your browser; then come back here.")
-          .foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("google intro")
-        TextField("Nickname (e.g. personal or work)", text: $label).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-        Text("Lowercase letters, digits and _, up to 16. Not your email: it names the account on your server.")
-          .font(.caption).foregroundStyle(!label.isEmpty && !ok ? SecretsBadge.warnText : SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-          .contrastProbe("google hint")
-        if let c = model["google"], !c.accounts.isEmpty {
-          Text("Connected now: \(c.accounts.map { $0.label.isEmpty ? $0.email : "\($0.label) (\($0.email))" }.joined(separator: ", "))")
-            .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("google accounts")
-        }
-        if let e = model.errors["google"] { Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
-      } else {
-        ConnectProgress(login: login, error: model.errors["google"], starting: String(localized: "Opening Google's page in your browser…"))
-        if login?.state == .openURL, let consent {
-          Button("Open the Page Again") { Platform.open(consent) }
-        }
-      }
-    }
-    .onDisappear { stop() }
-  }
-
-  private func start(_ label: String) {
-    started = true
-    let expected = ExpectedState()
-    let listener = LoopbackListener(expectedState: { expected.value }, page: { r in
-      switch r {
-      case .code: LoopbackRedirect.page(title: String(localized: "You can go back to Suslik"), body: String(localized: "Suslik is linking your Google account. You can close this tab."))
-      case .denied: LoopbackRedirect.page(title: String(localized: "Google did not allow it"), body: String(localized: "Nothing was linked. You can close this tab and try again in Suslik."))
-      default: LoopbackRedirect.page(title: String(localized: "This sign-in is out of date"), body: String(localized: "Start it again in Suslik."))
-      }
-    })
-    self.listener = listener
-    work = Task {
-      do {
-        let port = try await listener.start()
-        guard await model.start("google", ["label": label, "redirectUri": LoopbackListener.redirectURI(port: port)]) != nil else {
-          listener.stop(); started = false; return
-        }
-        guard let l = await model.page("google"), let url = l.url, !l.finished else { listener.stop(); return }
-        expected.value = LoopbackRedirect.state(of: url)
-        consent = url
-        Platform.open(url)
-        let r = await listener.redirect()
-        listener.stop()
-        guard !Task.isCancelled else { return }
-        switch r {
-        case .code(let code, let state):
-          await model.answer("google") { try await model.backend.sendGoogleCode(state: state, code: code) }
-        case .denied(let why):
-          model.errors["google"] = why == "access_denied" ? String(localized: "Google sign-in was cancelled. Nothing was linked.")
-                                                          : String(localized: "Google did not link the account (\(why)).")
-          await model.cancel("google")
-        case .stateMismatch:
-          model.errors["google"] = String(localized: "That answer came from another sign-in. Start again.")
-          await model.cancel("google")
-        case .ignore: break
-        }
-      } catch {
-        model.errors["google"] = String(localized: "Suslik could not wait for Google's answer on this Mac.")
-      }
-    }
-  }
-
-  private func finish() {
-    let running = started && !(model.logins["google"]?.finished ?? true)
-    stop()
-    if running { Task { await model.cancel("google") } }
-    close()
-  }
-
-  private func stop() {
-    work?.cancel(); work = nil
-    listener?.stop(); listener = nil
-    model.unfollow("google")
-  }
-
-  public init(model: ConnectionsModel, close: @escaping () -> Void) {
-    self.model = model
-    self.close = close
-  }
-}
-
-/// The consent page's state, known only once the server answered (after the listener started).
-private final class ExpectedState: @unchecked Sendable {
-  private let lock = NSLock()
-  private var v: String?
-  public var value: String? {
-    get { lock.withLock { v } }
-    set { lock.withLock { v = newValue } }
   }
 }
 

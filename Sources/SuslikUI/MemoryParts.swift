@@ -24,6 +24,7 @@ public struct SourceCard: View {
         }
         Text("\(source.episodes.formatted()) episodes · \(String(localized: "\(source.written7d) new this week"))")
           .font(.caption).foregroundStyle(SecretsBadge.quietText).lineLimit(1).contrastProbe("health \(source.id) counts")
+        GoogleSetupOffer(id: source.id)
       }
     }
   }
@@ -150,6 +151,8 @@ public struct MemorySourceRow: View {
           badge
         } action: {
           if source.optIn { Button("Import…", action: importHistory) }
+          // feature: connect.google_setup
+          else if let c = source.connection, c.id == "google", c.state != .connected { Button("Set Up Google…") { GoogleSetupRouter.shared.open() } }
         }
         if let p = source.progress, p.total > 0 {
           Text(p.done >= p.total ? String(localized: "\(p.total) conversation-days imported") : String(localized: "\(p.done) of \(p.total) conversation-days"))
@@ -188,4 +191,19 @@ public struct MemorySourceRow: View {
 extension EnvironmentValues {
   /// Opens Settings ▸ Connections (the Mac's Settings window; the iPhone's Settings tab); nil: no such way here.
   @Entry public var openConnections: (() -> Void)? = nil
+}
+
+// feature: connect.google_setup
+/// On a Gmail, Calendar or Contacts card while Google is not connected (on a server with Connections, for its owner):
+/// the guided Google setup, one click away.
+public struct GoogleSetupOffer: View {
+  let id: String
+  public init(id: String) { self.id = id }
+
+  public var body: some View {
+    if ["gmail", "email", "calendar", "contacts"].contains(id), GoogleSetupNeed.shown {
+      Button("Set Up Google…") { GoogleSetupRouter.shared.open() }
+        .padding(.top, 2)
+    }
+  }
 }

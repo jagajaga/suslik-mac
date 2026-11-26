@@ -71,6 +71,9 @@ public struct SecretsSheet<Content: View>: View {
   /// next to an action "Cancel" unless given ("Close" next to Start Again, once a sign-in failed).
   public var closeTitle: String?
   public let close: () -> Void
+  /// A step-by-step sheet's way back (its title and what it does): left of the buttons on the Mac, in the bar's
+  /// leading side on the iPhone.
+  public var back: (String, () -> Void)?
   @ViewBuilder public var content: Content
 
   public var body: some View {
@@ -86,6 +89,7 @@ public struct SecretsSheet<Content: View>: View {
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
+        if let back { ToolbarItem(placement: .navigation) { Button(back.0, action: back.1) } }
         if let action {
           ToolbarItem(placement: .cancellationAction) { Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close) }
           ToolbarItem(placement: .confirmationAction) { Button(action, action: act).disabled(!canAct) }
@@ -101,6 +105,7 @@ public struct SecretsSheet<Content: View>: View {
       Text(title).font(monospacedTitle ? .headline.monospaced() : .headline).lineLimit(2)
       content
       HStack {
+        if let back { Button(back.0, action: back.1) }
         Spacer()
         if let action {
           Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close).keyboardShortcut(.cancelAction)
@@ -117,7 +122,7 @@ public struct SecretsSheet<Content: View>: View {
     #endif
   }
 
-  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, @ViewBuilder content: () -> Content) {
     self.title = title
     self.monospacedTitle = monospacedTitle
     self.width = width
@@ -126,6 +131,7 @@ public struct SecretsSheet<Content: View>: View {
     self.act = act
     self.closeTitle = closeTitle
     self.close = close
+    self.back = back
     self.content = content()
   }
 }

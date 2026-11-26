@@ -47,6 +47,8 @@ public struct DemoSecrets: @unchecked Sendable {
   /// It runs on a Claude subscription: no key of its own is required, only the keys of the modules switched on
   /// ([moduleKeys], from Settings ▸ Connections' demo).
   var onlyKeys = false
+  /// The Google setup's client, once saved (path, type): the connections' setup reads it.
+  var googleClient: (path: String, type: String)?
   var moduleKeys: Set<String> = []
 
   init(now: TimeInterval = Date().timeIntervalSince1970) {
@@ -286,6 +288,18 @@ public struct DemoSecrets: @unchecked Sendable {
       guard let i = keys.firstIndex(where: { $0.key == k }) else { return done(false, "no such key") }
       keys[i].set = false; keys[i].last4 = nil; keys[i].changedAt = at; keys[i].changedBy = "app:Mac"
       return done(true, "Cleared.", apply: [k])
+    case "google.client":
+      // As the connector: Google is asked whether the ID and the secret belong together ("GOCSPX-wrong…" is the
+      // demo's secret that does not), then both are saved at once.
+      let cid = args["clientId"] as? String ?? "", secret = args["clientSecret"] as? String ?? ""
+      guard GoogleClientFile.validId(cid) else { return done(false, "Not saved: the Google OAuth client ID ends with .apps.googleusercontent.com.") }
+      guard GoogleClientFile.validSecret(secret) else { return done(false, "Not saved: that is not a client secret.") }
+      if secret.hasPrefix("GOCSPX-wrong") { return done(false, "Not saved: this secret is not the client's secret. Copy it again, or add a new secret to the client and use that") }
+      for (k, v) in [("GOOGLE_OAUTH_CLIENT_ID", cid), ("GOOGLE_OAUTH_CLIENT_SECRET", secret)] {
+        if let i = keys.firstIndex(where: { $0.key == k }) { keys[i].set = true; keys[i].last4 = String(v.suffix(4)); keys[i].changedAt = at; keys[i].changedBy = "app:Mac" }
+      }
+      googleClient = (args["path"] as? String ?? "", args["type"] as? String ?? "")
+      return done(true, "Google knows this client; saved.", apply: ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"])
     case "google.unlink":
       let l = args["label"] as? String ?? ""
       guard let g = google.firstIndex(where: { $0["label"] as? String == l }) else { return done(false, "no such account") }
@@ -396,7 +410,16 @@ public struct DemoSecrets: @unchecked Sendable {
 extension DemoBackend {
   func secretsData(_ method: String, _ path: String, body: Data?) throws -> Data {
     account.secrets.moduleKeys = account.connect.moduleKeys
-    return try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
+    let out = try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
+    if let c = account.secrets.googleClient {
+      account.secrets.googleClient = nil
+      account.connect.google.path = c.path
+      account.connect.google.type = c.type
+      account.connect.google.check = nil
+      account.connect.google.checkedRedirects = false
+      if let i = account.connect.index("google"), account.connect.items[i].state == "needs_keys" { account.connect.items[i].state = "ready" }
+    }
+    return out
   }
 
   /// For tests: refuse the next change with a gateway error.

@@ -41,7 +41,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case "read-aloud", "readaloud", "tts": self = .readAloud
     case "storage": self = .storage
     case let p? where p.hasPrefix("secure") || p == "secrets": self = .secure
-    case "connections", "connect": self = .connections
+    case "connections", "connect", "google-setup": self = .connections
     case "updates", "advanced", "diagnostics": self = .advanced
     case "tools", "local-tools", "mcp": self = .tools
     case "interface", "themes", "general", "chats", "appearance": self = .general
@@ -62,6 +62,9 @@ final class SettingsRouter {
 
   func open(page: String?) {
     if page != nil { tab = SettingsTab(page: page) }
+    // suslik://settings/google-setup: the guided setup (also the page Google's answer ends on, which brings the app
+    // back: the setup open already stays as it is).
+    if page?.lowercased() == "google-setup" { openGoogleSetup(); return }
     NSApp.activate()
     openSettings?()
   }
@@ -72,13 +75,33 @@ final class SettingsRouter {
     secretKey = key
     tab = .secure
   }
+
+  // feature: connect.google_setup
+  /// The guided Google setup in Settings ▸ Connections (GoogleSetupRouter, shared with the iPhone): [start] a step or
+  /// nil for where he is; [done] is told `.done` or `.skipped` when it closes.
+  func openGoogleSetup(start: GoogleSetup.Step? = nil, done: @escaping (GoogleSetupResult) -> Void = { _ in }) {
+    GoogleSetupRouter.shared.show = { SettingsRouter.shared.showConnections() }
+    GoogleSetupRouter.shared.open(start: start, done: done)
+  }
+
+  /// Settings ▸ Connections in front (where the guided Google setup shows).
+  func showConnections() {
+    tab = .connections
+    NSApp.activate()
+    openSettings?()
+  }
 }
 
 /// Keeps the scene's openSettings action where AppKit callbacks (deep links) can reach it.
 struct CatchOpenSettings: ViewModifier {
   @Environment(\.openSettings) private var openSettings
   func body(content: Content) -> some View {
-    content.onAppear { SettingsRouter.shared.openSettings = { openSettings() } }
+    content.onAppear {
+      SettingsRouter.shared.openSettings = { openSettings() }
+      // feature: connect.google_setup
+      // The shared screens open the guided Google setup in Settings ▸ Connections.
+      GoogleSetupRouter.shared.show = { SettingsRouter.shared.showConnections() }
+    }
   }
 }
 

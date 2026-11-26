@@ -117,6 +117,14 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures google-setup` (feature: connect.google_setup): every step of the guided Google setup in a window of
+      // its own, sized as a sheet, in the run's look and language, and Settings ▸ Connections at two sizes.
+      if LaunchOptions.current.captures == "google-setup" {
+        w.orderOut(nil)
+        await captureGoogleSetup(model: model, into: dir, look: LaunchOptions.current.appearance == "dark" ? "dark" : "light", appearance: w.appearance)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures live`: the live assistant's panel in its own window (captureLive).
       if LaunchOptions.current.captures == "live" {
         w.orderOut(nil)
@@ -514,6 +522,47 @@ enum Screenshots {
   /// one; each sign-in's sheet in its states (Google's and WhatsApp's forms, Telegram's code and password, the bot's
   /// token and its "send it a message"); the Set sheet a missing key opens in Settings ▸ Secrets; and Secrets as a
   /// set-up server publishes it (API keys only). The demo's states: DemoConnections.
+  static func captureGoogleSetup(model: AppModel, into dir: String, look: String, appearance: NSAppearance?) async {
+    let scheme: ColorScheme = look == "dark" ? .dark : .light
+    for shot in await GoogleSetupPictures.shots() {
+      let win = NSWindow(contentRect: NSRect(x: 220, y: 160, width: 540, height: 300), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+      win.titlebarAppearsTransparent = true
+      win.titleVisibility = .hidden
+      for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { win.standardWindowButton(b)?.isHidden = true }
+      win.appearance = appearance
+      let probe = ContrastProbe()
+      let host = NSHostingView(rootView: shot.view.environment(\.contrastProbe, probe).preferredColorScheme(scheme))
+      host.safeAreaRegions = []
+      win.contentView = host
+      win.makeKeyAndOrderFront(nil)
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      if let v = win.contentView { win.setContentSize(v.fittingSize) }
+      try? await Task.sleep(nanoseconds: 400_000_000)
+      let file = "97-google-setup-\(shot.name)-\(look)"
+      await capture(to: "\(dir)/\(file).png", target: win)
+      probe.measure("\(dir)/\(file).png", window: win, as: file)
+      win.orderOut(nil)
+    }
+    // Settings ▸ Connections with Google not set up: its row offers the setup.
+    guard let demo = model.store?.backend as? DemoBackend else { return }
+    await demo.demoGoogleSetup(fresh: true)
+    let sw = NSWindow(contentRect: NSRect(x: 160, y: 120, width: 640, height: 640), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    sw.appearance = appearance
+    sw.title = "Connections"
+    let probe = ContrastProbe()
+    sw.contentView = NSHostingView(rootView: SettingsView(model: model).environment(\.contrastProbe, probe).preferredColorScheme(scheme))
+    sw.makeKeyAndOrderFront(nil)
+    SettingsRouter.shared.tab = .connections
+    for size in [CGSize(width: 640, height: 640), CGSize(width: 900, height: 900)] {
+      sw.setContentSize(size)
+      try? await Task.sleep(nanoseconds: 2_500_000_000)
+      let file = "97-google-setup-connections-\(look)-\(Int(size.width))x\(Int(size.height))"
+      await capture(to: "\(dir)/\(file).png", target: sw)
+      probe.measure("\(dir)/\(file).png", window: sw, as: file)
+    }
+    sw.orderOut(nil)
+  }
+
   static func captureConnections(model: AppModel, into dir: String, look: String, appearance: NSAppearance?) async {
     guard let backend = model.store?.backend, let demo = backend as? DemoBackend else { log("connections: not the demo"); return }
     let scheme: ColorScheme = look == "dark" ? .dark : .light
@@ -563,7 +612,7 @@ enum Screenshots {
       await m.load()
       return m
     }
-    await sheet("google", GoogleConnectSheet(model: await loaded(), close: {}))
+    await sheet("google", GoogleSetupSheet(connections: await loaded()) { _ in })
     // Telegram's and WhatsApp's rows open Import My History on their source (captureImport has every step).
     await sheet("whatsapp", HistoryImportSheet(model: await loaded(), only: .whatsapp, polls: false, close: {}))
     await demo.showConnectLogin("telegram", "qr")

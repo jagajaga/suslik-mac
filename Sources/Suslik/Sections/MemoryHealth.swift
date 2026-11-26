@@ -206,6 +206,7 @@ struct CatalogCard: View {
           Text(String(localized: "Backup last wrote \(GraphText.day(w))") + (entry.exportWhere.map { " · " + $0 } ?? ""))
             .font(.caption).foregroundStyle(SecretsBadge.quietText).lineLimit(1)
         }
+        GoogleSetupOffer(id: entry.id)
       }
     }
   }

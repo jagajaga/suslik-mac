@@ -25,6 +25,8 @@ enum MoreSheet: Identifiable, Hashable {
   /// One of the six connections' own sheets (the bot's, from the catalog; Google's, Telegram's and WhatsApp's, from
   /// the first run's step).
   case connection(ConnectSheet)
+  /// The guided Google setup (the first run's step: Google's Connect), from that step.
+  case google(GoogleSetup.Step?)
   case catalog
 
   var id: String {
@@ -32,6 +34,7 @@ enum MoreSheet: Identifiable, Hashable {
     case .connector(let id): "connector." + id
     case .custom: "custom"
     case .connection(let s): "connection." + s.rawValue
+    case .google: "google"
     case .catalog: "catalog"
     }
   }
@@ -48,6 +51,7 @@ struct MoreSheetContent: View {
     case .connector(let id): MoreConnectorSheet(id: id, model: model, close: close)
     case .custom: CustomServerSheet(model: model, close: close)
     case .connection(let s): ConnectSheetContent(kind: s, model: model, close: close)
+    case .google(let start): GoogleSetupSheet(connections: model, start: start) { _ in close(); Task { await model.load() } }
     case .catalog: ConnectorCatalogSheet(model: model, close: close)
     }
   }

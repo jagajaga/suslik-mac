@@ -307,3 +307,10 @@ public final class MemoryImportFeed {
     status = s; if let c { connections = c }; if let k { cap = k }
   }
 }
+
+// feature: connect.google_setup
+/// Google is a connection of this server (its owner signed in) and is not connected yet, as the memory import's feed
+/// last read the connections: the Data health cards of Gmail, Calendar and Contacts offer the guided setup.
+@MainActor public enum GoogleSetupNeed {
+  public static var shown: Bool { MemoryImportFeed.shared.connections?["google"].map { $0.state != .connected } ?? false }
+}

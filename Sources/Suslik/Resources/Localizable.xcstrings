@@ -573,7 +573,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · ждёт отправки, отправится, когда будет связь с сервером"
+            "value": "%@ · ждёт синхронизации, отправится, когда сервер будет доступен"
           }
         }
       }
@@ -969,6 +969,58 @@
         }
       }
     },
+    "%lld calendars": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld calendar"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld calendars"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld календаря"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld календарей"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld календарь"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld календаря"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld chats": {
       "localizations": {
         "en": {
@@ -1170,6 +1222,58 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld комментария"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld contacts": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld contact"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld contacts"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld контакта"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld контактов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld контакт"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld контакта"
                 }
               }
             }
@@ -1916,6 +2020,58 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld строки добавлено"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld mails": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld mail"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld mails"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld письма"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld писем"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld письмо"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld письма"
                 }
               }
             }
@@ -3701,7 +3857,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Бот, канал, группа или мусор: уходит из ваших людей, графов и подсказок насовсем. Отменить — попросите Суслика."
+            "value": "Бот, канал, группа или мусор: уходит из ваших людей, графов и подсказок насовсем. Чтобы вернуть, попросите Суслика."
           }
         }
       }
@@ -3754,6 +3910,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "A client ID ends with .apps.googleusercontent.com.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID клиента заканчивается на .apps.googleusercontent.com."
           }
         }
       }
@@ -4340,6 +4506,16 @@
         }
       }
     },
+    "Add the redirect URI above to your client in Google Cloud (Clients ▸ your client ▸ Authorized redirect URIs), save there, then check again. Google can take a few minutes.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавьте адрес выше в свой клиент в Google Cloud (Clients ▸ ваш клиент ▸ Authorized redirect URIs), сохраните там и проверьте снова. Google может обновлять это несколько минут."
+          }
+        }
+      }
+    },
     "Add to %@": {
       "localizations": {
         "ru": {
@@ -4366,6 +4542,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Добавить в папку"
+          }
+        }
+      }
+    },
+    "Added": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавлен"
           }
         }
       }
@@ -4496,6 +4682,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Всё в одном файле"
+          }
+        }
+      }
+    },
+    "All set. Data Health shows your mail, calendar and contacts as they arrive in Suslik's memory.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово. «Состояние данных» покажет вашу почту, календарь и контакты, когда они попадут в память Суслика."
           }
         }
       }
@@ -4702,6 +4898,16 @@
         }
       }
     },
+    "An account was linked while the app was still in Testing: after publishing, link it again on the next steps.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт подключён, пока приложение было в режиме Testing: после публикации подключите его снова на следующих шагах."
+          }
+        }
+      }
+    },
     "An earlier setup in the Linux system could not be stopped.": {
       "localizations": {
         "ru": {
@@ -4778,6 +4984,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Связи любого человека"
+          }
+        }
+      }
+    },
+    "Application type: Desktop app. Name it Suslik, then Create.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тип приложения: Desktop app. Назовите его Suslik и нажмите Create."
+          }
+        }
+      }
+    },
+    "Application type: Web application. Name it Suslik, add the address below as an authorized redirect URI, then Create.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тип приложения: Web application. Назовите его Suslik, добавьте адрес ниже в Authorized redirect URIs и нажмите Create."
           }
         }
       }
@@ -5020,6 +5246,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Спросить Суслика…"
+          }
+        }
+      }
+    },
+    "Asking Google about this client…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрашиваем Google об этом клиенте…"
+          }
+        }
+      }
+    },
+    "Asking Google…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрашиваем Google…"
           }
         }
       }
@@ -5464,6 +5710,16 @@
         }
       }
     },
+    "Calendar": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Календарь"
+          }
+        }
+      }
+    },
     "Can be switched once this is done: %@": {
       "localizations": {
         "ru": {
@@ -5804,6 +6060,16 @@
         }
       }
     },
+    "Check It Works": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка"
+          }
+        }
+      }
+    },
     "Check Now": {
       "localizations": {
         "ru": {
@@ -5890,6 +6156,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выбрать другую папку"
+          }
+        }
+      }
+    },
+    "Choose JSON File…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать файл JSON…"
           }
         }
       }
@@ -6140,6 +6416,16 @@
         }
       }
     },
+    "Client secret": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client secret"
+          }
+        }
+      }
+    },
     "Close": {
       "localizations": {
         "ru": {
@@ -6288,6 +6574,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подключить %@"
+          }
+        }
+      }
+    },
+    "Connect Google": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключение Google"
           }
         }
       }
@@ -6704,6 +7000,16 @@
         }
       }
     },
+    "Copy the client ID and secret into the fields below, or choose the JSON file Google offers to download. Google shows the secret only once.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопируйте ID и секрет клиента в поля ниже или выберите файл JSON, который Google предлагает скачать. Секрет Google показывает только один раз."
+          }
+        }
+      }
+    },
     "Copy the code": {
       "localizations": {
         "ru": {
@@ -6826,6 +7132,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сейчас не удалось проверить ключ; он будет использован как введён."
+          }
+        }
+      }
+    },
+    "Could not check; try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить; попробуйте ещё раз."
           }
         }
       }
@@ -7032,6 +7348,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Создать человека «%@»"
+          }
+        }
+      }
+    },
+    "Create Your Google App": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создайте своё приложение Google"
+          }
+        }
+      }
+    },
+    "Create a Project": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создайте проект"
+          }
+        }
+      }
+    },
+    "Create the Client": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создайте клиент"
           }
         }
       }
@@ -8301,6 +8647,16 @@
         }
       }
     },
+    "Fastest. Google's Personal mode makes everything on one page. Only the account that sets it up can be linked.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрее всего. Режим Personal в Google создаёт всё на одной странице. Подключить можно только аккаунт, который его создал."
+          }
+        }
+      }
+    },
     "Favourites": {
       "localizations": {
         "ru": {
@@ -8501,6 +8857,16 @@
         }
       }
     },
+    "Finish": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        }
+      }
+    },
     "Finishing…": {
       "localizations": {
         "ru": {
@@ -8637,6 +9003,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Папки разбираются сами"
+          }
+        }
+      }
+    },
+    "For example personal and work. A few more pages; any of your accounts can be linked.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Например, личный и рабочий. На несколько страниц больше; подключить можно любой из ваших аккаунтов."
           }
         }
       }
@@ -9115,6 +9491,16 @@
         }
       }
     },
+    "Google Cloud keeps your Google app in a project. Sign in with your Google account, name the project anything (for example Suslik) and press Create.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Cloud хранит ваше приложение Google в проекте. Войдите в свой аккаунт Google, назовите проект как угодно (например, Suslik) и нажмите Create."
+          }
+        }
+      }
+    },
     "Google Contacts": {
       "localizations": {
         "ru": {
@@ -9155,6 +9541,46 @@
         }
       }
     },
+    "Google ended this link (access removed, or the 7-day limit of an app in Testing). Link it again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google прекратил привязку (доступ отозван или истёк 7-дневный срок приложения в режиме тестирования). Привяжите снова."
+          }
+        }
+      }
+    },
+    "Google gives no way to check this from here; the check at the end does.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отсюда Google не даёт это проверить; это сделает проверка в конце."
+          }
+        }
+      }
+    },
+    "Google knows this client.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google знает этот клиент."
+          }
+        }
+      }
+    },
+    "Google sends its answer to your server; this updates by itself.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google отправит ответ на ваш сервер; здесь всё обновится само."
+          }
+        }
+      }
+    },
     "Google sign-in was cancelled. Nothing was linked.": {
       "localizations": {
         "ru": {
@@ -9175,12 +9601,32 @@
         }
       }
     },
+    "Google will say \"Google hasn't verified this app\"": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google скажет «Google hasn't verified this app»"
+          }
+        }
+      }
+    },
     "Google · %@": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Google · %@"
+          }
+        }
+      }
+    },
+    "Google's answer did not arrive. Link again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответ Google не пришёл. Подключите снова."
           }
         }
       }
@@ -9569,6 +10015,16 @@
         }
       }
     },
+    "How many Google accounts will you link?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сколько аккаунтов Google вы подключите?"
+          }
+        }
+      }
+    },
     "How much of your subscription's weekly limit the import may use. The rest stays yours.": {
       "localizations": {
         "ru": {
@@ -9935,6 +10391,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Оно будет удалено из чата на всех ваших устройствах."
+          }
+        }
+      }
+    },
+    "It is your own app, so this is expected. Click Advanced, then \"Go to Suslik (unsafe)\" (your app's name). Then tick what Suslik may see and press Continue.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это ваше собственное приложение, так и должно быть. Нажмите Advanced, затем «Go to Suslik (unsafe)» (с названием вашего приложения). Потом отметьте, что Суслику можно видеть, и нажмите Continue."
+          }
+        }
+      }
+    },
+    "It names the account on your server.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Так аккаунт будет называться на вашем сервере."
           }
         }
       }
@@ -10547,6 +11023,26 @@
         }
       }
     },
+    "Let Suslik archive mail and mark it read": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить Суслику архивировать письма и отмечать их прочитанными"
+          }
+        }
+      }
+    },
+    "Let Suslik create drafts and calendar events": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить Суслику создавать черновики и события"
+          }
+        }
+      }
+    },
     "Let this Mac make changes": {
       "localizations": {
         "ru": {
@@ -10633,6 +11129,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Лимиты: %@ за платёж, %@ в месяц"
+          }
+        }
+      }
+    },
+    "Link Account": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить аккаунт"
+          }
+        }
+      }
+    },
+    "Link Account opens Google's page in your browser. Sign in, allow what Suslik may see, and come back here.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Подключить аккаунт» откроет страницу Google в браузере. Войдите, разрешите Суслику то, что ему можно видеть, и вернитесь сюда."
+          }
+        }
+      }
+    },
+    "Link Again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить снова"
+          }
+        }
+      }
+    },
+    "Link Another Account": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить ещё аккаунт"
+          }
+        }
+      }
+    },
+    "Link Your Account": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите аккаунт"
           }
         }
       }
@@ -10885,6 +11431,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Связь с задачей потеряна"
+          }
+        }
+      }
+    },
+    "Lowercase letters, digits and _, up to 16, not one you used already.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Строчные буквы, цифры и _, до 16 знаков, ещё не занятое имя."
           }
         }
       }
@@ -11290,6 +11846,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Мелочь"
+          }
+        }
+      }
+    },
+    "Missing": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет"
           }
         }
       }
@@ -12024,6 +12590,16 @@
         }
       }
     },
+    "No connection to your server: showing what it said last. Steps that need it wait.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет связи с вашим сервером: показано то, что он сообщил в последний раз. Шаги, которым он нужен, подождут."
+          }
+        }
+      }
+    },
     "No device is set up for changes yet.": {
       "localizations": {
         "ru": {
@@ -12456,6 +13032,16 @@
         }
       }
     },
+    "Not allowed": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не разрешено"
+          }
+        }
+      }
+    },
     "Not applied": {
       "localizations": {
         "ru": {
@@ -12576,6 +13162,16 @@
         }
       }
     },
+    "Not linked for it": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не подключено"
+          }
+        }
+      }
+    },
     "Not linked yet: paste its User OAuth Token below.": {
       "localizations": {
         "ru": {
@@ -12662,6 +13258,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не задан"
+          }
+        }
+      }
+    },
+    "Not set up": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не настроено"
           }
         }
       }
@@ -13006,6 +13612,16 @@
         }
       }
     },
+    "On the Audience page press Publish app and confirm. Until you do, Google ends every link after 7 days.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На странице Audience нажмите Publish app и подтвердите. Пока вы этого не сделаете, Google обрывает каждое подключение через 7 дней."
+          }
+        }
+      }
+    },
     "On your Mac": {
       "localizations": {
         "ru": {
@@ -13056,12 +13672,32 @@
         }
       }
     },
+    "One account (recommended)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Один аккаунт (рекомендуем)"
+          }
+        }
+      }
+    },
     "One file per meeting": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Файл на каждую встречу"
+          }
+        }
+      }
+    },
+    "One page turns on all three: Gmail, Google Calendar and People (your contacts). Check it shows your project, then press Enable.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Одна страница включает все три: Gmail, Google Calendar и People (ваши контакты). Убедитесь, что выбран ваш проект, и нажмите Enable."
           }
         }
       }
@@ -13196,12 +13832,32 @@
         }
       }
     },
+    "Open Clients": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть Clients"
+          }
+        }
+      }
+    },
     "Open Connections…": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Открыть подключения…"
+          }
+        }
+      }
+    },
+    "Open Data Health": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть состояние данных"
           }
         }
       }
@@ -13232,6 +13888,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть папку"
+          }
+        }
+      }
+    },
+    "Open Google Cloud": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть Google Cloud"
           }
         }
       }
@@ -13552,6 +14218,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Необязательно. Любой из них можно подключить позже в Настройках ▸ Подключения."
+          }
+        }
+      }
+    },
+    "Optional: for linking from a terminal.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Необязательно: для подключения из терминала."
           }
         }
       }
@@ -14026,6 +14702,16 @@
         }
       }
     },
+    "Personal mode lets in only the account that made the app (%@). For more accounts, set up again with several accounts.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим Personal пускает только аккаунт, создавший приложение (%@). Чтобы подключить больше аккаунтов, настройте заново с несколькими аккаунтами."
+          }
+        }
+      }
+    },
     "Photos": {
       "localizations": {
         "ru": {
@@ -14266,6 +14952,16 @@
         }
       }
     },
+    "Press Get started. App name: Suslik. User support email and contact email: your address. Audience: External. Agree, then Create.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите Get started. App name: Suslik. User support email и контактный email: ваш адрес. Audience: External. Согласитесь и нажмите Create."
+          }
+        }
+      }
+    },
     "Previous": {
       "localizations": {
         "ru": {
@@ -14312,6 +15008,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Программы на этом Mac, которыми бот может пользоваться, пока Суслик запущен. Что он запускал, видно под его ответом и в журнале вызовов."
+          }
+        }
+      }
+    },
+    "Publish the App": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опубликуйте приложение"
           }
         }
       }
@@ -15564,6 +16270,16 @@
         }
       }
     },
+    "Save asks Google whether the two belong together, then keeps them on your server. It asks for Touch ID or your password.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Сохранить» спросит Google, подходят ли они друг к другу, и сохранит их на вашем сервере. Понадобится Touch ID или ваш пароль."
+          }
+        }
+      }
+    },
     "Save these now. They are shown only once and are how you get back in if you lose your devices.": {
       "localizations": {
         "ru": {
@@ -15660,6 +16376,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сохраняю звонок…"
+          }
+        }
+      }
+    },
+    "Saving the client changes your server's secrets, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранение клиента меняет секреты вашего сервера, а это может только настроенный вами Mac. Настройте этот один раз: введите 6-значный код из приложения-аутентификатора."
           }
         }
       }
@@ -16314,6 +17040,26 @@
         }
       }
     },
+    "Set Up Google's Sign-In Screen": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройте экран входа Google"
+          }
+        }
+      }
+    },
+    "Set Up Google…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить Google…"
+          }
+        }
+      }
+    },
     "Set Up Suslik": {
       "localizations": {
         "ru": {
@@ -16340,6 +17086,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Настроить этот Mac…"
+          }
+        }
+      }
+    },
+    "Set Up…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить…"
           }
         }
       }
@@ -16430,6 +17186,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Задать…"
+          }
+        }
+      }
+    },
+    "Several accounts": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Несколько аккаунтов"
           }
         }
       }
@@ -16956,6 +17722,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Войти в Google заново в браузере и получить свежий токен (чинит истёкший; токены приложения Google в режиме тестирования истекают каждые 7 дней)."
+          }
+        }
+      }
+    },
+    "Sign in with the Google account you will link. On Google's page choose Desktop app, then Create.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в аккаунт Google, который будете подключать. На странице Google выберите Desktop app и нажмите Create."
+          }
+        }
+      }
+    },
+    "Sign in with the Google account you will link. On Google's page choose Web application, add the address below as an authorized redirect URI, then Create.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в аккаунт Google, который будете подключать. На странице Google выберите Web application, добавьте адрес ниже в Authorized redirect URIs и нажмите Create."
           }
         }
       }
@@ -17520,6 +18306,16 @@
         }
       }
     },
+    "Step %lld of %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаг %lld из %lld"
+          }
+        }
+      }
+    },
     "Still applying on the server; look again in a minute.": {
       "localizations": {
         "ru": {
@@ -17830,6 +18626,16 @@
         }
       }
     },
+    "Suslik asks Google, for each account, whether it accepts the link and whether each part answers.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик спрашивает Google по каждому аккаунту, принимает ли он подключение и отвечает ли каждая часть."
+          }
+        }
+      }
+    },
     "Suslik could not be downloaded.": {
       "localizations": {
         "ru": {
@@ -17946,6 +18752,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Суслик на этом Mac"
+          }
+        }
+      }
+    },
+    "Suslik only reads unless you tick these. It never sends mail.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без этих галочек Суслик только читает. Письма он никогда не отправляет."
+          }
+        }
+      }
+    },
+    "Suslik reads your Gmail, Calendar and Contacts through a Google app of your own. Making it takes a few pages in Google Cloud; this walks you through each one.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик читает ваши Gmail, Календарь и Контакты через ваше собственное приложение Google. Его создание — несколько страниц в Google Cloud; здесь вы пройдёте по каждой."
           }
         }
       }
@@ -18245,6 +19071,16 @@
         }
       }
     },
+    "That is not a Google client file. Download it again from Google Cloud (Clients ▸ your client).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это не файл клиента Google. Скачайте его снова в Google Cloud (Clients ▸ ваш клиент)."
+          }
+        }
+      }
+    },
     "That is not the key: it is 64 digits and nothing else.": {
       "localizations": {
         "ru": {
@@ -18471,6 +19307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Чаты и их сообщения удалятся на всех ваших устройствах. Это нельзя отменить."
+          }
+        }
+      }
+    },
+    "The check at the end shows whether each one is on.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка в конце покажет, включён ли каждый."
           }
         }
       }
@@ -19255,6 +20101,16 @@
         }
       }
     },
+    "This account was linked without it: link it again with it ticked.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт привязан без этого: привяжите снова, отметив это."
+          }
+        }
+      }
+    },
     "This can't be done from here.": {
       "localizations": {
         "ru": {
@@ -19501,6 +20357,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Это не %@: снять имя"
+          }
+        }
+      }
+    },
+    "This updates by itself once Google answers.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь всё обновится само, когда Google ответит."
           }
         }
       }
@@ -19947,6 +20813,26 @@
         }
       }
     },
+    "Turn It On": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить"
+          }
+        }
+      }
+    },
+    "Turn On Gmail, Calendar and Contacts": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите Gmail, Календарь и Контакты"
+          }
+        }
+      }
+    },
     "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {
       "localizations": {
         "ru": {
@@ -19957,12 +20843,32 @@
         }
       }
     },
+    "Turn it on in your Google Cloud project, wait a minute, then check again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите его в проекте Google Cloud, подождите минуту и проверьте снова."
+          }
+        }
+      }
+    },
     "Turn payments on": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Включить платежи"
+          }
+        }
+      }
+    },
+    "Turned off": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключен"
           }
         }
       }
@@ -20371,6 +21277,16 @@
         }
       }
     },
+    "Use Another Client…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другой клиент…"
+          }
+        }
+      }
+    },
     "Use Emoji Only": {
       "localizations": {
         "ru": {
@@ -20658,7 +21574,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ждут отправки: %lld. Отправятся, когда будет связь с сервером."
+            "value": "Ждут синхронизации: %lld. Отправятся, когда сервер будет доступен."
           }
         }
       }
@@ -21069,6 +21985,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Работает…"
+          }
+        }
+      }
+    },
+    "Works": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Работает"
           }
         }
       }
@@ -21519,6 +22445,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сервер сейчас недоступен. Здесь показано то, что он сообщил в прошлый раз."
+          }
+        }
+      }
+    },
+    "Your server did not answer in time.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш сервер не ответил вовремя."
           }
         }
       }
@@ -22679,12 +23615,32 @@
         }
       }
     },
+    "or drop it here": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "или перетащите его сюда"
+          }
+        }
+      }
+    },
     "per payment": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "за платёж"
+          }
+        }
+      }
+    },
+    "personal or work": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "personal или work"
           }
         }
       }
@@ -22725,6 +23681,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "отозвать разрешение %@"
+          }
+        }
+      }
+    },
+    "save your Google OAuth client": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сохранить ваш клиент Google OAuth"
           }
         }
       }
