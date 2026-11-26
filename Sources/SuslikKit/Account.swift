@@ -26,6 +26,11 @@ public protocol AccountBackend: Sendable {
   func useEmojiAvatar(chatId: Int64) async throws
   /// GET /api/v1/memory-import (feature: memory.import): nil when the server has none (404, an older server).
   func memoryImport() async throws -> MemoryImport?
+  /// GET /api/v1/memory-import/cap (feature: memory.page): nil where it cannot be changed from the app (404, 501, an
+  /// account that is not the owner): the cap is then shown read-only.
+  func memoryImportCap() async throws -> MemoryCap?
+  /// PUT /api/v1/memory-import/cap: applied at once; the answer is the cap and its new estimate.
+  func setMemoryImportCap(_ cap: MemoryImport.Amount) async throws -> MemoryCap
 }
 
 // feature: settings.devices
@@ -220,4 +225,6 @@ public extension AccountBackend {
   func retitleChat(chatId: Int64) async throws { throw none() }
   func useEmojiAvatar(chatId: Int64) async throws { throw none() }
   func memoryImport() async throws -> MemoryImport? { nil }
+  func memoryImportCap() async throws -> MemoryCap? { nil }
+  func setMemoryImportCap(_ cap: MemoryImport.Amount) async throws -> MemoryCap { throw none() }
 }

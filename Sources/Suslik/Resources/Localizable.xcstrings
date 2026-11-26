@@ -4,6 +4,26 @@
     " ": {
       "shouldTranslate": false
     },
+    "$": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "$"
+          }
+        }
+      }
+    },
+    "% of your weekly limit": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "% от вашего недельного лимита"
+          }
+        }
+      }
+    },
     "%@ %@": {
       "shouldTranslate": false
     },
@@ -3948,6 +3968,16 @@
         }
       }
     },
+    "A whole percent, from 1 to 99.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Целое число процентов, от 1 до 99."
+          }
+        }
+      }
+    },
     "API Keys": {
       "localizations": {
         "ru": {
@@ -4954,6 +4984,16 @@
         }
       }
     },
+    "At this cap": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С этим лимитом"
+          }
+        }
+      }
+    },
     "Attach files": {
       "localizations": {
         "ru": {
@@ -5498,6 +5538,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сменить эмодзи…"
+          }
+        }
+      }
+    },
+    "Change how much the import may use": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить, сколько может тратить импорт"
           }
         }
       }
@@ -7486,6 +7536,16 @@
         }
       }
     },
+    "Dollars": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доллары"
+          }
+        }
+      }
+    },
     "Don't ask about this voice again": {
       "localizations": {
         "ru": {
@@ -8531,6 +8591,16 @@
         }
       }
     },
+    "From $1 to $%lld.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "От 1 $ до %lld $."
+          }
+        }
+      }
+    },
     "From %@": {
       "localizations": {
         "ru": {
@@ -9243,6 +9313,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Как вы знакомы с…"
+          }
+        }
+      }
+    },
+    "How much of your subscription's weekly limit the import may use. The rest stays yours.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Какую долю недельного лимита подписки может тратить импорт. Остальное остаётся вам."
+          }
+        }
+      }
+    },
+    "How much the import may spend on your API key. It pauses when the cap is reached and goes on in the next day or month.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сколько импорт может тратить по вашему API-ключу. Дойдя до лимита, он встаёт на паузу и продолжает на следующий день или в следующем месяце."
           }
         }
       }
@@ -12504,6 +12594,16 @@
         }
       }
     },
+    "Now": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас"
+          }
+        }
+      }
+    },
     "OAuth Client": {
       "localizations": {
         "ru": {
@@ -13544,6 +13644,16 @@
         }
       }
     },
+    "Per": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "За"
+          }
+        }
+      }
+    },
     "Per month": {
       "localizations": {
         "ru": {
@@ -13560,6 +13670,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "За платёж"
+          }
+        }
+      }
+    },
+    "Percent of the week": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Процент недели"
           }
         }
       }
@@ -16074,6 +16194,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Поделиться встречей…"
+          }
+        }
+      }
+    },
+    "Share of the week": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доля недели"
           }
         }
       }
@@ -20281,6 +20411,16 @@
         }
       }
     },
+    "Whole dollars, from 1.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Целое число долларов, от 1."
+          }
+        }
+      }
+    },
     "Whose network?": {
       "localizations": {
         "ru": {
@@ -20621,6 +20761,26 @@
         }
       }
     },
+    "Your Cap": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш лимит"
+          }
+        }
+      }
+    },
+    "Your Cap…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш лимит…"
+          }
+        }
+      }
+    },
     "Your Chat History": {
       "localizations": {
         "ru": {
@@ -20927,6 +21087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "чат без названия"
+          }
+        }
+      }
+    },
+    "a day": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в день"
           }
         }
       }

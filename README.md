@@ -112,6 +112,11 @@ that is on, the backup of a source turned on that is behind ("Telegram backup is
 "off", never behind) (MemoryOverview, MemoryOverviewTests). `--demo --captures memory` takes its
 pictures, the words measured against what is behind them.
 
+**Your Cap…** on the import's card changes the cap from the app (GET/PUT `/api/v1/memory-import/cap`; read-only where
+the server answers 501): a subscription's share of the week (10, 20, 35, 50% or a whole percent of his own), an API
+key's whole dollars a day or a month, with the time left at the new cap as he picks it; Save applies it at once.
+Memory, Your Cap…, a choice, Save: four clicks (MemoryCapTests).
+
 A key a connection needs opens in Settings ▸ Secrets ▸ API Keys. On such a server Secrets shows API keys only (the
 overview's `only: ["keys"]`). `--demo --captures connections` takes the pictures (scripts/looks.sh).
 

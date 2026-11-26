@@ -1418,6 +1418,23 @@ RU.update({
 # The Memory page (feature: memory.page; 2026-11-26): its own place in the sidebar.
 RU.update({
  "Memory": "Память",
+ "$": "$",
+ "% of your weekly limit": "% от вашего недельного лимита",
+ "A whole percent, from 1 to 99.": "Целое число процентов, от 1 до 99.",
+ "At this cap": "С этим лимитом",
+ "Change how much the import may use": "Изменить, сколько может тратить импорт",
+ "Dollars": "Доллары",
+ "From $1 to $%lld.": "От 1 $ до %lld $.",
+ "How much of your subscription's weekly limit the import may use. The rest stays yours.": "Какую долю недельного лимита подписки может тратить импорт. Остальное остаётся вам.",
+ "How much the import may spend on your API key. It pauses when the cap is reached and goes on in the next day or month.": "Сколько импорт может тратить по вашему API-ключу. Дойдя до лимита, он встаёт на паузу и продолжает на следующий день или в следующем месяце.",
+ "Now": "Сейчас",
+ "Per": "За",
+ "Percent of the week": "Процент недели",
+ "Share of the week": "Доля недели",
+ "Whole dollars, from 1.": "Целое число долларов, от 1.",
+ "Your Cap": "Ваш лимит",
+ "Your Cap…": "Ваш лимит…",
+ "a day": "в день",
  "Backups up to date": "Резервные копии свежие",
  "%@ backup is behind": "Резервная копия %@ отстаёт",
  "%@ backup is %lld days behind": "",  # SUBS

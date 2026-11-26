@@ -35,6 +35,12 @@ struct MemoryImportStatus: View {
     .padding(.vertical, 2)
   }
 
+  /// "about 3 weeks left", "$5 a day", "35% of your weekly limit": the status's own words, for the cap's sheet
+  /// (MemoryCapSheet), so the two never say it differently.
+  static func timeLeft(_ seconds: Double) -> String { MemoryImportText(status: MemoryImport(state: .off)).timeLeft(seconds) }
+  static func amount(_ a: MemoryImport.Amount) -> String { MemoryImportText(status: MemoryImport(state: .off)).amount(a) }
+  static func percent(_ share: Double) -> String { MemoryImportText(status: MemoryImport(state: .off)).percent(share) }
+
   /// The import in a few words, for the Memory list's line under "Memory import": "Importing · 28%", "Paused · 28%".
   static func summary(_ status: MemoryImport) -> String {
     let t = MemoryImportText(status: status)
@@ -235,6 +241,8 @@ final class MemoryImportFeed {
 
   /// The last answer; nil before it, on a server without the import (404) and after signing in elsewhere.
   private(set) var status: MemoryImport?
+  /// The cap as the owner can change it (feature: memory.page); nil where it is read-only (501, not the owner).
+  private(set) var cap: MemoryCap?
   /// The connections, for the Memory page's sources (their history, the keys they lack); nil on a server without
   /// them, or for an account that is not the owner.
   private(set) var connections: Connections?
@@ -246,7 +254,7 @@ final class MemoryImportFeed {
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
   /// same one: another account's status is not shown for a moment.
   func follow(_ backend: AccountBackend, account: String) async {
-    if self.account != account { self.account = account; status = nil; connections = nil }
+    if self.account != account { self.account = account; status = nil; connections = nil; cap = nil }
     while !Task.isCancelled {
       await refresh(backend)
       try? await Task.sleep(for: Self.interval)
@@ -257,6 +265,9 @@ final class MemoryImportFeed {
     do { status = try await backend.memoryImport() }
     catch let e as GatewayError where (400..<500).contains(e.status) { status = nil }
     catch {}  // offline for a moment: the last answer stays
+    do { cap = status == nil ? nil : try await backend.memoryImportCap() }
+    catch let e as GatewayError where (400..<600).contains(e.status) && e.status != 502 && e.status != 503 { cap = nil }
+    catch {}
     guard let sections = backend as? SectionsBackend else { return }
     do { connections = try await sections.connections() }
     catch let e as GatewayError where (400..<600).contains(e.status) && e.status != 502 && e.status != 503 { connections = nil }
@@ -264,5 +275,7 @@ final class MemoryImportFeed {
   }
 
   /// The tests' and the captures' own status (and connections).
-  func show(_ s: MemoryImport?, connections c: Connections? = nil) { status = s; if let c { connections = c } }
+  func show(_ s: MemoryImport?, connections c: Connections? = nil, cap k: MemoryCap? = nil) {
+    status = s; if let c { connections = c }; if let k { cap = k }
+  }
 }

@@ -78,4 +78,25 @@ import Testing
     #expect(sections.show("graphs:pulse") == .graphs && sections.graphs.tab == .pulse)
     #expect(!GraphTab.allCases.map(\.rawValue).contains("health"), "Data Health is Memory's, not a second copy in Graphs")
   }
+
+  /// Your Cap…'s sheet (feature: memory.page) draws its words in both modes, light and dark: the choice, and the time
+  /// left now and at the new cap.
+  @Test func theCapSheetDrawsItsWords() async throws {
+    let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
+    for (state, mode) in [(MemoryImport.Demo.pausedSubscription, "subscription"), (.importingAPIKey, "api-key")] {
+      let demo = DemoBackend(wordDelay: 0)
+      await demo.showMemoryImport(state)
+      let cap = try #require(try await demo.memoryImportCap())
+      let e = MemoryCapEditor(cap: cap) { a in try await demo.setMemoryImportCap(a) }
+      if cap.mode == .subscription { e.pick(0.35) } else { e.text = "10" }
+      #expect(e.seconds != nil && e.seconds != cap.seconds, "\(mode): the time left at the new cap")
+      for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+        let sheet = MemoryCapSheet(editor: e) {}.frame(maxHeight: .infinity, alignment: .top)
+        let rep = try #require(await Offscreen.draw(sheet, size: NSSize(width: 460, height: 300), look: look, settle: 0.5))
+        if let dir { try Offscreen.write(rep, "\(dir)/memory-cap-\(mode)-\(name).png") }
+        #expect(Offscreen.ink(rep, in: CGRect(x: 20, y: 16, width: 200, height: 24)) > 0.02, "\(mode) \(name): its title")
+        #expect(Offscreen.ink(rep, in: CGRect(x: 20, y: 50, width: 420, height: 160)) > 0.01, "\(mode) \(name): its choice and effect")
+      }
+    }
+  }
 }

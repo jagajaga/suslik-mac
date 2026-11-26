@@ -117,8 +117,14 @@ struct MemoryList: View {
 struct MemoryPage: View {
   static let spacing: CGFloat = 18
   @Bindable var sections: Sections
+  /// Your Cap…'s sheet, while it is open.
+  @State private var capEditor: MemoryCapEditor?
   private var feed: MemoryImportFeed { .shared }
   private var graphs: GraphsModel { sections.graphs }
+
+  static func editor(_ cap: MemoryCap, backend: Backend) -> MemoryCapEditor {
+    MemoryCapEditor(cap: cap) { [backend] a in try await backend.setMemoryImportCap(a) }
+  }
 
   var body: some View {
     let o = sections.memoryOverview
@@ -126,7 +132,22 @@ struct MemoryPage: View {
       DetailScroll {
         VStack(alignment: .leading, spacing: Self.spacing) {
           if let m = o.memoryImport {
-            InspectorSection("Memory import") { GraphCard(padding: 12) { MemoryImportStatus(status: m) } }
+            InspectorSection("Memory import") {
+              GraphCard(padding: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                  MemoryImportStatus(status: m)
+                  // The cap, changed here where its effect shows (feature: memory.page); read-only where the server
+                  // cannot write it (501) or for another account.
+                  if let cap = feed.cap {
+                    HStack {
+                      Spacer()
+                      Button("Your Cap…") { capEditor = Self.editor(cap, backend: sections.backend) }
+                        .help(String(localized: "Change how much the import may use"))
+                    }
+                  }
+                }
+              }
+            }
               .id(MemoryPart.importing)
           }
           if !o.sources.isEmpty {
@@ -162,6 +183,25 @@ struct MemoryPage: View {
           if feed.connections != nil { Button("Open Connections…") { Self.openConnections() } }
         }
       }
+    }
+    .sheet(item: Binding(get: { capEditor.map(CapSheetID.init) }, set: { if $0 == nil { capEditor = nil } })) { id in
+      MemoryCapSheet(editor: id.editor, saved: { Task { await feed.refresh(sections.backend) } }) { capEditor = nil }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in
+      // "memory-cap[:share:<0.35>|:usd:<40>:<day|month>]" (the demo captures): Your Cap… as a click opens it, and the
+      // value picked as he would pick it.
+      guard let t = n.object as? String else { return }
+      if t == "dismiss" { capEditor = nil }
+      guard t.hasPrefix("memory-cap"), let cap = feed.cap else { return }
+      let e = Self.editor(cap, backend: sections.backend)
+      let p = t.split(separator: ":").map(String.init)
+      if p.count == 3, p[1] == "share", let v = Double(p[2]) {
+        if cap.shares.contains(v) { e.pick(v) } else { e.pickCustom(); e.text = String(Int((v * 100).rounded())) }
+      } else if p.count == 4, p[1] == "usd", let period = MemoryImport.Period(rawValue: p[3]) {
+        e.text = p[2]
+        if period != e.period { e.pick(period) }
+      }
+      capEditor = e
     }
     .task {
       await feed.refresh(sections.backend)
@@ -265,4 +305,10 @@ struct MemorySourceRow: View {
 
   /// Its words' names in a capture's contrast log (TextContrast; nothing is recorded outside the captures).
   private func probe(_ what: String) -> String { "memory \(source.id) \(what)" }
+}
+
+/// The cap's sheet as an identifiable item (one editor per opening).
+private struct CapSheetID: Identifiable {
+  let editor: MemoryCapEditor
+  var id: ObjectIdentifier { ObjectIdentifier(editor) }
 }

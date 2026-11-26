@@ -14,6 +14,8 @@ public struct DemoAccount: Sendable {
   /// The Memory page's import (feature: memory.import, memory.page): Gmail, as its connections have it; the captures
   /// step through the states.
   var memoryImport = MemoryImport.Demo.importingGmail
+  /// The caps he set from the app, by mode (feature: memory.page): the demo's import is counted at them from then on.
+  var capSet: [MemoryCap.Mode: MemoryImport.Amount] = [:]
 
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970
@@ -45,7 +47,44 @@ extension DemoBackend {
 
   public func serverSettings() async throws -> ServerSettings { account.settings }
 
-  public func memoryImport() async throws -> MemoryImport? { MemoryImport.demo(account.memoryImport) }
+  public func memoryImport() async throws -> MemoryImport? {
+    var m = MemoryImport.demo(account.memoryImport)
+    // A cap set from the app: the import counts at it (the time left scales as the server's does).
+    if let c = demoCap(m), let set = account.capSet[c.mode] {
+      m.secondsLeft = c.seconds(at: set)
+      m.cap = set
+    }
+    return m
+  }
+
+  // feature: memory.page
+  /// The demo's cap: its import's own (a subscription's share or the API key's dollars), with the setup's choices.
+  func demoCap(_ m: MemoryImport) -> MemoryCap? {
+    guard let cap = m.cap else { return nil }
+    let mode: MemoryCap.Mode = m.ai == .subscription ? .subscription : .apiKey
+    return MemoryCap(mode: mode, cap: cap, source: "setup", seconds: m.secondsLeft, usd: m.usdLeft, estimateCap: cap, episodesLeft: m.left)
+  }
+
+  public func memoryImportCap() async throws -> MemoryCap? {
+    let m = MemoryImport.demo(account.memoryImport)
+    guard var c = demoCap(m) else { return nil }
+    if let set = account.capSet[c.mode] { c.seconds = c.seconds(at: set); c.cap = set; c.estimateCap = set; c.source = "owner" }
+    return c
+  }
+
+  public func setMemoryImportCap(_ cap: MemoryImport.Amount) async throws -> MemoryCap {
+    guard let c = demoCap(MemoryImport.demo(account.memoryImport)) else { throw GatewayError(status: 501, message: "Not available on this server") }
+    if let p = c.problem(cap) {
+      let words = switch p {
+      case .wrongKind: c.mode == .subscription ? "A subscription's cap is a share of the week" : "An API key's cap is dollars a day or a month"
+      case .notWhole: c.mode == .subscription ? "A whole percent, please" : "Whole dollars, please"
+      case .tooLow, .tooHigh: c.mode == .subscription ? "Between 1% and 99%" : "Between $1 and $999999"
+      }
+      throw GatewayError(status: 400, message: words)
+    }
+    account.capSet[c.mode] = cap
+    return try await memoryImportCap()!
+  }
 
   /// Shows [demo] from now on (the captures step through them).
   public func showMemoryImport(_ demo: MemoryImport.Demo) { account.memoryImport = demo }
