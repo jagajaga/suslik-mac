@@ -8,6 +8,8 @@ import SuslikKit
 struct MemoryImportStatus: View {
   let status: MemoryImport
   var now = Date()
+  /// Your Cap…, at the end of the cap's line (the Memory page, where the owner can change it; nil: read-only).
+  var changeCap: (() -> Void)? = nil
 
   var body: some View {
     let t = MemoryImportText(status: status, now: now)
@@ -29,7 +31,19 @@ struct MemoryImportStatus: View {
           .accessibilityValue(Text(t.progress ?? ""))
       }
       if let p = t.progress { line(p, font: .callout, probe: "progress") }
-      if let c = t.cap { line(c, font: .caption, probe: "cap") }
+      if let c = t.cap {
+        if let changeCap {
+          // On the cap's own line, not a row of its own under the card's words (an empty strip, 2026-11-26): the
+          // words wrap before it, the button keeps its place at the line's end.
+          HStack(alignment: .center, spacing: 10) {
+            line(c, font: .caption, probe: "cap")
+            Button("Your Cap…", action: changeCap).controlSize(.small).fixedSize()
+              .help(String(localized: "Change how much the import may use"))
+          }
+        } else {
+          line(c, font: .caption, probe: "cap")
+        }
+      }
       if let s = t.sources { line(s, font: .caption, probe: "sources") }
     }
     .padding(.vertical, 2)

@@ -134,18 +134,9 @@ struct MemoryPage: View {
           if let m = o.memoryImport {
             InspectorSection("Memory import") {
               GraphCard(padding: 12) {
-                VStack(alignment: .leading, spacing: 10) {
-                  MemoryImportStatus(status: m)
-                  // The cap, changed here where its effect shows (feature: memory.page); read-only where the server
-                  // cannot write it (501) or for another account.
-                  if let cap = feed.cap {
-                    HStack {
-                      Spacer()
-                      Button("Your Cap…") { capEditor = Self.editor(cap, backend: sections.backend) }
-                        .help(String(localized: "Change how much the import may use"))
-                    }
-                  }
-                }
+                // The cap, changed on its own line where its effect shows (feature: memory.page); read-only where the
+                // server cannot write it (501) or for another account.
+                MemoryImportStatus(status: m, changeCap: feed.cap.map { cap in { capEditor = Self.editor(cap, backend: sections.backend) } })
               }
             }
               .id(MemoryPart.importing)
