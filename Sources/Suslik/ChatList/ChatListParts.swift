@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// What a message row can ask of the chat around it.
 struct ChatListActions {

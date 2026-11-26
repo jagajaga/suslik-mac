@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: inbox
 /// The bot's notifications, newest first, as Mail lists messages: an unread dot, the title, two lines of the body,

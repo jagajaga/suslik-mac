@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// The toolbar field's results in the middle column, laid out in an offscreen window as wide as the owner's windows

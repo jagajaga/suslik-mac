@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: chat.selection.document
 /// A whole message as ONE text document (owner, 2026-11-16: "I can select only one paragraph, I must be able to select

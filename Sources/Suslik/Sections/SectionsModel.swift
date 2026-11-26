@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// The sections beside the chats, as sidebar places (Mail's layout: the place, its list, the item).
 enum SectionPlace: String, CaseIterable, Hashable {
@@ -476,44 +477,5 @@ struct Badge: View {
   static func color(_ id: String) -> String {
     let h = id.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
     return MeetingLook.colors[Int(h % UInt32(MeetingLook.colors.count))]
-  }
-}
-
-enum When {
-  /// "Mon, Nov 11 · 15:00".
-  static func long(_ d: Date?) -> String {
-    guard let d else { return "" }
-    let sameYear = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year)
-    return sameYear ? d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
-      : d.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
-  }
-
-  /// "Today", "Yesterday", "Mon, Nov 11".
-  static func day(_ d: Date) -> String {
-    let cal = Calendar.current
-    if cal.isDateInToday(d) { return String(localized: "Today") }
-    if cal.isDateInYesterday(d) { return String(localized: "Yesterday") }
-    let sameYear = cal.isDate(d, equalTo: Date(), toGranularity: .year)
-    return sameYear ? d.formatted(.dateTime.weekday(.wide).month(.wide).day()) : d.formatted(.dateTime.year().month(.wide).day())
-  }
-
-  /// The list's short date (time today, weekday this week, else day and month).
-  static func short(_ d: Date?) -> String { d.map { Dates.short($0.timeIntervalSince1970) } ?? "" }
-
-  /// A Meetings row's time: its start as `short` says; with no start yet, the day it reached the server ("Nov 24"),
-  /// never a time of day.
-  static func listTime(_ r: Recording) -> String {
-    guard let t = r.listTime else { return "" }
-    return t.dateOnly ? t.date.formatted(.dateTime.day().month(.abbreviated)) : short(t.date)
-  }
-
-  /// A day the server writes as "2026-11-06" (a dossier's last contact, the date of a fact's source), as people write
-  /// it here: "Nov 6", with the year when it is another one. Anything else is shown as it came.
-  static func isoDay(_ s: String) -> String {
-    let parts = s.prefix(10).split(separator: "-").compactMap { Int($0) }
-    guard s.count >= 10, parts.count == 3,
-          let d = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return s }
-    let sameYear = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year)
-    return sameYear ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.year().month(.abbreviated).day())
   }
 }

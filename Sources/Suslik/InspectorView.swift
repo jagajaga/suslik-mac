@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// What the chat's inspector (the right-hand panel) shows.
 enum InspectorTarget: Hashable {
@@ -18,15 +19,6 @@ extension InspectorTarget {
     case .meeting(let id): chat.meetingIds.contains(id) ? self : chat.meetingIds.first.map { .meeting($0) } ?? .files
     case .person, .skill: .files
     }
-  }
-}
-
-/// The backend, for views deep in the tree that fetch pictures (avatars).
-private struct BackendKey: EnvironmentKey { static let defaultValue: Backend? = nil }
-extension EnvironmentValues {
-  var backend: Backend? {
-    get { self[BackendKey.self] }
-    set { self[BackendKey.self] = newValue }
   }
 }
 

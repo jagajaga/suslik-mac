@@ -146,7 +146,7 @@ private struct Probe<V: View>: View {
     _ = try #require(await Offscreen.draw(Probe(frames: f, view: SetupDoneView(result: Self.result, model: m, setup: st.setup, state: st)),
                                           size: NSSize(width: 720, height: 1600), settle: 0.3))
     #expect(f.all["leave-server"] != nil)
-    #expect(PairConfirmSheet.leaving(try #require(st.leaving)) == "You will be signed out of old.example.com.")
+    #expect(PairWords.leaving(try #require(st.leaving)) == "You will be signed out of old.example.com.")
     // Not signed in here: no code is minted with the other server's session.
     await st.newCode()
     #expect(st.mintError == SetupDoneState.signedInElsewhere("suslik.tail1.ts.net"))

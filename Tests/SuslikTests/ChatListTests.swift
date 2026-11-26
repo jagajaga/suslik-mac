@@ -4,6 +4,7 @@ import Testing
 import TGUIKit
 import SuslikKit
 @testable import Suslik
+@testable import SuslikUI
 
 /// The chat list (TGUIKit's TableView): layouts made off the main thread, heights kept per width, the reading place
 /// kept, the end followed only while he is there; and what a row costs the main thread, in an offscreen window.

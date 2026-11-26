@@ -3,6 +3,7 @@ import QuickLook
 import QuickLookUI
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: search.universal
 /// ⌘K: one search over everything (people, folders, chats, meetings and moments in them, files, notes, inbox items,

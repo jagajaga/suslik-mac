@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import TGUIKit
 import SuslikKit
+import SuslikUI
 
 /// What the chat shows in its list, given to it by ChatView on every update.
 struct ChatListConfig {

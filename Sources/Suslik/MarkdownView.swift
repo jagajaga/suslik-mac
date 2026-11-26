@@ -2,6 +2,7 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
+import SuslikUI
 
 // feature: chat.markdown
 /// A bot reply: Markdown blocks (headings, lists, quotes, code with a copy button) with inline styling.
@@ -103,37 +104,6 @@ struct CodeBlock: View {
   }
 }
 
-struct AvatarView: View {
-  let avatar: Avatar
-  let title: String
-  let size: CGFloat
-  @Environment(\.backend) private var backend
-  @State private var picture: NSImage?
-
-  var body: some View {
-    ZStack {
-      Circle().fill(Color(hex: avatar.color) ?? .gray)
-      if let picture {
-        Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill).frame(width: size, height: size).clipShape(Circle())
-      } else if !avatar.emoji.isEmpty {
-        Text(avatar.emoji).font(.system(size: size * 0.5))
-      } else {
-        Text(initials).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.white)
-      }
-    }
-    .frame(width: size, height: size)
-    // The chat's picture (512×512 on its colour) once downloaded; `version` changes with every new picture.
-    .task(id: "\(avatar.fileId ?? "")-\(avatar.version)") {
-      guard let id = avatar.fileId, let backend else { picture = nil; return }
-      if let u = try? await FileCache.shared.url(fileId: id, name: "avatar-v\(avatar.version)", backend: backend) { picture = NSImage(contentsOf: u) }
-    }
-  }
-
-  private var initials: String {
-    title.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
-  }
-}
-
 // feature: chat.files
 /// A message's files: pictures as pictures, other files as tiles with Quick Look's thumbnail. Click for Quick Look.
 struct AttachmentsView: View {
@@ -195,15 +165,6 @@ struct AttachmentsView: View {
       items = urls
       preview = u
     }
-  }
-}
-
-extension Color {
-  init?(hex: String) {
-    var s = hex.trimmingCharacters(in: .whitespaces)
-    if s.hasPrefix("#") { s.removeFirst() }
-    guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
-    self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
   }
 }
 

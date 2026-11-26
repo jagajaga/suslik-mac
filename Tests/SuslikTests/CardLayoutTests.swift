@@ -4,6 +4,7 @@ import Testing
 import TGUIKit
 import SuslikKit
 @testable import Suslik
+@testable import SuslikUI
 
 /// Bot cards in the chat list, as the phone shows them (owner, 2026-11-18: "this must be extended in the chat, not a
 /// popup"): whole in the message column at every width, nothing cut; "Show all 24" unfolds the list inside the card

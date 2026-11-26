@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
+import SuslikUI
 
 /// One chat: messages (bot replies full width, the owner's in bubbles of the system accent colour), the bot's thinking steps while it
 /// works, and the composer (text, files by drag & drop / paste / the + button, reply bar).

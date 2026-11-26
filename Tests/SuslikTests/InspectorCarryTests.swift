@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// The inspector beside another chat shows something of that chat, not what the chat before was about.

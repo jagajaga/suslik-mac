@@ -1,6 +1,7 @@
 import MapKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// The places meetings happened, newest first ("N meetings"), as Photos lists its places.
 struct PlacesList: View {

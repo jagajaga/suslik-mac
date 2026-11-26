@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 extension AppModel {
@@ -39,7 +40,7 @@ final class CallCounter: @unchecked Sendable {
   @Test func aPairLinkWhileSignedInNamesBothServers() async throws {
     let m = AppModel.forTests(signedInTo: "https://old.example.com")
     m.receive(PairLink(string: "suslik://pair?server=https%3A%2F%2Fnew.example.com&code=K7M2QX9P")!)
-    let text = PairConfirmSheet.message(for: try #require(m.pendingPair), current: m.store?.session.server)
+    let text = PairWords.message(for: try #require(m.pendingPair), current: m.store?.session.server)
     #expect(text.contains("new.example.com")); #expect(text.contains("old.example.com"))
   }
   @Test func expiredCodeSaysWhatToDo() async {

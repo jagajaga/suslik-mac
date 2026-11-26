@@ -5,6 +5,7 @@ import Testing
 import UniformTypeIdentifiers
 import SuslikKit
 @testable import Suslik
+@testable import SuslikUI
 
 /// A picture he sends (Android 2.1.33's finding: the Mac's waiting bubble was a grey box until the server confirmed it):
 /// drawn from the file on this Mac while it waits, decoded no larger than it is drawn, and when the server has it the

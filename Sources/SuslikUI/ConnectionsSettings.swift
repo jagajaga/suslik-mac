@@ -96,11 +96,12 @@ public struct ConnectionRow: View {
         .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + ConnectionRow.capMiddle }
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        RowHeader {
           Text(c.title).contrastProbe("\(c.id) title")
+        } badge: {
           let b = ConnectionRow.badge(c)
           SecretsBadge(text: b.text, tone: b.tone, probe: "\(c.id) badge")
-          Spacer(minLength: 8)
+        } action: {
           actions
         }
         if !c.blurb.isEmpty {

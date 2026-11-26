@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import SuslikKit
 
@@ -8,10 +7,10 @@ import SuslikKit
 /// checklist shows its first rows and "Show all 24", unfolding the rest in the card (CardFold). Answered once (here,
 /// on the phone, or in Telegram), it is compact: its title and "✓ answer · time", and a checklist can show its list
 /// again, read-only.
-struct CardView: View {
-  let card: Card
-  let chatId: Int64
-  let store: Store
+public struct CardView: View {
+  public let card: Card
+  public let chatId: Int64
+  public let store: Store
   @State private var option: String?
   @State private var checked: Set<String> = []
   @State private var values: [String: JSONValue] = [:]
@@ -26,7 +25,7 @@ struct CardView: View {
   private var sending: Bool { store.answering.contains(card.id) }
   private var unfolded: Bool { CardFolds.shared.isUnfolded(card) }
 
-  var body: some View {
+  public var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -73,16 +72,15 @@ struct CardView: View {
   }
 
   /// The card's text as plain text on the pasteboard (its Markdown marks dropped, as it reads on screen).
-  static func copy(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(plainText(text), forType: .string)
+  public static func copy(_ text: String) {
+    Platform.copy(plainText(text))
   }
 
-  static func plainText(_ text: String) -> String { String(Markdown.inline(text).characters) }
+  public static func plainText(_ text: String) -> String { String(Markdown.inline(text).characters) }
 
   /// The coordinate space the chat's row parts name, and where each card was last drawn in it (the layout tests).
-  static let space = "rowParts"
-  static var frames: [String: CGRect] = [:]
+  public static let space = "rowParts"
+  public static var frames: [String: CGRect] = [:]
 
   // MARK: kinds
 
@@ -171,7 +169,7 @@ struct CardView: View {
         if let m = item.meta { Text(m).font(.caption).foregroundStyle(.secondary) }
       }
     }
-    .toggleStyle(.checkbox)
+    .choiceToggle()
     // Read-only without the disabled look: what was sent stays as legible as the card was.
     .allowsHitTesting(!readOnly)
     .disabled(!readOnly && sending)
@@ -224,7 +222,7 @@ struct CardView: View {
       DatePicker("", selection: Binding(get: { CardDates.parse(values[f.id]?.string, type: f.type) ?? Date() },
                                         set: { values[f.id] = .string(CardDates.format($0, type: f.type)) }),
                  displayedComponents: f.type == "date" ? [.date] : f.type == "time" ? [.hourAndMinute] : [.date, .hourAndMinute])
-        .labelsHidden().datePickerStyle(.field)
+        .labelsHidden().fieldDatePicker()
     default:
       TextField(f.placeholder ?? "", text: Binding(get: { values[f.id]?.string ?? "" }, set: { values[f.id] = .string($0); problem = nil }),
                 axis: f.multiline ? .vertical : .horizontal)
@@ -295,12 +293,18 @@ struct CardView: View {
     guard problem == nil else { return }
     Task { problem = await store.answer(card: card, in: chatId, with: r) }
   }
+
+  public init(card: Card, chatId: Int64, store: Store) {
+    self.card = card
+    self.chatId = chatId
+    self.store = store
+  }
 }
 
 /// Primary and danger options in the accent colour or red, the rest neutral.
 private struct OptionStyle: ViewModifier {
-  let style: String
-  func body(content: Content) -> some View {
+  public let style: String
+  public func body(content: Content) -> some View {
     if style != "default" {
       content.buttonStyle(.borderedProminent).tint(style == "danger" ? .red : .accentColor)
     } else {
@@ -310,14 +314,14 @@ private struct OptionStyle: ViewModifier {
   }
 }
 
-enum CardDates {
-  static func format(_ d: Date, type: String) -> String {
+public enum CardDates {
+  public static func format(_ d: Date, type: String) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = type == "date" ? "yyyy-MM-dd" : type == "time" ? "HH:mm" : "yyyy-MM-dd'T'HH:mm"
     return f.string(from: d)
   }
-  static func parse(_ s: String?, type: String) -> Date? {
+  public static func parse(_ s: String?, type: String) -> Date? {
     guard let s else { return nil }
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
@@ -327,13 +331,13 @@ enum CardDates {
 }
 
 /// Buttons that wrap onto the next line when the row is full (Telegram's inline keyboard).
-struct FlowRow: Layout {
-  var spacing: CGFloat = 8
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+public struct FlowRow: Layout {
+  public var spacing: CGFloat = 8
+  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let rows = arrange(width: proposal.width ?? .infinity, subviews)
     return CGSize(width: rows.map(\.width).max() ?? 0, height: rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1)))
   }
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+  public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     var y = bounds.minY
     for row in arrange(width: bounds.width, subviews) {
       var x = bounds.minX
@@ -358,12 +362,16 @@ struct FlowRow: Layout {
     if !cur.items.isEmpty { rows.append(cur) }
     return rows
   }
+
+  public init(spacing: CGFloat = 8) {
+    self.spacing = spacing
+  }
 }
 
 extension EnvironmentValues {
   /// How a card's fold row unfolds or folds it where it is shown (the chat list keeps the card in place); nil: the card
   /// toggles itself.
-  @Entry var cardFold: ((Card) -> Void)? = nil
+  @Entry public var cardFold: ((Card) -> Void)? = nil
   /// The parts are being measured off screen, not drawn.
-  @Entry var measuringParts = false
+  @Entry public var measuringParts = false
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: chat.forward
 /// Pick chats: where to forward a message, or which chats a new "chat about these" should know.

@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// Brings the main window forward, opening it again if it was closed.
 @MainActor

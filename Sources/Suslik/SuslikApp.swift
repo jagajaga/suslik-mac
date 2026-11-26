@@ -187,6 +187,17 @@ final class AppModel {
   }
 }
 
+extension AppModel: SignInModel {
+  var currentServer: String? { store?.session.server }
+}
+
+// feature: setup.local_mac
+/// The sign-in screen's way to a server of his own on this Mac.
+struct RunOnThisMacLink: View {
+  @Environment(\.openWindow) private var openWindow
+  var body: some View { Button("Run Suslik on This Mac…") { openWindow(id: "setup") }.buttonStyle(.link) }
+}
+
 /// Suslik's menu entry for "Run Suslik on This Mac". feature: setup.local_mac
 private struct RunOnThisMacButton: View {
   @Environment(\.openWindow) private var openWindow
@@ -205,7 +216,7 @@ struct SuslikApp: App {
         if let store = model.store {
           RootView(store: store, signOut: model.signOut)
         } else {
-          LoginView(model: model)
+          LoginView(model: model) { RunOnThisMacLink() }
         }
       }
       .frame(minWidth: 720, minHeight: 480)

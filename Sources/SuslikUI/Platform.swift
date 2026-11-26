@@ -34,6 +34,16 @@ public enum Platform {
     #endif
   }
 
+  /// [text] on the pasteboard, replacing what was there.
+  @MainActor public static func copy(_ text: String) {
+    #if os(macOS)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    #else
+    UIPasteboard.general.string = text
+    #endif
+  }
+
   /// This device as the server lists it: "Mac · Alex's MacBook Pro", "iPhone · Alex's iPhone".
   @MainActor public static var deviceName: String {
     #if os(macOS)
@@ -123,6 +133,15 @@ extension PlatformImage {
     #endif
   }
 
+  /// The picture in the file at [url], nil when it is none.
+  static func read(_ url: URL) -> PlatformImage? {
+    #if os(macOS)
+    NSImage(contentsOf: url)
+    #else
+    UIImage(contentsOfFile: url.path)
+    #endif
+  }
+
   /// An empty picture [points] square.
   static func blank(_ points: CGFloat) -> PlatformImage {
     #if os(macOS)
@@ -144,13 +163,113 @@ extension Image {
 }
 
 extension View {
-  /// A choice among several (pick the sources to import): a checkbox on the Mac, a switch on the iPhone (it has no
-  /// checkboxes).
+  /// A choice among several (the sources to import, a checklist card's items): a checkbox on the Mac, a round check
+  /// mark on the iPhone, as Reminders ticks (it has no checkboxes).
   @ViewBuilder func choiceToggle() -> some View {
     #if os(macOS)
     toggleStyle(.checkbox)
     #else
-    toggleStyle(.switch)
+    toggleStyle(CheckMarkToggle())
+    #endif
+  }
+
+  /// A date in a form: the Mac's field, the iPhone's compact button.
+  @ViewBuilder func fieldDatePicker() -> some View {
+    #if os(macOS)
+    datePickerStyle(.field)
+    #else
+    datePickerStyle(.compact)
     #endif
   }
 }
+
+extension View {
+  /// A sheet's width: fixed on the Mac (a sheet is as wide as its content), the screen's on the iPhone.
+  @ViewBuilder func sheetWidth(_ points: CGFloat) -> some View {
+    #if os(macOS)
+    frame(width: points)
+    #else
+    frame(maxWidth: .infinity, alignment: .leading).presentationDetents([.medium, .large])
+    #endif
+  }
+
+  /// A server address field: the iPhone's URL keyboard, no capitals.
+  @ViewBuilder func urlField() -> some View {
+    #if os(iOS)
+    keyboardType(.URL).textInputAutocapitalization(.never)
+    #else
+    self
+    #endif
+  }
+
+  /// A user name: no capitals, no corrections.
+  @ViewBuilder func plainField() -> some View {
+    #if os(iOS)
+    textInputAutocapitalization(.never).autocorrectionDisabled()
+    #else
+    self
+    #endif
+  }
+
+  /// A one-time code: the number pad.
+  @ViewBuilder func codeField() -> some View {
+    #if os(iOS)
+    keyboardType(.numberPad)
+    #else
+    self
+    #endif
+  }
+}
+
+/// A screen's content that scrolls on the iPhone (the keyboard covers half of it) and stays centred in the Mac's
+/// window.
+struct PhoneScroll<Content: View>: View {
+  @ViewBuilder let content: Content
+  var body: some View {
+    #if os(iOS)
+    ScrollView { content.frame(maxWidth: .infinity) }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
+    #else
+    VStack { content }
+    #endif
+  }
+}
+
+#if os(iOS)
+/// The iPhone's tick: a circle that fills with a check mark, the label beside it; the whole row is the target.
+struct CheckMarkToggle: ToggleStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    Button { configuration.isOn.toggle() } label: {
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+          .font(.title3)
+          .foregroundStyle(configuration.isOn ? Color.accentColor : Color.secondary)
+          .accessibilityHidden(true)
+        configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+  }
+}
+#endif
+
+extension View {
+  /// A state's mark and word side by side, close: the Mac's title-and-icon label; on the iPhone the same, without the
+  /// wide icon column UIKit's label keeps for lists.
+  @ViewBuilder func badgeLabel() -> some View {
+    #if os(macOS)
+    labelStyle(.titleAndIcon)
+    #else
+    labelStyle(TightLabel())
+    #endif
+  }
+}
+
+#if os(iOS)
+struct TightLabel: LabelStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 5) { configuration.icon; configuration.title }
+  }
+}
+#endif

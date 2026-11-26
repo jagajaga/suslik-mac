@@ -147,6 +147,7 @@ struct MemoryPage: View {
               MemorySources(sources: o.sources, backend: sections.backend, connections: feed.connections != nil) {
                 Task { await feed.refresh(sections.backend) }
               }
+              .environment(\.openConnections) { MemoryPage.openConnections() }
             }
             .id(MemoryPart.sources)
           }
@@ -208,100 +209,6 @@ struct MemoryPage: View {
 
   /// Settings ▸ Connections: the accounts' sign-ins live there, not here.
   static func openConnections() { SettingsRouter.shared.open(page: "connections") }
-}
-
-/// The sources of his memory, a row each (MemorySourceRow), in one card: Telegram's and WhatsApp's history while it is
-/// off offers Import… (Import My History on that source); under them, the way to Settings ▸ Connections for the
-/// accounts' sign-ins (a link, not a copy of its rows). Its words are measured in the captures (TextContrast).
-struct MemorySources: View {
-  let sources: [MemoryOverview.Source]
-  let backend: SectionsBackend
-  /// Settings ▸ Connections is there (the owner's, on a server with it).
-  var connections = true
-  /// After Import My History closed: read the state again.
-  var refresh: () -> Void = {}
-  @State private var open: HistorySource?
-  @State private var model: ConnectionsModel?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      GraphCard(padding: 0) {
-        VStack(alignment: .leading, spacing: 0) {
-          ForEach(sources) { s in
-            if s.id != sources.first?.id { Divider().padding(.leading, 40) }
-            MemorySourceRow(source: s) {
-              guard let h = s.history else { return }
-              model = ConnectionsModel(backend: backend)
-              open = h
-            }
-          }
-        }
-      }
-      if sources.contains(where: \.optIn) {
-        Text("Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.")
-          .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-          .contrastProbe("memory opt-in note")
-      }
-      if connections {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text("Accounts and their sign-ins are in Settings ▸ Connections.")
-            .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-            .contrastProbe("memory connections text")
-          Spacer(minLength: 8)
-          Button("Open Connections…") { MemoryPage.openConnections() }
-        }
-      }
-    }
-    .sheet(item: $open, onDismiss: { model = nil; refresh() }) { s in
-      if let model { HistoryImportSheet(model: model, only: s) { open = nil } }
-    }
-  }
-}
-
-/// One source: its symbol and name, its state (the history's for Telegram and WhatsApp, as Import My History says it;
-/// the connection's for the rest, as Settings ▸ Connections says it), its part of the import, and a key it lacks.
-struct MemorySourceRow: View {
-  let source: MemoryOverview.Source
-  let importHistory: () -> Void
-
-  var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Image(systemName: ConnectionRow.symbol(source.connection?.id ?? source.id)).foregroundStyle(.secondary).frame(width: 18)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(MemoryImportText.name(source.id)).lineLimit(1).contrastProbe(probe("name"))
-          badge
-          Spacer(minLength: 8)
-          if source.optIn { Button("Import…", action: importHistory) }
-        }
-        if let p = source.progress, p.total > 0 {
-          Text(p.done >= p.total ? String(localized: "\(p.total) conversation-days imported") : String(localized: "\(p.done) of \(p.total) conversation-days"))
-            .font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText).contrastProbe(probe("progress"))
-        }
-        if source.on, !source.missingKeys.isEmpty {
-          Text("Needs the \(source.missingKeys.map(\.label).formatted(.list(type: .and)))")
-            .font(.caption).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true).contrastProbe(probe("key"))
-        }
-      }
-    }
-    .padding(.horizontal, 12).padding(.vertical, 9)
-  }
-
-  @ViewBuilder private var badge: some View {
-    if source.history != nil {
-      HistoryBadge(history: source.connection?.history, probe: probe("badge"))
-    } else if let c = source.connection {
-      let b = ConnectionRow.badge(c)
-      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
-    } else if source.progress != nil {
-      let b = HistoryBadge.badge(Connection.History(state: .importing))
-      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
-    }
-  }
-
-  /// Its words' names in a capture's contrast log (TextContrast; nothing is recorded outside the captures).
-  private func probe(_ what: String) -> String { "memory \(source.id) \(what)" }
 }
 
 /// The cap's sheet as an identifiable item (one editor per opening).

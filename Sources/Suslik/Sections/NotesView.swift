@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 import UniformTypeIdentifiers
 
 // feature: notes

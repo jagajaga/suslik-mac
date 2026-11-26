@@ -140,7 +140,7 @@ struct SetupDoneView: View {
   /// Signed in to another server: say which one is left, and sign in only when asked.
   private func leave(_ old: String, _ link: PairLink) -> some View {
     SetupCard(title: String(localized: "This Mac is signed in to another server")) {
-      Text(String(localized: "Sign this Mac in to the Suslik you just set up when you are ready.") + " " + PairConfirmSheet.leaving(old))
+      Text(String(localized: "Sign this Mac in to the Suslik you just set up when you are ready.") + " " + PairWords.leaving(old))
         .fixedSize(horizontal: false, vertical: true)
       Button(String(localized: "Sign In to \(link.host)")) { Task { await state.signInSelf(confirmed: true) } }
         .disabled(model.signingIn)

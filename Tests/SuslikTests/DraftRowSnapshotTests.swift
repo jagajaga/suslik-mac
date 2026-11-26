@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// `SUSLIK_SNAPSHOTS=DIR swift test --filter draftRowSnapshots`: chat rows with a draft from another device (typed text

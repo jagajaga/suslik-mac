@@ -2,6 +2,7 @@ import AppKit
 import Quartz
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// What a text selection in a message can be used for (set by the chat, read by every text block in its messages).
 struct TextActions {

@@ -1,5 +1,6 @@
 import AppKit
 import SuslikKit
+import SuslikUI
 
 /// What a message's text is drawn from: two equal specs give the same document.
 struct TextSpec: Hashable, Sendable {

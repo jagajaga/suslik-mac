@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: skills
 /// A learned skill, from a "💾 Learned" notice: what changed (added lines marked, removed ones struck through), then the

@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: chats.multiselect
 // Several chats selected in the list (⌘-click, ⇧-click, ⌘A), acted on together as Mail acts on several messages:

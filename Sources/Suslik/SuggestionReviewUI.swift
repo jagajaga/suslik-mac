@@ -3,6 +3,7 @@ import SwiftUI
 // feature: chats.folders.suggestions.review
 // feature: chats.folders.similar
 import SuslikKit
+import SuslikUI
 
 /// The middle column for "Suggestions": a row per chat (Mail's message list), Find Similar's finds on top.
 /// ↑/↓ move, Return adds the chat to the suggested folder, ⌫ dismisses; the next row is selected after each decision.

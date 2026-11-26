@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UserNotifications
 import SuslikKit
+import SuslikUI
 
 // feature: notify.push
 /// Native notifications: finished bot replies (for chats not on screen, or any chat while the app is in the

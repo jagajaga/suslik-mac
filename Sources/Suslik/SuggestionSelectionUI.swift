@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: chats.folders.suggestions.multiselect
 // Several suggestions selected in the list (⌘-click, ⇧-click, ⌘A), decided together as Mail acts on several messages:

@@ -18,7 +18,7 @@ public struct SecretsBadge: View {
     } icon: {
       Image(systemName: symbol).foregroundStyle(color)
     }
-    .font(.callout).labelStyle(.titleAndIcon).lineLimit(1).fixedSize()
+    .font(.callout).badgeLabel().lineLimit(1).fixedSize()
   }
 
   /// The words in orange and red, darker in the light look: the system orange on a light form was 2.3:1, under WCAG's

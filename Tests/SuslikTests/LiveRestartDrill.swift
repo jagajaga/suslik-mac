@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// The restart drill (the design notes § Surviving restarts): a spoken file goes through the app's own
