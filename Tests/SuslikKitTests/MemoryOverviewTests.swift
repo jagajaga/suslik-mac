@@ -105,17 +105,39 @@ import Testing
     #expect(o.memoryImport == nil && o.sources.isEmpty && o.badge == 0)
   }
 
-  /// The demo server's own answers: Gmail importing, Telegram and WhatsApp offered, two graph sources behind (a badge
-  /// of 2); paused by the cap, 3.
-  @Test func theDemoNeedsALook() async throws {
+  /// A source turned off is not a problem, however old its backup: its freshness is neither an attention item nor in
+  /// the badge. Turned on (its history importing, or a source without history switched on), the same staleness is.
+  @Test func aSourceTurnedOffIsNeverBehind() {
+    let stale = Self.health([("telegram", "stale"), ("groups", "stale"), ("email", "stale")])
+    func attention(_ c: [Connection]) -> [MemoryOverview.Attention] {
+      MemoryOverview(memoryImport: nil, connections: Connections(connections: c), health: stale).attention
+    }
+    let telegramOff = Self.connection("telegram", state: .ready, module: true, history: .off)
+    let gmailOff = Self.connection("google", state: .off, module: false)
+    #expect(attention([telegramOff, gmailOff]).isEmpty)
+    #expect(MemoryOverview(memoryImport: nil, connections: Connections(connections: [telegramOff, gmailOff]), health: stale).badge == 0)
+    let telegramOn = Self.connection("telegram", state: .connected, module: true, history: .importing)
+    let gmailOn = Self.connection("google", state: .connected, module: true)
+    #expect(attention([telegramOn, gmailOn]) == [.stale(source: "telegram"), .stale(source: "groups"), .stale(source: "email")])
+    #expect(attention([telegramOff, gmailOn]) == [.stale(source: "email")])
+    // The server's own "off" (jagajaga/suslik #29) is not stale either.
+    let serverOff = MemoryOverview(memoryImport: nil, connections: nil, health: Self.health([("telegram", "off"), ("groups", "off")]))
+    #expect(serverOff.badge == 0 && serverOff.health?.sources.allSatisfy(\.isOff) == true)
+  }
+
+  /// The demo is consistent: Telegram not imported, so its backup is "off", not behind, and nothing needs a look;
+  /// Telegram and WhatsApp importing with the import paused by the cap: the pause and Telegram's two backups, 3.
+  @Test func theDemoNeedsALookOnlyWhenItShould() async throws {
     let demo = DemoBackend(wordDelay: 0)
     let o = MemoryOverview(memoryImport: try await demo.memoryImport(), connections: try await demo.connections(), health: try await demo.graphHealth())
     #expect(o.memoryImport?.state == .importing)
     #expect(o.sources.map(\.id) == ["telegram", "whatsapp", "gmail", "meetings"])
     #expect(o.sources.filter(\.optIn).map(\.id) == ["telegram", "whatsapp"])
-    #expect(o.attention == [.stale(source: "telegram"), .stale(source: "groups")])
+    #expect(o.health?.sources.filter(\.isOff).map(\.id) == ["telegram", "groups"])
+    #expect(o.attention.isEmpty && o.badge == 0)
     await demo.showMemoryImport(.pausedByCap)
+    for id in ["telegram", "whatsapp"] { await demo.showConnectHistory(id, "importing") }
     let paused = MemoryOverview(memoryImport: try await demo.memoryImport(), connections: try await demo.connections(), health: try await demo.graphHealth())
-    #expect(paused.badge == 3 && paused.attention.first == .paused)
+    #expect(paused.attention == [.paused, .stale(source: "telegram"), .stale(source: "groups")])
   }
 }

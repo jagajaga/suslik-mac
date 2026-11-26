@@ -613,7 +613,7 @@ public actor DemoSections {
       return try meetingSync(method, Array(p.dropFirst()), q: q, body: b)
 
     case ("GET", "graphs"):
-      return try graphs.route(p, q: q)
+      return try graphs.route(p, q: q, off: await demo.graphSourcesOff())
 
     // feature: graphs.circles.names
     case ("PUT", "graphs") where p.count == 4 && p[1] == "circles" && p[3] == "name":

@@ -108,7 +108,8 @@ pictures.
 import's progress, backlog, cap and pauses, each source (Telegram, WhatsApp, Gmail, meetings) with its state and its
 opt-in, data health per source (moved here from Graphs; `graphs:health` links land here), and a link to Settings ▸
 Connections, where the sign-ins stay. Its badge counts what needs a look: a paused import, a missing key for a source
-that is on, a source behind in the graph (MemoryOverview, MemoryOverviewTests). `--demo --captures memory` takes its
+that is on, the backup of a source turned on that is behind ("Telegram backup is 8 days behind"; a source turned off is
+"off", never behind) (MemoryOverview, MemoryOverviewTests). `--demo --captures memory` takes its
 pictures, the words measured against what is behind them.
 
 A key a connection needs opens in Settings ▸ Secrets ▸ API Keys. On such a server Secrets shows API keys only (the

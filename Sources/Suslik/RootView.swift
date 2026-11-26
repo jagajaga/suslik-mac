@@ -69,6 +69,11 @@ struct RootView: View {
       // connections every minute, data health every five.
       .task { await sections.followMemory() }
       .task(id: store.session.token) { await MemoryImportFeed.shared.follow(store.backend, account: store.session.token) }
+      // A source turned on or off changes what data health says of its backup ("off", or behind): asked again at once.
+      .onChange(of: MemoryImportFeed.shared.connections?.connections.map(\.history)) { old, _ in
+        guard old != nil, sections.graphs.available == true else { return }
+        Task { await sections.graphs.loadHealth(force: true) }
+      }
       .onChange(of: store.live) { _, live in if live { Task { await sections.loadInbox() } } }
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
       .onChange(of: inspector) { _, new in inspectorBeside = new.flatMap { t in shownChat.map { (t, $0.id) } } }

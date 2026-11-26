@@ -101,9 +101,13 @@ struct MemoryList: View {
       return String(localized: "\(o.sources.filter(\.inMemory).count) of \(o.sources.count) on")
     case .health:
       guard let h = sections.graphs.health.value else { return String(localized: "What is off in your data") }
-      let behind = h.sources.filter(\.isStale)
-      return behind.isEmpty ? String(localized: "Imports up to date")
-        : String(localized: "\(GraphText.source(behind[0].id, label: behind[0].label)) is behind")
+      // What the badge counts (a source turned on), and named as what it is: the source's backup, not the import into
+      // memory ("Telegram is behind" read as the import while the Sources row said Telegram was not imported).
+      let first = o.attention.lazy.compactMap { a -> GraphHealth.Source? in
+        if case .stale(let id) = a { return h.sources.first { $0.id == id } } else { return nil }
+      }.first
+      guard let s = first else { return String(localized: "Backups up to date") }
+      return GraphText.backupBehind(s)
     }
   }
 }

@@ -50,10 +50,17 @@ import Testing
 
   /// Memory is a section of its own, after Graphs, always there; its badge is the page's count of things to look at,
   /// and the list's parts share it out.
-  @Test func theSidebarHasMemoryWithItsBadge() async {
+  @Test func theSidebarHasMemoryWithItsBadge() async throws {
     #expect(SectionPlace.allCases.map(\.rawValue) == ["inbox", "meetings", "people", "graphs", "memory", "notes", "map"])
     #expect(SectionPlace.memory.title == "Memory" && SectionPlace.memory.icon == "brain")
-    let (_, sections) = await Self.demo()
+    let (store, sections) = await Self.demo()
+    // The demo as it starts: Telegram not imported, its backup "off": nothing to look at.
+    #expect(sections.memoryOverview.badge == 0)
+    // Telegram importing: its two backups are behind.
+    let demo = try #require(store.backend as? DemoBackend)
+    await demo.showConnectHistory("telegram", "importing")
+    await MemoryImportFeed.shared.refresh(store.backend)
+    await sections.graphs.loadHealth(force: true)
     let o = sections.memoryOverview
     #expect(o.badge == 2)
     let parts = MemoryList.parts(o, health: true)

@@ -1418,6 +1418,13 @@ RU.update({
 # The Memory page (feature: memory.page; 2026-11-26): its own place in the sidebar.
 RU.update({
  "Memory": "Память",
+ "Backups up to date": "Резервные копии свежие",
+ "%@ backup is behind": "Резервная копия %@ отстаёт",
+ "%@ backup is %lld days behind": "",  # SUBS
+ "%lld days behind": {"one": "Отстаёт на %lld день", "few": "Отстаёт на %lld дня", "many": "Отстаёт на %lld дней", "other": "Отстаёт на %lld дня"},
+ "Last backup": "Последняя копия",
+ "Backups Behind": "Копии отстают",
+ "Backups that ran but brought nothing new.": "Резервные копии делаются, но нового в них нет.",
  "%@ needs a key": "%@: нужен ключ",
  "%lld to look at": "Посмотреть: %lld",
  "%lld of %lld on": "Включено: %lld из %lld",
@@ -1602,6 +1609,7 @@ RU.update({
 
 # English singulars for the plural keys ("1 message", not "1 messages").
 EN_ONE = {
+ "%lld days behind": "%lld day behind",
  "%lld of 64 digits.": "%lld of 64 digits.", "That is %lld digits; the key is 64. Copy all of it and paste again.": "That is %lld digit; the key is 64. Copy all of it and paste again.",
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",
  "%lld days with messages": "%lld day with messages", "in %lld circles": "in %lld circle",
@@ -1651,6 +1659,9 @@ EN_ONE = {
 # plain string (the Russian puts the number where no word follows it).
 def en(one, other): return {"one": one, "other": other}
 SUBS = {
+ "%@ backup is %lld days behind": {
+   "en": ("%1$@ backup is %#@days@", {"days": (2, en("%arg day behind", "%arg days behind"))}),
+   "ru": ("Резервная копия %1$@ отстаёт на %#@days@", {"days": (2, {"one": "%arg день", "few": "%arg дня", "many": "%arg дней", "other": "%arg дня"})})},
  "%@ (%lld chats) goes into %@ (%lld chats). Its chats stay in their other folders.": {
    "en": ("%1$@ (%#@from@) goes into %3$@ (%#@into@). Its chats stay in their other folders.",
           {"from": (2, en("%arg chat", "%arg chats")), "into": (4, en("%arg chat", "%arg chats"))})},

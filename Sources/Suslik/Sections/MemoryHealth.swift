@@ -199,6 +199,7 @@ struct CatalogCard: View {
     switch entry.status {
     case "stale": entry.inGraph ? String(localized: "Behind") : String(localized: "Not in the graph yet")
     case "manual": String(localized: "As written")
+    case "off": String(localized: "Off")
     case "outside": String(localized: "Read directly")
     default: String(localized: "Up to date")
     }
@@ -231,7 +232,8 @@ struct SourceCard: View {
           line(String(localized: "Newest data"), when(n, days: source.dataAgeDays))
         }
         if let w = source.lastWrite {
-          line(String(localized: "Last import"), when(w, days: source.ageDays))
+          // The backup's last write into the graph: not the import into memory (the Memory import card's).
+          line(String(localized: "Last backup"), when(w, days: source.ageDays))
         }
         Text("\(source.episodes.formatted()) episodes · \(String(localized: "\(source.written7d) new this week"))")
           .font(.caption).foregroundStyle(SecretsBadge.quietText).lineLimit(1).contrastProbe("health \(source.id) counts")
@@ -258,9 +260,12 @@ struct SourceCard: View {
 
   @ViewBuilder private var status: some View {
     // As the page's other states (SecretsBadge): the system's orange and green words read under 4.5:1 on a light card.
+    // Behind by how much its backup is ("8 days behind"); off: its module is off, nothing is expected from it.
     let (text, tone): (String, SecretsBadge.Tone) = switch source.status {
-    case "stale": (String(localized: "Behind"), .warn)
+    case "stale": (source.dataAgeDays.map { $0 >= 1 ? String(localized: "\(Int($0.rounded())) days behind") : nil }.flatMap { $0 }
+                   ?? String(localized: "Behind"), .warn)
     case "manual": (String(localized: "As written"), .off)
+    case "off": (String(localized: "Off"), .off)
     default: (String(localized: "Up to date"), .good)
     }
     SecretsBadge(text: text, tone: tone, probe: "health \(source.id) status")

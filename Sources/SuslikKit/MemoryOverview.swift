@@ -39,6 +39,14 @@ public struct MemoryOverview: Equatable, Sendable {
     /// Its history is off: offered with Import… (nothing is imported or spent until he turns it on).
     public var optIn: Bool { history != nil && connection?.history?.state == .off }
 
+    /// He has turned it on as a memory source: Telegram's and WhatsApp's history not "off", the rest on. Without the
+    /// connections' answer it counts as on (the app cannot tell, and says what data health says).
+    public var turnedOn: Bool {
+      guard let c = connection else { return true }
+      if history != nil { return c.history.map { $0.state != .off } ?? on }
+      return on
+    }
+
     /// Its graph sources that are behind.
     public var stale: [GraphHealth.Source] { health.filter(\.isStale) }
   }
@@ -49,7 +57,8 @@ public struct MemoryOverview: Equatable, Sendable {
     case paused
     /// A source he has on lacks a key.
     case missingKey(source: String, key: String)
-    /// A source of the graph is behind (data health's `stale`).
+    /// A source of the graph he has turned on is behind (data health's `stale`): its backup, not the import into
+    /// memory. A source turned off is never one, whatever its freshness.
     case stale(source: String)
   }
 
@@ -92,7 +101,10 @@ public struct MemoryOverview: Equatable, Sendable {
     for s in sources where s.on {
       attention += s.missingKeys.map { .missingKey(source: s.id, key: $0.key) }
     }
-    attention += (health?.sources ?? []).filter(\.isStale).map { .stale(source: $0.id) }
+    // Behind counts only for what he has turned on: Telegram's backup 8 days old while its history is not imported is
+    // not a problem (the Sources row says "Not imported"; owner, 2026-11-26).
+    let off = Set(sources.filter { !$0.turnedOn }.flatMap { $0.health.map(\.id) })
+    attention += (health?.sources ?? []).filter { $0.isStale && !off.contains($0.id) }.map { .stale(source: $0.id) }
     self.attention = attention
   }
 }
