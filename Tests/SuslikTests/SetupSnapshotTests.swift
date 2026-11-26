@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 // feature: setup.local_mac

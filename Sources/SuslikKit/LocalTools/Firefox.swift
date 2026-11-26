@@ -15,7 +15,7 @@ public enum Firefox {
   }
 
   public static var supportDir: String {
-    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Firefox").path
+    FileManager.default.userHome.appendingPathComponent("Library/Application Support/Firefox").path
   }
 
   /// The profiles in `profiles.ini` (absolute paths), the default one marked: the `[Install…]` section's `Default=`
@@ -54,7 +54,7 @@ public enum Firefox {
 
   /// Firefox.app: an override (tests, a copy elsewhere), else /Applications or ~/Applications.
   public static func app(override: String? = ProcessInfo.processInfo.environment["SUSLIK_FIREFOX_APP"]) -> String? {
-    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let home = FileManager.default.userHome.path
     for p in [override, "/Applications/Firefox.app", "\(home)/Applications/Firefox.app"].compactMap({ $0 }) where FileManager.default.fileExists(atPath: binary(inApp: p)) {
       return p
     }

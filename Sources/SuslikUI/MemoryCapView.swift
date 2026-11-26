@@ -6,16 +6,16 @@ import SuslikKit
 /// apps"). A subscription's share of the week (the setup's choices, or his own whole percent); an API key's whole
 /// dollars a day or a month. As he changes it, the time left at it; Save applies it at once. One of the Settings sheets'
 /// look (SecretsSheet).
-struct MemoryCapSheet: View {
-  @State var editor: MemoryCapEditor
+public struct MemoryCapSheet: View {
+  @State public var editor: MemoryCapEditor
   /// After Save: the import's status is read again (its cap and time left are the new ones).
-  var saved: () -> Void = {}
-  let close: () -> Void
+  public var saved: () -> Void = {}
+  public let close: () -> Void
 
   /// The segmented choice standing for "his own percent".
   private static let custom = -1.0
 
-  var body: some View {
+  public var body: some View {
     SecretsSheet(title: String(localized: "Your Cap"), action: String(localized: "Save"), canAct: editor.canSave,
                  act: { Task { if await editor.commit() { saved(); close() } } }, close: close) {
       VStack(alignment: .leading, spacing: 14) {
@@ -91,7 +91,7 @@ struct MemoryCapSheet: View {
     }
   }
 
-  static func words(_ p: MemoryCap.Problem, _ cap: MemoryCap) -> String {
+  public static func words(_ p: MemoryCap.Problem, _ cap: MemoryCap) -> String {
     switch p {
     case .wrongKind, .notWhole:
       cap.mode == .subscription ? String(localized: "A whole percent, from 1 to 99.") : String(localized: "Whole dollars, from 1.")
@@ -99,5 +99,11 @@ struct MemoryCapSheet: View {
       cap.mode == .subscription ? String(localized: "A whole percent, from 1 to 99.")
         : String(localized: "From $1 to $\(Int(cap.max)).")
     }
+  }
+
+  public init(editor: MemoryCapEditor, saved: @escaping () -> Void = {}, close: @escaping () -> Void) {
+    _editor = State(initialValue: editor)
+    self.saved = saved
+    self.close = close
   }
 }

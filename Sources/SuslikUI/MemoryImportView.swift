@@ -5,13 +5,13 @@ import SuslikKit
 /// The memory import's status, the one look for it (on the Memory page, feature: memory.page): what it is doing in a
 /// line, a bar of done/total, how much is left in time and money, why and until when it is paused, the cap he chose. No
 /// container of its own: the host puts it in its card (MemoryImportGuardTests).
-struct MemoryImportStatus: View {
-  let status: MemoryImport
-  var now = Date()
+public struct MemoryImportStatus: View {
+  public let status: MemoryImport
+  public var now: Date = Date()
   /// Your Cap…, at the end of the cap's line (the Memory page, where the owner can change it; nil: read-only).
-  var changeCap: (() -> Void)? = nil
+  public var changeCap: (() -> Void)? = nil
 
-  var body: some View {
+  public var body: some View {
     let t = MemoryImportText(status: status, now: now)
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -51,12 +51,12 @@ struct MemoryImportStatus: View {
 
   /// "about 3 weeks left", "$5 a day", "35% of your weekly limit": the status's own words, for the cap's sheet
   /// (MemoryCapSheet), so the two never say it differently.
-  static func timeLeft(_ seconds: Double) -> String { MemoryImportText(status: MemoryImport(state: .off)).timeLeft(seconds) }
-  static func amount(_ a: MemoryImport.Amount) -> String { MemoryImportText(status: MemoryImport(state: .off)).amount(a) }
-  static func percent(_ share: Double) -> String { MemoryImportText(status: MemoryImport(state: .off)).percent(share) }
+  public static func timeLeft(_ seconds: Double) -> String { MemoryImportText(status: MemoryImport(state: .off)).timeLeft(seconds) }
+  public static func amount(_ a: MemoryImport.Amount) -> String { MemoryImportText(status: MemoryImport(state: .off)).amount(a) }
+  public static func percent(_ share: Double) -> String { MemoryImportText(status: MemoryImport(state: .off)).percent(share) }
 
   /// The import in a few words, for the Memory list's line under "Memory import": "Importing · 28%", "Paused · 28%".
-  static func summary(_ status: MemoryImport) -> String {
+  public static func summary(_ status: MemoryImport) -> String {
     let t = MemoryImportText(status: status)
     switch status.state {
     case .importing: return [String(localized: "Importing"), t.percent].compactMap { $0 }.joined(separator: " · ")
@@ -85,21 +85,27 @@ struct MemoryImportStatus: View {
     case .off: Image(systemName: "brain").foregroundStyle(.secondary)
     }
   }
+
+  public init(status: MemoryImport, now: Date = Date(), changeCap: (() -> Void)? = nil) {
+    self.status = status
+    self.now = now
+    self.changeCap = changeCap
+  }
 }
 
 /// What the status says, in his language (the catalog's plural forms) and his Mac's locale and time zone. The bundle
 /// and locale are the tests' (the compiled catalog's en/ru), the app's own otherwise.
-struct MemoryImportText {
-  let status: MemoryImport
-  var now = Date()
-  var locale = Locale.current
-  var calendar = Calendar.current
-  var bundle = Bundle.main
+public struct MemoryImportText {
+  public let status: MemoryImport
+  public var now: Date = Date()
+  public var locale: Locale = Locale.current
+  public var calendar: Calendar = Calendar.current
+  public var bundle: Bundle = Bundle.main
 
   private var b: Bundle { bundle }
   private var l: Locale { locale }
 
-  var headline: String {
+  public var headline: String {
     switch status.state {
     case .waiting: String(localized: "Counting what to import…", bundle: b, locale: l)
     case .importing: String(localized: "Importing your history into memory", bundle: b, locale: l)
@@ -110,13 +116,13 @@ struct MemoryImportText {
   }
 
   /// done/total for the bar, once there is a count.
-  var bar: Double? {
+  public var bar: Double? {
     guard status.state != .off, status.state != .waiting, status.total > 0 else { return nil }
     return status.fraction
   }
 
   /// "28%" beside the line while it imports or waits for the cap.
-  var percent: String? {
+  public var percent: String? {
     guard status.state == .importing || status.state == .paused, let f = bar else { return nil }
     // Under 1% but started: "<1%", not a "0%" that reads as stuck.
     if f > 0 && f < 0.005 { return "<" + 0.01.formatted(.percent.precision(.fractionLength(0)).locale(l)) }
@@ -124,7 +130,7 @@ struct MemoryImportText {
   }
 
   /// "3,400 of 12,000 conversation-days · about 2 months left · about $172 more".
-  var progress: String? {
+  public var progress: String? {
     switch status.state {
     case .off, .waiting: return nil
     case .done:
@@ -143,7 +149,7 @@ struct MemoryImportText {
   }
 
   /// "Cap: $5 a day · $1.24 used today".
-  var cap: String? {
+  public var cap: String? {
     guard status.state != .off, let cap = status.cap else { return nil }
     var parts = [String(localized: "Cap: \(amount(cap))", bundle: b, locale: l)]
     if status.state != .done, let spent = status.spent { parts.append(used(spent)) }
@@ -151,7 +157,7 @@ struct MemoryImportText {
   }
 
   /// "Sources: Telegram, WhatsApp and Gmail".
-  var sources: String? {
+  public var sources: String? {
     guard status.state != .off, !status.sources.isEmpty else { return nil }
     let names = status.sources.map { source($0.id) }
     return String(localized: "Sources: \(names.formatted(.list(type: .and).locale(l)))", bundle: b, locale: l)
@@ -159,7 +165,7 @@ struct MemoryImportText {
 
   // MARK: parts
 
-  var pause: String {
+  public var pause: String {
     let until = status.pausedUntil.flatMap { $0 > now ? self.until($0) : nil }
     switch (status.pausedReason, until) {
     case (.cap, let u?): return String(localized: "Paused by your cap until \(u)", bundle: b, locale: l)
@@ -178,7 +184,7 @@ struct MemoryImportText {
   }
 
   /// "19:00" today, "Mon 19:00" within the week, "1 Dec" for a day's start or further off (in his locale and zone).
-  func until(_ d: Date) -> String {
+  public func until(_ d: Date) -> String {
     let tz = calendar.timeZone
     let hm = calendar.dateComponents([.hour, .minute], from: d)
     let startOfDay = hm.hour == 0 && hm.minute == 0
@@ -196,7 +202,7 @@ struct MemoryImportText {
   }
 
   /// "about 2 months left": the unit that reads best, rounded.
-  func timeLeft(_ seconds: Double) -> String {
+  public func timeLeft(_ seconds: Double) -> String {
     let hour = 3600.0, day = 86_400.0
     if seconds < hour { return String(localized: "less than an hour left", bundle: b, locale: l) }
     if seconds < 36 * hour { return String(localized: "about \(Int((seconds / hour).rounded())) hours left", bundle: b, locale: l) }
@@ -207,15 +213,15 @@ struct MemoryImportText {
   }
 
   /// "$172", "$1.24", "$5": cents only where they say something.
-  func money(_ usd: Double) -> String {
+  public func money(_ usd: Double) -> String {
     let whole = usd >= 100 || usd == usd.rounded()
     return usd.formatted(.currency(code: "USD").precision(.fractionLength(whole ? 0 : 2)).locale(l))
   }
 
-  func percent(_ share: Double) -> String { share.formatted(.percent.precision(.fractionLength(0)).locale(l)) }
+  public func percent(_ share: Double) -> String { share.formatted(.percent.precision(.fractionLength(0)).locale(l)) }
 
   /// The cap he chose: "$5 a day", "$40 a month", "20% of your weekly limit".
-  func amount(_ a: MemoryImport.Amount) -> String {
+  public func amount(_ a: MemoryImport.Amount) -> String {
     switch a {
     case .usd(let v, .day): String(localized: "\(money(v)) a day", bundle: b, locale: l)
     case .usd(let v, .month): String(localized: "\(money(v)) a month", bundle: b, locale: l)
@@ -224,7 +230,7 @@ struct MemoryImportText {
   }
 
   /// What the import used in the cap's window: "$1.24 used today", "7% used this week".
-  func used(_ a: MemoryImport.Amount) -> String {
+  public func used(_ a: MemoryImport.Amount) -> String {
     switch a {
     case .usd(let v, .day): String(localized: "\(money(v)) used today", bundle: b, locale: l)
     case .usd(let v, .month): String(localized: "\(money(v)) used this month", bundle: b, locale: l)
@@ -232,10 +238,10 @@ struct MemoryImportText {
     }
   }
 
-  func source(_ id: String) -> String { Self.name(id, bundle: b, locale: l) }
+  public func source(_ id: String) -> String { Self.name(id, bundle: b, locale: l) }
 
   /// A source by its import id: "Telegram", "Gmail", "Meetings" (the Memory page's rows say it so too).
-  static func name(_ id: String, bundle: Bundle = .main, locale: Locale = .current) -> String {
+  public static func name(_ id: String, bundle: Bundle = .main, locale: Locale = .current) -> String {
     switch id {
     case "telegram": "Telegram"
     case "whatsapp": "WhatsApp"
@@ -244,30 +250,38 @@ struct MemoryImportText {
     default: id.prefix(1).uppercased() + id.dropFirst()
     }
   }
+
+  public init(status: MemoryImport, now: Date = Date(), locale: Locale = Locale.current, calendar: Calendar = Calendar.current, bundle: Bundle = Bundle.main) {
+    self.status = status
+    self.now = now
+    self.locale = locale
+    self.calendar = calendar
+    self.bundle = bundle
+  }
 }
 
 /// The server's answer, kept fresh while the main window is open (the sidebar's Memory badge reads it): fetched at
 /// once, then every minute (it is cheap). One for the app, so the badge and the Memory page say the same thing.
 @MainActor @Observable
-final class MemoryImportFeed {
-  static let shared = MemoryImportFeed()
-  static let interval: Duration = .seconds(60)
+public final class MemoryImportFeed {
+  public static let shared = MemoryImportFeed()
+  public static let interval: Duration = .seconds(60)
 
   /// The last answer; nil before it, on a server without the import (404) and after signing in elsewhere.
-  private(set) var status: MemoryImport?
+  public private(set) var status: MemoryImport?
   /// The cap as the owner can change it (feature: memory.page); nil where it is read-only (501, not the owner).
-  private(set) var cap: MemoryCap?
+  public private(set) var cap: MemoryCap?
   /// The connections, for the Memory page's sources (their history, the keys they lack); nil on a server without
   /// them, or for an account that is not the owner.
-  private(set) var connections: Connections?
+  public private(set) var connections: Connections?
   @ObservationIgnored private var account: String?
 
   /// The status to show, when there is one to show.
-  var shown: MemoryImport? { status?.shown == true ? status : nil }
+  public var shown: MemoryImport? { status?.shown == true ? status : nil }
 
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
   /// same one: another account's status is not shown for a moment.
-  func follow(_ backend: AccountBackend, account: String) async {
+  public func follow(_ backend: AccountBackend, account: String) async {
     if self.account != account { self.account = account; status = nil; connections = nil; cap = nil }
     while !Task.isCancelled {
       await refresh(backend)
@@ -275,7 +289,7 @@ final class MemoryImportFeed {
     }
   }
 
-  func refresh(_ backend: AccountBackend) async {
+  public func refresh(_ backend: AccountBackend) async {
     do { status = try await backend.memoryImport() }
     catch let e as GatewayError where (400..<500).contains(e.status) { status = nil }
     catch {}  // offline for a moment: the last answer stays
@@ -289,7 +303,7 @@ final class MemoryImportFeed {
   }
 
   /// The tests' and the captures' own status (and connections).
-  func show(_ s: MemoryImport?, connections c: Connections? = nil, cap k: MemoryCap? = nil) {
+  public func show(_ s: MemoryImport?, connections c: Connections? = nil, cap k: MemoryCap? = nil) {
     status = s; if let c { connections = c }; if let k { cap = k }
   }
 }

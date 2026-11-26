@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import SuslikKit
 
@@ -11,16 +10,16 @@ import SuslikKit
 /// (ConnectionsGuardTests).
 
 /// The state of a source's history import, in a word and its mark.
-struct HistoryBadge: View {
-  let history: Connection.History?
-  var probe: String?
+public struct HistoryBadge: View {
+  public let history: Connection.History?
+  public var probe: String?
 
-  var body: some View {
+  public var body: some View {
     let b = Self.badge(history)
     SecretsBadge(text: b.text, tone: b.tone, probe: probe)
   }
 
-  static func badge(_ h: Connection.History?) -> (text: String, tone: SecretsBadge.Tone) {
+  public static func badge(_ h: Connection.History?) -> (text: String, tone: SecretsBadge.Tone) {
     switch h?.state ?? .off {
     case .off: (String(localized: "Not imported"), .off)
     case .connecting: (String(localized: "Signing in"), .off)
@@ -31,23 +30,28 @@ struct HistoryBadge: View {
   }
 
   /// The source's name in the choice ("Telegram", not the connection's "Telegram account").
-  static func name(_ s: HistorySource) -> String {
+  public static func name(_ s: HistorySource) -> String {
     switch s {
     case .telegram: "Telegram"
     case .whatsapp: "WhatsApp"
     }
   }
+
+  public init(history: Connection.History?, probe: String? = nil) {
+    self.history = history
+    self.probe = probe
+  }
 }
 
 /// "Your chat history": what it does, each source's state, and Import My History… (Settings ▸ Connections' first row
 /// and the first run's card).
-struct HistoryImportEntry: View {
-  let model: ConnectionsModel
+public struct HistoryImportEntry: View {
+  public let model: ConnectionsModel
   /// The sheet follows the list itself (a host that does not poll it: the first run).
-  var sheetPolls = false
+  public var sheetPolls: Bool = false
   @State private var open = false
 
-  var body: some View {
+  public var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       Text("Your Telegram and WhatsApp chats, in Suslik's memory. Signing in is all it takes: the import starts by itself, and the inbox tells you when it is done.")
         .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("history entry text")
@@ -79,18 +83,23 @@ struct HistoryImportEntry: View {
   }
 
   private var button: some View { Button("Import My History…") { open = true } }
+
+  public init(model: ConnectionsModel, sheetPolls: Bool = false) {
+    self.model = model
+    self.sheetPolls = sheetPolls
+  }
 }
 
 /// One source in the choice: ticked when chosen (and for good once it is signed in), the server's opt-in sentence as
 /// it is, and its history's state.
-struct HistorySourceRow: View {
-  let source: HistorySource
-  let connection: Connection?
-  let chosen: Bool
-  let signedIn: Bool
-  let toggle: () -> Void
+public struct HistorySourceRow: View {
+  public let source: HistorySource
+  public let connection: Connection?
+  public let chosen: Bool
+  public let signedIn: Bool
+  public let toggle: () -> Void
 
-  var body: some View {
+  public var body: some View {
     // Not disabled when signed in: a disabled checkbox greys its words below 4.5:1. It stays ticked instead.
     Toggle(isOn: Binding(get: { chosen || signedIn }, set: { _ in toggle() })) {
       VStack(alignment: .leading, spacing: 3) {
@@ -105,23 +114,31 @@ struct HistorySourceRow: View {
       }
       .padding(.leading, 2)
     }
-    .toggleStyle(.checkbox)
+    .choiceToggle()
     .accessibilityHint(signedIn ? Text("Signed in: its history is imported.") : Text(""))
+  }
+
+  public init(source: HistorySource, connection: Connection?, chosen: Bool, signedIn: Bool, toggle: @escaping () -> Void) {
+    self.source = source
+    self.connection = connection
+    self.chosen = chosen
+    self.signedIn = signedIn
+    self.toggle = toggle
   }
 }
 
 /// The sheet: the choice, then each chosen source's sign-in, then what they import.
-struct HistoryImportSheet: View {
+public struct HistoryImportSheet: View {
   @State private var flow: HistoryImportFlow
   /// The sheet reads the list while it is open (its host does not).
-  let polls: Bool
-  let close: () -> Void
+  public let polls: Bool
+  public let close: () -> Void
   @State private var password = SecretEntry()
   @State private var key = SecretEntry()
   @State private var macCode = ""
 
   /// [only]: a connection's own row, on its source (no choice to make).
-  init(model: ConnectionsModel, only: HistorySource? = nil, polls: Bool = true, close: @escaping () -> Void) {
+  public init(model: ConnectionsModel, only: HistorySource? = nil, polls: Bool = true, close: @escaping () -> Void) {
     let demo = model.backend is DemoBackend
     let secrets = SecretsModel(backend: model.backend, signer: demo ? DemoSigner.shared : MacKeySigner())
     _flow = State(initialValue: HistoryImportFlow(connections: model, secrets: secrets, only: only, demoSetUpCode: demo ? DemoSecrets.code : nil))
@@ -129,7 +146,7 @@ struct HistoryImportSheet: View {
   }
 
   /// For pictures and tests: a flow already at its step.
-  init(flow: HistoryImportFlow, polls: Bool = false, close: @escaping () -> Void = {}) {
+  public init(flow: HistoryImportFlow, polls: Bool = false, close: @escaping () -> Void = {}) {
     _flow = State(initialValue: flow)
     self.polls = polls; self.close = close
   }
@@ -137,7 +154,7 @@ struct HistoryImportSheet: View {
   private var m: ConnectionsModel { flow.connections }
   private var demo: Bool { m.backend is DemoBackend }
 
-  var body: some View {
+  public var body: some View {
     let (action, canAct) = self.action
     SecretsSheet(title: title, width: flow.step == .whatsappGoogle && flow.googlePage != nil ? 560 : 480,
                  action: action, canAct: canAct, act: act,
@@ -201,7 +218,7 @@ struct HistoryImportSheet: View {
     case .setUpMac:
       let c = macCode.filter(\.isNumber)
       macCode = ""
-      Task { await flow.setUpMac(code: c, name: "Mac · " + (Host.current().localizedName ?? DiagnosticsReporter.macModel)) }
+      Task { await flow.setUpMac(code: c, name: Platform.deviceName) }
     case .whatsappAccount: Task { await flow.continueAccount() }
     case .whatsappGoogle: flow.retryWhatsApp()
     case .importing: break
@@ -241,8 +258,8 @@ struct HistoryImportSheet: View {
         HStack { Spacer(); PairQR(matrix: qr.modules, points: 220, frameName: "telegram-qr", label: String(localized: "QR code to sign in to Telegram")); Spacer() }
       }
       // Telegram on this Mac opens the link itself and asks to log Suslik in: no phone needed.
-      if let link = login?.link, NSWorkspace.shared.urlForApplication(toOpen: link) != nil {
-        HStack { Spacer(); Button("Open in Telegram on This Mac") { if let u = flow.openLink() { NSWorkspace.shared.open(u) } }; Spacer() }
+      if let link = login?.link, Platform.canOpen(link) {
+        HStack { Spacer(); Button("Open in Telegram on This Mac") { if let u = flow.openLink() { Platform.open(u) } }; Spacer() }
       }
       Text("A new code comes by itself every half minute. The import starts as soon as Telegram lets Suslik in.")
         .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("telegram qr note")
@@ -263,7 +280,7 @@ struct HistoryImportSheet: View {
 
   // feature: connect.whatsapp
   /// Where the key is, in WhatsApp's own words, one step a line.
-  static let keySteps: [String] = [
+  public static let keySteps: [String] = [
     String(localized: "On your phone, open WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup."),
     String(localized: "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read."),
     String(localized: "Copy the 64 digits, or write them down, and finish. Then tap Back Up, so the backup in Google Drive uses this key."),
@@ -315,7 +332,7 @@ struct HistoryImportSheet: View {
     }
   }
 
-  static func words(_ p: HistoryImportFlow.Problem) -> String {
+  public static func words(_ p: HistoryImportFlow.Problem) -> String {
     switch p {
     case .nothingPasted: String(localized: "There was nothing to paste. Copy the 64 digits first.")
     case .digits(let n): String(localized: "That is \(n) digits; the key is 64. Copy all of it and paste again.")
@@ -369,7 +386,7 @@ struct HistoryImportSheet: View {
         if demo { DemoGoogleSignIn { flow.googleToken($0) } } else { GoogleSignInView(url: page) { flow.googleToken($0) } }
       }
       .frame(height: 520)
-      .border(Color(nsColor: .separatorColor))
+      .border(Color.separatorLine)
     } else {
       ConnectProgress(login: whatsAppLogin, error: m.errors["whatsapp"], starting: String(localized: "Checking Google's sign-in…"))
     }
@@ -400,9 +417,9 @@ struct HistoryImportSheet: View {
 /// The demo's stand-in for Google's page (the demo has no Google account): it says what goes here and signs in by
 /// itself a moment later, as Google's cookie would.
 private struct DemoGoogleSignIn: View {
-  let token: @MainActor (String) -> Void
+  public let token: @MainActor (String) -> Void
 
-  var body: some View {
+  public var body: some View {
     VStack(spacing: 10) {
       Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 40)).foregroundStyle(.secondary)
       Text("Google's sign-in page shows here.").font(.headline)

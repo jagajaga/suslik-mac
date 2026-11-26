@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// No variable name (`WHATSAPP_DECRYPTION_KEY`) in what Settings ▸ Connections and Settings ▸ Secrets show: the demo

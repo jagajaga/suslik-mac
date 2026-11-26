@@ -39,7 +39,8 @@ DOCS_FILES = {"LICENSE", "NOTICE"}
 # Run on Linux in the guards job, whatever the pull request touches.
 LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
                "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
-               "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", ".gitignore"}
+               "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", "scripts/check_shared_ui.py",
+               "scripts/test_check_shared_ui.py", ".gitignore"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
                 ".github/workflows/local-setup.yml",

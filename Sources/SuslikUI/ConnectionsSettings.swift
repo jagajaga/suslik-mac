@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import SuslikKit
 
@@ -11,21 +10,21 @@ import SuslikKit
 ///
 /// Built from the shared pieces of Settings only (SecretsBadge for every state, SecretsSheet for every sheet, PairQR for
 /// the Telegram code, inside the standard grouped Form): ConnectionsGuardTests fails when a page draws its own.
-struct ConnectionsSettings: View {
+public struct ConnectionsSettings: View {
   @State private var model: ConnectionsModel
   @State private var sheet: ConnectSheet?
 
-  init(backend: Backend) {
+  public init(backend: Backend) {
     _model = State(initialValue: ConnectionsModel(backend: backend))
   }
 
   /// For pictures and tests: a model already loaded.
-  init(model: ConnectionsModel, sheet: ConnectSheet? = nil) {
+  public init(model: ConnectionsModel, sheet: ConnectSheet? = nil) {
     _model = State(initialValue: model)
     _sheet = State(initialValue: sheet)
   }
 
-  var body: some View {
+  public var body: some View {
     Form {
       if let list = model.list {
         let signins = list.connections.filter { $0.kind != .toggle }, switches = list.connections.filter { $0.kind == .toggle }
@@ -71,25 +70,26 @@ struct ConnectionsSettings: View {
 }
 
 /// The sheets of the page: one per sign-in, and Import My History.
-enum ConnectSheet: String, Identifiable {
+public enum ConnectSheet: String, Identifiable {
   case google, whatsapp, telegram, bot, history
-  var id: String { rawValue }
+  public var id: String { rawValue }
 }
 
 /// One connection: its symbol, title and state, what it does, the server's sentence about it, the accounts it has,
 /// the keys it still needs and what can be done (a sign-in's sheet, or a switch).
-struct ConnectionRow: View {
-  let connection: Connection
-  let model: ConnectionsModel
-  let open: (ConnectSheet) -> Void
+public struct ConnectionRow: View {
+  public let connection: Connection
+  public let model: ConnectionsModel
+  public let open: (ConnectSheet) -> Void
   /// The Tailscale sign-in page this row opened in the browser (once per sign-in).
   @State private var opened: URL?
+  @Environment(\.openSecret) private var openSecret
 
   private var c: Connection { connection }
   private var login: ConnectLogin? { model.login(c.id) }
   private var active: Bool { login.map { !$0.finished && $0.state != .cancelled } ?? false }
 
-  var body: some View {
+  public var body: some View {
     // The symbol's middle on the middle of the title's capitals (its bottom on the baseline sat it a few points high).
     HStack(alignment: .firstTextBaseline, spacing: 10) {
       Image(systemName: ConnectionRow.symbol(c.id)).font(.title2).foregroundStyle(.secondary).frame(width: 30)
@@ -145,7 +145,7 @@ struct ConnectionRow: View {
           // Each key by what it is called ("Set the WhatsApp backup key…"); its variable name only opens it. Side by side
           // when they fit, one under the other when not.
           let buttons = ForEach(c.needsKeys) { k in
-            Button(ConnectionRow.setTitle(k)) { SettingsRouter.shared.openSecret(k.key) }
+            Button(ConnectionRow.setTitle(k)) { openSecret?(k.key) }
               .help(String(localized: "Opens Settings ▸ Secrets ▸ API Keys"))
           }
           ViewThatFits(in: .horizontal) {
@@ -191,12 +191,18 @@ struct ConnectionRow: View {
   private func openTailscale(_ url: URL?) {
     guard c.id == "tailnet", let url, url != opened, login?.state == .openURL else { return }
     opened = url
-    NSWorkspace.shared.open(url)
+    Platform.open(url)
+  }
+
+  public init(connection: Connection, model: ConnectionsModel, open: @escaping (ConnectSheet) -> Void) {
+    self.connection = connection
+    self.model = model
+    self.open = open
   }
 }
 
 extension ConnectionRow {
-  static func symbol(_ id: String) -> String {
+  public static func symbol(_ id: String) -> String {
     switch id {
     case "google": "envelope"
     case "whatsapp": "phone.bubble"
@@ -209,7 +215,7 @@ extension ConnectionRow {
   }
 
   /// The state, in one or two words.
-  static func badge(_ c: Connection) -> (text: String, tone: SecretsBadge.Tone) {
+  public static func badge(_ c: Connection) -> (text: String, tone: SecretsBadge.Tone) {
     switch c.state {
     case .needsKeys: (String(localized: "Needs a key"), .warn)
     case .off: (String(localized: "Off"), .off)
@@ -222,7 +228,7 @@ extension ConnectionRow {
   }
 
   /// The badge's word in English, as the server would say it.
-  static func englishBadge(_ c: Connection) -> String {
+  public static func englishBadge(_ c: Connection) -> String {
     switch c.state {
     case .needsKeys: "Needs a key"
     case .off: "Off"
@@ -234,14 +240,14 @@ extension ConnectionRow {
   }
 
   /// The button that opens a missing key: by what it is called ("Set the WhatsApp backup key…").
-  static func setTitle(_ k: Connection.NeededKey) -> String { String(localized: "Set the \(k.label)…") }
+  public static func setTitle(_ k: Connection.NeededKey) -> String { String(localized: "Set the \(k.label)…") }
 
   /// Half the height of the title's capitals (13 pt body text): where its middle sits above the baseline.
-  static let capMiddle: CGFloat = 4.5
+  public static let capMiddle: CGFloat = 4.5
 
   /// The server's sentence, unless it only says what the badge says, or only names the keys the Set buttons under it
   /// name ("Needs the WhatsApp backup key" above "Set the WhatsApp backup key…").
-  static func showsDetail(_ c: Connection) -> Bool {
+  public static func showsDetail(_ c: Connection) -> Bool {
     let d = c.detail.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".…"))
     // The server's words are English: the badge's English word counts too ("Off" under "Выключено").
     let said = [badge(c).text, englishBadge(c)].map { $0.lowercased() }
@@ -252,7 +258,7 @@ extension ConnectionRow {
   }
 
   /// The sign-in button's words.
-  static func action(_ c: Connection, active: Bool) -> String {
+  public static func action(_ c: Connection, active: Bool) -> String {
     if active { return String(localized: "Continue…") }
     if c.state == .connected { return c.id == "google" ? String(localized: "Add Account…") : String(localized: "Sign In Again…") }
     return c.state == .failed ? String(localized: "Try Again…") : String(localized: "Connect…")

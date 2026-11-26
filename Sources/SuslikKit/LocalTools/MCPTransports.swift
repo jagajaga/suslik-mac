@@ -64,7 +64,9 @@ public final class StdioTransport: MCPTransport, @unchecked Sendable {
     posix_spawn_file_actions_adddup2(&actions, inPipe[0], 0)
     posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1)
     posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2)
+    #if os(macOS)
     if let dir = launch.directory, !dir.isEmpty { posix_spawn_file_actions_addchdir_np(&actions, (dir as NSString).expandingTildeInPath) }
+    #endif
     var attr: posix_spawnattr_t?
     posix_spawnattr_init(&attr)
     defer { posix_spawnattr_destroy(&attr) }

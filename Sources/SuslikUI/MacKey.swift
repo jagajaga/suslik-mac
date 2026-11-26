@@ -10,24 +10,24 @@ import SuslikKit
 /// (Settings ▸ Secrets & Payments made it), so a Mac that was set up stays set up. The demo uses an in-memory
 /// software key and no prompt.
 @MainActor
-enum MacKey {
+public enum MacKey {
   private static let service = "me.jagajaga.suslik.mac", account = "secure-key-v1"
   private static var demoKey: P256.Signing.PrivateKey?
 
-  private static var demo: Bool { LaunchOptions.current.demo }
+  private static var demo: Bool { AppRun.demo }
 
   /// SPKI DER (base64) from the key's raw X9.63 point: the header of docs/API.md "Secrets" + the 65 bytes.
-  static func spki(_ key: P256.Signing.PublicKey) -> String? { SecretsOps.spki(x963: key.x963Representation)?.base64EncodedString() }
+  public static func spki(_ key: P256.Signing.PublicKey) -> String? { SecretsOps.spki(x963: key.x963Representation)?.base64EncodedString() }
 
   /// The public key (SubjectPublicKeyInfo, base64), or nil before one is made.
-  static var publicKey: String? {
+  public static var publicKey: String? {
     if demo { return demoKey.flatMap { spki($0.publicKey) } }
     guard let blob = readBlob(), let k = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) else { return nil }
     return spki(k.publicKey)
   }
 
   /// The public key, made first when there is none.
-  static func ensure() throws -> String {
+  public static func ensure() throws -> String {
     if let k = publicKey { return k }
     if demo { demoKey = P256.Signing.PrivateKey(); return publicKey! }
     guard SecureEnclave.isAvailable else { throw MacKeyError.noEnclave }
@@ -40,14 +40,14 @@ enum MacKey {
     return out
   }
 
-  static func forget() {
+  public static func forget() {
     demoKey = nil
     SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account] as CFDictionary)
   }
 
   /// Signs [payload] right after Touch ID or the password ([reason] is what the prompt says). DER, base64; nil when
   /// he cancelled.
-  static func sign(_ payload: String, reason: String) async throws -> String? {
+  public static func sign(_ payload: String, reason: String) async throws -> String? {
     let data = Data(payload.utf8)
     if demo {
       let k = demoKey ?? P256.Signing.PrivateKey()
@@ -84,16 +84,17 @@ enum MacKey {
 }
 
 /// MacKey as the Secrets model asks for it.
-struct MacKeySigner: SecretsSigner {
-  func publicKey() async -> String? { await MacKey.publicKey }
-  func ensureKey() async throws -> String { try await MacKey.ensure() }
-  func sign(_ payload: String, reason: String) async throws -> String? { try await MacKey.sign(payload, reason: reason) }
-  func forget() async { await MacKey.forget() }
+public struct MacKeySigner: SecretsSigner {
+  public init() {}
+  public func publicKey() async -> String? { await MacKey.publicKey }
+  public func ensureKey() async throws -> String { try await MacKey.ensure() }
+  public func sign(_ payload: String, reason: String) async throws -> String? { try await MacKey.sign(payload, reason: reason) }
+  public func forget() async { await MacKey.forget() }
 }
 
-enum MacKeyError: LocalizedError {
+public enum MacKeyError: LocalizedError {
   case noEnclave, noPrompt, notMade
-  var errorDescription: String? {
+  public var errorDescription: String? {
     switch self {
     case .noEnclave: String(localized: "This Mac has no Secure Enclave.")
     case .noPrompt: String(localized: "This Mac cannot confirm with Touch ID or its password right now.")

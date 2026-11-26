@@ -1,22 +1,8 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // MARK: the section's two looks
-
-// feature: graphs
-/// The section's card: a quiet filled rounded rectangle with a hairline, the app's card look (Pulse's lists, Data
-/// Health's sources and issues). The Graphs views use this one, never their own (GraphsComponentGuardTests).
-struct GraphCard<Content: View>: View {
-  var padding: CGFloat = 14
-  @ViewBuilder let content: Content
-  var body: some View {
-    content
-      .padding(padding)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
-      .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-  }
-}
 
 /// A panel floating over a graph (its controls, legend, details, zoom), in the system's glass as the map's place card.
 struct GraphPanel<Content: View>: View {

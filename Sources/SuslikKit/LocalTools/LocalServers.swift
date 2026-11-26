@@ -105,7 +105,7 @@ public struct FirefoxSettings: Codable, Hashable, Sendable {
 /// `mcpServers`): stdio ones as they are, HTTP ones only when they are on this Mac.
 public enum ClaudeDesktopImport {
   public static var defaultFile: URL {
-    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json")
+    FileManager.default.userHome.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json")
   }
 
   public struct Outcome: Equatable, Sendable {
@@ -192,7 +192,7 @@ public struct ToolPaths: Sendable, Equatable {
 
   /// Asks the login shell (5 s at most), finds node/npx and node's version.
   public static func discover(shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
-                              home: String = FileManager.default.homeDirectoryForCurrentUser.path) async -> ToolPaths {
+                              home: String = FileManager.default.userHome.path) async -> ToolPaths {
     let shellPath = (await run(shell, ["-lic", "printf '%s' \"$PATH\""], timeout: 5))?.split(separator: "\n").last.map(String.init) ?? ""
     let path = merge(shellPath: shellPath, home: home)
     let node = StdioTransport.resolve("node", path: path)
@@ -203,6 +203,7 @@ public struct ToolPaths: Sendable, Equatable {
 
   /// A program's stdout, or nil when it fails or takes longer than `timeout`.
   public static func run(_ exe: String, _ args: [String], timeout: Double) async -> String? {
+    #if os(macOS)
     await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
       let p = Process()
       p.executableURL = URL(fileURLWithPath: exe)
@@ -221,6 +222,9 @@ public struct ToolPaths: Sendable, Equatable {
         if once.take() { p.terminate(); c.resume(returning: nil) }
       }
     }
+    #else
+    nil   // iOS: no child processes
+    #endif
   }
 }
 
@@ -228,4 +232,15 @@ final class OnceFlag: @unchecked Sendable {
   private let lock = NSLock()
   private var done = false
   func take() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
+}
+
+extension FileManager {
+  /// The user's home folder: `homeDirectoryForCurrentUser` on macOS (unavailable on iOS, where it is the app's container).
+  public var userHome: URL {
+    #if os(macOS)
+    homeDirectoryForCurrentUser
+    #else
+    URL(fileURLWithPath: NSHomeDirectory())
+    #endif
+  }
 }

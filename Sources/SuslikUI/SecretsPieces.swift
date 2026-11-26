@@ -1,0 +1,131 @@
+import SwiftUI
+import SuslikKit
+
+/// The one status mark of the Secrets pane: a symbol in the state's colour and a word ("Set", "Not set", "Linked",
+/// "Required", "HIGH risk", a history import's "Importing"), as System Settings marks a state.
+public struct SecretsBadge: View {
+  /// busy: under way (a history import), in the accent colour.
+  public enum Tone { case good, off, warn, bad, busy }
+  public let text: String
+  public let tone: Tone
+  /// The name its words are measured by in `--captures` (TextContrast), when they are.
+  public var probe: String?
+
+  public var body: some View {
+    Label {
+      Text(text).foregroundStyle(tone == .bad ? SecretsBadge.badText : tone == .warn ? SecretsBadge.warnText : SecretsBadge.quietText)
+        .contrastProbe(probe)
+    } icon: {
+      Image(systemName: symbol).foregroundStyle(color)
+    }
+    .font(.callout).labelStyle(.titleAndIcon).lineLimit(1).fixedSize()
+  }
+
+  /// The words in orange and red, darker in the light look: the system orange on a light form was 2.3:1, under WCAG's
+  /// 4.5:1 (measured in `--captures connections`). In the dark look the system orange reads at 5.9:1 and stays; the
+  /// system red read 4.4:1 on a sheet (Telegram's reason for a failed sign-in), so it is a lighter red there.
+  public static let warnText = Color.tone(0xA85000, dark: .systemOrange)
+  public static let badText = Color.tone(0xC4211A, dark: PlatformColor(red: 1, green: 0.42, blue: 0.4, alpha: 1))
+  /// Second-rank words (what a row does, a hint, a footer): the system's secondary grey read 3.9:1 on a light form and
+  /// sheet, under WCAG's 4.5:1 (measured in `--captures connections`); this one reads about 5:1, the dark look's as it was.
+  public static let quietText = Color.tone(0x636363, dark: .secondaryWords)
+
+
+  private var symbol: String {
+    switch tone {
+    case .good: "checkmark.circle.fill"
+    case .off: "circle.dashed"
+    case .warn: "exclamationmark.circle.fill"
+    case .bad: "exclamationmark.triangle.fill"
+    case .busy: "arrow.down.circle.fill"
+    }
+  }
+
+  private var color: Color {
+    switch tone {
+    case .good: .green
+    case .off: .secondary
+    case .warn: .orange
+    case .bad: .red
+    case .busy: .accentColor
+    }
+  }
+
+  public init(text: String, tone: Tone, probe: String? = nil) {
+    self.text = text
+    self.tone = tone
+    self.probe = probe
+  }
+}
+
+/// The one sheet layout of the pane: a title, what it is about, its fields, and Cancel + the action.
+public struct SecretsSheet<Content: View>: View {
+  public let title: String
+  public var monospacedTitle: Bool = false
+  public var width: CGFloat = 460
+  /// nil: a sheet that only shows something (Done).
+  public var action: String?
+  public var canAct: Bool = true
+  public var act: () -> Void = {}
+  /// What the closing button says: in a sheet without an action "Done" unless given ("Cancel" while a sign-in runs);
+  /// next to an action "Cancel" unless given ("Close" next to Start Again, once a sign-in failed).
+  public var closeTitle: String?
+  public let close: () -> Void
+  @ViewBuilder public var content: Content
+
+  public var body: some View {
+    #if os(iOS)
+    // The iPhone's sheet: a navigation bar with the title and the buttons, the content scrolling under it at the
+    // screen's width (`width` is the Mac's).
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) { content }
+          .padding(20)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        if let action {
+          ToolbarItem(placement: .cancellationAction) { Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close) }
+          ToolbarItem(placement: .confirmationAction) { Button(action, action: act).disabled(!canAct) }
+        } else if let closeTitle {
+          ToolbarItem(placement: .cancellationAction) { Button(closeTitle, role: .cancel, action: close) }
+        } else {
+          ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
+        }
+      }
+    }
+    #else
+    VStack(alignment: .leading, spacing: 12) {
+      Text(title).font(monospacedTitle ? .headline.monospaced() : .headline).lineLimit(2)
+      content
+      HStack {
+        Spacer()
+        if let action {
+          Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close).keyboardShortcut(.cancelAction)
+          Button(action, action: act).keyboardShortcut(.defaultAction).disabled(!canAct)
+        } else if let closeTitle {
+          Button(closeTitle, role: .cancel, action: close).keyboardShortcut(.cancelAction)
+        } else {
+          Button("Done", action: close).keyboardShortcut(.defaultAction)
+        }
+      }
+    }
+    .padding(20)
+    .frame(width: width)
+    #endif
+  }
+
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    self.title = title
+    self.monospacedTitle = monospacedTitle
+    self.width = width
+    self.action = action
+    self.canAct = canAct
+    self.act = act
+    self.closeTitle = closeTitle
+    self.close = close
+    self.content = content()
+  }
+}

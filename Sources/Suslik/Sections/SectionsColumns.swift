@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// The sections in the sidebar, one item each (Inbox with its unread count, as Mail's mailboxes).
 struct SectionPlaces: View {

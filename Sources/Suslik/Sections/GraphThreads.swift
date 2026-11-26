@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: graphs
 /// His meetings as storylines: meetings with the same people about the same thing make one thread (the server merges

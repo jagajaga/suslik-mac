@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: chats.list
 /// The chats of the selected folder, newest first; while the toolbar's field has text, what it finds (FindColumn).

@@ -1,15 +1,14 @@
-import AppKit
 import SwiftUI
 import WebKit
 import SuslikKit
 
 /// The sheet of one sign-in.
-struct ConnectSheetContent: View {
-  let kind: ConnectSheet
-  let model: ConnectionsModel
-  let close: () -> Void
+public struct ConnectSheetContent: View {
+  public let kind: ConnectSheet
+  public let model: ConnectionsModel
+  public let close: () -> Void
 
-  var body: some View {
+  public var body: some View {
     switch kind {
     case .google: GoogleConnectSheet(model: model, close: close)
     // Telegram's and WhatsApp's sign-ins are their history imports: the import's sheet, on that source.
@@ -19,17 +18,23 @@ struct ConnectSheetContent: View {
     case .bot: BotConnectSheet(model: model, close: close)
     }
   }
+
+  public init(kind: ConnectSheet, model: ConnectionsModel, close: @escaping () -> Void) {
+    self.kind = kind
+    self.model = model
+    self.close = close
+  }
 }
 
 /// A sign-in's progress in its sheet: what the server says now, with a spinner while it works, its mark when it is
 /// over, and what went wrong.
-struct ConnectProgress: View {
-  let login: ConnectLogin?
-  let error: String?
+public struct ConnectProgress: View {
+  public let login: ConnectLogin?
+  public let error: String?
   /// What to say before the server has said anything.
-  var starting: String = String(localized: "Starting…")
+  public var starting: String = String(localized: "Starting…")
 
-  var body: some View {
+  public var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       if let login, login.state == .done {
         SecretsBadge(text: login.message.isEmpty ? String(localized: "Connected") : login.message, tone: .good)
@@ -51,6 +56,12 @@ struct ConnectProgress: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
+
+  public init(login: ConnectLogin?, error: String?, starting: String = String(localized: "Starting…")) {
+    self.login = login
+    self.error = error
+    self.starting = starting
+  }
 }
 
 // MARK: - Google
@@ -59,16 +70,16 @@ struct ConnectProgress: View {
 /// A Google account for Gmail and Calendar: its nickname, then Google's consent page in the system browser. Google
 /// sends the browser back to a listener of this app on 127.0.0.1 (LoopbackListener), whose code and state go to the
 /// server; the server links the account.
-struct GoogleConnectSheet: View {
-  let model: ConnectionsModel
-  let close: () -> Void
+public struct GoogleConnectSheet: View {
+  public let model: ConnectionsModel
+  public let close: () -> Void
   @State private var label = ""
   @State private var started = false
   @State private var consent: URL?
   @State private var work: Task<Void, Never>?
   @State private var listener: LoopbackListener?
 
-  var body: some View {
+  public var body: some View {
     let l = SecretsLabel.normalize(label)
     let ok = SecretsLabel.valid(l)
     let login = started ? model.logins["google"] : nil
@@ -90,7 +101,7 @@ struct GoogleConnectSheet: View {
       } else {
         ConnectProgress(login: login, error: model.errors["google"], starting: String(localized: "Opening Google's page in your browser…"))
         if login?.state == .openURL, let consent {
-          Button("Open the Page Again") { NSWorkspace.shared.open(consent) }
+          Button("Open the Page Again") { Platform.open(consent) }
         }
       }
     }
@@ -117,7 +128,7 @@ struct GoogleConnectSheet: View {
         guard let l = await model.page("google"), let url = l.url, !l.finished else { listener.stop(); return }
         expected.value = LoopbackRedirect.state(of: url)
         consent = url
-        NSWorkspace.shared.open(url)
+        Platform.open(url)
         let r = await listener.redirect()
         listener.stop()
         guard !Task.isCancelled else { return }
@@ -151,13 +162,18 @@ struct GoogleConnectSheet: View {
     listener?.stop(); listener = nil
     model.unfollow("google")
   }
+
+  public init(model: ConnectionsModel, close: @escaping () -> Void) {
+    self.model = model
+    self.close = close
+  }
 }
 
 /// The consent page's state, known only once the server answered (after the listener started).
 private final class ExpectedState: @unchecked Sendable {
   private let lock = NSLock()
   private var v: String?
-  var value: String? {
+  public var value: String? {
     get { lock.withLock { v } }
     set { lock.withLock { v = newValue } }
   }
@@ -168,36 +184,34 @@ private final class ExpectedState: @unchecked Sendable {
 // feature: connect.whatsapp
 /// Google's sign-in page in a web view with a fresh cookie store that lives in memory only; hands over the
 /// `oauth_token` cookie once Google sets it, then empties the store.
-struct GoogleSignInView: NSViewRepresentable {
-  let url: URL
-  let token: @MainActor (String) -> Void
+@MainActor public struct GoogleSignInView {
+  public let url: URL
+  public let token: @MainActor (String) -> Void
 
-  func makeCoordinator() -> Coordinator { Coordinator(token: token) }
+  public func makeCoordinator() -> Coordinator { Coordinator(token: token) }
 
-  func makeNSView(context: Context) -> WKWebView {
+  func make(_ coordinator: Coordinator) -> WKWebView {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
     let view = WKWebView(frame: .zero, configuration: config)
-    context.coordinator.store = config.websiteDataStore
-    config.websiteDataStore.httpCookieStore.add(context.coordinator)
+    coordinator.store = config.websiteDataStore
+    config.websiteDataStore.httpCookieStore.add(coordinator)
     view.load(URLRequest(url: url))
     return view
   }
 
-  func updateNSView(_ view: WKWebView, context: Context) {}
-
-  static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+  static func dismantle(_ view: WKWebView, coordinator: Coordinator) {
     view.stopLoading()
     coordinator.wipe()
   }
 
-  @MainActor final class Coordinator: NSObject, WKHTTPCookieStoreObserver {
+  @MainActor public final class Coordinator: NSObject, WKHTTPCookieStoreObserver {
     let token: @MainActor (String) -> Void
     var store: WKWebsiteDataStore?
     private var done = false
     init(token: @escaping @MainActor (String) -> Void) { self.token = token }
 
-    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+    public func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
       Task { @MainActor in
         guard !self.done else { return }
         let cookies = await cookieStore.allCookies()
@@ -216,6 +230,11 @@ struct GoogleSignInView: NSViewRepresentable {
       self.store = nil
     }
   }
+
+  public init(url: URL, token: @escaping @MainActor (String) -> Void) {
+    self.url = url
+    self.token = token
+  }
 }
 
 // MARK: - Telegram bot
@@ -223,13 +242,13 @@ struct GoogleSignInView: NSViewRepresentable {
 // feature: connect.bot
 /// The Telegram bot: the token @BotFather gave, then one message to the bot from his Telegram, which makes him its
 /// owner.
-struct BotConnectSheet: View {
-  let model: ConnectionsModel
-  let close: () -> Void
+public struct BotConnectSheet: View {
+  public let model: ConnectionsModel
+  public let close: () -> Void
   @State private var token = SecretEntry()
   @State private var started = false
 
-  var body: some View {
+  public var body: some View {
     let login = started ? model.logins["bot"] : model.login("bot").flatMap { $0.finished ? nil : $0 }
     let over = login?.finished ?? false
     let form = login == nil && !started
@@ -252,7 +271,7 @@ struct BotConnectSheet: View {
         Text(login?.message.isEmpty == false ? login!.message : String(localized: "Send your bot any message in Telegram: the first one makes you its owner."))
           .fixedSize(horizontal: false, vertical: true)
         HStack {
-          Button("Open \(url.lastPathComponent.isEmpty ? url.absoluteString : "@" + url.lastPathComponent) in Telegram") { NSWorkspace.shared.open(url) }
+          Button("Open \(url.lastPathComponent.isEmpty ? url.absoluteString : "@" + url.lastPathComponent) in Telegram") { Platform.open(url) }
           Spacer()
         }
         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Waiting for your message…").foregroundStyle(SecretsBadge.quietText).contrastProbe("bot waiting") }
@@ -279,4 +298,24 @@ struct BotConnectSheet: View {
     if running { Task { await model.cancel("bot") } }
     close()
   }
+
+  public init(model: ConnectionsModel, close: @escaping () -> Void) {
+    self.model = model
+    self.close = close
+  }
 }
+
+// The web view in each platform's wrapper (the page and its cookie watch are GoogleSignInView's own).
+#if os(macOS)
+extension GoogleSignInView: NSViewRepresentable {
+  public func makeNSView(context: Context) -> WKWebView { make(context.coordinator) }
+  public func updateNSView(_ view: WKWebView, context: Context) {}
+  public static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { dismantle(view, coordinator: coordinator) }
+}
+#else
+extension GoogleSignInView: UIViewRepresentable {
+  public func makeUIView(context: Context) -> WKWebView { make(context.coordinator) }
+  public func updateUIView(_ view: WKWebView, context: Context) {}
+  public static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) { dismantle(view, coordinator: coordinator) }
+}
+#endif

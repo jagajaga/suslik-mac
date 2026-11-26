@@ -7,9 +7,14 @@ import Testing
   static let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("Sources/Suslik")
 
+  /// The app's screens: the Mac app's own and the ones it shares with the iPhone app (SuslikUI).
+  static let shared = sources.deletingLastPathComponent().appendingPathComponent("SuslikUI")
+
   static func swiftFiles() -> [URL] {
-    let e = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
-    return (e?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "swift" }
+    [sources, shared].flatMap { dir -> [URL] in
+      let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)
+      return (e?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "swift" }
+    }
   }
 
   @Test func everySelectionSummaryIsTheSharedOne() throws {

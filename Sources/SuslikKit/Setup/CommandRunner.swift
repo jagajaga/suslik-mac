@@ -26,6 +26,7 @@ public struct ProcessRunner: CommandRunner {
 
   public func run(_ argv: [String], stdin: Data?, env: [String: String],
                   onLine: @escaping @Sendable (String) -> Void) async throws -> CommandResult {
+    #if os(macOS)
     guard let program = argv.first else { throw CommandError(message: String(localized: "The command is empty.")) }
     let merged = ProcessInfo.processInfo.environment.merging(env) { _, new in new }
     guard let exe = Self.resolve(program, path: merged["PATH"]) else { throw CommandError(message: String(localized: "The program to run was not found.")) }
@@ -42,7 +43,12 @@ public struct ProcessRunner: CommandRunner {
     } onCancel: { box.cancel() }
     if box.wasCancelled { throw CancellationError() }
     return result
+    #else
+    throw CommandError(message: String(localized: "The program to run was not found."))   // iOS: no child processes
+    #endif
   }
+
+  #if os(macOS)
 
   private static func runBlocking(exe: String, args: [String], env: [String: String], stdin: Data?, box: RunningProcess,
                                   onLine: @Sendable (String) -> Void) throws -> CommandResult {
@@ -111,8 +117,10 @@ public struct ProcessRunner: CommandRunner {
     }
     return nil
   }
+  #endif
 }
 
+#if os(macOS)
 /// Lets a cancelled task terminate the child, whether or not it has started yet.
 private final class RunningProcess: @unchecked Sendable {
   private let lock = NSLock()
@@ -152,3 +160,4 @@ private final class RunningProcess: @unchecked Sendable {
     return out
   }
 }
+#endif

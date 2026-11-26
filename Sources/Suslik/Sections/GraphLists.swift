@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: graphs
 /// Who is new in his life, who he drifted from, who he talks to now: three lists side by side (one at a time with a

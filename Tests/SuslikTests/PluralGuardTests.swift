@@ -113,7 +113,7 @@ import Testing
   // MARK: reading the code
 
   static func files() -> [URL] {
-    ["Sources/Suslik", "Sources/SuslikKit"].flatMap { dir -> [URL] in
+    ["Sources/Suslik", "Sources/SuslikUI", "Sources/SuslikKit"].flatMap { dir -> [URL] in
       let e = FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)
       return (e?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "swift" }
     }

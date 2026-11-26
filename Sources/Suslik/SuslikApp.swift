@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// Launch options: `--demo` runs on the in-process demo server; `--screenshot DIR` (with `--demo`) saves window
 /// captures for CI and quits; `--appearance light|dark` and `--size WxH` fix the look for those captures.
@@ -54,6 +55,7 @@ final class AppModel {
 
   init() {
     defer { AppModel.shared = self }
+    AppRun.demo = LaunchOptions.current.demo
     if LaunchOptions.current.demo {
       let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0)
       open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: backend, persistOutbox: false)

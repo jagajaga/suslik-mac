@@ -1,4 +1,6 @@
+#if canImport(Carbon)
 import Carbon
+#endif
 import Foundation
 
 // feature: search.universal
@@ -29,6 +31,7 @@ public struct KeyboardLayouts: Sendable {
   /// On the main thread: Text Input Sources is not thread-safe (two threads reading it at once abort the process) and
   /// AppKit reads it there while the user types.
   private static func load(_ ids: [String]?) -> [Layout] {
+    #if canImport(Carbon)
     let props = [kTISPropertyInputSourceType as String: kTISTypeKeyboardLayout as String]
     let list = TISCreateInputSourceList(props as CFDictionary, ids != nil)?.takeRetainedValue() as? [TISInputSource] ?? []
     var found: [Layout] = []
@@ -39,7 +42,12 @@ public struct KeyboardLayouts: Sendable {
     }
     if let ids { found.sort { (ids.firstIndex(of: $0.id) ?? 0) < (ids.firstIndex(of: $1.id) ?? 0) } }
     return found
+    #else
+    return []   // iOS: no Text Input Sources to read; no layout swaps (swaps(_:) returns []).
+    #endif
   }
+
+  #if canImport(Carbon)
 
   private static func property(_ source: TISInputSource, _ key: CFString) -> AnyObject? {
     TISGetInputSourceProperty(source, key).map { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() }
@@ -70,6 +78,7 @@ public struct KeyboardLayouts: Sendable {
     }
     return Layout(id: id, chars: chars, keys: keys)
   }
+  #endif
 
   /// `word` as the same keys type it in each other layout, when all of it was typed in one layout: lower case,
   /// without the word itself; [] with a single layout.

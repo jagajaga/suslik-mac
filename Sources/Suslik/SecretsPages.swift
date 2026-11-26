@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 private func when(_ t: TimeInterval?) -> String {
   guard let t else { return "" }

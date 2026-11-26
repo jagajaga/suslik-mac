@@ -3,6 +3,7 @@ import CryptoKit
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// A software key for the pictures (the app's MacKey would reach the Keychain and the Secure Enclave).

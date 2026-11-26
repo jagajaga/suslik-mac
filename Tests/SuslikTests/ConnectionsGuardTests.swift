@@ -34,7 +34,7 @@ import Testing
     #expect(own.isEmpty, "Use SecretsBadge, SecretsSheet or PairQR:\n\(own.joined(separator: "\n"))")
     // Every sheet is a SecretsSheet: Google's and the bot's, and Import My History (Telegram's and WhatsApp's rows open
     // it on their source); the Telegram code is a PairQR.
-    let all = files.flatMap(\.1).joined(separator: "\n").components(separatedBy: "\nstruct ")
+    let all = files.flatMap(\.1).joined(separator: "\n").replacingOccurrences(of: "\npublic struct ", with: "\nstruct ").components(separatedBy: "\nstruct ")
     let sheets = all.filter { $0.contains("ConnectSheet: View") || $0.hasPrefix("HistoryImportSheet: View") }
     #expect(sheets.count == 3, "Google, the bot, Import My History")
     for s in sheets { #expect(s.contains("SecretsSheet("), "\(s.prefix(30)) uses SecretsSheet") }

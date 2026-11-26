@@ -4,10 +4,11 @@ import PackageDescription
 let package = Package(
   name: "Suslik",
   defaultLocalization: "en",
-  platforms: [.macOS(.v26)],
+  platforms: [.macOS(.v26), .iOS(.v26)],
   products: [
     .executable(name: "Suslik", targets: ["Suslik"]),
     .library(name: "SuslikKit", targets: ["SuslikKit"]),
+    .library(name: "SuslikUI", targets: ["SuslikUI"]),
   ],
   dependencies: [
     // Updates (scripts/bundle.sh copies Sparkle.framework into the app; the feed is the gateway's /app/mac/appcast.xml).
@@ -18,15 +19,18 @@ let package = Package(
   targets: [
     // Gateway client, models, live events, outbox, markdown: no UI, unit-tested.
     .target(name: "SuslikKit"),
+    // The screens and pieces both apps show (SwiftUI, macOS and iOS): written once, platform differences in small
+    // adapters (Platform.swift). The iPhone app (iOS/) is a shell around them.
+    .target(name: "SuslikUI", dependencies: ["SuslikKit"]),
     // The macOS app (SwiftUI).
     // Localizable.xcstrings: English and Russian (scripts/strings-ru.py), copied into Suslik.app by scripts/bundle.sh.
-    .executableTarget(name: "Suslik", dependencies: ["SuslikKit", .product(name: "Sparkle", package: "Sparkle"),
+    .executableTarget(name: "Suslik", dependencies: ["SuslikKit", "SuslikUI", .product(name: "Sparkle", package: "Sparkle"),
                                                      .product(name: "TGUIKit", package: "TGUIKit")], resources: [.process("Resources")]),
     // End-to-end check of the client against a real gateway (a throwaway test account).
     .executableTarget(name: "SuslikCheck", dependencies: ["SuslikKit"]),
     // Fixtures: read by path (#filePath); the meeting-export golden files are shared with the Android app's tests.
     .testTarget(name: "SuslikKitTests", dependencies: ["SuslikKit"], exclude: ["Fixtures"]),
     // The app's own logic that needs AppKit (the chat list's row layouts): the app target, tested in place.
-    .testTarget(name: "SuslikTests", dependencies: ["Suslik", .product(name: "TGUIKit", package: "TGUIKit")]),
+    .testTarget(name: "SuslikTests", dependencies: ["Suslik", "SuslikUI", .product(name: "TGUIKit", package: "TGUIKit")]),
   ]
 )

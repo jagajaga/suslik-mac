@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: settings
 /// Suslik ▸ Settings… (⌘,): a standard macOS settings window, one tab per page (the phone's Settings pages).
@@ -34,7 +35,8 @@ struct SettingsView: View {
         if !connectionsHidden {
           Tab("Connections", systemImage: "link", value: SettingsTab.connections) {
             Group {
-              if let backend = model.store?.backend { ConnectionsSettings(backend: backend).id(model.store?.session.token) }
+              if let backend = model.store?.backend { ConnectionsSettings(backend: backend).id(model.store?.session.token)
+                .environment(\.openSecret) { SettingsRouter.shared.openSecret($0) } }
               else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
             }
             .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)

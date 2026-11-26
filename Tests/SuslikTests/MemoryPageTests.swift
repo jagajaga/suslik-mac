@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// Memory, its own place in the sidebar (feature: memory.page), drawn offscreen against the demo server: the page draws

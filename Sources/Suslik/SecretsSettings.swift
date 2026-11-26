@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: settings.secrets
 // feature: secrets.keys
@@ -149,61 +150,6 @@ enum SecretsSheetKind: Identifiable {
 
 // MARK: - Shared pieces
 
-/// The one status mark of the Secrets pane: a symbol in the state's colour and a word ("Set", "Not set", "Linked",
-/// "Required", "HIGH risk", a history import's "Importing"), as System Settings marks a state.
-struct SecretsBadge: View {
-  /// busy: under way (a history import), in the accent colour.
-  enum Tone { case good, off, warn, bad, busy }
-  let text: String
-  let tone: Tone
-  /// The name its words are measured by in `--captures` (TextContrast), when they are.
-  var probe: String?
-
-  var body: some View {
-    Label {
-      Text(text).foregroundStyle(tone == .bad ? SecretsBadge.badText : tone == .warn ? SecretsBadge.warnText : SecretsBadge.quietText)
-        .contrastProbe(probe)
-    } icon: {
-      Image(systemName: symbol).foregroundStyle(color)
-    }
-    .font(.callout).labelStyle(.titleAndIcon).lineLimit(1).fixedSize()
-  }
-
-  /// The words in orange and red, darker in the light look: the system orange on a light form was 2.3:1, under WCAG's
-  /// 4.5:1 (measured in `--captures connections`). In the dark look the system orange reads at 5.9:1 and stays; the
-  /// system red read 4.4:1 on a sheet (Telegram's reason for a failed sign-in), so it is a lighter red there.
-  static let warnText = tone(0xA85000, dark: .systemOrange)
-  static let badText = tone(0xC4211A, dark: NSColor(srgbRed: 1, green: 0.42, blue: 0.4, alpha: 1))
-  /// Second-rank words (what a row does, a hint, a footer): the system's secondary grey read 3.9:1 on a light form and
-  /// sheet, under WCAG's 4.5:1 (measured in `--captures connections`); this one reads about 5:1, the dark look's as it was.
-  static let quietText = tone(0x636363, dark: .secondaryLabelColor)
-
-  private static func tone(_ light: UInt32, dark: NSColor) -> Color {
-    let l = NSColor(srgbRed: CGFloat(light >> 16 & 0xFF) / 255, green: CGFloat(light >> 8 & 0xFF) / 255, blue: CGFloat(light & 0xFF) / 255, alpha: 1)
-    return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : l })
-  }
-
-  private var symbol: String {
-    switch tone {
-    case .good: "checkmark.circle.fill"
-    case .off: "circle.dashed"
-    case .warn: "exclamationmark.circle.fill"
-    case .bad: "exclamationmark.triangle.fill"
-    case .busy: "arrow.down.circle.fill"
-    }
-  }
-
-  private var color: Color {
-    switch tone {
-    case .good: .green
-    case .off: .secondary
-    case .warn: .orange
-    case .bad: .red
-    case .busy: .accentColor
-    }
-  }
-}
-
 /// One key of the server, wherever it is listed (API keys, a Google account's client, a Slack workspace): its name,
 /// set or not, required, its description, the last 4 characters, when and from where it last changed, and whether
 /// saving it restarts the assistant.
@@ -248,42 +194,6 @@ struct SecretKeyRow: View {
     }
     if !s.restartsAssistant { parts.append(String(localized: "saving restarts nothing")) }
     return parts.joined(separator: " · ")
-  }
-}
-
-/// The one sheet layout of the pane: a title, what it is about, its fields, and Cancel + the action.
-struct SecretsSheet<Content: View>: View {
-  let title: String
-  var monospacedTitle = false
-  var width: CGFloat = 460
-  /// nil: a sheet that only shows something (Done).
-  var action: String?
-  var canAct = true
-  var act: () -> Void = {}
-  /// What the closing button says: in a sheet without an action "Done" unless given ("Cancel" while a sign-in runs);
-  /// next to an action "Cancel" unless given ("Close" next to Start Again, once a sign-in failed).
-  var closeTitle: String?
-  let close: () -> Void
-  @ViewBuilder var content: Content
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(title).font(monospacedTitle ? .headline.monospaced() : .headline).lineLimit(2)
-      content
-      HStack {
-        Spacer()
-        if let action {
-          Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close).keyboardShortcut(.cancelAction)
-          Button(action, action: act).keyboardShortcut(.defaultAction).disabled(!canAct)
-        } else if let closeTitle {
-          Button(closeTitle, role: .cancel, action: close).keyboardShortcut(.cancelAction)
-        } else {
-          Button("Done", action: close).keyboardShortcut(.defaultAction)
-        }
-      }
-    }
-    .padding(20)
-    .frame(width: width)
   }
 }
 

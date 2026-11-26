@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
+import SuslikUI
 
 // feature: deeplinks
 /// suslik:// links from other apps, notifications, the bot's inbox and replies: Settings opens here, everything else

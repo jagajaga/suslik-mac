@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// Settings ▸ Connections drawn offscreen against the demo server: the page at the settings window's width and a wider

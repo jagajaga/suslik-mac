@@ -265,7 +265,7 @@ import SuslikKit
 /// options or answer (a copy styled on its own is what the owner finds left behind). feature: chat.cards
 @Suite struct CardComponentGuardTests {
   @Test func oneCardView() throws {
-    let files = try SelectionSummaryGuardTests.swiftFiles().filter { $0.path.contains("/Sources/Suslik/") }
+    let files = try SelectionSummaryGuardTests.swiftFiles().filter { $0.path.contains("/Sources/Suslik/") || $0.path.contains("/Sources/SuslikUI/") }
       .map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }
     #expect(files.count > 20)
     var own: [String] = []

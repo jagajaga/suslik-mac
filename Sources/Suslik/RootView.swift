@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// What the first column shows: chats (all, or one folder), the starred messages, every file, the AI's folder
 /// suggestions, or one of the sections (Inbox, Meetings, People, Graphs, Memory, Notes, Map).

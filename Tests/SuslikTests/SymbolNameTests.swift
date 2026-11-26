@@ -10,7 +10,9 @@ import Testing
       .appendingPathComponent("Sources/Suslik")
     let pattern = try NSRegularExpression(pattern: #"(?:systemImage|systemName|systemSymbolName):\s*"([a-z0-9.]+)""#)
     var names: [String: String] = [:]
-    let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+    let files = [sources, sources.deletingLastPathComponent().appendingPathComponent("SuslikUI")].flatMap {
+      FileManager.default.enumerator(at: $0, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+    }
     for file in files where file.pathExtension == "swift" {
       let text = try String(contentsOf: file, encoding: .utf8)
       for m in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {

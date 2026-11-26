@@ -25,7 +25,7 @@ import Testing
 
   @Test func onePieceOfEach() throws {
     let files = try Self.files()
-    #expect(files.map(\.0).sorted() == ["MacKey.swift", "SecretsPages.swift", "SecretsSettings.swift"])
+    #expect(files.map(\.0).sorted() == ["MacKey.swift", "SecretsPages.swift", "SecretsPieces.swift", "SecretsSettings.swift"])
     var own: [String] = []
     var definitions = 0
     for (name, lines) in files {

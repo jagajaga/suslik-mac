@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// The memory import's status (feature: memory.import): what it says in English and Russian, from the compiled catalog
