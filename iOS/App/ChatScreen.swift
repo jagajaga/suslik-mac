@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import SuslikKit
 import SuslikUI
@@ -11,6 +12,11 @@ struct ChatScreen: View {
   let chatId: Int64
   @State private var text = ""
   @FocusState private var typing: Bool
+  /// Files put in the composer (copies in the composer's own folder, kept until the server has them). feature: chat.attach
+  @State private var files: [URL] = []
+  @State private var photos: [PhotosPickerItem] = []
+  @State private var choosingPhotos = false
+  @State private var choosingFiles = false
   /// The first reply he had not read when the chat opened: "New Messages" above it, and the chat opens there
   /// (feature: chat.reading_position).
   @State private var firstUnread: Int64?
@@ -86,10 +92,24 @@ struct ChatScreen: View {
     }
   }
 
-  private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat?.readOnly != true }
+  private var canSend: Bool {
+    (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty) && chat?.readOnly != true
+  }
 
   private var composer: some View {
-    HStack(alignment: .bottom, spacing: 8) {
+    VStack(alignment: .leading, spacing: 8) {
+      if !files.isEmpty { ComposerFilesRow(files: $files) }
+      HStack(alignment: .bottom, spacing: 8) {
+      // feature: chat.attach
+      Menu {
+        Button { choosingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+        Button { choosingFiles = true } label: { Label("Files", systemImage: "folder") }
+      } label: {
+        Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(.secondary)
+          .frame(width: 36, height: 36)
+          .background(Circle().fill(Color(uiColor: .secondarySystemBackground)))
+      }
+      .accessibilityLabel("Attach")
       TextField("Message", text: $text, axis: .vertical)
         .lineLimit(1...6)
         .focused($typing)
@@ -103,18 +123,73 @@ struct ChatScreen: View {
       }
       .disabled(!canSend)
       .accessibilityLabel("Send")
+      }
     }
     .padding(.horizontal, 12).padding(.vertical, 8)
     .background(.bar)
+    .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: PendingSend.maxFiles, matching: .any(of: [.images, .videos]))
+    .onChange(of: photos) { _, items in
+      guard !items.isEmpty else { return }
+      photos = []
+      Task { files += await Self.copies(of: items) }
+    }
+    .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+      guard case .success(let urls) = result else { return }
+      for u in urls {
+        let open = u.startAccessingSecurityScopedResource()
+        defer { if open { u.stopAccessingSecurityScopedResource() } }
+        if let copy = try? ComposerFiles.standard.copy(u) { files.append(copy) }
+      }
+    }
+  }
+
+  /// The picked photos as files in the composer's folder (what the outbox uploads), in the order picked.
+  private static func copies(of items: [PhotosPickerItem]) async -> [URL] {
+    var out: [URL] = []
+    for item in items {
+      guard let data = try? await item.loadTransferable(type: Data.self), let folder = try? ComposerFiles.standard.newFolder() else { continue }
+      let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+      let url = folder.appendingPathComponent("Photo.\(ext)")
+      if (try? data.write(to: url)) != nil { out.append(url) }
+    }
+    return out
   }
 
   private func send() {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !t.isEmpty else { return }
-    text = ""
+    guard !t.isEmpty || !files.isEmpty else { return }
+    let sending = files
+    text = ""; files = []
     store.drafts.remove(chatId)
-    // The outbox keeps it until the server has it (offline too), idempotent per clientId.
-    store.send(chatId: chatId, text: t)
+    // The outbox keeps it until the server has it (offline too), idempotent per clientId; the files upload first.
+    store.send(chatId: chatId, text: t, files: sending)
+  }
+}
+
+// iOS only: the files waiting in the iPhone's composer, a removable tile each (the Mac's composer is AppKit's).
+struct ComposerFilesRow: View {
+  @Binding var files: [URL]
+
+  var body: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        ForEach(files, id: \.self) { f in
+          HStack(spacing: 6) {
+            if let image = UIImage(contentsOfFile: f.path) {
+              Image(uiImage: image).resizable().scaledToFill().frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            } else {
+              Image(systemName: "doc").frame(width: 36, height: 36)
+            }
+            Text(f.lastPathComponent).font(.caption).lineLimit(1).frame(maxWidth: 120, alignment: .leading)
+            Button { files.removeAll { $0 == f } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+              .buttonStyle(.plain).accessibilityLabel("Remove \(f.lastPathComponent)")
+          }
+          .padding(.horizontal, 8).padding(.vertical, 4)
+          .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
+        }
+      }
+    }
   }
 }
 

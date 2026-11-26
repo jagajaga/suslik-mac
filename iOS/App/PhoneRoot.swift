@@ -2,43 +2,60 @@ import SwiftUI
 import SuslikKit
 import SuslikUI
 
-/// The iPhone's places, one tab each.
-enum PhoneTab: String, Hashable { case chats, memory, settings }
+/// The iPhone's bottom row: Chats, Files, Meetings (the owner's). Everything else is one tap away in the menu.
+enum PhoneTab: String, Hashable { case chats, files, meetings }
 
-// iOS only: the iPhone's top level is a tab bar (the Mac's is a sidebar in one window, Android's a drawer).
+/// Every other place, as Android's side menu lists them; the menu opens from Суслик's picture at the top left of every
+/// tab (feature: settings.root).
+enum PhonePlace: String, Hashable, CaseIterable, Identifiable {
+  case memory, inbox, favourites, people, graphs, notes, settings
+  var id: String { rawValue }
+}
+
+// iOS only: the iPhone's top level is a tab bar with a menu for the rest (the Mac's is a sidebar in one window,
+// Android's a side menu); the screens in it are the shared ones or say why not.
 struct PhoneRoot: View {
   let model: PhoneModel
   @Bindable var store: Store
   @State private var tab: PhoneTab
-  @State private var chatPath: [Int64]
-  @State private var settingsPath: [SettingsPage]
+  @State private var chatPath: [Int64] = []
+  @State private var menu: Bool
+  @State private var menuPath = NavigationPath()
 
   init(model: PhoneModel, store: Store) {
     self.model = model
     self.store = store
-    let screen = PhoneLaunch.current.screen
-    _tab = State(initialValue: screen == "memory" ? .memory : (screen == "settings" || screen == "connections") ? .settings : .chats)
-    _chatPath = State(initialValue: [])
-    _settingsPath = State(initialValue: screen == "connections" ? [.connections] : [])
+    let screen = PhoneLaunch.current.screen ?? ""
+    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" ? .meetings : .chats)
+    let place = PhonePlace(rawValue: screen == "connections" ? "settings" : screen)
+    _menu = State(initialValue: screen == "menu" || place != nil)
+    var path = NavigationPath()
+    if let place { path.append(place) }
+    if screen == "connections" { path.append(SettingsPage.connections) }
+    _menuPath = State(initialValue: path)
   }
 
   var body: some View {
+    let _ = LaunchTiming.mark("root")
     TabView(selection: $tab) {
       Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: PhoneTab.chats) {
         NavigationStack(path: $chatPath) {
           ChatsScreen(store: store, path: $chatPath)
             .navigationDestination(for: Int64.self) { id in ChatScreen(store: store, chatId: id) }
+            .toolbar { menuButton }
         }
       }
       .badge(store.unreadChats.count)
-      Tab("Memory", systemImage: "brain", value: PhoneTab.memory) {
-        NavigationStack {
-          MemoryScreen(store: store) { settingsPath = [.connections]; tab = .settings }
-        }
+      Tab("Files", systemImage: "folder", value: PhoneTab.files) {
+        NavigationStack { FilesScreen(store: store).toolbar { menuButton } }
       }
-      Tab("Settings", systemImage: "gearshape", value: PhoneTab.settings) {
-        NavigationStack(path: $settingsPath) { SettingsScreen(model: model, store: store, path: $settingsPath) }
+      Tab("Meetings", systemImage: "waveform", value: PhoneTab.meetings) {
+        NavigationStack { MeetingsScreen(store: store).toolbar { menuButton } }
       }
+    }
+    .sheet(isPresented: $menu) {
+      PhoneMenu(model: model, store: store, path: $menuPath) { menu = false }
+        .presentationDetents([.large])
     }
     .task {
       // The captures open a chat straight away (the demo's first).
@@ -47,5 +64,121 @@ struct PhoneRoot: View {
         if let first = store.chats.first { chatPath = [first.id] }
       }
     }
+  }
+
+  @ToolbarContentBuilder private var menuButton: some ToolbarContent {
+    ToolbarItem(placement: .topBarLeading) {
+      Button { menuPath = NavigationPath(); menu = true } label: { BrandMark(size: 30) }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Menu")
+    }
+  }
+}
+
+// iOS only: the iPhone's menu of every other place (Android's side menu), a sheet that opens from every tab.
+struct PhoneMenu: View {
+  let model: PhoneModel
+  let store: Store
+  @Binding var path: NavigationPath
+  let close: () -> Void
+  private var feed: MemoryImportFeed { .shared }
+
+  var body: some View {
+    NavigationStack(path: $path) {
+      List {
+        Section {
+          HStack(spacing: 12) {
+            BrandMark(size: 52)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(store.session.botName).font(.headline)
+              Text(account).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+          }
+          .padding(.vertical, 4)
+        }
+        Section {
+          ForEach(PhonePlace.allCases.filter { $0 != .settings }) { p in
+            NavigationLink(value: p) { row(p) }
+          }
+        }
+        Section {
+          NavigationLink(value: PhonePlace.settings) { row(.settings) }
+        }
+      }
+      .navigationTitle("Суслик")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
+      }
+      .navigationDestination(for: PhonePlace.self) { p in destination(p) }
+    }
+  }
+
+  private var account: String {
+    let host = URLComponents(string: store.session.server)?.host ?? store.session.server
+    return store.session.ownerName.isEmpty ? host : "\(store.session.ownerName) · \(host)"
+  }
+
+  @ViewBuilder private func row(_ p: PhonePlace) -> some View {
+    let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil).badge : 0
+    HStack {
+      Label(p.title, systemImage: p.symbol)
+      Spacer()
+      if !p.onIPhone { Text("Soon").font(.caption).foregroundStyle(.secondary) }
+      if attention > 0 { Text("\(attention)").font(.caption.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(.red)) }
+    }
+  }
+
+  @ViewBuilder private func destination(_ p: PhonePlace) -> some View {
+    switch p {
+    case .memory: MemoryScreen(store: store) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
+    case .inbox: InboxScreen(store: store)
+    case .favourites: FavouritesScreen(store: store)
+    case .settings: SettingsScreen(model: model, store: store)
+    case .people, .graphs, .notes: ComingScreen(place: p)
+    }
+  }
+}
+
+extension PhonePlace {
+  var title: String {
+    switch self {
+    case .memory: String(localized: "Memory")
+    case .inbox: String(localized: "Inbox")
+    case .favourites: String(localized: "Favourites")
+    case .people: String(localized: "People")
+    case .graphs: String(localized: "Graphs")
+    case .notes: String(localized: "Notes")
+    case .settings: String(localized: "Settings")
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .memory: "brain"
+    case .inbox: "tray"
+    case .favourites: "star"
+    case .people: "person.2"
+    case .graphs: "circle.hexagongrid"
+    case .notes: "doc.text"
+    case .settings: "gearshape"
+    }
+  }
+
+  /// Built on the iPhone yet (the rest say so, and where they are meanwhile).
+  var onIPhone: Bool { ![.people, .graphs, .notes].contains(self) }
+}
+
+// iOS only: a place the iPhone does not have yet, saying so (the menu lists every place Android has).
+struct ComingScreen: View {
+  let place: PhonePlace
+  var body: some View {
+    ContentUnavailableView {
+      Label(place.title, systemImage: place.symbol)
+    } description: {
+      Text("Not on the iPhone yet. It is in Suslik for Mac and on Android meanwhile.")
+    }
+    .navigationTitle(place.title)
+    .navigationBarTitleDisplayMode(.inline)
   }
 }

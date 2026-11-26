@@ -6,29 +6,35 @@
 #   scripts/ios-shots.sh OUT_DIR            (on a Mac with Xcode and the iOS simulator runtime; CI: suslik-mac)
 #
 # Env: IOS_DERIVED (build directory, default $OUT_DIR/../ios-derived), IOS_SCREENS (default: the list below),
-# IOS_DEVICES ("SE:<device type id> MAX:<device type id>"). The simulators it makes are its own (named
-# suslik-shots-<run>-<size>) and are shut down and deleted on any exit: the Mac is shared with the Mac app's CI.
+# IOS_DEVICES ("SE:<device type id> MAX:<device type id>"). Its simulators are its own, one per size and runner
+# (suslik-<size>-<runner>), kept between runs (a new one's first boot keeps the Mac busy for minutes: Spotlight and the
+# simulator's own setup) and shut down on any exit: the Mac is shared with the Mac app's CI.
 set -euo pipefail
 OUT="${1:?usage: ios-shots.sh OUT_DIR}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chat memory settings connections}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory settings connections}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
 BUNDLE=me.jagajaga.suslik.ios
-TAG="${GITHUB_RUN_ID:-local}-$$"
 made=()
 cleanup() {
   for u in "${made[@]:-}"; do
     [ -n "$u" ] || continue
     xcrun simctl shutdown "$u" >/dev/null 2>&1 || true
-    xcrun simctl delete "$u" >/dev/null 2>&1 || true
   done
 }
 trap cleanup EXIT
+# The simulator named [1] of type [2] on [3], made the first time.
+device() {
+  local u
+  u="$(xcrun simctl list devices -j | python3 -c 'import json,sys; n=sys.argv[1]; print(next((d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"]==n and d.get("isAvailable")), ""))' "$1")"
+  [ -n "$u" ] || u="$(xcrun simctl create "$1" "$2" "$3")"
+  echo "$u"
+}
 
 echo "ios-shots: building for the simulator"
 set -o pipefail
@@ -41,12 +47,13 @@ summary="$OUT/summary.txt"
 : > "$summary"
 for d in $DEVICES; do
   size="${d%%:*}"; type="${d#*:}"
-  udid="$(xcrun simctl create "suslik-shots-$TAG-$size" "$type" "$RUNTIME")"
+  udid="$(device "suslik-$size-${RUNNER_NAME:-local}" "$type" "$RUNTIME")"
   made+=("$udid")
-  xcrun simctl boot "$udid"
+  xcrun simctl boot "$udid" 2>/dev/null || true
   xcrun simctl bootstatus "$udid" -b >/dev/null
   # Fixed status bar: the same time and full bars in every picture.
   xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+  xcrun simctl uninstall "$udid" "$BUNDLE" >/dev/null 2>&1 || true
   xcrun simctl install "$udid" "$APP"
   # Cold start, measured three times (the first after install warms the caches).
   for i in 1 2 3; do
@@ -61,7 +68,9 @@ for d in $DEVICES; do
     xcrun simctl ui "$udid" appearance "$look" || true
     for s in $SCREENS; do
       xcrun simctl terminate "$udid" "$BUNDLE" >/dev/null 2>&1 || true
-      xcrun simctl launch "$udid" "$BUNDLE" -demo -screen "$s" -appearance "$look" >/dev/null
+      # "<screen>-end": the screen's list scrolled to its end.
+      extra=(); scr="$s"; case "$s" in *-end) scr="${s%-end}"; extra=(-scroll end);; esac
+      xcrun simctl launch "$udid" "$BUNDLE" -demo -screen "$scr" -appearance "$look" ${extra[@]+"${extra[@]}"} >/dev/null
       sleep 4
       xcrun simctl io "$udid" screenshot --type=png "$OUT/$size-$look-$s.png" >/dev/null
       echo "$size $look $s"

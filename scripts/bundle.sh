@@ -45,6 +45,7 @@ ditto "$FW" "$APP/Contents/Frameworks/Sparkle.framework"
 otool -l "$APP/Contents/MacOS/Suslik" | grep -q '@executable_path/../Frameworks' \
   || install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Suslik"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # made by scripts/make-icon.swift
+cp Resources/suslik-avatar.jpg "$APP/Contents/Resources/suslik-avatar.jpg"   # the brand mark (SuslikUI BrandMark)
 # The UI strings (en, ru): the compiled String Catalog, where Bundle.main looks for them.
 RES="$(dirname "$BIN")/Suslik_Suslik.bundle"
 [ -d "$RES/Contents/Resources" ] && RES="$RES/Contents/Resources"

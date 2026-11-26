@@ -8,11 +8,13 @@ struct PhoneLaunch {
   let demo: Bool
   let screen: String?
   let appearance: String?
+  /// `-scroll end`: the screen's list scrolled to its end (the captures check the last row clears the tab bar).
+  var scrollEnd = false
 
   static let current: PhoneLaunch = {
     let a = ProcessInfo.processInfo.arguments
     func value(_ k: String) -> String? { a.firstIndex(of: k).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
-    return PhoneLaunch(demo: a.contains("-demo"), screen: value("-screen"), appearance: value("-appearance"))
+    return PhoneLaunch(demo: a.contains("-demo"), screen: value("-screen"), appearance: value("-appearance"), scrollEnd: value("-scroll") == "end")
   }()
 }
 
@@ -31,6 +33,7 @@ final class PhoneModel: SignInModel {
   }
 
   init() {
+    LaunchTiming.mark("model")
     AppRun.demo = PhoneLaunch.current.demo
     if PhoneLaunch.current.demo {
       if PhoneLaunch.current.screen != "login" {
@@ -55,9 +58,11 @@ final class PhoneModel: SignInModel {
     store.drafts = Drafts(url: persist ? dir.appendingPathComponent("drafts.json") : nil)
     store.changes = PendingChanges(url: persist ? dir.appendingPathComponent("pending-changes.json") : nil)
     store.draftClock = DraftClock(url: persist ? dir.appendingPathComponent("draft-sync.json") : nil)
+    LaunchTiming.mark("backend")
     store.start()
     if persist { store.sweepComposerFiles() }
     self.store = store
+    LaunchTiming.mark("store")
   }
 
   func signIn(server: String, username: String, password: String, totp: String) async {

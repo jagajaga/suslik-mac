@@ -1,0 +1,282 @@
+import QuickLook
+import SwiftUI
+import SuslikKit
+import SuslikUI
+
+// feature: files, files.sort_search
+// iOS only: Files on the iPhone, one list grouped by date over SuslikKit's FilesModel (the Mac's FilesBrowser is a
+// table and tiles with Quick Look thumbnails in AppKit); search, the kind filter and Quick Look to open.
+struct FilesScreen: View {
+  let store: Store
+  @State private var model: FilesModel
+  @State private var preview: URL?
+  @State private var opening: String?
+
+  init(store: Store) {
+    self.store = store
+    _model = State(initialValue: FilesModel(backend: store.backend))
+  }
+
+  var body: some View {
+    List {
+      ForEach(model.groups) { g in
+        Section(g.title) {
+          ForEach(g.rows) { r in
+            Button { open(r.item) } label: { FileRowView(file: r.item, opening: opening == r.item.id) }
+              .buttonStyle(.plain)
+          }
+        }
+      }
+    }
+    .listStyle(.plain)
+    .scrollEdgeEffectStyle(.hard, for: .all)
+    .overlay {
+      if model.loading && model.items.isEmpty { ProgressView() }
+      else if !model.loading && model.groups.isEmpty {
+        if model.query.isEmpty && model.filters.isEmpty {
+          ContentUnavailableView("No Files Yet", systemImage: "folder", description: Text("Files you and Suslik send in chats show here."))
+        } else {
+          ContentUnavailableView.search(text: model.query)
+        }
+      }
+    }
+    .searchable(text: $model.query, prompt: Text("Search files"))
+    .navigationTitle("Files")
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        Menu {
+          Button { model.filters.types = [] } label: { Label("All", systemImage: model.filters.types.isEmpty ? "checkmark" : "") }
+          ForEach(FileType.kinds) { t in
+            Button {
+              if model.filters.types == [t] { model.filters.types = [] } else { model.filters.types = [t] }
+            } label: { Label(t.title, systemImage: model.filters.types == [t] ? "checkmark" : t.symbol) }
+          }
+        } label: { Image(systemName: model.filters.types.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") }
+          .accessibilityLabel("Filter")
+      }
+    }
+    .quickLookPreview($preview)
+    .refreshable { await model.reload() }
+    .task { if model.items.isEmpty { await model.reload() } }
+  }
+
+  /// Downloads it once (the shared FileCache), then Quick Look.
+  private func open(_ f: FileItem) {
+    opening = f.id
+    Task {
+      defer { opening = nil }
+      if let u = try? await FileCache.shared.url(fileId: f.fileId, name: f.name, backend: store.backend) { preview = u }
+    }
+  }
+}
+
+// iOS only: a file's row in the iPhone's list (the Mac's are table cells and tiles).
+struct FileRowView: View {
+  let file: FileItem
+  var opening = false
+
+  var body: some View {
+    HStack(spacing: 12) {
+      let type = FileType.of(mime: file.mimeType, kind: file.kind, name: file.name)
+      Image(systemName: type.symbol).font(.title3).foregroundStyle(Color.accentColor)
+        .frame(width: 40, height: 40)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.12)))
+      VStack(alignment: .leading, spacing: 2) {
+        Text(file.name).font(.body).lineLimit(1).truncationMode(.middle)
+        Text([file.chatTitle, ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file), Dates.short(file.date)]
+          .filter { !$0.isEmpty }.joined(separator: " · "))
+          .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      }
+      Spacer(minLength: 0)
+      if opening { ProgressView().controlSize(.small) }
+    }
+    .padding(.vertical, 2)
+    .contentShape(Rectangle())
+  }
+}
+
+// feature: meetings, meetings.recording
+// iOS only: the iPhone's list of meetings (the Mac's MeetingsList is a sections column); each row is the shared
+// MeetingRow, and a meeting opens its summary, key points, decisions and action items.
+struct MeetingsScreen: View {
+  let store: Store
+  @State private var recordings: [Recording]?
+  @State private var summaries: [String: String] = [:]
+  @State private var problem: String?
+  @State private var query = ""
+
+  private var shown: [Recording] {
+    let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+    guard !q.isEmpty else { return recordings ?? [] }
+    return (recordings ?? []).filter { $0.displayTitle.lowercased().contains(q) || (summaries[$0.id] ?? "").lowercased().contains(q) }
+  }
+
+  var body: some View {
+    List(shown) { r in
+      NavigationLink { RecordingScreen(store: store, recording: r) } label: {
+        MeetingRow(recording: r, summary: summaries[r.id])
+      }
+      .task { await summary(r) }
+    }
+    .listStyle(.plain)
+    .scrollEdgeEffectStyle(.hard, for: .all)
+    .overlay {
+      if recordings == nil, problem == nil { ProgressView() }
+      else if let problem, recordings == nil {
+        ContentUnavailableView("Meetings", systemImage: "waveform", description: Text(problem))
+      } else if shown.isEmpty {
+        if query.isEmpty { ContentUnavailableView("No Meetings Yet", systemImage: "waveform") } else { ContentUnavailableView.search(text: query) }
+      }
+    }
+    .searchable(text: $query, prompt: Text("Search meetings"))
+    .navigationTitle("Meetings")
+    .refreshable { await load() }
+    .task { if recordings == nil { await load() } }
+  }
+
+  private func load() async {
+    do { recordings = try await store.backend.recordings(); problem = nil }
+    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+  }
+
+  /// The row's two lines: the summary's description, fetched once per processed meeting.
+  private func summary(_ r: Recording) async {
+    guard r.done, summaries[r.id] == nil else { return }
+    summaries[r.id] = ""
+    if let d = try? await store.backend.recording(r.id) {
+      summaries[r.id] = d.description.isEmpty ? d.keyPoints.first ?? "" : d.description
+    }
+  }
+}
+
+// iOS only: one meeting on the iPhone, its summary as a page (the Mac's RecordingPage has tabs, a player and the
+// transcript in its window; those come to the iPhone with the page itself, see iOS/README.md).
+struct RecordingScreen: View {
+  let store: Store
+  let recording: Recording
+  @State private var detail: MeetingDetail?
+  @State private var problem: String?
+
+  var body: some View {
+    List {
+      Section {
+        HStack(spacing: 12) {
+          Badge(text: recording.emoji, color: MeetingLook.colors[recording.accent], size: 44, emoji: true)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(recording.displayTitle).font(.headline)
+            Text([When.listTime(recording), recording.length, detail?.place ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+              .font(.subheadline).foregroundStyle(.secondary)
+          }
+        }
+      }
+      if let d = detail {
+        if !d.description.isEmpty { Section("Summary") { Text(d.description).fixedSize(horizontal: false, vertical: true) } }
+        if !d.keyPoints.isEmpty { Section("Key Points") { ForEach(d.keyPoints, id: \.self) { Text($0) } } }
+        if !d.decisions.isEmpty { Section("Decisions") { ForEach(d.decisions, id: \.self) { Text($0) } } }
+        if !d.actions.isEmpty {
+          Section("Action Items") {
+            ForEach(Array(d.actions.enumerated()), id: \.offset) { _, a in
+              VStack(alignment: .leading, spacing: 2) {
+                Text(a.task)
+                Text([a.owner, a.due].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+              }
+            }
+          }
+        }
+        let people = d.speakers.filter { !$0.unnamed }.map(\.label)
+        if !people.isEmpty { Section("People") { Text(people.formatted(.list(type: .and))) } }
+      } else if let problem {
+        Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText) }
+      } else if recording.done {
+        Section { ProgressView().frame(maxWidth: .infinity) }
+      } else {
+        Section { Text(recording.statusText).foregroundStyle(.secondary) }
+      }
+    }
+    .navigationTitle(recording.displayTitle)
+    .navigationBarTitleDisplayMode(.inline)
+    .task {
+      guard recording.done else { return }
+      do { detail = try await store.backend.recording(recording.id) }
+      catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+    }
+  }
+}
+
+// feature: inbox
+// iOS only: the iPhone's Inbox list (the Mac's InboxView sits in its sections' columns with a Markdown reader built
+// on AppKit's text view); swipe to mark read or dismiss.
+struct InboxScreen: View {
+  let store: Store
+  @State private var items: [InboxItem]?
+  @State private var problem: String?
+
+  var body: some View {
+    List {
+      ForEach(items ?? []) { i in
+        HStack(alignment: .top, spacing: 12) {
+          Text(i.emoji).font(.title2).frame(width: 40, height: 40)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.12)))
+          VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+              Text(i.title).font(.headline.weight(i.read ? .regular : .semibold)).lineLimit(2)
+              Spacer(minLength: 4)
+              Text(Dates.short(i.createdAt)).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(Markdown.inline(i.body)).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+          }
+          if !i.read { Circle().fill(Color.accentColor).frame(width: 8, height: 8).padding(.top, 6) }
+        }
+        .padding(.vertical, 2)
+        .swipeActions(edge: .leading) {
+          if !i.read { Button { Task { try? await store.backend.inboxRead(i.id); await load() } } label: { Label("Read", systemImage: "envelope.open") }.tint(.blue) }
+        }
+        .swipeActions(edge: .trailing) {
+          Button(role: .destructive) { Task { try? await store.backend.inboxDismiss(i.id); await load() } } label: { Label("Dismiss", systemImage: "xmark") }
+        }
+      }
+    }
+    .listStyle(.plain)
+    .overlay {
+      if items == nil, problem == nil { ProgressView() }
+      else if let problem, items == nil { ContentUnavailableView("Inbox", systemImage: "tray", description: Text(problem)) }
+      else if items?.isEmpty == true { ContentUnavailableView("Nothing in Your Inbox", systemImage: "tray", description: Text("What Suslik tells you on its own shows here.")) }
+    }
+    .navigationTitle("Inbox")
+    .navigationBarTitleDisplayMode(.inline)
+    .refreshable { await load() }
+    .task { await load() }
+  }
+
+  private func load() async {
+    do { items = try await store.backend.inbox(); problem = nil }
+    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+  }
+}
+
+// feature: chat.favourites
+// iOS only: the iPhone's Favourites list (the Mac's is a place in its sidebar with its AppKit rows).
+struct FavouritesScreen: View {
+  @Bindable var store: Store
+
+  var body: some View {
+    List(store.favourites) { f in
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          Text(f.chatTitle.isEmpty ? String(localized: "Chat") : f.chatTitle).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+          Spacer()
+          Text(Dates.short(f.message.date)).font(.caption).foregroundStyle(.secondary)
+        }
+        Text(Markdown.inline(f.message.text)).lineLimit(4)
+      }
+      .padding(.vertical, 2)
+    }
+    .listStyle(.plain)
+    .overlay {
+      if store.favourites.isEmpty { ContentUnavailableView("No Favourites", systemImage: "star", description: Text("Messages you star show here.")) }
+    }
+    .navigationTitle("Favourites")
+    .navigationBarTitleDisplayMode(.inline)
+    .task { await store.loadFavourites() }
+  }
+}

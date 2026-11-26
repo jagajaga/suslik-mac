@@ -8,13 +8,12 @@ import SuslikUI
 struct SettingsScreen: View {
   let model: PhoneModel
   let store: Store
-  @Binding var path: [SettingsPage]
 
   var body: some View {
     List {
       Section {
         HStack(spacing: 12) {
-          AvatarView(avatar: Avatar(emoji: "🐹", color: "#C98A4B"), title: store.session.botName, size: 44)
+          BrandMark(size: 44)
           VStack(alignment: .leading, spacing: 2) {
             Text(store.session.ownerName.isEmpty ? String(localized: "Signed in") : store.session.ownerName).font(.headline)
             Text(URLComponents(string: store.session.server)?.host ?? store.session.server).font(.subheadline).foregroundStyle(.secondary)

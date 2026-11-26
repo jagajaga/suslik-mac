@@ -12,6 +12,8 @@ windows, menus and AppKit chat list; the iPhone's tabs and UIKit pieces). Rules:
      the Mac app (Sources/Suslik), the shared screens (Sources/SuslikUI) and the iPhone app (iOS/App), also under a
      platform prefix or suffix (PhoneX, XiOS, MacX, ...).
   3. Every view the iPhone app keeps for itself says why on the line above it: `// iOS only: <reason>`.
+  4. The brand is Суслик's picture (SuslikUI's BrandMark, from Resources/suslik-avatar.jpg), never an emoji standing in
+     for it: no 🐹 / 🐿 in the apps' code (the Mac app, SuslikUI, the iPhone app).
 
   check_shared_ui.py [--root DIR]
 """
@@ -94,11 +96,24 @@ def check_reasons(root):
     return bad
 
 
+BRAND_EMOJI = ("\U0001F439", "\U0001F43F")   # hamster, chipmunk
+
+
+def check_brand(root):
+    bad = []
+    for rel in ["Sources/Suslik", "Sources/SuslikUI", "iOS/App"]:
+        for path in swift_files(root, rel):
+            for i, line in enumerate(open(path, encoding="utf-8"), 1):
+                if any(e in line for e in BRAND_EMOJI):
+                    bad.append(f"{os.path.relpath(path, root)}:{i}: an emoji stands in for the brand mark; use BrandMark")
+    return bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = ap.parse_args().root
-    bad = check_adapters(root) + check_duplicates(root) + check_reasons(root)
+    bad = check_adapters(root) + check_duplicates(root) + check_reasons(root) + check_brand(root)
     for b in bad:
         print(b)
     if bad:

@@ -49,7 +49,7 @@ public struct LoginView<Model: SignInModel, Footer: View>: View {
   public var body: some View {
     PhoneScroll {
       VStack(spacing: 18) {
-        Text("🐹").font(.system(size: 56))
+        BrandMark(size: 84)
         Text("Suslik").font(.largeTitle.weight(.semibold))
         Text(Self.blurb).foregroundStyle(.secondary).multilineTextAlignment(.center)
         VStack(spacing: 10) {

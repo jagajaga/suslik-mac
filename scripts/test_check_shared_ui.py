@@ -64,6 +64,15 @@ class Mutants(unittest.TestCase):
         r = self.run_on("iOS/App/Tabs.swift", "// iOS only: the tab bar is the iPhone's top level\nstruct TabsShell: View {\n}\n")
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_an_emoji_for_the_brand(self):
+        r = self.run_on("Sources/SuslikUI/Extra.swift", 'let mark = Text("\U0001F439")\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("BrandMark", r.stdout)
+
+    def test_the_brand_in_the_phone_app(self):
+        r = self.run_on("iOS/App/Extra.swift", 'let a = Avatar(emoji: "\U0001F439")\n')
+        self.assertEqual(r.returncode, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

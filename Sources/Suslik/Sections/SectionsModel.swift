@@ -450,32 +450,3 @@ extension View {
     })
   }
 }
-
-/// A round picture with an emoji or initials on a colour, for rows and headers.
-struct Badge: View {
-  let text: String
-  let color: String
-  var size: CGFloat = 32
-  var emoji = false
-  var body: some View {
-    ZStack {
-      if emoji {
-        Badge.tile(size).fill((Color(hex: color) ?? .gray).opacity(0.22))
-        Text(text).font(.system(size: size * 0.52))
-      } else {
-        Circle().fill(Color(hex: color) ?? .gray)
-        Text(text).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.white)
-      }
-    }
-    .frame(width: size, height: size)
-  }
-
-  /// The shape of an emoji badge of [size] (a stack of them rings each in this shape: `selectionStackIcon(in:)`).
-  static func tile(_ size: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous) }
-
-  /// A stable colour for a person or voice id.
-  static func color(_ id: String) -> String {
-    let h = id.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
-    return MeetingLook.colors[Int(h % UInt32(MeetingLook.colors.count))]
-  }
-}

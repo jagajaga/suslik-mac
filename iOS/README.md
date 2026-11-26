@@ -34,6 +34,15 @@ top level (sidebar and windows vs. tab bar), and the session model's platform du
 on the Mac). Next to move: `DataHealthSection`, `MemoryPage` and the rest of the Memory page once the Memory branches
 in flight have landed, then the Settings pages (devices, passkeys, notifications), then Inbox, People and Meetings.
 
+## Navigation
+
+The bottom row is Chats · Files · Meetings. Every other place Android's side menu lists (Memory, Inbox, Favourites,
+People, Graphs, Notes, Settings) is in the menu that Суслик's picture opens, at the top left of every tab: one tap
+from anywhere, a sheet with the account at its top, as Android's menu has it. The places not built for the iPhone yet
+say so there ("Soon") and where they are meanwhile. The brand is Суслик's own picture (`BrandMark`, from
+`Resources/suslik-avatar.jpg`, the Android launcher's and the Mac icon's source) on the sign-in, the menu and Settings,
+on both Apple apps; `scripts/check_shared_ui.py` fails when an emoji stands in for it.
+
 ## Offline first
 
 The cache layer is SuslikKit's, shared with the Mac app: the offline-first stack (jagajaga/suslik-mac pull requests
@@ -43,8 +52,11 @@ changes queued offline with idempotency keys) lands in `Sources/SuslikKit`, and 
 Store already does: unsent messages wait in the outbox and go out when the server answers, idempotent per `clientId`.
 
 Time to first content (the chat list's rows, from the process's start), measured by `scripts/ios-shots.sh` on suslik-mac's
-simulators with the demo backend and a Debug build: about 1.1–1.3 s on a warm cold start, 2–3 s on the first launch
-after install. CI prints the numbers in each run's summary.
+simulators with the demo backend and a Debug build, with the steps on the way: about 3 s on suslik-mac (its load average
+was in the hundreds while simulators booted), of which about 2.6 s pass before the app's own code runs (the Debug build's
+launch in the simulator) and 0.4–0.7 s from the app's start to the rows (session and store 3 ms, first frame about
+100 ms, the demo's chat list about 400 ms later). Earlier runs on a quieter Mac: 1.1–1.3 s in all. CI prints each run's
+numbers and steps in its summary.
 
 ## Build, test, pictures
 
@@ -52,7 +64,7 @@ On a Mac with Xcode 27 and the iOS simulator runtime (`xcodebuild -downloadPlatf
 
 ```sh
 open iOS/Suslik.xcodeproj                 # or:
-scripts/ios-test.sh                       # unit tests on a simulator of their own (deleted after)
+scripts/ios-test.sh                       # unit tests on a simulator of its own (kept, shut down after)
 scripts/ios-shots.sh /tmp/ios-shots       # demo pictures: iPhone SE and iPhone 18 Pro Max, light and dark
 ```
 
@@ -85,7 +97,7 @@ From the feature registry (`features.yml`, the features Android has): ✅ done o
 
 **Account and chats**
 - ✅ `auth.sign_in` sign in (server, user, password, code); demo · ✅ pairing links (`suslik://pair`, landing link) with the question first
-- ✅ `chats.list` list, previews, times, unread dots, badge on the tab · ✅ `chats.new` · ✅ `chats.telegram` marked, writable
+- ✅ `chats.list` list, previews, times, unread dots, badge on the tab · ✅ the bottom row Chats · Files · Meetings, the menu for the rest · ✅ `chats.new` · ✅ `chats.telegram` marked, writable
 - ◐ `chats.search` (titles and last messages; not the server's message search) · ✅ `chats.actions` touch and hold: pin, read/unread, mute, rename (empty: Suslik names it), archive, delete; swipes for the usual ones · ✅ `chats.archive` with the archived list · ◐ `chats.picture` (shown; not regenerated)
 - ☐ `search.universal` · ☐ `chats.merge` · ☐ `chats.folders` and its suggestions, review, similar, multiselect · ☐ `chats.multiselect` · ☐ `inbox.multiselect` · ☐ `auth.passkeys`
 
@@ -93,12 +105,14 @@ From the feature registry (`features.yml`, the features Android has): ✅ done o
 - ✅ `chat.stream` live replies, catch-up, recheck · ✅ `chat.outbox` sending / failed / Resend, offline · ✅ `chat.markdown` · ✅ `chat.cards` (the shared CardView) · ✅ `chat.long_messages` · ✅ `connection.status`
 - ◐ `chat.thinking` (live steps; not the finished runs) · ◐ `chat.code` (wrapped, no viewer) · ◐ `chat.tables` (no viewer) · ◐ `chat.images` (whole; not full size) · ◐ `chat.files` (rows; no open or share) · ◐ `chat.drafts` (text) · ◐ `chat.selection.text` (system selection) · ◐ `chat.message_actions` (copy)
 - ✅ `chat.reading_position` opens at the first unread under "New Messages"
-- ☐ ☐ `chat.background_work` cards · ☐ `chat.attach` · ☐ `chat.paste` · ☐ `chat.voice` · ☐ `chat.read_aloud` · ☐ `chat.sources` · ☐ `chat.answer_row` · ☐ `chat.widgets` · ☐ `chat.reply` · ☐ `chat.mentions` · ☐ `chat.comments.selection` · ☐ `chat.selection.document` · ☐ `chat.find` · ☐ `chat.forward` · ☐ `chat.favourites` · ☐ `chats.sync.pins_favourites` (pins sync through the Store; no favourites list) · ☐ `chats.sync.drafts` · ☐ `chat.export` · ☐ `chat.text_size` · ☐ `chat.skill_notices` · ☐ `chat.meeting_context` · ☐ `chat.edit_last` · ☐ `chat.inspector`
+- ✅ `chat.attach` photos (several at once) and files from the + menu, removable before sending, uploaded through the outbox
+- ☐ ☐ `chat.background_work` cards · ☐ `chat.paste` · ☐ `chat.voice` · ☐ `chat.read_aloud` · ☐ `chat.sources` · ☐ `chat.answer_row` · ☐ `chat.widgets` · ☐ `chat.reply` · ☐ `chat.mentions` · ☐ `chat.comments.selection` · ☐ `chat.selection.document` · ☐ `chat.find` · ☐ `chat.forward` · ☐ `chat.favourites` · ☐ `chats.sync.pins_favourites` (pins sync through the Store; no favourites list) · ☐ `chats.sync.drafts` · ☐ `chat.export` · ☐ `chat.text_size` · ☐ `chat.skill_notices` · ☐ `chat.meeting_context` · ☐ `chat.edit_last` · ☐ `chat.inspector`
 
 **Memory, data, sections**
 - ✅ `memory.page` import progress, backlog, cap (Your Cap), pauses, sources with Import…, from the server's precomputed status · ◐ `cache.offline` (the outbox; the shared cache comes with suslik-mac #29–#33)
 - ◐ `graphs.debug` (each source's freshness and counts, warnings; not the issues list and its fixes)
-- ☐ `graphs` and the circles · ☐ `inbox` · ☐ `meetings`, recording page, export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills` · ☐ `files`
+- ◐ `files` and `files.sort_search` (every file by date, search, the kind filter, Quick Look; no sort, chat filter, share or zip) · ◐ `meetings` and `meetings.recording` (the shared MeetingRow, search, a meeting's summary, key points, decisions, action items, people; no transcript, player or naming yet) · ◐ `inbox` (list, unread, swipe to read or dismiss; no reply or buttons) · ◐ `chat.favourites` (the list)
+- ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills`
 
 **Settings**
 - ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `settings.devices` list and sign a device out

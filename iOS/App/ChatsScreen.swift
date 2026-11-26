@@ -44,6 +44,7 @@ struct ChatsScreen: View {
   }
 
   var body: some View {
+    ScrollViewReader { proxy in
     List {
       ForEach(shown) { chat in
         NavigationLink(value: chat.id) {
@@ -80,6 +81,14 @@ struct ChatsScreen: View {
       }
     }
     .listStyle(.plain)
+    // Rows scrolled under the bars are veiled, not read through their glass; the last one rests clear above the tab bar.
+    .scrollEdgeEffectStyle(.hard, for: .all)
+    .task {
+      guard PhoneLaunch.current.scrollEnd, !archived else { return }
+      for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+      try? await Task.sleep(for: .milliseconds(300))
+      if let last = shown.last { proxy.scrollTo(last.id, anchor: .bottom) }
+    }
     .overlay {
       if store.chats.isEmpty && store.lastError == nil && query.isEmpty && !archived {
         ProgressView()
@@ -111,6 +120,7 @@ struct ChatsScreen: View {
         Button { Task { if let c = await store.newChat() { path = [c.id] } } } label: { Image(systemName: "square.and.pencil") }
           .accessibilityLabel("New Chat")
       } }
+    }
     }
     .refreshable { await store.refresh() }
     .onChange(of: store.chats.isEmpty, initial: true) { _, empty in

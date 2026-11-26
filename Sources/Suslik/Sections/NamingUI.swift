@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: meetings.voice_naming_progress
 /// A voice change Meeting Sync works on, or has just finished, as one rounded strip above a page's content (the

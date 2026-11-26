@@ -65,36 +65,6 @@ struct MeetingsList: View {
   }
 }
 
-struct MeetingRow: View {
-  let recording: Recording
-  let summary: String?
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 10) {
-      Badge(text: recording.emoji, color: MeetingLook.colors[recording.accent], size: 36, emoji: true)
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(alignment: .firstTextBaseline) {
-          Text(recording.displayTitle).font(.headline).lineLimit(1)
-          Spacer(minLength: 4)
-          Text(When.listTime(recording)).font(.caption).foregroundStyle(.secondary)
-        }
-        HStack(alignment: .top) {
-          Text(line).font(.subheadline).foregroundStyle(recording.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).lineLimit(2)
-          Spacer(minLength: 4)
-          Text(recording.length).font(.caption).monospacedDigit().foregroundStyle(.tertiary)
-        }
-      }
-    }
-    .padding(.vertical, 4)
-  }
-
-  private var line: String {
-    if !recording.done || recording.failed { return recording.statusText }
-    if let s = summary, !s.isEmpty { return s }
-    return recording.statusText
-  }
-}
-
 /// Several meetings picked: what they are, and Ask Суслик (as Mail shows "3 messages selected").
 struct MeetingsSelection: View {
   let sections: Sections

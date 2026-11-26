@@ -4,6 +4,13 @@ import Foundation
 /// the chat list's rows, written once to Documents/first-content-ms (the captures read it with simctl).
 enum LaunchTiming {
   private static var done = false
+  private static var marks: [(String, Int)] = []
+
+  /// A step on the way (written with the total, for the captures' log): "app", "store", "root"…
+  static func mark(_ what: String) {
+    guard !done else { return }
+    marks.append((what, Int(Date().timeIntervalSince(processStart) * 1000)))
+  }
 
   static var processStart: Date {
     var info = kinfo_proc()
@@ -18,9 +25,10 @@ enum LaunchTiming {
     guard !done else { return }
     done = true
     let ms = Int(Date().timeIntervalSince(processStart) * 1000)
-    print("first-content-ms \(ms)")
+    let steps = marks.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+    print("first-content-ms \(ms) (\(steps))")
     if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-      try? Data("\(ms)\n".utf8).write(to: dir.appendingPathComponent("first-content-ms"))
+      try? Data("\(ms) (\(steps))\n".utf8).write(to: dir.appendingPathComponent("first-content-ms"))
     }
   }
 }
