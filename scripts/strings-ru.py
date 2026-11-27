@@ -40,7 +40,7 @@ RU = {
  "Disconnect %@ from %@?": "Отключить %1$@ от %2$@?",
  "Suslik stops reading it. What it already remembers stays. You can connect it again anytime.": "Суслик перестанет его читать. То, что он уже запомнил, останется. Подключить снова можно в любой момент.",
  "Unavailable": "Недоступно",
- "What each one can read is in its sheet. The assistant writes anywhere only after you approve the text.": "Что каждое из них может читать, написано в его окне. Ассистент пишет куда-либо только после того, как вы одобрите текст.",
+ "What each one can read is in its sheet.": "Что каждое из них может читать, написано в его окне.",
  "Add Your Own MCP Server": "Добавить свой MCP-сервер",
  "e.g. Linear": "например, Linear",
  "Server URL": "Адрес сервера",

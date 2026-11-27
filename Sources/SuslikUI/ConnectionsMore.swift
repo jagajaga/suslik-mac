@@ -80,7 +80,7 @@ struct MoreConnectorsSection: View {
     } header: {
       Text("More Connectors")
     } footer: {
-      Text("What each one can read is in its sheet. The assistant writes anywhere only after you approve the text.")
+      Text("What each one can read is in its sheet.")
         .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("more footer")
     }
   }

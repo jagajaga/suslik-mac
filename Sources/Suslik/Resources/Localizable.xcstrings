@@ -21589,12 +21589,12 @@
         }
       }
     },
-    "What each one can read is in its sheet. The assistant writes anywhere only after you approve the text.": {
+    "What each one can read is in its sheet.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Что каждое из них может читать, написано в его окне. Ассистент пишет куда-либо только после того, как вы одобрите текст."
+            "value": "Что каждое из них может читать, написано в его окне."
           }
         }
       }
