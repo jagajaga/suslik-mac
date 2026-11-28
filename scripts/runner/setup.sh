@@ -3,7 +3,7 @@
 # Sets up the Mac builder's GitHub runners for ci.yml. Run on that Mac as the runners' account (passwordless sudo).
 #
 #   setup.sh hooks                     installs job-hook.sh and watchdog.sh into $SUSLIK_RUNNERS/hooks and the
-#                                      watchdog's launchd job (every 5 minutes)
+#                                      watchdog's launchd job (every minute)
 #   setup.sh add NAME KIND TOKEN       a new runner NAME of KIND (below) in $SUSLIK_RUNNERS/NAME, as a launchd daemon;
 #                                      TOKEN: a registration token (gh api -X POST
 #                                      repos/<owner>/<repo>/actions/runners/registration-token --jq .token)
@@ -101,14 +101,14 @@ case "${1:-}" in
 <key>ProgramArguments</key><array><string>/bin/bash</string><string>$BASE/hooks/watchdog.sh</string></array>
 <key>UserName</key><string>$ACCOUNT</string>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>$HOME</string><key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string><key>SUSLIK_RUNNERS</key><string>$BASE</string></dict>
-<key>StartInterval</key><integer>300</integer>
+<key>StartInterval</key><integer>60</integer>
 <key>RunAtLoad</key><true/>
 </dict></plist>
 PLIST
     sudo -n install -m 644 -o root -g wheel "$tmp" "$WATCHDOG_PLIST"
     rm -f "$tmp"
     restart "$WATCHDOG_PLIST"
-    echo "setup: hooks in $BASE/hooks, watchdog every 5 min (log: $BASE/watchdog.log)"
+    echo "setup: hooks in $BASE/hooks, watchdog every minute (log: $BASE/watchdog.log)"
     ;;
   add)
     name="${2:?setup.sh add NAME KIND TOKEN}" kind="${3:?KIND}" token="${4:?TOKEN}"

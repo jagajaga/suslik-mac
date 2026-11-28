@@ -56,8 +56,8 @@ daemons of one account, set up by `scripts/runner/setup.sh`):
 | `suslik-main` | two | main's builds and tests, kept free for releases |
 
 Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
-cancelled `swift test`'s helper, an xcodebuild) and shuts down its simulators; every 5 minutes `scripts/runner/watchdog.sh`
-kills a job past every time limit (so a hung, force-cancelled job no longer keeps its runner busy), build and test
+cancelled `swift test`'s helper, an xcodebuild) and shuts down its simulators; every minute `scripts/runner/watchdog.sh`
+kills a job whose worker stalled while starting, a job past every time limit (so a hung, force-cancelled job no longer keeps its runner busy), build and test
 processes no job owns after 40 minutes, and simulators of runners with no job. Its log is `watchdog.log` in the runners'
 folder.
 
@@ -96,8 +96,8 @@ what the app is made of, the iPhone app's simulator build for it and the shared 
 (`scripts/ci-scratch.sh`), so a push compiles only what changed. A tree whose tests already passed (the same commit tree
 and compiler, in any run) is not tested again: a pull request's merge result is main's tree once it is squashed, so its
 merge publishes without running the tests a second time. On main, the bundle job builds, signs and notarizes the app
-while the tests run; the publish job (on a light runner) then only checks and uploads it, and the iPhone app is built
-after that. Every self-hosted job carries
+while the tests run; the publish job (on a light runner) then only checks and uploads it. Main does not build the
+iPhone app (its pull request did; `ios-nightly.yml` builds and tests main's every night). Every self-hosted job carries
 `if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)`:
 a pull request from a branch of this repo runs on the Mac, one from a fork never does.
 `scripts/check_workflows.py` (CI: `ci.yml`, job "guards") fails if that ever changes.

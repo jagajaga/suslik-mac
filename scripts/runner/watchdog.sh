@@ -1,6 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# The runners' watchdog (launchd, every 5 minutes, see setup.sh). What the job hook (job-hook.sh) cannot catch:
+# The runners' watchdog (launchd, every minute, see setup.sh). What the job hook (job-hook.sh) cannot catch:
+# - a job whose worker stalled while starting (its log stops after its first lines: seen on a Mac deep in swap): its
+#   worker is killed after 3 minutes, so the job fails at once instead of holding its runner to its time limit;
 # - a job past every job's time limit (the longest, crash-hunt.yml and local-setup.yml, is 90 min): its Runner.Worker and everything under it are killed,
 #   so a force-cancelled job whose worker hung no longer keeps its runner "busy";
 # - build and test processes of this account older than 40 min that no live job owns (a manual or cancelled
@@ -26,7 +28,11 @@ live=""
 for w in $(pgrep -u "$uid" -f "$base/[^/]+/bin/Runner.Worker"); do
   age=$(secs "$(ps -o etime= -p "$w" | tr -d ' ')")
   runner=$(ps -o command= -p "$w" | sed -E "s#^$base/([^/]+)/bin/.*#\1#")
-  if [ "$age" -gt 6000 ]; then
+  wlog=$(ls -t "$base/$runner/_diag/"Worker_*.log 2>/dev/null | head -1)
+  if [ "$age" -gt 180 ] && [ -n "$wlog" ] && [ "$(wc -l < "$wlog")" -lt 10 ]; then
+    say "runner $runner: its worker stalled while starting ($((age / 60)) min): killing it"
+    kill -KILL $(tree "$w") 2>/dev/null
+  elif [ "$age" -gt 6000 ]; then
     say "runner $runner: job running for $((age / 60)) min, past every time limit: killing its worker"
     kill -KILL $(tree "$w") 2>/dev/null
   else
