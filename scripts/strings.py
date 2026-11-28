@@ -67,6 +67,8 @@ def en(one, other): return {"one": one, "other": other}
 SUBS = {
  "The first %lld of %lld rows. Open in… shows them all.": {
    "en": ("The first %1$lld of %#@rows@. Open in… shows them all.", {"rows": (2, en("%arg row", "%arg rows"))})},
+ "Remove %lld episodes of %@ from memory?": {
+   "en": ("Remove %#@episodes@ of %2$@ from memory?", {"episodes": (1, en("%arg episode", "%arg episodes"))})},
  "%@ backup is %lld days behind": {
    "en": ("%1$@ backup is %#@days@", {"days": (2, en("%arg day behind", "%arg days behind"))})},
  "%@ (%lld chats) goes into %@ (%lld chats). Its chats stay in their other folders.": {

@@ -1,0 +1,642 @@
+import Foundation
+import Observation
+
+// feature: memory.sources
+/// Each data source's setup, as the Memory page's Data health opens it (GET /api/v1/memory/sources, docs/API.md "Memory
+/// sources"): feed it into memory or not, from when, its priority; its backup on or not; what it includes (view only);
+/// why it is behind and the one fix; its sign-in; removing it from memory. A source shows only what it says it offers:
+/// a part that is null is not drawn, a switch that is null is not offered. The numbers are the server's, cached: the app
+/// never counts or waits for a count.
+public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
+  /// graph: fed into the knowledge graph; direct: read by Suslik directly, never fed; other: namespaces of no source.
+  public enum Kind: String, Sendable, Codable { case graph, direct, other }
+  public enum Priority: String, Sendable, CaseIterable, Codable { case high, normal, low }
+  public enum Action: String, Sendable, CaseIterable, Codable, CodingKeyRepresentable { case backupNow = "backup-now", feedNow = "feed-now", remove }
+
+  /// A job's last run.
+  public struct Run: Equatable, Sendable, Codable {
+    public var at: Date?
+    public var ok: Bool
+    public var running: Bool
+    public var message: String
+    public init(at: Date?, ok: Bool = true, running: Bool = false, message: String = "") {
+      self.at = at; self.ok = ok; self.running = running; self.message = message
+    }
+    init?(_ j: J) {
+      guard j.exists else { return nil }
+      self.init(at: j["at"].double.map { Date(timeIntervalSince1970: $0) }, ok: j["ok"].bool ?? true, running: j["running"].bool ?? false,
+                message: j["message"].str ?? "")
+    }
+    /// It ran and failed (not one running now).
+    public var failed: Bool { !ok && !running }
+  }
+
+  public struct Memory: Equatable, Sendable, Codable {
+    /// nil: fed by hand, no switch.
+    public var on: Bool?
+    /// "YYYY-MM-DD": only days from then on are fed; nil: everything.
+    public var since: String?
+    public var sinceOffered: Bool
+    /// nil: not offered.
+    public var priority: Priority?
+    /// The source of a higher priority it waits for.
+    public var waitsFor: String?
+    public var schedule: String
+    public var lastRun: Run?
+    public var canFeedNow: Bool
+    public var canRemove: Bool
+    public init(on: Bool?, since: String? = nil, sinceOffered: Bool = false, priority: Priority? = nil, waitsFor: String? = nil,
+                schedule: String = "", lastRun: Run? = nil, canFeedNow: Bool = false, canRemove: Bool = false) {
+      self.on = on; self.since = since; self.sinceOffered = sinceOffered; self.priority = priority; self.waitsFor = waitsFor
+      self.schedule = schedule; self.lastRun = lastRun; self.canFeedNow = canFeedNow; self.canRemove = canRemove
+    }
+    init(_ j: J) {
+      self.init(on: j["on"].bool, since: j["since"].str, sinceOffered: j["sinceOffered"].bool ?? false,
+                priority: j["priority"].str.flatMap(Priority.init(rawValue:)), waitsFor: j["waitsFor"].str, schedule: j["schedule"].str ?? "",
+                lastRun: Run(j["lastRun"]), canFeedNow: j["canFeedNow"].bool ?? false, canRemove: j["canRemove"].bool ?? false)
+    }
+    /// Something to draw in the Memory part besides removing (Notes, fed by hand, has nothing: its notes say so).
+    public var hasSettings: Bool {
+      on != nil || sinceOffered || priority != nil || !schedule.isEmpty || lastRun != nil || canFeedNow || waitsFor != nil
+    }
+  }
+
+  /// WhatsApp: a phone whose Google Drive backup is read.
+  public struct Phone: Equatable, Sendable, Identifiable, Codable {
+    public var phone: String
+    public var backupDate: String?
+    public var needsKey: Bool
+    public var id: String { phone }
+    public init(phone: String, backupDate: String?, needsKey: Bool) { self.phone = phone; self.backupDate = backupDate; self.needsKey = needsKey }
+  }
+
+  public struct Backup: Equatable, Sendable, Codable {
+    /// backup | sync: the apps' word for it.
+    public var word: String
+    public var on: Bool
+    public var schedule: String
+    public var lastRun: Run?
+    /// The newest backed-up day ("YYYY-MM-DD"), when the job knows it.
+    public var newest: String?
+    public var canRunNow: Bool
+    public var phones: [Phone]
+    /// Gmail: the accounts backed up.
+    public var accounts: [String]
+    public init(word: String = "backup", on: Bool = true, schedule: String = "", lastRun: Run? = nil, newest: String? = nil, canRunNow: Bool = false,
+                phones: [Phone] = [], accounts: [String] = []) {
+      self.word = word; self.on = on; self.schedule = schedule; self.lastRun = lastRun; self.newest = newest; self.canRunNow = canRunNow
+      self.phones = phones; self.accounts = accounts
+    }
+    init(_ j: J) {
+      self.init(word: j["word"].str == "sync" ? "sync" : "backup", on: j["on"].bool ?? true, schedule: j["schedule"].str ?? "",
+                lastRun: Run(j["lastRun"]), newest: j["newest"].str, canRunNow: j["canRunNow"].bool ?? false,
+                phones: j["phones"].array.compactMap { p in
+                  p["phone"].str.map { Phone(phone: $0, backupDate: p["backupDate"].str, needsKey: p["needsKey"].bool ?? false) }
+                },
+                accounts: j["accounts"].array.compactMap(\.str))
+    }
+    public var isSync: Bool { word == "sync" }
+  }
+
+  /// One line of what a source includes: view only.
+  public struct Scope: Equatable, Sendable, Identifiable, Codable {
+    public struct Count: Equatable, Sendable, Codable { public var reason: String; public var threads: Int }
+    public var id: String
+    public var label: String
+    /// "" for a paragraph (Gmail's filter: its `rule` is the text).
+    public var value: String
+    public var rule: String?
+    public var items: [String]
+    /// Gmail's threads left out, by reason.
+    public var counts: [Count]
+    public init(id: String, label: String, value: String = "", rule: String? = nil, items: [String] = [], counts: [Count] = []) {
+      self.id = id; self.label = label; self.value = value; self.rule = rule; self.items = items; self.counts = counts
+    }
+    init(_ j: J) {
+      self.init(id: j["id"].string, label: j["label"].str ?? j["id"].string, value: j["value"].str ?? "", rule: j["rule"].str,
+                items: j["items"].array.compactMap(\.str),
+                counts: j["counts"].array.compactMap { c in c["reason"].str.map { Count(reason: $0, threads: c["threads"].int ?? 0) } })
+    }
+    /// The mail filter's own lines (Gmail): what is kept and what is left out, drawn as a part of their own.
+    public var isFilter: Bool { id == "filter" || id == "dropped" }
+  }
+
+  public struct Behind: Equatable, Sendable, Codable {
+    public enum Fix: String, Sendable, Codable { case memoryOn = "memory-on", backupOn = "backup-on", backupNow = "backup-now", feedNow = "feed-now" }
+    public var reason: String
+    public var text: String
+    /// The one fix that helps, and its button's words.
+    public var fix: Fix?
+    public var fixLabel: String
+    public init(reason: String, text: String, fix: Fix? = nil, fixLabel: String = "") {
+      self.reason = reason; self.text = text; self.fix = fix; self.fixLabel = fixLabel
+    }
+    init?(_ j: J) {
+      guard let text = j["text"].str else { return nil }
+      self.init(reason: j["reason"].string, text: text, fix: j["fix"]["action"].str.flatMap(Fix.init(rawValue:)), fixLabel: j["fix"]["label"].str ?? "")
+    }
+  }
+
+  /// Its sign-in in Settings ▸ Connections.
+  public struct Link: Equatable, Sendable, Codable { public var id: String; public var title: String }
+
+  /// Namespaces of no known source (`other` only).
+  public struct Namespace: Equatable, Sendable, Identifiable, Codable {
+    public var ns: String
+    public var episodes: Int
+    public var examples: [String]
+    public var detail: String
+    public var id: String { ns }
+    public init(ns: String, episodes: Int, examples: [String] = [], detail: String = "") {
+      self.ns = ns; self.episodes = episodes; self.examples = examples; self.detail = detail
+    }
+  }
+
+  /// An action asked for and its state on the host (it does it at its next minute).
+  public struct Request: Equatable, Sendable, Codable {
+    public enum State: String, Sendable, Codable { case queued, running, done, failed }
+    public var id: String
+    public var state: State
+    public var message: String
+    public var at: Date?
+    /// other's remove: the namespaces it removes.
+    public var namespaces: [String]
+    public var active: Bool { state == .queued || state == .running }
+    public init(id: String, state: State, message: String = "", at: Date? = nil, namespaces: [String] = []) {
+      self.id = id; self.state = state; self.message = message; self.at = at; self.namespaces = namespaces
+    }
+  }
+
+  public var id: String
+  public var label: String
+  public var kind: Kind
+  /// ok | stale | manual | outside | off (off: its feeding is switched off here).
+  public var status: String
+  public var how: String
+  public var episodes: Int
+  public var oldest: String?
+  public var newest: String?
+  public var memory: Memory?
+  public var backup: Backup?
+  public var scope: [Scope]
+  public var behind: Behind?
+  public var connection: Link?
+  /// A Timeline export he sends (POST /api/v1/uploads): its help.
+  public var upload: String?
+  public var notes: [String]
+  public var namespaces: [Namespace]
+  public var actions: [Action: Request]
+
+  public init(id: String, label: String, kind: Kind = .graph, status: String = "ok", how: String = "", episodes: Int = 0, oldest: String? = nil,
+              newest: String? = nil, memory: Memory? = nil, backup: Backup? = nil, scope: [Scope] = [], behind: Behind? = nil,
+              connection: Link? = nil, upload: String? = nil, notes: [String] = [], namespaces: [Namespace] = [], actions: [Action: Request] = [:]) {
+    self.id = id; self.label = label; self.kind = kind; self.status = status; self.how = how; self.episodes = episodes; self.oldest = oldest
+    self.newest = newest; self.memory = memory; self.backup = backup; self.scope = scope; self.behind = behind; self.connection = connection
+    self.upload = upload; self.notes = notes; self.namespaces = namespaces; self.actions = actions
+  }
+
+  init(_ j: J) {
+    id = j["id"].string
+    label = j["label"].str ?? j["id"].string
+    kind = j["kind"].str.flatMap(Kind.init(rawValue:)) ?? .graph
+    status = j["status"].str ?? "ok"
+    how = j["how"].str ?? ""
+    episodes = j["episodes"].int ?? 0
+    oldest = j["oldest"].str
+    newest = j["newest"].str
+    memory = j["memory"].exists ? Memory(j["memory"]) : nil
+    backup = j["backup"].exists ? Backup(j["backup"]) : nil
+    scope = j["scope"].array.map(Scope.init).filter { !$0.id.isEmpty }
+    behind = Behind(j["behind"])
+    connection = j["connection"]["id"].str.map { Link(id: $0, title: j["connection"]["title"].str ?? $0) }
+    upload = j["upload"].exists ? (j["upload"]["help"].str ?? "") : nil
+    notes = j["notes"].array.compactMap(\.str)
+    namespaces = j["namespaces"].array.compactMap { n in
+      n["ns"].str.map { Namespace(ns: $0, episodes: n["episodes"].int ?? 0, examples: n["examples"].array.compactMap(\.str), detail: n["detail"].str ?? "") }
+    }
+    var actions: [Action: Request] = [:]
+    for (k, v) in j["actions"].object {
+      guard let a = Action(rawValue: k), let s = v["state"].str.flatMap(Request.State.init(rawValue:)) else { continue }
+      actions[a] = Request(id: v["id"].string, state: s, message: v["message"].str ?? "", at: v["at"].double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil },
+                           namespaces: v["namespaces"].array.compactMap(\.str))
+    }
+    self.actions = actions
+  }
+
+  public static func parse(_ d: Data) throws -> MemorySource { MemorySource(try J.parse(d)) }
+
+  // MARK: what it offers
+
+  /// The Memory part is drawn: it is fed into memory and has something to set or say there.
+  public var showsMemory: Bool { memory?.hasSettings == true }
+  /// "Remove from Memory…": a named source with episodes in memory (the server's canRemove).
+  public var offersRemove: Bool { kind != .other && memory?.canRemove == true }
+  /// Each namespace of `other` has its own Remove.
+  public var removableNamespaces: [Namespace] { kind == .other && memory?.canRemove == true ? namespaces : [] }
+  /// The scope's lines, without the mail filter's (drawn as their own part).
+  public var included: [Scope] { scope.filter { !$0.isFilter } }
+  public var filter: [Scope] { scope.filter(\.isFilter) }
+  /// An action is queued or running: the sheet reads the source again every few seconds until it is over.
+  public var busy: Bool { actions.values.contains(where: \.active) }
+  /// The last action asked for (the one the sheet shows the state of).
+  public var lastAction: (action: Action, request: Request)? {
+    actions.max { ($0.value.at ?? .distantPast, $0.key.rawValue) < ($1.value.at ?? .distantPast, $1.key.rawValue) }.map { ($0.key, $0.value) }
+  }
+  /// A remove is under way: the rest waits.
+  public var removing: Bool { actions[.remove]?.active == true }
+}
+
+/// GET /api/v1/memory/sources.
+public struct MemorySourceList: Equatable, Sendable, Codable {
+  public var sources: [MemorySource]
+  /// When the host last wrote what it knows (its scan, every minute).
+  public var updated: Date?
+  public init(sources: [MemorySource], updated: Date? = nil) { self.sources = sources; self.updated = updated }
+
+  public static func parse(_ d: Data) throws -> MemorySourceList {
+    let j = try J.parse(d)
+    return MemorySourceList(sources: j["sources"].array.map(MemorySource.init).filter { !$0.id.isEmpty },
+                            updated: j["updated"].double.map { Date(timeIntervalSince1970: $0) })
+  }
+
+  public subscript(id: String) -> MemorySource? { sources.first { $0.id == id } }
+
+  /// The setup source a Data health source belongs to: its `catalog` when the server names it, else the catalog entry
+  /// that gathers it, else by its id (Telegram's chats and groups are Telegram, the graph's email is Gmail).
+  public func source(for health: GraphHealth.Source, catalog: [GraphHealth.CatalogEntry] = []) -> MemorySource? {
+    if let c = health.catalog, let s = self[c] { return s }
+    if let c = catalog.first(where: { $0.graphSources.contains(health.id) }), let s = self[c.id] { return s }
+    return self[Self.healthToSource[health.id] ?? health.id]
+  }
+
+  static let healthToSource = ["groups": "telegram", "wagroups": "whatsapp", "email": "gmail"]
+
+  /// The list with [s] in its place (after a change or a fresh read of one).
+  public func replacing(_ s: MemorySource) -> MemorySourceList {
+    var l = self
+    if let i = l.sources.firstIndex(where: { $0.id == s.id }) { l.sources[i] = s } else { l.sources.append(s) }
+    return l
+  }
+}
+
+/// A setting changed from the sheet: one key of PUT /api/v1/memory/sources/:id.
+public enum MemorySourceChange: Equatable, Sendable {
+  case memory(Bool), since(String?), priority(MemorySource.Priority), backup(Bool)
+
+  public var body: [String: Any] {
+    switch self {
+    case .memory(let on): ["memory": on]
+    case .since(let d): ["since": d.map { $0 as Any } ?? NSNull()]
+    case .priority(let p): ["priority": p.rawValue]
+    case .backup(let on): ["backup": on]
+    }
+  }
+
+  /// [s] as it will be once the server has it (drawn at once; the server's answer replaces it).
+  public func applied(to s: MemorySource) -> MemorySource {
+    var s = s
+    switch self {
+    case .memory(let on): s.memory?.on = on
+    case .since(let d): s.memory?.since = d
+    case .priority(let p): s.memory?.priority = p
+    case .backup(let on): s.backup?.on = on
+    }
+    return s
+  }
+}
+
+/// "YYYY-MM-DD" ↔ a day in his calendar (the server's days are calendar days, not instants).
+public enum SourceDay {
+  public static func date(_ s: String?, calendar: Calendar = .current) -> Date? {
+    guard let s else { return nil }
+    let p = s.prefix(10).split(separator: "-").compactMap { Int($0) }
+    guard p.count == 3 else { return nil }
+    return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+  }
+
+  public static func string(_ d: Date, calendar: Calendar = .current) -> String {
+    let c = calendar.dateComponents([.year, .month, .day], from: d)
+    return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
+  }
+}
+
+public extension SectionsBackend {
+  /// GET /api/v1/memory/sources: nil where the server has none (501), or for an account that is not the owner (403):
+  /// Data health then stays as it was, read-only.
+  func memorySources() async throws -> MemorySourceList? {
+    do { return try MemorySourceList.parse(try await sectionsData("GET", "api/v1/memory/sources", query: [], body: nil)) }
+    catch let e as GatewayError where [403, 404, 501].contains(e.status) { return nil }
+  }
+
+  func memorySource(_ id: String) async throws -> MemorySource {
+    try MemorySource.parse(try await sectionsData("GET", "api/v1/memory/sources/\(GraphQuery.seg(id))", query: [], body: nil))
+  }
+
+  func setMemorySource(_ id: String, _ change: MemorySourceChange) async throws -> MemorySource {
+    try MemorySource.parse(try await sectionsData("PUT", "api/v1/memory/sources/\(GraphQuery.seg(id))", query: [], body: JSONBody.data(change.body)))
+  }
+
+  /// POST …/backup-now, feed-now or remove (with the episodes he saw, and for `other` the namespaces): the source as it
+  /// is now, with the request queued.
+  func memorySourceAction(_ id: String, _ action: MemorySource.Action, episodes: Int? = nil, namespaces: [String]? = nil) async throws -> MemorySource {
+    var body: [String: Any] = [:]
+    if let episodes { body["episodes"] = episodes }
+    if let namespaces { body["namespaces"] = namespaces }
+    let j = try J.parse(try await sectionsData("POST", "api/v1/memory/sources/\(GraphQuery.seg(id))/\(action.rawValue)", query: [], body: JSONBody.data(body)))
+    return MemorySource(j["source"])
+  }
+}
+
+// MARK: offline (the owner: "all apps must be fast and work offline with cache")
+
+/// A change or an action made while the server could not be reached: sent when it can be, newest per setting.
+public struct MemorySourcePending: Codable, Equatable, Sendable {
+  public enum Kind: String, Codable, Sendable { case memory, since, priority, backup, backupNow = "backup-now", feedNow = "feed-now" }
+  public var source: String
+  public var kind: Kind
+  public var on: Bool?
+  /// since's day ("" = everything), priority's word.
+  public var text: String?
+  public var at: Date
+
+  public init(source: String, change: MemorySourceChange, at: Date = Date()) {
+    self.source = source; self.at = at
+    switch change {
+    case .memory(let v): kind = .memory; on = v
+    case .backup(let v): kind = .backup; on = v
+    case .since(let d): kind = .since; text = d ?? ""
+    case .priority(let p): kind = .priority; text = p.rawValue
+    }
+  }
+
+  /// Back Up Now or Feed Now (never Remove: it needs the server there and then).
+  public init?(source: String, action: MemorySource.Action, at: Date = Date()) {
+    switch action {
+    case .backupNow: kind = .backupNow
+    case .feedNow: kind = .feedNow
+    case .remove: return nil
+    }
+    self.source = source; self.at = at
+  }
+
+  public var key: String { "\(source):\(kind.rawValue)" }
+
+  public var change: MemorySourceChange? {
+    switch kind {
+    case .memory: on.map(MemorySourceChange.memory)
+    case .backup: on.map(MemorySourceChange.backup)
+    case .since: .since(text.flatMap { $0.isEmpty ? nil : $0 })
+    case .priority: text.flatMap(MemorySource.Priority.init(rawValue:)).map(MemorySourceChange.priority)
+    case .backupNow, .feedNow: nil
+    }
+  }
+
+  public var action: MemorySource.Action? { kind == .backupNow ? .backupNow : kind == .feedNow ? .feedNow : nil }
+}
+
+public extension GatewayError {
+  /// The server could not be reached (no network, or its proxy had no answer from it): what is asked is kept for later.
+  var unreachable: Bool { isNetwork || [502, 503, 504].contains(status) }
+}
+
+/// The sources as the server last said them, kept on this Mac (Application Support/Suslik/memory-sources.json; nil url
+/// keeps them in memory), so Data health and each sheet open at once, offline too; and the changes made while the server
+/// could not be reached, drawn as made and sent once it can be.
+@MainActor @Observable
+public final class MemorySourceCache {
+  /// The last answer, as the server gave it.
+  public private(set) var server: MemorySourceList?
+  /// When this Mac got it.
+  public private(set) var savedAt: Date?
+  /// The last try to reach the server failed.
+  public private(set) var offline = false
+  /// Waiting to be sent, oldest first.
+  public private(set) var pending: [MemorySourcePending] = []
+  /// A queued change the server refused once it got it, by source: its words.
+  public private(set) var refused: [String: String] = [:]
+  @ObservationIgnored private let url: URL?
+  @ObservationIgnored private var account: String?
+  @ObservationIgnored private var flushing = false
+
+  /// An answer this old is said to be ("updated 2 hours ago").
+  public static let fresh: TimeInterval = 15 * 60
+
+  struct Saved: Codable {
+    var account: String
+    var savedAt: Date?
+    var list: MemorySourceList?
+    var pending: [MemorySourcePending]
+  }
+
+  public init(url: URL?) {
+    self.url = url
+    if let url, let d = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(Saved.self, from: d) {
+      account = saved.account; savedAt = saved.savedAt; server = saved.list; pending = saved.pending
+    }
+  }
+
+  /// The account it is for (a tag, not the token): another one's sources and changes are dropped.
+  public func use(account: String) {
+    guard account != self.account else { return }
+    if self.account != nil { server = nil; savedAt = nil; pending = []; refused = [:]; offline = false }
+    self.account = account
+    save()
+  }
+
+  /// What to draw: the server's answer with the changes still on their way.
+  public var list: MemorySourceList? {
+    guard var l = server else { return nil }
+    for p in pending {
+      guard var s = l[p.source] else { continue }
+      if let c = p.change {
+        s = c.applied(to: s)
+        if case .memory(false) = c { s.status = "off" }
+      }
+      l = l.replacing(s)
+    }
+    return l
+  }
+
+  public func pending(_ source: String) -> [MemorySourcePending] { pending.filter { $0.source == source } }
+  public func isPending(_ source: String, _ kind: MemorySourcePending.Kind) -> Bool { pending.contains { $0.source == source && $0.kind == kind } }
+
+  /// Offline, or the answer is older than `fresh`: the sheet says when it is from.
+  public func dated(now: Date = Date()) -> Bool {
+    offline || savedAt.map { now.timeIntervalSince($0) > Self.fresh } == true
+  }
+
+  /// Sends what waits, then reads the sources again; offline, what is kept stays.
+  public func refresh(_ backend: SectionsBackend, now: Date = Date()) async {
+    await flush(backend)
+    do {
+      server = try await backend.memorySources()
+      savedAt = now
+      offline = false
+      save()
+    } catch let e as GatewayError where e.unreachable {
+      offline = true
+    } catch let e as GatewayError where (400..<600).contains(e.status) {
+      offline = false
+      server = nil
+      save()
+    } catch {
+      offline = true
+    }
+  }
+
+  /// Sends the changes and actions made offline, oldest first; stops at the first the server cannot be reached for.
+  public func flush(_ backend: SectionsBackend) async {
+    guard !flushing, !pending.isEmpty else { return }
+    flushing = true
+    defer { flushing = false }
+    for p in pending {
+      do {
+        let s: MemorySource
+        if let c = p.change { s = try await backend.setMemorySource(p.source, c) }
+        else if let a = p.action { s = try await backend.memorySourceAction(p.source, a) }
+        else { drop(p); continue }
+        drop(p)
+        update(s)
+        offline = false
+      } catch let e as GatewayError where e.unreachable {
+        offline = true
+        return
+      } catch {
+        // Refused (a source that no longer offers it, an action whose switch is off): dropped, its words kept.
+        drop(p)
+        refused[p.source] = (error as? GatewayError)?.message ?? error.localizedDescription
+      }
+    }
+  }
+
+  /// Keeps [p] to send later (a newer one of the same setting replaces it).
+  public func enqueue(_ p: MemorySourcePending) {
+    pending.removeAll { $0.key == p.key }
+    pending.append(p)
+    offline = true
+    save()
+  }
+
+  /// The server's word on one source.
+  public func update(_ s: MemorySource) {
+    guard !s.id.isEmpty else { return }
+    server = server?.replacing(s)
+    offline = false
+    save()
+  }
+
+  public func forgetRefusal(_ source: String) { refused[source] = nil }
+
+  /// The tests' and the captures' own answer.
+  public func show(_ l: MemorySourceList?, savedAt: Date? = Date(), offline: Bool = false) {
+    server = l; self.savedAt = savedAt; self.offline = offline
+  }
+
+  private func drop(_ p: MemorySourcePending) {
+    pending.removeAll { $0.key == p.key && $0.at == p.at }
+    save()
+  }
+
+  private func save() {
+    guard let url, let account else { return }
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if let d = try? JSONEncoder().encode(Saved(account: account, savedAt: savedAt, list: server, pending: pending)) {
+      try? d.write(to: url, options: .atomic)
+    }
+  }
+}
+
+/// One source's sheet: the source as last read, a change sent at once (drawn before the answer, put back if the server
+/// refuses it; kept and sent later when the server cannot be reached), the actions, and reading it again every few
+/// seconds while an action is queued or running.
+@MainActor @Observable
+public final class MemorySourceEditor {
+  public private(set) var source: MemorySource
+  /// The server's words when a change or an action failed.
+  public private(set) var failure: String?
+  /// A change or an action on its way.
+  public private(set) var sending = false
+  @ObservationIgnored let backend: SectionsBackend
+  /// The kept answer and the changes waiting for the server (nil: none kept, a change offline fails).
+  public let cache: MemorySourceCache?
+  /// How often a busy source is read again, and changes made offline are tried again.
+  @ObservationIgnored var interval: Duration = .seconds(3)
+
+  public init(source: MemorySource, backend: SectionsBackend, cache: MemorySourceCache? = nil) {
+    self.source = source; self.backend = backend; self.cache = cache
+  }
+
+  /// The server could not be reached the last time it was tried.
+  public var offline: Bool { cache?.offline ?? false }
+  public func isPending(_ k: MemorySourcePending.Kind) -> Bool { cache?.isPending(source.id, k) ?? false }
+
+  public func set(_ change: MemorySourceChange) async {
+    let before = source
+    source = change.applied(to: source)
+    sending = true
+    defer { sending = false }
+    do { take(try await backend.setMemorySource(source.id, change)) }
+    catch let e as GatewayError where e.unreachable && cache != nil {
+      // Kept, drawn as made, sent once the server answers again.
+      cache?.enqueue(MemorySourcePending(source: source.id, change: change))
+      failure = nil
+    } catch { source = before; failure = Self.words(error) }
+  }
+
+  /// The fix of "why it's behind": a switch turned on or an action asked for.
+  public func fix(_ f: MemorySource.Behind.Fix) async {
+    switch f {
+    case .memoryOn: await set(.memory(true))
+    case .backupOn: await set(.backup(true))
+    case .backupNow: await act(.backupNow)
+    case .feedNow: await act(.feedNow)
+    }
+  }
+
+  public func act(_ a: MemorySource.Action, namespaces: [String]? = nil) async {
+    if a == .remove, offline {
+      failure = String(localized: "Removing needs a connection to your server.")
+      return
+    }
+    sending = true
+    defer { sending = false }
+    let episodes = namespaces.map { ns in source.namespaces.filter { ns.contains($0.ns) }.reduce(0) { $0 + $1.episodes } } ?? source.episodes
+    do { take(try await backend.memorySourceAction(source.id, a, episodes: a == .remove ? episodes : nil, namespaces: namespaces)) }
+    catch let e as GatewayError where e.unreachable {
+      if let cache, let p = MemorySourcePending(source: source.id, action: a) { cache.enqueue(p); failure = nil }
+      else { failure = a == .remove ? String(localized: "Removing needs a connection to your server.") : Self.words(e) }
+    } catch { failure = Self.words(error) }
+  }
+
+  public func reload() async {
+    do { take(try await backend.memorySource(source.id)) }
+    catch {}  // offline: the kept answer stays
+  }
+
+  /// Every few seconds until the sheet goes: what waits is sent, a busy source is read again, and the kept answer (a
+  /// change sent by the page meanwhile) is drawn.
+  public func follow() async {
+    while !Task.isCancelled {
+      try? await Task.sleep(for: interval)
+      if Task.isCancelled { return }
+      if let cache, !cache.pending(source.id).isEmpty || cache.offline {
+        await cache.flush(backend)
+        if cache.offline, cache.pending.isEmpty { await reload() }
+        if let r = cache.refused[source.id] { failure = r; cache.forgetRefusal(source.id) }
+        if let s = cache.list?[source.id] { source = s }
+      }
+      if source.busy { await reload() }
+    }
+  }
+
+  public func dismissFailure() { failure = nil }
+
+  private func take(_ s: MemorySource) {
+    guard !s.id.isEmpty else { return }
+    cache?.update(s)
+    source = cache?.list?[s.id] ?? s
+    failure = nil
+  }
+
+  static func words(_ e: Error) -> String { (e as? GatewayError)?.message ?? e.localizedDescription }
+}

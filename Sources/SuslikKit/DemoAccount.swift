@@ -11,6 +11,8 @@ public struct DemoAccount: Sendable {
   var secrets = DemoSecrets()
   /// Settings ▸ Connections (DemoConnections.swift).
   var connect = DemoConnections()
+  /// Memory ▸ each source's setup (DemoMemorySources.swift).
+  var sources = DemoMemorySources()
   /// The Memory page's import (feature: memory.page): Gmail, as its connections have it; the captures
   /// step through the states.
   var memoryImport = MemoryImport.Demo.importingGmail

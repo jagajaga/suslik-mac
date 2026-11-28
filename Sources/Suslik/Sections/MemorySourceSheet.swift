@@ -1,0 +1,622 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import SuslikKit
+import SuslikUI
+
+// feature: memory.sources
+/// Memory ▸ Data health ▸ a source: its setup, from GET /api/v1/memory/sources (docs/API.md "Memory sources"). Only what
+/// the source says it offers is drawn: why it is behind and the one fix; feeding it into memory, from when, its priority,
+/// Feed Now; its backup or sync, Back Up Now, its phones or accounts; what it includes (view only; Gmail's mail filter as
+/// a part of its own); its sign-in in Settings ▸ Connections; a Timeline export to send; what is not offered and why; and
+/// at the bottom, apart, removing it from memory behind a confirmation that names the episodes. A change is sent at once.
+/// Built from the page's pieces only: the Settings sheet (SecretsSheet), InspectorSection and GraphCard, SecretsBadge for
+/// every state (GraphsComponentGuardTests).
+struct MemorySourceSheet: View {
+  @State var editor: MemorySourceEditor
+  /// Sends a Timeline export to the server (POST /api/v1/uploads, as a chat's attachment).
+  var upload: ((URL) async throws -> Void)?
+  /// The tallest the sheet's scrolling part grows, to fit the window it is on; infinity: no scrolling, all of it at
+  /// once (the pictures).
+  var maxHeight: CGFloat = 600
+  /// Wide enough for a line's words, its switch or choice and its value side by side (a Settings sheet is 460).
+  var width: CGFloat = 560
+  /// Reads the source again while it is open (an action under way, changes waiting): off for the pictures, whose
+  /// windows outlive them.
+  var follows = true
+  let close: () -> Void
+
+  @State private var height: CGFloat = 0
+  /// What "Remove…" asks to confirm: the whole source, or `other`'s namespaces.
+  @State private var removing: Removal?
+  /// "Remember from": the day picked, sent once he stops changing it.
+  @State private var since: Date?
+  @State private var sending: Upload?
+
+  struct Removal: Equatable {
+    var episodes: Int
+    var name: String
+    /// other: the namespace(s); nil: the whole source.
+    var namespaces: [String]?
+  }
+
+  enum Upload: Equatable { case sending, sent(String), failed(String) }
+
+  private var s: MemorySource { editor.source }
+  /// Its name as the server's catalog says it (Everything Суслик Has names it so).
+  private var name: String { s.label }
+
+  var body: some View {
+    SecretsSheet(title: name, width: width, close: close) {
+      if maxHeight.isInfinite {
+        parts
+      } else {
+        ScrollView {
+          parts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(max(height, 60), maxHeight))
+      }
+    }
+    .confirmationDialog(removeTitle, isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+      if let r = removing {
+        Button("Remove", role: .destructive) { Task { await editor.act(.remove, namespaces: r.namespaces) } }
+        Button("Cancel", role: .cancel) {}
+      }
+    } message: {
+      Text(removeMessage)
+    }
+    .task { if follows { await editor.follow() } }
+    .task(id: since) {
+      guard let since else { return }
+      try? await Task.sleep(for: .milliseconds(800))
+      if Task.isCancelled { return }
+      let day = SourceDay.string(since)
+      guard day != s.memory?.since else { return }
+      await editor.set(.since(day))
+      if editor.source.memory?.since != day { self.since = nil }   // refused: the picker shows what the server has
+    }
+  }
+
+  /// The sheet's parts, top to bottom: only what the source offers.
+  private var parts: some View {
+    VStack(alignment: .leading, spacing: MemoryPage.spacing) {
+      header
+      if let f = editor.failure {
+        Label { Text(f).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.circle") }
+          .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("source failure")
+      }
+      if let b = s.behind { behind(b) }
+      if s.showsMemory, let m = s.memory { memory(m) }
+      if let b = s.backup { backup(b) }
+      if !s.filter.isEmpty { filter }
+      if !s.included.isEmpty { included }
+      if let c = s.connection { signIn(c) }
+      if let help = s.upload { timeline(help) }
+      if !s.notes.isEmpty { notes }
+      if s.offersRemove || !s.removableNamespaces.isEmpty { dangerZone }
+    }
+    .padding(.vertical, 2)
+  }
+
+  // MARK: header
+
+  private var header: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        let b = Self.badge(s.status)
+        SecretsBadge(text: b.text, tone: b.tone, probe: "source status")
+        if let span = Self.span(s) {
+          Text(span).font(.callout).monospacedDigit().foregroundStyle(SecretsBadge.quietText).lineLimit(1).contrastProbe("source span")
+        }
+      }
+      if !s.how.isEmpty {
+        Text(s.how).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source how")
+      }
+      // Drawn from what this Mac kept: offline, or an answer that is not fresh, says when it is from.
+      if let c = editor.cache, c.dated(), let at = c.savedAt {
+        Label(c.offline ? String(localized: "Offline · updated \(Self.ago(at))") : String(localized: "Updated \(Self.ago(at))"),
+              systemImage: c.offline ? "wifi.slash" : "clock")
+          .font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("source updated")
+      }
+    }
+  }
+
+  /// "5 minutes ago", in his language.
+  static func ago(_ d: Date, now: Date = Date()) -> String {
+    let f = RelativeDateTimeFormatter()
+    f.unitsStyle = .full
+    return now.timeIntervalSince(d) < 60 ? String(localized: "just now") : f.localizedString(for: d, relativeTo: now)
+  }
+
+  /// A change made offline, on its control's line until the server has it.
+  static let waiting = String(localized: "Not sent yet: it goes once your server can be reached.")
+
+  private func detail(_ k: MemorySourcePending.Kind, _ otherwise: String?) -> String? { editor.isPending(k) ? Self.waiting : otherwise }
+
+  /// "12,345 episodes · Jan 1, 2019 – Nov 25": what is in memory (nothing for a source Suslik reads directly).
+  static func span(_ s: MemorySource) -> String? {
+    guard s.kind != .direct, s.episodes > 0 else { return nil }
+    var parts = [String(localized: "\(s.episodes) episodes")]
+    if let o = s.oldest, let n = s.newest { parts.append(o == n ? When.isoDay(o) : "\(When.isoDay(o)) – \(When.isoDay(n))") }
+    return parts.joined(separator: " · ")
+  }
+
+  /// A source's state in the words and tones of the page's cards.
+  static func badge(_ status: String, inGraph: Bool = true) -> (text: String, tone: SecretsBadge.Tone) {
+    switch status {
+    case "stale": (inGraph ? String(localized: "Behind") : String(localized: "Not in the graph yet"), .warn)
+    case "manual": (String(localized: "As written"), .off)
+    case "off": (String(localized: "Off"), .off)
+    case "outside": (String(localized: "Read directly"), .off)
+    default: (String(localized: "Up to date"), .good)
+    }
+  }
+
+  // MARK: why it's behind
+
+  private func behind(_ b: MemorySource.Behind) -> some View {
+    InspectorSection("Why It's Behind") {
+      GraphCard(padding: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+          Label { Text(b.text).fixedSize(horizontal: false, vertical: true).contrastProbe("source behind") } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+          }
+          Spacer(minLength: 8)
+          if let f = b.fix {
+            Button(Self.fixTitle(f, sync: s.backup?.isSync == true)) { Task { await editor.fix(f) } }
+              .disabled(editor.sending || s.removing)
+          }
+        }
+      }
+    }
+  }
+
+  /// The fix's button, in the app's words (the server's `label` is English only).
+  static func fixTitle(_ f: MemorySource.Behind.Fix, sync: Bool = false) -> String {
+    switch f {
+    case .memoryOn: String(localized: "Turn On Feeding")
+    case .backupOn: sync ? String(localized: "Resume the Sync") : String(localized: "Resume the Backup")
+    case .backupNow: sync ? String(localized: "Sync Now") : String(localized: "Back Up Now")
+    case .feedNow: String(localized: "Feed Now")
+    }
+  }
+
+  // MARK: memory
+
+  private func memory(_ m: MemorySource.Memory) -> some View {
+    InspectorSection("Memory") {
+      GraphCard(padding: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+          if let on = m.on {
+            SourceRow(title: String(localized: "Feed into memory"), detail: detail(.memory, on ? Self.scheduled(m.schedule) : String(localized: "Paused: what is in memory stays.")),
+                probe: "feed") {
+              Toggle(String(localized: "Feed into memory"), isOn: Binding(get: { on }, set: { v in Task { await editor.set(.memory(v)) } }))
+                .toggleStyle(.switch).labelsHidden().disabled(editor.sending || s.removing)
+            }
+          } else if !m.schedule.isEmpty {
+            SourceRow(title: String(localized: "Schedule"), probe: "feed schedule") { SourceValue(text: m.schedule) }
+          }
+          if m.sinceOffered {
+            Divider().padding(.leading, 12)
+            let fromDay = m.since != nil || since != nil
+            SourceRow(title: String(localized: "Remember from"),
+                      detail: detail(.since, fromDay ? nil : String(localized: "Everything there is.")), probe: "since") {
+              Picker(String(localized: "Remember from"), selection: Binding<Bool>(get: { fromDay }, set: { pickDay($0) })) {
+                Text("Everything").tag(false)
+                Text("From a Date").tag(true)
+              }
+              .pickerStyle(.segmented).labelsHidden().disabled(editor.sending || s.removing)
+            }
+            if fromDay {
+              HStack(alignment: .firstTextBaseline, spacing: 8) {
+                DatePicker(String(localized: "Remember from"), selection: Binding(get: { since ?? SourceDay.date(m.since) ?? Date() }, set: { since = $0 }),
+                           in: ...Date(), displayedComponents: .date)
+                  .datePickerStyle(.field).labelsHidden().fixedSize().disabled(editor.sending || s.removing)
+                Text("Days before it stay out of memory.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+                  .fixedSize(horizontal: false, vertical: true).contrastProbe("source since day")
+                Spacer(minLength: 0)
+              }
+              .padding(.horizontal, 12).padding(.bottom, 9)
+            }
+          }
+          if let p = m.priority {
+            Divider().padding(.leading, 12)
+            SourceRow(title: String(localized: "Priority"), detail: detail(.priority, String(localized: "A source waits while one of a higher priority still has history to import.")),
+                probe: "priority") {
+              Picker(String(localized: "Priority"), selection: Binding(get: { p }, set: { v in Task { await editor.set(.priority(v)) } })) {
+                Text("High").tag(MemorySource.Priority.high)
+                Text("Normal").tag(MemorySource.Priority.normal)
+                Text("Low").tag(MemorySource.Priority.low)
+              }
+              .pickerStyle(.segmented).labelsHidden().fixedSize().disabled(editor.sending || s.removing)
+            }
+          }
+          if let w = m.waitsFor {
+            Divider().padding(.leading, 12)
+            SourceRow(title: String(localized: "Waiting for \(GraphText.source(w))"), detail: String(localized: "It has a higher priority and history left to import."),
+                probe: "waits") { EmptyView() }
+          }
+          if m.lastRun != nil || m.canFeedNow || s.actions[.feedNow] != nil {
+            Divider().padding(.leading, 12)
+            SourceRow(title: String(localized: "Last fed"), detail: Self.failure(m.lastRun), failed: m.lastRun?.failed == true, probe: "fed") {
+              HStack(spacing: 10) {
+                SourceValue(text: Self.when(m.lastRun))
+                if m.canFeedNow || m.on == true {
+                  Button("Feed Now") { Task { await editor.act(.feedNow) } }
+                    .disabled(!m.canFeedNow || editor.sending || s.actions[.feedNow]?.active == true || editor.isPending(.feedNow))
+                }
+              }
+            }
+            actionLine(.feedNow)
+          }
+        }
+      }
+    }
+  }
+
+  /// "Everything", or from a day he picks (a year ago to start with, never in the future): sent once he stops changing it.
+  private func pickDay(_ fromDay: Bool) {
+    if fromDay {
+      since = Calendar.current.date(byAdding: .year, value: -1, to: Calendar.current.startOfDay(for: Date()))
+    } else {
+      since = nil
+      Task { await editor.set(.since(nil)) }
+    }
+  }
+
+  // MARK: backup
+
+  private func backup(_ b: MemorySource.Backup) -> some View {
+    InspectorSection(b.isSync ? "Sync" : "Backup") {
+      GraphCard(padding: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+          SourceRow(title: b.isSync ? String(localized: "Sync") : String(localized: "Back up"),
+              detail: detail(.backup, b.on ? Self.scheduled(b.schedule) : (b.isSync ? String(localized: "Paused: what was synced stays.") : String(localized: "Paused: what was backed up stays."))),
+              probe: "backup") {
+            Toggle(b.isSync ? String(localized: "Sync") : String(localized: "Back up"), isOn: Binding(get: { b.on }, set: { v in Task { await editor.set(.backup(v)) } }))
+              .toggleStyle(.switch).labelsHidden().disabled(editor.sending)
+          }
+          Divider().padding(.leading, 12)
+          SourceRow(title: b.isSync ? String(localized: "Last sync") : String(localized: "Last backup"), detail: Self.failure(b.lastRun), failed: b.lastRun?.failed == true,
+              probe: "backed up") {
+            HStack(spacing: 10) {
+              SourceValue(text: Self.when(b.lastRun))
+              Button(b.isSync ? String(localized: "Sync Now") : String(localized: "Back Up Now")) { Task { await editor.act(.backupNow) } }
+                .disabled(!b.canRunNow || editor.sending || s.actions[.backupNow]?.active == true || editor.isPending(.backupNow))
+            }
+          }
+          actionLine(.backupNow)
+          if let n = b.newest {
+            Divider().padding(.leading, 12)
+            SourceRow(title: String(localized: "Newest day backed up"), probe: "backup newest") { SourceValue(text: When.isoDay(n)) }
+          }
+          ForEach(b.phones) { p in
+            Divider().padding(.leading, 12)
+            SourceRow(title: String(localized: "Phone \(p.phone)"), probe: "phone \(p.phone)") {
+              if p.needsKey {
+                Text("Needs its 64-digit key").font(.callout).foregroundStyle(SecretsBadge.warnText).contrastProbe("phone \(p.phone) key")
+              } else {
+                SourceValue(text: p.backupDate.map { String(localized: "Backed up \(When.isoDay($0))") } ?? String(localized: "No backup yet"))
+              }
+            }
+          }
+          if !b.accounts.isEmpty {
+            Divider().padding(.leading, 12)
+            SourceRow(title: String(localized: "Accounts"), probe: "accounts") {
+              VStack(alignment: .trailing, spacing: 2) { ForEach(b.accounts, id: \.self) { SourceValue(text: $0) } }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // MARK: what it includes
+
+  /// Gmail's mail filter: what is kept, what is left out and why, in a part of its own.
+  private var filter: some View {
+    InspectorSection("Mail Filter") {
+      GraphCard(padding: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+          ForEach(Array(s.filter.enumerated()), id: \.element.id) { i, r in
+            if i > 0 { Divider() }
+            VStack(alignment: .leading, spacing: 6) {
+              HStack(alignment: .firstTextBaseline) {
+                Text(r.label).font(.headline).contrastProbe("filter \(r.id)")
+                Spacer(minLength: 8)
+                // per-reason counts: their total formatted as the rows are, on the rows' right edge
+                let total = r.counts.isEmpty ? r.value : r.counts.reduce(0) { $0 + $1.threads }.formatted()
+                if !total.isEmpty { Text(total).monospacedDigit().contrastProbe("filter \(r.id) value") }
+              }
+              if let rule = r.rule {
+                Text(rule).font(.callout).foregroundStyle(r.value.isEmpty ? Color.primary : SecretsBadge.quietText)
+                  .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("filter \(r.id) rule")
+              }
+              if !r.counts.isEmpty {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                  ForEach(r.counts, id: \.reason) { c in
+                    GridRow {
+                      Text(c.reason).foregroundStyle(SecretsBadge.quietText).frame(maxWidth: .infinity, alignment: .leading)
+                        .contrastProbe("filter \(r.id) \(c.reason)")
+                      Text(c.threads.formatted()).monospacedDigit().gridColumnAlignment(.trailing)
+                    }
+                  }
+                }
+                .font(.callout)
+              } else if !r.items.isEmpty {
+                ScopeItems(items: r.items)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private var included: some View {
+    InspectorSection("What's Included") {
+      GraphCard(padding: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(Array(s.included.enumerated()), id: \.element.id) { i, r in
+            if i > 0 { Divider().padding(.leading, 12) }
+            VStack(alignment: .leading, spacing: 4) {
+              HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(r.label).fixedSize(horizontal: false, vertical: true).contrastProbe("scope \(r.id)")
+                Spacer(minLength: 8)
+                if !r.value.isEmpty { SourceValue(text: When.isoDay(r.value)) }   // a day as days are written here
+              }
+              if let rule = r.rule {
+                Text(rule).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+                  .contrastProbe("scope \(r.id) rule")
+              }
+              if !r.items.isEmpty { ScopeItems(items: r.items) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+          }
+        }
+      }
+    }
+  }
+
+  // MARK: sign-in, Timeline export, notes
+
+  private func signIn(_ c: MemorySource.Link) -> some View {
+    InspectorSection("Sign-In") {
+      GraphCard(padding: 0) {
+        SourceRow(title: c.title, probe: "sign-in") {
+          Button("Open in Connections…") { SettingsRouter.shared.openConnection(c.id) }
+        }
+      }
+    }
+  }
+
+  private func timeline(_ help: String) -> some View {
+    InspectorSection("Timeline Export") {
+      GraphCard(padding: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+          if !help.isEmpty {
+            Text(help).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("timeline help")
+          }
+          HStack(alignment: .firstTextBaseline, spacing: 10) {
+            switch sending {
+            case .sending: SecretsBadge(text: String(localized: "Sending"), tone: .busy)
+            case .sent(let n): SecretsBadge(text: String(localized: "Sent \(n)"), tone: .good, probe: "timeline sent")
+            case .failed(let e): Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+            case nil: EmptyView()
+            }
+            Spacer(minLength: 8)
+            Button("Add Timeline Export…") { pickTimeline() }.disabled(upload == nil || sending == .sending)
+          }
+        }
+      }
+    }
+  }
+
+  private func pickTimeline() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.json]
+    panel.allowsMultipleSelection = false
+    panel.message = String(localized: "Choose the Timeline export from your phone.")
+    guard panel.runModal() == .OK, let url = panel.url, let upload else { return }
+    sending = .sending
+    Task {
+      do {
+        try await upload(url)
+        sending = .sent(url.lastPathComponent)
+        await editor.reload()
+      } catch {
+        sending = .failed((error as? GatewayError)?.message ?? error.localizedDescription)
+      }
+    }
+  }
+
+  private var notes: some View {
+    InspectorSection("Notes") {
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(s.notes, id: \.self) { n in
+          Text(n).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source note")
+        }
+      }
+    }
+  }
+
+  // MARK: removing
+
+  /// At the bottom, apart from the rest: removing the source (or `other`'s namespaces) from memory.
+  private var dangerZone: some View {
+    VStack(alignment: .leading, spacing: MemoryPage.spacing) {
+      Divider()
+      InspectorSection("Remove from Memory") {
+        if s.kind == .other {
+          GraphCard(padding: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+              ForEach(Array(s.removableNamespaces.enumerated()), id: \.element.id) { i, n in
+                if i > 0 { Divider().padding(.leading, 12) }
+                SourceRow(title: n.ns, detail: Self.namespaceDetail(n), monospaced: true, probe: "namespace \(n.ns)") {
+                  HStack(spacing: 10) {
+                    SourceValue(text: String(localized: "\(n.episodes) episodes"))
+                    Button("Remove…", role: .destructive) {
+                      removing = Removal(episodes: n.episodes, name: "«\(n.ns)»", namespaces: [n.ns])
+                    }
+                    .disabled(editor.sending || s.removing || editor.offline)
+                  }
+                }
+              }
+              actionLine(.remove)
+            }
+          }
+        } else {
+          GraphCard(padding: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+              SourceRow(title: String(localized: "\(s.episodes) episodes in memory"), detail: removeDetail, probe: "remove") {
+                Button("Remove from Memory…", role: .destructive) { removing = Removal(episodes: s.episodes, name: name, namespaces: nil) }
+                  .disabled(editor.sending || s.removing || editor.offline)
+              }
+              actionLine(.remove)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private var removeDetail: String {
+    // Never kept for later: removing needs the server there and then.
+    editor.offline ? String(localized: "Removing needs a connection to your server.") : s.backup != nil ? String(localized: "The backup is kept: turning feeding back on feeds it all again.")
+      : String(localized: "What it is fed from is kept.")
+  }
+
+  static func namespaceDetail(_ n: MemorySource.Namespace) -> String? {
+    let parts = [n.examples.prefix(2).map { "«\($0)»" }.joined(separator: ", "), n.detail].filter { !$0.isEmpty }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  }
+
+  private var removeTitle: String {
+    guard let r = removing else { return "" }
+    return String(localized: "Remove \(r.episodes) episodes of \(r.name) from memory?")
+  }
+
+  private var removeMessage: String {
+    guard let r = removing else { return "" }
+    if r.namespaces != nil { return String(localized: "They belong to none of your sources, so nothing feeds them again.") }
+    if s.backup != nil {
+      return String(localized: "Feeding stops; the backup is kept. Turning feeding back on feeds it all again, which takes time and AI budget.")
+    }
+    return String(localized: "Feeding stops; what it is fed from is kept. Feeding it again takes time and AI budget.")
+  }
+
+  // MARK: pieces
+
+  /// The state of [a] when it is the last action asked for (or one under way): queued, running, done or failed.
+  @ViewBuilder private func actionLine(_ a: MemorySource.Action) -> some View {
+    if let k = MemorySourcePending(source: s.id, action: a)?.kind, editor.isPending(k) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        SecretsBadge(text: String(localized: "Not sent yet"), tone: .off, probe: "action \(a.rawValue)")
+        Text("It goes once your server can be reached.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+          .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) text")
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 12).padding(.bottom, 9)
+    } else if let r = s.actions[a], r.active || s.lastAction?.action == a {
+      let b = Self.requestBadge(r.state)
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        SecretsBadge(text: b.text, tone: b.tone, probe: "action \(a.rawValue)")
+        Text(Self.requestText(r)).font(.callout).foregroundStyle(r.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
+          .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) text")
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 12).padding(.bottom, 9)
+    }
+  }
+
+  static func requestBadge(_ st: MemorySource.Request.State) -> (text: String, tone: SecretsBadge.Tone) {
+    switch st {
+    case .queued: (String(localized: "Queued"), .off)
+    case .running: (String(localized: "Running"), .busy)
+    case .done: (String(localized: "Done"), .good)
+    case .failed: (String(localized: "Failed"), .bad)
+    }
+  }
+
+  static func requestText(_ r: MemorySource.Request) -> String {
+    switch r.state {
+    case .queued: return String(localized: "Your server starts it within a minute.")
+    case .running: return r.message.isEmpty ? String(localized: "Under way on your server.") : r.message
+    case .done, .failed:
+      let at = r.at.map { When.long($0) } ?? ""
+      return [r.message, at].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+  }
+
+  /// "daily at 13:00" as the server says it (nothing when there is no job).
+  static func scheduled(_ s: String) -> String? { s.isEmpty ? nil : s.prefix(1).uppercased() + s.dropFirst() }
+
+  static func when(_ r: MemorySource.Run?) -> String {
+    guard let r else { return String(localized: "Not yet") }
+    if r.running { return String(localized: "Running now") }
+    return r.at.map { When.long($0) } ?? String(localized: "Not yet")
+  }
+
+  static func failure(_ r: MemorySource.Run?) -> String? {
+    guard let r, r.failed else { return nil }
+    return r.message.isEmpty ? String(localized: "It failed.") : String(localized: "It failed: \(r.message)")
+  }
+}
+
+/// A line of the sheet's cards: what it is (and a second line about it), and its switch, choice, value or button.
+private struct SourceRow<Trailing: View>: View {
+  let title: String
+  var detail: String?
+  var failed = false
+  var monospaced = false
+  let probe: String
+  @ViewBuilder let trailing: Trailing
+
+  var body: some View {
+    HStack(alignment: .center, spacing: 12) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(monospaced ? .body.monospaced() : .body).fixedSize(horizontal: false, vertical: true).contrastProbe("source \(probe)")
+        if let detail {
+          Text(detail).font(.callout).foregroundStyle(failed ? SecretsBadge.badText : SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("source \(probe) detail")
+        }
+      }
+      Spacer(minLength: 8)
+      // Its switch, choice or button whole; the words beside it wrap instead.
+      trailing.fixedSize()
+    }
+    .padding(.horizontal, 12).padding(.vertical, 9)
+  }
+}
+
+/// A value at a line's end, in the second rank's words.
+private struct SourceValue: View {
+  let text: String
+  var body: some View {
+    Text(text).font(.callout).monospacedDigit().foregroundStyle(SecretsBadge.quietText).lineLimit(1).fixedSize()
+  }
+}
+
+/// A scope line's list (the groups left out, the folders fed), folded until asked for.
+private struct ScopeItems: View {
+  let items: [String]
+  @State private var open = false
+  var body: some View {
+    DisclosureGroup(isExpanded: $open) {
+      VStack(alignment: .leading, spacing: 3) {
+        ForEach(items, id: \.self) { Text($0).font(.callout).textSelection(.enabled) }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.top, 4)
+    } label: {
+      Text("Which ones").font(.callout).foregroundStyle(SecretsBadge.quietText)
+    }
+  }
+}
+
+/// The sheet as an identifiable item (one editor per opening).
+struct SourceSheetID: Identifiable {
+  let editor: MemorySourceEditor
+  var id: ObjectIdentifier { ObjectIdentifier(editor) }
+}

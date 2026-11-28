@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import SuslikKit
 
@@ -299,6 +300,11 @@ public final class MemoryImportFeed {
   /// The connections, for the Memory page's sources (their history, the keys they lack); nil on a server without
   /// them, or for an account that is not the owner.
   public private(set) var connections: Connections?
+  /// Each source's setup (feature: memory.sources), kept on this Mac with the changes made offline: what Data
+  /// health's cards open, at once and offline too. Its list is nil on a server without it (501) or for an account that
+  /// is not the owner, where Data health stays read-only.
+  public private(set) var sourceCache = MemorySourceCache(url: nil)
+  public var sources: MemorySourceList? { sourceCache.list }
   @ObservationIgnored private var account: String?
   /// How fresh the Memory page is (the one indicator). feature: offline.cache
   public let freshness = Freshness()
@@ -309,7 +315,13 @@ public final class MemoryImportFeed {
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
   /// same one: another account's status is not shown for a moment.
   public func follow(_ backend: AccountBackend, account: String) async {
-    if self.account != account { self.account = account; status = nil; connections = nil; cap = nil; freshness.reset() }
+    if self.account != account {
+      self.account = account; status = nil; connections = nil; cap = nil; freshness.reset()
+      // The demo keeps nothing on disk; a server's sources are kept for its account (a tag of the token, not the token).
+      let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
+      sourceCache = MemorySourceCache(url: backend is DemoBackend ? nil : dir.appendingPathComponent("memory-sources.json"))
+      sourceCache.use(account: Self.tag(account))
+    }
     while !Task.isCancelled {
       await refresh(backend)
       try? await Task.sleep(for: Self.interval)
@@ -329,6 +341,8 @@ public final class MemoryImportFeed {
     let unreachable = await CacheRead.$mode.withValue(.fallBack) { await CacheRead.$log.withValue(log) { await read(backend) } }
     // No answer and nothing kept to fall back on: offline (or the page's problem); else as the reads went.
     if let unreachable, log.failure == nil { freshness.failed(unreachable) } else { freshness.answered(log) }
+    // Each source's setup (feature: memory.sources): its own kept copy, refreshed after the page's reads.
+    if let sections = backend as? SectionsBackend { await sourceCache.refresh(sections) }
   }
 
   /// Reads the three; a refusal clears its part, no answer keeps the last one. The first "no answer", if any.
@@ -348,9 +362,14 @@ public final class MemoryImportFeed {
     return unreachable
   }
 
+  /// An account's tag for the kept sources: its token's hash, never the token.
+  static func tag(_ account: String) -> String {
+    SHA256.hash(data: Data(account.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+  }
+
   /// The tests' and the captures' own status (and connections).
-  public func show(_ s: MemoryImport?, connections c: Connections? = nil, cap k: MemoryCap? = nil) {
-    status = s; if let c { connections = c }; if let k { cap = k }
+  public func show(_ s: MemoryImport?, connections c: Connections? = nil, cap k: MemoryCap? = nil, sources l: MemorySourceList? = nil) {
+    status = s; if let c { connections = c }; if let k { cap = k }; if let l { sourceCache.show(l) }
   }
 }
 

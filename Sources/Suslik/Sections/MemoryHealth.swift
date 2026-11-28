@@ -9,7 +9,15 @@ import SuslikUI
 /// issue with its fix. No scroll view or title of its own: the page holds it, its parts beside the page's others.
 struct DataHealthSection: View {
   @Bindable var sections: Sections
+  /// Each source's setup (feature: memory.sources): a card with one opens its sheet; nil (a server without it, 501)
+  /// leaves the cards as they were, read-only.
+  var setup: MemorySourceList?
+  /// The kept answer and the changes made offline: a sheet sends through it and keeps what it cannot send yet.
+  var cache: MemorySourceCache?
+  /// The tallest a source's sheet scrolls to: it fits the window.
+  var sheetHeight: CGFloat = 600
   @State private var kind = "all"
+  @State private var sheet: SourceSheetID?
   @State private var renaming: (issue: GraphIssue, action: GraphIssue.Action)?
   @State private var newName = ""
   @State private var confirming: (issue: GraphIssue, action: GraphIssue.Action)?
@@ -29,7 +37,10 @@ struct DataHealthSection: View {
               }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-              ForEach(h.sources) { SourceCard(source: $0) }
+              ForEach(h.sources) { src in
+                let set = setup?.source(for: src, catalog: h.catalog)
+                opening(set) { lit in SourceCard(source: src, setup: set?.status, lit: lit) }
+              }
             }
           }
         }
@@ -37,7 +48,10 @@ struct DataHealthSection: View {
         if !h.catalog.isEmpty {
           InspectorSection("Everything Суслик Has") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-              ForEach(h.catalog) { CatalogCard(entry: $0) }
+              ForEach(h.catalog) { e in
+                let set = setup?[e.id]
+                opening(set) { lit in CatalogCard(entry: e, setup: set?.status, lit: lit) }
+              }
             }
           }
         }
@@ -61,6 +75,15 @@ struct DataHealthSection: View {
         .id(MemoryPart.health)
       }
     }
+    .sheet(item: $sheet) { item in
+      MemorySourceSheet(editor: item.editor, upload: upload, maxHeight: sheetHeight) { sheet = nil }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in
+      // "memory-source:<id>" (the demo captures): its sheet as a click on its card opens it.
+      guard let t = n.object as? String else { return }
+      if t == "dismiss" { sheet = nil }
+      if t.hasPrefix("memory-source:"), let s = setup?[String(t.dropFirst("memory-source:".count))] { open(s) }
+    }
     .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Name", text: $newName)
       Button("Rename") {
@@ -82,6 +105,25 @@ struct DataHealthSection: View {
       Text(confirming?.action.kind == "merge" ? String(localized: "Their records become one: names, contacts and history together.")
            : String(localized: "Суслик stops asking whether they are one person."))
     }
+  }
+
+  /// [card], opening [source]'s setup when it has one: a click anywhere on it, lit under the pointer.
+  @ViewBuilder private func opening<Card: View>(_ source: MemorySource?, @ViewBuilder card: @escaping (Bool) -> Card) -> some View {
+    if let source {
+      OpensSetup(name: source.label, open: { open(source) }, card: card)
+    } else {
+      card(false)
+    }
+  }
+
+  private func open(_ s: MemorySource) {
+    sheet = SourceSheetID(editor: MemorySourceEditor(source: s, backend: sections.backend, cache: cache))
+  }
+
+  /// A Timeline export sent as a chat's attachment is (POST /api/v1/uploads): the host's location feeder takes it.
+  private var upload: (URL) async throws -> Void {
+    let backend = sections.backend
+    return { url in _ = try await backend.upload(fileURL: url, mimeType: "application/json") }
   }
 
   private var confirmTitle: String {
@@ -189,14 +231,19 @@ struct DataHealthSection: View {
 /// One source the bot has: whether it is in the graph, how far back, and when its export last wrote.
 struct CatalogCard: View {
   let entry: GraphHealth.CatalogEntry
+  /// Its setup's state (feature: memory.sources: "off" while its feeding is paused), over the graph's.
+  var setup: String?
+  /// Under the pointer, opening its setup.
+  var lit = false
 
   var body: some View {
-    GraphCard(padding: 12) {
+    GraphCard(padding: 12, lit: lit) {
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 8) {
           Text(entry.label).font(.headline).lineLimit(1).contrastProbe("catalog \(entry.id) name")
           Spacer(minLength: 4)
-          SecretsBadge(text: statusText, tone: tone, probe: "catalog \(entry.id) status")
+          let b = MemorySourceSheet.badge(setup ?? entry.status, inGraph: entry.inGraph)
+          SecretsBadge(text: b.text, tone: b.tone, probe: "catalog \(entry.id) status")
         }
         if let n = entry.note {
           Text(n).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
@@ -211,24 +258,22 @@ struct CatalogCard: View {
     }
   }
 
-  private var statusText: String {
-    switch entry.status {
-    case "stale": entry.inGraph ? String(localized: "Behind") : String(localized: "Not in the graph yet")
-    case "manual": String(localized: "As written")
-    case "off": String(localized: "Off")
-    case "outside": String(localized: "Read directly")
-    default: String(localized: "Up to date")
-    }
-  }
+}
 
-  /// The state as the page's other states are drawn (SecretsBadge): the system's orange and green words read under
-  /// 4.5:1 on a light card.
-  private var tone: SecretsBadge.Tone {
-    switch entry.status {
-    case "stale": .warn
-    case "ok": .good
-    default: .off
-    }
+/// A Data health card that opens its source's setup (feature: memory.sources): a click anywhere on it, the card a shade
+/// darker under the pointer, as a button for VoiceOver.
+struct OpensSetup<Card: View>: View {
+  let name: String
+  let open: () -> Void
+  @ViewBuilder let card: (Bool) -> Card
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: open) { card(hovering).contentShape(Rectangle()) }
+      .buttonStyle(.plain)
+      .onHover { hovering = $0 }
+      .help(String(localized: "Set Up \(name)…"))
+      .accessibilityHint(Text("Opens its setup"))
   }
 }
 

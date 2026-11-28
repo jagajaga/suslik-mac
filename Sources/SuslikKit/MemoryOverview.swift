@@ -99,7 +99,9 @@ public struct MemoryOverview: Equatable, Sendable {
   /// A connector's source id.
   public static func sourceId(connector id: String) -> String { "cx-" + id }
 
-  public init(memoryImport: MemoryImport?, connections: Connections?, health: GraphHealth?) {
+  /// [setup]: each source's setup (feature: memory.sources): a source whose feeding he switched off there is "off", never
+  /// behind.
+  public init(memoryImport: MemoryImport?, connections: Connections?, health: GraphHealth?, setup: MemorySourceList? = nil) {
     let shown = memoryImport?.shown == true ? memoryImport : nil
     self.memoryImport = shown
     self.health = health
@@ -133,7 +135,8 @@ public struct MemoryOverview: Equatable, Sendable {
     attention += sources.filter { $0.connector?.needsSignin == true && $0.connector?.off != true }.map { .signIn(source: $0.id) }
     // Behind counts only for what he has turned on: Telegram's backup 8 days old while its history is not imported is
     // not a problem (the Sources row says "Not imported"; owner, 2026-11-26).
-    let off = Set(sources.filter { !$0.turnedOn }.flatMap { $0.health.map(\.id) })
+    var off = Set(sources.filter { !$0.turnedOn }.flatMap { $0.health.map(\.id) })
+    for h in health?.sources ?? [] where setup?.source(for: h, catalog: health?.catalog ?? [])?.status == "off" { off.insert(h.id) }
     attention += (health?.sources ?? []).filter { $0.isStale && !off.contains($0.id) }.map { .stale(source: $0.id) }
     self.attention = attention
   }

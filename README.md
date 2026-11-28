@@ -15,7 +15,7 @@ other servers yet.
 
 The iPhone app is in `iOS/` and shares the Mac app's code: its logic (`Sources/SuslikKit`) and its screens
 (`Sources/SuslikUI`, SwiftUI for both). How it is built, shared, tested on suslik-mac's simulators and what it still lacks
-next to the Android app: [iOS/README.md](iOS/README.md). It is in TestFlight beta, by invite: ask for one.
+next to the Android app: [iOS/README.md](iOS/README.md).
 
 ## Build and try it with `--demo`
 
@@ -123,6 +123,15 @@ the server answers 501): a subscription's share of the week (10, 20, 35, 50% or 
 key's whole dollars a day or a month, with the time left at the new cap as he picks it; Save applies it at once.
 Memory, Your Cap…, a choice, Save: four clicks (MemoryCapTests).
 
+A click on a Data health card opens that source's setup (GET/PUT `/api/v1/memory/sources`, the "Memory sources" section
+of the server's API document; read-only where the server answers 501): why it is behind and the one fix, feeding it into
+memory or pausing it, from what day, its priority, Feed Now; its backup or sync and Back Up Now, WhatsApp's phones,
+Gmail's accounts; what it includes (view only, Gmail's mail filter as a part of its own); its sign-in in Settings ▸
+Connections; a Timeline export to send; and, apart at the bottom, Remove from Memory… behind a confirmation that names
+the episodes. The last answer is kept on this Mac (`memory-sources.json` in Application Support), so the sheet opens at
+once and offline, saying when it is from; a change, Feed Now or Back Up Now made offline is marked "Not sent yet" and sent
+when the server answers again; removing needs the server there and then (MemorySourcesTests, MemorySourceLooksTests).
+
 A key a connection needs opens in Settings ▸ Secrets ▸ API Keys. On such a server Secrets shows API keys only (the
 overview's `only: ["keys"]`). `--demo --captures connections` takes the pictures (scripts/looks.sh).
 
@@ -185,11 +194,11 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 <!-- generated:features -->
 | Status on this app | Features |
 |---|---|
-| done | 124 |
+| done | 125 |
 | partial | 3 |
 | missing | 4 |
 
-131 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
+132 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
 <!-- /generated:features -->
 
 ## Docs follow the code

@@ -5,9 +5,13 @@ import SuslikKit
 /// One source of the graph: its freshness, its newest data and last backup, its counts.
 public struct SourceCard: View {
   public let source: GraphHealth.Source
+  /// Its setup's state (feature: memory.sources): "off" while its feeding is paused there.
+  public var setup: String?
+  /// Under the pointer, opening its setup.
+  public var lit = false
 
   public var body: some View {
-    GraphCard(padding: 12) {
+    GraphCard(padding: 12, lit: lit) {
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 8) {
           Image(systemName: icon).foregroundStyle(.secondary).frame(width: 18)
@@ -49,7 +53,7 @@ public struct SourceCard: View {
   @ViewBuilder private var status: some View {
     // As the page's other states (SecretsBadge): the system's orange and green words read under 4.5:1 on a light card.
     // Behind by how much its backup is ("8 days behind"); off: its module is off, nothing is expected from it.
-    let (text, tone): (String, SecretsBadge.Tone) = switch source.status {
+    let (text, tone): (String, SecretsBadge.Tone) = switch setup == "off" ? "off" : source.status {
     case "stale": (source.dataAgeDays.map { $0 >= 1 ? String(localized: "\(Int($0.rounded())) days behind") : nil }.flatMap { $0 }
                    ?? String(localized: "Behind"), .warn)
     case "manual": (String(localized: "As written"), .off)
@@ -73,8 +77,10 @@ public struct SourceCard: View {
     }
   }
 
-  public init(source: GraphHealth.Source) {
+  public init(source: GraphHealth.Source, setup: String? = nil, lit: Bool = false) {
     self.source = source
+    self.setup = setup
+    self.lit = lit
   }
 }
 

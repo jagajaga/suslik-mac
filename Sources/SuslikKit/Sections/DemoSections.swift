@@ -746,7 +746,10 @@ extension DemoBackend {
   public nonisolated func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     if path == "api/v1/secrets" || path.hasPrefix("api/v1/secrets/") { return try await secretsData(method, path, body: body) }
     if path == "api/v1/connect" || path.hasPrefix("api/v1/connect/") { return try await connectData(method, path, query: query, body: body) }
-    return try await sections.handle(method, path, query: query, body: body, demo: self)
+    // feature: memory.sources
+    if path == "api/v1/memory/sources" || path.hasPrefix("api/v1/memory/sources/") { return try await memorySourcesData(method, path, body: body) }
+    let data = try await sections.handle(method, path, query: query, body: body, demo: self)
+    return path == "api/v1/graphs/health" ? await healthWithCatalog(data) : data
   }
 
   public nonisolated func audioSource(_ path: String) async -> AudioSource? {

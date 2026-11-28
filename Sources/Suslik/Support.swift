@@ -623,6 +623,20 @@ enum Screenshots {
     // Its junk people, each with Not a Person beside Open, Rename and Ask (feature: graphs.debug).
     await show("memory-issues:junk_person", wait: 2)
     await shot("95-memory-junk")
+    // A source's setup (feature: memory.sources), as a click on its Data health card opens it: Telegram behind with its
+    // fix, WhatsApp's phones with a backup running, Gmail's mail filter, the stray namespaces.
+    await demo.showSourceAction("whatsapp", "backup-now", "running")
+    await feed.refresh(backend)
+    for id in ["telegram", "whatsapp", "gmail", "other"] {
+      await show("memory:health", wait: 1)
+      windowProbe.frames = [:]
+      NotificationCenter.default.post(name: .suslikShow, object: "memory-source:\(id)")
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      let path = "\(dir)/99-memory-source-\(id)-\(look)-\(Int(size.width))x\(Int(size.height)).png"
+      await capture(to: path, sheet: true)
+      NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
+      try? await Task.sleep(nanoseconds: 800_000_000)
+    }
     await demo.showMemoryImport(.importingGmail)
     for id in ["telegram", "whatsapp"] { await demo.showConnectHistory(id, "off") }
     await feed.refresh(backend)

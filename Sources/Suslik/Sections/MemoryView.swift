@@ -33,7 +33,7 @@ extension Sections {
   /// The overview from [feed]'s import and connections (a test reads one of its own: every window follows the shared one).
   func memoryOverview(feed: MemoryImportFeed) -> MemoryOverview {
     MemoryOverview(memoryImport: feed.status, connections: feed.connections,
-                   health: graphs.available == true ? graphs.health.value : nil)
+                   health: graphs.available == true ? graphs.health.value : nil, setup: feed.sources)
   }
 
   /// Keeps data health fresh for the badge while the window is open: at once, then every five minutes (the gateway
@@ -125,6 +125,8 @@ struct MemoryPage: View {
   @Bindable var sections: Sections
   /// Your Cap…'s sheet, while it is open.
   @State private var capEditor: MemoryCapEditor?
+  /// The page's height: a source's sheet fits in the window (feature: memory.sources).
+  @State private var viewport: CGFloat = 700
   private var feed: MemoryImportFeed { .shared }
   private var graphs: GraphsModel { sections.graphs }
 
@@ -156,7 +158,8 @@ struct MemoryPage: View {
             }
             .id(MemoryPart.sources)
           }
-          if graphs.available == true { DataHealthSection(sections: sections) }
+          if graphs.available == true { DataHealthSection(sections: sections, setup: feed.sources, cache: feed.sourceCache,
+                                                               sheetHeight: min(640, max(240, viewport - 110))) }
         }
         .padding([.horizontal, .bottom], 20)
         .frame(maxWidth: 980, alignment: .leading)
@@ -165,6 +168,7 @@ struct MemoryPage: View {
       // The top padding as a content margin: a part picked in the list lands as the page's top sits at rest, below the
       // toolbar band's fade, not in it ("DATA HEALTH" came out faint, scrolled to the band's edge).
       .contentMargins(.top, 20, for: .scrollContent)
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
       .onChange(of: sections.memoryPart, initial: true) { _, p in
         guard let p else { return }
         // After this frame: a part the deep link names may only now be laid out.

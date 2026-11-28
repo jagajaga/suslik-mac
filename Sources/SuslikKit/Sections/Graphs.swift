@@ -724,11 +724,14 @@ public struct GraphHealth: Hashable, Sendable {
       status = j["status"].str ?? "ok"
       oldest = j["oldest"].str.flatMap { $0.isEmpty ? nil : $0 }
       inGraph = j["inGraph"].bool ?? true
+      catalog = j["catalog"].str
     }
     /// The oldest data in the graph (with `newest`: how far back it goes).
     public var oldest: String? = nil
     /// Its data is in the graph (WhatsApp before its first import: not yet).
     public var inGraph = true
+    /// The catalog's source it belongs to (Telegram's groups: telegram), when the server says (feature: memory.sources).
+    public var catalog: String? = nil
     public var isStale: Bool { status == "stale" }
     /// Its module is off (jagajaga/suslik #29): nothing is expected from it, so it is never behind.
     public var isOff: Bool { status == "off" }

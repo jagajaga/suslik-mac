@@ -90,6 +90,13 @@ final class SettingsRouter {
     openSettings?()
   }
 
+  // feature: memory.sources
+  /// Settings ▸ Connections at [id]'s row: a Memory source's sign-in.
+  func openConnection(_ id: String) {
+    ConnectionFocus.shared.id = id
+    open(page: "connections")
+  }
+
   // feature: connect.list
   /// Settings ▸ Secrets ▸ API Keys with [key]'s sheet open: what a connection that needs it offers.
   func openSecret(_ key: String) {

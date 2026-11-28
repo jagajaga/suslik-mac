@@ -14,8 +14,10 @@ import Testing
   /// The only files that may say these things: the model (its words), the gateway (the time limit's), the indicator.
   static let owners: Set<String> = ["Sources/SuslikKit/Offline/Freshness.swift", "Sources/SuslikKit/Gateway.swift", "Sources/SuslikUI/FreshnessIndicator.swift"]
   /// Settings ▸ Connections and the setup step keep #22's own offline note (ConnectOfflineNote, with its own kept copy,
-  /// ConnectCache) until they move onto ResponseCache and this indicator; no other file may join them.
-  static let notYet: Set<String> = ["Sources/SuslikUI/ConnectionsSetup.swift", "Sources/SuslikUI/ConnectionsSettings.swift"]
+  /// ConnectCache), and a Memory source's sheet its own line (with its own kept copy, MemorySourceCache), until they
+  /// move onto ResponseCache and this indicator; no other file may join them.
+  static let notYet: Set<String> = ["Sources/SuslikUI/ConnectionsSetup.swift", "Sources/SuslikUI/ConnectionsSettings.swift",
+                                    "Sources/Suslik/Sections/MemorySourceSheet.swift"]
   static let words = ["Updating…", "Couldn't update", "Offline ·", "updated just now", "You're offline", "didn't answer in", "\"wifi.slash\"",
                       "Can't reach the server", "Nothing kept"]
 

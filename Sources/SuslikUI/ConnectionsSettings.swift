@@ -27,6 +27,24 @@ public struct ConnectionsSettings: View {
   }
 
   public var body: some View {
+    ScrollViewReader { proxy in
+      form
+        // A Memory source's sheet asks for its sign-in's row (feature: memory.sources): scrolled to once the list is in.
+        .onChange(of: model.list?.connections.map(\.id), initial: true) { _, _ in show(ConnectionFocus.shared.id, proxy) }
+        .onChange(of: ConnectionFocus.shared.id) { _, id in show(id, proxy) }
+    }
+    .task(id: model.round) { await model.poll() }
+    .onDisappear { model.stop() }
+    .sheet(item: $sheet) { s in ConnectSheetContent(kind: s, model: model) { sheet = nil } }
+  }
+
+  private func show(_ id: String?, _ proxy: ScrollViewProxy) {
+    guard let id, model.list?[id] != nil else { return }
+    ConnectionFocus.shared.id = nil
+    DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+  }
+
+  private var form: some View {
     Form {
       if model.list != nil, model.loadProblem != nil, model.loadProblem != .unavailable {
         ConnectOfflineNote(model: model, text: String(localized: "Your server can't be reached right now. This is what it said last time."))
@@ -42,7 +60,7 @@ public struct ConnectionsSettings: View {
           }
         }
         Section {
-          ForEach(signins) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }) }
+          ForEach(signins) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }).id(c.id) }
         } header: {
           Text("Accounts")
         } footer: {
@@ -50,7 +68,7 @@ public struct ConnectionsSettings: View {
             .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("accounts footer")
         }
         Section {
-          ForEach(switches) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }) }
+          ForEach(switches) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }).id(c.id) }
         } header: {
           Text("On Your Server")
         } footer: {
@@ -70,9 +88,6 @@ public struct ConnectionsSettings: View {
       }
     }
     .formStyle(.grouped)
-    .task(id: model.round) { await model.poll() }
-    .onDisappear { model.stop() }
-    .sheet(item: $sheet) { s in ConnectSheetContent(kind: s, model: model) { sheet = nil } }
     // feature: connect.google_setup
     // The guided Google setup, whoever asked for it (this page's Google row, a Data health row, a link, first-run setup).
     .sheet(item: $google.request) { r in
@@ -83,6 +98,14 @@ public struct ConnectionsSettings: View {
       }
     }
   }
+}
+
+// feature: memory.sources
+/// The connection Settings ▸ Connections is asked to show (scrolled to), from a Memory source's sheet; the page clears it
+/// once it has.
+@MainActor @Observable public final class ConnectionFocus {
+  public static let shared = ConnectionFocus()
+  public var id: String?
 }
 
 /// The sheets of the page: one per sign-in, and Import My History. (Google's is the guided setup: GoogleSetupSheet,
