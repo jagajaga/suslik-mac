@@ -6,13 +6,16 @@
 # ever write the same one) and per Swift compiler (an Xcode update starts afresh). NAME keeps builds with other
 # flags apart (crash-hunt.yml's debug info), so they do not throw away each other's objects.
 # Set CI_CLEAN_BUILD=1 (ci.yml's manual "clean" input) to start a directory afresh.
+# SUSLIK_CI_CACHE (set in the runners' .env on suslik-mac: /opt/suslik-runners/cache) keeps the directories outside
+# the builder account's home, so build logs name no home path; without it they go to ~/Library/Caches.
 set -euo pipefail
 : "${RUNNER_NAME:?not on a runner}"
 swift_id=$(swift --version 2>/dev/null | shasum | cut -c1-10)
-dir="$HOME/Library/Caches/suslik-mac-ci/$RUNNER_NAME/$swift_id${1:+-$1}"
-if [ "${CI_CLEAN_BUILD:-}" = 1 ]; then rm -rf "$dir"; echo "ci-scratch: cleaned ~${dir#"$HOME"}" >&2; fi
+root="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}"
+dir="$root/$RUNNER_NAME/$swift_id${1:+-$1}"
+if [ "${CI_CLEAN_BUILD:-}" = 1 ]; then rm -rf "$dir"; echo "ci-scratch: cleaned $RUNNER_NAME/$swift_id${1:+-$1}" >&2; fi
 mkdir -p "$dir"
 # Directories of compilers no longer installed: removed after two weeks unused.
-find "$HOME/Library/Caches/suslik-mac-ci/$RUNNER_NAME" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null || true
+find "$root/$RUNNER_NAME" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null || true
 touch "$dir"
 echo "SUSLIK_SCRATCH=$dir"
