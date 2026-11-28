@@ -3,7 +3,7 @@ import Observation
 
 // feature: chats.actions
 /// What PATCH /api/v1/chats/:id changes; nil fields are left as they are.
-public struct ChatPatch: Hashable, Sendable {
+public struct ChatPatch: Hashable, Sendable, Codable {
   public var title: String?
   public var archived: Bool?
   public var pinned: Bool?
@@ -259,13 +259,9 @@ public extension Store {
   func update(_ chatId: Int64, _ patch: ChatPatch) async {
     guard let before = chat(chatId) else { return }
     replace(patch.applied(to: before))
-    do {
-      let after = try await backend.updateChat(chatId: chatId, patch: patch)
-      apply(.chat(after))
-    } catch {
-      if let now = chat(chatId), now == patch.applied(to: before) { replace(before) }
-      lastError = (error as? GatewayError)?.message ?? error.localizedDescription
-    }
+    // feature: offline.cache
+    // Offline it waits (shown done, pending mark) and goes out when the server is back; refused, it is put back.
+    if !(await perform(.chatPatch(chatId: chatId, patch: patch))), let now = chat(chatId), now == patch.applied(to: before) { replace(before) }
   }
 
   func rename(_ chatId: Int64, to title: String) async { await update(chatId, ChatPatch(title: title)) }
@@ -300,7 +296,7 @@ public extension Store {
     guard var c = chat(chatId) else { return }
     c.unreadCount = 0; c.markedUnread = false
     replace(c)
-    if let last = c.lastMessage?.id, last > 0 { try? await backend.markRead(chatId: chatId, messageId: last) }
+    if let last = c.lastMessage?.id, last > 0 { await perform(.markRead(chatId: chatId, messageId: last)) }
     else { await update(chatId, ChatPatch(markedUnread: false)) }
   }
 
@@ -392,6 +388,10 @@ public extension Store {
     for (id, r) in results {
       switch r {
       case .success(let after): apply(.chat(after))
+      case .failure(let e) where ActionQueue.outcome(e) == .later:
+        // feature: offline.cache
+        // No answer: it waits, shown done, and goes out when the server is back.
+        actions.add(.chatPatch(chatId: id, patch: patch))
       case .failure(let e):
         lastFailure = e
         if let was = before.first(where: { $0.id == id }), let now = chat(id), now == patch.applied(to: was) { refused.append(was) }
@@ -411,15 +411,21 @@ public extension Store {
     let byMessage = before.filter { ($0.lastMessage?.id ?? 0) > 0 }
     let byPatch = before.filter { ($0.lastMessage?.id ?? 0) <= 0 }.map(\.id)
     let backend = backend
-    let failed = await withTaskGroup(of: Int64?.self) { g in
+    let results = await withTaskGroup(of: (Int64, Error?).self) { g in
       for c in byMessage {
         let last = c.lastMessage?.id ?? 0
-        g.addTask { do { try await backend.markRead(chatId: c.id, messageId: last); return nil } catch { return c.id } }
+        g.addTask { do { try await backend.markRead(chatId: c.id, messageId: last); return (c.id, nil) } catch { return (c.id, error) } }
       }
-      var out: [Int64] = []
-      for await r in g { if let r { out.append(r) } }
+      var out: [(Int64, Error?)] = []
+      for await r in g { out.append(r) }
       return out
     }
+    // feature: offline.cache
+    // No answer: read here now, sent when the server is back; only a refusal is put back.
+    for (id, e) in results where e.map({ ActionQueue.outcome($0) == .later }) == true {
+      if let last = byMessage.first(where: { $0.id == id })?.lastMessage?.id { actions.add(.markRead(chatId: id, messageId: last)) }
+    }
+    let failed = results.filter { $0.1.map { ActionQueue.outcome($0) != .later } ?? false }.map(\.0)
     if !failed.isEmpty {
       // Put back only what nothing else has changed since (a new message, read elsewhere).
       let back = before.filter { b in failed.contains(b.id) && chat(b.id).map { $0.unreadCount == 0 && !$0.markedUnread && $0.lastMessage == b.lastMessage } == true }

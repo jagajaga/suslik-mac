@@ -16,7 +16,7 @@ struct InboxList: View {
   var body: some View {
     List(selection: $sections.inboxChosen) {
       ForEach(visible) { item in
-        InboxRow(item: item).tag(item.id)
+        InboxRow(item: item, pending: sections.store.actions.pendingInbox.contains(item.id)).tag(item.id)
           .swipeActions(edge: .trailing) {
             Button(role: .destructive) { sections.dismiss([item.id]) } label: { Label("Dismiss", systemImage: "xmark") }
           }
@@ -89,6 +89,8 @@ struct InboxList: View {
 
 struct InboxRow: View {
   let item: InboxItem
+  /// Read or dismissed offline, waiting for the server (feature: offline.cache).
+  var pending = false
 
   var body: some View {
     HStack(alignment: .top, spacing: 6) {
@@ -99,6 +101,7 @@ struct InboxRow: View {
         HStack(alignment: .firstTextBaseline) {
           Text(item.title).font(.headline.weight(item.read ? .semibold : .bold)).lineLimit(1)
           Spacer(minLength: 4)
+          if pending { PendingMark() }
           Text(Dates.short(item.createdAt)).font(.caption).foregroundStyle(.secondary)
         }
         if !item.preview.isEmpty {

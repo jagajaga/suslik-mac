@@ -94,6 +94,8 @@ final class Sections {
     naming = NamingActivity(backend: store.backend, defaults: LaunchOptions.current.demo ? nil : .standard)
     graphs = GraphsModel(store: store, defaults: LaunchOptions.current.demo ? nil : .standard)
     store.onInbox = { [weak self] id in Task { await self?.inboxArrived(id) } }
+    // A read or dismiss the server refused after waiting offline: the Inbox as the server has it. feature: offline.cache
+    store.onActionRefused = { [weak self] a, _ in if a.inboxId != nil { NSSound.beep(); Task { await self?.loadInbox() } } }
     // A naming still running when the app quit (or started on another device) shows its progress from the start.
     Task { [naming] in await naming.adopt() }
   }
@@ -143,7 +145,7 @@ final class Sections {
 
   func loadInbox() async {
     let backend = backend
-    await inboxFresh.load({ try await backend.inbox() }) { [weak self] in self?.inbox = $0 }
+    await inboxFresh.load({ try await backend.inbox() }) { [weak self] in self?.inbox = self?.withWaiting($0) ?? $0 }
     inboxError = inboxFresh.problem.map(Sections.message)
   }
 
@@ -157,6 +159,14 @@ final class Sections {
     return f
   }
 
+  /// [list] with the reads and dismissals still waiting for the server made (they show done).
+  func withWaiting(_ list: [InboxItem]) -> [InboxItem] {
+    let waiting = store.actions.pending
+    let gone = Set(waiting.compactMap { if case .inboxDismiss(let id) = $0.kind { id } else { nil } })
+    let read = Set(waiting.compactMap { if case .inboxRead(let id) = $0.kind { id } else { nil } })
+    return list.filter { !gone.contains($0.id) }.map { var i = $0; if read.contains(i.id) { i.read = true }; return i }
+  }
+
   func inboxArrived(_ id: String) async {
     guard let item = try? await backend.inboxItem(id) else { return }
     inbox.removeAll { $0.id == id }
@@ -166,7 +176,10 @@ final class Sections {
   func markRead(_ id: String) {
     guard let i = inbox.firstIndex(where: { $0.id == id }), !inbox[i].read else { return }
     inbox[i].read = true
-    Task { try? await backend.inboxRead(id) }
+    // Offline it waits and goes out when the server is back (feature: offline.cache); refused, it is unread again.
+    Task {
+      if !(await store.perform(.inboxRead(id: id))), let j = inbox.firstIndex(where: { $0.id == id }) { inbox[j].read = false; NSSound.beep() }
+    }
   }
 
   // feature: inbox.multiselect
@@ -176,13 +189,9 @@ final class Sections {
     let unread = inbox.filter { ids.contains($0.id) && !$0.read }.map(\.id)
     guard !unread.isEmpty else { return }
     for i in inbox.indices where unread.contains(inbox[i].id) { inbox[i].read = true }
-    let backend = backend
-    let failed = await withTaskGroup(of: String?.self) { g in
-      for id in unread { g.addTask { do { try await backend.inboxRead(id); return nil } catch { return id } } }
-      var out: Set<String> = []
-      for await r in g { if let r { out.insert(r) } }
-      return out
-    }
+    // Each waits offline and goes out when the server is back (feature: offline.cache); only refusals come back.
+    var failed: Set<String> = []
+    for id in unread where !(await store.perform(.inboxRead(id: id))) { failed.insert(id) }
     guard !failed.isEmpty else { return }
     for i in inbox.indices where failed.contains(inbox[i].id) { inbox[i].read = false }
     NSSound.beep()
@@ -198,7 +207,8 @@ final class Sections {
       inboxSelection = first.flatMap { inbox.indices.contains($0) ? inbox[$0].id : inbox.last?.id }
     }
     inboxChosen = inboxSelection.map { [$0] } ?? []
-    for id in ids { Task { try? await backend.inboxDismiss(id) } }
+    // Offline they wait and go out when the server is back; a refusal brings the Inbox back (onActionRefused).
+    for id in ids { Task { if !(await store.perform(.inboxDismiss(id: id))) { await loadInbox() } } }
   }
 
   /// Opens what an item leads to: its link (in the app, or the browser), or the chat it starts.

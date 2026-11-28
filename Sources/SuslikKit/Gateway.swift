@@ -237,6 +237,8 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     // Seconds without a byte before giving up: connecting included, so a dead address fails at [connect].
     r.timeoutInterval = idle.map { min(total, $0) }
       ?? (limit != nil ? min(total, max(timeouts.mutation, timeouts.connect)) : read ? timeouts.connect : timeouts.mutation)
+    // A change sent again after no answer carries the same key: the gateway does it once (ActionQueue).
+    if !read, let k = Idempotency.key { r.setValue(k, forHTTPHeaderField: "Idempotency-Key") }
     let key = method == "GET" && cache != nil ? keepKey(r) : nil
     let kept = key.flatMap { cache?.answer($0) }
     let mode = CacheRead.mode

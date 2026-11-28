@@ -92,6 +92,8 @@ final class AppModel {
     store.useKept(url: persistOutbox ? AccountFiles(root: dir, session: s).store : nil)
     // feature: chats.folders.tidy
     store.useTidyCache(url: persistOutbox ? dir.appendingPathComponent("tidy.json") : nil)
+    // Changes made offline (read, mute, archive, rename, Inbox), sent when the server is back.
+    store.actions = ActionQueue(url: persistOutbox ? AccountFiles(root: dir, session: s).actions : nil)
     store.onBotReply = { chat, message, shown in Notifier.shared.botReplied(chat: chat, message: message, shown: shown) }
     store.onChatRead = { Notifier.shared.chatRead($0) }
     store.onInboxNotify = { Notifier.shared.inboxArrived($0) }

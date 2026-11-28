@@ -98,3 +98,43 @@ public extension View {
     }
   }
 }
+
+/// The quiet mark of a change made offline that waits for the server (a chat, an Inbox item): a small clock.
+public struct PendingMark: View {
+  public init() {}
+  public var body: some View {
+    Image(systemName: "clock")
+      .font(.caption2)
+      .foregroundStyle(.tertiary)
+      .help("Waiting to be sent")
+      .accessibilityLabel("Waiting to be sent")
+  }
+}
+
+/// A change the server refused, said once over the window's foot (it was put back): gone after a few seconds or ✕.
+public struct RefusalNotice: View {
+  let store: Store
+  public init(store: Store) { self.store = store }
+
+  public var body: some View {
+    if let words = store.lastError {
+      HStack(spacing: 8) {
+        Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+        Text(words).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        Button { store.clearError() } label: { Image(systemName: "xmark") }
+          .buttonStyle(.plain).foregroundStyle(.secondary).help("Close")
+      }
+      .font(.callout)
+      .padding(.horizontal, 12).padding(.vertical, 7)
+      .background(.regularMaterial, in: Capsule())
+      .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+      .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+      .frame(maxWidth: 420)
+      .task(id: words) {
+        try? await Task.sleep(for: .seconds(8))
+        if store.lastError == words { store.clearError() }
+      }
+      .accessibilityIdentifier("refusal-notice")
+    }
+  }
+}

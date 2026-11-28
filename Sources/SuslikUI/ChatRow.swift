@@ -12,6 +12,8 @@ public struct ChatRow: View {
   public var draft: ChatDraft? = nil
   /// A combine is still making this chat: "summarising…" instead of its first message (feature: chats.folders.tidy.background).
   public var combining: String? = nil
+  /// A change made offline waits for the server (a quiet clock before the time). feature: offline.cache
+  public var pending: Bool = false
 
   private var unread: Bool { chat.unreadCount > 0 || chat.markedUnread }
 
@@ -36,6 +38,7 @@ public struct ChatRow: View {
             Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).help("Pinned").accessibilityLabel("Pinned")
           }
           Spacer(minLength: 4)
+          if pending { PendingMark() }
           Text(Dates.short(chat.updatedAt)).font(.caption).foregroundStyle(.secondary)
         }
         HStack(alignment: .top) {
@@ -70,13 +73,15 @@ public struct ChatRow: View {
     return t + Text(Markdown.preview(m.text))
   }
 
-  public init(chat: Chat, typing: Bool, thinking: Bool = false, background: Bool = false, draft: ChatDraft? = nil, combining: String? = nil) {
+  public init(chat: Chat, typing: Bool, thinking: Bool = false, background: Bool = false, draft: ChatDraft? = nil, combining: String? = nil,
+              pending: Bool = false) {
     self.chat = chat
     self.typing = typing
     self.thinking = thinking
     self.background = background
     self.draft = draft
     self.combining = combining
+    self.pending = pending
   }
 }
 

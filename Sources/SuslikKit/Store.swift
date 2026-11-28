@@ -124,6 +124,14 @@ public final class Store {
   @ObservationIgnored var lastConfirmed: Date?
   @ObservationIgnored var keepTask: Task<Void, Never>?
   @ObservationIgnored var keepDelay: Duration = .seconds(2)
+  /// Changes made offline, waiting for the server (ActionQueue.swift); the app gives it the account's file.
+  @ObservationIgnored public var actions = ActionQueue(url: nil)
+  @ObservationIgnored var flushingActions = false
+  /// A waiting change the server refused (the Inbox puts its items back).
+  @ObservationIgnored public var onActionRefused: ((QueuedAction, GatewayError) -> Void)?
+
+  /// The message shown is read (the notice's close button, or its time is up).
+  public func clearError() { lastError = nil }
 
   public init(session: Session, backend: Backend, outbox: Outbox, finishedRuns: FinishedRuns = FinishedRuns(url: nil)) {
     self.session = session
@@ -188,7 +196,7 @@ public final class Store {
       list += chats.filter { localNew.contains($0.id) && !listed.contains($0.id) }
       localNew.formIntersection(chats.map(\.id))
       localNew.subtract(listed)
-      place(list.map(withPendingPin))
+      place(list.map { actions.applied(to: withPendingPin($0)) })
       lastConfirmed = Date()
       lastError = nil
     } catch {
@@ -277,8 +285,9 @@ public final class Store {
   }
 
   private func catchUp() async {
-    // Pins and stars made while offline first, so the lists fetched next already have them.
+    // Pins and stars made while offline first, so the lists fetched next already have them; then the other changes.
     await sendPendingChanges()
+    await flushActions()
     // feature: chats.sync.drafts
     // Drafts changed while offline too (the `drafts` snapshot that follows `hello` merges the rest).
     await sendPendingDrafts()
@@ -313,10 +322,10 @@ public final class Store {
       // "read" may still be on its way): read, and the server is told (owner, 2026-11-16: the menu bar kept "1").
       if chat.id == visibleChatId, appActive, chat.unreadCount > 0, let last = chat.lastMessage?.id, last > 0 {
         chat.unreadCount = 0
-        Task { try? await backend.markRead(chatId: chat.id, messageId: last) }
+        Task { await perform(.markRead(chatId: chat.id, messageId: last)) }
       }
       var list = (chats + archived).filter { $0.id != chat.id }
-      list.append(withPendingPin(chat))
+      list.append(actions.applied(to: withPendingPin(chat)))
       place(list)
     case .chatDeleted(let id):
       chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
@@ -338,7 +347,7 @@ public final class Store {
           // Read only when he can see it: the chat on screen in the app he is using. Then the server is told too, or
           // its unread count comes back with the next refresh (owner, 2026-11-16: the menu bar kept "1").
           let shown = visibleChatId == m.chatId && appActive
-          if shown { Task { try? await backend.markRead(chatId: m.chatId, messageId: m.id) } } else { c.unreadCount += 1 }
+          if shown { Task { await perform(.markRead(chatId: m.chatId, messageId: m.id)) } } else { c.unreadCount += 1 }
           onBotReply?(c, m, shown)
         }
         chats[i] = c
@@ -407,7 +416,7 @@ public final class Store {
       let last = messages[chatId]?.last(where: { $0.id > 0 })?.id ?? 0
       if shown < last {
         if let held = chat(chatId), shown > held.lastReadId {
-          try? await backend.markRead(chatId: chatId, messageId: shown)
+          await perform(.markRead(chatId: chatId, messageId: shown))
           let left = messages[chatId]?.filter { $0.id > shown && $0.fromBot && !$0.streaming }.count ?? 0
           for i in chats.indices where chats[i].id == chatId { chats[i].lastReadId = shown; chats[i].unreadCount = min(chats[i].unreadCount, left) }
           for i in archived.indices where archived[i].id == chatId { archived[i].lastReadId = shown; archived[i].unreadCount = min(archived[i].unreadCount, left) }
@@ -430,7 +439,7 @@ public final class Store {
     // Its background tasks, finished ones of any age too (their rows stay in the conversation).
     Task { await loadBackground(chatId: chatId) }
     if markRead, let last = messages[chatId]?.last(where: { $0.id > 0 }) {
-      try? await backend.markRead(chatId: chatId, messageId: last.id)
+      await perform(.markRead(chatId: chatId, messageId: last.id))
       if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
       if let i = archived.firstIndex(where: { $0.id == chatId }) { archived[i].unreadCount = 0; archived[i].markedUnread = false }
       onChatRead?(chatId)
@@ -490,11 +499,10 @@ public final class Store {
   /// "Mark as Read" from a notification: read up to [messageId] (or the chat's last message) without opening it.
   public func markRead(chatId: Int64, upTo messageId: Int64? = nil) async {
     guard let id = messageId ?? chat(chatId)?.lastMessage?.id ?? messages[chatId]?.last(where: { $0.id > 0 })?.id else { return }
-    do {
-      try await backend.markRead(chatId: chatId, messageId: id)
-      if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
-      onChatRead?(chatId)
-    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+    // Offline it is read here now and sent when the server is back (feature: offline.cache).
+    guard await perform(.markRead(chatId: chatId, messageId: id)) else { return }
+    if let i = chats.firstIndex(where: { $0.id == chatId }) { chats[i].unreadCount = 0; chats[i].markedUnread = false }
+    onChatRead?(chatId)
   }
 
   public func loadOlder(_ chatId: Int64) async {
@@ -854,6 +862,7 @@ public final class Store {
   private func runOutbox() async {
     while !Task.isCancelled {
       await flushOutbox()
+      if !actions.isEmpty { await flushActions() }
       try? await Task.sleep(nanoseconds: 5_000_000_000)
     }
   }

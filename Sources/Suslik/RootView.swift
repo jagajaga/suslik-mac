@@ -131,6 +131,8 @@ struct RootView: View {
       }
     } detail: {
       detail
+        // A change the server refused (put back): said once. feature: offline.cache
+        .overlay(alignment: .bottom) { RefusalNotice(store: store).padding(.bottom, 64).padding(.horizontal, 16) }
         // The list column hidden (a narrow window with the inspector): the indicator at the top of the page instead.
         .freshness(columns == .detailOnly ? onScreen : [], alignment: .top)
         // The system's inspector (Notes, Pages, Xcode), on the detail column itself: it stays put while chats change
