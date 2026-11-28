@@ -166,7 +166,9 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     h.stopAll()
   }
 
-  @Test func stopEndsTheWholeProcessGroup() async throws {
+  /// Also with the stubborn child's shell slow to reach its trap (as on a busy Mac): it is stopped only once it says it
+  /// ignores SIGTERM.
+  @Test(arguments: [nil, "1"] as [String?]) func stopEndsTheWholeProcessGroup(slowStart: String?) async throws {
     let tmp = FileManager.default.temporaryDirectory
     let pidFile = tmp.appendingPathComponent("fake-child-\(UUID().uuidString)").path
     let stubbornFile = tmp.appendingPathComponent("fake-stubborn-\(UUID().uuidString)").path
@@ -176,8 +178,12 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
       guard let launch else { throw MCPError.closed("no command") }
       return StdioTransport(launch, graceSeconds: 8, onStderr: log)
     }
-    h.add(Self.fake(env: ["FAKE_CHILD_PIDFILE": pidFile, "FAKE_STUBBORN_PIDFILE": stubbornFile]))
+    var env = ["FAKE_CHILD_PIDFILE": pidFile, "FAKE_STUBBORN_PIDFILE": stubbornFile]
+    if let slowStart { env["FAKE_STUBBORN_SLOW_START"] = slowStart }
+    h.add(Self.fake(env: env))
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
+    // The stubborn child names itself once it ignores SIGTERM: stopped before, it would end with the SIGTERM.
+    try await untilOrStop("the stubborn child ignoring SIGTERM") { FileManager.default.fileExists(atPath: stubbornFile) }
     func pid(_ f: String) throws -> Int32 { try #require(Int32((try String(contentsOfFile: f, encoding: .utf8)).trimmingCharacters(in: .whitespacesAndNewlines))) }
     let child = try pid(pidFile), stubborn = try pid(stubbornFile)
     #expect(kill(child, 0) == 0 && kill(stubborn, 0) == 0, "its children run")

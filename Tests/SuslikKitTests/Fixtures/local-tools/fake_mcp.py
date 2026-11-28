@@ -10,10 +10,13 @@ if os.environ.get("FAKE_CHILD_PIDFILE"):
     with open(os.environ["FAKE_CHILD_PIDFILE"], "w") as f:
         f.write(str(child.pid))
 if os.environ.get("FAKE_STUBBORN_PIDFILE"):
-    # A child that ignores SIGTERM: only SIGKILL to the group ends it.
-    stubborn = subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; while :; do sleep 1; done"])
-    with open(os.environ["FAKE_STUBBORN_PIDFILE"], "w") as f:
-        f.write(str(stubborn.pid))
+    # A child that ignores SIGTERM: only SIGKILL to the group ends it. It names its pid itself once the trap is set
+    # (the file appears whole: written aside, then renamed). Named here at once, a stop that came before its shell got
+    # to the trap ended it with the SIGTERM (stopEndsTheWholeProcessGroup on a busy Mac). FAKE_STUBBORN_SLOW_START
+    # (seconds) holds the shell before the trap, as a busy Mac does.
+    slow = os.environ.get("FAKE_STUBBORN_SLOW_START")
+    script = ('sleep "$SLOW"; ' if slow else "") + 'trap "" TERM; echo $$ > "$PIDFILE.part" && mv "$PIDFILE.part" "$PIDFILE"; while :; do sleep 1; done'
+    subprocess.Popen(["/bin/sh", "-c", script], env={**os.environ, "PIDFILE": os.environ["FAKE_STUBBORN_PIDFILE"], "SLOW": slow or ""})
 if os.environ.get("FAKE_BANNER"):
     sys.stdout.write("Welcome to the fake server (not JSON)\n"); sys.stdout.flush()
 
