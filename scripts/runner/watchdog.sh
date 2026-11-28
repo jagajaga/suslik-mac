@@ -1,0 +1,56 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The runners' watchdog (launchd, every 5 minutes, see setup.sh). What the job hook (job-hook.sh) cannot catch:
+# - a job past every job's time limit (the longest, crash-hunt.yml and local-setup.yml, is 90 min): its Runner.Worker and everything under it are killed,
+#   so a force-cancelled job whose worker hung no longer keeps its runner "busy";
+# - build and test processes of this account older than 40 min that no live job owns (a manual or cancelled
+#   `swift test` whose helper hung): killed;
+# - simulators of a runner with no job running (suslik-<what>-<runner>): shut down.
+#   watchdog.sh            (SUSLIK_RUNNERS: the runners' folder, default /opt/suslik-runners)
+set -u
+base="${SUSLIK_RUNNERS:-/opt/suslik-runners}"
+log="$base/watchdog.log"
+[ -f "$log" ] && [ "$(stat -f %z "$log")" -gt 1000000 ] && mv "$log" "$log.1"
+say() { echo "$(date -u +%FT%TZ) $*" >> "$log"; }
+secs() {   # ps etime ([[dd-]hh:]mm:ss) in seconds
+  awk -v t="$1" 'BEGIN { d = 0; if (index(t, "-")) { split(t, a, "-"); d = a[1]; t = a[2] } n = split(t, b, ":");
+    s = 0; for (i = 1; i <= n; i++) s = s * 60 + b[i]; print d * 86400 + s }'
+}
+tree() {   # a process and all its descendants
+  local p=$1 c
+  echo "$p"
+  for c in $(pgrep -P "$p"); do tree "$c"; done
+}
+uid=$(id -u)
+live=""
+for w in $(pgrep -u "$uid" -f "$base/[^/]+/bin/Runner.Worker"); do
+  age=$(secs "$(ps -o etime= -p "$w" | tr -d ' ')")
+  runner=$(ps -o command= -p "$w" | sed -E "s#^$base/([^/]+)/bin/.*#\1#")
+  if [ "$age" -gt 6000 ]; then
+    say "runner $runner: job running for $((age / 60)) min, past every time limit: killing its worker"
+    kill -KILL $(tree "$w") 2>/dev/null
+  else
+    live="$live $runner "
+  fi
+done
+for pid in $(pgrep -u "$uid" -f "swiftpm-testing-helper|/xctest |swift-build|swift-test|swift-frontend|xcodebuild"); do
+  age=$(secs "$(ps -o etime= -p "$pid" | tr -d ' ')")
+  [ "$age" -gt 2400 ] || continue
+  cmd=$(ps -o command= -p "$pid")
+  owner=$(printf '%s' "$cmd" | sed -nE "s#.*$base/(cache/)?([^/]+)/.*#\2#p")
+  case "$live" in *" $owner "*) continue ;; esac
+  say "killing $(basename "${cmd%% *}") ($((age / 60)) min old, no job owns it)"
+  kill -KILL "$pid" 2>/dev/null
+done
+xcrun simctl list devices booted -j 2>/dev/null | python3 -c '
+import json, sys
+for ds in json.load(sys.stdin).get("devices", {}).values():
+    for d in ds:
+        if d.get("state") == "Booted" and d["name"].startswith("suslik-"):
+            print(d["udid"], d["name"].split("-", 2)[-1])' 2>/dev/null | while read -r u runner; do
+  case "$live" in *" $runner "*) continue ;; esac
+  [ -d "$base/$runner" ] || continue
+  say "shutting down simulator of runner $runner (no job running)"
+  xcrun simctl shutdown "$u" >/dev/null 2>&1 || true
+done
+exit 0

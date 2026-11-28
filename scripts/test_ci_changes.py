@@ -4,6 +4,9 @@
   python3 scripts/test_ci_changes.py"""
 import importlib.util
 import os
+import subprocess
+import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,6 +19,7 @@ def plan(*files):
     """The Mac's jobs (the iPhone's: ios_plan)."""
     p = cc.plan(list(files))
     p.pop("ios")
+    p.pop("ios_test")
     return p
 
 
@@ -25,7 +29,10 @@ def ios_plan(*files):
 
 class Plan(unittest.TestCase):
     def test_not_a_pull_request_runs_everything(self):
-        self.assertEqual(cc.plan(None), {"test": True, "bundle": True, "ios": True})
+        self.assertEqual(cc.plan(None, "workflow_dispatch"), {"test": True, "bundle": True, "ios": True, "ios_test": True})
+
+    def test_main_boots_no_simulator(self):
+        self.assertEqual(cc.plan(None, "push"), {"test": True, "bundle": True, "ios": True, "ios_test": False})
 
     def test_docs_only_runs_nothing_on_the_mac(self):
         self.assertEqual(plan("README.md", "docs/PUBLISHING.md", "Vendor/TelegramUI/README.md", "LICENSE"),
@@ -63,7 +70,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan("something-new.txt"), {"test": True, "bundle": False})
 
     def test_the_iphone_app_alone_runs_only_its_job(self):
-        for f in ("iOS/App/ChatScreen.swift", "iOS/Suslik.xcodeproj/project.pbxproj", "scripts/ios-shots.sh"):
+        for f in ("iOS/App/ChatScreen.swift", "iOS/Suslik.xcodeproj/project.pbxproj", "scripts/ios-test.sh"):
             self.assertEqual(plan(f), {"test": False, "bundle": False}, f)
             self.assertTrue(ios_plan(f), f)
 
@@ -73,6 +80,19 @@ class Plan(unittest.TestCase):
             self.assertTrue(ios_plan(f), f)
         self.assertTrue(ios_plan("Sources/Suslik/Resources/Localizable.xcstrings"))
         self.assertTrue(ios_plan(".github/workflows/ci.yml"))
+
+    def test_only_the_iphone_app_itself_boots_a_simulator(self):
+        for f in ("iOS/App/ChatScreen.swift", "iOS/Tests/PhoneTests.swift", "scripts/ios-test.sh", ".github/workflows/ci.yml"):
+            self.assertTrue(cc.plan([f])["ios_test"], f)
+        for f in ("Sources/SuslikKit/Store.swift", "Sources/SuslikUI/ConnectionsSettings.swift", "Package.swift",
+                  "Sources/Suslik/ChatView.swift"):
+            self.assertFalse(cc.plan([f])["ios_test"], f)
+            self.assertEqual(cc.plan([f])["ios"], not f.startswith("Sources/Suslik/"), f)
+
+    def test_the_pictures_and_the_runners_scripts_run_nothing(self):
+        for f in ("scripts/ios-shots.sh", ".github/workflows/ios-nightly.yml", "scripts/runner/job-hook.sh",
+                  "scripts/runner/watchdog.sh", "scripts/runner/setup.sh"):
+            self.assertEqual(cc.plan([f]), {"test": False, "bundle": False, "ios": False, "ios_test": False}, f)
 
     def test_the_mac_app_alone_skips_the_iphone(self):
         for f in ("Sources/Suslik/ChatView.swift", "Tests/SuslikTests/ChatListTests.swift", "scripts/bundle.sh", "README.md"):
@@ -88,6 +108,37 @@ class Plan(unittest.TestCase):
         root = os.path.join(HERE, "..")
         for f in sorted(cc.CI_FILES | cc.LINUX_FILES | cc.MANUAL_FILES | cc.DOCS_FILES):
             self.assertTrue(os.path.exists(os.path.join(root, f)), f)
+
+
+
+class Reuse(unittest.TestCase):
+    """A tree whose tests passed is not tested again (the CLI, in a scratch repository)."""
+
+    def run_plan(self, passed, *extra):
+        out = subprocess.run([sys.executable, os.path.join(HERE, "ci-changes.py"), "--event", "push",
+                              "--passed", passed, *extra], capture_output=True, text=True, check=True).stdout
+        return dict(l.split("=", 1) for l in out.splitlines())
+
+    def test_a_passed_tree_skips_the_tests_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            first = self.run_plan(d)
+            if not first["tree"]:
+                self.skipTest("no swift here: the key needs the compiler")
+            self.assertEqual(first["test"], "true")
+            with open(os.path.join(d, f"test-{first['tree']}"), "w") as f:
+                f.write("https://example.invalid/run/1\n")
+            again = self.run_plan(d)
+            self.assertEqual((again["test"], again["bundle"], again["tree"]), ("false", "true", first["tree"]))
+            self.assertEqual(self.run_plan(d, "--no-reuse")["test"], "true")
+
+    def test_another_tree_is_tested(self):
+        with tempfile.TemporaryDirectory() as d:
+            first = self.run_plan(d)
+            if not first["tree"]:
+                self.skipTest("no swift here: the key needs the compiler")
+            with open(os.path.join(d, "test-0000-" + first["tree"].split("-")[1]), "w") as f:
+                f.write("x")
+            self.assertEqual(self.run_plan(d)["test"], "true")
 
 
 if __name__ == "__main__":

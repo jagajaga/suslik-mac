@@ -72,9 +72,11 @@ Launch options: `-demo` (the in-process demo backend), `-screen login|chats|chat
 `-appearance light|dark`. The app opens `suslik://pair?...` links and `https://<server>/pair?code=...` landing links
 (the pairing question asks first). The icon is made from the official picture by `scripts/make-ios-icon.sh`.
 
-CI (`ci.yml`, job "iPhone app (suslik-mac)"): builds, runs the unit tests and takes the pictures on the self-hosted suslik-mac
-runners whenever a change touches `iOS/` or the shared code (`scripts/ci-changes.py` decides); the pictures are the
-run's `ios-shots-…` artifact. It never gates the Mac app's publishing.
+CI (`ci.yml`, job "iPhone app (suslik-mac)"): builds the app and its tests for the simulator on the self-hosted suslik-mac
+runners whenever a change touches `iOS/` or the shared code (`scripts/ci-changes.py` decides), and runs its unit tests
+on a simulator when `iOS/` itself changed. On main it builds after the Mac app is published: it never gates the Mac
+app's publishing. Every night (`ios-nightly.yml`, or on demand from Actions) the unit tests run on a simulator and the
+pictures are taken: the run's `ios-shots-…` artifact.
 
 ## Distribution
 

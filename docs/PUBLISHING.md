@@ -46,8 +46,22 @@ app open for days never got, so an install could stay on an old build while late
 
 ## Runners
 
-Mac work runs only on the self-hosted runners on `suslik-mac`, the Mac builder (two runners, `suslik-mac` and `suslik-pr-2`, on
-one Mac): `ci.yml` (tests, bundle, publish) and `build.yml`, `looks.yml`, `crash-hunt.yml` (screenshots and stress
+Mac work runs only on the self-hosted runners on `suslik-mac`, the Mac builder (one Mac, several runners, all launchd
+daemons of one account, set up by `scripts/runner/setup.sh`):
+
+| Label | Runners | What runs there |
+| --- | --- | --- |
+| `suslik-light` | two | `ci.yml`'s plan, guards, publishing and verdict: nothing that compiles, so they never wait behind a build |
+| `suslik-pr` (and `suslik-mac`) | `suslik-mac`, `suslik-pr-2` | pull requests' builds and tests, the nightly iPhone run and the manual workflows; at nice 10 |
+| `suslik-main` | two | main's builds and tests, kept free for releases |
+
+Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
+cancelled `swift test`'s helper, an xcodebuild) and shuts down its simulators; every 5 minutes `scripts/runner/watchdog.sh`
+kills a job past every time limit (so a hung, force-cancelled job no longer keeps its runner busy), build and test
+processes no job owns after 40 minutes, and simulators of runners with no job. Its log is `watchdog.log` in the runners'
+folder.
+
+The workflows there: `ci.yml` (tests, bundle, publish), `ios-nightly.yml` (the iPhone app on the simulator) and `build.yml`, `looks.yml`, `crash-hunt.yml` (screenshots and stress
 runs, on demand). The runner is a launchd daemon, outside any screen session, so the app's capture and stress runs go
 to that Mac's logged-in screen session (`scripts/screen-session.sh`), as the runner's user; there the app puts its
 window on a Retina display of its own (`--capture-display`) and takes pictures of its own windows, which needs no
@@ -77,8 +91,13 @@ job's tailnet; the key is ephemeral, so the node is removed when it goes offline
 
 `ci.yml` runs for every pull request and push to main, and its job **CI verdict** is the one check a merge waits for.
 A pull request runs on the Mac only what it touches (`scripts/ci-changes.py`): the tests for code, the bundle for
-what the app is made of, nothing for docs; both jobs build in a directory each runner keeps
-(`scripts/ci-scratch.sh`), so a push compiles only what changed. Every self-hosted job carries
+what the app is made of, the iPhone app's simulator build for it and the shared code (its simulator tests only when
+`iOS/` changed), nothing for docs. They run side by side, each in a build directory its runner keeps
+(`scripts/ci-scratch.sh`), so a push compiles only what changed. A tree whose tests already passed (the same commit tree
+and compiler, in any run) is not tested again: a pull request's merge result is main's tree once it is squashed, so its
+merge publishes without running the tests a second time. On main, the bundle job builds, signs and notarizes the app
+while the tests run; the publish job (on a light runner) then only checks and uploads it, and the iPhone app is built
+after that. Every self-hosted job carries
 `if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)`:
 a pull request from a branch of this repo runs on the Mac, one from a fork never does.
 `scripts/check_workflows.py` (CI: `ci.yml`, job "guards") fails if that ever changes.
@@ -105,6 +124,7 @@ Every workflow, generated from its header comment and triggers by `scripts/docs_
 | `build.yml` | workflow_dispatch | Tests, the app bundle (Developer ID signed, notarized and stapled from the suslik-mac signing keychain, scripts/notarize.sh), screenshots and the stress run, on the Mac builder suslik-mac. |
 | `ci.yml` | push, pull_request, workflow_dispatch | Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to wait for). |
 | `crash-hunt.yml` | workflow_dispatch | Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the person and meeting panels, quick ask, the menu bar window) many times and keeps every … |
+| `ios-nightly.yml` | schedule, workflow_dispatch | Every night on main, and on demand on any branch: the iPhone app's unit tests on a simulator and its pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark, on the demo backend … |
 | `ios-testflight.yml` | workflow_dispatch | On demand: archives the iPhone app (iOS/) on suslik-mac, signs it for the App Store and uploads it to TestFlight (scripts/ios-testflight.sh). |
 | `local-setup.yml` | workflow_dispatch | "Run Suslik on this Mac" end to end on the Mac builder suslik-mac: the app's own LocalSetup installs the runtime and a Colima VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged … |
 | `looks.yml` | workflow_dispatch | Screenshots and the stress run on the Mac builder suslik-mac (tests: ci.yml): the app is bundled once, then one job per look, window size and language captures its own set (scripts/looks.sh: red unless … |

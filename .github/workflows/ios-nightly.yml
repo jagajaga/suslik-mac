@@ -1,0 +1,37 @@
+name: iPhone nightly
+# Every night on main, and on demand on any branch: the iPhone app's unit tests on a simulator and its pictures on the
+# iPhone SE and the iPhone 18 Pro Max, light and dark, on the demo backend (scripts/ios-test.sh, scripts/ios-shots.sh;
+# the pictures are the run's ios-shots-... artifact). Pull requests only build it and boot a simulator when iOS/ changes
+# (ci.yml): booted simulators are hundreds of processes on the shared Mac and held every release up behind them.
+on:
+  schedule:
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+concurrency:
+  group: ios-nightly-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  ios:
+    name: iPhone app, simulator tests and pictures (suslik-mac)
+    runs-on: [self-hosted, suslik-pr]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build directory (kept on this runner)
+        run: scripts/ci-scratch.sh ios >> "$GITHUB_ENV"
+      - name: Unit tests (a simulator of its own, kept between runs, shut down after)
+        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-test.sh
+      - name: Pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark (demo backend)
+        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-shots.sh "$RUNNER_TEMP/ios-shots" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-shots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-shots
+            ${{ runner.temp }}/ios-test.log
+          retention-days: 14

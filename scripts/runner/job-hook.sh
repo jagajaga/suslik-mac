@@ -1,0 +1,55 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The runners' job hook (ACTIONS_RUNNER_HOOK_JOB_STARTED and _COMPLETED in each runner's .env, see setup.sh): before
+# and after every job, kills what an earlier job on this runner left running and shuts down this runner's simulators.
+# A runner runs one job at a time, so at either point nothing of a job may still run under its directories. A
+# cancelled job's `swift test` helper or xcodebuild outlives the job (the runner kills only the step's own process),
+# holds the build directory's lock and the cores, and the next job on that runner hangs behind it.
+#   job-hook.sh            (RUNNER_NAME: the runner; SUSLIK_RUNNERS: the runners' folder, default /opt/suslik-runners)
+# Always exits 0: a hook that fails would fail the job (the runner runs it with bash -e).
+set +e -u
+trap 'exit 0' EXIT
+name="${RUNNER_NAME:-}"
+[ -n "$name" ] || exit 0
+base="${SUSLIK_RUNNERS:-/opt/suslik-runners}"
+# This hook and the runner processes above it (the hook runs in the job's workspace).
+keep=" $$ "
+p=$$
+while [ "${p:-0}" -gt 1 ]; do p=$(ps -o ppid= -p "$p" | tr -d ' '); keep="$keep$p "; done
+pids=""
+# Named in the command line: the checkout (_work) and the kept build directory (cache/<runner>/).
+for pid in $(pgrep -u "$(id -u)" -f "$base/($name/_work/|cache/$name/)" 2>/dev/null); do pids="$pids $pid"; done
+# Started inside the checkout with relative paths: their current directory is under it (lsof names it resolved).
+work="$base/$name/_work/"
+real="$(cd "$work" 2>/dev/null && pwd -P)/"
+for pid in $(lsof -a -u "$(id -u)" -d cwd -Fn 2>/dev/null | awk -v w="$work" -v r="$real" '/^p/ { p = substr($0, 2) } /^n/ { n = substr($0, 2) "/"; if (index(n, w) == 1 || index(n, r) == 1) print p }'); do pids="$pids $pid"; done
+# Not this hook's own subshells (their current directory is the workspace too), and only what still runs.
+mine() { local q=$1; while [ "${q:-0}" -gt 1 ]; do [ "$q" = $$ ] && return 0; q=$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' '); done; return 1; }
+left=""
+for pid in $pids; do
+  case "$keep" in *" $pid "*) continue ;; esac
+  case "$left" in *" $pid "*) continue ;; esac
+  kill -0 "$pid" 2>/dev/null || continue
+  mine "$pid" && continue
+  left="$left $pid "
+done
+if [ -n "${left// /}" ]; then
+  echo "job-hook: stopping what an earlier job left running on this runner: $(ps -o comm= -p "$(echo $left | tr ' ' ',')" 2>/dev/null | xargs -n1 basename 2>/dev/null | sort | uniq -c | xargs)"
+  kill -TERM $left 2>/dev/null
+  for _ in 1 2 3 4 5; do sleep 1; kill -0 $left 2>/dev/null || break; done
+  kill -KILL $left 2>/dev/null
+fi
+# This runner's simulators (suslik-<what>-<runner>, scripts/ios-test.sh and ios-shots.sh).
+if command -v xcrun >/dev/null; then
+  xcrun simctl list devices booted -j 2>/dev/null | python3 -c '
+import json, sys
+n = sys.argv[1]
+for ds in json.load(sys.stdin).get("devices", {}).values():
+    for d in ds:
+        if d.get("state") == "Booted" and d["name"].startswith("suslik-") and d["name"].endswith("-" + n):
+            print(d["udid"])' "$name" 2>/dev/null | while read -r u; do
+    echo "job-hook: shutting down a simulator left booted"
+    xcrun simctl shutdown "$u" >/dev/null 2>&1 || true
+  done
+fi
+exit 0

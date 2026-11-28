@@ -8,13 +8,15 @@ Prints `key=value` lines for $GITHUB_OUTPUT:
 
     test     true/false   `swift test` on suslik-mac
     bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on suslik-mac
-    ios      true/false   the iPhone app: build, its tests and the simulator pictures (scripts/ios-shots.sh) on suslik-mac
+    ios      true/false   the iPhone app and its tests built for the simulator (scripts/ios-test.sh) on suslik-mac
+    ios_test true/false   ... and its unit tests run on a booted simulator
+    tree     <tree>-<compiler>   what the tests' result is kept under (the commit's tree, the Swift compiler)
 
 The guards job (gitleaks, the workflow guard, the feature registry) is not decided here: it
 runs for every pull request and push.
 
 Anything that is not a pull request (a push to main, a manual run), or a pull request whose base cannot be read,
-runs everything. For a pull request the changed files are `git diff --name-only BASE...HEAD` (the whole pull
+runs everything (a push to main boots no simulator: ios-nightly.yml does, every night). For a pull request the changed files are `git diff --name-only BASE...HEAD` (the whole pull
 request, not the last push), and:
 
     test     Sources/, Tests/, Vendor/, Package.swift, Package.resolved, an unknown file, or CI's own plumbing
@@ -23,6 +25,12 @@ request, not the last push), and:
     ios      what the iPhone app is made of: iOS/, the shared code (Sources/SuslikKit/, Sources/SuslikUI/), Package.*,
              the shared string catalog and picture, its scripts, or CI's own plumbing. A change to iOS/ alone runs
              nothing of the Mac's.
+    ios_test iOS/ itself or its test script: the shared code is only built for the iPhone (a booted simulator is a
+             hundred processes on a shared Mac; the nightly run tests it all).
+
+A tree whose tests passed already (`--passed DIR` holds a file `test-<tree>` for it, written by the test job: the same
+commit tree and the same compiler, in any run, so a pull request's merge result is main's tree once squashed) does not
+run them again: test is false and the summary names the run that passed. `--no-reuse` (a clean run) tests anyway.
 
 Nothing on the Mac for docs (*.md, docs/, LICENSE, NOTICE), for the checks that run on Linux (the guard
 scripts and their configs, the feature registry) and for the manual workflows (looks.yml, build.yml,
@@ -31,6 +39,7 @@ crash-hunt.yml, the screen-session scripts they use). Stdlib only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import subprocess
 import sys
@@ -46,15 +55,16 @@ LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts
                "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", "scripts/check_shared_ui.py",
                 "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_update_path.py", ".gitignore"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
-MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
+MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/ios-nightly.yml", "scripts/ios-shots.sh",
+                "scripts/runner/setup.sh", "scripts/runner/job-hook.sh", "scripts/runner/watchdog.sh", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
                 ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh", "scripts/ios-signing.py", "scripts/log-mask.sh",
                 "scripts/looks.sh", "scripts/screen-session.sh"}
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
 IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swift", "Package.resolved",
                 "Sources/Suslik/Resources/Localizable.xcstrings", "Resources/suslik-avatar.jpg",
-                "scripts/ios-shots.sh", "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
+                "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
 # The iPhone app's own files: they run its job and nothing of the Mac's.
-IOS_ONLY = ("iOS/", "scripts/ios-shots.sh", "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
+IOS_ONLY = ("iOS/", "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
 BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/", "Sources/Suslik/Resources/",
                    "scripts/bundle.sh", "scripts/defaults.sh", "scripts/next-version.sh", "scripts/publish.sh",
                    "scripts/update_path.py",
@@ -75,10 +85,13 @@ def area(path: str) -> str:
     return "code"
 
 
-def plan(changed: list[str] | None) -> dict:
+IOS_TEST = ("iOS/", "scripts/ios-test.sh")
+
+
+def plan(changed: list[str] | None, event: str = "pull_request") -> dict:
     """What to run. `changed` is None when everything runs (not a pull request, or no base)."""
     if changed is None:
-        return {"test": True, "bundle": True, "ios": True}
+        return {"test": True, "bundle": True, "ios": True, "ios_test": event != "push"}
     ios = ci_change(changed) or any(p.startswith(IOS_PREFIXES) for p in changed if area(p) == "code")
     code = [p for p in changed if area(p) == "code" and not p.startswith(IOS_ONLY)]
     ci = any(area(p) == "ci" for p in changed)
@@ -88,6 +101,7 @@ def plan(changed: list[str] | None) -> dict:
         "test": ci or any(p.startswith(TEST_PREFIXES) or not p.startswith(known) for p in code),
         "bundle": ci or any(p.startswith(BUNDLE_PREFIXES) for p in code),
         "ios": ios,
+        "ios_test": ci or any(p.startswith(IOS_TEST) for p in changed),
     }
 
 
@@ -107,12 +121,25 @@ def why(changed: list[str] | None, p: dict) -> list[str]:
     return lines
 
 
+def tree_key() -> str:
+    """The checked-out commit's tree and the Swift compiler (as scripts/ci-scratch.sh names its directories)."""
+    tree = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD^{tree}"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    try:
+        swift = subprocess.run(["swift", "--version"], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    return f"{tree}-{hashlib.sha1(swift.encode()).hexdigest()[:10]}"
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--event", required=True)
     ap.add_argument("--base", default="")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--summary")
+    ap.add_argument("--passed", help="the folder of trees whose tests passed")
+    ap.add_argument("--no-reuse", action="store_true", help="run the tests even for a tree that passed them")
     a = ap.parse_args(argv)
     changed = None
     if a.event == "pull_request" and a.base:
@@ -122,12 +149,24 @@ def main(argv: list[str]) -> int:
             changed = [p for p in out.splitlines() if p]
         except subprocess.CalledProcessError as e:
             print(f"ci-changes: cannot read the base {a.base} ({e.stderr.strip()}); running everything", file=sys.stderr)
-    p = plan(changed)
+    p = plan(changed, a.event)
+    key = tree_key() if a.passed else ""
+    passed = ""
+    if key and p["test"] and not a.no_reuse:
+        mark = os.path.join(a.passed, f"test-{key}")
+        if os.path.exists(mark):
+            with open(mark, encoding="utf-8") as f:
+                passed = f.read().strip() or "an earlier run"
+            p["test"] = False
     for k, v in p.items():
         print(f"{k}={'true' if v else 'false'}")
+    print(f"tree={key}")
     if a.summary:
+        lines = why(changed, p)
+        if passed:
+            lines += ["", f"The tests already passed for this tree and compiler ({passed}): not run again."]
         with open(a.summary, "a", encoding="utf-8") as f:
-            f.write("### What runs on suslik-mac\n\n" + "\n".join(why(changed, p)) + "\n")
+            f.write("### What runs on suslik-mac\n\n" + "\n".join(lines) + "\n")
     return 0
 
 
