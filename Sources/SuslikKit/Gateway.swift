@@ -64,9 +64,18 @@ public protocol Backend: SectionsBackend, AccountBackend {
   // feature: chats.folders.tidy
   /// Tidy up: the groups of similar chats and the combines that can be undone (GET /api/v1/tidy).
   func tidy() async throws -> TidyView
-  /// Combine (POST /api/v1/tidy/groups/:id/combine): 409 with `confirm` or `blocked` when the owner must agree first or
-  /// a chat is held back (TidyRefusal reads which).
-  func combineTidy(_ request: TidyCombineRequest) async throws -> TidyCombineResult
+  /// Combine (POST /api/v1/tidy/groups/:id/combine, `background`): the job at once; an older server answers with the
+  /// combine once done. 409 with `confirm` or `blocked` when the owner must agree first or a chat is held back
+  /// (TidyRefusal reads which).
+  func combineTidy(_ request: TidyCombineRequest) async throws -> TidyStart
+  // feature: chats.folders.tidy.combine_all
+  /// Combine all (POST /api/v1/tidy/combine-all): a job per group; one 409 for every group. 404 on an older server.
+  func combineAllTidy(_ request: TidyCombineAllRequest) async throws -> TidyAllStart
+  // feature: chats.folders.tidy.background
+  /// A failed combine again (POST /api/v1/tidy/jobs/:id/retry): the job and the view.
+  func retryTidyJob(id: Int64) async throws -> TidyStart
+  /// A failed combine's message closed (POST /api/v1/tidy/jobs/:id/dismiss): the view.
+  func dismissTidyJob(id: Int64) async throws -> TidyView
   /// "Not these" (POST /api/v1/tidy/groups/:id/dismiss): remembered; the view after it.
   func dismissTidy(groupId: Int64) async throws -> TidyView
   /// Undo (POST /api/v1/tidy/combines/:id/undo): the chats come back, the new one goes unless [keepNew].
@@ -453,10 +462,31 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return req
   }
 
-  public func combineTidy(_ r: TidyCombineRequest) async throws -> TidyCombineResult {
-    // The digests are written before it answers (a few seconds per chat): the transfer limit, not a change's.
-    let data = try await call(try combineRequest(r), limit: timeouts.transfer)
-    return TidyCombineResult(combine: try decode(TidyCombine.self, data, key: "combine"), chat: try decode(Chat.self, data, key: "chat"))
+  public func combineTidy(_ r: TidyCombineRequest) async throws -> TidyStart {
+    // A server that does not run it in the background writes the digests before it answers (a few seconds per chat):
+    // the transfer limit, not a change's.
+    try TidyStart.decode(try await call(try combineRequest(r), limit: timeouts.transfer))
+  }
+
+  // feature: chats.folders.tidy.combine_all
+  /// The request Combine all sends: its body, and the tap's key as the Idempotency-Key header too.
+  func combineAllRequest(_ r: TidyCombineAllRequest) throws -> URLRequest {
+    var req = try request(r.path, method: "POST", json: r.json)
+    req.setValue(r.clientKey, forHTTPHeaderField: "Idempotency-Key")
+    return req
+  }
+
+  public func combineAllTidy(_ r: TidyCombineAllRequest) async throws -> TidyAllStart {
+    try TidyAllStart.decode(try await call(try combineAllRequest(r)))
+  }
+
+  // feature: chats.folders.tidy.background
+  public func retryTidyJob(id: Int64) async throws -> TidyStart {
+    try TidyStart.decode(try await call(try request("api/v1/tidy/jobs/\(id)/retry", method: "POST", json: [String: Any]())))
+  }
+
+  public func dismissTidyJob(id: Int64) async throws -> TidyView {
+    try JSONDecoder().decode(TidyView.self, from: try await call(try request("api/v1/tidy/jobs/\(id)/dismiss", method: "POST", json: [String: Any]())))
   }
 
   public func dismissTidy(groupId: Int64) async throws -> TidyView {
@@ -770,7 +800,10 @@ public extension Backend {
   }
   func createChat(title: String?, folderId: Int64?) async throws -> Chat { try await createChat(title: title) }
   func tidy() async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
-  func combineTidy(_ request: TidyCombineRequest) async throws -> TidyCombineResult { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func combineTidy(_ request: TidyCombineRequest) async throws -> TidyStart { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func combineAllTidy(_ request: TidyCombineAllRequest) async throws -> TidyAllStart { throw GatewayError(status: 404, message: "Not Found") }
+  func retryTidyJob(id: Int64) async throws -> TidyStart { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func dismissTidyJob(id: Int64) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
   func dismissTidy(groupId: Int64) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
   func undoTidy(combineId: Int64, keepNew: Bool) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
   func continueHint(chatId: Int64) async throws -> Chat { throw GatewayError(status: 501, message: "Tidy up is not enabled") }

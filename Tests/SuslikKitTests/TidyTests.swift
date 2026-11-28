@@ -71,6 +71,7 @@ import Testing
     let body = r.json
     #expect(body["chatIds"] as? [Int64] == [11, 12] && body["folderId"] as? Int64 == 3 && body["confirm"] as? [String] == ["pinned:12"])
     #expect(body["lang"] == nil && body["clientKey"] as? String == "k-1")
+    #expect(body["background"] as? Bool == true, "the server answers at once with the job")
     // Unticking the pinned chat leaves its token out; outside a folder there is no folderId.
     let plain = TidyCombineRequest.make(g, checked: [11], folderId: nil, confirmed: ["pinned:12"], clientKey: "k-2")
     #expect(plain.chatIds == [11] && plain.confirm.isEmpty && plain.json["folderId"] == nil)
@@ -90,7 +91,7 @@ import Testing
   @Test func readsWhyACombineWasRefused() throws {
     let confirm = GatewayError(status: 409, message: "Confirm first",
                                body: Data(#"{"error":"Confirm first","confirm":[{"token":"pinned:12","chatId":12,"text":"Hotel: Pinned: it will be unpinned and archived"}]}"#.utf8))
-    #expect(TidyRefusal(confirm) == .confirm([TidyConfirm(token: "pinned:12", chatId: 12, text: "Hotel: Pinned: it will be unpinned and archived")]))
+    #expect(TidyRefusal(confirm) == .confirm([TidyConfirm(token: "pinned:12", chatId: 12, text: "Hotel: Pinned: it will be unpinned and archived")], text: ""))
     let blocked = GatewayError(status: 409, message: "“Dinner” can’t be combined now", body: Data(#"{"error":"x","blocked":[{"chatId":13,"note":"A background task is running here"}]}"#.utf8))
     #expect(TidyRefusal(blocked) == .blocked([TidyBlocked(chatId: 13, note: "A background task is running here")]))
     #expect(TidyRefusal(GatewayError(status: 409, message: "These chats were already combined", body: Data(#"{"error":"x"}"#.utf8))) == nil)
@@ -114,9 +115,19 @@ import Testing
     return (s, backend)
   }
 
+  /// The same with the live stream on (the jobs' progress comes by its events).
+  func live() async -> (Store, DemoBackend) {
+    let backend = DemoBackend(wordDelay: 0, tidy: true)
+    let s = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: backend, outbox: Outbox(url: nil))
+    s.start()
+    await s.refresh()
+    await until { s.live }
+    return (s, backend)
+  }
+
   @Test func theDemosFoldersHaveTheirGroups() async {
     let (s, _) = await store()
-    #expect(s.tidyGroups(in: DemoTidy.tripsFolder).map(\.title) == ["Golvik trip"])
+    #expect(s.tidyGroups(in: DemoTidy.tripsFolder).map(\.title) == ["Golvik trip", "Cabin weekend", "Passport renewal"])
     #expect(s.tidyGroups(in: DemoTidy.workFolder).map(\.title) == ["Acme invoice"])
     #expect(s.tidyGroups(in: 1).isEmpty && s.tidyGroups(in: nil).isEmpty)
     #expect(s.tidy.recent.map(\.chatId) == [126])
@@ -127,37 +138,47 @@ import Testing
   }
 
   @Test func combineAsksFirstThenCombinesAndUndoBringsThemBack() async throws {
-    let (s, _) = await store()
+    let (s, _) = await live()
+    defer { s.stop() }
     let g = try #require(s.tidyGroups(in: DemoTidy.tripsFolder).first)
     // The pinned hotel chat is ticked: the server wants it confirmed.
-    guard case .confirm(let asks) = await s.combine(g, checked: g.initiallyChecked, folderId: DemoTidy.tripsFolder, confirmed: []) else {
+    guard case .confirm(let ask) = await s.combine(g, checked: g.initiallyChecked, folderId: DemoTidy.tripsFolder, confirmed: []) else {
       Issue.record("combined without asking"); return
     }
-    #expect(asks.map(\.token) == ["pinned:121"] && asks[0].text == "Golvik hotel: Pinned: it will be unpinned and archived")
-    #expect(s.tidyGroups(in: DemoTidy.tripsFolder).count == 1, "nothing changed")
-    guard case .combined(let c, let chat) = await s.combine(g, checked: g.initiallyChecked, folderId: DemoTidy.tripsFolder, confirmed: ["pinned:121"]) else {
-      Issue.record("not combined"); return
+    #expect(ask.tokens == ["pinned:121"] && ask.lines == ["Golvik hotel: Pinned: it will be unpinned and archived"])
+    #expect(s.tidyGroups(in: DemoTidy.tripsFolder).first?.job == nil, "nothing changed")
+    #expect(await s.combine(g, checked: g.initiallyChecked, folderId: DemoTidy.tripsFolder, confirmed: ask.tokens) == .started)
+    try await untilOrStop("the combine done") { s.tidyGroups(in: DemoTidy.tripsFolder).first?.job?.state == .done }
+    let job = try #require(s.tidyGroups(in: DemoTidy.tripsFolder).first?.job)
+    let c = try #require(job.combine)
+    // (Its events may wait behind the start's catch-up for a moment.)
+    try await untilOrStop("the new chat listed, the originals archived") {
+      s.folders.first { $0.id == DemoTidy.tripsFolder }?.chatIds.contains(job.chatId) == true && s.chat(123)?.archived == true
     }
-    #expect(chat.title == "Golvik trip" && c.chatId == chat.id && Set(c.sourceIds) == [120, 121, 123])
-    #expect(s.chats.contains { $0.id == chat.id } && s.folders.first { $0.id == DemoTidy.tripsFolder }?.chatIds.contains(chat.id) == true)
+    let chat = try #require(s.chat(job.chatId))
+    #expect(chat.title == "Golvik trip" && c.chatId == chat.id && Set(c.sourceIds) == [120, 121, 123] && job.text == "Combined into “Golvik trip”")
+    #expect(s.folders.first { $0.id == DemoTidy.tripsFolder }?.chatIds.contains(chat.id) == true)
     #expect(Set(s.archived.map(\.id)).isSuperset(of: [120, 121, 123]) && s.chat(122)?.archived == false, "the held-back chat stays")
-    #expect(s.tidyGroups(in: DemoTidy.tripsFolder).isEmpty && s.tidy.recent.first?.id == c.id && s.tidyJustCombined == c)
+    #expect(!s.tidy.recent.contains { $0.id == c.id }, "shown in its group's place, not in Recent")
+    #expect(s.tidyJustCombined == nil, "nothing opens by itself")
     // Undo, removing the new chat: the chats are back (the hotel pinned again), the group offered again.
     #expect(await s.undoTidy(c, keepNew: false) == nil)
-    #expect(s.chat(chat.id) == nil && s.chat(121)?.archived == false && s.tidyJustCombined == nil)
+    #expect(s.chat(chat.id) == nil && s.chat(121)?.archived == false)
     await s.refresh()
     #expect(s.chat(121)?.pinned == true && s.chat(chat.id) == nil)
-    #expect(s.tidyGroups(in: DemoTidy.tripsFolder).map(\.id) == [g.id] && !s.tidy.recent.contains { $0.id == c.id })
+    #expect(s.tidyGroups(in: DemoTidy.tripsFolder).first.map { $0.id == g.id && $0.job == nil } == true && !s.tidy.recent.contains { $0.id == c.id })
   }
 
   @Test func undoCanKeepTheNewChat() async throws {
-    let (s, _) = await store()
+    let (s, _) = await live()
+    defer { s.stop() }
     let g = try #require(s.tidyGroups(in: DemoTidy.workFolder).first)
-    guard case .combined(let c, let chat) = await s.combine(g, checked: g.initiallyChecked, folderId: DemoTidy.workFolder, confirmed: []) else {
-      Issue.record("not combined"); return
-    }
-    #expect(await s.undoTidy(c, keepNew: true) == nil)
-    #expect(s.chat(chat.id) != nil && s.chat(124)?.archived == false && s.chat(125)?.archived == false)
+    #expect(await s.combine(g, checked: g.initiallyChecked, folderId: DemoTidy.workFolder, confirmed: []) == .started)
+    try await untilOrStop("the combine done") { s.tidyGroups(in: DemoTidy.workFolder).first?.job?.combine != nil }
+    let job = try #require(s.tidyGroups(in: DemoTidy.workFolder).first?.job)
+    try await untilOrStop("the new chat listed") { s.chat(job.chatId) != nil && s.chat(125)?.archived == true }
+    #expect(await s.undoTidy(try #require(job.combine), keepNew: true) == nil)
+    #expect(s.chat(job.chatId) != nil && s.chat(124)?.archived == false && s.chat(125)?.archived == false)
   }
 
   @Test func notTheseGoesAtOnceAndOfflineSaysSo() async throws {
@@ -165,6 +186,7 @@ import Testing
     let g = try #require(s.tidyGroups(in: DemoTidy.workFolder).first)
     await backend.setUnreachable(true)
     #expect(await s.combine(g, checked: g.initiallyChecked, folderId: DemoTidy.workFolder, confirmed: []) == .failed(TidyOffline.combine.message))
+    #expect(s.tidyStarting.isEmpty && s.tidyGroups(in: DemoTidy.workFolder).first?.job == nil, "the row is as it was")
     #expect(await s.dismissTidy(g) == TidyOffline.dismiss.message)
     #expect(s.tidyGroups(in: DemoTidy.workFolder).map(\.id) == [g.id], "back once the server could not be told")
     await backend.setUnreachable(false)
@@ -228,8 +250,8 @@ import Testing
     await offline.setUnreachable(true)
     let later = Store(session: s.session, backend: offline, outbox: Outbox(url: nil))
     later.useTidyCache(url: url)
-    #expect(later.tidyGroups(in: DemoTidy.tripsFolder).map(\.title) == ["Golvik trip"])
+    #expect(later.tidyGroups(in: DemoTidy.tripsFolder).map(\.title) == ["Golvik trip", "Cabin weekend", "Passport renewal"])
     await later.loadTidy()
-    #expect(later.tidyGroups(in: DemoTidy.tripsFolder).count == 1, "unreachable: what is kept stays")
+    #expect(later.tidyGroups(in: DemoTidy.tripsFolder).count == 3, "unreachable: what is kept stays")
   }
 }

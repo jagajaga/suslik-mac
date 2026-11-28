@@ -3,8 +3,8 @@ import SuslikKit
 import SuslikUI
 
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
-/// <chats|chat|memory|settings|connections|login|file-link-message|file-link|tidy|tidy-confirm|tidy-combined|tidy-undo|
-/// tidy-offline|hint|newthread-menu|newthread-starting|newthread-move|newthread|newthread-source|newthread-offline>`
+/// <chats|chat|memory|settings|connections|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|tidy-combining|
+/// tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|newthread-move|newthread|newthread-source|newthread-offline>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look.
 struct PhoneLaunch {
   let demo: Bool

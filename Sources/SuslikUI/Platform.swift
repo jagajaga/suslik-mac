@@ -80,6 +80,16 @@ public enum Platform {
     #endif
   }
 
+  /// The height of the window a sheet opens over (the Mac's main window), for a sheet that must fit in it; nil on the
+  /// iPhone, whose sheets scroll by themselves.
+  @MainActor public static var sheetParentHeight: CGFloat? {
+    #if os(macOS)
+    (NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil })?.frame.height
+    #else
+    nil
+    #endif
+  }
+
   /// "Mac" or "iPhone": the words "This Mac" / "this iPhone" in shared screens.
   public static var deviceKind: String {
     #if os(macOS)

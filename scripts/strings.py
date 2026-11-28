@@ -58,7 +58,7 @@ EN_ONE = {
  "%lld conversation-days imported": "%lld conversation-day imported", "about %lld hours left": "about %lld hour left",
  "about %lld days left": "about %lld day left", "about %lld weeks left": "about %lld week left",
  "about %lld months left": "about %lld month left", "about %lld years left": "about %lld year left",
- "Tidy up · %lld groups of similar chats": "Tidy up · %lld group of similar chats",
+ "Tidy up · %lld groups of similar chats": "Tidy up · %lld group of similar chats", "%lld groups": "%lld group",
 }
 
 # Strings with more than one argument whose count is followed by a word: the format, the counted parts as %#@name@, and

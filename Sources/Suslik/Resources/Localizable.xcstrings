@@ -751,6 +751,28 @@
         }
       }
     },
+    "%lld groups": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld group"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld groups"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld h": {},
     "%lld h %lld min": {},
     "%lld issues": {
@@ -1956,7 +1978,11 @@
     "Close": {},
     "Cloud password": {},
     "Combine": {},
+    "Combine All": {},
+    "Combine All · %@, %@": {},
+    "Combined into “%@”": {},
     "Combining needs the server, and you're offline. Try again when you're back online.": {},
+    "Combining…": {},
     "Command": {},
     "Comment": {},
     "Comment…": {},
@@ -3795,6 +3821,7 @@
     "Show the list (%lld)": {},
     "Show the original message": {},
     "Show the steps": {},
+    "Show…": {},
     "Sign In": {},
     "Sign In Again": {},
     "Sign In Again…": {},
@@ -4070,6 +4097,7 @@
     "The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.": {},
     "The server name is not valid.": {},
     "The server refused the code (%lld).": {},
+    "The server's answer could not be read.": {},
     "The server's answer was not understood.": {},
     "The setup result was already read and cannot be shown again. Remove Suslik from this Mac and set it up again.": {},
     "The skill": {},
@@ -4251,6 +4279,7 @@
     "Try Again…": {},
     "Try another name, or fewer filters.": {},
     "Try from:marcus, in:\"Folder 2\", type:meeting, has:file, \"exact words\" or -word": {},
+    "Trying again needs the server, and you're offline. Try again when you're back online.": {},
     "Turn It On": {},
     "Turn Off": {},
     "Turn On Gmail, Calendar and Contacts": {},

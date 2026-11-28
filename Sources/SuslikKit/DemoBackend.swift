@@ -251,6 +251,9 @@ public actor DemoBackend: Backend {
       for (id, list) in seeded.messages { msgs[id] = list }
       folderList += seeded.folders
       tidyDemo = seeded.state
+      // feature: chats.folders.tidy.background
+      // Combines take a few seconds a step in the apps' demo; in tests the steps follow one another at once.
+      tidyDemo.pace = wordDelay > 0 ? 1 : 0
     }
     let (cl, fl) = (chatList, folderList)
     suggestionList = suggestionList.map { Self.describe($0, chats: cl, folders: fl) }

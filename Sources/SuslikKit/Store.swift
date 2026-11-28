@@ -28,6 +28,17 @@ public final class Store {
   @ObservationIgnored var tidyURL: URL?
   /// The combine just made here: its new chat says "Combined 3 chats into …" with Undo until he closes it.
   public internal(set) var tidyJustCombined: TidyCombine?
+  // feature: chats.folders.tidy.background
+  /// Groups whose Combine (or Combine all, or Retry) is on its way to the server: their rows say "Combining…" at once.
+  public internal(set) var tidyStarting: Set<Int64> = []
+  /// A "Combined 3 groups" indicator that has been shown long enough.
+  public internal(set) var tidyDoneHidden = false
+  @ObservationIgnored var tidyDoneTask: Task<Void, Never>?
+  /// How long (seconds) "Combined 3 groups" alone stays (tests shorten it).
+  @ObservationIgnored var tidyDoneAfter: Double = 6
+  /// When the tidy view was last fresh (an answer or a live event): the poll asks again only after its interval.
+  @ObservationIgnored var tidyFreshAt = Date()
+  @ObservationIgnored private var tidyPollTask: Task<Void, Never>?
   // feature: chats.new_thread
   /// Chats whose "Continue in New Chat" is with the server now (the chat shows its progress).
   public internal(set) var newThreadStarting: Set<Int64> = []
@@ -142,10 +153,12 @@ public final class Store {
     Task { await refresh() }
     eventsTask = Task { await runEvents() }
     outboxTask = Task { await runOutbox() }
+    // feature: chats.folders.tidy.background
+    tidyPollTask = Task { await runTidyPoll() }
   }
 
   public func stop() {
-    eventsTask?.cancel(); outboxTask?.cancel(); started = false
+    eventsTask?.cancel(); outboxTask?.cancel(); tidyPollTask?.cancel(); started = false
     keepTask?.cancel(); keepTask = nil
     keepNow()
   }

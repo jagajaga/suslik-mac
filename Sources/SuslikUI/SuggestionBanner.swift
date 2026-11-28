@@ -13,15 +13,20 @@ public struct SuggestionBanner<Actions: View>: View {
   public let detail: String
   /// Lines the detail may take before it is cut.
   public var detailLines: Int = 1
+  /// Something is under way (Tidy up's combines): a small spinner stands where the icon is.
+  public var busy = false
   @ViewBuilder public let actions: Actions
 
-  public init(icon: String, title: String, detail: String, detailLines: Int = 1, @ViewBuilder actions: () -> Actions) {
-    self.icon = icon; self.title = title; self.detail = detail; self.detailLines = detailLines; self.actions = actions()
+  public init(icon: String, title: String, detail: String, detailLines: Int = 1, busy: Bool = false, @ViewBuilder actions: () -> Actions) {
+    self.icon = icon; self.title = title; self.detail = detail; self.detailLines = detailLines; self.busy = busy; self.actions = actions()
   }
 
   public var body: some View {
     HStack(alignment: .top, spacing: 10) {
-      Image(systemName: icon).font(.title3).foregroundStyle(.tint).frame(width: 24)
+      Group {
+        if busy { ProgressView().controlSize(.small) } else { Image(systemName: icon).font(.title3).foregroundStyle(.tint) }
+      }
+      .frame(width: 24)
       VStack(alignment: .leading, spacing: 6) {
         Text(title).font(.headline).lineLimit(2)
         if !detail.isEmpty {

@@ -10,6 +10,8 @@ public struct ChatRow: View {
   public var background: Bool = false
   /// What he has typed here and not sent (shown as Mail shows a draft, in red).
   public var draft: ChatDraft? = nil
+  /// A combine is still making this chat: "summarising…" instead of its first message (feature: chats.folders.tidy.background).
+  public var combining: String? = nil
 
   private var unread: Bool { chat.unreadCount > 0 || chat.markedUnread }
 
@@ -40,6 +42,7 @@ public struct ChatRow: View {
           Group {
             if thinking { Text("thinking…").foregroundStyle(Color.accentColor) }
             else if typing { Text("typing…").foregroundStyle(Color.accentColor) }
+            else if let combining { Text(combining).foregroundStyle(Color.accentColor) }
             else if background { Text("working in background…").foregroundStyle(Color.accentColor) }
             else if let draft { Text("Draft: ").foregroundStyle(.red) + Text(draft.preview).foregroundStyle(.secondary) }
             else { previewText.foregroundStyle(.secondary) }
@@ -67,12 +70,13 @@ public struct ChatRow: View {
     return t + Text(Markdown.preview(m.text))
   }
 
-  public init(chat: Chat, typing: Bool, thinking: Bool = false, background: Bool = false, draft: ChatDraft? = nil) {
+  public init(chat: Chat, typing: Bool, thinking: Bool = false, background: Bool = false, draft: ChatDraft? = nil, combining: String? = nil) {
     self.chat = chat
     self.typing = typing
     self.thinking = thinking
     self.background = background
     self.draft = draft
+    self.combining = combining
   }
 }
 

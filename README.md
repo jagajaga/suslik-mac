@@ -185,11 +185,11 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 <!-- generated:features -->
 | Status on this app | Features |
 |---|---|
-| done | 122 |
+| done | 124 |
 | partial | 3 |
 | missing | 4 |
 
-129 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
+131 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
 <!-- /generated:features -->
 
 ## Docs follow the code

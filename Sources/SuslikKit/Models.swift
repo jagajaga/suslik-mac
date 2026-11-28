@@ -141,6 +141,9 @@ public struct Chat: Codable, Hashable, Sendable, Identifiable {
   // feature: chats.tidy.hint
   /// "This looks like “Golvik hotel” from 2 days ago. Continue there?": a new chat that starts what a recent one covers.
   public var continueHint: ContinueHint?
+  // feature: chats.folders.tidy.background
+  /// A chat a combine is still making ("summarising…" under its name in the list, instead of its last message).
+  public var combining: ChatCombining?
 
   public var displayTitle: String { title.isEmpty ? String(localized: "New chat") : title }
   public var isTelegram: Bool { origin == "telegram" }
@@ -171,6 +174,7 @@ public struct Chat: Codable, Hashable, Sendable, Identifiable {
     avatar = (try? c.decode(Avatar.self, forKey: .avatar)) ?? Avatar()
     backgroundRunning = (try? c.decode(Int.self, forKey: .backgroundRunning)) ?? 0
     continueHint = try? c.decodeIfPresent(ContinueHint.self, forKey: .continueHint)
+    combining = try? c.decodeIfPresent(ChatCombining.self, forKey: .combining)
   }
 }
 

@@ -58,16 +58,18 @@ struct ChatsScreen: View {
     ScrollViewReader { proxy in
     List {
       // feature: chats.folders.tidy
-      // Groups of similar chats in this folder (from the kept view: offline too), on the folder suggestions' banner.
-      if !archived, query.isEmpty, let f = folder?.id, !store.tidyGroups(in: f).isEmpty {
-        TidyEntry(groups: store.tidyGroups(in: f)) { tidying = TidyFolder(id: f) }
+      // Groups of similar chats in this folder (from the kept view: offline too), on the folder suggestions' banner; while
+      // combines run (feature: chats.folders.tidy.background), what they say, above any list but the archive.
+      if !archived, query.isEmpty, let entry = store.tidyEntry(in: folder?.id) {
+        TidyEntry(entry: entry) { tidying = TidyFolder(id: entry.folderId) }
           .listRowSeparator(.hidden)
           .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
       }
       ForEach(shown) { chat in
         NavigationLink(value: chat.id) {
           ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.isThinking(chat.id),
-                  background: store.isWorkingInBackground(chat.id), draft: store.drafts[chat.id].flatMap { $0.isEmpty ? nil : $0 })
+                  background: store.isWorkingInBackground(chat.id), draft: store.drafts[chat.id].flatMap { $0.isEmpty ? nil : $0 },
+                  combining: store.combiningText(chat))
         }
         .swipeActions(edge: .leading) {
           // feature: chats.actions
@@ -177,8 +179,17 @@ struct ChatsScreen: View {
     }
     switch screen {
     case "tidy-confirm": await press("combine:\(group)", 1.5)
-    case "tidy-combined": await press("combine:\(group)", 1.5); await press("confirm:\(group)", 1.0)
-    case "tidy-undo": await press("combine:\(group)", 1.5); await press("confirm:\(group)", 1.0); await press("undo", 2.0)
+    // Combine All and the background combines (their rows, the sheet closed, done, Retry, Undo, Open).
+    case "tidy-all-confirm": await press("combine-all", 1.5)
+    case "tidy-combining": await press("combine-all", 1.5); await press("confirm-all", 1.0)
+    case "tidy-closed":
+      await press("combine-all", 1.5); await press("confirm-all", 1.0)
+      try? await Task.sleep(for: .seconds(1))
+      tidying = nil
+    case "tidy-done": await press("combine-all", 1.5); await press("confirm-all", 1.0)
+    case "tidy-retry": await press("combine-all", 1.5); await press("confirm-all", 1.0); await press("retry:4", 15)
+    case "tidy-undo": await press("combine-all", 1.5); await press("confirm-all", 1.0); await press("undo-group:\(group)", 15)
+    case "tidy-combined": await press("combine-all", 1.5); await press("confirm-all", 1.0); await press("open:\(group)", 15)
     case "tidy-offline":
       await (store.backend as? DemoBackend)?.setUnreachable(true)
       await press("combine:\(group)", 1.5)

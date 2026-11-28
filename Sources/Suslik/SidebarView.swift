@@ -36,20 +36,22 @@ struct SidebarView: View {
             ForEach(pending) { s in FolderSuggestionBanner(store: store, suggestion: s) }
           }
         }
-        // feature: chats.folders.tidy
-        // Groups of similar chats in this folder (from the kept view: offline too), on the same banner.
-        let tidy = store.tidyGroups(in: f)
-        if !tidy.isEmpty {
-          Section {
-            TidyEntry(groups: tidy) { NotificationCenter.default.post(name: .suslikShow, object: "tidy:\(f)") }
-          }
+      }
+      // feature: chats.folders.tidy
+      // Groups of similar chats in this folder (from the kept view: offline too), on the same banner; while combines run
+      // (feature: chats.folders.tidy.background), what they say, above any list but the Archive.
+      if place != .archive, let entry = store.tidyEntry(in: place.folderId) {
+        Section {
+          TidyEntry(entry: entry) { NotificationCenter.default.post(name: .suslikShow, object: "tidy:\(entry.folderId)") }
+            // A new row when its words change: the list keeps a row's first height (a longer banner was cut off).
+            .id("tidy-\(entry.waiting.count)-\(entry.activity?.text ?? "")")
         }
       }
       Section {
         ForEach(visible) { chat in
           ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
                   background: store.isWorkingInBackground(chat.id),
-                  draft: selection == chat.id ? nil : store.listDraft(chat.id)).tag(chat.id)
+                  draft: selection == chat.id ? nil : store.listDraft(chat.id), combining: store.combiningText(chat)).tag(chat.id)
             // Drag a chat onto a folder in the first column to put it there.
             .draggable(chat.dragURL) {
               Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }

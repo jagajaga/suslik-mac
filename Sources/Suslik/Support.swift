@@ -398,9 +398,13 @@ enum Screenshots {
     }
   }
 
-  /// Tidy up (feature: chats.folders.tidy, chats.tidy.hint) at [size]: the 🧳 Trips folder with its row above the chats,
-  /// its sheet, "Before combining", the new chat with its Undo bar and Undo's question, the 💶 Finance folder's sheet with
-  /// Recent, a combine tried offline, and a new chat's continue hint. Named "9x-tidy-<what>-<width>x<height>.png".
+  /// Tidy up (feature: chats.folders.tidy, chats.tidy.hint, chats.folders.tidy.combine_all, chats.folders.tidy.background)
+  /// at [size]: the 🧳 Trips folder with its row above the chats; its sheet with Combine All and no Recent; one group's
+  /// "Before combining" and Combine All's (every group's asks in one); the rows combining in the background; the sheet
+  /// closed meanwhile (the indicator, the new chats "summarising…"); the sheet once they are done ("Combined into …" with
+  /// Open and Undo, the passport renewal failed with Retry); Retry under way; Undo's question; a combined chat opened
+  /// with its bar; the 💶 Finance folder's sheet with Recent; a combine tried offline; and a new chat's continue hint.
+  /// Named "9x-tidy-<what>-<width>x<height>.png".
   static func captureTidy(model: AppModel, into dir: String, size: CGSize) async {
     let tag = "\(Int(size.width))x\(Int(size.height))"
     func show(_ target: String, _ wait: Double) async {
@@ -411,6 +415,7 @@ enum Screenshots {
       NotificationCenter.default.post(name: .suslikTidyPress, object: what)
       try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
     }
+    func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
     let trips = DemoTidy.tripsFolder, work = DemoTidy.workFolder
     await show("folder:\(trips)", 2.0)
     await capture(to: "\(dir)/90-tidy-folder-\(tag).png")
@@ -418,13 +423,29 @@ enum Screenshots {
     await capture(to: "\(dir)/91-tidy-sheet-\(tag).png", sheet: true)
     await press("combine:1", 1.5)
     await capture(to: "\(dir)/92-tidy-confirm-\(tag).png", sheet: true)
-    await press("confirm:1", 3.0)
-    await capture(to: "\(dir)/93-tidy-combined-\(tag).png")
-    await press("undo", 1.5)
-    await capture(to: "\(dir)/94-tidy-undo-\(tag).png", sheet: true)
+    await press("cancel", 0.8)
+    // Combine All: one question for the pinned hotel chat and the cabin's automation, then every group in the background.
+    await press("combine-all", 1.5)
+    await capture(to: "\(dir)/92-tidy-confirm-all-\(tag).png", sheet: true)
+    await press("confirm-all", 1.6)
+    await capture(to: "\(dir)/93-tidy-combining-\(tag).png", sheet: true)
+    // Closed while they run: he goes on with his chats.
+    await show("dismiss", 1.2)
+    await capture(to: "\(dir)/93-tidy-closed-\(tag).png")
+    await wait(6)
+    await capture(to: "\(dir)/93-tidy-closed-later-\(tag).png")
+    await wait(6)
+    await show("tidy:\(trips)", 2.0)
+    await capture(to: "\(dir)/94-tidy-done-\(tag).png", sheet: true)
+    await press("retry:4", 1.2)
+    await capture(to: "\(dir)/94-tidy-retry-\(tag).png", sheet: true)
+    await press("undo-group:1", 1.5)
+    await capture(to: "\(dir)/95-tidy-undo-\(tag).png", sheet: true)
     await press("cancel", 1.0)
+    await press("open:1", 2.5)
+    await capture(to: "\(dir)/95-tidy-opened-\(tag).png")
     await show("folder:\(work)", 1.5)
-    await capture(to: "\(dir)/95-tidy-work-folder-\(tag).png")
+    await capture(to: "\(dir)/96-tidy-work-folder-\(tag).png")
     await show("tidy:\(work)", 2.0)
     await capture(to: "\(dir)/96-tidy-work-sheet-\(tag).png", sheet: true)
     // Offline: the app's own sentence, never a spinner.
