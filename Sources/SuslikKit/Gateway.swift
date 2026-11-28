@@ -263,7 +263,13 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       ?? (limit != nil ? min(total, max(timeouts.mutation, timeouts.connect)) : read ? timeouts.connect : timeouts.mutation)
     // A change sent again after no answer carries the same key: the gateway does it once (ActionQueue).
     if !read, let k = Idempotency.key { r.setValue(k, forHTTPHeaderField: "Idempotency-Key") }
-    let key = method == "GET" && cache != nil ? keepKey(r) : nil
+    let key: String?
+    if method == "GET", let cache, let k = keepKey(r) {
+      // A route not to keep: a copy an older build kept of it goes.
+      if k.refused { cache.remove(k.key); key = nil } else { key = k.key }
+    } else {
+      key = nil
+    }
     let kept = key.flatMap { cache?.answer($0) }
     let mode = CacheRead.mode
     if mode == .cacheOnly {
@@ -312,16 +318,22 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       let retry = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
       throw GatewayError(status: code, message: msg ?? "HTTP \(code)", body: data.isEmpty ? nil : data, retryAfter: retry)
     }
-    if let key, code == 200 { cache?.put(key, body: data, etag: http?.value(forHTTPHeaderField: "ETag")) }
+    // `no-store` (the server's secret-bearing routes): used, never kept, and what was kept for it goes.
+    if let key, ResponseCache.noStore(http?.value(forHTTPHeaderField: "Cache-Control")) {
+      cache?.remove(key)
+    } else if let key, code == 200 {
+      cache?.put(key, body: data, etag: http?.value(forHTTPHeaderField: "ETag"))
+    }
     return data
   }
 
-  /// The cache key of a GET to the gateway's API (nil for one not to keep: secrets, files, another host).
-  private func keepKey(_ r: URLRequest) -> String? {
+  /// The cache key of a GET to the gateway's API (nil for another host), and whether it is one not to keep
+  /// (`refused`: secrets, sign-ins, files).
+  private func keepKey(_ r: URLRequest) -> (key: String, refused: Bool)? {
     guard let url = r.url, url.absoluteString.hasPrefix(base.absoluteString + "/") else { return nil }
     let path = String(url.absoluteString.dropFirst(base.absoluteString.count + 1)).split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
-    guard ResponseCache.mayKeep(path: path) else { return nil }
-    return ResponseCache.key(path: path, query: URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
+    let key = ResponseCache.key(path: path, query: URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
+    return (key, !ResponseCache.mayKeep(path: path))
   }
 
   /// The answer to [r], or a GatewayError: no answer (status 0), or none within [seconds] in all (`timedOut`).

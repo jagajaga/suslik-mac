@@ -220,6 +220,46 @@ public struct Connections: Hashable, Sendable {
   }
 
   public subscript(_ id: String) -> Connection? { connections.first { $0.id == id } }
+
+  /// GET /api/v1/connect's answer as this device keeps it (ConnectCache, ResponseCache): every sign-in under way
+  /// dropped, a connection's `login` (its QR code, Telegram login link, address to open, hint) and an extension's
+  /// `signin.login` (its address, code, device link, state): they are secrets and stale by the next launch. His own MCP
+  /// servers keep their `host` only, never `url` (a copy drawn from it shows `https://<host>/`). An answer
+  /// that is not a JSON object is kept as it is (it does not parse either way).
+  public static func withoutSignIns(_ d: Data) -> Data {
+    guard var o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return d }
+    var changed = false
+    if let list = o["connections"] as? [Any] {
+      o["connections"] = list.map { item -> Any in
+        guard var c = item as? [String: Any], c["login"] != nil else { return item }
+        c["login"] = nil
+        changed = true
+        return c
+      }
+    }
+    if let list = o["extensions"] as? [Any] {
+      o["extensions"] = list.map { item -> Any in
+        guard var e = item as? [String: Any], var s = e["signin"] as? [String: Any], s["login"] != nil else { return item }
+        s["login"] = nil
+        e["signin"] = s
+        changed = true
+        return e
+      }
+    }
+    // His own MCP servers: the host only. The server shows a short path as it is, and a short segment could be a key.
+    if var more = o["more"] as? [String: Any], let list = more["custom"] as? [Any] {
+      more["custom"] = list.map { item -> Any in
+        guard var c = item as? [String: Any], let url = c["url"] else { return item }
+        if (c["host"] as? String).map(\.isEmpty) ?? true { c["host"] = (url as? String).flatMap { URL(string: $0)?.host } ?? "" }
+        c["url"] = nil
+        changed = true
+        return c
+      }
+      o["more"] = more
+    }
+    guard changed else { return d }
+    return (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)
+  }
 }
 
 // MARK: - What he types, checked before it is sent

@@ -280,8 +280,9 @@ public struct CustomServer: Hashable, Sendable, Identifiable {
 
   init?(_ j: J) {
     guard let id = j["id"].str else { return nil }
-    let url = j["url"].string
-    self.init(id: id, name: j["name"].str ?? id, url: url, host: j["host"].str ?? URL(string: url)?.host ?? url, header: j["header"].string,
+    // A kept copy has no url (Connections.withoutSignIns): its host stands for it.
+    let host = j["host"].str, url = j["url"].str ?? host.map { "https://\($0)/" } ?? ""
+    self.init(id: id, name: j["name"].str ?? id, url: url, host: host ?? URL(string: url)?.host ?? url, header: j["header"].string,
               state: State(rawValue: j["state"].string) ?? .failed, detail: j["detail"].string, tools: max(0, j["tools"].int ?? 0),
               at: j["at"].double)
   }

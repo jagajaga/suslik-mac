@@ -61,6 +61,8 @@ public final class ResponseCache: Sendable {
       return false
     }
     if rest.hasPrefix("connect/") && rest.hasSuffix("/login") { return false }
+    // An extension's page and its running sign-in (polled while one waits): its address, code and link.
+    if rest.hasPrefix("connect/ext/") { return false }
     for part in ["/audio", "/file", "token", "password", "/download"] where rest.contains(part) { return false }
     return true
   }
@@ -77,9 +79,15 @@ public final class ResponseCache: Sendable {
 
   // MARK: writing
 
-  /// Keeps [body] as the answer for [key] (nothing when it is too big).
+  /// Keeps [body] as the answer for [key] (nothing when it is too big). The connect overview is kept without the
+  /// sign-ins it carries, and then without its validator: a 304 must never hand the stripped copy back as the server's.
   public func put(_ key: String, body: Data, etag: String?, at now: Date = Date()) {
     guard body.count <= Self.maxAnswerBytes else { remove(key); return }
+    var body = body, etag = etag
+    if key.split(separator: "?", maxSplits: 1).first.map({ $0.lowercased() }) == "api/v1/connect" {
+      let kept = Connections.withoutSignIns(body)
+      if kept != body { body = kept; etag = nil }
+    }
     let a = CachedAnswer(body: body, etag: etag, savedAt: now)
     let old = state.withLock { s -> CachedAnswer? in let o = s.memory[key]; s.memory[key] = a; return o }
     guard let file = file(key) else { return }
@@ -97,8 +105,15 @@ public final class ResponseCache: Sendable {
   }
 
   public func remove(_ key: String) {
-    state.withLock { s in s.memory[key] = nil; s.bytes = nil }
-    if let file = file(key) { try? FileManager.default.removeItem(at: file) }
+    let held = state.withLock { s in s.memory.removeValue(forKey: key) != nil }
+    guard let file = file(key) else { return }
+    // Only a file that was there changes the size on disk (a refused route asks this on every read).
+    if (try? FileManager.default.removeItem(at: file)) != nil || held { state.withLock { $0.bytes = nil } }
+  }
+
+  /// Whether an answer says it must not be kept (`Cache-Control: no-store`).
+  public static func noStore(_ cacheControl: String?) -> Bool {
+    (cacheControl ?? "").split(separator: ",").contains { $0.split(separator: "=").first?.trimmingCharacters(in: .whitespaces).lowercased() == "no-store" }
   }
 
   /// Everything of this account (signing out, Clear Cache).

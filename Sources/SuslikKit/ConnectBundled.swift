@@ -64,7 +64,8 @@ public extension MoreConnector {
 
 /// The last answer of `GET /api/v1/connect` for one server, kept on this Mac so Connections, the first run's step and
 /// the catalog draw at once and still show something offline. It holds what the page shows (states, account names),
-/// never a value he typed: the server sends none back. Forgotten when he signs out.
+/// never a value he typed: the server sends none back, and never a sign-in under way (Connections.withoutSignIns).
+/// Forgotten when he signs out.
 public struct ConnectCache: Sendable {
   public let file: URL
 
@@ -82,7 +83,7 @@ public struct ConnectCache: Sendable {
 
   public func write(_ d: Data) {
     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? d.write(to: file, options: [.atomic, .completeFileProtection])
+    try? Connections.withoutSignIns(d).write(to: file, options: [.atomic, .completeFileProtection])
   }
 
   public func forget() { try? FileManager.default.removeItem(at: file) }

@@ -88,10 +88,90 @@ extension OfflineNetworkTests {
               "api/v1/files", "api/v1/connect", "api/v1/graphs/pulse", "api/v1/favourites"] {
       #expect(ResponseCache.mayKeep(path: p), "\(p) should be kept")
     }
+    // A running sign-in and an extension's page (polled every 1.5 s while one waits): its address, code and link.
+    for p in ["api/v1/connect/ext/x", "api/v1/connect/ext/x/signin", "api/v1/Connect/Ext/x/signin", "/api/v1/connect/ext/x?view=full"] {
+      #expect(!ResponseCache.mayKeep(path: p), "\(p) must not be kept")
+    }
     NetStub.reset(.serve { _ in (200, Data(#"{"sections":[]}"#.utf8), ["ETag": #"W/"s""#]) })
     let cache = ResponseCache(dir: Self.tempDir())
     _ = try? await NetStub.client(cache: cache).secretsOverview()
     #expect(try FileManager.default.contentsOfDirectory(atPath: cache.dir!.path).isEmpty)
+  }
+
+  /// A copy an older build kept of a route now refused is dropped the first time the route is asked for again.
+  @Test func aRefusedRouteDropsTheCopyAnOlderBuildKept() async throws {
+    let cache = ResponseCache(dir: Self.tempDir())
+    cache.put("api/v1/connect/ext/x/signin", body: Data(#"{"login":{"code":"OLD-SIGNIN-MARKER"}}"#.utf8), etag: nil)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: cache.dir!.path).count == 1)
+    NetStub.reset(.serve { _ in (200, Data(#"{"login":{"code":"NEW-SIGNIN-MARKER"}}"#.utf8), ["Content-Type": "application/json"]) })
+    _ = try await NetStub.client(cache: cache).sectionsData("GET", "api/v1/connect/ext/x/signin", query: [], body: nil)
+    #expect(cache.answer("api/v1/connect/ext/x/signin") == nil)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: cache.dir!.path).isEmpty)
+  }
+
+  /// `Cache-Control: no-store` (the server's secret-bearing routes): the answer is used but never kept, and a copy kept
+  /// before for the same request is dropped. `no-cache` still keeps it (ask again before using it).
+  @Test func aNoStoreAnswerIsNotKeptAndDropsTheOldCopy() async throws {
+    NetStub.reset(.serve { _ in (200, Self.inbox(["Kept"]), ["ETag": #"W/"k""#, "Cache-Control": "private, no-cache", "Content-Type": "application/json"]) })
+    let dir = Self.tempDir()
+    let cache = ResponseCache(dir: dir)
+    let gw = NetStub.client(cache: cache)
+    _ = try await gw.inbox()
+    #expect(cache.answer("api/v1/inbox?limit=200") != nil, "no-cache is kept")
+    NetStub.set(.serve { _ in (200, Self.inbox(["NO-STORE-MARKER"]), ["Cache-Control": "private, No-Store", "Content-Type": "application/json"]) })
+    #expect(try await gw.inbox().map(\.title) == ["NO-STORE-MARKER"], "the answer itself is used")
+    #expect(cache.answer("api/v1/inbox?limit=200") == nil)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+    #expect(ResponseCache(dir: dir).answer("api/v1/inbox?limit=200") == nil, "nothing for the next launch either")
+    // Nothing kept to fall back on: a cache-only read finds nothing.
+    #expect(await CacheRead.only { try await gw.inbox() } == nil)
+  }
+
+  /// The connect overview is kept (Connections opens from it), but never the sign-ins it carries: no QR code, no
+  /// Telegram login link, no address to open, no state or code, in any file either cache writes.
+  @Test func noSignInReachesAnyKeptFile() async throws {
+    let qrRow = "101100111000111101011"
+    let rows = (0..<21).map { _ in "\"\(qrRow)\"" }.joined(separator: ",")
+    let body = Data("""
+    {"connections":[
+      {"id":"telegram","kind":"signin","state":"switching","title":"Telegram",
+       "login":{"id":"l1","state":"waiting","message":"Scan the code","link":"tg://login?token=LinkMarker0042abc",
+                "qr":{"size":21,"rows":[\(rows)]},"url":"https://signin.example.com/UrlMarker0042","hint":"HintMarker0042"}},
+      {"id":"google","kind":"signin","state":"connected","title":"Google","accounts":[{"label":"work","email":"ann@example.com"}]}],
+     "extensions":[{"id":"ext1","signin":{"kind":"open_url","login":{"url":"https://signin.example.com/a?state=StateMarker0042",
+                    "code":"CodeMarker0042","link":"https://link.example.com/DeviceLinkMarker0042"}}}],
+     "more":{"connectors":[],"custom":[{"id":"c1","name":"Notes tools","url":"https://mcp.example.com/PathMarker0042",
+             "host":"mcp.example.com","header":"Authorization","state":"connected","tools":3}]}}
+    """.utf8)
+    NetStub.reset(.serve { _ in (200, body, ["ETag": #"W/"c""#, "Cache-Control": "private, no-cache", "Content-Type": "application/json"]) })
+    let responses = Self.tempDir(), connect = Self.tempDir()
+    let gw = NetStub.client(cache: ResponseCache(dir: responses))
+    let model = ConnectionsModel(backend: gw, fast: 60, slow: 60, cache: ConnectCache(server: "https://gw.example.test/app", dir: connect))
+    await model.load()
+    #expect(model.list?["telegram"]?.login?.link != nil, "the live answer keeps its sign-in")
+
+    #expect(model.list?.more?.custom.first?.url == "https://mcp.example.com/PathMarker0042", "the live answer keeps its address")
+    let markers = ["PathMarker0042", "LinkMarker0042", "UrlMarker0042", "HintMarker0042", "StateMarker0042", "CodeMarker0042", "DeviceLinkMarker0042", qrRow]
+    var files = 0
+    for dir in [responses, connect] {
+      for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+        files += 1
+        let text = String(decoding: try Data(contentsOf: f), as: UTF8.self)
+        for m in markers { #expect(!text.contains(m), "\(f.lastPathComponent) keeps \(m)") }
+      }
+    }
+    #expect(files == 2, "both caches still keep the overview")
+    // What is kept still draws the page, without the sign-in; and its validator is gone, so a 304 never hands the
+    // stripped copy back as the server's answer.
+    let kept = ConnectionsModel(backend: gw, cache: ConnectCache(server: "https://gw.example.test/app", dir: connect))
+    #expect(kept.source == .cached && kept.list?["telegram"]?.state == .switching && kept.list?["telegram"]?.login == nil)
+    #expect(kept.list?["google"]?.accounts.map(\.email) == ["ann@example.com"])
+    let mine = try #require(kept.list?.more?.custom.first)
+    #expect(mine.host == "mcp.example.com" && mine.url == "https://mcp.example.com/" && mine.tools == 3, "drawn from its host")
+    let answer = try #require(gw.cache?.answer("api/v1/connect"))
+    #expect(answer.etag == nil)
+    _ = try await gw.connectionsData()
+    #expect(NetStub.requests.last?.value(forHTTPHeaderField: "If-None-Match") == nil)
   }
 
   // MARK: reading what is kept
