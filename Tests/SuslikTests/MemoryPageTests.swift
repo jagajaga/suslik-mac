@@ -17,7 +17,7 @@ import Testing
     // rather than starting it afresh.
     let feed = MemoryImportFeed.shared
     let follow = Task { await feed.follow(store.backend, account: store.session.token) }
-    for _ in 0..<200 where feed.status == nil || feed.connections == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await until("the import status and connections") { feed.status != nil && feed.connections != nil }
     follow.cancel()
     await sections.graphs.checkAvailable()
     await sections.graphs.loadHealth()

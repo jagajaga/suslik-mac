@@ -39,7 +39,7 @@ private final class Counter: @unchecked Sendable {
     })
     let (vm, _, _) = vmFixture(runner)
     let states = States()
-    try await Funnel(vm: vm, localPort: 8780, retryInterval: .milliseconds(1), approvalTimeout: .seconds(5)).turnOn { states.add($0) }
+    try await Funnel(vm: vm, localPort: 8780, retryInterval: .milliseconds(1), approvalTimeout: .seconds(60)).turnOn { states.add($0) }
     #expect(states.all == [.needsApproval(URL(string: "https://login.tailscale.com/f/funnel?node=n1")!),
                            .on(publicName: "suslik.tail1.ts.net")])
     let script = runner.calls.compactMap { $0.stdin.map { String(decoding: $0, as: UTF8.self) } }.first { $0.contains("funnel") }
@@ -55,7 +55,7 @@ private final class Counter: @unchecked Sendable {
       return CommandResult(status: 0, tail: [#"{"Self":{"DNSName":"suslik.tail1.ts.net."}}"#])
     })
     let (vm, _, _) = vmFixture(runner)
-    try await Funnel(vm: vm, retryInterval: .milliseconds(1), approvalTimeout: .seconds(5)).turnOn { _ in }
+    try await Funnel(vm: vm, retryInterval: .milliseconds(1), approvalTimeout: .seconds(60)).turnOn { _ in }
     let script = runner.calls.compactMap { $0.stdin.map { String(decoding: $0, as: UTF8.self) } }.first { $0.contains("tailscale funnel") }
     let answers = try SetupAnswersTests.base.answersFile(publicName: "suslik.tail1.ts.net")
     let port = try #require(answers.split(separator: "\n").first { $0.hasPrefix("SUSLIK_HTTP_PORT=") }?.dropFirst("SUSLIK_HTTP_PORT=".count))
@@ -103,7 +103,7 @@ private final class Counter: @unchecked Sendable {
     struct Hangs: CommandRunner {
       func run(_ argv: [String], stdin: Data?, env: [String: String],
                onLine: @escaping @Sendable (String) -> Void) async throws -> CommandResult {
-        try await Task.sleep(for: .seconds(120))
+        try await Task.sleep(for: .seconds(3600))
         return CommandResult(status: 0, tail: [])
       }
     }
@@ -112,7 +112,8 @@ private final class Counter: @unchecked Sendable {
     await #expect(throws: CommandError.self) {
       try await Funnel(vm: vm, retryInterval: .milliseconds(1), approvalTimeout: .seconds(1), approvalGrace: .milliseconds(100)).turnOn { _ in }
     }
-    #expect(ContinuousClock.now - started < .seconds(10))
+    // An hour's command, a second's limit: a minute tells them apart on a busy Mac too.
+    #expect(ContinuousClock.now - started < .seconds(60))
   }
 
   @Test func theRemoteFunnelCommandIsBounded() async throws {

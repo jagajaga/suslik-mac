@@ -4,6 +4,14 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
+/// Lines a command printed, from its output thread.
+private final class Lines: @unchecked Sendable {
+  private let lock = NSLock()
+  private var lines: [String] = []
+  func add(_ l: String) { lock.withLock { lines.append(l) } }
+  var all: [String] { lock.withLock { lines } }
+}
+
 /// Serves fixture bytes (or others) instead of the network; counts downloads.
 private final class FakeDownloader: Downloader, @unchecked Sendable {
   private let lock = NSLock()
@@ -172,40 +180,65 @@ private func fixture() throws -> Fixture {
     #expect(r.tail == ["x"])
   }
 
+  /// Every process of every user running now, as `pid command`: all of them (a result's tail is its last 40 lines).
+  /// `-ax`, as CI's runner has no terminal (plain `ps` lists only processes on one); no `-E`, as macOS shows no
+  /// other process's environment, so a test marks its sleep by its own duration instead.
+  static func processes() async throws -> [String] {
+    let lines = Lines()
+    _ = try await ProcessRunner().run(["/bin/ps", "-axww", "-o", "pid=,command="], stdin: nil, env: [:]) { lines.add($0) }
+    return lines.all
+  }
+
+  /// A sleep of about five minutes that no other process has: its duration marks it in `ps`.
+  static func marker() -> String { "300.\(Int.random(in: 100_000...999_999))" }
+
+  /// Until a `sleep` of `marker` seconds runs (the cancel is then of a running command, however slow
+  /// the Mac is to start it).
+  static func sleeping(_ marker: String) async {
+    func isSleep(_ line: String) -> Bool { line.contains(marker) && line.split(separator: " ").dropFirst().first == "/bin/sleep" }
+    await until("the sleep with \(marker) running") { (try? await processes())?.contains(where: isSleep) == true }
+  }
+
+  // The children sleep for minutes and a cancel has a minute: one that waited for them is told from one that did
+  // not on a busy Mac too.
+
   @Test func cancellingKillsTheChild() async throws {
-    let marker = "sleep-\(UUID().uuidString.prefix(8))"
-    let task = Task { try await ProcessRunner().run(["/bin/sleep", "30"], stdin: nil, env: ["SUSLIK_MARK": marker]) { _ in } }
-    try await Task.sleep(for: .milliseconds(300))
+    let marker = Self.marker()
+    let task = Task { try await ProcessRunner().run(["/bin/sleep", marker], stdin: nil, env: [:]) { _ in } }
+    await Self.sleeping(marker)
     let started = Date()
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
-    #expect(Date().timeIntervalSince(started) < 5)
-    // the child is gone: no sleep 30 left running with our marker in its environment
-    let ps = try await ProcessRunner().run(["/bin/ps", "-Eww", "-o", "command="], stdin: nil, env: [:]) { _ in }
-    #expect(!ps.tail.contains { $0.contains(marker) })
+    #expect(Date().timeIntervalSince(started) < 60)
+    // the child is gone: no sleep of our marker left running
+    #expect(!(try await Self.processes()).contains { $0.contains(marker) })
   }
 
   @Test func cancellingKillsAGrandchildThatHoldsTheOutput() async throws {
     // Like `colima ssh`: the child forks a process that inherits stdout, and that one outlives the child.
-    let marker = "grand-\(UUID().uuidString.prefix(8))"
-    let task = Task { try await ProcessRunner().run(["/bin/sh", "-c", "/bin/sleep 60; echo done"], stdin: nil, env: ["SUSLIK_MARK": marker]) { _ in } }
-    try await Task.sleep(for: .milliseconds(300))
+    let marker = Self.marker()
+    let task = Task { try await ProcessRunner().run(["/bin/sh", "-c", "/bin/sleep \(marker); echo done"], stdin: nil, env: [:]) { _ in } }
+    await Self.sleeping(marker)
     let started = Date()
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
-    #expect(Date().timeIntervalSince(started) < 5)
-    let ps = try await ProcessRunner().run(["/bin/ps", "-Eww", "-o", "command="], stdin: nil, env: [:]) { _ in }
-    #expect(!ps.tail.contains { $0.contains(marker) })
+    #expect(Date().timeIntervalSince(started) < 60)
+    #expect(!(try await Self.processes()).contains { $0.contains(marker) })
   }
 
   @Test func cancellingDoesNotWaitForAProcessOutsideTheTreeThatHoldsTheOutput() async throws {
     // Like ssh's ControlMaster behind `colima ssh`: a detached process (not our descendant) keeps stdout open.
-    let task = Task { try await ProcessRunner().run(["/bin/sh", "-c", "(/bin/sleep 20 &); /bin/sleep 20"], stdin: nil, env: [:]) { _ in } }
-    try await Task.sleep(for: .milliseconds(300))
+    let marker = Self.marker()
+    let task = Task { try await ProcessRunner().run(["/bin/sh", "-c", "(/bin/sleep \(marker) &); /bin/sleep \(marker)"], stdin: nil, env: [:]) { _ in } }
+    await Self.sleeping(marker)
     let started = Date()
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
-    #expect(Date().timeIntervalSince(started) < 5)
+    #expect(Date().timeIntervalSince(started) < 60)
+    // The detached one outlives the cancel by design; not the test.
+    for line in try await Self.processes() where line.contains(marker) {
+      if let pid = Int32(line.split(separator: " ").first ?? "") { kill(pid, SIGKILL) }
+    }
   }
 
   @Test func aChildThatNeverReadsStdinDoesNotCrashUs() async throws {

@@ -40,10 +40,9 @@ import SuslikKit
     }
 
     /// Until the list holds [count] rows (a batch of layouts lands on the main queue) and no layout is in flight.
-    func settle(count: Int) async {
-      for _ in 0..<400 {
-        if list.rowCount == count, list.isIdle, !list.table.allItems.contains(where: { ($0 as? MessageItem)?.building == true }) { break }
-        try? await Task.sleep(nanoseconds: 5_000_000)
+    func settle(count: Int, sourceLocation: SourceLocation = #_sourceLocation) async {
+      await until("\(count) rows laid out", sourceLocation: sourceLocation) {
+        list.rowCount == count && list.isIdle && !list.table.allItems.contains(where: { ($0 as? MessageItem)?.building == true })
       }
       list.container.layoutSubtreeIfNeeded()
       window.displayIfNeeded()
@@ -99,7 +98,7 @@ import SuslikKit
     // A narrower list: rows in view laid out at once, the others off the main thread; text wraps more, rows grow.
     h.list.container.frame.size.width = 520
     h.list.container.layoutSubtreeIfNeeded()
-    try? await Task.sleep(nanoseconds: 600_000_000)
+    await until("every row laid out again") { items.allSatisfy { $0.text == nil || $0.layouts >= 2 } }
     await h.settle(count: 40)
     let narrow = ListMetrics(rowWidth: h.list.table.frame.width, selecting: false)
     for (it, old) in zip(items, before) {
@@ -453,7 +452,7 @@ import SuslikKit
   }
 
   /// A press at [a] (in the window) dragged to [b] and let go, [clicks] times in a row, as AppKit's tracking loop reads
-  /// it. A press that has not returned after 20 seconds ends the run (a crash, with the reason): a regression fails
+  /// it. A press that has not returned after `waitLimit` (60 s) ends the run (a crash, with the reason): a regression fails
   /// instead of hanging. (A release posted late does not reach a tracking loop blocked in the event queue.)
   ///
   /// The drag and the release wait in the event queue for the text view's tracking loop. Posting an event also stops the
@@ -466,9 +465,10 @@ import SuslikKit
     let state = State()
     let number = window.windowNumber
     nonisolated(unsafe) let app = NSApp!
-    DispatchQueue.global().asyncAfter(deadline: .now() + 20) {
+    let limit = Double(waitLimit.components.seconds)
+    DispatchQueue.global().asyncAfter(deadline: .now() + limit) {
       guard state.lock.withLock({ !state.done }) else { return }
-      FileHandle.standardError.write("TableSelectionTests: a press in a message did not return in 20 seconds\n".data(using: .utf8)!)
+      FileHandle.standardError.write("TableSelectionTests: a press in a message did not return in \(Int(limit)) seconds\n".data(using: .utf8)!)
       abort()
     }
     let mode = CFRunLoopMode("SuslikTestsPress" as CFString)

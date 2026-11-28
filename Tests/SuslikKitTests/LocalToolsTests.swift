@@ -100,27 +100,26 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
         : []
     }
     let c = MCPClient(transport: t, onNotification: { method, _ in got.withLock { $0.append(method) } })
-    try await c.connect(timeout: 5)
-    try await Task.sleep(for: .milliseconds(100))
+    try await c.connect(timeout: 60)
+    await until("the notification handed on") { !got.withLock { $0 }.isEmpty }
     #expect(got.withLock { $0 } == ["notifications/tools/list_changed"])
-    #expect(t.sent.withLock { $0 }.contains { $0["id"]?.string == "s1" && $0["result"] != nil }, "ping answered")
+    await until("the ping answered") { t.sent.withLock { $0 }.contains { $0["id"]?.string == "s1" && $0["result"] != nil } }
   }
 
   @Test func aRequestWithoutAnswerTimesOutAndIsCancelled() async throws {
     let t = MemoryTransport { m in m["method"]?.string == "initialize" ? [MCPClientTests.answer(m, .object([:]))] : [] }
     let c = MCPClient(transport: t)
-    try await c.connect(timeout: 5)
+    try await c.connect(timeout: 60)
     await #expect(throws: MCPError.self) { _ = try await c.callTool("slow", arguments: .object([:]), timeout: 0.2) }
-    try await Task.sleep(for: .milliseconds(50))
-    #expect(t.sent.withLock { $0 }.contains { $0["method"]?.string == "notifications/cancelled" })
+    await until("the server told it is cancelled") { t.sent.withLock { $0 }.contains { $0["method"]?.string == "notifications/cancelled" } }
   }
 
   @Test func aClosedConnectionFailsWhatWaits() async throws {
     let t = MemoryTransport { m in m["method"]?.string == "initialize" ? [MCPClientTests.answer(m, .object([:]))] : [] }
     let c = MCPClient(transport: t)
-    try await c.connect(timeout: 5)
-    let r = Task { try await c.callTool("x", arguments: .object([:]), timeout: 10) }
-    try await Task.sleep(for: .milliseconds(100))
+    try await c.connect(timeout: 60)
+    let r = Task { try await c.callTool("x", arguments: .object([:]), timeout: 600) }
+    await until("the call sent") { t.sent.withLock { $0 }.contains { $0["method"]?.string == "tools/call" } }
     t.onClose?("exited with code 3")
     await #expect(throws: MCPError.closed("exited with code 3")) { _ = try await r.value }
     await #expect(throws: MCPError.self) { _ = try await c.callTool("x", arguments: .object([:]), timeout: 1) }
@@ -132,7 +131,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     let h = LocalToolsHost(folder: nil)
     h.discover = { ToolPaths(path: "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", node: nil, npx: nil, nodeVersion: nil) }
     h.backoff = backoff
-    h.initializeTimeout = 20
+    h.initializeTimeout = 120  // a limit for a server that hangs, not a wait: a busy Mac starts python slowly
     return h
   }
 
@@ -140,16 +139,10 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     LocalServerConfig(id: id, name: "Fake", command: python, args: [fixture], env: env)
   }
 
-  static func until(_ what: String, _ seconds: Double = 15, _ ok: @MainActor () -> Bool) async throws {
-    for _ in 0..<Int(seconds * 20) { if ok() { return }; try await Task.sleep(for: .milliseconds(50)) }
-    Issue.record("timed out waiting for \(what)")
-    throw MCPError.timeout(what, seconds)
-  }
-
   @Test func startsAServerListsItsToolsAndCallsThem() async throws {
     let h = Self.host()
     h.add(Self.fake(env: ["FAKE_BANNER": "1"]))
-    try await Self.until("running") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     #expect(h.runtime["fake"]?.tools.map(\.name) == ["echo", "crash", "change"])
     let r = await h.call(server: "fake", tool: "echo", arguments: .object(["b": .number(2), "a": .string("x")]))
     #expect(r.isError == false)
@@ -165,10 +158,10 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     var changes = 0
     h.onToolsChanged = { changes += 1 }
     h.add(Self.fake())
-    try await Self.until("running") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     let before = changes
     _ = await h.call(server: "fake", tool: "change", arguments: .object([:]))
-    try await Self.until("relisted") { h.runtime["fake"]?.tools.contains { $0.name == "added" } == true }
+    try await untilOrStop("relisted") { h.runtime["fake"]?.tools.contains { $0.name == "added" } == true }
     #expect(changes > before)
     h.stopAll()
   }
@@ -178,29 +171,35 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     let pidFile = tmp.appendingPathComponent("fake-child-\(UUID().uuidString)").path
     let stubbornFile = tmp.appendingPathComponent("fake-stubborn-\(UUID().uuidString)").path
     let h = Self.host()
+    // The SIGKILL after a grace long enough that "gone before it" does not depend on how busy the Mac is.
+    h.makeTransport = { _, launch, log in
+      guard let launch else { throw MCPError.closed("no command") }
+      return StdioTransport(launch, graceSeconds: 8, onStderr: log)
+    }
     h.add(Self.fake(env: ["FAKE_CHILD_PIDFILE": pidFile, "FAKE_STUBBORN_PIDFILE": stubbornFile]))
-    try await Self.until("running") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     func pid(_ f: String) throws -> Int32 { try #require(Int32((try String(contentsOfFile: f, encoding: .utf8)).trimmingCharacters(in: .whitespacesAndNewlines))) }
     let child = try pid(pidFile), stubborn = try pid(stubbornFile)
     #expect(kill(child, 0) == 0 && kill(stubborn, 0) == 0, "its children run")
     h.stop("fake")
     #expect(h.runtime["fake"]?.status == .stopped)
-    // SIGTERM goes to the whole group at once: its child is gone long before the SIGKILL that follows (3 s).
-    for _ in 0..<30 where kill(child, 0) == 0 { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(kill(child, 0) != 0, "the server's own child went with it")
+    // SIGTERM goes to the whole group at once: its child is gone before the SIGKILL that follows (the one that
+    // ignores SIGTERM still runs then).
+    await until("the server's own child gone") { kill(child, 0) != 0 }
+    #expect(kill(stubborn, 0) == 0, "gone with the SIGTERM, before the SIGKILL")
     // A child that ignores SIGTERM goes with the SIGKILL to the group.
-    for _ in 0..<100 where kill(stubborn, 0) == 0 { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(kill(stubborn, 0) != 0, "nothing of the server is left running")
+    await until("nothing of the server left running") { kill(stubborn, 0) != 0 }
   }
 
   @Test func aCrashRestartsAfterTheBackoff() async throws {
     let h = Self.host()
     h.add(Self.fake())
-    try await Self.until("running") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     _ = await h.call(server: "fake", tool: "crash", arguments: .object([:]))
-    try await Self.until("crashed") { if case .crashed = h.runtime["fake"]?.status { true } else { false } }
+    // Counted, not caught in the act: the restart is 0.2 s away, and a busy Mac may look only after it.
+    try await untilOrStop("crashed") { (h.runtime["fake"]?.crashes ?? 0) >= 1 }
     #expect(h.runtime["fake"]?.crashes == 1)
-    try await Self.until("running again") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running again") { h.runtime["fake"]?.status == .running }
     #expect(h.runtime["fake"]?.log.contains { $0.text.contains("Starting again in 1 s") } == true)
     h.stopAll()
   }
@@ -208,7 +207,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
   @Test func aServerThatNeverComesUpWaitsLongerEachTimeUpToTheMaximum() async throws {
     let h = Self.host(backoff: [0.1, 0.2, 0.3])
     h.add(Self.fake(env: ["FAKE_EXIT_AT_START": "1"]))
-    try await Self.until("four crashes", 20) { (h.runtime["fake"]?.crashes ?? 0) >= 4 }
+    try await untilOrStop("four crashes") { (h.runtime["fake"]?.crashes ?? 0) >= 4 }
     guard case .crashed(let why, let at?) = h.runtime["fake"]?.status else { Issue.record("not crashed"); return }
     #expect(why.contains("exited with code 2") || why.contains("closed"), "\(why)")
     #expect(at.timeIntervalSinceNow <= 0.31, "the delay stops growing at the last step")
@@ -223,7 +222,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
   @Test func nodeMissingIsAClearWaitNotACrashLoop() async throws {
     let h = Self.host()
     h.add(LocalServerConfig(id: "firefox", name: "Firefox", firefox: FirefoxSettings(profilePath: nil, profileName: "Separate")))
-    try await Self.until("waiting") { if case .waiting = h.runtime["firefox"]?.status { true } else { false } }
+    try await untilOrStop("waiting") { if case .waiting = h.runtime["firefox"]?.status { true } else { false } }
     guard case .waiting(let why) = h.runtime["firefox"]?.status else { return }
     #expect(why.contains("Install Node.js 20.19 or newer"))
     #expect(h.runtime["firefox"]?.crashes == 0)
@@ -234,7 +233,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
   @Test func localToolsOffStopsEverythingOffersNothingAndRefusesCalls() async throws {
     let h = Self.host()
     h.add(Self.fake())
-    try await Self.until("running") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     #expect(h.offered.count == 1)
     var told = 0
     h.onToolsChanged = { told += 1 }
@@ -246,7 +245,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     #expect(r.isError && r.text.contains("Local tools are off"))
     #expect(h.runtime["fake"]?.status == .stopped, "a call does not start it while off")
     h.setOff(false)
-    try await Self.until("running again") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running again") { h.runtime["fake"]?.status == .running }
     h.stopAll()
   }
 
@@ -457,7 +456,7 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
     let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("calls-\(UUID().uuidString).jsonl")
     let b = LocalToolsBridge(host: h, log: CallLog(url: logURL)) { sent.append($0); return true }
     h.add(LocalToolsHostTests.fake())
-    try await LocalToolsHostTests.until("running") { h.runtime["fake"]?.status == .running }
+    try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     #expect(sent.isEmpty, "nothing before the live socket is up")
     b.liveConnected()
     let tools = try #require(sent.last)
@@ -467,7 +466,7 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
     #expect((servers.first?["tools"] as? [[String: Any]])?.map { $0["name"] as? String } == ["echo", "crash", "change"])
 
     b.handle(LocalToolCall(callId: "mc_1", server: "fake", tool: "echo", arguments: .object(["url": .string("https://www.example.com/x")]), chatId: 7, chatTitle: "Firefox check"))
-    try await LocalToolsHostTests.until("answered") { sent.contains { $0["type"] as? String == "mcp.result" } }
+    try await untilOrStop("answered") { sent.contains { $0["type"] as? String == "mcp.result" } }
     let r = try #require(sent.first { $0["type"] as? String == "mcp.result" })
     #expect(r["callId"] as? String == "mc_1")
     #expect(r["isError"] as? Bool == false)
@@ -478,7 +477,7 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
     h.setOff(true)
     #expect((sent.last?["servers"] as? [Any])?.isEmpty == true, "off: an empty list at once")
     b.handle(LocalToolCall(callId: "mc_2", server: "fake", tool: "echo", arguments: .object([:])))
-    try await LocalToolsHostTests.until("refused") { sent.contains { $0["callId"] as? String == "mc_2" } }
+    try await untilOrStop("refused") { sent.contains { $0["callId"] as? String == "mc_2" } }
     #expect(sent.last?["isError"] as? Bool == true)
     #expect(CallLog(url: logURL).entries().last?.ok == false, "a refused call is logged too")
   }

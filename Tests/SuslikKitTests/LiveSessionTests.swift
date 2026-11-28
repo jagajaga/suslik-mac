@@ -129,18 +129,13 @@ import Testing
 
   func seg(_ n: Int) -> LiveSegment { LiveSegment(seq: n, speaker: n % 2 == 0 ? .me : .them, t0: Double(n), t1: Double(n) + 1, text: "line \(n)") }
 
-  func eventually(_ what: String, _ check: () async -> Bool) async {
-    for _ in 0..<200 { if await check() { return }; try? await Task.sleep(for: .milliseconds(10)) }
-    Issue.record("never: \(what)")
-  }
-
   @Test func startSendAckAskEnd() async throws {
     let gw = FakeGateway()
     let client = LiveClient(transport: gw)
     let s = try await client.start(lang: "auto", app: "Zoom", event: nil)
     #expect(s.id == "S")
     for i in 1...3 { await client.send(seg(i)) }
-    await eventually("all acked") { await client.unacked.isEmpty }
+    await until("all acked") { await client.unacked.isEmpty }
     let qid = try await client.ask("How much?", voice: false)
     var answer: LiveInFrame?
     for await f in client.frames { if case .answer(qid, "done", _, _, _) = f { answer = f; break } }
@@ -159,16 +154,16 @@ import Testing
     _ = try await client.start(lang: "en", app: nil, event: nil)
     await client.send(seg(1))
     await client.send(seg(2))
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     // The network goes while segment 3 is said (its send fails); 4 comes after the socket is back.
     gw.conns.withLock { $0 }.last?.drop()
     await client.send(seg(3))
-    await eventually("reconnected") {
+    await until("reconnected") {
       let up = await client.connected
       return gw.conns.withLock { $0.count } == 2 && up
     }
     await client.send(seg(4))
-    await eventually("acked again") { await client.unacked.isEmpty }
+    await until("acked again") { await client.unacked.isEmpty }
     let sent = gw.segmentsSent()
     #expect(sent.filter { $0 == 1 }.count == 1)  // acknowledged before the drop: never sent again
     #expect(sent.contains(3) && sent.contains(4), "sent: \(gw.sent.withLock { $0 })")

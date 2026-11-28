@@ -211,6 +211,11 @@ import Testing
     host.frame = NSRect(origin: .zero, size: size)
     window.contentView = host
     host.layoutSubtreeIfNeeded()
+    await until("the canvas laid out at width \(width)") {
+      host.layoutSubtreeIfNeeded()
+      return Self.find(GraphCanvasView.self, in: host).map { c in !c.bounds.isEmpty && sections.graphs.intro.value?.answer.nodes.contains { c.screen($0.id) != nil } == true } ?? false
+    }
+    // (And its panels' entrance over.)
     try? await Task.sleep(nanoseconds: 800_000_000)
     host.layoutSubtreeIfNeeded()
     let canvas = try #require(Self.find(GraphCanvasView.self, in: host))

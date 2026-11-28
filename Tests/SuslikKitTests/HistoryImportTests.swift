@@ -41,14 +41,10 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
     let demo = DemoBackend(wordDelay: 0)
     let rec = RecordingBackend(demo)
     let m = ConnectionsModel(backend: rec, fast: 0.02, slow: 0.05)
-    let f = HistoryImportFlow(connections: m, secrets: SecretsModel(backend: rec, signer: TestSigner(), pollEvery: 0.02, pollFor: 0.2),
+    let f = HistoryImportFlow(connections: m, secrets: SecretsModel(backend: rec, signer: TestSigner(), pollEvery: 0.02, pollFor: 60),
                               only: only, demoSetUpCode: enrolled ? DemoSecrets.code : nil)
     await f.load()
     return (f, demo, rec)
-  }
-
-  static func until(_ what: () -> Bool) async {
-    for _ in 0..<300 where !what() { try? await Task.sleep(nanoseconds: 20_000_000) }
   }
 
   @Test func telegramIsThreeClicksToImporting() async throws {
@@ -59,7 +55,7 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
     f.next()
     #expect(f.step == .telegram)
     // The demo's phone scans the code a few looks after it shows; the import starts by itself.
-    await Self.until { f.step == .importing }
+    await until { f.step == .importing }
     #expect(f.step == .importing)
     #expect(f.history(.telegram)?.state == .importing)
     #expect(f.clicks == Self.telegramClicks, "clicks: \(f.clicks)")
@@ -83,7 +79,7 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
     #expect(f.step == .whatsappGoogle && f.googlePage?.host() == "accounts.google.com")
     #expect(f.googlePage == WhatsAppSignIn.setupURL, "Google's Android sign-in, not the Gmail consent page")
     f.googleToken("demo-demo-demo")
-    await Self.until { f.step == .importing }
+    await until { f.step == .importing }
     #expect(f.step == .importing && f.history(.whatsapp)?.state == .importing)
     #expect(f.clicks == Self.whatsAppClicks, "clicks: \(f.clicks)")
     #expect(f.screens == Self.whatsAppScreens, "screens: \(f.screens)")
@@ -102,13 +98,13 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
     f.toggle(.telegram); f.toggle(.whatsapp)
     f.next()
     #expect(f.step == .telegram)
-    await Self.until { f.step == .whatsappKey }
+    await until { f.step == .whatsappKey }
     #expect(f.step == .whatsappKey)
     await f.pasteKey(Self.pastedKey)
     f.numbers = "447700900123"
     await f.continueAccount()
     f.googleToken("demo-demo-demo")
-    await Self.until { f.step == .importing }
+    await until { f.step == .importing }
     #expect(f.history(.telegram)?.state == .importing && f.history(.whatsapp)?.state == .importing)
     #expect(f.clicks == 6 && f.screens == [.choose, .telegram, .whatsappKey, .whatsappAccount, .whatsappGoogle, .importing], "\(f.clicks) \(f.screens)")
   }
@@ -131,7 +127,7 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
   @Test func aRowOpensOnItsSource() async throws {
     let (f, _, _) = await Self.flow(only: .telegram)
     #expect(f.step == .telegram && f.screens == [.telegram] && f.chosen == [.telegram])
-    await Self.until { f.step == .importing }
+    await until { f.step == .importing }
     #expect(f.step == .importing)
   }
 
@@ -140,13 +136,13 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
     let (f, demo, rec) = await Self.flow()
     await demo.demoTelegramTwoStep(true)
     f.toggle(.telegram); f.next()
-    await Self.until { f.connections.login("telegram")?.state == .password }
+    await until { f.connections.login("telegram")?.state == .password }
     #expect(f.step == .telegram && f.connections.login("telegram")?.message == "Your Telegram account has a cloud password. Enter it here to finish signing in.")
     let entry = SecretEntry()
     entry.value = "correct horse"
     await f.sendPassword(entry)
     #expect(entry.value.isEmpty, "the field is emptied once it was sent")
-    await Self.until { f.step == .importing }
+    await until { f.step == .importing }
     #expect(f.clicks == Self.telegramClicks + 1 && f.screens == Self.telegramScreens)
     #expect(rec.calls.contains("POST api/v1/connect/telegram/password {\"password\":\"correct horse\"}"))
   }

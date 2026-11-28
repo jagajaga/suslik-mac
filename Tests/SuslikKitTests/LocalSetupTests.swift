@@ -208,7 +208,7 @@ extension StubbedNetworkTests {
       }
       let r = rig(sleep: { _ in try? await Task.sleep(for: .milliseconds(5)) })
       let run = Task { await r.setup.run(answers) }
-      for _ in 0..<2000 where r.setup.action?.needsCode != true { try await Task.sleep(for: .milliseconds(5)) }
+      await until("the code asked for") { r.setup.action?.needsCode == true }
       #expect(r.setup.action?.needsCode == true)
       await r.setup.sendSignInCode("abc#s")
       await run.value
@@ -295,7 +295,7 @@ extension StubbedNetworkTests {
       #expect(again.setup.phase == .done(try expectedResult()))
       #expect(again.setup.installed)
       #expect(again.setup.steps.allSatisfy { $0.state == .done })
-      try await Task.sleep(for: .milliseconds(50))
+      await never("a request or a command after the result", within: .milliseconds(50)) { !StubURLProtocol.requests.isEmpty || !again.runner.calls.isEmpty }
       #expect(StubURLProtocol.requests.isEmpty)
       #expect(again.runner.calls.isEmpty)
     }

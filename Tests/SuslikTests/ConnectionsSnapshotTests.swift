@@ -66,9 +66,9 @@ import Testing
     #expect(Offscreen.ink(choose, in: CGRect(x: 20, y: 50, width: 440, height: 220)) > 0.01, "the choice")
     f.toggle(.telegram); f.next()
     // Once its sign-in started: the code stays (the demo's phone does not scan it).
-    for _ in 0..<100 where m.logins["telegram"] == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await until("Telegram's sign-in started") { m.logins["telegram"] != nil }
     await demo.showConnectLogin("telegram", "qr")
-    for _ in 0..<100 where m.login("telegram")?.state != .qr { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await until("the QR code") { m.login("telegram")?.state == .qr }
     let qr = try await draw(f)
     if let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] { try Offscreen.write(qr, "\(dir)/history-qr.png") }
     // The code's quiet zone and modules: a white square with dark modules in the middle of the sheet.
@@ -76,7 +76,7 @@ import Testing
     #expect(red(qr) == 0, "no failure drawn while the code is shown")
     await demo.showConnectLogin("telegram", "failed")
     m.follow("telegram")
-    for _ in 0..<100 where m.login("telegram")?.state != .failed { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await until("the sign-in failed") { m.login("telegram")?.state == .failed }
     #expect(red(try await draw(f)) > 40, "Telegram's reason, in the failure colour")
     f.close()
     // WhatsApp's key, a short paste, the account.

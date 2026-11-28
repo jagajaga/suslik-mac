@@ -196,7 +196,7 @@ import Testing
     p.failed = "offline"
     s.outbox.add(p)
     s.sweepComposerFiles()
-    for _ in 0..<100 where FileManager.default.fileExists(atPath: orphan.path) { try await Task.sleep(for: .milliseconds(20)) }
+    await until("the orphan swept") { !FileManager.default.fileExists(atPath: orphan.path) }
     #expect(!FileManager.default.fileExists(atPath: orphan.path))
     #expect(FileManager.default.fileExists(atPath: drafted.path) && FileManager.default.fileExists(atPath: waiting.path))
   }

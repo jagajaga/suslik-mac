@@ -205,7 +205,7 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
 
   @Test func aTypedValueIsSentOnceAndKeptNowhere() async throws {
     let signer = TestSigner(), backend = enrolled(signer)
-    let model = SecretsModel(backend: backend, signer: signer, pollEvery: 0.01, pollFor: 1)
+    let model = SecretsModel(backend: backend, signer: signer, pollEvery: 0.01, pollFor: 60)
     await model.load()
     let entry = SecretEntry()
     entry.value = Self.value
@@ -319,11 +319,11 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
       Data(#"{"id":"3f9c2a7be1d04c55a8e1","state":"done","ok":true,"message":"Saved (the assistant is not restarted).","apply":{"state":"applying","keys":["TEST_DUMMY_KEY"],"message":"applying"}}"#.utf8),
       Data(#"{"id":"3f9c2a7be1d04c55a8e1","state":"done","ok":true,"message":"Saved (the assistant is not restarted).","apply":{"state":"applied","keys":["TEST_DUMMY_KEY"],"message":"applied (nothing restarted)"}}"#.utf8),
     ]
-    let model = SecretsModel(backend: backend, signer: signer, pollEvery: 0.01, pollFor: 5)
+    let model = SecretsModel(backend: backend, signer: signer, pollEvery: 0.01, pollFor: 60)
     await model.load()
     #expect(await model.send(.setSecret("TEST_DUMMY_KEY", value: "v-1234", reason: "r")) == .done)
     #expect(model.status?.message == "Saved (the assistant is not restarted)." && model.status?.working == true && model.status?.apply?.state == "staged")
-    for _ in 0..<200 where model.status?.working == true { try await Task.sleep(nanoseconds: 10_000_000) }
+    await until("the change applied") { model.status?.working != true }
     #expect(model.status?.apply?.state == "applied" && model.status?.working == false && model.status?.ok == true)
   }
 
@@ -331,17 +331,17 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     let signer = TestSigner(), backend = enrolled(signer)
     backend.answers = [.success(Data(#"{"id":"ab12ab12ab12ab12","state":"done","ok":true,"message":"Saved.","apply":{"state":"staged","keys":["K"]}}"#.utf8))]
     backend.states = [Data(#"{"id":"ab12ab12ab12ab12","state":"done","ok":true,"message":"Saved.","apply":{"state":"failed","keys":["K"],"message":"the gateway did not come back"}}"#.utf8)]
-    let model = SecretsModel(backend: backend, signer: signer, pollEvery: 0.01, pollFor: 5)
+    let model = SecretsModel(backend: backend, signer: signer, pollEvery: 0.01, pollFor: 60)
     await model.load()
     #expect(await model.send(SecretChange("secret.clear", ["key": "K"], reason: "r")) == .done)
-    for _ in 0..<200 where model.status?.working == true { try await Task.sleep(nanoseconds: 10_000_000) }
+    await until("the change applied") { model.status?.working != true }
     #expect(model.status?.ok == false && model.status?.apply?.message == "the gateway did not come back")
   }
 
   @Test func theDemoServerChecksLikeTheGateway() async throws {
     let demo = DemoBackend(wordDelay: 0)
     let signer = TestSigner()
-    let model = SecretsModel(backend: demo, signer: signer, pollEvery: 0.01, pollFor: 5)
+    let model = SecretsModel(backend: demo, signer: signer, pollEvery: 0.01, pollFor: 60)
     await model.load()
     #expect(model.overview?.secrets.isEmpty == false && model.payments?.card?.last4 == "4242" && model.selfAdmin?.pending.count == 3)
     #expect(!model.enrolled)
@@ -351,11 +351,11 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     let entry = SecretEntry()
     entry.value = "dummy-value-9z9z"
     #expect(await model.setSecret("TEST_DUMMY_KEY", from: entry, reason: "r") == .done)
-    for _ in 0..<300 where model.status?.working == true { try await Task.sleep(nanoseconds: 10_000_000) }
+    await until("the change applied") { model.status?.working != true }
     #expect(model.status?.apply?.state == "applied")
     #expect(model.overview?.key("TEST_DUMMY_KEY")?.set == true && model.overview?.key("TEST_DUMMY_KEY")?.last4 == "9z9z")
     #expect(await model.send(SecretChange("secret.clear", ["key": "TEST_DUMMY_KEY"], reason: "r")) == .done)
-    for _ in 0..<300 where model.status?.working == true { try await Task.sleep(nanoseconds: 10_000_000) }
+    await until("the change applied") { model.status?.working != true }
     #expect(model.overview?.key("TEST_DUMMY_KEY")?.set == false)
     // A bad signature, a refusal the server makes.
     await demo.refuseNextChange(status: 429, code: "rate_limited", extra: ["retryAfterSec": 5])

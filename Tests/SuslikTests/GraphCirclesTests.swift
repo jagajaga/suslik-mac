@@ -298,14 +298,15 @@ import Testing
     let landed = Landed()
     let all = g.refetches
     Task { for r in all { await r.value }; landed.all = true }
+    // Looked at every 2 ms (finer than `until`'s 10 ms), however long a busy Mac takes to land them (it was 30 s).
     var shown = [label()]
-    let end = Date().addingTimeInterval(30)
-    while !landed.all, Date() < end {
+    let end = ContinuousClock.now.advanced(by: waitLimit)
+    while !(landed.all && !g.circles.loading), ContinuousClock.now < end {
       try? await Task.sleep(nanoseconds: 2_000_000)
       if label() != shown.last { shown.append(label()) }
     }
     if label() != shown.last { shown.append(label()) }
-    #expect(landed.all && !g.circles.loading)
+    #expect(landed.all && !g.circles.loading, "the refetches landed within \(waitLimit)")
     #expect(shown == ["Film club crew (F-5)"], "what the circle was called meanwhile: \(shown)")
   }
 

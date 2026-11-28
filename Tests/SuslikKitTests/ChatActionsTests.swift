@@ -226,7 +226,7 @@ import Testing
     await s.refresh(); await s.open(101)
     let picked = [s.messages[101]![2], s.messages[101]![0]]
     s.forward(picked, to: [105])
-    for _ in 0..<100 where !s.outbox.all.isEmpty { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await until("the forwards sent") { s.outbox.all.isEmpty }
     await s.open(105)
     let mine = s.messages[105]!.filter { $0.role == "user" }.suffix(2).map(\.text)
     #expect(mine == [picked[1].text, picked[0].text])

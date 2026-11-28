@@ -53,7 +53,7 @@ import Testing
     }
   }
 
-  /// How the stream went: whether it said hello, and when it ended (nil: still open after [wait] seconds).
+  /// How the stream went: whether it said hello, and when it ended (nil: still open [wait] seconds after its hello).
   struct Outcome { var hello = false; var endedAfter: Double? }
 
   /// The stream against a server that answers pings or not, watched for [wait] seconds or until it ends.
@@ -72,7 +72,10 @@ import Testing
       } catch {}
       if !Task.isCancelled { out.withLock { $0.endedAfter = Date().timeIntervalSince(start) } }
     }
-    while Date().timeIntervalSince(start) < wait, out.withLock({ $0.endedAfter == nil }) {
+    // The window starts at the hello: connecting on a busy Mac takes what it takes.
+    await until("the stream's hello") { out.withLock { $0.hello || $0.endedAfter != nil } }
+    let hello = Date()
+    while Date().timeIntervalSince(hello) < wait, out.withLock({ $0.endedAfter == nil }) {
       try await Task.sleep(for: .milliseconds(50))
     }
     let seen = out.withLock { $0 }
@@ -83,15 +86,16 @@ import Testing
 
   @Test func aSilentDeadConnectionEndsTheStream() async throws {
     // One ping 0.3 s in, unanswered for 0.4 s: it ends (without the heartbeat it never did). On a busy Mac a little
-    // later than 0.7 s, so it gets 20 s.
-    let o = try await run(answersPings: false, timeout: 0.4, wait: 20)
+    // later than 0.7 s, so it gets a minute (the wait ends when the stream does).
+    let o = try await run(answersPings: false, timeout: 0.4, wait: 60)
     #expect(o.hello)
     #expect(o.endedAfter != nil)
   }
 
   @Test func aQuietLiveConnectionStaysOpen() async throws {
-    // No events for 3 s, but every ping (ten of them) is answered: the stream stays.
-    let o = try await run(answersPings: true, timeout: 2, wait: 3)
+    // No events for 5 s, but every ping (sixteen of them) is answered: the stream stays. A pong may be 3 s late (load,
+    // not a dead connection); a heartbeat that did not hear them would end it 3.3 s in, inside the window.
+    let o = try await run(answersPings: true, timeout: 3, wait: 5)
     #expect(o.hello)
     #expect(o.endedAfter == nil)
   }
@@ -102,17 +106,18 @@ import Testing
     defer { server.stop() }
     // A heartbeat far off: only checkLive can end it in time.
     let client = GatewayClient(server: "http://127.0.0.1:\(port)", token: "t", heartbeat: .init(every: 60, timeout: 0.4))
-    let start = Date()
-    let watch = Task { () -> Double in
-      do { for try await _ in client.events() {} } catch {}
-      return Date().timeIntervalSince(start)
+    let hello = Mutex(false)
+    let watch = Task { () -> Date in
+      do { for try await ev in client.events() { if case .hello = ev { hello.withLock { $0 = true } } } } catch {}
+      return Date()
     }
-    try await Task.sleep(for: .milliseconds(500))
+    await until("the stream's hello") { hello.withLock { $0 } }  // a check before it has nothing to end
+    let checked = Date()
     await client.checkLive()
     // checkLive's own ping is unanswered for 0.4 s, and the stream ends; the heartbeat would wait 60 s.
     let timer = Task { try? await Task.sleep(for: .seconds(30)); watch.cancel() }
-    let after = await watch.value
+    let ended = await watch.value
     timer.cancel()
-    #expect(after < 30)
+    #expect(ended.timeIntervalSince(checked) < 30)
   }
 }

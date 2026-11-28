@@ -36,7 +36,7 @@ import SuslikKit
       messages[messages.count - 1].text += " " + String(repeating: "and the reply streams in as it is written. ", count: 30)
       await h.show(messages)
       // The scroll ends (TGUIKit's lasts 0.35 s).
-      for _ in 0..<200 where h.list.table.clipView.isAnimateScrolling { try? await Task.sleep(nanoseconds: 10_000_000) }
+      await until("the scroll ends") { !h.list.table.clipView.isAnimateScrolling }
       try? await Task.sleep(nanoseconds: 100_000_000)
       #expect(h.list.following, "width \(width)")
       #expect(h.atEnd, "width \(width)")

@@ -4,11 +4,17 @@ import Testing
 
 /// Every request has a time limit in all (the contract: a read on screen 15 s, 10 s to connect; a change 30 s; files,
 /// uploads and read-aloud their own), and one that runs out says so in the contract's words: never an endless spinner.
+//
+// Which limit ends a request is told apart by time, so the limits that must not end it are a minute and the bound is
+// half that: a busy Mac fires a timer late, but not by half a minute (a 1 s limit against 3 s was red under load).
 extension OfflineNetworkTests {
   @Suite struct TimeoutTests {
+    /// Long enough that nothing is mistaken for it; the bound a request's own short limit is held to.
+    static let long: Double = 60, bound: Double = 30
+
     @Test func aReadThatGetsNoAnswerGivesUpAtItsLimitWithTheContractsWords() async throws {
       NetStub.reset(.hang)
-      let gw = NetStub.client()
+      let gw = NetStub.client(timeouts: .init(read: 1, connect: 1, mutation: Self.long, transfer: Self.long))
       let t0 = Date()
       do { _ = try await gw.inbox(); Issue.record("a hanging read must not succeed") } catch let e as GatewayError {
         #expect(e.timedOut)
@@ -16,7 +22,7 @@ extension OfflineNetworkTests {
         #expect(e.message == "The server didn't answer in 1 s.")
       }
       let took = Date().timeIntervalSince(t0)
-      #expect(took >= 0.9 && took < 3, "took \(took) s")
+      #expect(took >= 0.9 && took < Self.bound, "took \(took) s")
       // Seconds without a byte: a read's connect limit.
       #expect(NetStub.requests.last?.timeoutInterval == 1)
     }
@@ -24,34 +30,34 @@ extension OfflineNetworkTests {
     @Test(.timeLimit(.minutes(1))) func anAnswerThatNeverEndsGivesUpAtTheLimitInAll() async throws {
       // Bytes keep coming, so the seconds-without-a-byte limit never fires: only the limit in all ends it.
       NetStub.reset(.trickle)
-      let gw = NetStub.client(timeouts: .init(read: 1, connect: 1, mutation: 1, transfer: 2))
+      let gw = NetStub.client(timeouts: .init(read: 1, connect: 1, mutation: Self.long, transfer: Self.long))
       let t0 = Date()
       do { _ = try await gw.inbox(); Issue.record("a never-ending answer must not succeed") } catch let e as GatewayError {
         #expect(e.timedOut)
         #expect(e.message == "The server didn't answer in 1 s.")
       }
-      #expect(Date().timeIntervalSince(t0) < 3)
+      #expect(Date().timeIntervalSince(t0) < Self.bound)
     }
 
     @Test func aChangeThatGetsNoAnswerGivesUpAtTheMutationLimit() async throws {
       NetStub.reset(.hang)
-      let gw = NetStub.client(timeouts: .init(read: 5, connect: 4, mutation: 1, transfer: 5))
+      let gw = NetStub.client(timeouts: .init(read: Self.long, connect: Self.long, mutation: 1, transfer: Self.long))
       let t0 = Date()
       do { try await gw.inboxRead("n1"); Issue.record("a hanging change must not succeed") } catch let e as GatewayError {
         #expect(e.timedOut)
         #expect(e.message == "The server didn't answer in 1 s.")
       }
-      #expect(Date().timeIntervalSince(t0) < 3)
+      #expect(Date().timeIntervalSince(t0) < Self.bound)
       #expect(NetStub.requests.last?.timeoutInterval == 1)
     }
 
     @Test(.timeLimit(.minutes(1))) func aReadUsesTheReadLimitNotTheMutationOne() async throws {
       // A stalled answer (bytes keep coming): only the limit in all ends it, and for a read that is the read's.
       NetStub.reset(.trickle)
-      let gw = NetStub.client(timeouts: .init(read: 1, connect: 1, mutation: 20, transfer: 20))
+      let gw = NetStub.client(timeouts: .init(read: 1, connect: 1, mutation: Self.long, transfer: Self.long))
       let t0 = Date()
       await #expect(throws: GatewayError.self) { _ = try await gw.chats() }
-      #expect(Date().timeIntervalSince(t0) < 3)
+      #expect(Date().timeIntervalSince(t0) < Self.bound)
     }
 
     @Test func aDownloadHasItsOwnLongerLimit() async throws {
@@ -83,11 +89,12 @@ extension OfflineNetworkTests {
     @Test func aRefusedConnectionIsNoAnswerAtOnceNotATimeout() async throws {
       NetStub.reset(.offline)
       let t0 = Date()
-      do { _ = try await NetStub.client().inbox(); Issue.record("must fail") } catch let e as GatewayError {
+      let gw = NetStub.client(timeouts: .init(read: Self.long, connect: Self.long, mutation: Self.long, transfer: Self.long))
+      do { _ = try await gw.inbox(); Issue.record("must fail") } catch let e as GatewayError {
         #expect(e.isNetwork)
         #expect(!e.timedOut)
       }
-      #expect(Date().timeIntervalSince(t0) < 0.5)
+      #expect(Date().timeIntervalSince(t0) < Self.bound, "at once, not after a limit")
     }
 
     @Test func anAnswerInTimeIsJustTheAnswer() async throws {

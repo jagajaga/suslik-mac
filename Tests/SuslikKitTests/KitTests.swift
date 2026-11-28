@@ -87,14 +87,11 @@ import Testing
     let backend = DemoBackend(wordDelay: 0)
     let store = Store(session: Session(server: "demo", token: "t", ownerName: "A", botName: "B"), backend: backend, outbox: Outbox(url: nil))
     store.start()
-    // (Until the first list arrives: 300 ms was not always enough on GitHub's Macs.)
-    for _ in 0..<100 where store.chats.isEmpty { try await Task.sleep(nanoseconds: 50_000_000) }
+    await until("the first chat list") { !store.chats.isEmpty }
     #expect(store.chats.count == 10)  // incl. Sample budget (messages), one made from two others (sections), Vexley notes (background work), Supplier shortlist (workspace links)
     await store.open(101)
     store.send(chatId: 101, text: "ping")
-    for _ in 0..<50 where !(store.messages[101]?.contains { $0.fromBot && $0.text.contains("ping") && !$0.streaming } ?? false) {
-      try await Task.sleep(nanoseconds: 100_000_000)
-    }
+    await until("the whole reply") { store.messages[101]?.contains { $0.fromBot && $0.text.contains("ping") && !$0.streaming } ?? false }
     #expect(store.messages[101]?.contains { $0.fromBot && $0.text.contains("ping") && !$0.streaming } == true)
     #expect(store.outbox.all.isEmpty)
   }
@@ -159,7 +156,7 @@ import Testing
     await s.refresh(); await s.open(102)
     let m = s.messages[102]!.last!
     s.forward(m, to: [104, 105])
-    for _ in 0..<50 where s.outbox.all.count > 0 { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await until("both forwards sent") { s.outbox.all.isEmpty }
     await s.open(104); await s.open(105)
     for id in [Int64(104), 105] {
       #expect(s.messages[id]!.contains { $0.role == "user" && $0.text == m.text && $0.attachments.map(\.fileId) == ["demo-photo", "demo-plan"] })
@@ -262,7 +259,7 @@ import Testing
     for c in s.comments[101] ?? [] { s.removeComment(c) }
     s.addComment(TextComment(chatId: 101, messageId: 1, quote: "sample", text: "why?", messageDate: 0, fromBot: true))
     s.send(chatId: 101, text: "")
-    for _ in 0..<100 where !(s.messages[101]?.contains { $0.role == "user" && $0.text.hasPrefix("1. *«sample") } ?? false) { try? await Task.sleep(nanoseconds: 20_000_000) }
+    await until("the comments sent") { s.messages[101]?.contains { $0.role == "user" && $0.text.hasPrefix("1. *«sample") } ?? false }
     #expect(s.comments[101] == nil)
     #expect(s.messages[101]!.contains { $0.role == "user" && $0.text == "1. *«sample»* → why?" })
   }
@@ -437,9 +434,7 @@ actor RefusingFolders: Backend {
       guard let last = s.chat(chat)?.lastMessage else { return false }
       return last.fromBot && last.text.contains("ping") && !last.streaming && !s.typing.contains(chat)
     }
-    for _ in 0..<500 where !done() { try? await Task.sleep(nanoseconds: 20_000_000) }
-    #expect(done(), "the reply came")
-    try? await Task.sleep(nanoseconds: 100_000_000)
+    await until("the reply and its last event") { done() }
   }
 
   @Test func aReplyInTheChatOnScreenIsReadAlsoOnTheServer() async {
@@ -450,10 +445,9 @@ actor RefusingFolders: Backend {
     await reply(in: s, chat: 102)
     #expect(s.chat(102)?.unreadCount == 0)
     // The server agrees (the menu bar count does not come back) once its "read" has reached it.
-    for _ in 0..<40 {
+    await until("the server's count read") {
       await s.refresh()
-      if s.chat(102)?.unreadCount == 0 { break }
-      try? await Task.sleep(nanoseconds: 50_000_000)
+      return s.chat(102)?.unreadCount == 0
     }
     #expect(s.chat(102)?.unreadCount == 0)
     s.stop()
@@ -466,6 +460,7 @@ actor RefusingFolders: Backend {
     s.appActive = false
     await reply(in: s, chat: 102)
     #expect(s.chat(102)?.unreadCount == 1)
+    await never("the reply marked read", within: .milliseconds(100)) { s.chat(102)?.unreadCount != 1 }
     s.stop()
   }
 }

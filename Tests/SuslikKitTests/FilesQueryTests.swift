@@ -287,11 +287,13 @@ import Testing
     await m.search()
     #expect(m.rows.map(\.item.fileId) == ["f1"] && m.rows.first?.snippet == "budget 2026")
     // He typed on while the server was answering "slow": its answer is not shown for "photo".
-    await stub.set(find: ["slow": ["f1"]], delay: 200_000_000)
+    await stub.set(find: ["slow": ["f1"]])
+    await stub.hold("slow")
     m.query = "slow"
     let pending = Task { await m.search() }
-    try? await Task.sleep(nanoseconds: 50_000_000)
+    await until("the search for slow out") { await stub.asked.contains("slow") }
     m.query = "photo"
+    await stub.release()
     await pending.value
     #expect(m.hits == nil)
     #expect(m.rows.map(\.item.fileId) == ["f2"])
@@ -306,10 +308,15 @@ actor FilesStub: Backend {
   let demo = DemoBackend(wordDelay: 0)
   var pages: [[FileItem]] = []
   var answers: [String: [String]] = [:]
-  var delay: UInt64 = 0
+  /// Queries asked, and those held unanswered until `release` (a request out when he typed on).
+  var asked: [String] = []
+  var holding: Set<String> = []
+  private var held: [CheckedContinuation<Void, Never>] = []
   var fileCalls: [(before: String?, limit: Int, chatId: Int64?)] = []
   func set(pages: [[FileItem]]) { self.pages = pages }
-  func set(find: [String: [String]], delay: UInt64 = 0) { answers = find; self.delay = delay }
+  func set(find: [String: [String]]) { answers = find }
+  func hold(_ q: String) { holding.insert(q) }
+  func release() { holding = []; for h in held { h.resume() }; held = [] }
   func no() throws -> Never { throw GatewayError(status: 400, message: "No") }
   func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?) {
     fileCalls.append((before, limit, chatId))
@@ -320,8 +327,8 @@ actor FilesStub: Backend {
   func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     guard path == "api/v1/find" else { try no() }
     let q = query.first { $0.name == "q" }?.value ?? ""
-    let d = delay
-    if d > 0 { try? await Task.sleep(nanoseconds: d) }
+    asked.append(q)
+    if holding.contains(q) { await withCheckedContinuation { held.append($0) } }
     let items: [[String: Any]] = (answers[q] ?? []).map { id in
       let text = "\(q) 2026"
       return ["type": "file", "kind": "file", "ref": "file:\(id)", "title": id, "snippet": text, "highlights": [[0, q.utf16.count]],

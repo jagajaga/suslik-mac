@@ -82,12 +82,12 @@ import SuslikKit
       h.window.displayIfNeeded()
       // The line is a SwiftUI part: it draws once the run loop has turned after its row got the new width. A busy
       // Mac (the other runner's build) gave it no turn before the first look: "the line is drawn" was red at 567. So
-      // the run loop turns until it is drawn, at most 10 s; a line never drawn still fails below.
-      let end = Date().addingTimeInterval(10)
-      while Date() < end, Self.bottomInk(h) == nil {
-        try await Task.sleep(for: .milliseconds(20))
+      // the run loop turns until it is drawn; a line never drawn still fails below.
+      await until("the line drawn at width \(width)") {
+        if Self.bottomInk(h) != nil { return true }
         h.list.container.layoutSubtreeIfNeeded()
         h.window.displayIfNeeded()
+        return false
       }
       let it = try #require(h.messageItems.last)
       #expect(it.model.parts(.bottom).contains(.background(done)))

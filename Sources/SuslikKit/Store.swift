@@ -46,6 +46,8 @@ public final class Store {
   /// The chat whose composer has the keyboard, and when he last typed in each chat's composer.
   @ObservationIgnored public internal(set) var composerFocus: Int64?
   @ObservationIgnored var lastLocalEdit: [Int64: Date] = [:]
+  /// How the typing pause before a draft goes out is waited ([draftDelay]; cancelled by the next key). Tests see it.
+  @ObservationIgnored var draftPause: @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
   /// Pins and stars made here that the server has not taken yet (PinsSync.swift).
   @ObservationIgnored public var changes = PendingChanges(url: nil)
   public let session: Session

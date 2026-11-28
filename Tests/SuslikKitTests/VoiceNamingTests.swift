@@ -214,10 +214,6 @@ final class FakeClock: @unchecked Sendable {
     return NamingActivity(backend: server, autoHide: nil, now: { clock.now }, sleep: { s in clock.advance(s); await Task.yield() })
   }
 
-  func until(_ ok: @MainActor () -> Bool) async {
-    for _ in 0..<2000 where !ok() { try? await Task.sleep(nanoseconds: 1_000_000) }
-  }
-
   static func task(_ id: String, _ status: VoiceTask.Status, searching: Int = 0, result: VoiceTask.Outcome? = nil, error: String? = nil,
                    matches: [VoiceTask.Match] = []) -> VoiceTask {
     VoiceTask(id: id, status: status, error: error,
@@ -339,7 +335,7 @@ final class FakeClock: @unchecked Sendable {
                                sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
     first.start(.nameVoice(voice: "v_7", name: "Ann", personId: nil), label: "Voice 7", optimistic: "Ann")
     await until { first.jobs.first?.task?.id == "vt-9" }
-    try await Task.sleep(nanoseconds: 20_000_000)
+    await until("vt-9 remembered") { defaults.data(forKey: "naming.tasks") != nil }
     // Quit before the end; on the next launch the server says it finished (no `asked`: an older gateway).
     let done = VoiceTask(id: "vt-9", kind: "name", voice: "v_7", status: .done, result: .init(person: "v_7", name: "Ann", relabelled: 2, meetings: 2),
                          updated: clock.now)

@@ -212,15 +212,14 @@ final class FakePower: PowerAssertion, @unchecked Sendable {
     let on = AppModel.forTests(signedInTo: "https://suslik.tail1.ts.net")
     let gone = on.store?.backend as? DemoBackend
     on.signOut(ifOn: "suslik.tail1.ts.net")
-    for _ in 0..<200 where on.store != nil { try? await Task.sleep(for: .milliseconds(10)) }
+    await until("signed out") { on.store == nil }
     #expect(on.store == nil)
     // The removed server is not asked to log out: it is gone, and the request would only wait for its timeout.
     #expect(await gone?.account.loggedOut == false)
     let elsewhere = AppModel.forTests(signedInTo: "https://other.example.com")
     elsewhere.signOut(ifOn: "suslik.tail1.ts.net")
     elsewhere.signOut(ifOn: nil)
-    try? await Task.sleep(for: .milliseconds(100))
-    #expect(elsewhere.store != nil)
+    await never("a session elsewhere signed out", within: .milliseconds(100)) { elsewhere.store == nil }
     // Both remove buttons hand the removed name to it.
     for file in ["Sources/Suslik/Setup/LocalMacSettings.swift", "Sources/Suslik/Setup/LocalSetupView.swift"] {
       let text = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

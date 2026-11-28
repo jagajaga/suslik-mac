@@ -196,7 +196,7 @@ import Testing
     let picked = s.reviewPicked
     let batch = Task { await s.decide(picked, .accept) }
     // All three are with the server before it has answered any.
-    for _ in 0..<2000 { if await b.held == 3 { break }; try? await Task.sleep(nanoseconds: 1_000_000) }
+    await until("all three with the server") { await b.held == 3 }
     #expect(await b.held == 3)
     #expect(rows(s) == ["1:102", "3:0"] && s.reviewCount == 2 && s.reviewSelection == "3:0", "shown before the server answers")
     #expect(members(s, 1).contains(105) && members(s, 2).contains(108) && members(s, 2).contains(107))

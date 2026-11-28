@@ -218,7 +218,7 @@ extension Store {
     draftTimers[chatId]?.cancel()
     if now { draftTimers[chatId] = nil; Task { await pushDraft(chatId) }; return }
     draftTimers[chatId] = Task { [weak self] in
-      try? await Task.sleep(nanoseconds: UInt64(Store.draftDelay * 1_000_000_000))
+      await self?.draftPause(Store.draftDelay)
       guard !Task.isCancelled else { return }
       await self?.pushDraft(chatId)
     }

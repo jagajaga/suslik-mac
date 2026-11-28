@@ -217,10 +217,11 @@ import Testing
       let host = NSHostingView(rootView: root)
       w.contentView = host
       host.layoutSubtreeIfNeeded()
-      try? await Task.sleep(nanoseconds: 200_000_000)
+      await until("the composer in the window at \(width)") { Self.composerReady(host) }
       NotificationCenter.default.post(name: .suslikDemoType, object: typed)
+      // (Typed a key every 0.04 s: the picture is taken once it all went in.)
       try? await Task.sleep(nanoseconds: UInt64(Double(typed.count) * 0.04e9) + 600_000_000)
-      #expect(picker.isOpen, "\(typed) at \(width)")
+      await until("\(typed) at \(width) opens the picker") { picker.isOpen }
       host.layoutSubtreeIfNeeded()
       if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -248,14 +249,14 @@ import Testing
     let host = NSHostingView(rootView: view)
     w.contentView = host
     w.makeKeyAndOrderFront(nil)
-    try? await Task.sleep(nanoseconds: 1_500_000_000)
+    MentionPickerHost.lastAnswer = (nil, [])
+    await until("the composer in the window") { Self.composerReady(host) }
     NotificationCenter.default.post(name: .suslikDemoType, object: "Prep me for @fairw")
     // Typed letter by letter, then searched: open with its rows takes about 2 s, longer while the Mac is busy with the
-    // other runner's build (2.2 s of sleep was red so). Until it shows two rows, at most 20 s.
+    // other runner's build (2.2 s of sleep was red so). Until the whole query is answered and it shows two rows.
     let rows = 36 + 30 + 2 * MentionPicker.rowHeight
-    let deadline = Date().addingTimeInterval(20)
-    try? await Task.sleep(nanoseconds: 2_200_000_000)
-    while (MentionPickerHost.lastFrame?.height ?? 0) < rows, Date() < deadline { try? await Task.sleep(nanoseconds: 50_000_000) }
+    await until("the picker's answer for fairw") { MentionPickerHost.lastAnswer.query == "|fairw" && !MentionPickerHost.lastAnswer.refs.isEmpty }
+    await until("the picker shows two rows") { (MentionPickerHost.lastFrame?.height ?? 0) >= rows }
     let lines = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
     let at = try #require(lines.split(separator: "\n").last { $0.contains("mention: picker at") }.map(String.init), "never laid out")
     let f = try #require(MentionPickerHost.lastFrame)
@@ -292,17 +293,13 @@ import Testing
       host.cacheDisplay(in: host.bounds, to: rep)
       try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/mention-\(name)-\(Int(size.width)).png"))
     }
-    try? await Task.sleep(nanoseconds: 1_500_000_000)
-    // Return picks the row he sees: each query is typed, then Return once its rows are shown (at most 20 s; a fixed
-    // 1.5 s was red while the Mac was busy: the Return came before the rows and "@fairw" went out as typed).
-    func until(_ ok: () -> Bool) async {
-      let end = Date().addingTimeInterval(20)
-      while !ok(), Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
-    }
+    await until("the composer in the window") { Self.composerReady(host) }
+    // Return picks the row he sees: each query is typed, then Return once its rows are shown (a fixed 1.5 s was red
+    // while the Mac was busy: the Return came before the rows and "@fairw" went out as typed).
     MentionPickerHost.lastAnswer = (nil, [])
     for (typed, query, ref) in [("Prep me for @fairw", "|fairw", "person:p_marcus"), ("⏎and the @kick", "|kick", "meeting:rec_kickoff")] {
       NotificationCenter.default.post(name: .suslikDemoType, object: typed)
-      await until { MentionPickerHost.lastAnswer.query == query && MentionPickerHost.lastAnswer.refs.first == ref }
+      await until("\(query) answered") { MentionPickerHost.lastAnswer.query == query && MentionPickerHost.lastAnswer.refs.first == ref }
       #expect(MentionPickerHost.lastAnswer.refs.first == ref, "\(typed): \(MentionPickerHost.lastAnswer)")
     }
     NotificationCenter.default.post(name: .suslikDemoType, object: "⏎")
@@ -310,7 +307,7 @@ import Testing
     try shot("tokens")
     let before = store.messages[104]?.last { !$0.fromBot }?.id
     NotificationCenter.default.post(name: .suslikDemoType, object: "⏎")
-    await until { store.messages[104]?.last { !$0.fromBot }.map { $0.id != before } == true }
+    await until("the message sent") { store.messages[104]?.last { !$0.fromBot }.map { $0.id != before } == true }
     let sent = try #require(store.messages[104]?.last { !$0.fromBot })
     #expect(sent.text == "Prep me for @Marcus Fairweather and the @Kick-off meeting")
     #expect(sent.mentions.map(\.ref) == ["person:p_marcus", "meeting:rec_kickoff"])
@@ -335,16 +332,23 @@ import Testing
     w.contentView = host
     w.setContentSize(size)
     w.makeKeyAndOrderFront(nil)
+    MentionPickerHost.lastAnswer = (nil, [])
     try? await Task.sleep(nanoseconds: 2_000_000_000)
     NotificationCenter.default.post(name: .suslikShow, object: "chat:104")
+    await until("chat 104's composer in the window") { Self.composerReady(host) }
     try? await Task.sleep(nanoseconds: 1_500_000_000)
+    let sentBefore = store.messages[104]?.last { !$0.fromBot }?.id
     NotificationCenter.default.post(name: .suslikDemoSend, object: "Three things about the list before Friday.")
+    await until("the long message sent") { store.messages[104]?.last { !$0.fromBot }.map { $0.id != sentBefore } == true }
+    // (Its answer streams in meanwhile: what reloaded the field.)
     try? await Task.sleep(nanoseconds: 4_000_000_000)
     NotificationCenter.default.post(name: .suslikDemoType, object: "Prep me for @fairw")
-    try? await Task.sleep(nanoseconds: 2_200_000_000)
+    // Typed and searched before the next key, as he would (2.2 s of sleep before; on a busy Mac the "x" came first).
+    await until("the picker's answer for fairw") { MentionPickerHost.lastAnswer.query == "|fairw" && !MentionPickerHost.lastAnswer.refs.isEmpty }
     NotificationCenter.default.post(name: .suslikDemoType, object: "x")
-    try? await Task.sleep(nanoseconds: 400_000_000)
-    let lines = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+    func logged() -> String { (try? String(contentsOf: log, encoding: .utf8)) ?? "" }
+    await until("the x typed") { logged().contains("typed x ") }
+    let lines = logged()
     if let keep = ProcessInfo.processInfo.environment["MENTION_LOG"] { try? lines.write(toFile: keep, atomically: true, encoding: .utf8) }
     let tail = lines.split(separator: "\n").filter { !$0.contains("typed") || $0.contains("typed x") || $0.contains("typed i") }.joined(separator: "\n")
     // It stays open while he types on (the query grows), with what was found.
@@ -382,6 +386,14 @@ import Testing
         }
       }
     }
+  }
+}
+
+extension MentionLayoutTests {
+  /// The composer's field is in the window and takes keys: what the demo's typing needs (before it, the keys go
+  /// nowhere).
+  static func composerReady(_ host: NSView) -> Bool {
+    GraphPageTests.find(ComposerTextView.self, in: host).map { $0.window != nil && $0.isEditable } ?? false
   }
 }
 

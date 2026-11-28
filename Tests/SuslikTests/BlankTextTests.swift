@@ -138,7 +138,10 @@ import SuslikKit
     #expect(h.list.checkVisibleText(reason: "test") == 2)
     #expect(rows.allSatisfy { $0.textProblem() == nil })
     #expect(BlankTextTests.ink(rows[0].textView) > 100)
-    try await Task.sleep(nanoseconds: 300_000_000)
+    // Written off the main thread: once both problems are in.
+    await until("both problems logged") {
+      (try? String(contentsOf: log, encoding: .utf8)).map { $0.contains("\"containerMismatch\":1") && $0.contains("\"staleLayout\":1") } ?? false
+    }
     let text = try String(contentsOf: log, encoding: .utf8)
     #expect(text.contains("\"containerMismatch\":1"))
     #expect(text.contains("\"staleLayout\":1"))

@@ -77,7 +77,7 @@ import Testing
     play.arguments = [URL(fileURLWithPath: dir).appendingPathComponent("en.aiff").path]
     try play.run()
     play.waitUntilExit()
-    try await Task.sleep(for: .milliseconds(500))
+    await until("sound from the tap") { frames.value > 0 }
     let peak = tap.recentPeak
     tap.stop()
     print("[selftest] tap: \(frames.value) frames, peak \(peak) (0 = silence: System Audio Recording not allowed for this process)")

@@ -359,7 +359,7 @@ import Testing
     #expect(m.activate() == .search("sample"))
     #expect(m.query == "sample")
     // The server is told in a task of its own: waited for until it has run (a fixed 50 ms was too short on a hosted runner).
-    for _ in 0..<2000 where await opened.list.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+    await until("the server told") { await !opened.list.isEmpty }
     #expect(await opened.list.map(\.q) == ["person:1"])
     // Kept between launches.
     let again = SearchPaletteModel(search: { q, _, _, _ in Self.answer(q) }, history: history)

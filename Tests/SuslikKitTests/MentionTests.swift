@@ -248,16 +248,24 @@ import Testing
 
   @Test func typeAheadDropsStaleAnswers() async {
     let calls = Calls()
+    let slow = SearchPaletteModelTests.Gate()
     let model = MentionPickerModel(search: { q, type, chat in
       await calls.add("\(q)|\(type ?? "")|\(chat ?? 0)")
-      if q == "g" { try await Task.sleep(nanoseconds: 80_000_000) }
+      // Not cancellable: a request already out answers late anyway.
+      if q == "g" { await slow.wait(); await calls.add("answered g") }
       return MentionResults(text: q, items: [MentionItem(find: FindItem(type: "person", ref: "person:\(q)", title: q))])
     }, sleep: { _ in })
     model.chatId = 7
     model.update(query: "g")
+    // Its request is out (however long the Mac takes to get there).
+    await until("the search for g out") { await calls.all.contains("g||7") }
     model.update(query: "gr")
     await model.settle()
-    try? await Task.sleep(nanoseconds: 150_000_000)
+    #expect(model.items.map(\.ref) == ["person:gr"])
+    // g answers now, after gr: dropped.
+    await slow.open()
+    await until("g answered") { await calls.all.contains("answered g") }
+    await never("the late answer for g shown", within: .milliseconds(100)) { model.items.map(\.ref) != ["person:gr"] }
     #expect(model.items.map(\.ref) == ["person:gr"], "the slow answer for g came late and was dropped")
     #expect(await calls.all.contains("gr||7"))
     model.close()

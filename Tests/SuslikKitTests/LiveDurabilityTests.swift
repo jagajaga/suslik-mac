@@ -135,10 +135,16 @@ import Testing
     return c
   }
 
-  func eventually(_ what: String, seconds: Double = 5, _ check: () async -> Bool) async {
-    let until = Date().addingTimeInterval(seconds)
-    while Date() < until { if await check() { return }; try? await Task.sleep(for: .milliseconds(10)) }
-    Issue.record("never: \(what)")
+  /// The end, in a task that says when it is over (the tests wait for that, not for the clock).
+  static func ending(_ client: LiveClient, timeout: Double) -> (Task<LiveSessionInfo?, Error>, Over) {
+    let over = Over()
+    let t = Task { defer { over.set() }; return try await client.end(discard: false, timeout: timeout) }
+    return (t, over)
+  }
+  final class Over: Sendable {
+    private let m = Mutex(false)
+    var done: Bool { m.withLock { $0 } }
+    func set() { m.withLock { $0 = true } }
   }
 
   @Test func aGatewayRestartMidCallLosesNoSegment() async throws {
@@ -147,15 +153,15 @@ import Testing
     let client = await Self.client(gw, dir: dir)
     let s = try await client.start(lang: "en", app: "Zoom", event: nil)
     for i in 1...5 { await client.send(Self.seg(i)) }
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     gw.goDown()
     // Said while the gateway is away: on disk and waiting.
     for i in 6...10 { await client.send(Self.seg(i)) }
-    await eventually("noticed") { await !client.connected }
+    await until("noticed") { await !client.connected }
     #expect(await client.unacked.map(\.seq) == Array(6...10))
     #expect(LiveJournal.pending(in: dir).count == 1)
     gw.comeUp()
-    await eventually("back and caught up") { let up = await client.connected; let left = await client.unacked; return up && left.isEmpty }
+    await until("back and caught up") { let up = await client.connected; let left = await client.unacked; return up && left.isEmpty }
     #expect(gw.stored(s.id) == Set(1...10))
     let ended = try await client.end(discard: false)
     #expect(ended?.state == "saved")
@@ -169,13 +175,13 @@ import Testing
     let client = await Self.client(gw)
     let s = try await client.start(lang: "en", app: nil, event: nil)
     await client.send(Self.seg(1))
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     // The gateway is gone, the socket is not: no error, no close, no pong (2026-11-18).
     gw.goSilent()
     await client.send(Self.seg(2))
     await client.send(Self.seg(3))
-    await eventually("a new socket") { gw.conns.withLock { $0.count } >= 2 }
-    await eventually("caught up") { await client.unacked.isEmpty }
+    await until("a new socket") { gw.conns.withLock { $0.count } >= 2 }
+    await until("caught up") { await client.unacked.isEmpty }
     #expect(gw.stored(s.id) == [1, 2, 3])
     #expect(gw.st.withLock { $0.frames }.contains { $0.contains(#""type":"live.resume""#) })
     await client.close()
@@ -189,9 +195,9 @@ import Testing
     gw.goDown()
     gw.comeUp()
     await client.send(Self.seg(1))
-    await eventually("tried more than once") { gw.st.withLock { $0.connects } >= 3 }
+    await until("tried more than once") { gw.st.withLock { $0.connects } >= 3 }
     gw.st.withLock { $0.hangConnects = false }
-    await eventually("caught up") { let up = await client.connected; let left = await client.unacked; return up && left.isEmpty }
+    await until("caught up") { let up = await client.connected; let left = await client.unacked; return up && left.isEmpty }
     #expect(gw.stored(s.id) == [1])
     await client.close()
   }
@@ -202,13 +208,14 @@ import Testing
     let client = await Self.client(gw, dir: dir)
     let s = try await client.start(lang: "en", app: "Meet", event: LiveEventInfo(title: "Pilot"))
     for i in 1...3 { await client.send(Self.seg(i)) }
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     gw.goDown()
     await client.send(Self.seg(4))
     let ending = Task { try await client.end(discard: false) }
-    try await Task.sleep(for: .milliseconds(800))
-    #expect(gw.ends().isEmpty, "no end while a segment is missing there")
-    let j = try LiveJournal.open(try #require(LiveJournal.pending(in: dir).first))
+    let file = try #require(LiveJournal.pending(in: dir).first)
+    await until("the end in the journal") { (try? String(contentsOf: file, encoding: .utf8))?.contains(#""k":"end""#) == true }
+    await never("an end sent while a segment is missing there", within: .milliseconds(800)) { !gw.ends().isEmpty }
+    let j = try LiveJournal.open(file)
     #expect(j.segments.map(\.seq) == [1, 2, 3, 4])
     #expect(j.ended && !j.discard && j.session == s.id)
     j.release()
@@ -225,7 +232,7 @@ import Testing
     let client = await Self.client(gw)
     let s = try await client.start(lang: "en", app: nil, event: nil)
     for i in 1...4 { await client.send(Self.seg(i)) }
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     // Acknowledged, then lost (a database restored from a backup, a bug): the count catches it.
     gw.st.withLock { $0.sessions[s.id]?.stored.subtract([2, 3]) }
     let ended = try await client.end(discard: false)
@@ -240,13 +247,13 @@ import Testing
     let client = await Self.client(gw)
     let first = try await client.start(lang: "en", app: "Zoom", event: nil)
     for i in 1...2 { await client.send(Self.seg(i)) }
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     gw.goDown()
     // Its idle sweep saved what it had while this Mac was away.
     gw.st.withLock { $0.sessions[first.id]?.state = "saved" }
     await client.send(Self.seg(3))
     gw.comeUp()
-    await eventually("moved on") { let id = await client.session?.id; let left = await client.unacked; return id != first.id && left.isEmpty }
+    await until("moved on") { let id = await client.session?.id; let left = await client.unacked; return id != first.id && left.isEmpty }
     let second = try #require(await client.session?.id)
     #expect(gw.stored(second) == [1, 2, 3], "the new meeting has the whole call")
     let ended = try await client.end(discard: false)
@@ -260,7 +267,7 @@ import Testing
     let client = await Self.client(gw, dir: dir)
     let first = try await client.start(lang: "en", app: nil, event: nil)
     await client.send(Self.seg(1))
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     gw.st.withLock { $0.acks = false }
     await client.send(Self.seg(2))
     await client.close()  // the app quits mid-call
@@ -268,10 +275,9 @@ import Testing
     let live = Mutex(true)
     let recovery = LiveRecovery()
     await recovery.run(dir: dir, transport: gw, mayStartSession: { live.withLock { $0 } == false })
-    try await Task.sleep(for: .milliseconds(1500))
-    #expect(gw.st.withLock { $0.starts } == 1, "no start while a call is live")
+    await never("a start while a call is live", within: .milliseconds(1500)) { gw.st.withLock { $0.starts } != 1 }
     live.withLock { $0 = false }
-    await recovery.settle(timeout: 30)
+    await recovery.settle(timeout: 120)
     #expect(gw.st.withLock { $0.starts } == 2)
     #expect(gw.stored("S2") == [1, 2])
     #expect(gw.state("S2") == "saved")
@@ -284,7 +290,7 @@ import Testing
     let client = await Self.client(gw)
     let s = try await client.start(lang: "en", app: nil, event: nil)
     for i in 1...3 { await client.send(Self.seg(i)) }
-    await eventually("all acked") { await client.unacked.isEmpty }
+    await until("all acked") { await client.unacked.isEmpty }
     #expect(gw.stored(s.id) == [1, 2, 3])
     await client.close()
   }
@@ -295,7 +301,7 @@ import Testing
     let client = await Self.client(gw, dir: dir)
     let s = try await client.start(lang: "ru", app: "Telegram", event: nil)
     for i in 1...2 { await client.send(Self.seg(i)) }
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     gw.st.withLock { $0.acks = false }
     gw.goDown()
     await client.send(Self.seg(3))
@@ -305,7 +311,7 @@ import Testing
     gw.st.withLock { $0.acks = true }
     let recovery = LiveRecovery()
     await recovery.run(dir: dir, transport: gw, mayStartSession: { true })
-    await recovery.settle(timeout: 30)
+    await recovery.settle(timeout: 120)
     #expect(gw.stored(s.id) == [1, 2, 3])
     #expect(gw.state(s.id) == "saved")
     #expect(gw.ends().last?["count"] as? Int == 3)
@@ -319,8 +325,7 @@ import Testing
     gw.st.withLock { $0.acks = false }
     for i in 1...3 { await client.send(Self.seg(i)) }
     let ending = Task { try await client.end(discard: false) }
-    try await Task.sleep(for: .milliseconds(600))
-    #expect(gw.ends().isEmpty, "stored but not acknowledged: not known to be safe yet")
+    await never("an end while stored but not acknowledged (not known to be safe yet)", within: .milliseconds(600)) { !gw.ends().isEmpty }
     gw.st.withLock { $0.acks = true }
     let ended = try await ending.value
     #expect(ended?.state == "saved")
@@ -333,7 +338,7 @@ import Testing
     let client = await Self.client(gw)
     let first = try await client.start(lang: "en", app: nil, event: nil)
     for i in 1...3 { await client.send(Self.seg(i)) }
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     _ = gw.st.withLock { $0.sessions.removeValue(forKey: first.id) }
     let ended = try await client.end(discard: false, timeout: 10)
     #expect(ended?.state == "saved")
@@ -347,17 +352,19 @@ import Testing
     let client = await Self.client(gw)
     let s = try await client.start(lang: "en", app: nil, event: nil)
     for i in 1...3 { await client.send(Self.seg(i)) }
-    await eventually("acked") { await client.unacked.isEmpty }
+    await until("acked") { await client.unacked.isEmpty }
     gw.st.withLock { $0.holdEnds = true }
-    let started = Date()
-    let ending = Task { try await client.end(discard: false, timeout: 60) }
-    await eventually("end sent") { !gw.ends().isEmpty }
+    // The end's own timeout is an hour: an end over within the wait was tried again at once, not after it.
+    let (ending, over) = Self.ending(client, timeout: 3600)
+    await until("end sent") { !gw.ends().isEmpty }
     gw.goDown()
     gw.st.withLock { $0.holdEnds = false }
     gw.comeUp()
+    guard await until("the end tried again at once, not after its own timeout", { over.done }) else {
+      ending.cancel(); await client.close(); return
+    }
     let ended = try await ending.value
     #expect(ended?.state == "saved")
-    #expect(Date().timeIntervalSince(started) < 10, "not after the end's own timeout")
     #expect(gw.state(s.id) == "saved")
     await client.close()
   }
@@ -368,10 +375,12 @@ import Testing
     let client = await Self.client(gw)
     let s = try await client.start(lang: "en", app: nil, event: nil)
     for i in 1...3 { await client.send(Self.seg(i)) }
-    let started = Date()
-    let ended = try await client.end(discard: false, timeout: 60)
+    let (ending, over) = Self.ending(client, timeout: 3600)
+    guard await until("the end answered, not after a timeout (an hour)", { over.done }) else {
+      ending.cancel(); await client.close(); return
+    }
+    let ended = try await ending.value
     #expect(ended?.state == "saved")
-    #expect(Date().timeIntervalSince(started) < 5, "not after a timeout")
     #expect(gw.ends().map { $0["count"] as? Int } == [3, nil])
     #expect(gw.stored(s.id) == [1, 2, 3])
     await client.close()

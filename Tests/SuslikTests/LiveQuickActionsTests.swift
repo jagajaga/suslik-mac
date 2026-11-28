@@ -92,7 +92,7 @@ import Testing
     }
     #expect(gw.asks().map { $0["action"] as? String } == ["questions", "catchup", "summary", "actions"])
     // The answers stream into their own cards.
-    for _ in 0..<200 where live.answers.contains(where: { $0.state != "done" }) { try await Task.sleep(for: .milliseconds(10)) }
+    await until("every answer done") { !live.answers.contains(where: { $0.state != "done" }) }
     #expect(live.answers.allSatisfy { $0.state == "done" && $0.text.hasPrefix("• ") && $0.quotes.count == 1 })
   }
 

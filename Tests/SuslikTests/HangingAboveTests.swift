@@ -26,7 +26,7 @@ import Testing
       let host = NSHostingView(rootView: view)
       window.contentView = host
       host.layoutSubtreeIfNeeded()
-      for _ in 0..<100 where frames.button == .zero { try? await Task.sleep(nanoseconds: 10_000_000) }
+      await until("the button and the bar laid out at width \(width)") { frames.button != .zero && frames.bar != .zero }
       // What he sees: the whole button over the bar's top edge with the gap between, and in from its right edge.
       #expect(frames.bar.height == 60, "width \(width)")
       #expect(frames.button.size == CGSize(width: 34, height: 34), "width \(width)")

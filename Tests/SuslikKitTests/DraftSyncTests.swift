@@ -12,17 +12,11 @@ import Testing
     return s
   }
 
-  /// Waits up to [seconds] for [ok].
-  func until(_ seconds: Double = 2, _ ok: @MainActor () -> Bool) async {
-    let end = Date().addingTimeInterval(seconds)
-    while !ok(), Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
-  }
-
   func pair(_ backend: DemoBackend = DemoBackend(wordDelay: 0)) async -> (DemoBackend, Store, Store) {
     let mac = device(backend), phone = device(backend)
     for s in [mac, phone] { s.start(); await s.refresh() }
     // Live, and the drafts snapshot that follows `hello` taken (it sends whatever waits at once).
-    await until { mac.live && phone.live && mac.draftClock.migrated && phone.draftClock.migrated }
+    await until("both live, drafts snapshot taken") { mac.live && phone.live && mac.draftClock.migrated && phone.draftClock.migrated }
     return (backend, mac, phone)
   }
 
@@ -34,11 +28,15 @@ import Testing
     guard let target = phone.messages[104]?.last(where: { $0.id > 0 }) else { Issue.record("no message"); return }
     let text = "ask @Greg Smith about it"
     let greg = Mention(ref: "person:p_1", label: "Greg Smith", offset: 4, length: 11)
+    // Within a second: the typing pause (half a second) is the only wait between his key and the Mac, which hears it
+    // over its live stream (nothing here refreshes). Counted, not timed: a busy Mac takes longer to run it.
+    let pauses = Pauses()
+    phone.draftPause = { s in pauses.add(s); try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
     let start = Date()
     phone.drafts.set(ChatDraft(text: text, replyTo: target.id, replyQuote: "sample", mentions: [greg]), for: 104)
-    await until { mac.drafts[104]?.text == text }
+    await until("the draft on the Mac") { mac.drafts[104]?.text == text }
     let elapsed = Date().timeIntervalSince(start)
-    #expect(elapsed < 1, "on the Mac in \(elapsed) s (typing pause 0.5 s included)")
+    #expect(pauses.all == [Store.draftDelay] && Store.draftDelay < 1, "one typing pause, then on the Mac: \(pauses.all)")
     #expect(elapsed >= 0.4, "sent after the typing pause (about half a second), not on every key (\(elapsed) s)")
     let d = mac.drafts[104]
     #expect(d?.mentions?.map(\.ref) == ["person:p_1"])
@@ -131,7 +129,7 @@ import Testing
     await backend.setUnreachable(true)
     mac.drafts.set(ChatDraft(text: "written on the plane"), for: 106)
     mac.flushDraft(106)
-    try? await Task.sleep(nanoseconds: 200_000_000)
+    await mac.pushDraft(106)  // a try while offline: it waits
     #expect(DraftClock(url: url).pending.map(\.chatId) == [106], "kept on disk across a restart")
     #expect(phone.drafts[106] == nil)
     await backend.setUnreachable(false)
@@ -147,10 +145,11 @@ import Testing
     await backend.setUnreachable(true)
     mac.drafts.set(ChatDraft(text: "older, offline"), for: 107)
     mac.flushDraft(107)
-    try? await Task.sleep(nanoseconds: 50_000_000)
+    await mac.pushDraft(107)  // a try while offline: it waits
+    #expect(mac.draftClock[107]?.pending == true)
     // The Mac hears nothing while offline; meanwhile the phone writes a newer draft.
     mac.stop()
-    try? await Task.sleep(nanoseconds: 50_000_000)
+    await until("the Mac's live stream closed") { !mac.live }
     _ = await backend.otherDeviceDraft(RemoteDraft(chatId: 107, text: "newer, on the phone", updatedAt: DemoBackend.nowMs))
     await until { phone.drafts[107] != nil }
     #expect(mac.drafts[107]?.text == "older, offline", "the Mac did not hear it")
@@ -239,4 +238,12 @@ import Testing
     #expect((body["replyTo"] as? [String: Any])?["quote"] as? String == "sample")
     #expect((body["comments"] as? [[String: Any]])?.first?["start"] as? Int == 0)
   }
+}
+
+/// The typing pauses a store waited, in seconds.
+final class Pauses: @unchecked Sendable {
+  private let lock = NSLock()
+  private var list: [TimeInterval] = []
+  func add(_ s: TimeInterval) { lock.withLock { list.append(s) } }
+  var all: [TimeInterval] { lock.withLock { list } }
 }

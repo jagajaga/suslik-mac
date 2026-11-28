@@ -64,7 +64,7 @@ import Testing
           .environment(\.backend, store.backend))
         w.contentView = host
         host.layoutSubtreeIfNeeded()
-        for _ in 0..<200 where refs.contains(where: { probe.frames[$0]?["row"] == nil }) { try? await Task.sleep(nanoseconds: 10_000_000) }
+        await until("every row laid out, \(query) in a \(Int(window)) window, column \(Int(column))") { !refs.contains(where: { probe.frames[$0]?["row"] == nil }) }
         try? await Task.sleep(nanoseconds: 100_000_000)
         let at = "\(query) in a \(Int(window)) window, column \(Int(column))"
         let col = try #require(probe.frames["column"]?["column"], "\(at): no column")

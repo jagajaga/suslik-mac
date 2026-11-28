@@ -109,8 +109,7 @@ import SuslikKit
         let firstLayout = try picture(h)
         // The bubble's shape is final before the picture is decoded.
         #expect(firstLayout.rect.height > 600, "\(tag): \(firstLayout.rect)")
-        for _ in 0..<200 where ChatPictures.cached(.local(path: file.path)).image == nil { try await Task.sleep(nanoseconds: 10_000_000) }
-        #expect(ChatPictures.cached(.local(path: file.path)).image != nil, "\(tag): the waiting picture was never decoded")
+        await until("\(tag): the waiting picture decoded") { ChatPictures.cached(.local(path: file.path)).image != nil }
         await h.settle(count: 1)
         let waiting = try picture(h)
         #expect(waiting.rect == firstLayout.rect, "\(tag): the bubble changed size when its picture came")
@@ -128,8 +127,7 @@ import SuslikKit
 
         // And with the server's copy in.
         let fileId = try #require(sent.attachments.first?.fileId)
-        for _ in 0..<200 where ChatPictures.cached(.server(fileId: fileId, sentFrom: nil)).image == nil { try await Task.sleep(nanoseconds: 10_000_000) }
-        #expect(ChatPictures.cached(.server(fileId: fileId, sentFrom: nil)).image != nil, "\(tag): the server's copy never came")
+        await until("\(tag): the server's copy") { ChatPictures.cached(.server(fileId: fileId, sentFrom: nil)).image != nil }
         await h.settle(count: 1)
         let server = try picture(h)
         #expect(server.rect == waiting.rect && difference(server.pixels, waiting.pixels) < 2, "\(tag): the server's copy looks different")
@@ -151,7 +149,7 @@ import SuslikKit
   @Test(arguments: [760, 1400] as [CGFloat]) func aComposerPictureIsInTheBubblesFirstFrame(width: CGFloat) async throws {
     let file = try PendingPictureLookTests.picture("Pasted Image 2026-11-23 at 10.00.0\(Int(width)).png", width: 1440, height: 2971)
     ChatPictures.prepare([file])
-    for _ in 0..<200 where ChatPictures.cached(.local(path: file.path)).image == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+    await until("the composer's picture decoded") { ChatPictures.cached(.local(path: file.path)).image != nil }
     let h = ChatListTests.Harness(width: width, height: 900)
     var p = PendingSend(chatId: 101, text: "")
     p.uploads = [file.path]

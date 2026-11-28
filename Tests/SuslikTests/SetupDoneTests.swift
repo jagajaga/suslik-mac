@@ -125,7 +125,7 @@ private struct Probe<V: View>: View {
     await st.signInSelf()
     #expect(called.count == 1)
     m.signOut()
-    for _ in 0..<100 where m.store != nil { try? await Task.sleep(for: .milliseconds(10)) }
+    await until("signed out") { m.store == nil }
     #expect(m.store == nil)
     // The owner signed out on purpose; a new window of the same session leaves that alone.
     await SetupDoneState(result: Self.result, model: m, setup: st.setup).signInSelf()

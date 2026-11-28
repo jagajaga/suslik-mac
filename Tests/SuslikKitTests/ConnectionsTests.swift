@@ -263,10 +263,6 @@ import Testing
     return (m, demo)
   }
 
-  @MainActor static func until(_ what: () -> Bool) async {
-    for _ in 0..<200 where !what() { try? await Task.sleep(nanoseconds: 20_000_000) }
-  }
-
   @Test @MainActor func demoStates() async throws {
     let (m, _) = await Self.model()
     let l = try #require(m.list)
@@ -302,7 +298,7 @@ import Testing
     #expect(m.errors["bot"] != nil)
     let l = try #require(await m.start("bot", ["token": "123456789" + ":" + "AAEhBP0av28aIA6xqLMbP8kZ9fT0SoE_q-w"]))
     #expect(l.state == .waiting && l.url?.absoluteString == "https://t.me/suslik_alex_bot" && m.errors["bot"] == nil)
-    await Self.until { m.logins["bot"]?.finished == true && m["bot"]?.state == .connected }
+    await until { m.logins["bot"]?.finished == true && m["bot"]?.state == .connected }
     #expect(m.logins["bot"]?.state == .done)
     #expect(m["bot"]?.state == .connected)
     let failed = try #require(await m.start("bot", ["token": "00000" + ":" + "AAEhBP0av28aIA6xqLMbP8kZ9fT0SoE_q-w"]))
@@ -323,7 +319,7 @@ import Testing
     #expect(m.login("telegram")?.state == .password && m.login("telegram")?.message == "Your Telegram account has a cloud password. Enter it here to finish signing in.")
     await m.answer("telegram") { try await m.backend.sendTelegramPassword("correct horse") }
     #expect(m.logins["telegram"]?.state == .waiting)
-    await Self.until { m.logins["telegram"]?.state == .done }
+    await until { m.logins["telegram"]?.state == .done }
     #expect(m["telegram"]?.state == .connected && m["telegram"]?.accounts.first?.label == "@alex")
     #expect(m["telegram"]?.history?.state == .importing, "signing in started the first import")
     // A wrong password: failed, Telegram's words as they are.
@@ -343,7 +339,7 @@ import Testing
   @Test @MainActor func aScannedCodeStartsTheImport() async throws {
     let (m, _) = await Self.model()
     _ = await m.start("telegram")
-    await Self.until { m.logins["telegram"]?.state == .done }
+    await until { m.logins["telegram"]?.state == .done }
     #expect(m.logins["telegram"]?.state == .done && m["telegram"]?.state == .connected)
     #expect(m["telegram"]?.history?.state == .importing && m["telegram"]?.history?.message.isEmpty == false)
   }
@@ -358,7 +354,7 @@ import Testing
     await m.answer("google") { try await m.backend.sendGoogleCode(state: "not-" + state, code: "c") }
     #expect(m.errors["google"] != nil, "a state of another sign-in is refused")
     await m.answer("google") { try await m.backend.sendGoogleCode(state: state, code: "c") }
-    await Self.until { m.logins["google"]?.state == .done }
+    await until { m.logins["google"]?.state == .done }
     #expect(m["google"]?.accounts.map(\.label) == ["personal", "work"])
   }
 
