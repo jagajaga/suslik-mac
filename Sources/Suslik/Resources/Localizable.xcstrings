@@ -105,6 +105,16 @@
         }
       }
     },
+    "%@ (default)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (по умолчанию)"
+          }
+        }
+      }
+    },
     "%@ (optional)": {
       "localizations": {
         "ru": {
@@ -6200,6 +6210,16 @@
         }
       }
     },
+    "Can't open this file": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удаётся открыть файл"
+          }
+        }
+      }
+    },
     "Can't open this note": {
       "localizations": {
         "ru": {
@@ -6576,6 +6596,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выберите часовой пояс."
+          }
+        }
+      }
+    },
+    "Choose an app to open %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите приложение, чтобы открыть %@"
           }
         }
       }
@@ -14978,6 +15008,16 @@
         }
       }
     },
+    "Open in…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть в…"
+          }
+        }
+      }
+    },
     "Open it in Suslik": {
       "localizations": {
         "ru": {
@@ -15064,6 +15104,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ключ OpenAI API"
+          }
+        }
+      }
+    },
+    "Opening %@…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открываем %@…"
           }
         }
       }
@@ -15174,6 +15224,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Другие встречи"
+          }
+        }
+      }
+    },
+    "Other…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другое…"
           }
         }
       }
@@ -20513,6 +20573,78 @@
           "stringUnit": {
             "state": "translated",
             "value": "Срок действия — ММ/ГГ."
+          }
+        }
+      }
+    },
+    "The first %lld of %lld rows. Open in… shows them all.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The first %1$lld of %#@rows@. Open in… shows them all."
+          },
+          "substitutions": {
+            "rows": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg row"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg rows"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Первые %1$lld из %#@rows@. «Открыть в…» покажет все."
+          },
+          "substitutions": {
+            "rows": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg строк"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg строк"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg строки"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg строки"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

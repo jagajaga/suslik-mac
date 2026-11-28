@@ -81,6 +81,34 @@ enum FileActions {
     }
   }
 
+  /// The Mac's apps for files of [type], its default app first (Open in…).
+  @MainActor static func apps(for type: UTType) -> [URL] {
+    let all = NSWorkspace.shared.urlsForApplications(toOpen: type)
+    guard let first = NSWorkspace.shared.urlForApplication(toOpen: type) else { return all }
+    return [first] + all.filter { $0.standardizedFileURL != first.standardizedFileURL }
+  }
+
+  /// "Numbers", as the Finder names the app.
+  @MainActor static func appName(_ app: URL) -> String {
+    FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
+  }
+
+  /// [file] in [app].
+  @MainActor static func open(_ file: URL, with app: URL) {
+    NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+  }
+
+  /// Open in… ▸ Other…: an app he picks from Applications.
+  @MainActor static func openWithChosenApp(_ file: URL) {
+    let panel = NSOpenPanel()
+    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+    panel.allowedContentTypes = [.application]
+    panel.prompt = String(localized: "Open")
+    panel.message = String(localized: "Choose an app to open \(file.lastPathComponent)")
+    guard panel.runModal() == .OK, let app = panel.url else { return }
+    open(file, with: app)
+  }
+
   @MainActor static func share(_ urls: [URL]) {
     guard !urls.isEmpty, let window = NSApp.keyWindow, let view = window.contentView else { return }
     let mouse = window.mouseLocationOutsideOfEventStream
@@ -321,7 +349,7 @@ struct FilesBrowser: View {
   @ViewBuilder private func menu(for group: [FileItem]) -> some View {
     if let f = group.first {
       Button("Quick Look") { quickLook(f) }
-      Button("Open") { Task { await withFiles([f]) { NSWorkspace.shared.open($0[0]) } } }
+      Button("Open") { Task { await withFiles([f]) { Platform.open($0[0]) } } }
       Button("Show in Finder") { Task { await withFiles(group) { FileActions.showInFinder($0) } } }
       Button(group.count > 1 ? String(localized: "Save \(group.count) Files…") : String(localized: "Save As…")) {
         Task { await withFiles(group) { FileActions.saveAs($0) } }

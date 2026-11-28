@@ -108,7 +108,7 @@ final class SearchPalette {
   /// A link the app opens itself: Settings in its window, everything else in the main window.
   static func route(_ link: SuslikLink) {
     if case .settings(let page) = link { SettingsRouter.shared.open(page: page); return }
-    let open = NSApp.windows.contains { !($0 is NSPanel) && $0.canBecomeMain && $0.isVisible }
+    let open = MainWindow.isOpen
     MainWindow.show()
     let target = link.showTarget
     // A closed main window opens first: RootView subscribes, then hears it.
@@ -798,7 +798,7 @@ final class QuickLookFile: NSObject, @preconcurrency QLPreviewPanelDataSource {
         let u = try await FileCache.shared.url(fileId: fileId, name: name, backend: backend)
         url = u
         NSApp.activate()
-        guard let p = QLPreviewPanel.shared() else { NSWorkspace.shared.open(u); return }
+        guard let p = QLPreviewPanel.shared() else { Platform.open(u); return }
         p.dataSource = self
         p.reloadData()
         p.makeKeyAndOrderFront(nil)

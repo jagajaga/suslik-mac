@@ -270,8 +270,16 @@ struct SuslikApp: App {
       .frame(minWidth: 720, minHeight: 480)
       .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) { PairConfirmSheet(model: model) }
       .modifier(CatchOpenSettings())
+      // feature: deeplinks
+      // An own link clicked anywhere in the window stays in the app (a view that knows better handles it first).
+      .environment(\.openURL, Platform.openURLAction)
       .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil)
     }
+    // feature: deeplinks
+    // No URL makes a window: without this SwiftUI answers every URL opened from outside (and every own link the app
+    // handed to the system) with one more main window (the "supplier-calls.csv" link, owner, 2026-11-27). The
+    // AppDelegate routes them all to the one window (DeepLinks).
+    .handlesExternalEvents(matching: [])
     .defaultSize(LaunchOptions.current.size ?? CGSize(width: 1180, height: 780))
     .windowToolbarStyle(.unified)
     .commands {
@@ -333,14 +341,18 @@ struct SuslikApp: App {
       LocalSetupView(setup: LocalMacSetup.shared, model: model)
         .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil)
     }
+    // feature: deeplinks
+    // No URL opens it either: with the main window declining them, SwiftUI gave the next scene that takes them (this
+    // one) every link opened from outside (`--captures file-links`, 2026-11-27).
+    .handlesExternalEvents(matching: [])
     .defaultSize(width: 760, height: 640)
     Settings {
-      SettingsView(model: model)
+      SettingsView(model: model).environment(\.openURL, Platform.openURLAction)
     }
     // Each tab's frame sizes the window; only Secrets lets it be resized.
     .windowResizability(.contentSize)
     MenuBarExtra {
-      MenuBarContent(model: model).environment(\.backend, model.store?.backend)
+      MenuBarContent(model: model).environment(\.backend, model.store?.backend).environment(\.openURL, Platform.openURLAction)
     } label: {
       let n = model.store?.unreadChats.count ?? 0
       // feature: live.panel
@@ -370,6 +382,11 @@ extension Notification.Name {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  /// The app's own links, wherever they are clicked or opened, go to DeepLinks (feature: deeplinks).
+  @MainActor func applicationWillFinishLaunching(_ notification: Notification) {
+    Platform.openOwnLink = { DeepLinks.open($0) }
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     // A bare executable launched outside a bundle starts as a background app: make it a regular one with a window.
     NSApp.setActivationPolicy(.regular)
@@ -398,10 +415,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-  /// suslik:// links (other apps, the browser, `open suslik://…`) go where they point; files dropped on the Dock icon or
-  /// opened with Suslik (Finder ▸ Open With) make a new chat with them in its composer.
+  /// suslik:// links (other apps, the browser, `open suslik://…`) go where they point, in the main window there is;
+  /// files dropped on the Dock icon or opened with Suslik (Finder ▸ Open With) make a new chat with them in its composer.
+  /// Only here: the scene takes no URL events (SuslikApp), or SwiftUI opens one more main window for each.
   @MainActor func application(_ application: NSApplication, open urls: [URL]) {
-    for u in urls where u.scheme?.lowercased() == "suslik" { DeepLinks.open(u.absoluteString) }
+    for u in urls where Platform.isOwnLink(u) { DeepLinks.open(u) }
     SharedIn.post(files: urls.filter(\.isFileURL), text: "")
   }
 
@@ -421,8 +439,7 @@ struct SharedIn {
 
   @MainActor static func post(files: [URL], text: String) {
     guard !files.isEmpty || !text.isEmpty else { return }
-    NSApp.activate()
-    MainWindow.open?()
+    MainWindow.show()
     // The window may be opening: let RootView subscribe first.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
       NotificationCenter.default.post(name: .suslikShareIn, object: SharedIn(files: files, text: text))

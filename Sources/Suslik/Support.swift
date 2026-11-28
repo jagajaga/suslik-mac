@@ -125,6 +125,12 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures file-links` (feature: deeplinks, notes): a reply's workspace file clicked as a person clicks it.
+      if LaunchOptions.current.captures == "file-links" {
+        let ok = await captureFileLinks(into: dir, window: w, sizes: [size, CGSize(width: 900, height: 640)])
+        if ok { log("captures done in \(Int(Date().timeIntervalSince(started))) s") }
+        NSApp.terminate(nil); return
+      }
       // `--captures live`: the live assistant's panel in its own window (captureLive).
       if LaunchOptions.current.captures == "live" {
         w.orderOut(nil)
@@ -928,6 +934,80 @@ enum Screenshots {
       await capture(to: "\(dir)/\(20 + i)-settings-\(tab.rawValue).png", target: sw)
     }
     sw.orderOut(nil)
+  }
+
+  /// `--captures file-links`: at each size, the demo's reply with a workspace CSV link (80), a press on the link's
+  /// letters as AppKit delivers a click (81: just after), the file's page (82: its card and table); then the same link
+  /// opened from outside, as the Dock or a browser sends it (an Apple event to this app; 83). Every step logs the windows;
+  /// more than one main window, or no table, fails the run (no "captures done"). The owner, 2026-11-27: the click
+  /// "just opened one more suslik window with list of chats".
+  static func captureFileLinks(into dir: String, window w: NSWindow, sizes: [CGSize]) async -> Bool {
+    func mainWindows() -> [NSWindow] { NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.frame.width > 300 } }
+    func note(_ step: String) -> Bool {
+      let ws = mainWindows()
+      log("\(step): \(ws.count) window(s): \(ws.map { "\($0.className) \($0.identifier?.rawValue ?? "-") \(Int($0.frame.width))x\(Int($0.frame.height))" })")
+      if ws.count != 1 { log("FAIL \(step): \(ws.count) windows, expected the one"); return false }
+      return true
+    }
+    func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
+    let name = "supplier-calls.csv"
+    for s in sizes {
+      let tag = "\(Int(s.width))x\(Int(s.height))"
+      w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+      NotificationCenter.default.post(name: .suslikShow, object: "chat:109")
+      try? await Task.sleep(nanoseconds: 3_000_000_000)
+      await capture(to: "\(dir)/80-file-link-message-\(tag).png")
+      guard note("message \(tag)") else { return false }
+      guard let content = w.contentView,
+            let tv = views(content).compactMap({ $0 as? MessageTextView }).first(where: { ($0.textStorage?.string ?? "").contains(name) }),
+            let lm = tv.layoutManager, let tc = tv.textContainer else { log("FAIL: no reply with \(name)"); return false }
+      let r = ((tv.textStorage?.string ?? "") as NSString).range(of: name)
+      let g = lm.glyphRange(forCharacterRange: NSRange(location: r.location + r.length / 2, length: 1), actualCharacterRange: nil)
+      var rect = lm.boundingRect(forGlyphRange: g, in: tc)
+      rect.origin.x += tv.textContainerOrigin.x; rect.origin.y += tv.textContainerOrigin.y
+      let p = tv.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+      log("link \(tag): at \(Int(p.x)),\(Int(p.y)) in the window; link attribute \(tv.textStorage?.attribute(.link, at: r.location, effectiveRange: nil) as? URL as Any)")
+      func mouse(_ t: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                           context: nil, eventNumber: 0, clickCount: 1, pressure: t == .leftMouseUp ? 0 : 1)!
+      }
+      // The release waits in the queue for the text view's tracking loop, as a real click's does.
+      NSApp.postEvent(mouse(.leftMouseUp), atStart: false)
+      w.sendEvent(mouse(.leftMouseDown))
+      try? await Task.sleep(nanoseconds: 300_000_000)
+      await capture(to: "\(dir)/81-file-link-clicked-\(tag).png")
+      guard note("clicked \(tag)") else { return false }
+      try? await Task.sleep(nanoseconds: 3_000_000_000)
+      await capture(to: "\(dir)/82-file-preview-\(tag).png")
+      guard note("preview \(tag)") else { return false }
+      guard hasTable(content) else {
+        log("FAIL \(tag): the file's page shows no table"); return false
+      }
+    }
+    // From outside: kAEGetURL, as LaunchServices delivers a suslik:// link to the running app; from the chat again, so the
+    // file's page is the link's doing.
+    NotificationCenter.default.post(name: .suslikShow, object: "chat:109")
+    try? await Task.sleep(nanoseconds: 2_000_000_000)
+    let me = NSAppleEventDescriptor(processIdentifier: ProcessInfo.processInfo.processIdentifier)
+    let ev = NSAppleEventDescriptor(eventClass: AEEventClass(kInternetEventClass), eventID: AEEventID(kAEGetURL), targetDescriptor: me,
+                                    returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+    ev.setParam(NSAppleEventDescriptor(string: "suslik://workspace/research/" + name), forKeyword: AEKeyword(keyDirectObject))
+    do { _ = try ev.sendEvent(options: [.noReply], timeout: 5) } catch { log("FAIL: the Apple event was not sent: \(error)"); return false }
+    try? await Task.sleep(nanoseconds: 3_000_000_000)
+    await capture(to: "\(dir)/83-opened-from-outside.png")
+    guard note("opened from outside") else { return false }
+    guard let content = w.contentView, hasTable(content) else { log("FAIL: the link from outside did not open the file's page"); return false }
+    return true
+  }
+
+  /// Whether the page shows the demo CSV's table: a cell of its own ("Northwind Paper" in columns) or a stacked row's
+  /// line ("supplier: Northwind Paper").
+  private static func hasTable(_ v: NSView) -> Bool {
+    func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+    return all(v).contains { t in
+      guard let s = (t as? NSTextView)?.string else { return false }
+      return s == "Northwind Paper" || s.hasPrefix("supplier: Northwind Paper")
+    }
   }
 
   static func capture(to path: String, sheet: Bool = false, target: NSWindow? = nil) async {

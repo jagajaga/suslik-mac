@@ -160,7 +160,7 @@ final class MessageTextView: NSTextView {
   /// A click on a mention in his own message opens what it names (MentionLook.link).
   override func mouseDown(with event: NSEvent) {
     if event.clickCount == 1, let url = mentionLink(at: convert(event.locationInWindow, from: nil)) {
-      if let open { open(url) } else { NSWorkspace.shared.open(url) }
+      if let open { open(url) } else { Platform.open(url) }
       return
     }
     super.mouseDown(with: event)

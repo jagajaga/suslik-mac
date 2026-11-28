@@ -155,7 +155,7 @@ struct SecretsGooglePage: View {
             SecretsBadge(text: a.linked ? String(localized: "Linked") : String(localized: "Token missing"), tone: a.linked ? .good : .bad)
             Spacer(minLength: 8)
             if let u = a.reloginUrl {
-              Button("Re-login…") { NSWorkspace.shared.open(u) }
+              Button("Re-login…") { Platform.open(u) }
                 .help(String(localized: "Sign in with Google again in your browser for a fresh token (fixes an expired one; tokens of a Google app in testing expire every 7 days)."))
             }
             Button("Unlink…") {
@@ -185,7 +185,7 @@ struct SecretsGooglePage: View {
           HStack {
             TextField("Nickname", text: $label, prompt: Text("personal, work…")).labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
               .autocorrectionDisabled().frame(width: 160)
-            Button("Connect in Browser…") { if let u = g.connectURL(label: l) { NSWorkspace.shared.open(u); label = "" } }
+            Button("Connect in Browser…") { if let u = g.connectURL(label: l) { Platform.open(u); label = "" } }
               .disabled(g.connectURL(label: l) == nil || g.accounts.contains { $0.label == l })
           }
         }
@@ -239,7 +239,7 @@ struct SecretsSlackPage: View {
           HStack(alignment: .firstTextBaseline, spacing: 8) {
             SecretsBadge(text: w.linked ? String(localized: "Linked") : String(localized: "Not linked"), tone: w.linked ? .good : .off)
             Spacer(minLength: 8)
-            if let u = w.connectUrl { Button(w.linked ? "Re-link in Browser…" : "Connect in Browser…") { NSWorkspace.shared.open(u) } }
+            if let u = w.connectUrl { Button(w.linked ? "Re-link in Browser…" : "Connect in Browser…") { Platform.open(u) } }
             if w.linked {
               Button("Unlink…") {
                 confirm = SecretsConfirm(

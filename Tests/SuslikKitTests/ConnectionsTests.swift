@@ -319,7 +319,8 @@ import Testing
     #expect(m.login("telegram")?.state == .password && m.login("telegram")?.message == "Your Telegram account has a cloud password. Enter it here to finish signing in.")
     await m.answer("telegram") { try await m.backend.sendTelegramPassword("correct horse") }
     #expect(m.logins["telegram"]?.state == .waiting)
-    await until { m.logins["telegram"]?.state == .done }
+    // The sign-in is done before the list that says so is back: wait for the list too.
+    await until { m.logins["telegram"]?.state == .done && m["telegram"]?.state == .connected && m["telegram"]?.history?.state == .importing }
     #expect(m["telegram"]?.state == .connected && m["telegram"]?.accounts.first?.label == "@alex")
     #expect(m["telegram"]?.history?.state == .importing, "signing in started the first import")
     // A wrong password: failed, Telegram's words as they are.

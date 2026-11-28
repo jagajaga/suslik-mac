@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import SuslikKit
 import SuslikUI
@@ -57,11 +58,40 @@ struct PhoneRoot: View {
       PhoneMenu(model: model, store: store, path: $menuPath) { menu = false }
         .presentationDetents([.large])
     }
+    // feature: deeplinks, notes
+    // A link tapped anywhere stays in the app: a workspace file in Quick Look over the screen, a chat in Chats.
+    .environment(\.openURL, Platform.openURLAction)
+    .quickLookPreview(Binding(get: { model.preview }, set: { model.preview = $0 }))
+    .overlay(alignment: .top) {
+      if let name = model.opening {
+        Label { Text("Opening \(name)…") } icon: { ProgressView() }
+          .font(.callout).padding(.horizontal, 14).padding(.vertical, 8)
+          .background(.regularMaterial, in: Capsule())
+          .padding(.top, 8)
+      }
+    }
+    .alert("Can't open this file", isPresented: Binding(get: { model.openProblem != nil }, set: { if !$0 { model.openProblem = nil } })) {
+      Button("OK") { model.openProblem = nil }
+    } message: { Text(model.openProblem ?? "") }
+    .onChange(of: model.chatRequest) { _, id in
+      guard let id else { return }
+      model.chatRequest = nil; menu = false; tab = .chats; chatPath = [id]
+    }
     .task {
       // The captures open a chat straight away (the demo's first).
       if PhoneLaunch.current.screen == "chat" {
         for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         if let first = store.chats.first { chatPath = [first.id] }
+      }
+      // "file-link-message": the demo's reply with a workspace CSV link; "file-link": that link opened, as a tap on it
+      // opens it (feature: notes, deeplinks).
+      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("file-link") {
+        for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        chatPath = [109]
+        if screen == "file-link" {
+          try? await Task.sleep(for: .milliseconds(1500))
+          Platform.open(URL(string: "suslik://workspace/research/supplier-calls.csv")!)
+        }
       }
     }
   }

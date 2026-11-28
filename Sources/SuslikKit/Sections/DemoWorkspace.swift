@@ -3,11 +3,13 @@ import Foundation
 // feature: notes
 /// The demo's assistant workspace (the gateway's GET /api/v1/notes/workspace[/file] and the workspace documents that
 /// GET /api/v1/notes/note answers for a note link the bot got wrong): a Markdown report, a PDF opened as a file, a text
-/// file, and a report that is gone.
+/// file, a CSV log, and a report that is gone.
 enum DemoWorkspace {
   static let report = "research/supplier-intros-2030-05-14.md"
   static let deck = "research/price-sheet.pdf"
   static let export = "research/raw-ties.txt"
+  /// A CSV log the bot keeps (a table on the page, Open in… for Numbers).
+  static let calls = "research/supplier-calls.csv"
   /// Linked from the demo chat, no longer in the workspace: 404 file_gone.
   static let gone = "research/supplier-intros-2030-05-07.md"
   /// Where OpenClaw keeps the workspace on the server (what the bot's absolute and "../" paths point into).
@@ -21,6 +23,7 @@ enum DemoWorkspace {
       deck: Doc(kind: "file", body: pdf, contentType: "application/pdf", mtime: t - 5_000),
       export: Doc(kind: "text", body: Data("supplier,contact,through,ties\nNorthwind Paper,Clara Holt,Marcus Fairweather,14\nLindqvist Print,Erik Lindqvist,Jan Novak,6\n".utf8),
                   contentType: "text/plain; charset=utf-8", mtime: t - 5_200),
+      calls: Doc(kind: "text", body: Data(callsCSV.utf8), contentType: "text/plain; charset=utf-8", mtime: t - 4_800),
     ]
   }
 
@@ -56,6 +59,16 @@ enum DemoWorkspace {
   static func badPath() -> GatewayError {
     GatewayError(status: 400, message: "bad note path", body: try? JSONSerialization.data(withJSONObject: ["error": "bad note path", "code": "bad_path"]))
   }
+
+  /// One row per call, as the bot keeps such a log: quoted fields with commas and quotes in them.
+  static let callsCSV = """
+    date,supplier,who,format,their questions,next step,follow-up
+    2030-05-02,Northwind Paper,Clara Holt,video,"Volumes per month, and who signs off?",Send the sample order,2030-05-09
+    2030-05-06,Lindqvist Print,Erik Lindqvist,phone,"Can we start with one run of 500?",Price for 500 and 2000,2030-05-13
+    2030-05-08,Harbour Inks,Priya Raman,in person,"Asked about the ""eco"" line, recycled stock",Wait for their catalogue,
+    2030-05-12,Northwind Paper,Clara Holt,video,Delivery windows and the warehouse address,Book the site visit,2030-05-20
+
+    """
 
   static let reportMarkdown = """
     # Mutual connections report

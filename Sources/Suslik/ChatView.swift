@@ -99,22 +99,7 @@ struct ChatView: View {
     .mentionPicker(mentionPicker, spot: mentionSpot, control: composerControl)
     .frame(minWidth: 380)
     // suslik:// links in replies: people and meetings open on the right, chats open in the list.
-    .environment(\.openURL, OpenURLAction { url in
-      switch SuslikLink(url) {
-      case .person(let pid): inspector = .person(pid); return .handled
-      case .meeting(let id, nil): inspector = .meeting(id); return .handled
-      case .skill(let name, let at): inspector = .skill(name, at); return .handled
-      case .settings(let page): SettingsRouter.shared.open(page: page); return .handled
-      case let link?: NotificationCenter.default.post(name: .suslikShow, object: link.showTarget); return .handled
-      case nil:
-        // Notes and mail open in their own places (RootView's sections).
-        if let target = SourceLink(url: url, title: "")?.showTarget {
-          NotificationCenter.default.post(name: .suslikShow, object: target); return .handled
-        }
-        if let link = DeepLink(url) { DeepLinks.route(link); return .handled }
-        return .systemAction
-      }
-    })
+    .environment(\.openURL, OpenURLAction { url in ChatView.open(url) { inspector = $0 } })
     .navigationTitle(chat.displayTitle)
     .navigationSubtitle(ConnectionStatus.text(live: store.live, bot: store.botConnected)
       ?? (store.isThinking(chat.id) ? "thinking…" : store.typing.contains(chat.id) ? "typing…"
@@ -843,5 +828,29 @@ struct CommentsTray: View {
     .font(.callout)
     .padding(.horizontal, 12).padding(.vertical, 8)
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+  }
+}
+
+// feature: deeplinks
+extension ChatView {
+  /// Where a link in a reply goes: a person, a meeting or a skill beside the chat ([inspect]), Settings in its window,
+  /// everything else of ours in the main window (a workspace file on its page in Notes: "supplier-calls.csv"), the web
+  /// in the browser. An own link is never handed to the system (Platform.open), which would give it back to this app
+  /// as one more main window.
+  @MainActor static func open(_ url: URL, inspect: (InspectorTarget) -> Void) -> OpenURLAction.Result {
+    switch SuslikLink(url) {
+    case .person(let pid): inspect(.person(pid)); return .handled
+    case .meeting(let id, nil): inspect(.meeting(id)); return .handled
+    case .skill(let name, let at): inspect(.skill(name, at)); return .handled
+    case .settings(let page): SettingsRouter.shared.open(page: page); return .handled
+    case let link?: NotificationCenter.default.post(name: .suslikShow, object: link.showTarget); return .handled
+    case nil:
+      // Notes and mail open in their own places (RootView's sections).
+      if let target = SourceLink(url: url, title: "")?.showTarget {
+        NotificationCenter.default.post(name: .suslikShow, object: target); return .handled
+      }
+      if Platform.isOwnLink(url) { DeepLinks.open(url); return .handled }
+      return .systemAction
+    }
   }
 }

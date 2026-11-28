@@ -180,7 +180,7 @@ final class ChatListController: NSObject, NSTextViewDelegate {
   }
 
   var openURL: ((URL) -> Void)? {
-    guard let open = environment.openURL else { return { NSWorkspace.shared.open($0) } }
+    guard let open = environment.openURL else { return { Platform.open($0) } }
     return { url in open(url) }
   }
 

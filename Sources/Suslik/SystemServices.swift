@@ -6,25 +6,46 @@ import SuslikUI
 
 // feature: deeplinks
 /// suslik:// links from other apps, notifications, the bot's inbox and replies: Settings opens here, everything else
-/// goes to the main window as a `.suslikShow` target (RootView.show and the sections).
+/// goes to the one main window as a `.suslikShow` target (RootView.show and the sections), the window brought to the
+/// front. No link ever makes a second main window: the scene takes no URL events of its own (SuslikApp), and the app
+/// never hands its own links to the system (Platform.open), which would give them back as a new window.
 @MainActor
 enum DeepLinks {
   /// A suslik:// link, or an https:// one (opened in the browser).
   static func open(_ s: String) {
-    // A setup link always asks first: feature: auth.pair
-    if let pair = PairLink(string: s) { AppModel.shared?.receive(pair) }
+    if let u = URL(string: s) { open(u) }
+  }
+
+  static func open(_ url: URL) {
+    guard Platform.isOwnLink(url) else {
+      if url.scheme == "https" || url.scheme == "http" { Platform.openInSystem(url) }
+      return
+    }
+    let s = url.absoluteString
+    // A setup link always asks first, in the main window: feature: auth.pair
+    if let pair = PairLink(string: s) { MainWindow.show(); AppModel.shared?.receive(pair) }
     else if let link = DeepLink(string: s) { route(link) }
     // Links only the search hands out (suslik://file, folder, chat/new ...): feature: search.universal
     else if let link = SuslikLink(string: s) { SearchPalette.route(link) }
-    else if let u = URL(string: s), u.scheme == "https" || u.scheme == "http" { NSWorkspace.shared.open(u) }
+    // One this version does not know (a newer bot's): the window, as it is.
+    else { MainWindow.show() }
+  }
+
+  /// For a view's OpenURLAction, a link it does not handle itself: ours to DeepLinks, the rest to the system.
+  static func fallback(_ url: URL) -> OpenURLAction.Result {
+    guard Platform.isOwnLink(url) else { return .systemAction }
+    open(url)
+    return .handled
   }
 
   static func route(_ link: DeepLink) {
     if case .settings(let page) = link { SettingsRouter.shared.open(page: page); return }
+    let open = MainWindow.isOpen
     MainWindow.show()
-    // The window may be opening: let RootView subscribe first.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-      NotificationCenter.default.post(name: .suslikShow, object: link.showTarget)
+    // A closed main window opens first: RootView subscribes, then hears it.
+    if open { NotificationCenter.default.post(name: .suslikShow, object: link.showTarget) }
+    else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NotificationCenter.default.post(name: .suslikShow, object: link.showTarget) }
     }
   }
 }

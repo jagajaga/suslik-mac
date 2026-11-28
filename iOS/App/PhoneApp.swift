@@ -3,7 +3,7 @@ import SuslikKit
 import SuslikUI
 
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
-/// <chats|chat|memory|settings|connections|login>` opens that screen, `-appearance light|dark` fixes the look.
+/// <chats|chat|memory|settings|connections|login|file-link-message|file-link>` opens that screen, `-appearance light|dark` fixes the look.
 struct PhoneLaunch {
   let demo: Bool
   let screen: String?
@@ -35,6 +35,8 @@ final class PhoneModel: SignInModel {
   init() {
     LaunchTiming.mark("model")
     AppRun.demo = PhoneLaunch.current.demo
+    // The app's own links, tapped anywhere in it, come here (feature: deeplinks).
+    Platform.openOwnLink = { [weak self] in self?.handle($0) }
     if PhoneLaunch.current.demo {
       if PhoneLaunch.current.screen != "login" {
         open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: DemoBackend(), persist: false)
@@ -115,9 +117,40 @@ final class PhoneModel: SignInModel {
     }
   }
 
-  /// A suslik:// or https://…/pair link opened from outside (the camera, Safari, Messages).
+  /// A file a link opened (feature: notes): downloaded, then shown in Quick Look over whatever is on screen.
+  var preview: URL?
+  /// The file's name while it downloads; why it did not open.
+  var opening: String?
+  var openProblem: String?
+  /// A chat a link opened (PhoneRoot shows it in Chats).
+  var chatRequest: Int64?
+
+  /// A suslik:// or https://…/pair link: opened from outside (the camera, Safari, Messages) or tapped in the app
+  /// (Platform.open). A workspace file opens here in Quick Look (CSV as a table), downloaded once into the cache it
+  /// shares with Files; a chat in Chats. Never handed back to the system.
   func handle(_ url: URL) {
-    if let link = PairLink(string: url.absoluteString) { receive(link) }
+    if let link = PairLink(string: url.absoluteString) { receive(link); return }
+    guard let store else { return }
+    switch SuslikLink(url) {
+    case .workspace(let p)?: openDocument(.workspace(p), backend: store.backend)
+    case .note(let p)?: openDocument(.vault(p), backend: store.backend)
+    case .chat(let id, _)?: chatRequest = id
+    default: break
+    }
+  }
+
+  func openDocument(_ target: NoteTarget, backend: SectionsBackend) {
+    opening = target.fileName; openProblem = nil
+    Task {
+      defer { opening = nil }
+      do { preview = try await WorkspaceFiles.localCopy(target, backend: backend) } catch {
+        switch NoteFailure.of(error, target: target) {
+        case .fileGone(let name): openProblem = String(localized: "\(name) is no longer in the assistant's workspace. Ask Suslik to send it again.")
+        case .workspaceUnavailable: openProblem = String(localized: "This server can't open assistant files yet.")
+        case .other: openProblem = (error as? GatewayError)?.message ?? error.localizedDescription
+        }
+      }
+    }
   }
 }
 

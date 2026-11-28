@@ -16,13 +16,40 @@ import UIKit
 }
 
 public enum Platform {
-  /// Opens [url] in the system's handler (the browser, Telegram).
+  /// Opens [url]: the app's own links (suslik://) in the app, through [openOwnLink]; anything else in the system's
+  /// handler (the browser, Telegram, a file's app).
+  ///
+  /// An own link is never handed to the system. The system gives it straight back to this app as a URL to open, and
+  /// SwiftUI answered that with one more main window: a click on a workspace file in a reply ("supplier-calls.csv",
+  /// owner, 2026-11-27) opened a second window with the chat list instead of the file.
   @MainActor public static func open(_ url: URL) {
+    if isOwnLink(url) { openOwnLink?(url); return }
+    openInSystem(url)
+  }
+
+  /// Whether [url] is one of the app's own links (suslik://…, any case).
+  public static func isOwnLink(_ url: URL) -> Bool { url.scheme?.lowercased() == "suslik" }
+
+  /// Where the app's own links go: set at launch by each app (the Mac's DeepLinks, the iPhone's model).
+  @MainActor public static var openOwnLink: ((URL) -> Void)?
+
+  /// The system's handler for a link that is not ours. Tests replace it to see what would have left the app.
+  @MainActor public static var openInSystem: (URL) -> Void = { url in
     #if os(macOS)
     NSWorkspace.shared.open(url)
     #else
     UIApplication.shared.open(url)
     #endif
+  }
+
+  /// SwiftUI's link handling for a view tree: own links in the app, the rest to the system (SwiftUI's own default
+  /// would hand an own link to the system too).
+  @MainActor public static var openURLAction: OpenURLAction {
+    OpenURLAction { url in
+      guard isOwnLink(url) else { return .systemAction }
+      open(url)
+      return .handled
+    }
   }
 
   /// Whether an app on this device opens [url] (Telegram's tg:// links).

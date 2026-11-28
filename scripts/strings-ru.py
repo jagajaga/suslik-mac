@@ -1545,6 +1545,14 @@ RU = {
  "%@ is no longer in the assistant's workspace. Ask Suslik to send it again.": "%@ больше нет в рабочей папке ассистента. Попросите Суслика прислать его снова.",
  "Can't open this document": "Не удаётся открыть документ",
  "This server can't open assistant files yet.": "Этот сервер пока не умеет открывать файлы ассистента.",
+ # A workspace file's page (feature: notes): Open in… lists the Mac's apps for it; the iPhone opens it in Quick Look.
+ "%@ (default)": "%@ (по умолчанию)",
+ "Open in…": "Открыть в…",
+ "Other…": "Другое…",
+ "Choose an app to open %@": "Выберите приложение, чтобы открыть %@",
+ "Opening %@…": "Открываем %@…",
+ "Can't open this file": "Не удаётся открыть файл",
+ "The first %lld of %lld rows. Open in… shows them all.": "Первые %lld из %lld строк. «Открыть в…» покажет все.",
  "Open Document": "Открыть документ",
 }
 
@@ -1924,6 +1932,10 @@ EN_ONE = {
 # plain string (the Russian puts the number where no word follows it).
 def en(one, other): return {"one": one, "other": other}
 SUBS = {
+ "The first %lld of %lld rows. Open in… shows them all.": {
+   "en": ("The first %1$lld of %#@rows@. Open in… shows them all.", {"rows": (2, en("%arg row", "%arg rows"))}),
+   "ru": ("Первые %1$lld из %#@rows@. «Открыть в…» покажет все.",
+          {"rows": (2, {"one": "%arg строки", "few": "%arg строк", "many": "%arg строк", "other": "%arg строки"})})},
  "%@ backup is %lld days behind": {
    "en": ("%1$@ backup is %#@days@", {"days": (2, en("%arg day behind", "%arg days behind"))}),
    "ru": ("Резервная копия %1$@ отстаёт на %#@days@", {"days": (2, {"one": "%arg день", "few": "%arg дня", "many": "%arg дней", "other": "%arg дня"})})},

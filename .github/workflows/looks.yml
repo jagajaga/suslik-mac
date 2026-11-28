@@ -97,6 +97,12 @@ jobs:
           grep "^contrast" "$d/log.txt" | sort -t: -k2 -n | head -5
           [ "$(grep -c '^contrast' "$d/log.txt")" -ge 200 ] || { echo "::error::Too few contrast measurements in $d/log.txt"; exit 1; }
           if grep "contrast below" "$d/log.txt"; then echo "::error::Memory text below 4.5:1 (${{ matrix.look }} ${{ matrix.lang }})"; exit 1; fi
+      # A reply's workspace file link (feature: deeplinks, notes): pressed as a click presses it at this size and
+      # 900x640, then opened from outside as an Apple event (Screenshots.captureFileLinks). Red on a second window or a
+      # file page without its table (the owner's "supplier-calls.csv" opened one more window, 2026-11-27).
+      - name: File links
+        if: matrix.size == '1180x780'
+        run: LOOKS_CAPTURES=file-links scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
       - name: Stress
         if: matrix.size == '900x640' && matrix.lang == 'en'
         run: |

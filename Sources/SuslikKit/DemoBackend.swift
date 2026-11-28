@@ -168,11 +168,13 @@ public actor DemoBackend: Backend {
     chatList.append(both)
     msgs[108] = [mergedFirst]
     // A reply that links the assistant's own workspace (feature: notes): a document, the same one linked the way the bot
-    // once wrote it (a note link into its workspace, as older replies have it), a file, and one that is gone.
+    // once wrote it (a note link into its workspace, as older replies have it), a CSV log, a file, and one that is gone.
     let intros: [Message] = [
       me(1, 109, "Who do we both know at the suppliers on Marcus's list?", 700_000),
       bot(2, 109, """
         Three suppliers on Marcus's list have someone you both know; **Northwind Paper** is the warmest, through Marcus himself.
+
+        Every call so far is logged in [supplier-calls.csv](suslik://workspace/research/supplier-calls.csv), one row per call.
 
         - The whole [mutual connections report](suslik://workspace/research/supplier-intros-2030-05-14.md)
         - The same report as older replies linked it: [mutual connections report](suslik://note/../../../home/node/.openclaw/workspace/research/supplier-intros-2030-05-14.md)

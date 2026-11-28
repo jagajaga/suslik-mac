@@ -122,7 +122,7 @@ struct AttachmentsView: View {
         .disabled(a.missing)
         .contextMenu {
           Button("Quick Look") { open(a) }
-          Button("Open") { Task { if let u = try? await url(a) { NSWorkspace.shared.open(u) } } }
+          Button("Open") { Task { if let u = try? await url(a) { Platform.open(u) } } }
           Button("Show in Finder") { Task { if let u = try? await url(a) { FileActions.showInFinder([u]) } } }
           Button("Save As…") { Task { if let u = try? await url(a) { FileActions.saveAs([u]) } } }
           Button("Share…") { Task { if let u = try? await url(a) { FileActions.share([u]) } } }

@@ -453,10 +453,10 @@ final class LiveController {
 
   /// Opens the system pane where System Audio Recording is allowed.
   static func openAudioRecordingSettings() {
-    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") { NSWorkspace.shared.open(u) }
+    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") { Platform.open(u) }
   }
 
   static func openMicrophoneSettings() {
-    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { NSWorkspace.shared.open(u) }
+    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { Platform.open(u) }
   }
 }

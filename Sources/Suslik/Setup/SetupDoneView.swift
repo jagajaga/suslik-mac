@@ -236,7 +236,7 @@ struct SetupDoneView: View {
       Text("This code works until \(state.expires.formatted(date: .omitted, time: .shortened)).")
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if let link = state.link {
-        Button { NSWorkspace.shared.open(link.url) } label: { Text("Open in Suslik").frame(minWidth: Self.buttonWidth) }
+        Button { Platform.open(link.url) } label: { Text("Open in Suslik").frame(minWidth: Self.buttonWidth) }
           .setupFrame("open-in-suslik")
       }
     }

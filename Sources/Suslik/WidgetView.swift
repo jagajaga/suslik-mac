@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import WebKit
 import SuslikKit
+import SuslikUI
 
 // feature: chat.widgets
 /// A bot mini-app under its reply (Android ui/widgets): the bot's HTML in a sandboxed web view with no network (a
@@ -267,7 +268,7 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
       a.informativeText = url.absoluteString
       a.addButton(withTitle: "Open")
       a.addButton(withTitle: "Cancel")
-      if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+      if a.runModal() == .alertFirstButtonReturn { Platform.open(url) }
       return .cancel
     }
   }

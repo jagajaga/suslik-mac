@@ -4,18 +4,28 @@ import SwiftUI
 import SuslikKit
 import SuslikUI
 
-/// Brings the main window forward, opening it again if it was closed.
+/// Brings the main window forward, opening it again if it was closed. There is one: a link, a notification or a menu
+/// item that shows something shows it there, never in a second main window.
 @MainActor
 enum MainWindow {
   /// The scene's openWindow action, kept by whichever view saw it last.
   static var open: (() -> Void)?
 
+  /// The main windows there are: the scene's ("main-…", SwiftUI's identifier for WindowGroup(id: "main")), and the
+  /// screenshot runs' own. Settings, a table's window and the panels are not.
+  static var windows: [NSWindow] {
+    NSApp.windows.filter { w in
+      w === Screenshots.window || (!(w is NSPanel) && (w.identifier?.rawValue.hasPrefix("main") ?? false) && (w.isVisible || w.isMiniaturized))
+    }
+  }
+
+  static var isOpen: Bool { !windows.isEmpty }
+
   static func show() {
     TextDiagnostics.shared.noteAndCheck("main window shown")
     NSApp.activate()
-    if let w = NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain && $0.isVisible && $0 !== Screenshots.window }) {
-      w.makeKeyAndOrderFront(nil)
-    } else if let w = Screenshots.window {
+    if let w = windows.first(where: { $0 !== Screenshots.window }) ?? Screenshots.window {
+      if w.isMiniaturized { w.deminiaturize(nil) }
       w.makeKeyAndOrderFront(nil)
     } else {
       open?()

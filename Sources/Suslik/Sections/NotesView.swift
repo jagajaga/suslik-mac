@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import SwiftUI
 import SuslikKit
 import SuslikUI
@@ -97,7 +98,8 @@ struct NotesList: View {
       error = nil
     } catch { self.error = Sections.message(error); return }
     today = try? await sections.backend.dailyNote()
-    if sections.notePath == nil { sections.notePath = today?.path ?? sections.recent.first?.path }
+    // Today's note only when nothing is on the page: a workspace file a link opened (which is no vault note) stays.
+    if sections.noteTarget == nil { sections.notePath = today?.path ?? sections.recent.first?.path }
     if let t = today, let n = try? await sections.backend.note(path: t.path) { todayEntries = NoteMarkdown.entries(n.markdown) }
   }
 }
@@ -211,6 +213,8 @@ struct NotePage: View {
             case .chips: chips(n)
             case .body: MarkdownView(text: n.rendered)
             case .file: WorkspaceFileCard(sections: sections, note: n)
+            case .table: if let t = n.table { WorkspaceTable(table: t.table, total: t.total) }
+            case .preview: WorkspacePreview(sections: sections, note: n)
             case .backlinks:
               Divider().padding(.top, 8)
               InspectorSection("Linked from") {
@@ -236,7 +240,7 @@ struct NotePage: View {
     }
     // Wiki-links open the note here; other suslik:// links go to their section.
     .environment(\.openURL, OpenURLAction { url in
-      guard let l = SuslikLink(url) else { return .systemAction }
+      guard let l = SuslikLink(url) else { return DeepLinks.fallback(url) }
       switch l {
       case .note(let p): sections.openNote(.vault(p), fromLink: true)
       case .workspace(let p): sections.openNote(.workspace(p), fromLink: true)
@@ -251,10 +255,16 @@ struct NotePage: View {
   /// The page's parts under the title, in order. A vault note: when it changed, its meetings and folder, the person or
   /// meeting chips, the text, what links here. A workspace document: a small "Assistant workspace" label where the
   /// folder would be, then its text or, for a file, the file; none of the vault's parts.
-  enum Part: Hashable { case meta, workspaceLabel, chips, body, file, backlinks }
+  /// A workspace file (a PDF, a picture, a CSV log) gets its card (Show in Finder, Open in…) and the preview the app has
+  /// for it: a table for CSV and TSV, Quick Look's for what Quick Look shows; the card alone for the rest.
+  enum Part: Hashable { case meta, workspaceLabel, chips, body, file, table, preview, backlinks }
 
   static func parts(_ n: Note) -> [Part] {
-    if n.isWorkspace { return [.workspaceLabel, n.kind == .file ? .file : .body] }
+    if n.isWorkspace {
+      if n.kind == .file { return WorkspacePreview.shows(n) ? [.workspaceLabel, .file, .preview] : [.workspaceLabel, .file] }
+      if n.table != nil { return [.workspaceLabel, .file, .table] }
+      return [.workspaceLabel, .body]
+    }
     var out: [Part] = [.meta]
     if n.personId != nil || n.meetingId != nil { out.append(.chips) }
     out.append(.body)
@@ -330,8 +340,9 @@ struct NotePage: View {
   }
 }
 
-/// A workspace document that is a file: its icon, name and size, and Open (the Mac's app for it) and Show in Finder
-/// (a copy in Downloads), as a chat's file opens (AttachmentsView). Fetched once per page, kept in the app's caches.
+/// A workspace document that is a file: its icon, name and size, Show in Finder (a copy in Downloads) and Open in… (the
+/// Mac's apps for its type, its default first). Downloaded through the gateway once, kept in the app's caches
+/// (WorkspaceFiles).
 struct WorkspaceFileCard: View {
   let sections: Sections
   let note: Note
@@ -377,12 +388,26 @@ struct WorkspaceFileCard: View {
   @ViewBuilder private var buttons: some View {
     if busy { ProgressView().controlSize(.small) }
     Button("Show in Finder") { fetch { FileActions.showInFinder([$0]) } }.disabled(busy)
-    Button("Open") { fetch { NSWorkspace.shared.open($0) } }.buttonStyle(.borderedProminent).disabled(busy)
+    Menu {
+      let apps = FileActions.apps(for: type)
+      ForEach(Array(apps.enumerated()), id: \.offset) { i, app in
+        Button { fetch { FileActions.open($0, with: app) } } label: {
+          Label { Text(i == 0 ? String(localized: "\(FileActions.appName(app)) (default)") : FileActions.appName(app)) } icon: {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+          }
+        }
+      }
+      if !apps.isEmpty { Divider() }
+      Button("Other…") { fetch { FileActions.openWithChosenApp($0) } }
+    } label: {
+      Text("Open in…")
+    }
+    .fixedSize()
+    .disabled(busy)
+    .accessibilityIdentifier("workspace-open-in")
   }
 
-  private var type: UTType {
-    note.contentType.flatMap { UTType(mimeType: String($0.split(separator: ";")[0])) } ?? UTType(filenameExtension: (note.name as NSString).pathExtension) ?? .data
-  }
+  private var type: UTType { WorkspacePreview.type(note) }
 
   private func fetch(_ then: @escaping (URL) -> Void) {
     busy = true; error = nil
@@ -398,17 +423,74 @@ struct WorkspaceFileCard: View {
   }
 }
 
-/// Workspace files downloaded for Open / Show in Finder: Caches/Suslik/files/workspace-<hash of path and time>/<name>,
-/// so a changed file is fetched again and the same one is not.
-@MainActor enum WorkspaceFiles {
-  static func url(_ note: Note, backend: SectionsBackend) async throws -> URL {
-    var h: UInt64 = 0xcbf29ce484222325
-    for b in "\(note.path)|\(note.mtime)|\(note.size ?? -1)".utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
-    let dest = ComposerFiles.standard.downloaded(fileId: "workspace-" + String(h, radix: 16), name: note.name)
-    if FileManager.default.fileExists(atPath: dest.path) { return dest }
-    let data = try await backend.workspaceFile(path: note.path)
-    try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try data.write(to: dest, options: .atomic)
-    return dest
+
+/// A CSV or TSV document's rows as a table: its columns when they fit the page, each row stacked when not, Open Table for
+/// the whole of it in a window (sort, copy). Past DelimitedTable.maxRows it says how many rows it leaves out.
+struct WorkspaceTable: View {
+  let table: MarkdownTable
+  let total: Int
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      MarkdownTableView(table: table)
+      if total > table.rows.count {
+        Text("The first \(table.rows.count) of \(total) rows. Open in… shows them all.").font(.callout).foregroundStyle(.secondary)
+      }
+    }
+    .accessibilityIdentifier("workspace-table")
   }
+}
+
+/// A workspace file Quick Look shows (a PDF, a picture, a film, an office document), drawn on the page from its
+/// downloaded copy: the same preview as Files' Quick Look, in the window instead of a panel over it.
+struct WorkspacePreview: View {
+  let sections: Sections
+  let note: Note
+  @State private var file: URL?
+  @State private var failed = false
+
+  /// The types drawn here; any other file has its card alone (Open in…, Show in Finder).
+  static func shows(_ n: Note) -> Bool {
+    let t = type(n)
+    return [UTType.pdf, .image, .movie, .audio, .presentation, .spreadsheet, .rtf, .rtfd].contains { t.conforms(to: $0) }
+      || ["org.openxmlformats.wordprocessingml.document", "com.microsoft.word.doc"].contains(t.identifier)
+  }
+
+  /// The type its content type says, else its name's extension.
+  static func type(_ n: Note) -> UTType {
+    let mime = n.contentType.map { String($0.split(separator: ";")[0]).trimmingCharacters(in: .whitespaces) }
+    let byMime = mime.flatMap { $0 == "application/octet-stream" ? nil : UTType(mimeType: $0) }
+    return byMime ?? UTType(filenameExtension: (n.name as NSString).pathExtension) ?? .data
+  }
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.03))
+      if let file { QuickLookView(url: file).clipShape(RoundedRectangle(cornerRadius: 10)) }
+      else if !failed { ProgressView() }
+    }
+    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+    .frame(height: 560)
+    .opacity(failed ? 0 : 1)
+    .task(id: note) {
+      do { file = try await WorkspaceFiles.url(note, backend: sections.backend) } catch { failed = true }
+    }
+    .accessibilityIdentifier("workspace-preview")
+  }
+}
+
+/// Quick Look's own preview of a file, in a view (Quartz's QLPreviewView).
+struct QuickLookView: NSViewRepresentable {
+  let url: URL
+  func makeNSView(context: Context) -> QLPreviewView {
+    let v = QLPreviewView(frame: .zero, style: .normal)!
+    v.autostarts = true
+    v.shouldCloseWithWindow = false
+    v.previewItem = url as NSURL
+    return v
+  }
+  func updateNSView(_ v: QLPreviewView, context: Context) {
+    if (v.previewItem as? NSURL) as URL? != url { v.previewItem = url as NSURL }
+  }
+  static func dismantleNSView(_ v: QLPreviewView, coordinator: ()) { v.close() }
 }

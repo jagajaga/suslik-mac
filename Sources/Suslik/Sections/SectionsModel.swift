@@ -205,7 +205,7 @@ final class Sections {
       if case .inbox = l { return }
       NotificationCenter.default.post(name: .suslikShow, object: l.showTarget)
     } else {
-      NSWorkspace.shared.open(url)
+      Platform.open(url)
     }
   }
 
@@ -444,7 +444,7 @@ extension View {
   /// suslik:// links in a section's text open in the app (`.suslikShow`), other links in the browser.
   func suslikLinks() -> some View {
     environment(\.openURL, OpenURLAction { url in
-      guard let l = SuslikLink(url) else { return .systemAction }
+      guard let l = SuslikLink(url) else { return DeepLinks.fallback(url) }
       NotificationCenter.default.post(name: .suslikShow, object: l.showTarget)
       return .handled
     })

@@ -278,7 +278,7 @@ private struct NotificationSettings: View {
           HStack {
             Text(status.text).foregroundStyle(status == .on ? .primary : .secondary)
             Button("Open Notification Settings…") {
-              if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }
+              if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { Platform.open(url) }
             }
           }
         }
@@ -548,7 +548,7 @@ private struct ReadAloudSettings: View {
             Button("Hear a Sample") { player.speak(String(localized: "This is how I read answers aloud.")) }
             Spacer()
             Button("Spoken Content Settings…") {
-              if let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent") { NSWorkspace.shared.open(url) }
+              if let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent") { Platform.open(url) }
             }
           }
         } footer: {

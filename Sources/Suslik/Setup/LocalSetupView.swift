@@ -21,7 +21,7 @@ import SuslikUI
     let vm = LocalVM(runtime: runtime, runner: runner)
     let store = LocalSetupStore(dir: support)
     return (LocalSetup(runtime: runtime, vm: vm, funnel: Funnel(vm: vm), status: { SetupStatusClient(publicName: $0, code: $1) },
-                       store: store, openURL: { NSWorkspace.shared.open($0) }), vm, store)
+                       store: store, openURL: { Platform.open($0) }), vm, store)
   }
 }
 
