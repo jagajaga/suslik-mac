@@ -10,14 +10,16 @@ name: CI
 # them (scripts/check_workflows.py). Three kinds of runner there (scripts/runner/setup.sh):
 #   suslik-light  the plan, the guards, publishing and the verdict: no compiler, so they never wait behind a build;
 #   suslik-pr     the builds and tests of pull requests (at a lower CPU priority);
-#   suslik-main   the builds and tests of main, kept for it: a release never queues behind pull requests.
+#   suslik-main   the release builds (every run's) and main's tests: a release never queues behind pull requests' tests.
 # What a pull request runs there depends on what it touches (scripts/ci-changes.py, which says what and why in the
 # run's summary): `swift test` for the code, the release build and Suslik.app for what the app is made of, the
 # iPhone app's build for it and the shared code, nothing for docs. They run side by side, each in a build directory
 # its runner keeps (scripts/ci-scratch.sh). A tree whose tests already passed (the same commit tree and compiler, in
 # any run: a pull request's merge result is main's tree once squashed) is not tested again.
-# A push to main builds, signs and notarizes Suslik.app while its tests run, then publishes it as the Mac app's
-# update (scripts/publish.sh: Sparkle). Every job checks out the full history: the runners keep their workspaces, so
+# Every run builds, signs and notarizes Suslik.app while its tests run (a pull request: the release of its merge
+# result, kept by tree). A push to main whose tree a pull request tested and built (the branch must be up to date to
+# merge, so the squashed tree is the tested one) only publishes that release (scripts/publish.sh: Sparkle); otherwise
+# it builds its own. Every job checks out the full history: the runners keep their workspaces, so
 # that is a fetch of the new commits, while a shallow fetch into a full clone (or back) took a minute.
 # The iPhone app's simulator tests run when a pull request touches iOS/; its tests and pictures on every simulator run
 # nightly (ios-nightly.yml). Screenshots and stress runs are on demand: looks.yml, build.yml, crash-hunt.yml.
@@ -52,6 +54,7 @@ jobs:
       ios: ${{ steps.plan.outputs.ios }}
       ios_test: ${{ steps.plan.outputs.ios_test }}
       tree: ${{ steps.plan.outputs.tree }}
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -60,11 +63,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # --passed: the folder of trees whose tests passed (written by the test job, below); none on a clean run.
+          SUSLIK_SERVER: ${{ vars.SUSLIK_SERVER }}
+        # --passed: the folder of trees whose tests passed (written by the test job, below); --releases: the releases
+        # the bundle job kept by tree, reused when one is of the next version. Neither on a clean run.
         run: |
+          cache="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}"
           python3 scripts/ci-changes.py --event "$EVENT" --base "$BASE" --head "${HEAD_SHA:-HEAD}" \
-            ${CI_CLEAN_BUILD:+--no-reuse} --passed "${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/passed" \
-            --summary "$GITHUB_STEP_SUMMARY" | tee -a "$GITHUB_OUTPUT"
+            ${CI_CLEAN_BUILD:+--no-reuse} --passed "$cache/passed" --releases "$cache/releases" \
+            --version "$(scripts/next-version.sh mac || true)" --summary "$GITHUB_STEP_SUMMARY" | tee -a "$GITHUB_OUTPUT"
 
   safety:
     name: guards
@@ -150,10 +156,14 @@ jobs:
           path: ${{ runner.temp }}/test.*.log
           retention-days: 7
 
+  # The release, signed and notarized, for every run: a pull request builds its merge result's (the next version, the
+  # run's time as the build number) and keeps it by tree; main publishes that one when its tree is the same (the branch
+  # must be up to date to merge) and builds its own only when not. On main's runners: with the pull requests' releases
+  # built, main seldom needs them, and their release builds stay warm.
   bundle:
     name: Suslik.app (suslik-mac)
     needs: changes
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "suslik-main"]') || fromJSON('["self-hosted", "suslik-pr"]') }}
+    runs-on: [self-hosted, suslik-main]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.bundle == 'true'
     timeout-minutes: 20
@@ -169,8 +179,11 @@ jobs:
           # The gateway releases go to (scripts/defaults.sh): a repository variable, so no server is in the repo.
           SUSLIK_SERVER: ${{ vars.SUSLIK_SERVER }}
         run: |
-          # A release is one patch above the published one; any other build shows the VERSION file.
-          if [ "$MAIN" = true ]; then VERSION=$(scripts/next-version.sh mac); export VERSION; fi
+          # A release is one patch above the published one, read once the build is done (scripts/bundle.sh). Main's
+          # build number is its commit's time; a pull request's is that moment (later than main's last commit: the
+          # branch is up to date), as its release may be published.
+          export SUSLIK_NEXT_VERSION=1
+          if [ "$MAIN" != true ]; then export SUSLIK_BUILD_NOW=1; fi
           scripts/bundle.sh
           # The binary carries no builder's home (scripts/bundle.sh): no /Users/<account>/ path in it at all;
           # /Users/Shared/ is no one's home. Read with grep -a, and first tried on a planted path, so a scan that
@@ -185,9 +198,11 @@ jobs:
             exit 1
           fi
           echo "no /Users/ path in the app binary"
-      # Main: signed and notarized here, while the tests still run, so publishing only uploads.
-      - name: Sign and notarize (main)
-        if: env.MAIN == 'true'
+      # Signed and notarized here, while the tests still run, so publishing only uploads. A pull request whose
+      # notarization fails (Apple's service) stays green: its merge builds the release again.
+      - name: Sign and notarize
+        id: notarize
+        continue-on-error: ${{ env.MAIN != 'true' }}
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: scripts/notarize.sh out/Suslik.app
@@ -200,6 +215,20 @@ jobs:
           d="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff"
           mkdir -p "$d/${{ github.run_id }}"; cp out/Suslik.zip "$d/${{ github.run_id }}/Suslik.zip"
           find "$d" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
+      - name: Keep the release for this tree (pull request; main publishes it if its tree is the same)
+        if: env.MAIN != 'true' && steps.notarize.outcome == 'success' && needs.changes.outputs.tree != ''
+        env:
+          TREE: ${{ needs.changes.outputs.tree }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          r="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/releases"; mkdir -p "$r"
+          tmp=$(mktemp -d "$r/.new.XXXXXX")
+          cp out/Suslik.zip "$tmp/Suslik.zip"
+          plist() { /usr/libexec/PlistBuddy -c "Print :$1" out/Suslik.app/Contents/Info.plist; }
+          printf 'version=%s\nbuild=%s\nrun=%s\n' "$(plist CFBundleShortVersionString)" "$(plist CFBundleVersion)" "$RUN" > "$tmp/meta"
+          rm -rf "$r/$TREE"; mv "$tmp" "$r/$TREE"
+          find "$r" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
+          echo "kept as the release of this tree: $(cat "$r/$TREE/meta" | head -2 | tr '\n' ' ')"
       - uses: actions/upload-artifact@v4
         with:
           name: Suslik-${{ github.sha }}
@@ -242,7 +271,7 @@ jobs:
     runs-on: [self-hosted, suslik-light]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     # The tests passed in this run, or for this very tree in an earlier one (the plan then skips them).
-    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() && needs.changes.result == 'success' && needs.safety.result == 'success' && needs.bundle.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.changes.outputs.test == 'false'))
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() && needs.changes.result == 'success' && needs.safety.result == 'success' && (needs.bundle.result == 'success' || (needs.bundle.result == 'skipped' && needs.changes.outputs.release != '')) && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.changes.outputs.test == 'false'))
     timeout-minutes: 15
     # The release step creates a GitHub release with the job's token; no other job gets write access.
     permissions:
@@ -250,10 +279,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
-      - name: The release the bundle job made (on this Mac)
+      - name: The release (the pull request's, kept for this tree, or the one this run built; on this Mac)
         id: local
+        env:
+          KEPT: ${{ needs.changes.outputs.release }}
         run: |
           z="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff/${{ github.run_id }}/Suslik.zip"
+          [ -n "$KEPT" ] && [ ! -f "$z" ] && z="$KEPT/Suslik.zip" && echo "the pull request's release: $(head -2 "$KEPT/meta" | tr '\n' ' ')"
           if [ -f "$z" ]; then mkdir -p out && cp "$z" out/Suslik.zip && echo found=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/download-artifact@v4
         if: steps.local.outputs.found != 'true'
@@ -308,7 +340,7 @@ jobs:
               if on("IOS") and not on("MAIN"):
                   must.add("ios")
               if on("MAIN"):
-                  must |= {"bundle", "publish"}
+                  must.add("publish")
           bad = sorted({k for k, v in needs.items() if v in ("failure", "cancelled")} | {k for k in must if needs[k] != "success"})
           if bad:
               raise SystemExit(f"not passed: {', '.join(bad)}")

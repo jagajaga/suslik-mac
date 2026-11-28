@@ -141,5 +141,97 @@ class Reuse(unittest.TestCase):
             self.assertEqual(self.run_plan(d)["test"], "true")
 
 
+class Kept(unittest.TestCase):
+    """A scratch repository with this script: kept test results and releases by tree (needs swift for the key)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = os.path.join(self.tmp.name, "repo")
+        os.makedirs(os.path.join(self.repo, "scripts"))
+        with open(os.path.join(HERE, "ci-changes.py")) as src, open(os.path.join(self.repo, "scripts", "ci-changes.py"), "w") as dst:
+            dst.write(src.read())
+        self.passed = os.path.join(self.tmp.name, "passed")
+        self.releases = os.path.join(self.tmp.name, "releases")
+        os.makedirs(self.passed)
+        self.git("init", "-q")
+        self.commit("Sources/SuslikKit/A.swift", "let a = 1\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.email=ci@example.invalid", "-c", "user.name=ci", *args],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, path, text):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as f:
+            f.write(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", path)
+
+    def run_plan(self, *extra, event="push"):
+        out = subprocess.run([sys.executable, os.path.join(self.repo, "scripts", "ci-changes.py"), "--event", event,
+                              "--passed", self.passed, "--releases", self.releases, *extra],
+                             capture_output=True, text=True, check=True).stdout
+        p = dict(l.split("=", 1) for l in out.splitlines())
+        if not p["tree"]:
+            self.skipTest("no swift here: the key needs the compiler")
+        return p
+
+    def mark(self, tree):
+        with open(os.path.join(self.passed, f"test-{tree}"), "w") as f:
+            f.write("https://example.invalid/run/1\n")
+
+    def test_a_docs_commit_on_a_passed_parent_is_not_tested(self):
+        first = self.run_plan()
+        self.mark(first["tree"])
+        self.commit("docs/NOTES.md", "notes\n")
+        second = self.run_plan()
+        self.assertNotEqual(second["tree"], first["tree"])
+        self.assertEqual(second["test"], "false")
+        self.assertTrue(os.path.exists(os.path.join(self.passed, f"test-{second['tree']}")), "the mark is inherited")
+
+    def test_a_code_commit_on_a_passed_parent_is_tested(self):
+        self.mark(self.run_plan()["tree"])
+        self.commit("Sources/SuslikKit/A.swift", "let a = 2\n")
+        self.assertEqual(self.run_plan()["test"], "true")
+
+    def test_a_docs_commit_on_an_untested_parent_is_tested(self):
+        self.run_plan()
+        self.commit("docs/NOTES.md", "notes\n")
+        self.assertEqual(self.run_plan()["test"], "true")
+
+    def keep_release(self, tree, version):
+        d = os.path.join(self.releases, tree)
+        os.makedirs(d)
+        with open(os.path.join(d, "Suslik.zip"), "wb") as f:
+            f.write(b"zip")
+        with open(os.path.join(d, "meta"), "w") as f:
+            f.write(f"version={version}\nbuild=20990101000000\nrun=https://example.invalid/run/2\n")
+        return d
+
+    def test_a_kept_release_of_the_next_version_is_not_built_again(self):
+        tree = self.run_plan("--version", "2.1.9")["tree"]
+        d = self.keep_release(tree, "2.1.9")
+        p = self.run_plan("--version", "2.1.9")
+        self.assertEqual((p["bundle"], p["release"]), ("false", d))
+        self.assertEqual(self.run_plan("--version", "2.1.9", event="pull_request")["bundle"], "false")
+
+    def test_a_kept_release_of_another_version_is_built_again(self):
+        tree = self.run_plan("--version", "2.1.9")["tree"]
+        self.keep_release(tree, "2.1.9")
+        p = self.run_plan("--version", "2.1.10")
+        self.assertEqual((p["bundle"], p["release"]), ("true", ""))
+        self.assertEqual(self.run_plan("--version", "2.1.9", "--no-reuse")["bundle"], "true")
+
+    def test_every_pull_request_builds_its_release(self):
+        base = self.git("rev-parse", "HEAD")
+        self.commit("docs/NOTES.md", "notes\n")
+        p = self.run_plan("--base", base, "--version", "2.1.9", event="pull_request")
+        self.assertEqual((p["bundle"], p["test"]), ("true", "false"))
+
+
 if __name__ == "__main__":
     unittest.main()

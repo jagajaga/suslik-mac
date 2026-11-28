@@ -10,7 +10,8 @@ Prints `key=value` lines for $GITHUB_OUTPUT:
     bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on suslik-mac
     ios      true/false   the iPhone app and its tests built for the simulator (scripts/ios-test.sh) on suslik-mac
     ios_test true/false   ... and its unit tests run on a booted simulator
-    tree     <tree>-<compiler>   what the tests' result is kept under (the commit's tree, the Swift compiler)
+    tree     <tree>-<compiler>   what the tests' result and the release are kept under (the commit's tree, the compiler)
+    release  <folder>     the kept release of this tree, signed and notarized, when there is one of the next version
 
 The guards job (gitleaks, the workflow guard, the feature registry) is not decided here: it
 runs for every pull request and push.
@@ -30,7 +31,14 @@ request, not the last push), and:
 
 A tree whose tests passed already (`--passed DIR` holds a file `test-<tree>` for it, written by the test job: the same
 commit tree and the same compiler, in any run, so a pull request's merge result is main's tree once squashed) does not
-run them again: test is false and the summary names the run that passed. `--no-reuse` (a clean run) tests anyway.
+run them again: test is false and the summary names the run that passed. Nor does a commit that changes nothing the
+tests read on top of a parent whose tree passed (the plan writes its mark).
+
+Every merge to main is published, so every pull request builds, signs and notarizes the release of its merge result
+(bundle is true for any pull request), kept by the bundle job under `--releases DIR/<tree>` with its version. A run
+whose tree has a kept release of the next version (`--version`, scripts/next-version.sh mac) does not build it again:
+bundle is false and `release` names the folder, which main's publish job uploads. `--no-reuse` (a clean run) builds
+and tests anyway.
 
 Nothing on the Mac for docs (*.md, docs/, LICENSE, NOTICE), for the checks that run on Linux (the guard
 scripts and their configs, the feature registry) and for the manual workflows (looks.yml, build.yml,
@@ -132,6 +140,18 @@ def tree_key() -> str:
     return f"{tree}-{hashlib.sha1(swift.encode()).hexdigest()[:10]}"
 
 
+def git(*args: str) -> str:
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, check=True).stdout
+
+
+def read_meta(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return dict(l.rstrip("\n").split("=", 1) for l in f if "=" in l)
+    except OSError:
+        return {}
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--event", required=True)
@@ -139,32 +159,59 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--summary")
     ap.add_argument("--passed", help="the folder of trees whose tests passed")
-    ap.add_argument("--no-reuse", action="store_true", help="run the tests even for a tree that passed them")
+    ap.add_argument("--releases", help="the folder of release builds kept by tree (the bundle job's)")
+    ap.add_argument("--version", default="", help="the next release's version (scripts/next-version.sh mac)")
+    ap.add_argument("--no-reuse", action="store_true", help="run everything even for a tree that passed")
     a = ap.parse_args(argv)
     changed = None
     if a.event == "pull_request" and a.base:
         try:
-            out = subprocess.run(["git", "-C", ROOT, "diff", "--name-only", f"{a.base}...{a.head}"],
-                                 capture_output=True, text=True, check=True).stdout
-            changed = [p for p in out.splitlines() if p]
+            changed = [p for p in git("diff", "--name-only", f"{a.base}...{a.head}").splitlines() if p]
         except subprocess.CalledProcessError as e:
             print(f"ci-changes: cannot read the base {a.base} ({e.stderr.strip()}); running everything", file=sys.stderr)
     p = plan(changed, a.event)
-    key = tree_key() if a.passed else ""
-    passed = ""
-    if key and p["test"] and not a.no_reuse:
+    notes = []
+    # Every merge to main is published, so a pull request builds (and signs) the release of its merge result.
+    if a.event == "pull_request":
+        p["bundle"] = True
+    key = tree_key() if a.passed or a.releases else ""
+    reuse = key and not a.no_reuse
+    if reuse and a.passed and p["test"]:
         mark = os.path.join(a.passed, f"test-{key}")
         if os.path.exists(mark):
             with open(mark, encoding="utf-8") as f:
-                passed = f.read().strip() or "an earlier run"
+                notes.append(f"The tests already passed for this tree and compiler ({f.read().strip() or 'an earlier run'}): "
+                             "not run again.")
             p["test"] = False
+        else:
+            # The parent commit's tree passed and this commit changes nothing the tests read (docs, the guards'
+            # files): its result holds for this tree too.
+            try:
+                parent = git("rev-parse", "HEAD^1^{tree}").strip()
+                own = [f for f in git("diff", "--name-only", "HEAD^1", "HEAD").splitlines() if f]
+            except subprocess.CalledProcessError:
+                parent, own = "", []
+            pmark = os.path.join(a.passed, f"test-{parent}-{key.split('-', 1)[1]}") if parent else ""
+            if own and pmark and os.path.exists(pmark) and not plan(own)["test"]:
+                with open(mark, "w", encoding="utf-8") as f:
+                    f.write(f"the parent tree's ({open(pmark, encoding='utf-8').read().strip()})\n")
+                notes.append("This commit changes nothing the tests read and its parent's tree passed them: not run again.")
+                p["test"] = False
+    release = ""
+    if reuse and a.releases and a.version and p["bundle"]:
+        d = os.path.join(a.releases, key)
+        meta = read_meta(os.path.join(d, "meta"))
+        if meta.get("version") == a.version and os.path.exists(os.path.join(d, "Suslik.zip")):
+            release = d
+            p["bundle"] = False
+            notes.append(f"Its release {a.version} (build {meta.get('build', '?')}) is built, signed and notarized already "
+                         f"({meta.get('run', 'an earlier run')}): not built again.")
     for k, v in p.items():
         print(f"{k}={'true' if v else 'false'}")
     print(f"tree={key}")
+    print(f"release={release}")
     if a.summary:
-        lines = why(changed, p)
-        if passed:
-            lines += ["", f"The tests already passed for this tree and compiler ({passed}): not run again."]
+        lines = why(changed, p) + ([""] + notes if notes else [])
         with open(a.summary, "a", encoding="utf-8") as f:
             f.write("### What runs on suslik-mac\n\n" + "\n".join(lines) + "\n")
     return 0

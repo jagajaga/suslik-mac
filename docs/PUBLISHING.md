@@ -53,7 +53,7 @@ daemons of one account, set up by `scripts/runner/setup.sh`):
 | --- | --- | --- |
 | `suslik-light` | two | `ci.yml`'s plan, guards, publishing and verdict: nothing that compiles, so they never wait behind a build |
 | `suslik-pr` (and `suslik-mac`) | `suslik-mac`, `suslik-pr-2` | pull requests' builds and tests, the nightly iPhone run and the manual workflows; at nice 10 |
-| `suslik-main` | two | main's builds and tests, kept free for releases |
+| `suslik-main` | two | the release builds (every pull request's, signed and notarized, and main's own when it needs one) and main's tests |
 
 Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
 cancelled `swift test`'s helper, an xcodebuild) and shuts down its simulators; every minute `scripts/runner/watchdog.sh`
@@ -94,9 +94,13 @@ A pull request runs on the Mac only what it touches (`scripts/ci-changes.py`): t
 what the app is made of, the iPhone app's simulator build for it and the shared code (its simulator tests only when
 `iOS/` changed), nothing for docs. They run side by side, each in a build directory its runner keeps
 (`scripts/ci-scratch.sh`), so a push compiles only what changed. A tree whose tests already passed (the same commit tree
-and compiler, in any run) is not tested again: a pull request's merge result is main's tree once it is squashed, so its
-merge publishes without running the tests a second time. On main, the bundle job builds, signs and notarizes the app
-while the tests run; the publish job (on a light runner) then only checks and uploads it. Main does not build the
+and compiler, in any run) is not tested again, nor is a commit that changes nothing the tests read on top of a tree
+that passed. Every merge to main is published, so every pull request also builds, signs and notarizes the release of
+its merge result (the next version, the run's time as the build number) beside its tests, and keeps it by tree on the
+Mac. A branch must be up to date with main to merge (branch protection: strict status checks), so the squashed tree is
+the one the pull request tested: main then reuses both its tests and its release, and the publish job (on a light
+runner) only checks and uploads it. A main run whose tree no pull request built (main moved, a clean run) builds and
+notarizes its own while its tests run. Main does not build the
 iPhone app (its pull request did; `ios-nightly.yml` builds and tests main's every night). Every self-hosted job carries
 `if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)`:
 a pull request from a branch of this repo runs on the Mac, one from a fork never does.

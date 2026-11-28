@@ -16,7 +16,7 @@
 #                                  so these few seconds of work never wait for the cores
 #   pr      suslik-pr, suslik-mac      pull requests' builds and tests, and the manual workflows; nice 10, so a
 #                                  release's builds come first when both run
-#   main    suslik-main            main's builds and tests: kept free for releases
+#   main    suslik-main            the release builds (every pull request's and main's) and main's tests
 # Every runner gets the job hook (before and after each job) and SUSLIK_CI_CACHE (the kept build directories, outside
 # the account's home so build logs name no home path: scripts/ci-scratch.sh).
 #

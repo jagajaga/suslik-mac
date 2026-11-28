@@ -55,6 +55,13 @@ for l in "$RES"/*.lproj; do [ -d "$l" ] && cp -R "$l" "$APP/Contents/Resources/"
 [ -d "$APP/Contents/Resources/en.lproj" ] \
   || xcrun xcstringstool compile Sources/Suslik/Resources/Localizable.xcstrings --output-directory "$APP/Contents/Resources"
 ls -d "$APP/Contents/Resources/en.lproj" >/dev/null || { echo "no compiled strings in the build's Suslik_Suslik.bundle" >&2; exit 1; }
+# SUSLIK_NEXT_VERSION=1 (CI): the release number is read now, after the build, not before it: a release published
+# meanwhile (another merge) takes the number it would have had, and a pull request's release must be the next one to
+# be published later (.github/workflows/ci.yml). The build number then is this moment too, unless BUILD is given.
+if [ "${SUSLIK_NEXT_VERSION:-}" = 1 ]; then
+  VERSION="$(scripts/next-version.sh mac)"
+  [ -n "${SUSLIK_BUILD_NOW:-}" ] && BUILD="$(TZ=UTC date +%Y%m%d%H%M%S)"
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
