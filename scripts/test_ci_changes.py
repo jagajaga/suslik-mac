@@ -41,7 +41,8 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan("Sources/Suslik/Resources/Localizable.xcstrings"), {"test": True, "bundle": True})
 
     def test_signing_scripts_run_the_bundle(self):
-        for f in ("scripts/notarize.sh", "scripts/sign-lib.sh", "scripts/github-release.sh", "Resources/Suslik.entitlements"):
+        for f in ("scripts/notarize.sh", "scripts/sign-lib.sh", "scripts/github-release.sh", "scripts/update_path.py",
+                  "Resources/Suslik.entitlements"):
             self.assertEqual(plan(f), {"test": False, "bundle": True}, f)
 
     def test_dependencies_run_both(self):

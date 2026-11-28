@@ -339,7 +339,8 @@ import Testing
   @Test @MainActor func aScannedCodeStartsTheImport() async throws {
     let (m, _) = await Self.model()
     _ = await m.start("telegram")
-    await until { m.logins["telegram"]?.state == .done }
+    // The sign-in is done before the list that says so is back: wait for the list too.
+    await until { m.logins["telegram"]?.state == .done && m["telegram"]?.state == .connected && m["telegram"]?.history?.state == .importing }
     #expect(m.logins["telegram"]?.state == .done && m["telegram"]?.state == .connected)
     #expect(m["telegram"]?.history?.state == .importing && m["telegram"]?.history?.message.isEmpty == false)
   }
@@ -354,7 +355,8 @@ import Testing
     await m.answer("google") { try await m.backend.sendGoogleCode(state: "not-" + state, code: "c") }
     #expect(m.errors["google"] != nil, "a state of another sign-in is refused")
     await m.answer("google") { try await m.backend.sendGoogleCode(state: state, code: "c") }
-    await until { m.logins["google"]?.state == .done }
+    // The sign-in is done before the list with the new account is back: wait for the list too.
+    await until { m.logins["google"]?.state == .done && m["google"]?.accounts.count == 2 }
     #expect(m["google"]?.accounts.map(\.label) == ["personal", "work"])
   }
 

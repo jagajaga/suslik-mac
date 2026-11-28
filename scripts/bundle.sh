@@ -69,10 +69,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${BUILD}</string>
-  <!-- Updates (Sparkle 2): checked daily from the start, so no "check automatically?" question on the second launch;
-       Settings > General switches it off or on to download and install by itself. -->
+  <!-- Updates (Sparkle 2): checked daily from the start, so no "check automatically?" question on the second launch,
+       and downloaded and installed by themselves (Sources/Suslik/Updates.swift: when the Mac is idle, or on Quit);
+       Settings > General switches either off. -->
   <key>SUPublicEDKey</key><string>${SU_PUBLIC_KEY}</string>
   <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUAutomaticallyUpdate</key><true/>
   <key>SUScheduledCheckInterval</key><integer>86400</integer>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
   <key>LSMinimumSystemVersion</key><string>26.0</string>

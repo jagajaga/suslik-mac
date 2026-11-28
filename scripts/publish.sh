@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Publishes out/Suslik.app (scripts/bundle.sh) as a Sparkle update: zips it, signs the zip with the EdDSA key, checks
-# the signature against the app's own SUPublicEDKey, uploads it to the gateway and reads the appcast back.
+# the signature against the app's own SUPublicEDKey and that the published release can update to it
+# (scripts/update_path.py), uploads it to the gateway and reads the appcast back.
 # Needs SUSLIK_PUBLISH_TOKEN (the gateway's keys/publish-token) and the private key, ~/.suslik-signing/sparkle-ed25519.key
 # on the publishing Mac (or SPARKLE_KEY_FILE); the gateway is SUSLIK_SERVER (scripts/defaults.sh). Run by
 # .github/workflows/ci.yml for every push to main (docs/PUBLISHING.md). SUSLIK_REQUIRE_NOTARIZED=1 refuses an app that
@@ -49,6 +50,9 @@ let ok = key.isValidSignature(Data(base64Encoded: a[3])!, for: try Data(contents
 print(ok ? "signature matches SUPublicEDKey" : "signature does NOT match SUPublicEDKey"); exit(ok ? 0 : 1)
 SWIFT
 swift "$V/v.swift" "$PUBKEY" "$ZIP" "$SIG"; rm -rf "$V"
+# What the release people have installed will check (scripts/update_path.py): a higher build, this signature under ITS
+# key, the same feed and minimum macOS. A build that fails this would be published and never reach anyone.
+python3 scripts/update_path.py --feed "$SERVER/app/mac/appcast.xml" --app "$APP" --zip "$ZIP" --signature "$SIG"
 
 enc() { printf '%s' "$1" | sed -e 's/+/%2B/g' -e 's#/#%2F#g' -e 's/=/%3D/g'; }
 # The token goes in through curl's config on stdin, not the command line.

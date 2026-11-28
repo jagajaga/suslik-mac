@@ -33,6 +33,17 @@ with the EdDSA key (its public half is `SUPublicEDKey` in `scripts/bundle.sh`) a
 (`CFBundleVersion`, what Sparkle compares) is the commit's UTC time, `YYYYMMDDhhmmss`; the version shown is one patch
 above the published one (`scripts/next-version.sh mac`).
 
+Before uploading, `scripts/update_path.py` checks the build against the release people have installed (the newest
+other build in the appcast, its zip's `Info.plist`): the build number compares higher as Sparkle compares it, the zip's
+signature verifies with that release's `SUPublicEDKey`, the minimum macOS is not raised and that release reads this
+feed. A build that fails any of them would be published and reach no one, so `publish.sh` stops instead.
+
+Updates install themselves: `SUAutomaticallyUpdate` is on in `Info.plist` (Settings ▸ General can turn it off), and a
+downloaded update installs and relaunches the app once the Mac has had no input for ten minutes and no live session is
+running (`UpdateInstallTime`, `Updates.installWhenIdle`), or on Quit if that comes first. Sparkle's defaults left a
+found update waiting for the app to come to the front and for "Install Update" to be clicked, or for a Quit, which an
+app open for days never got, so an install could stay on an old build while later ones were published.
+
 ## Runners
 
 Mac work runs only on the self-hosted runners on `suslik-mac`, the Mac builder (two runners, `suslik-mac` and `suslik-pr-2`, on

@@ -69,6 +69,8 @@ jobs:
         run: python3 scripts/test_log_mask.py
       - name: No default server (the app asks; the publisher's comes from a repository variable)
         run: python3 scripts/check_no_default_server.py && python3 scripts/test_check_no_default_server.py
+      - name: The installed release can update to what is published (scripts/update_path.py, run by publish.sh)
+        run: python3 scripts/test_update_path.py
       - name: The Mac and iPhone apps share their screens (Sources/SuslikUI)
         run: python3 scripts/check_shared_ui.py && python3 scripts/test_check_shared_ui.py
       - name: Same features as the Android app (features.yml, feature markers)
