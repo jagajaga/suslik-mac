@@ -28,10 +28,12 @@ enum MemoryPart: String, CaseIterable, Identifiable, Hashable {
 extension Sections {
   /// The Memory page and its sidebar badge, from the answers the app keeps: the import and the connections
   /// (MemoryImportFeed, every minute) and data health (GraphsModel), the last only where Graphs are on (the owner's).
-  var memoryOverview: MemoryOverview {
-    let feed = MemoryImportFeed.shared
-    return MemoryOverview(memoryImport: feed.status, connections: feed.connections,
-                          health: graphs.available == true ? graphs.health.value : nil)
+  var memoryOverview: MemoryOverview { memoryOverview(feed: .shared) }
+
+  /// The overview from [feed]'s import and connections (a test reads one of its own: every window follows the shared one).
+  func memoryOverview(feed: MemoryImportFeed) -> MemoryOverview {
+    MemoryOverview(memoryImport: feed.status, connections: feed.connections,
+                   health: graphs.available == true ? graphs.health.value : nil)
   }
 
   /// Keeps data health fresh for the badge while the window is open: at once, then every five minutes (the gateway

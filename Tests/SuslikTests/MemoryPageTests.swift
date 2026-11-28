@@ -56,14 +56,18 @@ import Testing
     #expect(SectionPlace.allCases.map(\.rawValue) == ["inbox", "meetings", "people", "graphs", "memory", "notes", "map"])
     #expect(SectionPlace.memory.title == "Memory" && SectionPlace.memory.icon == "brain")
     let (store, sections) = await Self.demo()
+    // A feed of this test's own: the windows other suites open meanwhile follow the shared one, each with its own demo
+    // (where Telegram is not importing), and once read a badge of 0 here.
+    let feed = MemoryImportFeed()
+    await feed.refresh(store.backend)
     // The demo as it starts: Telegram not imported, its backup "off": nothing to look at.
-    #expect(sections.memoryOverview.badge == 0)
+    #expect(sections.memoryOverview(feed: feed).badge == 0)
     // Telegram importing: its two backups are behind.
     let demo = try #require(store.backend as? DemoBackend)
     await demo.showConnectHistory("telegram", "importing")
-    await MemoryImportFeed.shared.refresh(store.backend)
+    await feed.refresh(store.backend)
     await sections.graphs.loadHealth(force: true)
-    let o = sections.memoryOverview
+    let o = sections.memoryOverview(feed: feed)
     #expect(o.badge == 2)
     let parts = MemoryList.parts(o, health: true)
     #expect(parts == [.importing, .sources, .health])
