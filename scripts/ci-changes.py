@@ -47,7 +47,7 @@ LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts
                "scripts/test_check_shared_ui.py", ".gitignore"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
-                ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh",
+                ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh", "scripts/ios-signing.py",
                 "scripts/looks.sh", "scripts/screen-session.sh"}
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
 IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swift", "Package.resolved",

@@ -15,7 +15,7 @@ other servers yet.
 
 The iPhone app is in `iOS/` and shares the Mac app's code: its logic (`Sources/SuslikKit`) and its screens
 (`Sources/SuslikUI`, SwiftUI for both). How it is built, shared, tested on suslik-mac's simulators and what it still lacks
-next to the Android app: [iOS/README.md](iOS/README.md).
+next to the Android app: [iOS/README.md](iOS/README.md). It is in TestFlight beta, by invite: ask for one.
 
 ## Build and try it with `--demo`
 
