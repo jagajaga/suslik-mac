@@ -316,9 +316,11 @@ import Testing
     #expect(await s.combine(g, checked: g.initiallyChecked, folderId: work, confirmed: []) == .started)
     try await untilOrStop("the combine done") { s.tidyGroups(in: work).first?.job?.state == .done }
     let job = try #require(s.tidyGroups(in: work).first?.job)
-    try await untilOrStop("the chat's digest") { s.chat(job.chatId)?.combining == nil }
+    // (Listed and finished: its events may wait behind the start's catch-up for a moment.)
+    try await untilOrStop("the chat's digest") {
+      s.chat(job.chatId).map { $0.combining == nil && $0.lastMessage?.text.hasPrefix("I combined 2 chats into this one") == true } == true
+    }
     let chat = try #require(s.chat(job.chatId))
-    #expect(chat.lastMessage?.text.hasPrefix("I combined 2 chats into this one") == true)
     #expect(chat.unreadCount == 0 && !replied.contains(job.chatId), "no unread badge, no notification for the digests")
   }
 
