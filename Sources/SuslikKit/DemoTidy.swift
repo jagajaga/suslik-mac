@@ -411,6 +411,8 @@ extension DemoBackend {
     var chat = Chat(id: nextChatId, title: group.title, updatedAt: now, lastMessage: first, avatar: firstAvatar)
     chat.avatar.fileId = nil
     chat.combining = ChatCombining(jobId: jobId, state: "summarising", text: "summarising…")
+    // Read up to its first message, as the gateway makes it: the new chat is not unread, nor when the digests come in.
+    chat.lastReadId = first.id
     msgs[chat.id] = [first]
     chatList.insert(chat, at: 0)
     let ids = chats.map(\.id)
@@ -473,6 +475,19 @@ extension DemoBackend {
       emit(.chat(chatList[i]))
     }
     save(job); emitTidy()
+    // The digest in place of the plain first message (the server's is its model's; the demo's is each chat's last answer),
+    // as the gateway sends it: the same message changed (event `message`), its chat's event only once the job is done.
+    let digest = plan.chats.map { c in
+      let last = (msgs[c.id] ?? []).last { $0.fromBot }?.text ?? ""
+      return "**[\(c.title)](suslik://chat/\(c.id))**\n\(Markdown.preview(last, limit: 140))"
+    }
+    if var first = msgs[job.chatId]?.first {
+      first.text = "I combined \(EnglishCount.of(plan.chats.count, "chat")) into this one. The originals are archived and linked below.\n\n"
+        + digest.joined(separator: "\n\n") + "\n\nCarry on here."
+      msgs[job.chatId] = [first] + (msgs[job.chatId] ?? []).dropFirst()
+      if let i = chatList.firstIndex(where: { $0.id == job.chatId }) { chatList[i].lastMessage = msgs[job.chatId]?.last }
+      emit(.message(first))
+    }
     await pause(0.9)
     let now = Date().timeIntervalSince1970
     var pins: [Int64] = []
@@ -482,11 +497,6 @@ extension DemoBackend {
       chatList[i].archived = true; chatList[i].pinned = false; chatList[i].pinOrder = 0
       emit(.chat(chatList[i]))
     }
-    // The digest in place of the plain first message (the server's is its model's; the demo's is each chat's last answer).
-    let digest = plan.chats.map { c in
-      let last = (msgs[c.id] ?? []).last { $0.fromBot }?.text ?? ""
-      return "**[\(c.title)](suslik://chat/\(c.id))**\n\(Markdown.preview(last, limit: 140))"
-    }
     let c = DemoTidy.combine(id: tidyDemo.nextCombineId, chatId: job.chatId, title: plan.group.title, sources: plan.chats.map(\.id),
                              moved: plan.chats.contains { $0.confirm.contains { $0.hasPrefix("automation:") } }, at: now)
     tidyDemo.nextCombineId += 1
@@ -494,13 +504,8 @@ extension DemoBackend {
     tidyDemo.unpinned[c.id] = pins
     tidyDemo.recent.insert(c, at: 0)
     if let i = chatList.firstIndex(where: { $0.id == job.chatId }) {
-      var first = msgs[job.chatId]?.first ?? Message(id: 1, chatId: job.chatId, role: "assistant", text: "", date: now)
-      first.text = "I combined \(EnglishCount.of(plan.chats.count, "chat")) into this one. The originals are archived and linked below.\n\n"
-        + digest.joined(separator: "\n\n") + "\n\nCarry on here."
-      msgs[job.chatId] = [first] + (msgs[job.chatId] ?? []).dropFirst()
       chatList[i].lastMessage = msgs[job.chatId]?.last
       chatList[i].combining = nil
-      emit(.message(first))
       emit(.chat(chatList[i]))
     }
     job.state = .done; job.step = "done"; job.text = "Combined into “\(plan.group.title)”"

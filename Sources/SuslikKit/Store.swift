@@ -343,7 +343,10 @@ public final class Store {
         var c = chats[i]
         if c.lastMessage == nil || (c.lastMessage?.id ?? 0) <= m.id { c.lastMessage = m }
         c.updatedAt = max(c.updatedAt, m.date)
-        if m.fromBot, !m.streaming, wasStreaming {
+        // Never one he has read already, whatever the app holds of it: an edit is not news (a combine's new chat comes
+        // read up to its first message, which later gets its digests in place: an unread "1" and a notification here
+        // while its messages were not loaded).
+        if m.fromBot, !m.streaming, wasStreaming, m.id > c.lastReadId {
           // Read only when he can see it: the chat on screen in the app he is using. Then the server is told too, or
           // its unread count comes back with the next refresh (owner, 2026-11-16: the menu bar kept "1").
           let shown = visibleChatId == m.chatId && appActive

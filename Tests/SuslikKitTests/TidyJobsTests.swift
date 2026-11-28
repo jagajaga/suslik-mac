@@ -307,6 +307,21 @@ import Testing
     #expect(s.tidyStarting.isEmpty)
   }
 
+  @Test func theNewChatStaysReadWhenItsDigestsComeIn() async throws {
+    let (s, _) = await live()
+    defer { s.stop() }
+    var replied: [Int64] = []
+    s.onBotReply = { c, _, _ in replied.append(c.id) }
+    let g = try #require(s.tidyGroups(in: work).first)
+    #expect(await s.combine(g, checked: g.initiallyChecked, folderId: work, confirmed: []) == .started)
+    try await untilOrStop("the combine done") { s.tidyGroups(in: work).first?.job?.state == .done }
+    let job = try #require(s.tidyGroups(in: work).first?.job)
+    try await untilOrStop("the chat's digest") { s.chat(job.chatId)?.combining == nil }
+    let chat = try #require(s.chat(job.chatId))
+    #expect(chat.lastMessage?.text.hasPrefix("I combined 2 chats into this one") == true)
+    #expect(chat.unreadCount == 0 && !replied.contains(job.chatId), "no unread badge, no notification for the digests")
+  }
+
   @Test func recentIsPerFolder() async {
     let (s, _) = await live()
     defer { s.stop() }
@@ -314,5 +329,31 @@ import Testing
     #expect(s.tidyRecent(in: work).map(\.chatId) == [126])
     #expect(s.tidyEntry(in: trips)?.waiting.count == 3 && s.tidyEntry(in: trips)?.activity == nil)
     #expect(s.tidyEntry(in: nil) == nil, "All Chats: nothing running, no row")
+  }
+}
+
+/// A combine's new chat comes from the gateway read up to its first message (lastReadId); the digests later change that
+/// same message (a `message` event for its id). Whether or not the app loaded the chat's messages, that edit is not a
+/// reply: no unread count, no notification. A reply after it still is.
+@MainActor @Suite struct CombinedChatStaysReadTests {
+  @Test func anEditOfAMessageAlreadyReadIsNotNews() async {
+    let s = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))
+    await s.refresh()
+    var replied: [Int64] = []
+    s.onBotReply = { c, _, _ in replied.append(c.id) }
+    let now = Date().timeIntervalSince1970
+    let seed = Message(id: 9001, chatId: 900, role: "assistant", text: "Combining 2 chats into this one; a summary of each follows in a moment.", date: now)
+    var made = Chat(id: 900, title: "Cabin weekend", updatedAt: now, lastMessage: seed)
+    made.lastReadId = seed.id
+    s.apply(.chat(made))
+    #expect(s.chat(900)?.unreadCount == 0)
+    var digest = seed
+    digest.text = "I combined 2 chats into this one. The originals are archived and linked below."
+    s.apply(.message(digest))
+    #expect(s.chat(900)?.lastMessage?.text == digest.text)
+    #expect(s.chat(900)?.unreadCount == 0 && replied.isEmpty)
+    let reply = Message(id: 9002, chatId: 900, role: "assistant", text: "Shall I book the boat for Saturday?", date: now + 1)
+    s.apply(.message(reply))
+    #expect(s.chat(900)?.unreadCount == 1 && replied == [900])
   }
 }

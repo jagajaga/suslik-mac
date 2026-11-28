@@ -179,6 +179,8 @@ struct ChatsScreen: View {
     }
     switch screen {
     case "tidy-confirm": await press("combine:\(group)", 1.5)
+    // Scrolled to the end of the groups: Combine All stays pinned over them.
+    case "tidy-scrolled": await press("scroll-end", 2.0)
     // Combine All and the background combines (their rows, the sheet closed, done, Retry, Undo, Open).
     case "tidy-all-confirm": await press("combine-all", 1.5)
     case "tidy-combining": await press("combine-all", 1.5); await press("confirm-all", 1.0)

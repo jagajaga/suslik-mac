@@ -421,6 +421,11 @@ enum Screenshots {
     await capture(to: "\(dir)/90-tidy-folder-\(tag).png")
     await show("tidy:\(trips)", 2.0)
     await capture(to: "\(dir)/91-tidy-sheet-\(tag).png", sheet: true)
+    // Scrolled to the end: Combine All stays in view above the groups. Then opened afresh, at the top.
+    await press("scroll-end", 1.2)
+    await capture(to: "\(dir)/91-tidy-sheet-end-\(tag).png", sheet: true)
+    await show("dismiss", 0.8)
+    await show("tidy:\(trips)", 2.0)
     await press("combine:1", 1.5)
     await capture(to: "\(dir)/92-tidy-confirm-\(tag).png", sheet: true)
     await press("cancel", 0.8)
@@ -435,6 +440,8 @@ enum Screenshots {
     await wait(6)
     await capture(to: "\(dir)/93-tidy-closed-later-\(tag).png")
     await wait(6)
+    // The list once they are done: the new chats read (no unread count from their digests coming in).
+    await capture(to: "\(dir)/93-tidy-list-done-\(tag).png")
     await show("tidy:\(trips)", 2.0)
     await capture(to: "\(dir)/94-tidy-done-\(tag).png", sheet: true)
     await press("retry:4", 1.2)

@@ -58,8 +58,10 @@ public struct SecretsBadge: View {
   }
 }
 
-/// The one sheet layout of the pane: a title, what it is about, its fields, and Cancel + the action.
-public struct SecretsSheet<Content: View>: View {
+/// The one sheet layout of the pane: a title, what it is about, its fields, and Cancel + the action. [pinned] (nil: none)
+/// stays in view over the content: on the iPhone a bar under the navigation bar that the content scrolls under (its
+/// scroll edge effect carries on under the bar, as under the navigation bar); on the Mac it sits above the content.
+public struct SecretsSheet<Content: View, Pinned: View>: View {
   public let title: String
   public var monospacedTitle: Bool = false
   public var width: CGFloat = 460
@@ -75,6 +77,7 @@ public struct SecretsSheet<Content: View>: View {
   /// leading side on the iPhone.
   public var back: (String, () -> Void)?
   @ViewBuilder public var content: Content
+  public var pinned: Pinned?
 
   public var body: some View {
     #if os(iOS)
@@ -84,7 +87,14 @@ public struct SecretsSheet<Content: View>: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 12) { content }
           .padding(20)
+          // Under a pinned bar the bar's own margin is most of the gap.
+          .padding(.top, pinned == nil ? 0 : -8)
           .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .safeAreaBar(edge: .top, spacing: 0) {
+        if let pinned {
+          pinned.padding(.horizontal, 20).padding(.bottom, 10)
+        }
       }
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
@@ -103,6 +113,7 @@ public struct SecretsSheet<Content: View>: View {
     #else
     VStack(alignment: .leading, spacing: 12) {
       Text(title).font(monospacedTitle ? .headline.monospaced() : .headline).lineLimit(2)
+      if let pinned { pinned }
       content
       HStack {
         if let back { Button(back.0, action: back.1) }
@@ -122,7 +133,7 @@ public struct SecretsSheet<Content: View>: View {
     #endif
   }
 
-  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, @ViewBuilder content: () -> Content) {
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, pinned: Pinned?, @ViewBuilder content: () -> Content) {
     self.title = title
     self.monospacedTitle = monospacedTitle
     self.width = width
@@ -133,5 +144,13 @@ public struct SecretsSheet<Content: View>: View {
     self.close = close
     self.back = back
     self.content = content()
+    self.pinned = pinned
+  }
+}
+
+extension SecretsSheet where Pinned == EmptyView {
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, @ViewBuilder content: () -> Content) {
+    self.init(title: title, monospacedTitle: monospacedTitle, width: width, action: action, canAct: canAct, act: act, closeTitle: closeTitle,
+              close: close, back: back, pinned: nil, content: content)
   }
 }

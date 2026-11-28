@@ -10,7 +10,7 @@ import SuslikKit
 /// "confirm:<group id>" (Combine in "Before combining"), "combine-all", "confirm-all" (Combine in Combine all's "Before
 /// combining"), "retry:<group id>", "open:<group id>" (a combined group's new chat), "undo-group:<group id>",
 /// "dismiss-job:<group id>" (a failed combine's message closed), "undo:<combine id>" (Recent), "undo" (the bar in the
-/// new chat), "cancel" (whatever question is open).
+/// new chat), "cancel" (whatever question is open), "scroll-end" (the sheet's groups scrolled to their end).
 public extension Notification.Name {
   static let suslikTidyPress = Notification.Name("suslik.tidyPress")
 }
@@ -66,6 +66,7 @@ public struct TidySheet: View {
   /// Where Recent's header and its first row are in the content (the Mac's fold never cuts between them).
   @State private var recentBand: ClosedRange<CGFloat>?
   private static let space = "tidy-content"
+  private static let end = "tidy-end"
 
   /// What "Before combining" asks, and what Combine there does: one group's combine, Combine All, or a failed
   /// combine tried afresh.
@@ -85,9 +86,10 @@ public struct TidySheet: View {
   private var folderName: String { store.folders.first { $0.id == folderId }.map { "\($0.emoji) \($0.title)" } ?? "" }
 
   public var body: some View {
-    SecretsSheet(title: folderName.isEmpty ? String(localized: "Tidy Up") : String(localized: "Tidy Up \(folderName)"), width: 540, close: close) {
-      // feature: chats.folders.tidy.combine_all
-      if waiting.count >= 2 { combineAll }
+    // feature: chats.folders.tidy.combine_all
+    // Combine All stays in view while the groups scroll: pinned over them (the Mac's scrolling part is under it anyway).
+    SecretsSheet(title: folderName.isEmpty ? String(localized: "Tidy Up") : String(localized: "Tidy Up \(folderName)"), width: 540, close: close,
+                 pinned: waiting.count >= 2 ? combineAll : nil) {
       scrolling
     }
     .alert(String(localized: "Before combining"), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { a in
@@ -133,16 +135,24 @@ public struct TidySheet: View {
   }
 
   private var content: some View {
-    VStack(alignment: .leading, spacing: 22) {
-      if groups.isEmpty {
-        Text("Nothing to tidy here right now.").foregroundStyle(.secondary)
+    ScrollViewReader { proxy in
+      VStack(alignment: .leading, spacing: 22) {
+        if groups.isEmpty {
+          Text("Nothing to tidy here right now.").foregroundStyle(.secondary)
+        }
+        ForEach(groups) { g in section(g) }
+        recentSection
       }
-      ForEach(groups) { g in section(g) }
-      recentSection
+      .frame(maxWidth: .infinity, alignment: .leading)
+      // Where the groups end, for scrollTo (an overlay: no room taken).
+      .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id(Self.end) }
+      .coordinateSpace(.named(Self.space))
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+      // The captures' "scroll-end": the groups scrolled to their end (Combine All still pinned over them).
+      .onReceive(NotificationCenter.default.publisher(for: .suslikTidyPress)) { n in
+        if n.object as? String == "scroll-end" { withAnimation { proxy.scrollTo(Self.end, anchor: .bottom) } }
+      }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .coordinateSpace(.named(Self.space))
-    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
   }
 
   /// The combines made from this folder that can still be undone; nothing at all (no header) when there are none.
