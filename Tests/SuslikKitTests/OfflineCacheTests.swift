@@ -147,6 +147,78 @@ extension OfflineNetworkTests {
     #expect(NetStub.requests.count == 1, "the second read did not ask")
   }
 
+  /// One request found the server away (a dead network: no answer within the time limit): the loads after it, of other
+  /// pages, show what is kept at once as offline, until the server answers again; a read with nothing kept and a
+  /// Retry still ask it. A request stopped on purpose finds nothing.
+  @Test func afterOneRequestFoundTheServerAwayTheNextLoadsDoNotWaitAgain() async throws {
+    NetStub.reset(Self.server(["Kept"], etag: nil))
+    let cache = ResponseCache(dir: Self.tempDir())
+    let gw = NetStub.client(cache: cache)
+    _ = try await gw.inbox()
+    _ = try await gw.inbox(limit: 5)
+    NetStub.set(.hang)
+    func fallBack<T>(_ read: () async throws -> T) async throws -> (T, CacheRead.Log, TimeInterval) {
+      let log = CacheRead.Log(), t0 = Date()
+      let v = try await CacheRead.$mode.withValue(.fallBack) { try await CacheRead.$log.withValue(log) { try await read() } }
+      return (v, log, Date().timeIntervalSince(t0))
+    }
+    // A request stopped on purpose (a page closed) says nothing of the server.
+    let stopped = Task { try await gw.inbox(limit: 9) }
+    try await Task.sleep(for: .milliseconds(200))
+    stopped.cancel()
+    _ = try? await stopped.value
+    #expect(gw.awayNow == nil, "a cancelled request did not find the server away")
+    // The first load waits out its time limit (1 s) and shows the kept answer.
+    let (first, _, waited) = try await fallBack { try await gw.inbox() }
+    #expect(first.map(\.title) == ["Kept"] && waited >= 0.9)
+    #expect(gw.awayNow?.isNetwork == true)
+    // The next load, of another page, does not ask: the kept answer at once, as offline.
+    let asked = NetStub.requests.count
+    let (next, log, took) = try await fallBack { try await gw.inbox(limit: 5) }
+    #expect(next.map(\.title) == ["Kept"])
+    #expect(took < 0.3, "at once, not after a time limit of its own: \(took) s")
+    #expect(log.failure?.isNetwork == true, "said as offline")
+    #expect(NetStub.requests.count == asked)
+    // Nothing kept for it: it still asks (and fails after its limit).
+    await #expect(throws: GatewayError.self) { _ = try await fallBack { try await gw.inbox(limit: 7) } }
+    #expect(NetStub.requests.count == asked + 1)
+    // Retry asks the server even so; back, it answers and the server is no longer away.
+    NetStub.set(Self.server(["Fresh"], etag: nil))
+    let (again, againLog, _) = try await CacheRead.$asked.withValue(true) { try await fallBack { try await gw.inbox(limit: 5) } }
+    #expect(again.map(\.title) == ["Fresh"] && againLog.failure == nil)
+    #expect(gw.awayNow == nil)
+    let (after, _, _) = try await fallBack { try await gw.inbox() }
+    #expect(after.map(\.title) == ["Fresh"], "asked again once the server answered")
+  }
+
+  /// The indicator's Retry and the problem's Try Again ask the server, even one found away a moment ago.
+  @Test func retryAsksTheServerEvenWhenItWasFoundAway() async throws {
+    NetStub.reset(Self.server(["Kept"], etag: nil))
+    let cache = ResponseCache(dir: Self.tempDir())
+    let gw = NetStub.client(cache: cache)
+    _ = try await gw.inbox()
+    NetStub.set(.offline)
+    let f = Freshness()
+    var shown: [String] = []
+    await f.load({ try await gw.inbox() }) { shown = $0.map(\.title) }
+    #expect(f.state == .offline && gw.awayNow != nil)
+    let asked = NetStub.requests.count
+    await f.load({ try await gw.inbox() }) { shown = $0.map(\.title) }
+    #expect(NetStub.requests.count == asked, "a load right after: what is kept, not asked")
+    NetStub.set(Self.server(["Fresh"], etag: nil))
+    await f.retry()
+    #expect(NetStub.requests.count == asked + 1, "Retry asked")
+    #expect(shown == ["Fresh"] && f.state == .fresh)
+  }
+
+  /// A page that does not keep its data (Settings) says no network and no answer in the contract's words.
+  @Test func withoutKeptDataTheProblemIsInTheContractsWords() {
+    #expect(Freshness.problem(GatewayError(status: 0, message: "Could not connect to the server.")) == .offline)
+    #expect(Freshness.problem(GatewayError.timedOut(after: 15)) == .timedOut(GatewayError.timedOut(after: 15).message))
+    #expect(Freshness.problem(GatewayError(status: 403, message: "Only the owner")) == .server("Only the owner"))
+    #expect(Freshness.text(Freshness.problem(URLError(.notConnectedToInternet))) == "You're offline. This page hasn't been saved on this device yet.")
+  }
+
   @Test func theOldestAnswersGoWhenTheCacheIsFull() throws {
     let cache = ResponseCache(dir: Self.tempDir(), maxBytes: 4000)
     for i in 0..<10 {

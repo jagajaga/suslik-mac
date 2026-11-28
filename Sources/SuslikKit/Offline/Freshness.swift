@@ -177,8 +177,9 @@ public final class Freshness {
     savedAt = date
   }
 
-  /// The place's retry: the last load again (the indicator's Retry, the problem's Try Again).
-  public func retry() async { await again?() }
+  /// The place's retry: the last load again (the indicator's Retry, the problem's Try Again), asking the server even if
+  /// it was found away a moment ago.
+  public func retry() async { await CacheRead.$asked.withValue(true) { await again?() } }
 
   /// The place's own retry (a page that loads several things in one action).
   public func onRetry(_ action: @escaping () async -> Void) { again = action }
@@ -207,13 +208,23 @@ public final class Freshness {
   }
 
   private func fail(_ error: Error) {
-    let g = error as? GatewayError
-    let unreachable = g?.isNetwork ?? ((error as? URLError) != nil)
-    state = unreachable ? .offline : .failed
+    state = Self.unreachable(error) ? .offline : .failed
     if hasData { problem = nil; return }
-    if let g, g.timedOut { problem = .timedOut(g.message) }
-    else if unreachable { problem = .offline }
-    else { problem = .server(words?(error) ?? g?.message ?? error.localizedDescription) }
+    problem = Self.problem(error, words: words)
+  }
+
+  /// Whether [error] says the server could not be reached (no network, no answer in time), not that it refused.
+  public nonisolated static func unreachable(_ error: Error) -> Bool {
+    (error as? GatewayError)?.isNetwork ?? ((error as? URLError) != nil)
+  }
+
+  /// Why a load with nothing kept failed, in the contract's words for no network and no answer; a refusal in
+  /// [words] (the place's) or the server's. For pages that do not keep their data (Settings) too.
+  public nonisolated static func problem(_ error: Error, words: ((Error) -> String)? = nil) -> Problem {
+    let g = error as? GatewayError
+    if let g, g.timedOut { return .timedOut(g.message) }
+    if unreachable(error) { return .offline }
+    return .server(words?(error) ?? g?.message ?? error.localizedDescription)
   }
 }
 
@@ -244,7 +255,7 @@ public extension Freshness {
   static var retryLabel: String { String(localized: "Retry") }
 
   /// What a page with nothing kept says instead of its content.
-  static func text(_ p: Problem) -> String {
+  nonisolated static func text(_ p: Problem) -> String {
     switch p {
     case .timedOut(let words): return words
     case .offline: return String(localized: "You're offline. This page hasn't been saved on this device yet.")
@@ -253,5 +264,5 @@ public extension Freshness {
   }
 
   /// The button under a problem.
-  static var tryAgainLabel: String { String(localized: "Try Again") }
+  nonisolated static var tryAgainLabel: String { String(localized: "Try Again") }
 }

@@ -207,8 +207,11 @@ struct MemoryPage: View {
       capEditor = e
     }
     .task {
-      await feed.refresh(sections.backend)
+      // Both at once: data health does not wait for the import's status (offline it waited out its time limit first).
+      // feature: offline.cache
+      async let status: Void = feed.refresh(sections.backend)
       if graphs.available == true { await graphs.loadHealth() }
+      await status
     }
   }
 

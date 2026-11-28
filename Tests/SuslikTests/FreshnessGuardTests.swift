@@ -70,4 +70,21 @@ import Testing
       #expect(text.contains(use), "\(file) no longer uses \(use)")
     }
   }
+
+  /// Every Retry and Try Again does something: a Settings page that loads from the server ends in the contract's words
+  /// with Try Again (never "Loading…" for good), and a freshness that is not loaded through `load` (whose last load is
+  /// its retry) is told what its retry is.
+  @Test func everyRetryDoesSomething() throws {
+    let settings = try String(contentsOf: Self.root.appendingPathComponent("Sources/Suslik/SettingsView.swift"), encoding: .utf8)
+    let states = settings.components(separatedBy: "LoadState(loading:").count - 1
+    let retried = try Regex(#"LoadState\(loading:[^\n]*\) \{ await load\(\) \}"#)
+    #expect(states >= 3, "the Settings pages' load states were not found")
+    #expect(settings.matches(of: retried).count == states, "a Settings page's load state has no Try Again")
+    for file in ["Sources/Suslik/Sections/GraphsModel.swift", "Sources/SuslikUI/MemoryImportView.swift", "Sources/SuslikKit/Store.swift"] {
+      let text = try String(contentsOf: Self.root.appendingPathComponent(file), encoding: .utf8)
+      let own = text.components(separatedBy: "freshness.began()").count - 1 + text.components(separatedBy: "Freshness.refresh {").count - 1
+      let told = text.components(separatedBy: ".onRetry {").count - 1
+      #expect(own == 0 || told >= min(own, 2), "\(file): a freshness loaded its own way has no retry (\(own) loads, \(told) retries)")
+    }
+  }
 }

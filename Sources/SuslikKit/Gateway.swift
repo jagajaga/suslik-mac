@@ -161,6 +161,24 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   /// The live stream's socket while it is open (checkLive pings it).
   private let liveSocket = Mutex<URLSessionWebSocketTask?>(nil)
 
+  // feature: offline.cache
+  /// When a request last found the server away (no network, no answer in time) and how, until anything answers.
+  private let away = Mutex<(at: Date, error: GatewayError)?>(nil)
+  /// How long the server counts as away after a request found it so: meanwhile a page's read with a kept answer shows
+  /// that at once, as offline, instead of waiting out its own time limit (a dead network made every page opened after
+  /// the first wait 10–15 s more, a page that loads in two steps twice). After it, a read asks again.
+  public static let awayFor: TimeInterval = 30
+  /// The time `awayFor` counts in (tests hold it still: a slow Mac must not end the window under a test).
+  let now: @Sendable () -> Date
+
+  /// Why the server counts as away now (nil: it answered last, or not for `awayFor`).
+  public var awayNow: GatewayError? {
+    away.withLock { a in a.flatMap { now().timeIntervalSince($0.at) < Self.awayFor ? $0.error : nil } }
+  }
+
+  /// The server answered (anything at all, the live stream too): it is not away.
+  func answered() { away.withLock { $0 = nil } }
+
   /// How the live stream finds out it is dead. A connection the server dropped while the Mac slept, or that a router
   /// forgot, gives no error and no close: the socket just never hears another event, and the app only listens. So
   /// the stream pings the server [every] seconds and ends when a pong takes longer than [timeout]; the store then
@@ -188,19 +206,25 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     public static let standard = Timeouts(read: 15, connect: 10, mutation: 30, transfer: 120)
   }
 
-  public let timeouts: Timeouts
+  /// The time limits of the requests from now on (a test lengthens them once the server was found away).
+  public var timeouts: Timeouts {
+    get { limits.withLock { $0 } }
+    set { limits.withLock { $0 = newValue } }
+  }
+  private let limits: Mutex<Timeouts>
   // feature: offline.cache
   /// Where GET answers are kept (with their ETags) for the next launch and for reading offline; nil keeps nothing.
   public let cache: ResponseCache?
 
   /// [protocols]: URLProtocol classes tried first (tests stub the network with them).
   public init(server: String, token: String?, heartbeat: Heartbeat = .standard, protocols: [AnyClass] = [], cache: ResponseCache? = nil,
-              timeouts: Timeouts = .standard) {
+              timeouts: Timeouts = .standard, now: @escaping @Sendable () -> Date = { Date() }) {
     base = URL(string: server.hasSuffix("/") ? String(server.dropLast()) : server)!
+    self.now = now
     self.token = token
     self.heartbeat = heartbeat
     self.cache = cache
-    self.timeouts = timeouts
+    limits = Mutex(timeouts)
     let cfg = URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = timeouts.mutation
     cfg.waitsForConnectivity = false
@@ -253,6 +277,11 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       CacheRead.log?.used(kept, because: nil)
       return kept.body
     }
+    // Another request found the server away a moment ago: what is kept, at once, as offline (Retry asks anyway).
+    if mode == .fallBack, !CacheRead.asked, let kept, let e = awayNow {
+      CacheRead.log?.used(kept, because: e)
+      return kept.body
+    }
     if let etag = kept?.etag {
       r.setValue(etag, forHTTPHeaderField: "If-None-Match")
       // Our own copy decides, not URLSession's (it would turn the 304 back into a 200 of its copy).
@@ -261,11 +290,14 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     let (data, resp): (Data, URLResponse)
     do { (data, resp) = try await answer(to: r, within: total) }
     catch let e as GatewayError {
+      // Away, unless it was this request that was stopped (a page closed, a newer load).
+      if !Task.isCancelled { away.withLock { $0 = (now(), e) } }
       if mode == .fallBack, let kept { CacheRead.log?.used(kept, because: e); return kept.body }
       throw e
     }
     let http = resp as? HTTPURLResponse
     let code = http?.statusCode ?? 0
+    if [502, 503, 504].contains(code) { away.withLock { $0 = (now(), GatewayError(status: code, message: "HTTP \(code)")) } } else { answered() }
     // The gateway's proxy says it is down (a restart, a deploy): as good as no answer, for a read that may fall back.
     if mode == .fallBack, [502, 503, 504].contains(code), let kept {
       CacheRead.log?.used(kept, because: GatewayError(status: code, message: "HTTP \(code)"))
@@ -685,6 +717,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     } catch { return AsyncThrowingStream { $0.finish(throwing: error) } }
     let task = session.webSocketTask(with: req)
     let heartbeat = heartbeat
+    let heard: @Sendable () -> Void = { [weak self] in self?.answered() }
     return AsyncThrowingStream { cont in
       task.resume()
       liveSocket.withLock { $0 = task }
@@ -693,6 +726,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
           switch result {
           case .failure(let e): cont.finish(throwing: e)
           case .success(let msg):
+            heard()
             let data: Data? = switch msg {
             case .string(let s): s.data(using: .utf8)
             case .data(let d): d

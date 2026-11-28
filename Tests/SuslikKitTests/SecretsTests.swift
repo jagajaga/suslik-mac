@@ -180,7 +180,9 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     #expect(p(400, "bad_request") == .failed("the server's own words"))
     #expect(p(400, "unknown_op") == .failed("the server's own words"))
     #expect(p(401, "") == .signedOut("the server's own words"))
-    #expect(SecretsProblem(GatewayError(status: 0, message: "offline")) == .tryLater("offline"))
+    // No network, no answer: the contract's words (feature: offline.cache), with Try Again.
+    #expect(SecretsProblem(GatewayError(status: 0, message: "offline")) == .tryLater("You're offline. This page hasn't been saved on this device yet."))
+    #expect(SecretsProblem(GatewayError.timedOut(after: 15)) == .tryLater("The server didn't answer in 15 s."))
     #expect(p(400, "bad_request").message == "the server's own words", "shown as the server wrote it")
   }
 }

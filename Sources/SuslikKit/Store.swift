@@ -172,10 +172,14 @@ public final class Store {
   }
 
   public func refresh() async {
+    // The indicator's Retry: this again. feature: offline.cache
+    chatsFreshness.onRetry { [weak self] in await self?.refresh() }
     await chatsFreshness.refresh { try await refreshChats() }
-    if let v = try? await backend.folders() { apply(.folders(v)) }
+    // The server found away just now: the folders as kept, not a second wait (GatewayClient.awayNow).
+    if let v = try? await CacheRead.$mode.withValue(.fallBack, operation: { try await backend.folders() }) { apply(.folders(v)) }
     // feature: chats.folders.tidy
-    await loadTidy()
+    // Not a second wait when the server was found away just now: the kept view stays (tidy.json) until it answers.
+    if (backend as? GatewayClient)?.awayNow == nil { await loadTidy() }
   }
 
   /// The server's chat list in place of the one held (what changed here meanwhile kept).

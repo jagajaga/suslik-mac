@@ -189,6 +189,9 @@ public enum CacheRead {
 
   @TaskLocal public static var mode: Mode = .network
   @TaskLocal public static var log: Log?
+  /// Reads the user asked for (Retry, Try Again): they ask the server even when another request found it away a moment
+  /// ago (GatewayClient.awayNow).
+  @TaskLocal public static var asked = false
 
   /// A read with no kept answer, in `cacheOnly` mode.
   public static let notKept = GatewayError(status: -1, message: "Not kept on this device")

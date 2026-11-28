@@ -27,10 +27,13 @@ extension DemoServerTests {
   }
 
   /// A launch on [mode]'s gateway, from what [dir] kept (the folder of the account's files).
-  static func launch(_ dir: URL, timeouts: GatewayClient.Timeouts = .standard) -> (Store, Sections, FilesModel, ConnectionsModel) {
+  /// [token]: what its requests carry (DemoServer.hung tells a test's own apart); [now]: its clock for how long the
+  /// server counts as away.
+  static func launch(_ dir: URL, timeouts: GatewayClient.Timeouts = .standard, token: String = session.token,
+                     now: @escaping @Sendable () -> Date = { Date() }) -> (Store, Sections, FilesModel, ConnectionsModel) {
     let files = AccountFiles(dir: dir)
-    let gw = GatewayClient(server: session.server, token: session.token, protocols: [DemoServer.self], cache: ResponseCache(dir: files.responses),
-                           timeouts: timeouts)
+    let gw = GatewayClient(server: session.server, token: token, protocols: [DemoServer.self], cache: ResponseCache(dir: files.responses),
+                           timeouts: timeouts, now: now)
     let store = Store(session: session, backend: gw, outbox: Outbox(url: nil))
     store.useKept(url: files.store)
     let model = FilesModel(backend: gw, defaults: UserDefaults(suiteName: "offline-places-\(UUID().uuidString)")!)
@@ -64,6 +67,10 @@ extension DemoServerTests {
             sources: RootView.freshness(for: .favourites, store: store, sections: sections, files: files), shows: { !store.favourites.isEmpty }),
       Place(name: "graphs", view: page(GraphPage(sections: sections, tab: .circles)), sources: sections.freshness(for: .graphs),
             shows: { sections.graphs.circles.value != nil }),
+      // The import's status (MemoryImportFeed) and data health, as RootView shows them.
+      Place(name: "memory", view: page(MemoryPage(sections: sections)),
+            sources: RootView.freshness(for: .section(.memory), store: store, sections: sections, files: files),
+            shows: { MemoryImportFeed.shared.freshness.hasData && sections.graphs.health.value != nil }),
     ]
   }
 
@@ -189,10 +196,58 @@ extension DemoServerTests {
     #expect(report.isEmpty, "\(report.joined(separator: "\n"))")
   }
 
+  /// The server hangs (a dead network: no refusal, no answer, the time limit ends it). The first request to run out
+  /// of time tells every place opened after it: each says "Offline · updated …" from what it kept, without a request
+  /// of its own waiting out a time limit (the captures of 2026-11-26: Notes, Meetings, Inbox and Memory said
+  /// "Updating…" for 20 s and more, a page that loads in two steps waiting twice). Checked by what each waited for,
+  /// not by the clock (on a busy Mac a page's first frame alone can take longer than a time limit): the refresh sends
+  /// one request to the server, and once it has run out the limits are an hour, so a place that waited for a request
+  /// of its own would never say offline. The client's clock stands still from then on, so the 30 s in which the server
+  /// counts as away do not run out under a slow test either.
+  @Test func afterTheTimeLimitEveryPlaceSaysOfflineAtOnce() async throws {
+    let dir = Self.tempDir()
+    await Self.fill(dir)
+    DemoServer.mode(.hang)
+    let limit = 3.0
+    let token = "t0k-\(UUID().uuidString)"
+    let clock = Mutex<Date?>(nil)
+    let (store, sections, files, connections) = Self.launch(dir, timeouts: .init(read: limit, connect: limit, mutation: limit, transfer: limit),
+                                                            token: token, now: { clock.withLock { $0 } ?? Date() })
+    sections.graphs.available = true
+    // The launch's refresh: its chat list runs out after the time limit and the chats say offline; the folders and
+    // tidy up's view are then the kept ones, not a second and a third wait.
+    let before = DemoServer.hung(token: token).count
+    await store.refresh()
+    let refresh = Array(DemoServer.hung(token: token).dropFirst(before))
+    #expect(refresh.filter { $0 == "GET api/v1/chats" }.count == 1 && !refresh.contains("GET api/v1/folders") && !refresh.contains("GET api/v1/tidy"),
+            "the refresh waited out one time limit per request: \(refresh)")
+    if case .offline? = Freshness.indicator(of: [store.chatsFreshness]) {} else { Issue.record("chats: \(String(describing: store.chatsFreshness.indicator))") }
+    clock.withLock { $0 = Date() }
+    (store.backend as? GatewayClient)?.timeouts = .init(read: 3600, connect: 3600, mutation: 3600, transfer: 3600)
+    var report: [String] = []
+    for p in Self.places(store, sections, files, connections) {
+      // Offline from what it kept; a place still waiting after a minute waits for the server (the hour).
+      let (rep, spinners) = await Self.draw(p, settle: 60) {
+        if case .offline? = Freshness.indicator(of: p.sources) { return p.shows() } else { return false }
+      }
+      let content = rep.map { Offscreen.ink($0, in: CGRect(x: 0, y: 40, width: 520, height: 480)) } ?? 0
+      if !p.shows() { report.append("\(p.name): shows nothing (blank)") }
+      if content < 0.01 { report.append("\(p.name): no ink in its content (\(content))") }
+      if spinners > 0 { report.append("\(p.name): \(spinners) spinner(s)") }
+      if let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] { try? Offscreen.write(rep, "\(dir)/timed-out-\(p.name).png") }
+      if case .offline? = Freshness.indicator(of: p.sources) {} else {
+        // It waits for the server: the places after it would each wait their minute too.
+        report.append("\(p.name): indicator \(String(describing: Freshness.indicator(of: p.sources))) after a minute, expected offline at once")
+        break
+      }
+    }
+    #expect(report.isEmpty, "\(report.joined(separator: "\n"))")
+  }
+
   @Test func everyPlaceIsInTheList() {
     let (store, sections, files, connections) = Self.launch(Self.tempDir())
     let names = Set(Self.places(store, sections, files, connections).map(\.name))
-    for s in SectionPlace.allCases where ![.memory].contains(s) {
+    for s in SectionPlace.allCases {
       #expect(names.contains(s == .inbox ? "inbox" : s.rawValue), "\(s.rawValue) has no offline check")
     }
   }
@@ -207,6 +262,9 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
   private static let state = Mutex<Mode>(.serve)
   nonisolated(unsafe) static let demo = DemoBackend(wordDelay: 0)
   static func mode(_ m: Mode) { state.withLock { $0 = m } }
+  /// The requests left hanging ("GET api/v1/chats"), with the token they were sent with: a test reads its own.
+  private static let hangs = Mutex<[(token: String, request: String)]>([])
+  static func hung(token: String) -> [String] { hangs.withLock { $0.filter { $0.token == token }.map(\.request) } }
 
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -214,7 +272,11 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
   override func startLoading() {
     switch Self.state.withLock({ $0 }) {
     case .offline: client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return
-    case .hang: return
+    case .hang:
+      let token = request.value(forHTTPHeaderField: "Authorization").map { String($0.dropFirst("Bearer ".count)) } ?? ""
+      let path = request.url.map { u in u.path.hasPrefix("/app/") ? String(u.path.dropFirst("/app/".count)) : String(u.path.dropFirst()) } ?? ""
+      Self.hangs.withLock { $0.append((token, (request.httpMethod ?? "GET") + " " + path)) }
+      return
     case .serve: break
     }
     let r = request

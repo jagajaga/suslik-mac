@@ -89,20 +89,30 @@ private extension View {
   func page(_ height: CGFloat) -> some View { formStyle(.grouped).frame(width: 640, height: height) }
 }
 
-/// What a page reports while it loads from the server, or why it could not.
+/// What a page reports while it loads from the server, or why it could not (with Try Again: never an endless
+/// "Loading…", feature: offline.cache).
 private struct LoadState: View {
   let loading: Bool
   let error: String?
+  var retry: (() async -> Void)?
   var body: some View {
     if let error {
-      Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+      HStack {
+        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+        if let retry {
+          Spacer()
+          Button(Freshness.tryAgainLabel) { Task { await retry() } }
+        }
+      }
     } else if loading {
       HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(.secondary) }
     }
   }
 }
 
-private func message(_ error: Error) -> String { (error as? GatewayError)?.message ?? error.localizedDescription }
+/// No network and no answer in the contract's words ("You're offline…", "The server didn't answer in 15 s."), a
+/// refusal in the server's. feature: offline.cache
+private func message(_ error: Error) -> String { Freshness.text(Freshness.problem(error)) }
 
 private func ago(_ t: TimeInterval) -> String {
   let d = Date(timeIntervalSince1970: t)
@@ -146,7 +156,7 @@ private struct AccountSettings: View {
             }
           }
           if passkeys.isEmpty && !loading && error == nil { Text("No passkeys.").foregroundStyle(.secondary) }
-          LoadState(loading: loading && passkeys.isEmpty, error: error)
+          LoadState(loading: loading && passkeys.isEmpty, error: error) { await load() }
         } header: {
           Text("Passkeys")
         } footer: {
@@ -180,6 +190,7 @@ private struct AccountSettings: View {
   private func load() async {
     guard let backend = model.store?.backend else { return }
     loading = true
+    error = nil
     defer { loading = false }
     do { passkeys = try await backend.passkeys(); error = nil } catch { self.error = message(error) }
   }
@@ -361,7 +372,7 @@ private struct DevicesSettings: View {
           }
           .padding(.vertical, 2)
         }
-        LoadState(loading: loading && devices.isEmpty, error: error)
+        LoadState(loading: loading && devices.isEmpty, error: error) { await load() }
       } header: {
         Text("Signed-in devices")
       } footer: {
@@ -406,6 +417,7 @@ private struct DevicesSettings: View {
   private func load() async {
     guard let backend = model.store?.backend else { return }
     loading = true
+    error = nil
     defer { loading = false }
     do { devices = try await backend.devices(); error = nil } catch { self.error = message(error) }
   }
@@ -527,7 +539,7 @@ private struct ReadAloudSettings: View {
           if let info, !info.voices.isEmpty {
             ForEach(info.voices) { v in voiceRow(v, chosen: prefs.readAloud.voice(in: info) == v.id) }
           }
-          LoadState(loading: loading && info == nil, error: error)
+          LoadState(loading: loading && info == nil, error: error) { await load() }
         } header: {
           Text("ElevenLabs voice")
         } footer: {
@@ -594,6 +606,7 @@ private struct ReadAloudSettings: View {
   private func load() async {
     guard let backend = model.store?.backend else { return }
     loading = true
+    error = nil
     defer { loading = false }
     do { info = try await backend.ttsInfo(); error = nil }
     catch { self.error = String(localized: "ElevenLabs is not available: \(message(error))") }

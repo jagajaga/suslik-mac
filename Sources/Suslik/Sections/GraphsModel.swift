@@ -176,11 +176,22 @@ final class GraphsModel {
     let backend = backend
     if wantHealth { health.loading = true }
     if wantIssues { issues.loading = true }
+    // Both at once: the issues do not wait for the totals (with the server hanging they waited out its time limit).
+    let issuesLoad = wantIssues ? Task { await loadIssues() } : nil
     if wantHealth { await load(\.health, freshness: healthFreshness) { try await backend.graphHealth() } }
-    if wantIssues { Self.apply(await Self.fetch { try await backend.graphIssues() }, to: &issues) }
+    await issuesLoad?.value
     // The gateway keeps its answer for five minutes: what was fixed here stays gone meanwhile.
     for id in fixed { issues.value?.drop(id) }
     if wantIssues { Task { await flushFixes() } }
+  }
+
+  /// The issues as this Mac kept them, at once; then the server's, or offline the kept ones (health's indicator says
+  /// so), never a spinner over nothing. feature: offline.cache
+  private func loadIssues() async {
+    let backend = backend
+    if backend.keepsAnswers, issues.value == nil, let kept = await CacheRead.only({ try await backend.graphIssues() }) { issues.value = kept.value }
+    let r = await CacheRead.$mode.withValue(.fallBack) { await Self.fetch { try await backend.graphIssues() } }
+    if case .failure = r, issues.value != nil { issues.loading = false } else { Self.apply(r, to: &issues) }
   }
 
   /// [f] in a task of its own: the view that asked (a SwiftUI `.task`) is often replaced while the answer is on its
@@ -188,9 +199,9 @@ final class GraphsModel {
   /// "Can't reach the server — cancelled").
   nonisolated static func fetch<T: Sendable>(_ f: @escaping @Sendable () async throws -> T) async -> Result<T, Error> {
     // How the reads use what this Mac kept goes with them into their task (task-locals stay behind otherwise).
-    let mode = CacheRead.mode, log = CacheRead.log
+    let mode = CacheRead.mode, log = CacheRead.log, asked = CacheRead.asked
     let work = Task.detached(priority: .userInitiated) {
-      try await CacheRead.$mode.withValue(mode) { try await CacheRead.$log.withValue(log) { try await f() } }
+      try await CacheRead.$mode.withValue(mode) { try await CacheRead.$log.withValue(log) { try await CacheRead.$asked.withValue(asked) { try await f() } } }
     }
     do { return .success(try await work.value) } catch { return .failure(error) }
   }
@@ -199,6 +210,7 @@ final class GraphsModel {
   /// [load] from what this Mac kept at once, then from the server (offline: the kept one stays, the indicator says so).
   func load<T: Sendable>(_ path: ReferenceWritableKeyPath<GraphsModel, GraphLoad<T>>, freshness: Freshness,
                          _ f: @escaping @Sendable () async throws -> T) async {
+    freshness.onRetry { [weak self] in await self?.load(path, freshness: freshness, f) }
     if backend.keepsAnswers, self[keyPath: path].value == nil, let kept = await CacheRead.only({ try await f() }) {
       self[keyPath: path].value = kept.value
       freshness.showKept(at: kept.savedAt)
@@ -236,6 +248,8 @@ final class GraphsModel {
     // the loading.
     func superseded() -> Bool { self[keyPath: path].key != key || newestLoad[path] != ticket }
     let backend = backend
+    // Retry (the indicator's): this canvas again, from the server.
+    freshness.onRetry { [weak self] in await self?.loadGraph(path, key: key, force: true, fetch: fetch) }
     // feature: offline.cache
     // What this Mac kept of it, drawn at once; then the server's (offline: the kept one and the indicator).
     if backend.keepsAnswers, self[keyPath: path].value == nil, let kept = await CacheRead.only({ try await fetch(backend) }) {
@@ -245,7 +259,10 @@ final class GraphsModel {
     freshness.began()
     let log = CacheRead.Log()
     do {
-      let work = Task.detached(priority: .userInitiated) { try await CacheRead.reading(into: log) { try await fetch(backend) } }
+      let asked = CacheRead.asked
+      let work = Task.detached(priority: .userInitiated) {
+        try await CacheRead.$asked.withValue(asked) { try await CacheRead.reading(into: log) { try await fetch(backend) } }
+      }
       let answer = try await work.value
       // 80 dots and 600 rounds of forces: off the main thread, then shown at once, already still.
       let laid = await Task.detached(priority: .userInitiated) { LaidOut(answer: answer, layout: GraphLayout.make(answer)) }.value

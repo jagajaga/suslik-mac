@@ -540,7 +540,8 @@ public enum SecretsProblem: Hashable, Sendable {
     let code = body?["code"].str ?? ""
     let m = g.message
     switch (g.status, code) {
-    case (0, _): self = .tryLater(m)
+    // No answer in time, or no network: the contract's words (feature: offline.cache); never kept, so never "updated…".
+    case (0, _): self = .tryLater(Freshness.text(Freshness.problem(g)))
     case (409, "stale"): self = .stale(m)
     case (501, _), (403, "owner_only"): self = .unavailable
     case (_, "device_not_enrolled"): self = .notEnrolled(m)

@@ -317,6 +317,7 @@ public final class MemoryImportFeed {
   }
 
   public func refresh(_ backend: AccountBackend) async {
+    freshness.onRetry { [weak self] in await self?.refresh(backend) }
     // What this Mac kept, at once; then the server's (offline: the kept answers stay). feature: offline.cache
     if (backend as? SectionsBackend)?.keepsAnswers == true, status == nil && connections == nil {
       let kept = CacheRead.Log()
