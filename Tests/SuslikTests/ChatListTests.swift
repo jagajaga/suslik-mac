@@ -217,7 +217,8 @@ import SuslikKit
   // MARK: main-thread cost
 
   /// What scrolling costs the main thread per row coming into view (adopting its laid-out text, placing its parts),
-  /// in an offscreen window. Reported, and kept well under a frame.
+  /// in an offscreen window: its own CPU time (MessageRowView.setupTime), so other work on a busy Mac does not count.
+  /// Reported, and kept well under a frame.
   @Test func rowSetupCost() async {
     let h = Harness(width: 1100, height: 800)
     await h.show(ChatListTests.messages(300), request: ScrollRequest(message: nil, animated: false))

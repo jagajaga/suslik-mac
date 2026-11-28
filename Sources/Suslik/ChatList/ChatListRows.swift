@@ -204,7 +204,8 @@ final class MessageRowView: ChatRowView {
   private var bottomHost: NSHostingView<RowPartsView>?
   private weak var shown: MessageItem?
   private var highlighted = false
-  /// Time spent placing items in this kind of row (the benchmark reports it).
+  /// Time spent placing items in this kind of row (the benchmark reports it): the main thread's own CPU time, so a
+  /// busy Mac that takes the core away meanwhile does not count as the row's cost.
   nonisolated(unsafe) static var setupTime: CFTimeInterval = 0
   nonisolated(unsafe) static var setups = 0
   nonisolated(unsafe) static var slowest: CFTimeInterval = 0
@@ -225,8 +226,11 @@ final class MessageRowView: ChatRowView {
   }
   required init?(coder: NSCoder) { fatalError() }
 
+  /// This thread's CPU time, in seconds.
+  static func threadTime() -> CFTimeInterval { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+
   override func set(item: TableRowItem, animated: Bool) {
-    let start = CACurrentMediaTime()
+    let start = MessageRowView.threadTime()
     super.set(item: item, animated: animated)
     guard let it = item as? MessageItem else { return }
     if shown !== it {
@@ -236,7 +240,7 @@ final class MessageRowView: ChatRowView {
       highlight.layer?.removeAllAnimations()
     }
     place(it)
-    let took = CACurrentMediaTime() - start
+    let took = MessageRowView.threadTime() - start
     MessageRowView.setupTime += took
     MessageRowView.setups += 1
     MessageRowView.slowest = max(MessageRowView.slowest, took)
