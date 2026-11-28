@@ -44,10 +44,10 @@ DOCS_FILES = {"LICENSE", "NOTICE"}
 LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
                "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
                "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", "scripts/check_shared_ui.py",
-               "scripts/test_check_shared_ui.py", ".gitignore"}
+               "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", ".gitignore"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
-                ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh", "scripts/ios-signing.py",
+                ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh", "scripts/ios-signing.py", "scripts/log-mask.sh",
                 "scripts/looks.sh", "scripts/screen-session.sh"}
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
 IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swift", "Package.resolved",

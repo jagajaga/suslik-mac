@@ -34,6 +34,7 @@ set -a; . "$ENV_FILE"; . "$SIGN_FILE"; set +a
 : "${ASC_KEY_ID:?not set in $ENV_FILE}" "${ASC_ISSUER_ID:?not set in $ENV_FILE}" "${ASC_KEY_PATH:?not set in $ENV_FILE}" "${APPLE_TEAM_ID:?not set in $ENV_FILE}"
 : "${SIGNING_KEYCHAIN:?not set in $SIGN_FILE}" "${SIGNING_KEYCHAIN_PASSWORD_FILE:?not set in $SIGN_FILE}"
 KC="$SIGNING_KEYCHAIN"
+. "$ROOT/scripts/log-mask.sh"   # error lines are shown with ~ and $TMPDIR: the run log is public
 
 # Both runners on this Mac share one user and one keychain search list: one signer at a time (notarize.sh's lock).
 exec 9>"$(dirname "$SIGN_FILE")/lock"
@@ -68,10 +69,10 @@ log="$work/archive.log"
 if ! xcodebuild -project "$ROOT/iOS/Suslik.xcodeproj" -scheme Suslik -configuration Release -destination 'generic/platform=iOS' \
   -archivePath "$work/Suslik.xcarchive" -derivedDataPath "$work/derived" "${sign[@]}" CURRENT_PROJECT_VERSION="$BUILD" \
   archive > "$log" 2>&1; then
-  grep -E 'error:|warning: .*(sign|profile)|ARCHIVE FAILED' "$log" | tail -30 >&2
+  grep -E 'error:|warning: .*(sign|profile)|ARCHIVE FAILED' "$log" | tail -30 | mask >&2
   exit 1
 fi
-tail -3 "$log"
+tail -3 "$log" | mask
 
 cat > "$work/export.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -90,11 +91,11 @@ PLIST
 log="$work/export.log"
 if ! xcodebuild -exportArchive -archivePath "$work/Suslik.xcarchive" -exportOptionsPlist "$work/export.plist" \
   -exportPath "$work/out" "${auth[@]}" > "$log" 2>&1; then
-  grep -E 'error|FAILED' "$log" | tail -20 >&2
-  # The reason is in Xcode's distribution logs, named on the "logs at" line (paths only, nothing secret).
+  grep -E 'error|FAILED' "$log" | tail -20 | mask >&2
+  # The reason is in Xcode's distribution logs, named on the "logs at" line.
   dist=$(sed -n 's/.*Created bundle at path "\(.*\.xcdistributionlogs\)".*/\1/p' "$log" | tail -1)
-  [ -n "$dist" ] && grep -hE 'error|failed|Error Domain' "$dist"/IDEDistribution.standard.log | cut -c1-400 | tail -20 >&2
+  [ -n "$dist" ] && grep -hE 'error|failed|Error Domain' "$dist"/IDEDistribution.standard.log | cut -c1-400 | tail -20 | mask >&2
   exit 1
 fi
-tail -3 "$log"
+tail -3 "$log" | mask
 echo "ios-testflight: build $BUILD uploaded; it shows in TestFlight once App Store Connect has processed it"
