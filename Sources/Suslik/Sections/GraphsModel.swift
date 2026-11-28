@@ -367,6 +367,10 @@ final class GraphsModel {
       let n = try await backend.renameCircle(key: key, name: name)
       renameError = nil
       if let laid = circles.value { circles.value = LaidOut(answer: laid.answer.renamed(n), layout: laid.layout) }
+      // Every circles load in flight was asked before this name: none of them may show its answer now. The refetch
+      // below takes its ticket only when its task runs, so under load the previous rename's refetch could land first
+      // and put the old name back (renamingACircle, red on a busy suslik-mac).
+      newestLoad[\GraphsModel.circles, default: 0] += 1
       // The gateway names every answer as it serves it: a fresh one says the same, and anything else that changed.
       refetches = Array(refetches.suffix(7)) + [Task { await load(.circles, force: true) }]
       return true
