@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rebuilds Localizable.xcstrings from the strings the compiler finds in the code (Text, Button, String(localized:)...).
-# Fails, listing them, when a string has no Russian yet: add it to scripts/strings-ru.py and run this again.
+# A new count followed by a word ("3 meetings") needs its singular in scripts/strings.py's EN_ONE.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 T="$(mktemp -d)"
@@ -16,5 +16,5 @@ for f in glob.glob(sys.argv[1] + "/**/*.stringsdata", recursive=True):
 json.dump(sorted(keys), open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
 print(len(keys), "strings in the code")
 PY
-python3 scripts/strings-ru.py "$T/keys.json" Sources/Suslik/Resources/Localizable.xcstrings
+python3 scripts/strings.py "$T/keys.json" Sources/Suslik/Resources/Localizable.xcstrings
 rm -rf "$T"

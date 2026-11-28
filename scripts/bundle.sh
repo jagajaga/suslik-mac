@@ -46,15 +46,15 @@ otool -l "$APP/Contents/MacOS/Suslik" | grep -q '@executable_path/../Frameworks'
   || install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Suslik"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # made by scripts/make-icon.swift
 cp Resources/suslik-avatar.jpg "$APP/Contents/Resources/suslik-avatar.jpg"   # the brand mark (SuslikUI BrandMark)
-# The UI strings (en, ru): the compiled String Catalog, where Bundle.main looks for them.
+# The UI strings: the compiled String Catalog, where Bundle.main looks for them.
 RES="$(dirname "$BIN")/Suslik_Suslik.bundle"
 [ -d "$RES/Contents/Resources" ] && RES="$RES/Contents/Resources"
 for l in "$RES"/*.lproj; do [ -d "$l" ] && cp -R "$l" "$APP/Contents/Resources/"; done
 # The owner's Mac's SwiftPM (Swift 6.4) compiles the catalog into the bundle; Xcode 26's (the hosted runners) leaves
 # no .lproj there, so the catalog is compiled here, by Xcode's own tool.
-[ -d "$APP/Contents/Resources/ru.lproj" ] \
+[ -d "$APP/Contents/Resources/en.lproj" ] \
   || xcrun xcstringstool compile Sources/Suslik/Resources/Localizable.xcstrings --output-directory "$APP/Contents/Resources"
-ls -d "$APP/Contents/Resources/ru.lproj" >/dev/null || { echo "no Russian strings in the build's Suslik_Suslik.bundle" >&2; exit 1; }
+ls -d "$APP/Contents/Resources/en.lproj" >/dev/null || { echo "no compiled strings in the build's Suslik_Suslik.bundle" >&2; exit 1; }
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -64,7 +64,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>me.jagajaga.suslik.mac</string>
   <key>CFBundleExecutable</key><string>Suslik</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
+  <key>CFBundleLocalizations</key><array><string>en</string></array>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>

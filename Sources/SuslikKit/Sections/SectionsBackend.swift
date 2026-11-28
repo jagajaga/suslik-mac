@@ -77,8 +77,7 @@ public extension SectionsBackend {
 
   /// "Ask Суслик" about these meetings: a new chat that has read them (the same choice twice gives the same chat).
   func discuss(recordingIds: [String], clientKey: String) async throws -> Chat {
-    let lang = Locale.current.language.languageCode?.identifier == "ru" ? "ru" : "en"
-    return try await post("api/v1/discussions", ["recordingIds": Array(recordingIds.prefix(20)), "lang": lang, "clientKey": clientKey])
+    try await post("api/v1/discussions", ["recordingIds": Array(recordingIds.prefix(20)), "clientKey": clientKey])
       .decode(Chat.self)
   }
 

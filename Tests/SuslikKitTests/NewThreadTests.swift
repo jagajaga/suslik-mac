@@ -34,15 +34,14 @@ import Testing
     #expect(try MovedAutomations.decode(Data("{}".utf8)) == MovedAutomations(moved: [], chat: nil, automations: []))
   }
 
-  @Test func theRequestCarriesTheMessageTheLanguageAndTheKey() throws {
-    let r = ContinueRequest(chatId: 7, fromMessageId: 12, lang: "ru", clientKey: "click-1")
+  @Test func theRequestCarriesTheMessageAndTheKey() throws {
+    let r = ContinueRequest(chatId: 7, fromMessageId: 12, clientKey: "click-1")
     let req = try GatewayClient(server: "https://gw.example.test", token: "t").continueRequest(r)
     #expect(req.httpMethod == "POST" && req.url?.path == "/api/v1/chats/7/continue")
     #expect(req.value(forHTTPHeaderField: "Idempotency-Key") == "click-1" && req.value(forHTTPHeaderField: "Authorization") == "Bearer t")
     let body = try #require(try JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any])
-    #expect(body["fromMessageId"] as? Int == 12 && body["lang"] as? String == "ru" && body["clientKey"] as? String == "click-1")
+    #expect(body["fromMessageId"] as? Int == 12 && body["lang"] == nil && body["clientKey"] as? String == "click-1")
     #expect(ContinueRequest(chatId: 7, fromMessageId: 12).clientKey != ContinueRequest(chatId: 7, fromMessageId: 12).clientKey, "a key per click")
-    #expect(["en", "ru"].contains(ContinueRequest(chatId: 7, fromMessageId: 12).lang))
   }
 }
 
@@ -61,7 +60,7 @@ extension StubbedNetworkTests {
           ? (200, Data(#"{"moved":[{"id":"job-1","name":"Price check"}],"chat":{"id":41},"automations":[]}"#.utf8))
           : (200, Data(NewThreadDecodingTests.answer.utf8))
       }
-      let r = try await c.continueChat(ContinueRequest(chatId: 7, fromMessageId: 12, lang: "en", clientKey: "k"))
+      let r = try await c.continueChat(ContinueRequest(chatId: 7, fromMessageId: 12, clientKey: "k"))
       #expect(r.chat.id == 41 && r.automations.count == 2)
       let sent = try #require(StubURLProtocol.requests.last)
       #expect(sent.url?.path == "/api/v1/chats/7/continue" && sent.value(forHTTPHeaderField: "Idempotency-Key") == "k")

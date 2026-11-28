@@ -41,11 +41,6 @@ jobs:
         look: [light, dark]
         size: [1180x780, 900x640, 1728x1000]
         lang: [en]
-        # Russian words are longer: the narrow window in both looks, and the default one.
-        include:
-          - { look: light, size: 900x640, lang: ru }
-          - { look: dark, size: 900x640, lang: ru }
-          - { look: light, size: 1180x780, lang: ru }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

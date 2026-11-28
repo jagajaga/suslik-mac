@@ -125,7 +125,7 @@ From the feature registry (`features.yml`, the features Android has): ✅ done o
 **Settings**
 - ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `settings.devices` list and sign a device out
 - ◐ `connect.google`, `connect.whatsapp`, `connect.telegram`, `connect.bot`, `connect.modules`: the Mac's sheets, shared; not yet tried on a phone against the server (Google's loopback sign-in needs the app in front while Safari is)
-- ◐ `settings` (account, server, Connections, Devices, version, sign out) · ◐ `i18n.ru` (the shared strings are Russian; the iPhone's own few are English)
+- ◐ `settings` (account, server, Connections, Devices, version, sign out)
 - ☐ `settings.notifications` · ☐ `settings.appearance` · ☐ `settings.storage` · ☐ `settings.diagnostics` · ☐ `settings.telegram_mirror` · ☐ `settings.secrets` and `secrets.*` (the shared device key, `MacKey`, works on iPhone; the pages are not moved yet)
 
 **System**

@@ -64,23 +64,22 @@ import Testing
   @Test func theRequestSendsTheTickedChatsAndWhatWasConfirmed() throws {
     let g = try #require(TidyView.decode(Data(Self.view.utf8))).groups[0]
     // Ticked: all three (the held-back one cannot go), the pinned one's token agreed, and one the chat does not have.
-    let r = TidyCombineRequest.make(g, checked: [13, 12, 11], folderId: 3, confirmed: ["pinned:12", "pinned:99"], lang: "ru", clientKey: "k-1")
+    let r = TidyCombineRequest.make(g, checked: [13, 12, 11], folderId: 3, confirmed: ["pinned:12", "pinned:99"], clientKey: "k-1")
     #expect(r.chatIds == [11, 12], "the group's order, never a held-back chat")
     #expect(r.confirm == ["pinned:12"], "only ticked chats' tokens")
     #expect(r.path == "api/v1/tidy/groups/7/combine")
     let body = r.json
     #expect(body["chatIds"] as? [Int64] == [11, 12] && body["folderId"] as? Int64 == 3 && body["confirm"] as? [String] == ["pinned:12"])
-    #expect(body["lang"] as? String == "ru" && body["clientKey"] as? String == "k-1")
+    #expect(body["lang"] == nil && body["clientKey"] as? String == "k-1")
     // Unticking the pinned chat leaves its token out; outside a folder there is no folderId.
     let plain = TidyCombineRequest.make(g, checked: [11], folderId: nil, confirmed: ["pinned:12"], clientKey: "k-2")
     #expect(plain.chatIds == [11] && plain.confirm.isEmpty && plain.json["folderId"] == nil)
-    #expect(["en", "ru"].contains(plain.lang))
     #expect(TidyCombineRequest.make(g, checked: [11], folderId: nil, confirmed: []).clientKey != TidyCombineRequest.make(g, checked: [11], folderId: nil, confirmed: []).clientKey,
             "a key made per tap")
   }
 
   @Test func theGatewaySendsItWithItsIdempotencyKey() throws {
-    let r = TidyCombineRequest(groupId: 7, chatIds: [11, 12], folderId: 3, confirm: ["pinned:12"], lang: "en", clientKey: "tap-1")
+    let r = TidyCombineRequest(groupId: 7, chatIds: [11, 12], folderId: 3, confirm: ["pinned:12"], clientKey: "tap-1")
     let req = try GatewayClient(server: "https://gw.example.test", token: "t").combineRequest(r)
     #expect(req.httpMethod == "POST" && req.url?.path == "/api/v1/tidy/groups/7/combine")
     #expect(req.value(forHTTPHeaderField: "Idempotency-Key") == "tap-1" && req.value(forHTTPHeaderField: "Authorization") == "Bearer t")

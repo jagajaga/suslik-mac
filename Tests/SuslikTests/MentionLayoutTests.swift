@@ -112,19 +112,14 @@ import Testing
     #expect(tv.textStorage!.attribute(MentionLook.fill, at: 1, effectiveRange: nil) == nil)
   }
 
-  /// The chips fit the picker at its narrowest (a 380-point chat: a 340-point composer), whichever is lit, in English
-  /// and in Russian.
+  /// The chips fit the picker at its narrowest (a 380-point chat: a 340-point composer), whichever is lit.
   @Test func chipsFitTheNarrowestPicker() {
-    let ru: [String: String] = ["person": "Люди", "meeting": "Встречи", "chat": "Чаты", "file": "Файлы", "note": "Заметки", "folder": "Папки", "inbox": "Входящие"]
     let narrowest = MentionPlacement.width(within: 340, preferred: MentionPicker.width) - 16
-    for titles in [nil, ru] as [[String: String]?] {
-      for lit in [nil] + MentionRef.types.map(Optional.init) {
-        var chips = MentionChips(types: MentionRef.types, lit: lit, choose: { _ in })
-        if let titles { chips.title = { $0.flatMap { titles[$0] } ?? "Все" } }
-        let host = NSHostingView(rootView: chips.fixedSize())
-        let w = host.fittingSize.width
-        #expect(w <= narrowest, "\(lit ?? "all") lit (\(titles == nil ? "en" : "ru")): \(w) > \(narrowest)")
-      }
+    for lit in [nil] + MentionRef.types.map(Optional.init) {
+      let chips = MentionChips(types: MentionRef.types, lit: lit, choose: { _ in })
+      let host = NSHostingView(rootView: chips.fixedSize())
+      let w = host.fittingSize.width
+      #expect(w <= narrowest, "\(lit ?? "all") lit: \(w) > \(narrowest)")
     }
   }
 

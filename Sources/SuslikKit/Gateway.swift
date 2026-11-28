@@ -620,9 +620,8 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   }
 
   public func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat {
-    let lang = Locale.current.language.languageCode?.identifier == "ru" ? "ru" : "en"
-    return try decode(Chat.self, try await call(try request("api/v1/chats/merge", method: "POST",
-                                                            json: ["chatIds": chatIds, "lang": lang, "clientKey": clientKey])))
+    try decode(Chat.self, try await call(try request("api/v1/chats/merge", method: "POST",
+                                                     json: ["chatIds": chatIds, "clientKey": clientKey])))
   }
 
   // feature: chats.new_thread

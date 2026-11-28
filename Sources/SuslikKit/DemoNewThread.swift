@@ -23,11 +23,8 @@ public struct DemoNewThread: Sendable {
   /// Its first message (the owner's question): where the captures continue from.
   public static let tripMessage: Int64 = 1
 
-  /// The server's labels (src/chat-merge.js L_CONTINUE): the digest is the server's text, in the language asked for.
-  static func labels(_ lang: String) -> (from: String, decided: String, open: String, files: String, tail: String, to: String) {
-    lang == "ru" ? ("Продолжение чата", "Решено", "Открыто", "Файлы", "Продолжайте здесь.", "Продолжение в")
-                 : ("Continued from", "Decided", "Open", "Files", "Carry on here.", "Continued in")
-  }
+  /// The server's labels (src/chat-merge.js L_CONTINUE): the digest is the server's text.
+  static let labels = (from: "Continued from", decided: "Decided", open: "Open", files: "Files", tail: "Carry on here.", to: "Continued in")
 }
 
 extension DemoBackend {
@@ -47,8 +44,8 @@ extension DemoBackend {
     if wordDelay > 0 { try? await Task.sleep(nanoseconds: 1_600_000_000) }
 
     let source = chatList[si]
-    let L = DemoNewThread.labels(r.lang)
-    let (title, summary, decided, open) = Self.digest(source: source, part: part, lang: r.lang)
+    let L = DemoNewThread.labels
+    let (title, summary, decided, open) = Self.digest(source: source, part: part)
     var files: [String] = []
     for m in part { for a in m.attachments where !files.contains(a.name) { files.append(a.name) } }
     var lines = ["\(L.from) **[\(source.displayTitle)](suslik://chat/\(source.id))**", "", summary]
@@ -107,18 +104,12 @@ extension DemoBackend {
 
   /// The new chat's name and digest: written out for "Trip to Golvik" (as the server's model would), else the server's
   /// plain digest (the owner's first question, his last one still open) named after the source chat.
-  static func digest(source: Chat, part: [Message], lang: String) -> (title: String, summary: String, decided: [String], open: [String]) {
-    if source.id == DemoNewThread.tripChat, lang != "ru" {
+  static func digest(source: Chat, part: [Message]) -> (title: String, summary: String, decided: [String], open: [String]) {
+    if source.id == DemoNewThread.tripChat {
       return ("Harbour Lofts booking",
               "A hotel in Golvik near the harbour for next weekend. Harbour Lofts fits best: rooftop sauna, 4 min from the funicular, €210 a night.",
               ["Harbour Lofts over the other two options"],
               ["Book it for Sat–Mon, or look at the other two first"])
-    }
-    if source.id == DemoNewThread.tripChat {
-      return ("Бронь Harbour Lofts",
-              "Отель в Голвике у гавани на следующие выходные. Лучше всего подходит Harbour Lofts: сауна на крыше, 4 минуты до фуникулёра, €210 за ночь.",
-              ["Harbour Lofts, а не два других варианта"],
-              ["Забронировать на сб–пн или сначала посмотреть два других"])
     }
     let own = part.filter { !$0.fromBot && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     let first = own.first?.text ?? part.first { !$0.text.isEmpty }?.text ?? ""

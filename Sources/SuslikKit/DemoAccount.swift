@@ -97,11 +97,11 @@ extension DemoBackend {
 
   public func ttsInfo() async throws -> TTSInfo {
     TTSInfo(available: true, defaultVoice: "EXAVITQu4vr4xnSDxMaL", voices: [
-      .init(id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", gender: "female", description: "Warm, calm, clear", descriptionRu: "Тёплый, спокойный, чёткий"),
-      .init(id: "Xb7hH8MSUJpSbSDYk0k2", name: "Alice", gender: "female", description: "Confident, British", descriptionRu: "Уверенный, британский"),
-      .init(id: "pFZP5JQG7iQjIQuC4Bku", name: "Lily", gender: "female", description: "Soft, velvety", descriptionRu: "Мягкий, бархатный"),
-      .init(id: "nPczCjzI2devNBz1zQrb", name: "Brian", gender: "male", description: "Deep, steady", descriptionRu: "Низкий, ровный"),
-      .init(id: "onwK4e9ZLuTAKqWW03F9", name: "Daniel", gender: "male", description: "Measured, newsreader", descriptionRu: "Размеренный, дикторский"),
+      .init(id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", gender: "female", description: "Warm, calm, clear"),
+      .init(id: "Xb7hH8MSUJpSbSDYk0k2", name: "Alice", gender: "female", description: "Confident, British"),
+      .init(id: "pFZP5JQG7iQjIQuC4Bku", name: "Lily", gender: "female", description: "Soft, velvety"),
+      .init(id: "nPczCjzI2devNBz1zQrb", name: "Brian", gender: "male", description: "Deep, steady"),
+      .init(id: "onwK4e9ZLuTAKqWW03F9", name: "Daniel", gender: "male", description: "Measured, newsreader"),
     ], limits: .init(perRequest: 5_000, perDay: 40_000), usedToday: account.ttsUsed)
   }
 

@@ -246,7 +246,6 @@ private struct RunOnThisMacButton: View {
   var body: some View { Button("Run Suslik on This Mac…") { openWindow(id: "setup") } }
 }
 
-// feature: i18n.ru
 @main
 struct SuslikApp: App {
   @State private var model = AppModel()

@@ -487,7 +487,7 @@ final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
   func speak(_ text: String) {
     stop()
     let u = AVSpeechUtterance(string: text)
-    if let v = AVSpeechSynthesisVoice(language: Locale.current.language.languageCode?.identifier == "ru" ? "ru-RU" : nil) { u.voice = v }
+    if let v = AVSpeechSynthesisVoice(language: nil) { u.voice = v }
     speech.speak(u)
   }
 
@@ -509,8 +509,6 @@ private struct ReadAloudSettings: View {
   @State private var info: TTSInfo?
   @State private var loading = true
   @State private var error: String?
-
-  private var russian: Bool { Locale.current.language.languageCode?.identifier == "ru" }
 
   var body: some View {
     Form {
@@ -568,7 +566,7 @@ private struct ReadAloudSettings: View {
           .font(.title3).foregroundStyle(chosen ? Color.accentColor : .secondary)
         VStack(alignment: .leading, spacing: 1) {
           Text(v.name)
-          Text(v.about(russian: russian)).font(.caption).foregroundStyle(.secondary)
+          Text(v.description).font(.caption).foregroundStyle(.secondary)
         }
         Spacer()
         if player.loading == v.id { ProgressView().controlSize(.small) }

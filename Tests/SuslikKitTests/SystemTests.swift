@@ -114,8 +114,8 @@ import Testing
     let s = try JSONDecoder().decode(ServerSettings.self, from: Data(#"{"telegramMirror":{"available":true,"enabled":false}}"#.utf8))
     #expect(s.telegramMirror.available && !s.telegramMirror.enabled)
     #expect(try JSONDecoder().decode(ServerSettings.self, from: Data("{}".utf8)).telegramMirror.available == false)
-    let tts = try JSONDecoder().decode(TTSInfo.self, from: Data(#"{"available":true,"model":"m","defaultVoice":"v","voices":[{"id":"v","name":"Sarah","gender":"female","description":"Warm","descriptionRu":"Тёплый"}],"limits":{"perRequest":5000,"perDay":40000},"usedToday":1200}"#.utf8))
-    #expect(tts.voices[0].about(russian: true) == "Тёплый" && tts.voices[0].about(russian: false) == "Warm" && tts.usedToday == 1200)
+    let tts = try JSONDecoder().decode(TTSInfo.self, from: Data(#"{"available":true,"model":"m","defaultVoice":"v","voices":[{"id":"v","name":"Sarah","gender":"female","description":"Warm"}],"limits":{"perRequest":5000,"perDay":40000},"usedToday":1200}"#.utf8))
+    #expect(tts.voices[0].description == "Warm" && tts.usedToday == 1200)
   }
 
   @Test func diagnosticsOnlyWhenChanged() {

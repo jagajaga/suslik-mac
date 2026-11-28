@@ -3,9 +3,8 @@ import Testing
 @testable import Suslik
 @testable import SuslikKit
 
-/// Counts read right in both languages: "1 meeting", "2 meetings"; "1 встреча", "2 встречи", "5 встреч". A count in the
-/// app's own words goes through the string catalog (`String(localized: "\(n) meetings")`, `Text("\(n) meetings")`), whose
-/// entry varies by plural in English and Russian; English-only text (the demo's stand-in server data, log lines) says
+/// Counts read right: "1 meeting", "2 meetings". A count in the app's own words goes through the string catalog
+/// (`String(localized: "\(n) meetings")`, `Text("\(n) meetings")`), whose entry varies by plural; other text (the demo's stand-in server data, log lines) says
 /// it with EnglishCount. Found as "1 meetings" under a vault note's title.
 @Suite struct PluralGuardTests {
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -52,62 +51,49 @@ import Testing
     }
     #expect(seen > 40, "the scan found only \(seen) counts: is it still reading the sources?")
     #expect(raw.isEmpty, """
-      A count written straight into a string reads "1 meetings" and is never Russian. Say it through the catalog \
-      (String(localized: "\\(n) meetings")) or, for English-only text, EnglishCount.of(n, "meeting"):
+      A count written straight into a string reads "1 meetings". Say it through the catalog \
+      (String(localized: "\\(n) meetings")) or, for text outside it, EnglishCount.of(n, "meeting"):
       \(raw.joined(separator: "\n"))
       """)
     #expect(missing.isEmpty, "Not in Localizable.xcstrings (run scripts/strings.sh):\n\(missing.joined(separator: "\n"))")
   }
 
-  /// Every catalog entry where a count stands before a word varies by plural for that count, in English (one, other)
-  /// and in Russian (one, few, many), and its English singular is singular.
+  /// Every catalog entry where a count stands before a word varies by plural for that count (one, other), and its
+  /// singular is singular.
   @Test func catalogCountsVaryByPlural() throws {
     var wrong: [String] = []
     var counted = 0
     for (key, value) in Self.catalog {
       let locs = (value as? [String: Any])?["localizations"] as? [String: Any] ?? [:]
-      for lang in ["en", "ru"] {
-        let loc = locs[lang] as? [String: Any]
-        guard lang == "en" || loc != nil else { continue }
-        let form = Self.form(loc, key: lang == "en" ? key : nil)
-        for (arg, word) in Self.counts(in: form.text, lang: lang) {
-          counted += 1
-          let covered = form.subs.keys.contains(arg) || (form.plural != nil && Self.args(in: form.text).count == 1)
-          if !covered { wrong.append("\(lang) «\(key)»: argument \(arg) before «\(word)» does not vary by plural") }
-        }
-        // The forms themselves: the English "one" is singular; the Russian has all four.
-        for forms in Array(form.subs.values) + [form.plural].compactMap({ $0 }) {
-          if lang == "en", let one = forms["one"], !Self.counts(in: one, lang: "en").isEmpty {
-            wrong.append("en «\(key)»: the singular «\(one)» has a plural noun")
-          }
-          if lang == "ru", !["one", "few", "many", "other"].allSatisfy({ forms[$0] != nil }) { wrong.append("ru «\(key)»: missing plural forms \(forms.keys.sorted())") }
-        }
+      let form = Self.form(locs["en"] as? [String: Any], key: key)
+      for (arg, word) in Self.counts(in: form.text) {
+        counted += 1
+        let covered = form.subs.keys.contains(arg) || (form.plural != nil && Self.args(in: form.text).count == 1)
+        if !covered { wrong.append("«\(key)»: argument \(arg) before «\(word)» does not vary by plural") }
+      }
+      // The forms themselves: the "one" is singular.
+      for forms in Array(form.subs.values) + [form.plural].compactMap({ $0 }) {
+        if let one = forms["one"], !Self.counts(in: one).isEmpty { wrong.append("«\(key)»: the singular «\(one)» has a plural noun") }
       }
     }
     #expect(counted > 60)
     #expect(wrong.isEmpty, "\(wrong.sorted().joined(separator: "\n"))")
   }
 
-  /// The compiled catalog (the one Suslik.app carries) says them right: English and Russian forms for the numbers
-  /// each rule turns on, for a plain count and for one inside a sentence with two.
+  /// The compiled catalog (the one Suslik.app carries) says them right: the forms for the numbers each rule turns on,
+  /// for a plain count and for one inside a sentence with two.
   @Test func theCompiledCatalogSaysThemRight() throws {
-    let en = try Self.lproj("en"), ru = try Self.lproj("ru")
+    let en = try Self.lproj("en")
     func s(_ b: Bundle, _ lang: String, _ v: String.LocalizationValue) -> String { String(localized: v, bundle: b, locale: Locale(identifier: lang)) }
     let meetingsEn = [1: "1 meeting", 2: "2 meetings", 5: "5 meetings", 21: "21 meetings"]
-    let meetingsRu = [1: "1 встреча", 2: "2 встречи", 5: "5 встреч", 11: "11 встреч", 21: "21 встреча", 22: "22 встречи"]
     for (n, want) in meetingsEn { #expect(s(en, "en", "\(n) meetings") == want) }
-    for (n, want) in meetingsRu { #expect(s(ru, "ru", "\(n) meetings") == want) }
     #expect(s(en, "en", "\(1) meetings in \(1) places") == "1 meeting in 1 place")
     #expect(s(en, "en", "\(3) meetings in \(2) places") == "3 meetings in 2 places")
-    #expect(s(ru, "ru", "\(5) meetings in \(1) places") == "5 встреч в 1 месте")
-    #expect(s(ru, "ru", "\(2) meetings in \(3) places") == "2 встречи в 3 местах")
     #expect(s(en, "en", "Could not rename \(1) of \(1) chats") == "Could not rename 1 of 1 chat")
     #expect(s(en, "en", "Could not rename \(2) of \(5) chats") == "Could not rename 2 of 5 chats")
-    #expect(s(ru, "ru", "\(1) files didn't fit: a message holds up to \(20). Resend to send them as the next one")
-            == "1 файл не поместился: в сообщении не больше 20. Отправьте их снова следующим сообщением")
     #expect(s(en, "en", "\(1) files didn't fit: a message holds up to \(20). Resend to send them as the next one")
             == "1 file didn't fit: a message holds up to 20. Resend to send them as the next one")
-    #expect(s(en, "en", "\(1) steps") == "1 step" && s(ru, "ru", "\(5) steps") == "5 шагов")
+    #expect(s(en, "en", "\(1) steps") == "1 step" && s(en, "en", "\(5) steps") == "5 steps")
   }
 
   // MARK: reading the code
@@ -263,7 +249,11 @@ import Testing
 
   // MARK: reading the catalog
 
-  nonisolated(unsafe) static let catalog: [String: Any] = LiveQuickActionsTests.catalog
+  nonisolated(unsafe) static let catalog: [String: Any] = {
+    let url = root.appendingPathComponent("Sources/Suslik/Resources/Localizable.xcstrings")
+    let d = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    return d?["strings"] as? [String: Any] ?? [:]
+  }()
 
   /// A language's text: its format, its top-level plural forms, its substitutions (argument → forms).
   struct Form { var text: String; var plural: [String: String]?; var subs: [Int: [String: String]] }
@@ -292,9 +282,8 @@ import Testing
     return out
   }
 
-  /// The integer arguments a word follows: (argument, word). English: a counted noun, up to one word after
-  /// ("3 other voices"); Russian: any word but a unit ("3 ч", "5 дн.") or one that joins two numbers ("3 из 5").
-  static func counts(in format: String, lang: String) -> [(Int, String)] {
+  /// The integer arguments a counted noun follows, up to one word after ("3 other voices"): (argument, word).
+  static func counts(in format: String) -> [(Int, String)] {
     var out: [(Int, String)] = [], next = 1
     let spec = /%(?:(\d+)\$)?(#@\w+@|lld|ld|d|@|f|arg)( +[^\s%]+)?( +[^\s%]+)?/
     for m in format.replacingOccurrences(of: "%%", with: "").matches(of: spec) {
@@ -302,12 +291,7 @@ import Testing
       if m.output.1 == nil, m.output.2 != "arg" { next += 1 }
       guard ["lld", "ld", "d", "arg"].contains(String(m.output.2)) else { continue }
       let words = [m.output.3, m.output.4].compactMap { $0.map { $0.trimmingCharacters(in: .whitespaces) } }
-      if lang == "en" {
-        if let w = words.first(where: { nouns.contains($0.lowercased().trimmingCharacters(in: .letters.inverted)) }) { out.append((n, w)) }
-      } else if let w = words.first, w.unicodeScalars.first.map({ (0x400...0x4FF).contains($0.value) }) == true,
-                !w.hasSuffix("."), !["ч", "мин", "с", "МБ", "ГБ", "КБ", "×", "из", "или", "и"].contains(w.trimmingCharacters(in: .punctuationCharacters)) {
-        out.append((n, w))
-      }
+      if let w = words.first(where: { nouns.contains($0.lowercased().trimmingCharacters(in: .letters.inverted)) }) { out.append((n, w)) }
     }
     return out
   }

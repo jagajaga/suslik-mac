@@ -23,7 +23,7 @@ let package = Package(
     // adapters (Platform.swift). The iPhone app (iOS/) is a shell around them.
     .target(name: "SuslikUI", dependencies: ["SuslikKit"]),
     // The macOS app (SwiftUI).
-    // Localizable.xcstrings: English and Russian (scripts/strings-ru.py), copied into Suslik.app by scripts/bundle.sh.
+    // Localizable.xcstrings: English (scripts/strings.py), copied into Suslik.app by scripts/bundle.sh.
     .executableTarget(name: "Suslik", dependencies: ["SuslikKit", "SuslikUI", .product(name: "Sparkle", package: "Sparkle"),
                                                      .product(name: "TGUIKit", package: "TGUIKit")], resources: [.process("Resources")]),
     // End-to-end check of the client against a real gateway (a throwaway test account).

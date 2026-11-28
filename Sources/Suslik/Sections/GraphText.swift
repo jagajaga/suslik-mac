@@ -6,7 +6,7 @@ import SuslikUI
 /// The Graphs section's words in the system's language. The server's titles and details are English, so whatever
 /// can be said from the structured fields (counts, places, dates, kinds) is said here; the rest is shown as it came.
 enum GraphText {
-  /// A dot's label: "You", a meeting's day ("17 нояб."), else the server's short label.
+  /// A dot's label: "You", a meeting's day ("Nov 17"), else the server's short label.
   static func label(_ n: GraphNode) -> String {
     switch n.kind {
     case .you: return String(localized: "You")

@@ -1314,7 +1314,7 @@ enum TextContrast {
 }
 
 /// A call well under way for `--captures live` (as LiveTestSupport.sample in the tests): connected, two people, four
-/// lines, a quick action's answer, one with quotes and one still thinking; in Russian when the app is.
+/// lines, a quick action's answer, one with quotes and one still thinking.
 @MainActor
 enum LiveCaptureSample {
   /// A link to a gateway that never answers: the panel looks connected (its quick actions are enabled).
@@ -1331,12 +1331,11 @@ enum LiveCaptureSample {
   }
 
   static func call() -> LiveController {
-    let ru = Bundle.main.preferredLocalizations.first == "ru"
     let live = LiveController()
     live.client = LiveClient(transport: Silent())
     live.phase = .listening
     live.startedAt = Date().addingTimeInterval(-754)
-    live.language = ru ? "ru" : "en"
+    live.language = "en"
     live.source = "Zoom"
     live.event = LiveEventInfo(title: "Northwind pilot")
     live.people = [LivePerson(name: "Ann Lee", brief: "dm ×40"), LivePerson(name: "Bob Stone")]
@@ -1347,11 +1346,10 @@ enum LiveCaptureSample {
     ]
     live.answers = [
       LiveAnswer(id: "q2", question: LiveQuickAction.catchup.question, voice: false,
-                 text: ru ? "• Они предлагают пилот за 40 тысяч на три месяца, оплата вперёд [00:30]."
-                   : "• They offer the pilot at $40k for three months, paid upfront [00:30].",
+                 text: "• They offer the pilot at $40k for three months, paid upfront [00:30].",
                  state: "done", quotes: [LiveQuote(t: 30, speaker: .them, text: "Setup, training for twenty people and support. Payment upfront.")],
                  askedAt: 730, action: .catchup),
-      LiveAnswer(id: "q1", question: ru ? "Сколько стоит пилот?" : "How much is the pilot?", voice: true, text: "", state: "thinking", askedAt: 700),
+      LiveAnswer(id: "q1", question: "How much is the pilot?", voice: true, text: "", state: "thinking", askedAt: 700),
     ]
     return live
   }

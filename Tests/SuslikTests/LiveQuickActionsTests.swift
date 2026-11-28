@@ -55,7 +55,7 @@ import Testing
     #expect(Set(LiveQuickAction.grid) == Set(LiveQuickAction.allCases))
   }
 
-  /// Each button's title, grey detail and card question, in English; and the Russian the catalog has for each.
+  /// Each button's title, grey detail and card question.
   @Test func eachActionHasItsOwnWords() throws {
     let en: [LiveQuickAction: (String, String?, String)] = [
       .questions: ("Suggest questions", nil, "Suggest questions"),
@@ -69,13 +69,6 @@ import Testing
     }
     #expect(Set(LiveQuickAction.allCases.map(\.symbol)).count == 4)
     for a in LiveQuickAction.allCases { #expect(NSImage(systemSymbolName: a.symbol, accessibilityDescription: nil) != nil, "\(a.symbol)") }
-    let ru = Self.russian
-    #expect(ru("Suggest questions") == "Подсказать вопросы")
-    #expect(ru("Catch up") == "Что я пропустил" && ru("last 1 min") == "1 мин")
-    #expect(ru("Catch up (last 1 min)") == "Что я пропустил (последняя минута)")
-    #expect(ru("Summarize so far") == "Итоги на сейчас")
-    #expect(ru("Action items") == "Задачи")
-    for a in LiveQuickAction.allCases { #expect(ru(a.help) != nil, "no Russian for \(a.help)") }
   }
 
   /// Every button sends its own action with its label as the question, and the card that appears is that action's.
@@ -105,25 +98,6 @@ import Testing
     let fresh = LiveController()
     #expect(fresh.quick(.catchup) == nil as Task<Void, Never>?)
     #expect(gw.asks().isEmpty && live.answers.isEmpty)
-  }
-
-  // MARK: the catalog
-
-  nonisolated(unsafe) static let catalog: [String: Any] = {
-    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("Sources/Suslik/Resources/Localizable.xcstrings")
-    let d = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-    return d?["strings"] as? [String: Any] ?? [:]
-  }()
-
-  /// The Russian the string catalog has for [key].
-  nonisolated static func russian(_ key: String) -> String? {
-    ((((catalog[key] as? [String: Any])?["localizations"] as? [String: Any])?["ru"] as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String
-  }
-
-  /// The buttons' titles in Russian (tests have no localized bundle: the panel takes them through the environment).
-  nonisolated static func russianTitles(_ a: LiveQuickAction) -> (String, String?) {
-    (russian(a.title) ?? a.title, a.detail.map { russian($0) ?? $0 })
   }
 }
 

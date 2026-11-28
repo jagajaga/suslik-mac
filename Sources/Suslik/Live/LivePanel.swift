@@ -434,7 +434,7 @@ struct QuickActions: View {
   }
 
   private func title(_ a: LiveQuickAction, detail: Bool) -> Text {
-    let (t, d) = hooks?.titles?(a) ?? (a.title, a.detail)
+    let (t, d) = (a.title, a.detail)
     guard detail, let d else { return Text(verbatim: t) }
     // The glass's own grey (vibrant): AppKit's secondaryLabelColor was 2.6–3.8:1 on it.
     return Text(verbatim: t) + Text(verbatim: " " + d).foregroundStyle(.secondary)
@@ -506,12 +506,10 @@ enum QuickProbe: Equatable {
 
 /// Test hooks for the quick actions (nil in the app).
 final class QuickActionsHooks: Sendable {
-  /// Other titles: the Russian ones from the string catalog (tests have no localized bundle).
-  let titles: (@Sendable (LiveQuickAction) -> (String, String?))?
   /// Each button's frame and its title's shown and full heights.
   let probe: (@MainActor @Sendable (LiveQuickAction, QuickProbe) -> Void)?
-  init(titles: (@Sendable (LiveQuickAction) -> (String, String?))? = nil, probe: (@MainActor @Sendable (LiveQuickAction, QuickProbe) -> Void)? = nil) {
-    self.titles = titles; self.probe = probe
+  init(probe: (@MainActor @Sendable (LiveQuickAction, QuickProbe) -> Void)? = nil) {
+    self.probe = probe
   }
 }
 

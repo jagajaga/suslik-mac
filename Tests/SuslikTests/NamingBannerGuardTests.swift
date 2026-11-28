@@ -3,7 +3,7 @@ import Testing
 
 /// Naming progress (feature: meetings.voice_naming_progress) looks the same everywhere: every page that shows a voice
 /// change uses NamingBanners / NamingRowStatus (NamingUI.swift), none builds its own strip; and its counted words have
-/// Russian plural forms ("в 1 встрече / 3 встречах / 5 встречах").
+/// plural forms ("in 1 meeting / 3 meetings").
 @Suite struct NamingBannerGuardTests {
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -28,21 +28,17 @@ import Testing
     }
   }
 
-  @Test func russianPlurals() throws {
+  @Test func plurals() throws {
     let url = Self.root.appendingPathComponent("Sources/Suslik/Resources/Localizable.xcstrings")
     let strings = try #require((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["strings"] as? [String: Any])
-    for key in ["Updated in %lld meetings", "Compared with %lld other voices", "%lld similar voices",
-                "Also recognised %lld voices that were the same person", "Naming %lld voices"] {
-      let plural = ((((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?["ru"] as? [String: Any])?["variations"] as? [String: Any])?["plural"]
-        as? [String: Any]
-      #expect(Set(plural?.keys.map { $0 } ?? []) == ["one", "few", "many", "other"], "\(key) has no Russian plural forms")
-    }
-    func ru(_ key: String, _ form: String) -> String? {
-      let p = ((((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?["ru"] as? [String: Any])?["variations"] as? [String: Any])?["plural"]
+    func en(_ key: String, _ form: String) -> String? {
+      let p = ((((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?["en"] as? [String: Any])?["variations"] as? [String: Any])?["plural"]
       return (((p as? [String: Any])?[form] as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String
     }
-    #expect(ru("Updated in %lld meetings", "one") == "Обновлено в %lld встрече")
-    #expect(ru("Updated in %lld meetings", "few") == "Обновлено в %lld встречах")
-    #expect(ru("Updated in %lld meetings", "many") == "Обновлено в %lld встречах")
+    for key in ["Updated in %lld meetings", "Compared with %lld other voices", "%lld similar voices",
+                "Also recognised %lld voices that were the same person", "Naming %lld voices"] {
+      #expect(en(key, "one") != nil && en(key, "other") == key, "\(key) has no plural forms")
+    }
+    #expect(en("Updated in %lld meetings", "one") == "Updated in %lld meeting")
   }
 }

@@ -643,7 +643,7 @@ struct MentionPicker: View {
 }
 
 /// All, then a chip per type: the lit one says its name, the others are their icon (so they all fit in the picker's
-/// width in Russian too; MentionLayoutTests measures it).
+/// width; MentionLayoutTests measures it).
 struct MentionChips: View {
   let types: [String]
   let lit: String?

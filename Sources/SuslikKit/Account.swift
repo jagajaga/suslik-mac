@@ -109,9 +109,8 @@ public struct TTSInfo: Codable, Hashable, Sendable {
     public var name: String
     public var gender: String = ""
     public var description: String = ""
-    public var descriptionRu: String = ""
-    public init(id: String, name: String, gender: String = "", description: String = "", descriptionRu: String = "") {
-      self.id = id; self.name = name; self.gender = gender; self.description = description; self.descriptionRu = descriptionRu
+    public init(id: String, name: String, gender: String = "", description: String = "") {
+      self.id = id; self.name = name; self.gender = gender; self.description = description
     }
     public init(from d: Decoder) throws {
       let c = try d.container(keyedBy: CodingKeys.self)
@@ -119,10 +118,7 @@ public struct TTSInfo: Codable, Hashable, Sendable {
       name = (try? c.decode(String.self, forKey: .name)) ?? id
       gender = (try? c.decode(String.self, forKey: .gender)) ?? ""
       description = (try? c.decode(String.self, forKey: .description)) ?? ""
-      descriptionRu = (try? c.decode(String.self, forKey: .descriptionRu)) ?? ""
     }
-    /// The description in the system language.
-    public func about(russian: Bool) -> String { russian && !descriptionRu.isEmpty ? descriptionRu : description }
   }
   public struct Limits: Codable, Hashable, Sendable {
     public var perRequest: Int = 0

@@ -205,41 +205,32 @@ public struct TidyBlocked: Codable, Hashable, Sendable {
 }
 
 /// POST /api/v1/tidy/groups/:id/combine: the ticked chats, the folder it was opened in (the new chat goes there), what
-/// the owner agreed to, the app's language for the digests, and a key made once per tap (also the Idempotency-Key
-/// header: a tap sent twice makes one chat).
+/// the owner agreed to, and a key made once per tap (also the Idempotency-Key header: a tap sent twice makes one chat).
 public struct TidyCombineRequest: Sendable, Equatable {
   public var groupId: Int64
   public var chatIds: [Int64]
   public var folderId: Int64?
   public var confirm: [String]
-  public var lang: String
   public var clientKey: String
 
-  public init(groupId: Int64, chatIds: [Int64], folderId: Int64?, confirm: [String], lang: String, clientKey: String) {
-    self.groupId = groupId; self.chatIds = chatIds; self.folderId = folderId; self.confirm = confirm; self.lang = lang
-    self.clientKey = clientKey
+  public init(groupId: Int64, chatIds: [Int64], folderId: Int64?, confirm: [String], clientKey: String) {
+    self.groupId = groupId; self.chatIds = chatIds; self.folderId = folderId; self.confirm = confirm; self.clientKey = clientKey
   }
 
   /// The request for [group] with [checked] ticked: its chats in the group's order (held-back ones never), the tokens of
   /// the ticked chats the owner [confirmed], each once.
   public static func make(_ group: TidyGroup, checked: Set<Int64>, folderId: Int64?, confirmed: Set<String>,
-                          lang: String = TidyCombineRequest.appLanguage, clientKey: String = UUID().uuidString) -> TidyCombineRequest {
+                          clientKey: String = UUID().uuidString) -> TidyCombineRequest {
     let picked = group.chats.filter { checked.contains($0.id) && $0.selectable }
     var seen = Set<String>()
     let tokens = picked.flatMap(\.confirm).filter { confirmed.contains($0) && seen.insert($0).inserted }
-    return TidyCombineRequest(groupId: group.id, chatIds: picked.map(\.id), folderId: folderId, confirm: tokens, lang: lang, clientKey: clientKey)
-  }
-
-  /// "ru" when the app speaks Russian, else "en" (the digests' language).
-  public static var appLanguage: String {
-    let lang = Bundle.main.preferredLocalizations.first ?? Locale.current.language.languageCode?.identifier ?? "en"
-    return lang.hasPrefix("ru") ? "ru" : "en"
+    return TidyCombineRequest(groupId: group.id, chatIds: picked.map(\.id), folderId: folderId, confirm: tokens, clientKey: clientKey)
   }
 
   public var path: String { "api/v1/tidy/groups/\(groupId)/combine" }
 
   public var json: [String: Any] {
-    var body: [String: Any] = ["chatIds": chatIds, "confirm": confirm, "lang": lang, "clientKey": clientKey]
+    var body: [String: Any] = ["chatIds": chatIds, "confirm": confirm, "clientKey": clientKey]
     if let folderId { body["folderId"] = folderId }
     return body
   }

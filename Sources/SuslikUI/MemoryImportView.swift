@@ -216,9 +216,7 @@ public struct MemoryImportText {
     var style = Date.FormatStyle(locale: l, calendar: calendar, timeZone: tz, capitalizationContext: .middleOfSentence)
     if days == 0 && !startOfDay { return d.formatted(style.hour().minute()) }
     if days < 7 && !startOfDay {
-      // Inside a sentence: "до чт 19:00". The Mac's Russian data writes "Чт" whatever the context asks for.
-      let s = d.formatted(style.weekday(.abbreviated).hour().minute())
-      return l.language.languageCode == .russian ? s.prefix(1).lowercased() + s.dropFirst() : s
+      return d.formatted(style.weekday(.abbreviated).hour().minute())
     }
     style = style.day().month(.abbreviated)
     if calendar.component(.year, from: d) != calendar.component(.year, from: now) { style = style.year() }

@@ -229,7 +229,7 @@ public extension Freshness {
     }
   }
 
-  /// "Offline · updated just now / 5 min ago / 3 h ago / 2 days ago" (Russian: «Нет сети · обновлено 5 мин назад»).
+  /// "Offline · updated just now / 5 min ago / 3 h ago / 2 days ago".
   static func offlineText(age seconds: TimeInterval) -> String {
     let s = max(0, Int(seconds))
     if s < 60 { return String(localized: "Offline · updated just now") }

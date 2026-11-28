@@ -48,33 +48,25 @@ import Testing
     #expect(q("hi @Greg @an", tokens: [tok]) == "an")
   }
 
-  /// The types' names in English and Russian, read from the app's own strings (what the app's .lproj folders hold).
-  static let appNames: [String: [String]] = {
-    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/Suslik/Resources/Localizable.xcstrings")
-    let strings = (try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any])["strings"] as! [String: Any]
-    return MentionQuery.titleKeys.mapValues { key in
-      let ru = (((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?["ru"] as? [String: Any])?["stringUnit"] as? [String: Any]
-      return [key] + [ru?["value"] as? String].compactMap { $0 }
-    }
-  }()
+  /// The types' names, as the picker's chips show them.
+  static let appNames: [String: [String]] = MentionQuery.titleKeys.mapValues { [$0] }
 
   func split(_ q: String) -> (type: String?, text: String) { MentionQuery.split(q, names: Self.appNames) }
 
   @Test func typePrefixes() {
     #expect(split("meeting:kick") == ("meeting", "kick"))
     #expect(split("m:") == ("meeting", ""))
-    #expect(split("Встр: план") == ("meeting", "план"))
-    #expect(split("Встречи: план") == ("meeting", "план"))
+    #expect(split("Meet: plan") == ("meeting", "plan"))
+    #expect(split("Meetings: plan") == ("meeting", "plan"))
     #expect(split("p:greg") == ("person", "greg"))
-    #expect(split("папк:x").type == "folder")
-    #expect(split("входящие:").type == "inbox")
+    #expect(split("fold:x").type == "folder")
+    #expect(split("inbox:").type == "inbox")
     #expect(split("10:30").type == nil)
     #expect(split("greg") == (nil, "greg"))
   }
 
-  /// A type is its id or the start of its own name (either language), never a list of other words for it.
+  /// A type is its id or the start of its own name, never a list of other words for it.
   @Test func aPrefixIsTheStartOfTheTypesOwnName() {
-    #expect(Self.appNames.values.allSatisfy { $0.count == 2 })  // English and Russian
     for (t, names) in Self.appNames {
       #expect(MentionQuery.type(t, names: Self.appNames) == t)
       for n in names {
@@ -83,11 +75,9 @@ import Testing
       }
     }
     #expect(MentionQuery.type("f", names: Self.appNames) == nil)  // Files or Folders
-    #expect(MentionQuery.type("в", names: Self.appNames) == nil)  // Встречи or Входящие
     #expect(MentionQuery.type("fo", names: Self.appNames) == "folder")
-    #expect(MentionQuery.type("встреча", names: Self.appNames) == nil)  // not the start of "Встречи"
+    #expect(MentionQuery.type("meeting2", names: Self.appNames) == nil)  // not the start of "Meetings"
     #expect(MentionQuery.type("call", names: Self.appNames) == nil)
-    // Without the app's .lproj folders (here): the English names.
     #expect(MentionQuery.type("meet") == "meeting")
   }
 }

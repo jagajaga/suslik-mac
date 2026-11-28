@@ -25,20 +25,18 @@ public struct ThreadAutomation: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-/// POST /api/v1/chats/:id/continue: from [fromMessageId] on, the app's language for the digest, and a key made once
-/// per click (also the Idempotency-Key header: a click sent twice makes one chat).
+/// POST /api/v1/chats/:id/continue: from [fromMessageId] on, and a key made once per click (also the Idempotency-Key header: a click sent twice makes one chat).
 public struct ContinueRequest: Sendable, Equatable {
   public var chatId: Int64
   public var fromMessageId: Int64
-  public var lang: String
   public var clientKey: String
 
-  public init(chatId: Int64, fromMessageId: Int64, lang: String = TidyCombineRequest.appLanguage, clientKey: String = UUID().uuidString) {
-    self.chatId = chatId; self.fromMessageId = fromMessageId; self.lang = lang; self.clientKey = clientKey
+  public init(chatId: Int64, fromMessageId: Int64, clientKey: String = UUID().uuidString) {
+    self.chatId = chatId; self.fromMessageId = fromMessageId; self.clientKey = clientKey
   }
 
   public var path: String { "api/v1/chats/\(chatId)/continue" }
-  public var json: [String: Any] { ["fromMessageId": fromMessageId, "lang": lang, "clientKey": clientKey] }
+  public var json: [String: Any] { ["fromMessageId": fromMessageId, "clientKey": clientKey] }
 }
 
 /// What the server answers a continue with: the new chat (to open), the chat it continues, and the automations bound to
