@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory settings connections}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory settings connections google-setup}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -72,6 +72,8 @@ for d in $DEVICES; do
       extra=(); scr="$s"; case "$s" in *-end) scr="${s%-end}"; extra=(-scroll end);; esac
       xcrun simctl launch "$udid" "$BUNDLE" -demo -screen "$scr" -appearance "$look" ${extra[@]+"${extra[@]}"} >/dev/null
       sleep 4
+      # A sheet the screen opens by itself (the guided Google setup) is still sliding up after 4 s on the small iPhone.
+      if [ "$s" = google-setup ]; then sleep 2; fi
       xcrun simctl io "$udid" screenshot --type=png "$OUT/$size-$look-$s.png" >/dev/null
       echo "$size $look $s"
     done

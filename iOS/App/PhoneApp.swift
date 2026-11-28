@@ -3,8 +3,9 @@ import SuslikKit
 import SuslikUI
 
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
-/// <chats|chat|memory|settings|connections|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|tidy-combining|
-/// tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|newthread-move|newthread|newthread-source|newthread-offline>`
+/// <chats|chat|memory|settings|connections|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
+/// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
+/// newthread-move|newthread|newthread-source|newthread-offline>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look.
 struct PhoneLaunch {
   let demo: Bool
@@ -137,6 +138,9 @@ final class PhoneModel: SignInModel {
   /// shares with Files; a chat in Chats. Never handed back to the system.
   func handle(_ url: URL) {
     if let link = PairLink(string: url.absoluteString) { receive(link); return }
+    // Google's "Back to Suslik" (the server's page after Link account) and suslik://settings/google-setup: the guided
+    // setup, which is still open when he comes back from the browser.
+    if url.scheme == "suslik", url.host() == "settings", url.path() == "/google-setup", store != nil { GoogleSetupRouter.shared.open() }
     guard let store else { return }
     switch SuslikLink(url) {
     case .workspace(let p)?: openDocument(.workspace(p), backend: store.backend)

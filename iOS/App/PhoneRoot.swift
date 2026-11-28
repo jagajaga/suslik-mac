@@ -28,11 +28,12 @@ struct PhoneRoot: View {
     self.store = store
     let screen = PhoneLaunch.current.screen ?? ""
     _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" ? .meetings : .chats)
-    let place = PhonePlace(rawValue: screen == "connections" ? "settings" : screen)
+    let connections = screen == "connections" || screen == "google-setup"
+    let place = PhonePlace(rawValue: connections ? "settings" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
-    if screen == "connections" { path.append(SettingsPage.connections) }
+    if connections { path.append(SettingsPage.connections) }
     _menuPath = State(initialValue: path)
   }
 
@@ -80,6 +81,18 @@ struct PhoneRoot: View {
       model.chatRequest = nil; menu = false; tab = .chats; chatPath = [id]
     }
     .task {
+      // feature: connect.google_setup
+      // The guided Google setup lives on Settings ▸ Connections (shared ConnectionsSettings, which shows it as a sheet):
+      // whoever asks for it (Memory's Set Up Google…, Google's "Back to Suslik" link) gets that page in the menu.
+      let path = $menuPath, shown = $menu
+      GoogleSetupRouter.shared.show = {
+        var p = NavigationPath()
+        p.append(PhonePlace.settings)
+        p.append(SettingsPage.connections)
+        path.wrappedValue = p
+        shown.wrappedValue = true
+      }
+      if PhoneLaunch.current.screen == "google-setup" { GoogleSetupRouter.shared.open() }
       // The captures open a chat straight away (the demo's first).
       if PhoneLaunch.current.screen == "chat" {
         for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }

@@ -73,8 +73,8 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
   /// next to an action "Cancel" unless given ("Close" next to Start Again, once a sign-in failed).
   public var closeTitle: String?
   public let close: () -> Void
-  /// A step-by-step sheet's way back (its title and what it does): left of the buttons on the Mac, in the bar's
-  /// leading side on the iPhone.
+  /// A step-by-step sheet's way back (its title and what it does): left of the buttons on the Mac, in the bottom bar on
+  /// the iPhone.
   public var back: (String, () -> Void)?
   @ViewBuilder public var content: Content
   public var pinned: Pinned?
@@ -99,7 +99,9 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        if let back { ToolbarItem(placement: .navigation) { Button(back.0, action: back.1) } }
+        // At the bottom: the bar's top holds Close, the title and the action, and a small iPhone has no room for a
+        // fourth (the guided Google setup's step titles were cut on the iPhone SE).
+        if let back { ToolbarItem(placement: .bottomBar) { Button(back.0, action: back.1) } }
         if let action {
           ToolbarItem(placement: .cancellationAction) { Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close) }
           ToolbarItem(placement: .confirmationAction) { Button(action, action: act).disabled(!canAct) }
