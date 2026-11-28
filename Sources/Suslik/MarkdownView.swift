@@ -320,23 +320,49 @@ enum ChatPictures {
     }
   }
 
+  /// Drops every picture the cache holds, as it may do itself at any time (memory pressure, other pictures crowding it).
+  /// Tests.
+  @MainActor static func evict() { memory.removeAllObjects() }
+
+  /// The composers' pictures, by chat, held until they leave the composer (sent or taken out). The cache may drop any
+  /// picture at any time (memory pressure, other pictures crowding it), and these are decoded once: one dropped before
+  /// Send was missing from the bubble's first frame (aComposerPictureIsInTheBubblesFirstFrame on a busy CI Mac).
+  @MainActor private static var held: [Int64: [NSString: NSImage]] = [:]
+  /// The pictures each chat's composer has now, decoded or not yet.
+  @MainActor private static var wanted: [Int64: Set<NSString>] = [:]
+
+  @MainActor private static func kept(_ k: NSString) -> NSImage? {
+    memory.object(forKey: k) ?? held.values.lazy.compactMap { $0[k] }.first
+  }
+
   /// What is decoded already for [source]: its own picture, or else (a sent one) this Mac's file it was sent from.
   @MainActor static func cached(_ source: PictureSource) -> (image: NSImage?, own: Bool) {
-    if let img = memory.object(forKey: key(source)) { return (img, true) }
-    if case .server(_, let sentFrom?) = source, let img = memory.object(forKey: key(.local(path: sentFrom))) { return (img, false) }
+    if let img = kept(key(source)) { return (img, true) }
+    if case .server(_, let sentFrom?) = source, let img = kept(key(.local(path: sentFrom))) { return (img, false) }
     return (nil, false)
   }
 
-  /// Files about to be sent (the composer's): their pictures decoded now, ready for the waiting bubble.
-  @MainActor static func prepare(_ files: [URL]) {
-    for f in files where Mime.of(f).hasPrefix("image/") && memory.object(forKey: key(.local(path: f.path))) == nil {
-      Task { _ = await load(f, key: .local(path: f.path)) }
+  /// [chat]'s composer holds [files] now: their pictures decoded, ready for the waiting bubble, and held until they are
+  /// no longer in it.
+  @MainActor static func prepare(_ files: [URL], chat: Int64) {
+    let pictures = files.filter { Mime.of($0).hasPrefix("image/") }
+    let keys = Set(pictures.map { key(.local(path: $0.path)) })
+    wanted[chat] = keys.isEmpty ? nil : keys
+    held[chat] = held[chat]?.filter { keys.contains($0.key) }
+    if held[chat]?.isEmpty == true { held[chat] = nil }
+    for f in pictures {
+      let k = key(.local(path: f.path))
+      if let img = kept(k) { held[chat, default: [:]][k] = img; continue }
+      Task {
+        guard let img = await load(f, key: .local(path: f.path)), wanted[chat]?.contains(k) == true else { return }
+        held[chat, default: [:]][k] = img
+      }
     }
   }
 
   /// [url]'s picture for [key], decoded off the main thread at the size it is drawn, then kept.
   @MainActor static func load(_ url: URL, key source: PictureSource) async -> NSImage? {
-    if let img = memory.object(forKey: key(source)) { return img }
+    if let img = kept(key(source)) { return img }
     let scale = scale
     guard let d = await Task.detached(priority: .userInitiated, operation: { decode(url, scale: scale) }).value else { return nil }
     let img = image(d, scale: scale)

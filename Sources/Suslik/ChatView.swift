@@ -211,7 +211,7 @@ struct ChatView: View {
     .onDrop(of: FileDrop.types, delegate: FileDrop(targeted: $dropTargeted) { takeIn($0) })
     // Pictures put in the composer (pasted, dropped, picked) are decoded while he writes: the bubble Send makes draws
     // them in its first frame.
-    .onChange(of: files) { _, now in ChatPictures.prepare(now) }
+    .onChange(of: files) { _, now in ChatPictures.prepare(now, chat: chat.id) }
   }
 
   /// The messages: TGUIKit's TableView (ChatList/), scrolling under the composer's glass.

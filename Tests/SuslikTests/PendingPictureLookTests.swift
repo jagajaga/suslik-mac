@@ -148,7 +148,9 @@ import SuslikKit
   /// Send makes has it in its very first frame.
   @Test(arguments: [760, 1400] as [CGFloat]) func aComposerPictureIsInTheBubblesFirstFrame(width: CGFloat) async throws {
     let file = try PendingPictureLookTests.picture("Pasted Image 2026-11-23 at 10.00.0\(Int(width)).png", width: 1440, height: 2971)
-    ChatPictures.prepare([file])
+    let composer = -Int64(width)   // its own composer: the two widths may run at once
+    ChatPictures.prepare([file], chat: composer)
+    defer { ChatPictures.prepare([], chat: composer) }
     await until("the composer's picture decoded") { ChatPictures.cached(.local(path: file.path)).image != nil }
     let h = ChatListTests.Harness(width: width, height: 900)
     var p = PendingSend(chatId: 101, text: "")
@@ -157,6 +159,25 @@ import SuslikKit
     let first = try picture(h)
     #expect(first.colourful > 0.5, "\(Int(width)): the first frame has no picture (\(first.colourful))")
     #expect(first.rect.height == 640, "\(Int(width)): \(first.rect)")
+  }
+
+  /// The cache may drop any picture at any time (memory pressure, other pictures crowding it: CI, where other suites
+  /// decode theirs in the same process). The composer's waits for its bubble: decoded once, it must stay until sent.
+  @Test func aComposerPictureOutlastsTheCacheDroppingIt() async throws {
+    let file = try PendingPictureLookTests.picture("Pasted Image 2026-11-23 at 10.00.99.png", width: 1440, height: 2971)
+    ChatPictures.prepare([file], chat: -99)
+    await until("the composer's picture decoded") { ChatPictures.cached(.local(path: file.path)).image != nil }
+    ChatPictures.evict()
+    #expect(ChatPictures.cached(.local(path: file.path)).image != nil, "dropped while the composer holds it")
+    let h = ChatListTests.Harness(width: 760, height: 900)
+    var p = PendingSend(chatId: 101, text: "")
+    p.uploads = [file.path]
+    await h.show([p.localMessage], request: ScrollRequest(message: nil, animated: false))
+    #expect(try picture(h).colourful > 0.5, "the first frame has no picture")
+    // Sent, or taken out of the composer: no longer held.
+    ChatPictures.prepare([], chat: -99)
+    ChatPictures.evict()
+    #expect(ChatPictures.cached(.local(path: file.path)).image == nil, "still held after the composer let it go")
   }
 
   // MARK: rendering
