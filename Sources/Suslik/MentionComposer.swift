@@ -435,12 +435,15 @@ struct ComposerField: NSViewRepresentable {
     }
 
     /// Screenshot runs: [s] typed a key at a time, each on a turn of the run loop of its own as from the keyboard.
+    /// Only into a field on screen: a closed window's chat view is torn down on a later turn of the run loop (on a busy
+    /// Mac, in the next test), and until then it took the typing meant for the chat shown, picked from its own picker
+    /// and sent, and its picker reported over the one shown (MentionLayoutTests, aClosedChatViewTakesNoTyping).
     func type(_ s: String) {
-      guard let tv = view, tv.window != nil else { return }
+      guard let tv = view, tv.window?.isVisible == true else { return }
       tv.window?.makeFirstResponder(tv)
       for (i, ch) in s.enumerated() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04 * Double(i)) { [weak self] in
-          guard let self, let tv = self.view else { return }
+          guard let self, let tv = self.view, tv.window?.isVisible == true else { return }
           if ch == "⏎" { if !self.command(#selector(NSResponder.insertNewline(_:))) { tv.insertNewline(nil) } }
           else { tv.insertText(String(ch), replacementRange: tv.selectedRange()) }
           Screenshots.log("mention: typed \(ch) text=\(tv.string.debugDescription) picker=\(self.parent.picker.isOpen) query=\(self.parent.picker.query ?? "-") items=\(self.parent.picker.items.count) loading=\(self.parent.picker.loading)")

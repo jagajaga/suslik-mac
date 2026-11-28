@@ -317,6 +317,42 @@ import Testing
 
   /// The same in the whole window (sidebar, list, chat), after a long message was sent in that chat, as the Looks run
   /// does it: the picker must stay open.
+  /// A chat view whose window was closed lives on until a later turn of the run loop: on a busy Mac into the next test,
+  /// which then typed into both. The closed one picked from its own picker, sent, and its picker's answer stood in for
+  /// the shown one's (pickAndSendInTheChatView sent "and the @Kick-off meeting" alone; thePickerInTheChatView was
+  /// "never laid out"). Here it is kept alive on purpose: only the chat on screen takes the typing.
+  @Test func aClosedChatViewTakesNoTyping() async throws {
+    func chatWindow(_ size: CGSize) async throws -> (store: Store, window: NSWindow, host: NSView) {
+      let store = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))
+      await store.refresh()
+      let chat = try #require(store.chat(104))
+      var inspector: InspectorTarget? = nil
+      let view = ChatView(store: store, chat: chat, inspector: Binding(get: { inspector }, set: { inspector = $0 })).frame(width: size.width, height: size.height)
+      let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+      w.isReleasedWhenClosed = false
+      let host = NSHostingView(rootView: view)
+      w.contentView = host
+      w.makeKeyAndOrderFront(nil)
+      await until("the composer in the window") { Self.composerReady(host) }
+      return (store, w, host)
+    }
+    let closed = try await chatWindow(CGSize(width: 900, height: 330))
+    closed.window.close()
+    let shown = try await chatWindow(CGSize(width: 760, height: 560))
+    NotificationCenter.default.post(name: .suslikDemoType, object: "Prep me for @fairw")
+    await until("typed into the chat shown") { shown.store.drafts[104]?.text == "Prep me for @fairw" }
+    await until("its picker's answer") { MentionPickerHost.lastAnswer.query == "|fairw" }
+    // Typed a key per turn of the run loop into both alike: by now the closed one would have it all.
+    #expect((closed.store.drafts[104]?.text ?? "") == "", "the closed chat took the typing")
+    NotificationCenter.default.post(name: .suslikDemoType, object: "⏎")
+    await until("the name picked") { shown.store.drafts[104]?.text.contains("@Marcus Fairweather") == true }
+    NotificationCenter.default.post(name: .suslikDemoType, object: "⏎")
+    await until("sent from the chat shown") { shown.store.messages[104]?.last { !$0.fromBot }?.text == "Prep me for @Marcus Fairweather" }
+    #expect(closed.store.messages[104]?.contains { !$0.fromBot && $0.text.contains("Marcus") } != true, "the closed chat sent")
+    shown.window.close()
+    withExtendedLifetime(closed) {}
+  }
+
   @Test(arguments: [CGSize(width: 1180, height: 780), CGSize(width: 900, height: 640)])
   func thePickerInTheWindow(_ size: CGSize) async throws {
     let log = FileManager.default.temporaryDirectory.appendingPathComponent("mention-root-\(UUID().uuidString).txt")
