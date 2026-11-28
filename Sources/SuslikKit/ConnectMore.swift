@@ -14,22 +14,40 @@ public struct MoreConnections: Hashable, Sendable {
   /// His own MCP servers can be added (`customWhy` says why not, otherwise).
   public var customAvailable: Bool
   public var customWhy: String
+  /// Connectors the assistant (or he) proposed, waiting for his signed approval (spec §5); [] from a server without
+  /// the connector framework.
+  public var proposals: [ConnectorProposal.Pending]
 
-  public init(connectors: [MoreConnector], custom: [CustomServer] = [], customAvailable: Bool = false, customWhy: String = "") {
+  public init(connectors: [MoreConnector], custom: [CustomServer] = [], customAvailable: Bool = false, customWhy: String = "",
+              proposals: [ConnectorProposal.Pending] = []) {
     self.connectors = connectors; self.custom = custom; self.customAvailable = customAvailable; self.customWhy = customWhy
+    self.proposals = proposals
   }
 
   init?(_ j: J) {
     guard j.v is [String: Any] else { return nil }
     self.init(connectors: j["connectors"].array.compactMap(MoreConnector.init), custom: j["custom"].array.compactMap(CustomServer.init),
-              customAvailable: j["customAvailable"].bool ?? false, customWhy: j["customWhy"].string)
+              customAvailable: j["customAvailable"].bool ?? false, customWhy: j["customWhy"].string,
+              proposals: j["proposals"].array.compactMap(ConnectorProposal.Pending.init))
   }
 
   public subscript(_ id: String) -> MoreConnector? { connectors.first { $0.id == id } }
 
-  /// The ones he has done something with (connected, waiting for him, failed): Settings ▸ Connections lists these;
-  /// the rest are in the catalog.
-  public var touched: [MoreConnector] { connectors.filter { $0.state == .connected || $0.state == .waiting || $0.state == .failed || !$0.accounts.isEmpty } }
+  /// The ones he has done something with (connected, waiting for him, failed, his own, switched off, asking to sign
+  /// in again): Settings ▸ Connections' "Your Connectors" lists these; the rest are in the catalog.
+  public var touched: [MoreConnector] {
+    connectors.filter {
+      $0.state == .connected || $0.state == .waiting || $0.state == .failed || !$0.accounts.isEmpty || $0.source == .custom || $0.needsSignin
+        || $0.on == false
+    }
+  }
+
+  /// The catalog's connectors (everyone's), as the server orders them; his own are apart.
+  public var catalog: [MoreConnector] { connectors.filter { $0.source != .custom } }
+  /// His own connectors (approved custom definitions).
+  public var own: [MoreConnector] { connectors.filter { $0.source == .custom } }
+  /// A proposal waiting for him, by id.
+  public func proposal(_ id: String) -> ConnectorProposal.Pending? { proposals.first { $0.id == id } }
 }
 
 /// One connector of the catalog (`Connector`).
@@ -84,6 +102,68 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
     public init(title: String, url: URL) { self.title = title; self.url = url }
   }
 
+  /// Where a connector comes from (spec §10): the catalog everyone has, or his own approved definition.
+  public enum Source: String, Sendable { case catalog, custom }
+
+  /// One way to sign in, in the order the sheet offers them (spec §3 `auth[]`).
+  public struct Auth: Hashable, Sendable, Identifiable {
+    /// oauth2: the service's sign-in page in the browser; token: a pasted token; form: the connector's fields
+    /// (Garmin's email and password); none: nothing to give. A kind this app does not know yet is left out.
+    public enum Kind: String, Sendable { case oauth2, token, form, none }
+    public var kind: Kind
+    /// What the server calls it ("Sign in with Oura", "Use a personal token").
+    public var label: String
+    /// kind token: its one field (name `token`, secure).
+    public var field: Field?
+    public var id: String { kind.rawValue }
+
+    public init(kind: Kind, label: String, field: Field? = nil) {
+      self.kind = kind; self.label = label
+      self.field = kind == .token ? (field ?? Self.tokenField(label: "", pattern: "")) : nil
+    }
+
+    init?(_ j: J) {
+      guard let kind = Kind(rawValue: j["kind"].string) else { return nil }
+      let f = j["field"]
+      self.init(kind: kind, label: j["label"].str ?? "",
+                field: kind == .token ? Self.tokenField(label: f["label"].string, pattern: f["pattern"].string, placeholder: f["placeholder"].string,
+                                                        hint: f["hint"].string) : nil)
+    }
+
+    /// The token's secure field: what the server calls it, else "Personal access token".
+    static func tokenField(label: String, pattern: String, placeholder: String = "", hint: String = "") -> Field {
+      Field(name: "token", label: label.isEmpty ? String(localized: "Personal access token") : label, secret: true, placeholder: placeholder,
+            pattern: pattern, hint: hint)
+    }
+  }
+
+  /// Its memory (spec §8): off until he turns it on; what is in memory, and what is fetched and ready to import.
+  public struct Memory: Hashable, Sendable {
+    public var on: Bool
+    /// Episodes in memory.
+    public var episodes: Int
+    /// Fetched and ready to import (days, entries), counted by the server.
+    public var ready: Int
+    public init(on: Bool, episodes: Int = 0, ready: Int = 0) { self.on = on; self.episodes = episodes; self.ready = ready }
+    init?(_ j: J) {
+      guard j.v is [String: Any] else { return nil }
+      self.init(on: j["on"].bool ?? false, episodes: max(0, j["episodes"].int ?? 0), ready: max(0, j["ready"].int ?? 0))
+    }
+  }
+
+  /// Its last fetch, in the server's words ("3 requests to api.ouraring.com").
+  public struct Run: Hashable, Sendable {
+    public var at: TimeInterval?
+    public var ok: Bool
+    public var message: String
+    public init(at: TimeInterval?, ok: Bool = true, message: String = "") { self.at = at; self.ok = ok; self.message = message }
+    init?(_ j: J) {
+      if let s = j.str { self.init(at: nil, message: s); return }
+      guard j.v is [String: Any], j["at"].double != nil || j["message"].str != nil else { return nil }
+      self.init(at: j["at"].double, ok: j["ok"].bool ?? true, message: j["message"].string)
+    }
+  }
+
   public var id: String
   public var title: String
   /// One line: what it adds.
@@ -102,14 +182,30 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
   public var link: Link?
   /// kind keys: the keys still missing, for Settings ▸ Secrets.
   public var needsKeys: [Connection.NeededKey]
+  // The connector framework's fields (spec §10); nil / empty / false from an older server.
+  public var source: Source?
+  public var auth: [Auth]
+  /// Switched on (nil: the server does not say; it runs when connected).
+  public var on: Bool?
+  public var memory: Memory?
+  public var lastRun: Run?
+  /// Its sign-in expired: he signs in again.
+  public var needsSignin: Bool
+  /// What it does, in the server's plain words (built from its definition).
+  public var summary: ConnectorSummary?
+  /// His own connector: the digest of what is installed (`connector.on` signs it).
+  public var digest: String
 
   public init(id: String, title: String, blurb: String = "", reads: String = "", kind: Kind = .form, state: State = .off, detail: String = "",
               accounts: [Account] = [], multiple: Bool = false, fields: [Field] = [], steps: [String] = [], link: Link? = nil,
-              needsKeys: [Connection.NeededKey] = []) {
+              needsKeys: [Connection.NeededKey] = [], source: Source? = nil, auth: [Auth] = [], on: Bool? = nil, memory: Memory? = nil,
+              lastRun: Run? = nil, needsSignin: Bool = false, summary: ConnectorSummary? = nil, digest: String = "") {
     let names = Dictionary(needsKeys.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     self.id = id; self.title = title; self.blurb = blurb; self.reads = reads; self.kind = kind; self.state = state
     self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
     self.accounts = accounts; self.multiple = multiple; self.fields = fields; self.steps = steps; self.link = link; self.needsKeys = needsKeys
+    self.source = source; self.auth = auth; self.on = on; self.memory = memory; self.lastRun = lastRun; self.needsSignin = needsSignin
+    self.summary = summary; self.digest = digest
   }
 
   init?(_ j: J) {
@@ -126,7 +222,10 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
                 return label.isEmpty && name.isEmpty ? nil : Account(label: label, name: name.isEmpty ? label : name)
               },
               multiple: j["multiple"].bool ?? false, fields: fields, steps: j["steps"].array.compactMap(\.str), link: link,
-              needsKeys: j["needsKeys"].array.compactMap { k in k["key"].str.map { Connection.NeededKey(key: $0, label: k["label"].string) } })
+              needsKeys: j["needsKeys"].array.compactMap { k in k["key"].str.map { Connection.NeededKey(key: $0, label: k["label"].string) } },
+              source: Source(rawValue: j["source"].string), auth: j["auth"].array.compactMap(Auth.init), on: j["on"].bool,
+              memory: Memory(j["memory"]), lastRun: Run(j["lastRun"]), needsSignin: j["needsSignin"].bool ?? false,
+              summary: ConnectorSummary(j["summary"]), digest: j["digest"].string)
   }
 
   public static func parse(_ d: Data) throws -> MoreConnector {
@@ -134,10 +233,31 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
     return c
   }
 
-  /// Connect (or connect another account) is offered: a form that is not connected yet, or takes another account.
+  /// Connect (or connect another account) is offered: a form that is not connected yet, or takes another account; a
+  /// framework connector with a way to sign in, not connected yet or asking to sign in again.
   public var connectable: Bool {
-    kind == .form && !fields.isEmpty && state != .unavailable && (state != .connected || multiple)
+    guard state != .unavailable else { return false }
+    if !auth.isEmpty { return state != .connected || needsSignin || multiple }
+    return kind == .form && !fields.isEmpty && (state != .connected || multiple)
   }
+
+  /// The ways to sign in the sheet offers, in order: the server's `auth`, else (an older server) its form.
+  public var ways: [Auth] {
+    if !auth.isEmpty { return auth }
+    return kind == .form && !fields.isEmpty ? [Auth(kind: .form, label: "")] : []
+  }
+
+  /// What its sheet's Connect sends for [way]: the token's one field, or the form's.
+  public func fields(for way: Auth) -> [Field] {
+    switch way.kind {
+    case .token: way.field.map { [$0] } ?? []
+    case .form: fields
+    case .oauth2, .none: []
+    }
+  }
+
+  /// His own connector, switched off: it fetches nothing until he turns it on again (signed).
+  public var off: Bool { on == false }
 }
 
 /// One of his own MCP servers (`Custom`): the header's name only; its value never comes back.
@@ -202,6 +322,12 @@ public extension SectionsBackend {
                                                    body: JSONBody.data(["values": values])))
   }
 
+  /// A pasted personal token (`POST /api/v1/connect/more/:id/token`): checked against its field's pattern, then sealed by the
+  /// server; never answered back.
+  func connectMoreToken(_ id: String, token: String) async throws -> MoreConnector {
+    try MoreConnector.parse(try await sectionsData("POST", "api/v1/connect/more/\(Self.moreId(id))/token", query: [], body: JSONBody.data(["token": token])))
+  }
+
   /// Disconnects [account] of [id] (all of it when nil).
   func disconnectMore(_ id: String, account: String?) async throws -> MoreConnector {
     try MoreConnector.parse(try await sectionsData("DELETE", "api/v1/connect/more/\(Self.moreId(id))",
@@ -218,8 +344,37 @@ public extension SectionsBackend {
     _ = try await sectionsData("DELETE", "api/v1/connect/custom/\(Self.moreId(id))", query: [], body: nil)
   }
 
+  /// Sign in with the service's page (oauth2): the address to open in the browser; the server's callback finishes it.
+  func connectorSignInPage(_ id: String) async throws -> URL {
+    let j = try J.parse(try await sectionsData("POST", "api/v1/connect/more/\(Self.moreId(id))/oauth", query: [], body: JSONBody.data([:])))
+    guard let u = j["url"].str.flatMap(URL.init(string:)), u.scheme?.lowercased() == "https" else {
+      throw GatewayError(status: 500, message: "The server's answer could not be read")
+    }
+    return u
+  }
+
+  /// Switches [id] off (unsigned: it only takes power away). Turning it on again is a signed `connector.on`.
+  func switchConnectorOff(_ id: String) async throws -> MoreConnector {
+    try MoreConnector.parse(try await sectionsData("PUT", "api/v1/connect/more/\(Self.moreId(id))", query: [], body: JSONBody.data(["on": false])))
+  }
+
+  /// Its memory on or off (`PUT /api/v1/connect/more/:id {memory}`): on, what it fetched goes into memory under the cap.
+  func setConnectorMemory(_ id: String, on: Bool) async throws {
+    _ = try await sectionsData("PUT", "api/v1/connect/more/\(Self.moreId(id))", query: [], body: JSONBody.data(["memory": on]))
+  }
+
+  /// A proposal in full: the server's summary of it, its digest (what Approve signs), the definition and its script.
+  func connectorProposal(_ id: String) async throws -> ConnectorProposal {
+    try ConnectorProposal.parse(try await sectionsData("GET", "api/v1/connect/proposals/\(Self.moreId(id))", query: [], body: nil))
+  }
+
+  /// Rejects a proposal (unsigned: nothing runs).
+  func rejectConnectorProposal(_ id: String) async throws {
+    _ = try await sectionsData("DELETE", "api/v1/connect/proposals/\(Self.moreId(id))", query: [], body: nil)
+  }
+
   /// Ids only ever go into a path as lowercase letters, digits, - and _.
-  private static func moreId(_ id: String) -> String {
+  static func moreId(_ id: String) -> String {
     String(id.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
   }
 }
@@ -268,7 +423,13 @@ public extension ConnectionsModel {
     begin(key)
     defer { end(key) }
     do {
-      let c = try await backend.connectMore(id, values: values)
+      // A pasted token has its own route; a form's values (Slack's nickname and token, Garmin's email) go to the form's.
+      let c: MoreConnector
+      if Array(values.keys) == ["token"], let t = values["token"], connector(id)?.auth.contains(where: { $0.kind == .token }) == true {
+        c = try await backend.connectMoreToken(id, token: t)
+      } else {
+        c = try await backend.connectMore(id, values: values)
+      }
       take(c)
       return c
     } catch {
@@ -316,6 +477,52 @@ public extension ConnectionsModel {
     }
   }
 
+  /// Sign in with the service's page: the server gives the address, the browser opens it ([open]), the server's
+  /// callback finishes it; the page reads the list until it is connected. nil when the server refused.
+  @discardableResult
+  func signInPage(_ id: String, open: (URL) -> Void) async -> URL? {
+    let key = Self.moreKey(id)
+    errors[key] = nil
+    begin(key)
+    defer { end(key) }
+    do {
+      let u = try await backend.connectorSignInPage(id)
+      browsing[id] = Date()
+      open(u)
+      return u
+    } catch {
+      errors[key] = Self.slowAnswer(error)
+      return nil
+    }
+  }
+
+  /// Switches his own connector off (unsigned).
+  func switchOff(_ id: String) async {
+    let key = Self.moreKey(id)
+    errors[key] = nil
+    begin(key)
+    defer { end(key) }
+    do { take(try await backend.switchConnectorOff(id)) } catch { errors[key] = ConnectProblem(error).message }
+  }
+
+  /// "Add to memory": on, what it fetched goes into memory under his cap; off, nothing more does (what is in stays).
+  /// Shown at once, put back with the server's words when it refuses.
+  func setMemory(_ id: String, on: Bool) async {
+    let key = Self.memoryKey(id)
+    guard let i = list?.more?.connectors.firstIndex(where: { $0.id == id }), let before = list?.more?.connectors[i].memory else { return }
+    errors[key] = nil
+    list?.more?.connectors[i].memory?.on = on
+    begin(key)
+    defer { end(key) }
+    do {
+      try await backend.setConnectorMemory(id, on: on)
+      await load()
+    } catch {
+      if let j = list?.more?.connectors.firstIndex(where: { $0.id == id }) { list?.more?.connectors[j].memory = before }
+      errors[key] = ConnectProblem(error).message
+    }
+  }
+
   /// Why a Connect or an Add did not go through. No answer at all (offline, or the server took longer than the
   /// request may: GatewayClient gives these two minutes and a half) is said plainly, not as the network's own words.
   static func slowAnswer(_ error: Error) -> String {
@@ -327,5 +534,6 @@ public extension ConnectionsModel {
 
   /// Where a connector's errors and work in progress are kept (apart from the six's ids).
   static func moreKey(_ id: String) -> String { "more." + id }
+  static func memoryKey(_ id: String) -> String { "memory." + id }
   static let customKey = "custom"
 }

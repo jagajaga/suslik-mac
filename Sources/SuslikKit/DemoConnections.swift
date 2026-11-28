@@ -109,9 +109,10 @@ public struct DemoConnections: Sendable {
   mutating func handle(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data?, missing: (String) -> Bool, now: Date) throws -> Data {
     let t = now.timeIntervalSince1970
     settle(t)
+    more.settle(t)
     let rest = Array(path.split(separator: "/").map(String.init).dropFirst(3))   // api v1 connect …
     let b = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-    if rest.first == "more" || rest.first == "custom" {
+    if rest.first == "more" || rest.first == "custom" || rest.first == "proposals" {
       return json(try more.handle(method, rest, query: query, body: b, missing: missing, now: t))
     }
     if rest.count == 2, rest[0] == "google", let d = try googleSetupRoute(method, rest[1], missing, t) { return d }

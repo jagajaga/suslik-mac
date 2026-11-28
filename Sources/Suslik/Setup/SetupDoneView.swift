@@ -286,6 +286,7 @@ struct SourcesFirstRun: View {
           ConnectSources(model: model, server: server)
             .environment(\.openSecret) { SettingsRouter.shared.openSecret($0); SettingsRouter.shared.open(page: nil) }
             .environment(\.openLocalTools) { SettingsRouter.shared.open(page: "tools") }
+            .environment(\.askSuslik) { SharedIn.post(files: [], text: $0) }
         }
         .setupFrame("connect-sources")
         // Offered once the server answered (the main window does not offer it again).

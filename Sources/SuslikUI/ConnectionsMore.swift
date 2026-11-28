@@ -2,10 +2,12 @@ import SwiftUI
 import SuslikKit
 
 // feature: connect.list
-/// More connectors (SuslikKit ConnectMore.swift): Settings ▸ Connections' "More Connectors" (the ones he connected and
-/// his own MCP servers, with Disconnect and Remove), the catalog Add a Connector… opens there and from the first run's
-/// step, a connector's sheet drawn from what the server says (its steps, link and fields, so a new connector needs no
-/// new app), and the sheet for his own MCP server.
+/// More connectors (SuslikKit ConnectMore.swift, ConnectorApproval.swift): Settings ▸ Connections' "Your Connectors"
+/// (the ones he connected, his own, the proposals waiting for his approval and his own MCP servers), the catalog
+/// "+ Add a Service" opens there and from the first run's step (Built In, Services, Your Own), a connector's sheet drawn
+/// from what the server says (its ways to sign in in order: the service's page, a pasted token, a form; so a new
+/// connector needs no new app) with its "Add to memory" switch, and the sheet for his own MCP server. The approval
+/// sheet is ConnectionsApproval.swift.
 ///
 /// Built from the shared pieces only (ConnectorRowLayout, SecretsBadge for every state, SecretsSheet for every sheet),
 /// like the rest of Connections (ConnectionsGuardTests). A value typed into a secret field is sent once and emptied.
@@ -14,6 +16,9 @@ extension EnvironmentValues {
   /// Opens where this device's own MCP servers are set up (the Mac: Settings ▸ Tools); nil where there are none: the
   /// catalog leaves the row out.
   @Entry public var openLocalTools: (() -> Void)? = nil
+  /// Opens a new chat with these words in its composer (the Mac: a new chat in the main window); nil where there is
+  /// no such way: the catalog leaves "Ask Suslik" out.
+  @Entry public var askSuslik: ((String) -> Void)? = nil
 }
 
 /// What the catalog, the section and the first run's step open.
@@ -28,6 +33,8 @@ enum MoreSheet: Identifiable, Hashable {
   /// The guided Google setup (the first run's step: Google's Connect), from that step.
   case google(GoogleSetup.Step?)
   case catalog
+  /// A connector proposed for his approval, by id.
+  case proposal(String)
 
   var id: String {
     switch self {
@@ -36,6 +43,7 @@ enum MoreSheet: Identifiable, Hashable {
     case .connection(let s): "connection." + s.rawValue
     case .google: "google"
     case .catalog: "catalog"
+    case .proposal(let id): "proposal." + id
     }
   }
 }
@@ -53,32 +61,37 @@ struct MoreSheetContent: View {
     case .connection(let s): ConnectSheetContent(kind: s, model: model, close: close)
     case .google(let start): GoogleSetupSheet(connections: model, start: start) { _ in close(); Task { await model.load() } }
     case .catalog: ConnectorCatalogSheet(model: model, close: close)
+    case .proposal(let id): ConnectorApprovalSheet(id: id, model: model, close: close)
     }
   }
 }
 
 // MARK: - Settings ▸ Connections
 
-/// "More Connectors": the connectors he connected (each account with Disconnect) and his own MCP servers (Remove), and
-/// Add a Connector….
+/// "Your Connectors": the connectors he connected (each account with Disconnect), his own, the ones proposed and waiting
+/// for his approval (Review…), his own MCP servers (Remove), and last "+ Add a Service".
 struct MoreConnectorsSection: View {
   let model: ConnectionsModel
   let more: MoreConnections
   @State private var sheet: MoreSheet?
 
+  /// What the catalog has, in one line (here and on the first run's step).
+  static var blurb: String { String(localized: "Oura, Garmin, Slack, your own MCP server and more.") }
+
   var body: some View {
     Section {
       ForEach(more.touched) { c in MoreConnectorRow(connector: c, model: model, open: { sheet = .connector(c.id) }) }
+      ForEach(more.proposals) { p in ConnectorProposalRow(proposal: p, model: model, open: { sheet = .proposal(p.id) }) }
       ForEach(more.custom) { s in CustomServerRow(server: s, model: model) }
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text("Slack, Garmin, your own MCP server and more.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+      NoteWithAction {
+        Text(Self.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText)
           .fixedSize(horizontal: false, vertical: true).contrastProbe("more blurb")
-        Spacer(minLength: 8)
-        Button("Add a Connector…") { sheet = .catalog }
+      } action: {
+        Button { sheet = .catalog } label: { Label("Add a Service…", systemImage: "plus") }
       }
       .sheet(item: $sheet) { s in MoreSheetContent(sheet: s, model: model) { sheet = nil } }
     } header: {
-      Text("More Connectors")
+      Text("Your Connectors")
     } footer: {
       Text("What each one can read is in its sheet.")
         .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("more footer")
@@ -103,13 +116,18 @@ struct MoreConnectorRow: View {
     ConnectorRowLayout(symbol: Self.symbol(c.id), title: c.title, badge: model.known ? Self.badge(c) : ConnectionRow.checking, probe: c.id) {
       if working {
         ProgressView().controlSize(.small)
-      } else if c.connectable {
+      } else if c.connectable || c.source != nil {
+        // A framework connector's sheet has its memory switch, last fetch and Disconnect even when connected.
         Button(Self.action(c)) { open() }.disabled(!model.known || model.offline)
       }
     } below: {
       if !c.blurb.isEmpty {
         Text(c.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("\(c.id) blurb")
+      }
+      if model.known, c.state == .connected, let m = c.memory {
+        Text(ConnectorMemorySwitch.words(m)).font(.caption).foregroundStyle(SecretsBadge.quietText)
+          .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) memory")
       }
       if Self.showsDetail(c) {
         Text(c.detail).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
@@ -121,7 +139,8 @@ struct MoreConnectorRow: View {
           Button("Disconnect…") { disconnecting = a }.controlSize(.small).disabled(working || model.offline)
         }
       }
-      if model.known { NeededKeyButtons(keys: c.needsKeys, before: before) }
+      // Sign in with the service's page needs his own application's keys: the sheet says how, the row opens them.
+      if model.known, c.auth.isEmpty { NeededKeyButtons(keys: c.needsKeys, before: before) }
       if let e = model.errors[ConnectionsModel.moreKey(c.id)] {
         Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       }
@@ -143,12 +162,15 @@ struct MoreConnectorRow: View {
     case "garmin": "heart.text.square"
     case "fireflies": "waveform.badge.mic"
     case "flights": "airplane"
+    case "oura": "bed.double"
     default: "puzzlepiece.extension"
     }
   }
 
   static func badge(_ c: MoreConnector) -> (text: String, tone: SecretsBadge.Tone) {
-    switch c.state {
+    if c.off { return (String(localized: "Off"), .off) }
+    if c.needsSignin { return (String(localized: "Sign in again"), .warn) }
+    return switch c.state {
     case .connected: (String(localized: "Connected"), .good)
     case .waiting: (String(localized: "Waiting for you"), .warn)
     case .failed: (String(localized: "Failed"), .bad)
@@ -159,7 +181,9 @@ struct MoreConnectorRow: View {
 
   /// The badge's word in English, as the server would say it.
   static func englishBadge(_ c: MoreConnector) -> String {
-    switch c.state {
+    if c.off { return "Off" }
+    if c.needsSignin { return "Sign in again" }
+    return switch c.state {
     case .connected: "Connected"
     case .waiting: "Waiting for you"
     case .failed: "Failed"
@@ -169,11 +193,12 @@ struct MoreConnectorRow: View {
   }
 
   static func action(_ c: MoreConnector) -> String {
-    switch c.state {
+    if c.needsSignin && !c.off { return String(localized: "Sign In Again…") }
+    return switch c.state {
     case .waiting: String(localized: "Continue…")
     case .failed: String(localized: "Try Again…")
-    case .connected: String(localized: "Add Account…")
-    default: String(localized: "Connect…")
+    case .connected: c.multiple ? String(localized: "Add Account…") : String(localized: "Details…")
+    default: c.off ? String(localized: "Details…") : String(localized: "Connect…")
     }
   }
 
@@ -225,37 +250,82 @@ struct CustomServerRow: View {
   }
 }
 
+/// A connector proposed for his approval: waiting for him, with Review… (the approval sheet).
+struct ConnectorProposalRow: View {
+  let proposal: ConnectorProposal.Pending
+  let model: ConnectionsModel
+  let open: () -> Void
+
+  var body: some View {
+    let p = proposal
+    ConnectorRowLayout(symbol: MoreConnectorRow.symbol(p.id), title: p.title, badge: (String(localized: "Waiting for approval"), .warn),
+                       probe: "proposal \(p.id)") {
+      Button("Review…") { open() }.disabled(!model.known || model.offline)
+    } below: {
+      Text(p.state == .update ? String(localized: "An update: the version running now stays until you approve it.")
+           : String(localized: "Nothing of it runs until you approve it."))
+        .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("proposal \(p.id) note")
+    }
+  }
+}
+
 // MARK: - The catalog
 
-/// Add a Connector: the connections not in the first run's step (the Telegram bot, meeting notes, Tailscale, each with
-/// its own sheet or switch), every connector the server offers, his own MCP server, and the MCP servers on this Mac
-/// (Settings ▸ Tools).
+/// "+ Add a Service": Built In (the connections not in the first run's step: the Telegram bot, meeting notes, Tailscale,
+/// each with its own sheet or switch), Services (every catalog connector the server offers), Your Own (his own
+/// connectors, his own MCP server, "Ask Suslik to connect another service", and the MCP servers on this Mac in Settings ▸
+/// Tools).
 public struct ConnectorCatalogSheet: View {
   let model: ConnectionsModel
   let close: () -> Void
   @State private var sheet: MoreSheet?
   @Environment(\.openLocalTools) private var openLocalTools
+  @Environment(\.askSuslik) private var askSuslik
 
   public init(model: ConnectionsModel, close: @escaping () -> Void) { self.model = model; self.close = close }
 
   /// The first run's step has these.
   static let inSetup: Set<String> = ["google", "telegram", "whatsapp"]
 
+  /// What "Ask Suslik" starts the new chat with.
+  static var starter: String { String(localized: "Please connect a service that is not in the catalog for me: ") }
+
   public var body: some View {
-    SecretsSheet(title: String(localized: "Add a Connector"), width: 580, close: close) {
+    SecretsSheet(title: String(localized: "Add a Service"), width: 580, close: close) {
       ConnectOfflineNote(model: model, text: ConnectSources.offline)
       ScrollView {
         VStack(alignment: .leading, spacing: 10) {
+          let more = model.list?.more
           let others = model.list?.connections.filter { !Self.inSetup.contains($0.id) } ?? []
-          ForEach(others) { c in
-            ConnectionRow(connection: c, model: model, open: { sheet = .connection($0) })
-            Divider()
+          if !others.isEmpty {
+            ConnectGroupHeader(title: String(localized: "Built In"))
+            ForEach(others) { c in
+              ConnectionRow(connection: c, model: model, open: { sheet = .connection($0) })
+              Divider()
+            }
           }
-          ForEach(model.list?.more?.connectors ?? []) { c in
+          if let catalog = more?.catalog, !catalog.isEmpty {
+            ConnectGroupHeader(title: String(localized: "Services")).padding(.top, others.isEmpty ? 0 : 8)
+            ForEach(catalog) { c in
+              MoreConnectorRow(connector: c, model: model, open: { sheet = .connector(c.id) }, before: close)
+              Divider()
+            }
+          }
+          ConnectGroupHeader(title: String(localized: "Your Own")).padding(.top, 8)
+          ForEach(more?.own ?? []) { c in
             MoreConnectorRow(connector: c, model: model, open: { sheet = .connector(c.id) }, before: close)
             Divider()
           }
           custom
+          if let askSuslik {
+            Divider()
+            ConnectorRowLayout(symbol: "text.bubble", title: String(localized: "Ask Suslik to connect another service"), probe: "ask") {
+              Button("New Chat…") { close(); askSuslik(Self.starter) }
+            } below: {
+              Text("Suslik drafts a connector from the service's documentation; you read what it does and approve it here before it runs.")
+                .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("ask blurb")
+            }
+          }
           if let openLocalTools {
             Divider()
             ConnectorRowLayout(symbol: "desktopcomputer", title: String(localized: "MCP servers on this Mac"), probe: "local") {
@@ -297,11 +367,24 @@ public struct ConnectorCatalogSheet: View {
   }
 }
 
+/// A group's name over its rows, in a sheet (the catalog's Built In, Services and Your Own; the approval sheet's parts),
+/// as the Settings form names its sections.
+struct ConnectGroupHeader: View {
+  let title: String
+
+  var body: some View {
+    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
+      .accessibilityAddTraits(.isHeader).contrastProbe("group \(title)")
+  }
+}
+
 // MARK: - A connector's sheet
 
-/// A connector's form, from what the server says: what it adds and reads, its steps, the page the values come from,
-/// one input per field (secure for a secret, checked as he types), Connect. A connector that asks for more (Garmin's
-/// emailed code) shows its new fields; connected, the sheet closes.
+/// A connector's sheet, from what the server says: what it adds and reads, then one block per way to sign in, in the
+/// server's order (the service's page in the browser, a pasted token in a secure field, the connector's form; an older
+/// server's connector is its form: steps, link and fields), the "Add to memory" switch, and once connected its last
+/// fetch, Disconnect, and for his own connector Turn Off / Turn On and Delete (signed). A connector that asks for more
+/// (Garmin's emailed code) shows its new fields; connected through Connect, the sheet closes.
 public struct MoreConnectorSheet: View {
   let id: String
   let model: ConnectionsModel
@@ -309,16 +392,43 @@ public struct MoreConnectorSheet: View {
   @State private var entry = ConnectorEntry()
   /// A Connect went out from this sheet: a failure is its answer.
   @State private var sent = false
+  /// Turn On and Delete: signed with this Mac's key.
+  @State private var changes: ConnectorChanges
+  @State private var macCode = ""
+  @State private var disconnecting = false
+  @State private var deleting = false
 
-  public init(id: String, model: ConnectionsModel, close: @escaping () -> Void) { self.id = id; self.model = model; self.close = close }
+  public init(id: String, model: ConnectionsModel, close: @escaping () -> Void) {
+    self.id = id; self.model = model; self.close = close
+    let demo = model.backend is DemoBackend
+    _changes = State(initialValue: ConnectorChanges(secrets: SecretsModel(backend: model.backend, signer: demo ? DemoSigner.shared : MacKeySigner()),
+                                                    demoSetUpCode: demo ? DemoSecrets.code : nil))
+  }
+
+  /// Signs in (or adds another account) here: not connected yet, asked to sign in again, or another account.
+  static func signsIn(_ c: MoreConnector) -> Bool { c.state != .connected || c.needsSignin || c.multiple }
+
+  /// The way Connect sends (the first with something to type, else a keyless one); nil: nothing to send.
+  static func sending(_ c: MoreConnector) -> MoreConnector.Auth? {
+    guard signsIn(c), c.state != .unavailable else { return nil }
+    return c.ways.first { !c.fields(for: $0).isEmpty } ?? c.ways.first { $0.kind == .none }
+  }
 
   public var body: some View {
     let c = model.connector(id)
-    let fields = c?.fields ?? []
+    let way = c.flatMap(Self.sending)
+    let fields = c.map { c in way.map { c.fields(for: $0) } ?? [] } ?? []
     let working = model.working.contains(ConnectionsModel.moreKey(id))
-    SecretsSheet(title: String(localized: "Connect \(c?.title ?? id)"), width: 480, action: String(localized: "Connect"),
-                 canAct: entry.ready(fields) && !working, act: { send(fields) }, close: finish) {
-      if let c {
+    let setUp = changes.step == .setUpMac
+    let connected = c.map { !Self.signsIn($0) || ($0.state == .connected && !$0.needsSignin) } ?? false
+    SecretsSheet(title: setUp ? String(localized: "Set Up This Mac") : connected && c?.multiple != true ? (c?.title ?? id) : String(localized: "Connect \(c?.title ?? id)"),
+                 width: 480, action: setUp ? String(localized: "Set Up") : way == nil ? nil : String(localized: "Connect"),
+                 canAct: setUp ? macCode.filter(\.isNumber).count == 6 && !changes.working : (fields.isEmpty || entry.ready(fields)) && !working && !model.offline,
+                 act: { setUp ? setUpMac() : send(fields) }, closeTitle: setUp ? String(localized: "Cancel") : nil, close: finish) {
+      if setUp {
+        MacSetUpStep(intro: String(localized: "Turning on or deleting a connector of your own changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app."),
+                     code: $macCode, working: changes.working, problem: changes.problem.map(ConnectorApprovalSheet.words))
+      } else if let c {
         if !c.blurb.isEmpty { Text(c.blurb).fixedSize(horizontal: false, vertical: true).contrastProbe("form blurb") }
         if !c.reads.isEmpty {
           Text(c.reads).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("form reads")
@@ -326,20 +436,25 @@ public struct MoreConnectorSheet: View {
         if c.state == .waiting {
           // What it asks for now (the code Garmin emailed), in the server's words.
           if !c.detail.isEmpty { Text(c.detail).fixedSize(horizontal: false, vertical: true).contrastProbe("form waiting") }
+          fieldList(c.fields)
+        } else if Self.signsIn(c) {
+          if c.needsSignin, !c.detail.isEmpty {
+            Text(c.detail).font(.callout).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true).contrastProbe("form signed out")
+          }
+          if c.auth.isEmpty { legacy(c) } else { ways(c) }
         } else {
-          if !c.steps.isEmpty { ConnectSteps(steps: c.steps, probe: "form step") }
-          if let link = c.link {
-            HStack {
-              Button { Platform.open(link.url) } label: { Label(link.title, systemImage: "arrow.up.forward.app") }
-                .help(link.url.absoluteString)
-              Spacer()
-            }
+          status(c)
+        }
+        if let m = c.memory, c.state != .unavailable {
+          Divider()
+          ConnectorMemorySwitch(memory: m, working: model.working.contains(ConnectionsModel.memoryKey(id)), probe: "form memory") { on in
+            Task { await model.setMemory(id, on: on) }
+          }
+          if let e = model.errors[ConnectionsModel.memoryKey(id)] {
+            Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
           }
         }
-        VStack(alignment: .leading, spacing: 10) {
-          ForEach(fields) { f in field(f) }
-        }
-        .padding(.top, 2)
+        if c.source == .custom { own(c) }
         if working {
           HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Connecting…").foregroundStyle(SecretsBadge.quietText) }.font(.callout)
         } else if c.state == .failed, !c.detail.isEmpty, sent || MoreConnectorRow.showsDetail(c) {
@@ -350,20 +465,157 @@ public struct MoreConnectorSheet: View {
           Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             .contrastProbe("form error")
         }
+        if let p = changes.problem {
+          Text(ConnectorApprovalSheet.words(p)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+        }
       } else {
         Text("This connector is not on your server any more.").foregroundStyle(SecretsBadge.quietText)
       }
     }
+    // Signed in through the browser: the server's callback connected it, and the sheet's work is done.
+    .onChange(of: model.browsing[id] == nil) { _, done in
+      if done, let c = model.connector(id), c.state == .connected, !c.needsSignin { finish() }
+    }
+    .confirmationDialog(Text("Disconnect \(c?.title ?? id)?"), isPresented: $disconnecting) {
+      Button("Disconnect", role: .destructive) { Task { await model.disconnectMore(id, account: nil) } }
+    } message: {
+      Text("Suslik stops reading it. What it already remembers stays. You can connect it again anytime.")
+    }
+    .confirmationDialog(Text("Delete \(c?.title ?? id)?"), isPresented: $deleting) {
+      if let c {
+        Button("Delete and Keep Its Memory", role: .destructive) { delete(c, forget: false) }
+        Button("Delete and Forget Its Memory", role: .destructive) { delete(c, forget: true) }
+      }
+    } message: {
+      Text("It stops fetching and its keys are deleted from your server. What it put into memory stays unless you choose to forget it.")
+    }
     // What he typed does not outlive the sheet; a connector still waiting starts over next time.
-    .onDisappear { entry.clear(); model.forgetAnswer(id) }
+    .onDisappear { entry.clear(); macCode = ""; changes.close(); model.forgetAnswer(id) }
   }
 
-  @ViewBuilder private func field(_ f: MoreConnector.Field) -> some View {
+  /// An older server's connector (no `auth`): its steps, the page its values come from, its fields.
+  @ViewBuilder private func legacy(_ c: MoreConnector) -> some View {
+    if !c.steps.isEmpty { ConnectSteps(steps: c.steps, probe: "form step") }
+    if let link = c.link {
+      HStack {
+        Button { Platform.open(link.url) } label: { Label(link.title, systemImage: "arrow.up.forward.app") }
+          .help(link.url.absoluteString)
+        Spacer()
+      }
+    }
+    fieldList(c.fields)
+  }
+
+  /// One block per way to sign in, in the server's order, "or" between them.
+  @ViewBuilder private func ways(_ c: MoreConnector) -> some View {
+    ForEach(Array(c.ways.enumerated()), id: \.element.id) { i, way in
+      if i > 0 {
+        HStack(spacing: 8) {
+          VStack { Divider() }
+          Text("or").font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("form or")
+          VStack { Divider() }
+        }
+      }
+      switch way.kind {
+      case .oauth2: signInPage(c, way)
+      case .token:
+        VStack(alignment: .leading, spacing: 6) {
+          Text(way.label.isEmpty ? String(localized: "Use a token") : way.label).font(.callout.weight(.medium)).contrastProbe("form token title")
+          if let f = way.field { field(f, labelled: false) }
+        }
+      case .form:
+        VStack(alignment: .leading, spacing: 10) {
+          if !way.label.isEmpty { Text(way.label).font(.callout.weight(.medium)).contrastProbe("form form title") }
+          fieldList(c.fields)
+        }
+      case .none:
+        Text(way.label.isEmpty ? String(localized: "Needs no sign-in.") : way.label).font(.callout).foregroundStyle(SecretsBadge.quietText)
+          .contrastProbe("form none")
+      }
+    }
+  }
+
+  /// The service's own sign-in page, in the browser. Without his own application's keys yet: how to get them, and the
+  /// buttons that open where they are set.
+  @ViewBuilder private func signInPage(_ c: MoreConnector, _ way: MoreConnector.Auth) -> some View {
+    let browsing = model.browsing[id] != nil
+    VStack(alignment: .leading, spacing: 8) {
+      if !c.needsKeys.isEmpty {
+        if !c.steps.isEmpty { ConnectSteps(steps: c.steps, probe: "form step") }
+        NeededKeyButtons(keys: c.needsKeys, before: finish)
+      }
+      Button {
+        let demo = model.backend is DemoBackend
+        Task { await model.signInPage(id) { u in if !demo { Platform.open(u) } } }
+      } label: {
+        Label(way.label.isEmpty ? String(localized: "Sign In with \(c.title)") : way.label, systemImage: "arrow.up.forward.app")
+      }
+      .disabled(!c.needsKeys.isEmpty || browsing || model.offline || model.working.contains(ConnectionsModel.moreKey(id)))
+      if browsing {
+        ConnectWorking(text: String(localized: "Finish signing in in your browser. This sheet closes once \(c.title) has said yes."))
+      }
+    }
+  }
+
+  /// Connected: its state in the server's words, its accounts, its last fetch, Disconnect.
+  @ViewBuilder private func status(_ c: MoreConnector) -> some View {
+    let b = MoreConnectorRow.badge(c)
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      SecretsBadge(text: b.text, tone: b.tone, probe: "form badge")
+      if MoreConnectorRow.showsDetail(c) {
+        Text(c.detail).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("form detail")
+      }
+      Spacer(minLength: 8)
+      // Each account of an older connector has its own Disconnect in Settings ▸ Connections; a framework one is one.
+      if c.source == .catalog { Button("Disconnect…") { disconnecting = true }.disabled(model.offline) }
+    }
+    if let r = c.lastRun {
+      Text(Self.lastRun(r)).font(.callout).foregroundStyle(r.ok ? SecretsBadge.quietText : SecretsBadge.badText)
+        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("form last run")
+    }
+  }
+
+  /// His own connector: what it does (the server's summary), Turn Off (unsigned) or Turn On (signed), Delete (signed).
+  @ViewBuilder private func own(_ c: MoreConnector) -> some View {
+    if let s = c.summary, !s.isEmpty {
+      Divider()
+      ConnectorSummaryView(summary: s, probe: "form summary")
+    }
+    HStack(spacing: 8) {
+      if c.off {
+        Button("Turn On…") { Task { if await changes.send(ConnectorChanges.turnOn(c)) { await model.load() } } }
+      } else {
+        Button("Turn Off") { Task { await model.switchOff(id) } }
+      }
+      Spacer()
+      Button("Delete…", role: .destructive) { deleting = true }
+    }
+    .disabled(changes.working || model.offline)
+  }
+
+  /// "Last fetch 2 hours ago: 3 requests to api.ouraring.com".
+  static func lastRun(_ r: MoreConnector.Run) -> String {
+    let when = r.at.map { Date(timeIntervalSince1970: $0).formatted(.relative(presentation: .named)) }
+    return switch (when, r.message.isEmpty) {
+    case (let w?, false): String(localized: "Last fetch \(w): \(r.message)")
+    case (let w?, true): String(localized: "Last fetch \(w)")
+    default: r.message
+    }
+  }
+
+  @ViewBuilder private func fieldList(_ fields: [MoreConnector.Field]) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(fields) { f in field(f) }
+    }
+    .padding(.top, 2)
+  }
+
+  @ViewBuilder private func field(_ f: MoreConnector.Field, labelled: Bool = true) -> some View {
     let typed = Binding(get: { entry[f.name] }, set: { entry[f.name] = $0 })
     let verdict = f.check(entry[f.name])
     let wrong = verdict == .mismatch || verdict == .unusable
     VStack(alignment: .leading, spacing: 4) {
-      Text(f.label).font(.callout).contrastProbe("field \(f.name) label")
+      if labelled { Text(f.label).font(.callout).contrastProbe("field \(f.name) label") }
       Group {
         if f.secret {
           SecureField(f.placeholder.isEmpty ? f.label : f.placeholder, text: typed).textContentType(nil)
@@ -389,9 +641,78 @@ public struct MoreConnectorSheet: View {
     }
   }
 
+  private func setUpMac() {
+    let code = macCode.filter(\.isNumber)
+    macCode = ""
+    Task { if await changes.setUpMac(code: code, name: Platform.deviceName) { await model.load() } }
+  }
+
+  private func delete(_ c: MoreConnector, forget: Bool) {
+    Task {
+      if await changes.send(ConnectorChanges.delete(c, forget: forget)) {
+        await model.load()
+        finish()
+      }
+    }
+  }
+
   private func finish() {
     entry.clear()
     close()
+  }
+}
+
+/// "Add to memory": a connector's memory switch in its sheet. Off by default: nothing it fetched goes into memory, or is
+/// spent on, until he turns it on. (On the Memory page a connector is a row like the other sources: ConnectorMemoryText.)
+public struct ConnectorMemorySwitch: View {
+  public let memory: MoreConnector.Memory
+  public var working: Bool
+  public var probe: String
+  public let set: (Bool) -> Void
+
+  public init(memory: MoreConnector.Memory, working: Bool = false, probe: String, set: @escaping (Bool) -> Void) {
+    self.memory = memory; self.working = working; self.probe = probe; self.set = set
+  }
+
+  public var body: some View {
+    HStack(alignment: .center, spacing: 10) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text("Add to memory").contrastProbe("\(probe) title")
+        Text(Self.words(memory)).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("\(probe) caption")
+      }
+      Spacer(minLength: 8)
+      if working { ProgressView().controlSize(.small) }
+      Toggle(String(localized: "Add to memory"), isOn: Binding(get: { memory.on }, set: set))
+        .labelsHidden().toggleStyle(.switch).disabled(working)
+    }
+  }
+
+  /// What its memory holds, or what waits for it.
+  public static func words(_ m: MoreConnector.Memory) -> String {
+    if m.on {
+      return m.episodes > 0 ? String(localized: "\(m.episodes) episodes in memory") : String(localized: "On: what it fetches goes into memory.")
+    }
+    return m.ready > 0 ? String(localized: "Off: \(m.ready) entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on.")
+      : String(localized: "Off: nothing is imported, or spent, until you turn it on.")
+  }
+}
+
+/// A connector's line on the Memory page (a row like the other sources'): what is imported of what it fetched.
+public enum ConnectorMemoryText {
+  /// "412 of 1 240 days imported" while there is more to import, "1 240 days ready" while it is off.
+  public static func progress(_ m: MoreConnector.Memory, import p: MemoryImport.Source? = nil) -> String {
+    if m.on, let p, p.total > 0 { return String(localized: "\(p.done) of \(p.total) days imported") }
+    if m.on { return m.ready > 0 ? String(localized: "\(m.episodes) of \(m.episodes + m.ready) days imported")
+                : m.episodes > 0 ? String(localized: "\(m.episodes) days imported") : String(localized: "Nothing fetched yet") }
+    if m.ready > 0 { return String(localized: "\(m.ready) days ready") }
+    return m.episodes > 0 ? String(localized: "\(m.episodes) days imported") : String(localized: "Nothing is imported, or spent, until you import it.")
+  }
+
+  /// The confirmation before the first import.
+  public static func confirm(_ m: MoreConnector.Memory) -> String {
+    m.ready > 0 ? String(localized: "\(m.ready) days are fetched and ready. Importing them uses your import cap; nothing is spent until you import.")
+      : String(localized: "What it fetches will go into memory, within your import cap. Nothing is spent until you import.")
   }
 }
 

@@ -80,8 +80,9 @@ import Testing
     ])
     let o = MemoryOverview(memoryImport: Self.importing, connections: list,
                            health: Self.health([("telegram", "stale"), ("groups", "ok"), ("email", "ok"), ("notes", "manual")]))
-    #expect(o.sources.map(\.id) == ["telegram", "whatsapp", "gmail"])
-    let telegram = o.sources[0], whatsapp = o.sources[1], gmail = o.sources[2]
+    // The server's order: what the import counts first, then the connections' own order.
+    #expect(o.sources.map(\.id) == ["gmail", "whatsapp", "telegram"])
+    let telegram = o.sources[2], whatsapp = o.sources[1], gmail = o.sources[0]
     #expect(telegram.health.map(\.id) == ["telegram", "groups"] && telegram.stale.map(\.id) == ["telegram"])
     #expect(telegram.on && !telegram.inMemory && telegram.optIn && telegram.history == .telegram && telegram.progress == nil)
     #expect(!whatsapp.on && whatsapp.optIn && whatsapp.missingKeys.map(\.key) == ["WHATSAPP_DECRYPTION_KEY"])
@@ -89,14 +90,40 @@ import Testing
     #expect(gmail.on && gmail.inMemory && !gmail.optIn && gmail.history == nil)
   }
 
-  /// Signed in, Telegram and WhatsApp are no longer opt-ins; an import source this app does not know comes last.
+  /// Signed in, Telegram and WhatsApp are no longer opt-ins; an import source this app does not know is listed where
+  /// the server lists it.
   @Test func optInsAndUnknownSources() {
     let list = Connections(connections: [Self.connection("telegram", state: .connected, module: true, history: .importing)])
     let m = MemoryImport(state: .importing, sources: [.init(id: "slack", total: 4, done: 1), .init(id: "telegram", total: 6, done: 1)], total: 10, done: 2)
     let o = MemoryOverview(memoryImport: m, connections: list, health: nil)
-    #expect(o.sources.map(\.id) == ["telegram", "slack"])
-    #expect(!o.sources[0].optIn && o.sources[0].inMemory && o.sources[0].progress?.total == 6)
-    #expect(o.sources[1].on && o.sources[1].connection == nil)
+    #expect(o.sources.map(\.id) == ["slack", "telegram"])
+    #expect(!o.sources[1].optIn && o.sources[1].inMemory && o.sources[1].progress?.total == 6)
+    #expect(o.sources[0].on && o.sources[0].connection == nil)
+  }
+
+  /// Connectors are sources like the rest (`cx-<id>`): in the server's order, with their memory switch, their part of
+  /// the import and their graph source; off, nothing of theirs needs a look; signed out while on, it does.
+  @Test func connectorsAreSources() {
+    var oura = MoreConnector(id: "oura", title: "Oura", state: .connected, source: .catalog, on: true, memory: .init(on: true, episodes: 412))
+    let weather = MoreConnector(id: "my-weather", title: "Weather", state: .connected, source: .custom, on: true, memory: .init(on: false, ready: 30))
+    let slack = MoreConnector(id: "slack", title: "Slack", state: .connected)
+    var list = Connections(connections: [Self.connection("google", state: .connected, module: true)],
+                           more: MoreConnections(connectors: [slack, weather, oura]))
+    let m = MemoryImport(state: .importing, sources: [.init(id: "cx-oura", total: 40, done: 10), .init(id: "gmail", total: 10, done: 2)], total: 50, done: 12)
+    let o = MemoryOverview(memoryImport: m, connections: list, health: Self.health([("cx-oura", "stale"), ("email", "ok")]))
+    #expect(o.sources.map(\.id) == ["cx-oura", "gmail", "cx-my-weather"], "the server's order; Slack has no memory of its own here")
+    let (o1, w) = (o.sources[0], o.sources[2])
+    #expect(o1.connector?.title == "Oura" && o1.progress?.total == 40 && o1.health.map(\.id) == ["cx-oura"] && o1.inMemory && o1.on)
+    #expect(w.connector?.id == "my-weather" && !w.inMemory && w.memoryOff && !w.turnedOn && w.connection == nil)
+    #expect(o.attention == [.stale(source: "cx-oura")])
+    oura.needsSignin = true
+    list.more?.connectors[2] = oura
+    #expect(MemoryOverview(memoryImport: nil, connections: list, health: nil).attention == [.signIn(source: "cx-oura")])
+    // Memory off: behind is not a problem.
+    oura.needsSignin = false
+    oura.memory?.on = false
+    list.more?.connectors[2] = oura
+    #expect(MemoryOverview(memoryImport: nil, connections: list, health: Self.health([("cx-oura", "stale")])).attention.isEmpty)
   }
 
   /// An import still waiting for its first source is not shown (nor counted), as everywhere else.
@@ -131,8 +158,9 @@ import Testing
     let demo = DemoBackend(wordDelay: 0)
     let o = MemoryOverview(memoryImport: try await demo.memoryImport(), connections: try await demo.connections(), health: try await demo.graphHealth())
     #expect(o.memoryImport?.state == .importing)
-    #expect(o.sources.map(\.id) == ["telegram", "whatsapp", "gmail", "meetings"])
-    #expect(o.sources.filter(\.optIn).map(\.id) == ["telegram", "whatsapp"])
+    #expect(o.sources.map(\.id) == ["gmail", "whatsapp", "telegram", "meetings", "cx-oura", "cx-my-weather"])
+    #expect(o.sources.filter(\.optIn).map(\.id) == ["whatsapp", "telegram"])
+    #expect(o.sources.first { $0.id == "cx-oura" }?.connector?.memory?.on == true && o.sources.last?.memoryOff == true)
     #expect(o.health?.sources.filter(\.isOff).map(\.id) == ["telegram", "groups"])
     #expect(o.attention.isEmpty && o.badge == 0)
     await demo.showMemoryImport(.pausedByCap)

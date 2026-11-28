@@ -66,7 +66,7 @@ import Testing
     let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
     await m.load()
     let more = try #require(m.list?.more)
-    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights"])
+    #expect(more.connectors.map(\.id) == ["slack", "garmin", "oura", "fireflies", "flights", "my-weather"])
     #expect(more["fireflies"]?.needsKeys.map(\.key) == ["FIREFLIES_API_KEY"] && more["flights"]?.state == .connected)
     #expect(await m.connectMore("slack", values: ["label": "home", "token": "nope"]) == nil)
     #expect(m.errors[ConnectionsModel.moreKey("slack")]?.contains("xoxp-") == true)
@@ -114,7 +114,7 @@ import Testing
     let demo = DemoBackend(wordDelay: 0)
     let first = ConnectionsModel(backend: demo, fast: 60, slow: 60, cache: cache, bundled: true)
     #expect(first.source == .bundled && !first.known, "nothing kept: the shipped catalog, saying nothing of states")
-    #expect(first.list?.connections.count == 6 && first.list?.more?.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights"])
+    #expect(first.list?.connections.count == 6 && first.list?.more?.connectors.map(\.id) == ["slack", "garmin", "oura", "fireflies", "flights"])
     #expect(first.list?.connections.allSatisfy { $0.state == .off } == true && first.list?.more?.connectors.allSatisfy { $0.state == .off } == true)
     await first.load()
     #expect(first.source == .server && first.known && cache.read() != nil)
@@ -142,5 +142,164 @@ import Testing
     #expect(m.errors[ConnectionsModel.moreKey("slack")]?.hasPrefix("No answer from your server") == true)
     #expect(await m.addCustom(name: "A", url: "https://a.example/mcp", header: "", value: "") == nil)
     #expect(m.errors[ConnectionsModel.customKey]?.hasPrefix("No answer from your server") == true)
+  }
+
+  // MARK: the connector framework (spec §10, §5, §8)
+
+  static let framework = #"""
+  {"connections":[],"busy":null,"more":{
+    "connectors":[
+      {"id":"oura","title":"Oura","blurb":"Sleep","reads":"Reads","kind":"form","state":"connected","detail":"Connected","accounts":[],"fields":[],
+       "steps":["Register"],"link":null,"needsKeys":[],"source":"catalog",
+       "auth":[{"kind":"oauth2","label":"Sign in with Oura"},{"kind":"token","label":"Use a personal token","field":{"label":"Personal access token","pattern":"^[A-Za-z0-9_-]{20,200}$"}},
+               {"kind":"carrier-pigeon","label":"?"}],
+       "on":true,"memory":{"on":true,"episodes":412,"ready":0},"lastRun":{"at":1795000000,"ok":true,"message":"3 requests to api.ouraring.com"},
+       "needsSignin":false,"summary":{"fetches":["Sleep from api.ouraring.com"],"domains":["api.ouraring.com"],"every":"Every 6 hours","stores":["Each day"],"needs":[{"label":"Your Oura token"}],"script":null}},
+      {"id":"my-weather","title":"Weather","kind":"form","state":"connected","source":"custom","auth":[{"kind":"none","label":"No sign-in"}],
+       "on":false,"memory":{"on":false,"episodes":0,"ready":30},"lastRun":"1 request","needsSignin":false,"summary":["Daily weather"],"digest":"abc"}
+    ],
+    "custom":[],"customAvailable":true,"customWhy":"",
+    "proposals":[{"id":"my-tides","title":"Tides","state":"update","at":1795000000},{"title":"no id"}]}}
+  """#
+
+  /// The framework's fields read as the contract has them, a kind this app does not know left out, and a server
+  /// without them read as before.
+  @Test func readsTheFrameworksFields() throws {
+    let more = try #require(try Connections.parse(Data(Self.framework.utf8)).more)
+    let oura = try #require(more["oura"])
+    #expect(oura.source == .catalog && oura.on == true && !oura.off && !oura.needsSignin)
+    #expect(oura.auth.map(\.kind) == [.oauth2, .token], "an unknown way to sign in is left out")
+    #expect(oura.auth[1].field?.name == "token" && oura.auth[1].field?.secret == true && oura.auth[1].field?.pattern == "^[A-Za-z0-9_-]{20,200}$")
+    #expect(oura.memory == .init(on: true, episodes: 412, ready: 0) && oura.lastRun?.message == "3 requests to api.ouraring.com")
+    #expect(oura.summary?.needs == ["Your Oura token"] && oura.summary?.every == "Every 6 hours" && oura.summary?.scriptLines == nil)
+    #expect(oura.ways.map(\.kind) == [.oauth2, .token] && oura.fields(for: oura.auth[1]).map(\.name) == ["token"] && !oura.connectable)
+    let weather = try #require(more["my-weather"])
+    #expect(weather.source == .custom && weather.off && weather.lastRun?.message == "1 request" && weather.summary?.lines == ["Daily weather"])
+    #expect(weather.digest == "abc" && more.own.map(\.id) == ["my-weather"] && more.catalog.map(\.id) == ["oura"])
+    #expect(more.touched.map(\.id) == ["oura", "my-weather"], "his own is listed even when off")
+    #expect(more.proposals == [.init(id: "my-tides", title: "Tides", state: .update, at: 1_795_000_000)])
+    // An older server: none of it, and the form is the one way in.
+    let old = try #require(try Connections.parse(Data(Self.answer.utf8)).more)
+    #expect(old.proposals.isEmpty && old["slack"]?.source == nil && old["slack"]?.auth.isEmpty == true && old["slack"]?.memory == nil)
+    #expect(old["slack"]?.ways.map(\.kind) == [.form] && old["fireflies"]?.ways.isEmpty == true)
+  }
+
+  /// The demo: Oura signs in through its page (the demo's "callback" a moment later) or a pasted token; its memory
+  /// switch; a proposal read, approved with this Mac's key (an old digest refused), and the connector it became turned
+  /// off, on again (signed) and deleted; another rejected.
+  @Test func theDemoRunsTheFramework() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
+    await m.load()
+    #expect(m.connector("oura")?.state == .connected && m.connector("oura")?.memory?.on == true)
+    // Weather is approved and connected (memory off, its days ready), so it waits for nothing; two others do.
+    #expect(m.list?.more?.proposals.map(\.id) == ["air-quality", "my-withings"])
+    #expect(m.connector("my-weather")?.state == .connected && m.connector("my-weather")?.memory == .init(on: false, episodes: 0, ready: 1240))
+    // Signed out: the token way.
+    await demo.showMoreConnector("oura", "off")
+    await m.load()
+    #expect(await m.connectMore("oura", values: ["token": "short"]) == nil)
+    #expect(await m.connectMore("oura", values: ["token": String(repeating: "a", count: 24)])?.state == .connected)
+    // The browser way: the page's address, opened once; connected after the callback, and no longer read fast.
+    await demo.showMoreConnector("oura", "off")
+    await m.load()
+    var opened: [URL] = []
+    #expect(await m.signInPage("oura") { opened.append($0) }?.host() == "cloud.ouraring.com" && opened.count == 1)
+    #expect(m.browsing["oura"] != nil && m.moving)
+    try await Task.sleep(for: .seconds(DemoMore.signInAfter + 0.2))
+    await m.load()
+    #expect(m.connector("oura")?.state == .connected && m.browsing.isEmpty)
+    // Without his Oura application's keys: they are named, and the page is refused.
+    await demo.showMoreConnector("oura", "nokeys")
+    await m.load()
+    #expect(m.connector("oura")?.needsKeys.map(\.key) == ["OURA_CLIENT_ID", "OURA_CLIENT_SECRET"])
+    #expect(await m.signInPage("oura") { _ in } == nil && m.browsing.isEmpty)
+    await demo.showMoreConnector("oura", "reset")
+    await m.load()
+    // Memory off and on again.
+    await m.setMemory("oura", on: false)
+    #expect(m.connector("oura")?.memory?.on == false)
+    await m.setMemory("oura", on: true)
+    #expect(m.connector("oura")?.memory?.on == true)
+    // The proposal: read, an old digest refused, approved.
+    let changes = ConnectorChanges(secrets: SecretsModel(backend: demo, signer: TestSigner(), pollEvery: 0.02, pollFor: 0.2), demoSetUpCode: DemoSecrets.code)
+    let a = ConnectorApproval(id: "air-quality", connections: m, changes: changes)
+    await a.load()
+    let p = try #require(a.proposal)
+    #expect(p.title == "Air quality" && p.summary.domains == ["air-quality-api.open-meteo.com"] && p.tokenField == nil)
+    #expect(p.summary.fetches == ["Reads from air-quality-api.open-meteo.com"] && p.definition.contains("cx_air_quality"))
+    #expect(a.canApprove(token: ""))
+    // A digest that is not the one he read: the server's 409 stale, and the sheet reads it again.
+    var stale = p
+    stale.digest = "0000"
+    #expect(await !changes.send(ConnectorChanges.approve(stale, secret: nil)))
+    #expect(changes.problem == .stale("This proposal changed after you read it: open it again."))
+    #expect(await a.approve(token: ""))
+    let w = try #require(m.connector("air-quality"))
+    #expect(w.source == .custom && w.state == .connected && w.memory?.on == false && m.list?.more?.proposals.map(\.id) == ["my-withings"])
+    #expect(MoreConnections(connectors: [w]).touched.map(\.id) == ["air-quality"])
+    // Off (unsigned), on (signed), deleted keeping its memory.
+    await m.switchOff("air-quality")
+    #expect(m.connector("air-quality")?.off == true)
+    #expect(await changes.send(ConnectorChanges.turnOn(try #require(m.connector("air-quality")))))
+    await m.load()
+    #expect(m.connector("air-quality")?.off == false)
+    let del = ConnectorChanges.delete(try #require(m.connector("air-quality")), forget: false)
+    #expect(del.op == "connector.delete" && del.args["data"] as? String == "keep" && !del.applies)
+    #expect(await changes.send(del))
+    await m.load()
+    #expect(m.connector("air-quality") == nil)
+    // A token connector: the token goes beside the signed payload, named inside it by its hash; a wrong hash is refused.
+    await demo.showMoreConnector("", "reset")
+    await m.load()
+    let t = ConnectorApproval(id: "my-withings", connections: m, changes: changes)
+    await t.load()
+    let wp = try #require(t.proposal)
+    #expect(wp.tokenField != nil && wp.summary.needs == ["Your Withings token"] && wp.summary.domains == ["wbsapi.withings.net"])
+    #expect(!t.canApprove(token: "short") && t.canApprove(token: String(repeating: "w", count: 24)))
+    var wrong = ConnectorChanges.approve(wp, secret: "abcdefgh")
+    wrong.args["secretHash"] = String(repeating: "0", count: 64)
+    #expect(await !changes.send(wrong))
+    #expect(await !changes.send(SecretChange("connector.approve", ["id": wp.id, "digest": wp.digest], reason: "x", secret: "abcdefgh")), "a token without its hash")
+    #expect(await t.approve(token: String(repeating: "w", count: 24)))
+    #expect(m.connector("my-withings")?.state == .connected && m.list?.more?.proposals.map(\.id) == ["air-quality"])
+    // Rejected: gone, nothing ran.
+    await demo.showMoreConnector("", "reset")
+    await m.load()
+    let r = ConnectorApproval(id: "air-quality", connections: m, changes: changes)
+    await r.load()
+    #expect(await r.reject() && m.list?.more?.proposals.map(\.id) == ["my-withings"] && m.connector("air-quality") == nil)
+  }
+
+  /// A lost or mismatched change says "sign again"; a stale one says read it again.
+  @Test func aRefusedChangeSaysWhatToDo() {
+    func problem(_ code: String) -> ConnectorChanges.Problem {
+      ConnectorChanges.problem(.init(op: "connector.approve", ok: false, message: SecretsModel.refusal(ChangeState(id: "a", waiting: false, message: "x", code: code)),
+                                     working: false, code: code))
+    }
+    #expect(problem("stale") == .stale(String(localized: "Not changed: it changed after you read it. Read it again, then sign again.")))
+    #expect(problem("lost") == .signAgain(String(localized: "Not changed: your server restarted before it could finish. Sign again.")))
+    #expect(problem("mismatch") == .signAgain(String(localized: "Not changed: what was signed is not what the server saw. Sign again.")))
+    #expect(problem("bad_value") == .refused("x"))
+    let state = try? ChangeState.parse(Data(#"{"id":"a","state":"done","ok":false,"code":"lost","message":"gone"}"#.utf8))
+    #expect(state?.code == "lost" && state?.ok == false)
+    #expect(SecretsProblem(GatewayError(status: 409, message: "m", body: Data(#"{"code":"stale"}"#.utf8))) == .stale("m"))
+  }
+
+  /// A token the approval needs goes beside the signed change (never inside it: the payload names its SHA-256); neither is
+  /// sent for a keyless one.
+  @Test func theApprovalCarriesItsToken() {
+    let p = ConnectorProposal(id: "my-scale", digest: "d1", title: "Scale",
+                              tokenField: MoreConnector.Auth.tokenField(label: "Scale token", pattern: "^[a-z]{8}$"))
+    let c = ConnectorChanges.approve(p, secret: "abcdefgh")
+    #expect(c.op == "connector.approve" && c.args["id"] as? String == "my-scale" && c.args["digest"] as? String == "d1")
+    #expect(c.secret == "abcdefgh" && c.args["secret"] == nil && !c.reason.contains("abcdefgh"), "the prompt never shows the token")
+    #expect(c.args["secretHash"] as? String == "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab")
+    let none = ConnectorChanges.approve(p, secret: nil)
+    #expect(none.secret == nil && none.args["secretHash"] == nil && none.args["secret"] == nil)
+    #expect(ConnectorChanges.approve(p, secret: "").secret == nil)
+    #expect(SecretsOps.all.contains("connector.approve") && !SecretsOps.unsigned.contains("connector.approve"))
+    let parsed = try? ConnectorProposal.parse(Data(#"{"id":"my-scale","digest":"d1","title":"Scale","summary":{"needs":["Your scale token"]},"definition":"{\"auth\":[{\"kind\":\"token\",\"label\":\"Token\",\"field\":{\"label\":\"Scale token\",\"pattern\":\"^[a-z]{8}$\"}}]}"}"#.utf8))
+    #expect(parsed?.tokenField?.label == "Scale token" && parsed?.tokenField?.secret == true && parsed?.summary.needs == ["Your scale token"])
   }
 }

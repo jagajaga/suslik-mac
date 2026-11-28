@@ -378,7 +378,7 @@ public extension SectionsBackend {
 /// screen, put back when the server refuses) and the sign-in each sheet follows.
 @MainActor @Observable
 public final class ConnectionsModel {
-  public private(set) var list: Connections?
+  public internal(set) var list: Connections?
   /// Why the list could not be read (nil while it loads or when it did).
   public private(set) var loadProblem: ConnectProblem?
   /// The sign-ins followed here, by connection: fresher than the list's `login`.
@@ -391,6 +391,9 @@ public final class ConnectionsModel {
   public private(set) var working: Set<String> = []
   /// A connector's answer while it waits for more from him (its new fields), by id.
   public private(set) var moreAnswers: [String: MoreConnector] = [:]
+  /// Connectors whose sign-in page is open in the browser: the list is read fast until the server's callback has
+  /// connected them, failed, or the page's 10 minutes are over. By id: when it opened.
+  public internal(set) var browsing: [String: Date] = [:]
 
   /// Where the list on screen comes from: nothing yet, the catalog this app ships (no states), the last answer kept on
   /// this Mac, or the server in this run.
@@ -436,7 +439,7 @@ public final class ConnectionsModel {
 
   /// Anything moving: poll fast.
   public var moving: Bool {
-    list?.busy != nil || (list?.connections.contains(where: \.moving) ?? false) || logins.values.contains { !$0.finished }
+    list?.busy != nil || (list?.connections.contains(where: \.moving) ?? false) || logins.values.contains { !$0.finished } || !browsing.isEmpty
   }
 
   public func load() async {
@@ -451,6 +454,9 @@ public final class ConnectionsModel {
       list = shown
       // A connector no longer waiting for him (connected, or given up on elsewhere): its sheet starts over.
       for id in moreAnswers.keys where l.more?[id]?.state != .waiting { moreAnswers[id] = nil }
+      // Signed in through the browser: connected (or failed) now.
+      for (id, at) in browsing where Date().timeIntervalSince(at) > 600
+        || (l.more?[id].map { ($0.state == .connected && !$0.needsSignin) || $0.state == .failed } ?? true) { browsing[id] = nil }
       loadProblem = nil
     } catch {
       loadProblem = ConnectProblem(error)

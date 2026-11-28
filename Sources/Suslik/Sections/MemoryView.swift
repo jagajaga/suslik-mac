@@ -85,7 +85,7 @@ struct MemoryList: View {
   static func count(_ p: MemoryPart, _ o: MemoryOverview) -> Int {
     o.attention.filter {
       switch ($0, p) {
-      case (.paused, .importing), (.missingKey, .sources), (.stale, .health): true
+      case (.paused, .importing), (.missingKey, .sources), (.signIn, .sources), (.stale, .health): true
       default: false
       }
     }.count
@@ -97,7 +97,10 @@ struct MemoryList: View {
       return o.memoryImport.map(MemoryImportStatus.summary) ?? ""
     case .sources:
       if let s = o.sources.first(where: { $0.on && !$0.missingKeys.isEmpty }) {
-        return String(localized: "\(MemoryImportText.name(s.id)) needs a key")
+        return String(localized: "\(s.connector?.title ?? MemoryImportText.name(s.id)) needs a key")
+      }
+      if let s = o.sources.first(where: { $0.connector?.needsSignin == true && $0.connector?.off != true }), let c = s.connector {
+        return String(localized: "Sign in to \(c.title) again")
       }
       return String(localized: "\(o.sources.filter(\.inMemory).count) of \(o.sources.count) on")
     case .health:

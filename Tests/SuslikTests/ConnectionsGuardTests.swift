@@ -14,15 +14,24 @@ import Testing
   }
 
   static func kit() throws -> [(String, [String])] {
-    try ["Connections.swift", "ConnectLoopback.swift", "HistoryImport.swift", "ConnectMore.swift", "ConnectBundled.swift", "GoogleSetup.swift"].map { name in
+    try ["Connections.swift", "ConnectLoopback.swift", "HistoryImport.swift", "ConnectMore.swift", "ConnectBundled.swift", "GoogleSetup.swift",
+         "ConnectorApproval.swift"].map { name in
       ("\(name) (kit)", try String(contentsOf: root.appendingPathComponent("Sources/SuslikKit/\(name)"), encoding: .utf8).components(separatedBy: "\n"))
     }
   }
 
+  /// A connector on the Memory page is a MemorySourceRow like the other sources (badge, progress line, one button), not a
+  /// control of its own: its switch stays in its sheet.
+  @Test func aConnectorSourceIsARowLikeTheOthers() throws {
+    let parts = try String(contentsOf: Self.root.appendingPathComponent("Sources/SuslikUI/MemoryParts.swift"), encoding: .utf8)
+    #expect(!parts.contains("ConnectorMemorySwitch") && !parts.contains("Toggle("))
+    #expect(parts.contains("Button(\"Pause\")") && parts.contains("Button(\"Resume\")") && parts.contains("Button(\"Import…\")"))
+  }
+
   @Test func builtFromTheSharedPieces() throws {
     let files = try Self.files()
-    #expect(files.map(\.0).sorted() == ["ConnectionsGoogle.swift", "ConnectionsImport.swift", "ConnectionsMore.swift", "ConnectionsSettings.swift",
-                                         "ConnectionsSetup.swift", "ConnectionsSheets.swift"])
+    #expect(files.map(\.0).sorted() == ["ConnectionsApproval.swift", "ConnectionsGoogle.swift", "ConnectionsImport.swift", "ConnectionsMore.swift",
+                                         "ConnectionsSettings.swift", "ConnectionsSetup.swift", "ConnectionsSheets.swift"])
     var own: [String] = []
     for (name, lines) in files {
       for (i, l) in lines.enumerated() {
@@ -34,19 +43,20 @@ import Testing
     }
     #expect(own.isEmpty, "Use SecretsBadge, SecretsSheet or PairQR:\n\(own.joined(separator: "\n"))")
     // Every sheet is a SecretsSheet: the guided Google setup and the bot's, Import My History (Telegram's and WhatsApp's
-    // rows open it on their source), the first run's step, the catalog, a connector's form and his own MCP server's;
-    // the Telegram code is a PairQR.
+    // rows open it on their source), the first run's step, the catalog, a connector's form, a proposed connector's
+    // approval and his own MCP server's; the Telegram code is a PairQR.
     let all = files.flatMap(\.1).joined(separator: "\n").replacingOccurrences(of: "\npublic struct ", with: "\nstruct ").components(separatedBy: "\nstruct ")
     let sheets = all.filter { $0.prefix(while: { $0 != "\n" }).range(of: #"^\w+Sheet: View"#, options: .regularExpression) != nil }
     #expect(sheets.map { String($0.prefix { $0 != ":" }) }.sorted() == [
-      "BotConnectSheet", "ConnectSourcesSheet", "ConnectorCatalogSheet", "CustomServerSheet", "GoogleSetupSheet", "HistoryImportSheet",
-      "MoreConnectorSheet",
+      "BotConnectSheet", "ConnectSourcesSheet", "ConnectorApprovalSheet", "ConnectorCatalogSheet", "CustomServerSheet", "GoogleSetupSheet",
+      "HistoryImportSheet", "MoreConnectorSheet",
     ])
     for s in sheets { #expect(s.contains("SecretsSheet("), "\(s.prefix(30)) uses SecretsSheet") }
-    // Every row of More connectors and of the step is the shared row (ConnectorRowLayout), as Connections' own are.
+    // Every row of More connectors, of a proposal waiting for approval and of the step is the shared row
+    // (ConnectorRowLayout), as Connections' own are.
     let rows = all.filter { $0.hasPrefix("MoreConnectorRow: View") || $0.hasPrefix("CustomServerRow: View") || $0.hasPrefix("ConnectSources: View")
-      || $0.hasPrefix("ConnectionRow: View") || $0.hasPrefix("ConnectorCatalogSheet: View") }
-    #expect(rows.count == 5)
+      || $0.hasPrefix("ConnectionRow: View") || $0.hasPrefix("ConnectorCatalogSheet: View") || $0.hasPrefix("ConnectorProposalRow: View") }
+    #expect(rows.count == 6)
     for r in rows { #expect(r.contains("ConnectorRowLayout("), "\(r.prefix(30)) uses ConnectorRowLayout") }
     #expect(sheets.contains { $0.hasPrefix("HistoryImportSheet") && $0.contains("PairQR(matrix:") })
   }
@@ -68,7 +78,8 @@ import Testing
     let sheets = try Self.files().flatMap(\.1)
     let fields = sheets.filter { $0.contains("text: $token.value") || $0.contains("text: $password.value") || $0.contains("text: $key.value")
       || $0.contains("text: $clientSecret.value") }
-    #expect(fields.count == 4 && fields.allSatisfy { $0.contains("SecureField(") })
+    // (and a proposed connector's token, typed into its approval sheet)
+    #expect(fields.count == 5 && fields.allSatisfy { $0.contains("SecureField(") })
     // A connector's secret fields and his own MCP server's key: secure, sent once (taken, emptied before the call),
     // emptied when the sheet goes away.
     let more = try #require(Self.files().first { $0.0 == "ConnectionsMore.swift" }?.1)
@@ -78,8 +89,13 @@ import Testing
     #expect(more.contains { $0.contains("let values = entry.take(fields)") })
     let add = more.joined(separator: "\n").components(separatedBy: "private func add()").last ?? ""
     #expect(add.range(of: "value.clear()")!.lowerBound < add.range(of: "model.addCustom(")!.lowerBound, "emptied before it is sent")
-    // the bot's token, the Telegram password and WhatsApp key, a connector's fields, his MCP server's key, Google's client
-    #expect(sheets.filter { $0.contains(".onDisappear {") && $0.contains(".clear()") }.count == 5)
+    // A proposed connector's token: emptied before the signed approval goes, and with the sheet.
+    let approval = try #require(Self.files().first { $0.0 == "ConnectionsApproval.swift" }?.1).joined(separator: "\n")
+    let approve = approval.components(separatedBy: "private func approve()").last ?? ""
+    #expect(approve.range(of: "token.clear()")!.lowerBound < approve.range(of: "flow.approve(")!.lowerBound, "emptied before it is sent")
+    // the bot's token, the Telegram password and WhatsApp key, a connector's fields, his MCP server's key, Google's
+    // client, a proposed connector's token
+    #expect(sheets.filter { $0.contains(".onDisappear {") && $0.contains(".clear()") }.count == 6)
     // The Google client's two fields are emptied with the sheet, and saving empties them (GoogleSetupFlow.saveClient).
     #expect(sheets.contains { $0.contains(".onDisappear {") && $0.contains("clientId.clear()") && $0.contains("clientSecret.clear()") })
     #expect(sheets.contains { $0.contains(".onDisappear {") && $0.contains("password.clear()") && $0.contains("key.clear()") })

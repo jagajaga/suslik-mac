@@ -49,6 +49,8 @@ public struct DemoSecrets: @unchecked Sendable {
   var onlyKeys = false
   /// The Google setup's client, once saved (path, type): the connections' setup reads it.
   var googleClient: (path: String, type: String)?
+  /// A signed `connector.*` change it took, for the demo's connectors to apply (DemoMore.apply): its id, op and args.
+  var connectorChange: (id: String, op: String, args: [String: Any], secret: String?)?
   var moduleKeys: Set<String> = []
 
   init(now: TimeInterval = Date().timeIntervalSince1970) {
@@ -243,6 +245,15 @@ public struct DemoSecrets: @unchecked Sendable {
       guard deviceKeys[keyId] == key else { throw err(401, "device_not_enrolled", "This device is not set up for changes; set it up with your authenticator code first") }
       guard Self.verify(payload, key: key, sig: sig) else { throw err(401, "step_up_invalid", "The confirmation does not match this change; confirm again") }
     }
+    // A token travels beside the signed payload and is named inside it only by its SHA-256 (docs/API.md "Changing").
+    let secret = b["secret"] as? String
+    if op == "connector.approve" {
+      let hash = args["secretHash"] as? String
+      let bad = args["secret"] != nil || (secret == nil) != (hash == nil) || secret.map { s in SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() != hash } == true
+      if bad { throw err(400, "bad_secret", "The token does not match the hash that was signed") }
+    } else if secret != nil {
+      throw err(400, "bad_secret", "Only a connector's approval carries a token")
+    }
     guard !nonces.contains(nonce), changes[id] == nil else { throw err(409, "replayed", "This confirmation was used already") }
     nonces.insert(nonce)
     taken += 1
@@ -288,6 +299,10 @@ public struct DemoSecrets: @unchecked Sendable {
       guard let i = keys.firstIndex(where: { $0.key == k }) else { return done(false, "no such key") }
       keys[i].set = false; keys[i].last4 = nil; keys[i].changedAt = at; keys[i].changedBy = "app:Mac"
       return done(true, "Cleared.", apply: [k])
+    case "connector.approve", "connector.on", "connector.delete":
+      // Applied by the demo's connectors (DemoMore.apply), which may still refuse it (an old digest).
+      connectorChange = (id, op, args, b["secret"] as? String)
+      return done(true, "Done.")
     case "google.client":
       // As the connector: Google is asked whether the ID and the secret belong together ("GOCSPX-wrong…" is the
       // demo's secret that does not), then both are saved at once.
@@ -410,7 +425,23 @@ public struct DemoSecrets: @unchecked Sendable {
 extension DemoBackend {
   func secretsData(_ method: String, _ path: String, body: Data?) throws -> Data {
     account.secrets.moduleKeys = account.connect.moduleKeys
-    let out = try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
+    var out = try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
+    if let c = account.secrets.connectorChange {
+      account.secrets.connectorChange = nil
+      let r = account.connect.more.apply(c.op, c.args, secret: c.secret, now: Date().timeIntervalSince1970)
+      // Within the first seconds a change the connector refuses as changed since he read it is a 409 stale.
+      if r.code == "stale" {
+        account.secrets.changes[c.id] = nil
+        throw GatewayError(status: 409, message: r.message, body: try? JSONSerialization.data(withJSONObject: ["error": r.message, "code": "stale"]))
+      }
+      if var answer = account.secrets.changes[c.id] {
+        answer["ok"] = r.ok
+        answer["message"] = r.message
+        if !r.code.isEmpty { answer["code"] = r.code }
+        account.secrets.changes[c.id] = answer
+        out = (try? JSONSerialization.data(withJSONObject: answer)) ?? out
+      }
+    }
     if let c = account.secrets.googleClient {
       account.secrets.googleClient = nil
       account.connect.google.path = c.path

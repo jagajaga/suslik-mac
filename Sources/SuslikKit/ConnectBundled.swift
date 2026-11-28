@@ -2,7 +2,7 @@ import Foundation
 
 // feature: connect.list
 /// What this app knows of Connections before a server answers: the six connections and the catalog of More connectors
-/// as the contract lists them (ids, titles, what each adds and reads, its steps and fields), with no state: every one
+/// as the contract lists them (Oura as the connector framework's catalog has it) (ids, titles, what each adds and reads, its steps and fields), with no state: every one
 /// "off", and `ConnectionsModel.known` false, so nothing claims to be connected. A first-ever open draws this at once;
 /// the server's answer replaces it (and is kept on this Mac for the next open, ConnectCache).
 public extension Connections {
@@ -44,6 +44,17 @@ public extension MoreConnector {
                     Field(name: "password", label: "Garmin password", secret: true),
                   ],
                   steps: ["Sign in with your Garmin Connect email and password.", "If Garmin emails you a code, enter it on the next screen."]),
+    // The connector framework's first catalog connector (spec §3): signed in through Oura's page, or with a personal token.
+    MoreConnector(id: "oura", title: "Oura", blurb: "Your sleep, readiness and activity, and how they trend.",
+                  reads: "Reads your Oura sleep, readiness and activity; changes nothing there.", kind: .form,
+                  steps: ["Register an Oura API application at cloud.ouraring.com/oauth/applications.",
+                          "Put its client ID and secret in Settings ▸ Secrets, then sign in."],
+                  source: .catalog,
+                  auth: [Auth(kind: .oauth2, label: "Sign in with Oura"),
+                         Auth(kind: .token, label: "Use a personal token",
+                              field: Field(name: "token", label: "Personal access token", secret: true, placeholder: "Paste the token from cloud.ouraring.com",
+                                           pattern: "^[A-Za-z0-9_-]{20,200}$", hint: "20 or more letters, digits, - and _"))],
+                  on: true, memory: Memory(on: false)),
     MoreConnector(id: "fireflies", title: "Fireflies", blurb: "Meetings Fireflies recorded become notes.", reads: "Reads your Fireflies transcripts.",
                   kind: .keys),
     MoreConnector(id: "flights", title: "Flight prices", blurb: "Live flight prices and the cheapest days to fly.", reads: "Searches flights; books nothing.",

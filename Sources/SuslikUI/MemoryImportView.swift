@@ -165,21 +165,45 @@ public struct MemoryImportText {
 
   // MARK: parts
 
-  public var pause: String {
+  /// [status]'s pause without the "Paused" in front, for a source's row (only this file reads MemoryImportText).
+  public static func pauseReason(_ status: MemoryImport) -> String { MemoryImportText(status: status).pauseReason }
+
+  /// Why and until when the import is paused, with "Paused" in front (the import's own card).
+  public var pause: String { pauseWords.full }
+
+  /// The same without the "Paused" in front, for a row that says "Paused" in its badge; "" when nothing says why.
+  public var pauseReason: String { pauseWords.reason }
+
+  /// Both wordings come from this one place, so the reasons and the times are never said twice.
+  private var pauseWords: (full: String, reason: String) {
     let until = status.pausedUntil.flatMap { $0 > now ? self.until($0) : nil }
     switch (status.pausedReason, until) {
-    case (.cap, let u?): return String(localized: "Paused by your cap until \(u)", bundle: b, locale: l)
-    case (.cap, nil): return String(localized: "Paused by your cap", bundle: b, locale: l)
-    case (.monthlyLimit, let u?): return String(localized: "Paused: your monthly AI limit is reached until \(u)", bundle: b, locale: l)
-    case (.monthlyLimit, nil): return String(localized: "Paused: your monthly AI limit is reached", bundle: b, locale: l)
+    case (.cap, let u?):
+      return (String(localized: "Paused by your cap until \(u)", bundle: b, locale: l), String(localized: "Your cap is reached until \(u)", bundle: b, locale: l))
+    case (.cap, nil):
+      return (String(localized: "Paused by your cap", bundle: b, locale: l), String(localized: "Your cap is reached", bundle: b, locale: l))
+    case (.monthlyLimit, let u?):
+      return (String(localized: "Paused: your monthly AI limit is reached until \(u)", bundle: b, locale: l),
+              String(localized: "Your monthly AI limit is reached until \(u)", bundle: b, locale: l))
+    case (.monthlyLimit, nil):
+      return (String(localized: "Paused: your monthly AI limit is reached", bundle: b, locale: l),
+              String(localized: "Your monthly AI limit is reached", bundle: b, locale: l))
     case (.subscription, let u?):
-      if case .share(let s)? = status.cap { return String(localized: "Paused: the import used its \(percent(s)) of this week until \(u)", bundle: b, locale: l) }
-      return String(localized: "Paused: the import used its share of this week until \(u)", bundle: b, locale: l)
+      if case .share(let s)? = status.cap {
+        return (String(localized: "Paused: the import used its \(percent(s)) of this week until \(u)", bundle: b, locale: l),
+                String(localized: "The import used its \(percent(s)) of this week until \(u)", bundle: b, locale: l))
+      }
+      return (String(localized: "Paused: the import used its share of this week until \(u)", bundle: b, locale: l),
+              String(localized: "The import used its share of this week until \(u)", bundle: b, locale: l))
     case (.subscription, nil):
-      if case .share(let s)? = status.cap { return String(localized: "Paused: the import used its \(percent(s)) of this week", bundle: b, locale: l) }
-      return String(localized: "Paused: the import used its share of this week", bundle: b, locale: l)
-    case (nil, let u?): return String(localized: "Paused until \(u)", bundle: b, locale: l)
-    case (nil, nil): return String(localized: "Paused", bundle: b, locale: l)
+      if case .share(let s)? = status.cap {
+        return (String(localized: "Paused: the import used its \(percent(s)) of this week", bundle: b, locale: l),
+                String(localized: "The import used its \(percent(s)) of this week", bundle: b, locale: l))
+      }
+      return (String(localized: "Paused: the import used its share of this week", bundle: b, locale: l),
+              String(localized: "The import used its share of this week", bundle: b, locale: l))
+    case (nil, let u?): return (String(localized: "Paused until \(u)", bundle: b, locale: l), String(localized: "Until \(u)", bundle: b, locale: l))
+    case (nil, nil): return (String(localized: "Paused", bundle: b, locale: l), "")
     }
   }
 
@@ -247,6 +271,9 @@ public struct MemoryImportText {
     case "whatsapp": "WhatsApp"
     case "gmail": "Gmail"
     case "meetings": String(localized: "Meetings", bundle: bundle, locale: locale)
+    // A connector's source (cx-oura, cx-my-weather) without its title at hand: its id, as a name.
+    case let c where c.hasPrefix("cx-"):
+      name(String(c.dropFirst(3).hasPrefix("my-") ? c.dropFirst(6) : c.dropFirst(3)), bundle: bundle, locale: locale)
     default: id.prefix(1).uppercased() + id.dropFirst()
     }
   }

@@ -1385,6 +1385,58 @@
         }
       }
     },
+    "%lld days are fetched and ready. Importing them uses your import cap; nothing is spent until you import.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld day is fetched and ready. Importing it uses your import cap; nothing is spent until you import."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days are fetched and ready. Importing them uses your import cap; nothing is spent until you import."
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Загружено %lld дня, они готовы. Перенос тратит ваш лимит импорта; пока вы не перенесёте, ничего не тратится."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Загружено %lld дней, они готовы. Перенос тратит ваш лимит импорта; пока вы не перенесёте, ничего не тратится."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Загружен %lld день, он готов. Перенос тратит ваш лимит импорта; пока вы не перенесёте, ничего не тратится."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Загружено %lld дня, они готовы. Перенос тратит ваш лимит импорта; пока вы не перенесёте, ничего не тратится."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld days behind": {
       "localizations": {
         "en": {
@@ -1430,6 +1482,110 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Отстаёт на %lld дня"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld days imported": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld day imported"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days imported"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесено %lld дня"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесено %lld дней"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесён %lld день"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Перенесено %lld дня"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld days ready": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld day ready"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days ready"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готово %lld дня"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готово %lld дней"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готов %lld день"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готово %lld дня"
                 }
               }
             }
@@ -1638,6 +1794,58 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld эпизода"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld episodes in memory": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld episode in memory"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld episodes in memory"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld эпизода в памяти"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld эпизодов в памяти"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld эпизод в памяти"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld эпизода в памяти"
                 }
               }
             }
@@ -2784,6 +2992,78 @@
                     "stringUnit": {
                       "state": "translated",
                       "value": "%arg дня переписки"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld days imported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %#@all@"
+          },
+          "substitutions": {
+            "all": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg day imported"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg days imported"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld из %#@all@"
+          },
+          "substitutions": {
+            "all": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дней перенесено"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дней перенесено"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дня перенесено"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дня перенесено"
                     }
                   }
                 }
@@ -4466,6 +4746,26 @@
         }
       }
     },
+    "Add a Service": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сервис"
+          }
+        }
+      }
+    },
+    "Add a Service…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сервис…"
+          }
+        }
+      }
+    },
     "Add a Slack Workspace": {
       "localizations": {
         "ru": {
@@ -4542,6 +4842,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Добавить в папку"
+          }
+        }
+      }
+    },
+    "Add to memory": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавлять в память"
           }
         }
       }
@@ -4928,6 +5238,16 @@
         }
       }
     },
+    "An update: the version running now stays until you approve it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление: работающая сейчас версия останется, пока вы его не одобрите."
+          }
+        }
+      }
+    },
     "Answer saved": {
       "localizations": {
         "ru": {
@@ -5058,12 +5378,52 @@
         }
       }
     },
+    "Approve the %@ Connector?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Одобрить подключение «%@»?"
+          }
+        }
+      }
+    },
+    "Approve the Update to %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Одобрить обновление «%@»?"
+          }
+        }
+      }
+    },
+    "Approving a connector changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Одобрение подключения меняет ваш сервер, а это может только настроенный вами Mac. Настройте этот один раз: введите 6-значный код из приложения-аутентификатора."
+          }
+        }
+      }
+    },
     "Approving asks for Touch ID or your password, and your server checks the signature. Never give your authenticator code to the assistant.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Разрешение спрашивает Touch ID или пароль, а ваш сервер проверяет подпись. Никогда не сообщайте ассистенту код из приложения-аутентификатора."
+          }
+        }
+      }
+    },
+    "Approving…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Одобряем…"
           }
         }
       }
@@ -5134,6 +5494,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Спросить (Return)"
+          }
+        }
+      }
+    },
+    "Ask Suslik to connect another service": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попросить Суслика подключить другой сервис"
           }
         }
       }
@@ -5686,6 +6056,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Знают обоих"
+          }
+        }
+      }
+    },
+    "Built In": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенные"
           }
         }
       }
@@ -7472,6 +7852,16 @@
         }
       }
     },
+    "Delete %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@?"
+          }
+        }
+      }
+    },
     "Delete %lld Chats": {
       "localizations": {
         "en": {
@@ -7730,6 +8120,26 @@
         }
       }
     },
+    "Delete and Forget Its Memory": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить и забыть его память"
+          }
+        }
+      }
+    },
+    "Delete and Keep Its Memory": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить, сохранив его память"
+          }
+        }
+      }
+    },
     "Delete the Card": {
       "localizations": {
         "ru": {
@@ -7916,6 +8326,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отключить %1$@ от %2$@?"
+          }
+        }
+      }
+    },
+    "Disconnect %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить %@?"
           }
         }
       }
@@ -8667,6 +9087,16 @@
         }
       }
     },
+    "Fetches": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загружает"
+          }
+        }
+      }
+    },
     "File": {
       "localizations": {
         "ru": {
@@ -8863,6 +9293,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Готово"
+          }
+        }
+      }
+    },
+    "Finish signing in in your browser. This sheet closes once %@ has said yes.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершите вход в браузере. Это окно закроется, когда %@ подтвердит."
           }
         }
       }
@@ -9905,6 +10345,26 @@
         }
       }
     },
+    "Hide Definition": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть описание"
+          }
+        }
+      }
+    },
+    "Hide Script": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть скрипт"
+          }
+        }
+      }
+    },
     "Hide the inspector (⌥⌘I)": {
       "localizations": {
         "ru": {
@@ -10045,6 +10505,16 @@
         }
       }
     },
+    "How often": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как часто"
+          }
+        }
+      }
+    },
     "How you know them": {
       "localizations": {
         "ru": {
@@ -10081,6 +10551,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Изображения"
+          }
+        }
+      }
+    },
+    "Import": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перенести"
+          }
+        }
+      }
+    },
+    "Import %@ into memory?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перенести «%@» в память?"
           }
         }
       }
@@ -10315,6 +10805,58 @@
         }
       }
     },
+    "Includes a script of %lld lines, run only in the sandbox.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Includes a script of %lld line, run only in the sandbox."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Includes a script of %lld lines, run only in the sandbox."
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Включает скрипт из %lld строк; он запускается только в песочнице."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Включает скрипт из %lld строк; он запускается только в песочнице."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Включает скрипт из %lld строки; он запускается только в песочнице."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Включает скрипт из %lld строки; он запускается только в песочнице."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Insert": {
       "localizations": {
         "ru": {
@@ -10411,6 +10953,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Так аккаунт будет называться на вашем сервере."
+          }
+        }
+      }
+    },
+    "It stops fetching and its keys are deleted from your server. What it put into memory stays unless you choose to forget it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оно перестанет загружать данные, а его ключи будут удалены с вашего сервера. То, что оно добавило в память, останется, если вы не решите это забыть."
           }
         }
       }
@@ -10733,6 +11285,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Последний контакт"
+          }
+        }
+      }
+    },
+    "Last fetch %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя загрузка %@"
+          }
+        }
+      }
+    },
+    "Last fetch %@: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя загрузка %1$@: %2$@"
           }
         }
       }
@@ -11890,6 +12462,16 @@
         }
       }
     },
+    "More services": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие сервисы"
+          }
+        }
+      }
+    },
     "Move": {
       "localizations": {
         "ru": {
@@ -12122,12 +12704,32 @@
         }
       }
     },
+    "Needs": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужно"
+          }
+        }
+      }
+    },
     "Needs a key": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Нужен ключ"
+          }
+        }
+      }
+    },
+    "Needs no sign-in.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход не нужен."
           }
         }
       }
@@ -12198,6 +12800,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Новый чат об этих чатах"
+          }
+        }
+      }
+    },
+    "New Chat…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый чат…"
           }
         }
       }
@@ -13072,12 +13684,52 @@
         }
       }
     },
+    "Not changed: it changed after you read it. Read it again, then sign again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не изменено: оно изменилось после того, как вы его прочитали. Прочитайте его снова и подтвердите ещё раз."
+          }
+        }
+      }
+    },
     "Not changed: it was not confirmed.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Не изменено: изменение не подтверждено."
+          }
+        }
+      }
+    },
+    "Not changed: it was not confirmed. Try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не изменено: действие не подтверждено. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "Not changed: what was signed is not what the server saw. Sign again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не изменено: подписано не то, что увидел сервер. Подтвердите ещё раз."
+          }
+        }
+      }
+    },
+    "Not changed: your server restarted before it could finish. Sign again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не изменено: ваш сервер перезапустился, не успев закончить. Подтвердите ещё раз."
           }
         }
       }
@@ -13332,6 +13984,16 @@
         }
       }
     },
+    "Nothing fetched yet": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока ничего не загружено"
+          }
+        }
+      }
+    },
     "Nothing found": {
       "localizations": {
         "ru": {
@@ -13372,6 +14034,16 @@
         }
       }
     },
+    "Nothing is imported, or spent, until you import it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего не переносится и не тратится, пока вы не перенесёте."
+          }
+        }
+      }
+    },
     "Nothing is waiting for you.": {
       "localizations": {
         "ru": {
@@ -13408,6 +14080,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нового нечего добавить."
+          }
+        }
+      }
+    },
+    "Nothing of it ran. Suslik can propose it again when you ask.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего из этого не запускалось. Суслик сможет предложить его снова, если вы попросите."
+          }
+        }
+      }
+    },
+    "Nothing of it runs until you approve it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего из этого не запустится, пока вы не одобрите."
           }
         }
       }
@@ -13482,6 +14174,16 @@
         }
       }
     },
+    "Nothing: no sign-in and no key.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего: ни входа, ни ключа."
+          }
+        }
+      }
+    },
     "Notifications": {
       "localizations": {
         "ru": {
@@ -13552,6 +14254,58 @@
         }
       }
     },
+    "Off: %lld entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Off: %lld entry is fetched and ready to import. Nothing is imported, or spent, until you turn it on."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Off: %lld entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on."
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выключено: загружено %lld записи, они готовы к импорту. Ничего не импортируется и не тратится, пока вы не включите."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выключено: загружено %lld записей, они готовы к импорту. Ничего не импортируется и не тратится, пока вы не включите."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выключено: загружена %lld запись, она готова к импорту. Ничего не импортируется и не тратится, пока вы не включите."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выключено: загружено %lld записи, они готовы к импорту. Ничего не импортируется и не тратится, пока вы не включите."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Off: a notification only says “New reply”, so nothing of the answer shows on screen.": {
       "localizations": {
         "ru": {
@@ -13568,6 +14322,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выключено: отсюда ничего не импортируется и на это ничего не тратится. Ваш лимит начнёт действовать, только когда вы включите источник."
+          }
+        }
+      }
+    },
+    "Off: nothing is imported, or spent, until you turn it on.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключено: ничего не импортируется и не тратится, пока вы не включите."
           }
         }
       }
@@ -13648,6 +14412,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "На телефоне откройте WhatsApp ▸ Настройки ▸ Чаты ▸ Резервная копия чатов ▸ Сквозное шифрование резервной копии."
+          }
+        }
+      }
+    },
+    "On: what it fetches goes into memory.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включено: всё, что оно загружает, попадает в память."
           }
         }
       }
@@ -14292,6 +15066,16 @@
         }
       }
     },
+    "Oura, Garmin, Slack, your own MCP server and more.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oura, Garmin, Slack, свой MCP-сервер и не только."
+          }
+        }
+      }
+    },
     "Over the live connection": {
       "localizations": {
         "ru": {
@@ -14702,6 +15486,16 @@
         }
       }
     },
+    "Personal access token": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Личный токен доступа"
+          }
+        }
+      }
+    },
     "Personal mode lets in only the account that made the app (%@). For more accounts, set up again with several accounts.": {
       "localizations": {
         "ru": {
@@ -14928,6 +15722,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скорость воспроизведения"
+          }
+        }
+      }
+    },
+    "Please connect a service that is not in the catalog for me: ": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключи, пожалуйста, сервис, которого нет в каталоге: "
           }
         }
       }
@@ -15358,6 +16162,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Небезопасный путь в системе Linux отклонён."
+          }
+        }
+      }
+    },
+    "Reject": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отклонить"
+          }
+        }
+      }
+    },
+    "Reject %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отклонить «%@»?"
+          }
+        }
+      }
+    },
+    "Rejecting…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отклоняем…"
+          }
+        }
+      }
+    },
+    "Reject…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отклонить…"
           }
         }
       }
@@ -16480,6 +17324,16 @@
         }
       }
     },
+    "Script": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрипт"
+          }
+        }
+      }
+    },
     "Scroll to the newest message": {
       "localizations": {
         "ru": {
@@ -16940,6 +17794,16 @@
         }
       }
     },
+    "Sent once, sealed on your server, never shown again and never given to the assistant.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправляется один раз, хранится на вашем сервере в зашифрованном виде, больше нигде не показывается и не передаётся ассистенту."
+          }
+        }
+      }
+    },
     "Sent with your next message, together with any other comments in this chat.": {
       "localizations": {
         "ru": {
@@ -16996,6 +17860,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Серверы"
+          }
+        }
+      }
+    },
+    "Services": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервисы"
           }
         }
       }
@@ -17626,6 +18500,16 @@
         }
       }
     },
+    "Sign In with %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти через %@"
+          }
+        }
+      }
+    },
     "Sign In with This Link": {
       "localizations": {
         "ru": {
@@ -17666,12 +18550,32 @@
         }
       }
     },
+    "Sign in again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите снова"
+          }
+        }
+      }
+    },
     "Sign in to %@": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Войдите в %@"
+          }
+        }
+      }
+    },
+    "Sign in to %@ again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите в %@ снова"
           }
         }
       }
@@ -18496,6 +19400,16 @@
         }
       }
     },
+    "Stores": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраняет"
+          }
+        }
+      }
+    },
     "Stray Episodes": {
       "localizations": {
         "ru": {
@@ -18666,6 +19580,26 @@
         }
       }
     },
+    "Suslik drafted this connector for a service that is not in the catalog. It runs on your server, in a sandbox that reaches only the addresses below, and only once you approve it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик составил это подключение для сервиса, которого нет в каталоге. Оно работает на вашем сервере, в песочнице, которой доступны только адреса ниже, и только после вашего одобрения."
+          }
+        }
+      }
+    },
+    "Suslik drafts a connector from the service's documentation; you read what it does and approve it here before it runs.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик составит подключение по документации сервиса; вы прочитаете, что оно делает, и одобрите его здесь, прежде чем оно заработает."
+          }
+        }
+      }
+    },
     "Suslik files": {
       "localizations": {
         "ru": {
@@ -18762,6 +19696,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Без этих галочек Суслик только читает. Письма он никогда не отправляет."
+          }
+        }
+      }
+    },
+    "Suslik proposed a change to this connector. The version running now stays until you approve this one.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суслик предложил изменить это подключение. Работающая сейчас версия останется, пока вы не одобрите эту."
           }
         }
       }
@@ -19477,6 +20421,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Граф перезапускается. Попробуйте через несколько минут."
+          }
+        }
+      }
+    },
+    "The import used its %@ of this week": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт израсходовал свои %@ этой недели"
+          }
+        }
+      }
+    },
+    "The import used its %@ of this week until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт израсходовал свои %1$@ этой недели до %2$@"
+          }
+        }
+      }
+    },
+    "The import used its share of this week": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт израсходовал свою долю этой недели"
+          }
+        }
+      }
+    },
+    "The import used its share of this week until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт израсходовал свою долю этой недели до %@"
           }
         }
       }
@@ -20823,12 +21807,32 @@
         }
       }
     },
+    "Turn Off": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключить"
+          }
+        }
+      }
+    },
     "Turn On Gmail, Calendar and Contacts": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Включите Gmail, Календарь и Контакты"
+          }
+        }
+      }
+    },
+    "Turn On…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить…"
           }
         }
       }
@@ -20869,6 +21873,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выключен"
+          }
+        }
+      }
+    },
+    "Turning on or deleting a connector of your own changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включение или удаление своего подключения меняет ваш сервер, а это может только настроенный вами Mac. Настройте этот один раз: введите 6-значный код из приложения-аутентификатора."
           }
         }
       }
@@ -21059,6 +22073,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Непрочитанные и недавние"
+          }
+        }
+      }
+    },
+    "Until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "До %@"
           }
         }
       }
@@ -21317,6 +22341,16 @@
         }
       }
     },
+    "Use a token": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать токен"
+          }
+        }
+      }
+    },
     "Use a-z, 0-9 and _ (up to 16), starting with a letter.": {
       "localizations": {
         "ru": {
@@ -21479,6 +22513,26 @@
         }
       }
     },
+    "View Definition": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать описание"
+          }
+        }
+      }
+    },
+    "View Script": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать скрипт"
+          }
+        }
+      }
+    },
     "Voice": {
       "localizations": {
         "ru": {
@@ -21525,6 +22579,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Голоса обновлены"
+          }
+        }
+      }
+    },
+    "Waiting for approval": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ждёт одобрения"
           }
         }
       }
@@ -21625,6 +22689,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Что сказано о вас двоих"
+          }
+        }
+      }
+    },
+    "What it does": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что оно делает"
+          }
+        }
+      }
+    },
+    "What it fetches will go into memory, within your import cap. Nothing is spent until you import.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всё, что оно загрузит, попадёт в память в пределах вашего лимита импорта. Пока вы не перенесёте, ничего не тратится."
           }
         }
       }
@@ -22209,6 +23293,26 @@
         }
       }
     },
+    "Your Connectors": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваши подключения"
+          }
+        }
+      }
+    },
+    "Your Own": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свои"
+          }
+        }
+      }
+    },
     "Your Telegram account has a cloud password. Enter it here to finish signing in.": {
       "localizations": {
         "ru": {
@@ -22319,6 +23423,26 @@
         }
       }
     },
+    "Your cap is reached": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш лимит исчерпан"
+          }
+        }
+      }
+    },
+    "Your cap is reached until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш лимит исчерпан до %@"
+          }
+        }
+      }
+    },
     "Your chat with Суслик": {
       "localizations": {
         "ru": {
@@ -22355,6 +23479,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ваше последнее сообщение для правки: уйдёт новым сообщением"
+          }
+        }
+      }
+    },
+    "Your monthly AI limit is reached": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Месячный лимит ИИ исчерпан"
+          }
+        }
+      }
+    },
+    "Your monthly AI limit is reached until %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Месячный лимит ИИ исчерпан до %@"
           }
         }
       }
@@ -22889,6 +24033,16 @@
         }
       }
     },
+    "approve the connector %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "одобрить подключение «%@»"
+          }
+        }
+      }
+    },
     "approve: %@": {
       "localizations": {
         "ru": {
@@ -23015,6 +24169,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "сейчас ····%@"
+          }
+        }
+      }
+    },
+    "delete the connector %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "удалить подключение «%@»"
           }
         }
       }
@@ -23615,6 +24779,16 @@
         }
       }
     },
+    "or": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "или"
+          }
+        }
+      }
+    },
     "or drop it here": {
       "localizations": {
         "ru": {
@@ -23861,6 +25035,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "транслит"
+          }
+        }
+      }
+    },
+    "turn on the connector %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "включить подключение «%@»"
           }
         }
       }

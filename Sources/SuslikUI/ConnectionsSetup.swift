@@ -38,11 +38,11 @@ public struct ConnectSources: View {
         if let c = model[id] { row(c) }
         Divider()
       }
-      ConnectorRowLayout(symbol: "plus.circle", title: String(localized: "More connectors"), probe: "setup more") {
+      ConnectorRowLayout(symbol: "plus.circle", title: String(localized: "More services"), probe: "setup more") {
         // The catalog draws from what is known (kept or shipped) and says when it is offline.
-        Button("Add a Connector…") { sheet = .catalog }
+        Button("Add a Service…") { sheet = .catalog }
       } below: {
-        Text("Slack, Garmin, your own MCP server and more.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+        Text(MoreConnectorsSection.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText)
           .fixedSize(horizontal: false, vertical: true).contrastProbe("setup more blurb")
       }
     }

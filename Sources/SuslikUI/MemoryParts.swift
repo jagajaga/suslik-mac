@@ -78,9 +78,10 @@ public struct SourceCard: View {
   }
 }
 
-/// The sources of his memory, a row each (MemorySourceRow), in one card: Telegram's and WhatsApp's history while it is
-/// off offers Import… (Import My History on that source); under them, the way to Settings ▸ Connections for the
-/// accounts' sign-ins (a link, not a copy of its rows). Its words are measured in the captures (TextContrast).
+/// The sources of his memory, a row each (MemorySourceRow), in one card, in the server's order: Telegram's and
+/// WhatsApp's history while it is off offers Import… (Import My History on that source); a connector (`cx-<id>`) has
+/// the same row as the others: its state, its part of the import and Import…, Pause or Resume; under them, the way to Settings ▸ Connections
+/// for the accounts' sign-ins (a link, not a copy of its rows). Its words are measured in the captures (TextContrast).
 public struct MemorySources: View {
   public let sources: [MemoryOverview.Source]
   public let backend: SectionsBackend
@@ -90,6 +91,9 @@ public struct MemorySources: View {
   public var refresh: () -> Void = {}
   @State private var open: HistorySource?
   @State private var model: ConnectionsModel?
+  /// A connector's memory switch, sent and not answered yet (shown at once), and the server's words when it refused.
+  @State private var switching: [String: Bool] = [:]
+  @State private var problems: [String: String] = [:]
   @Environment(\.openConnections) private var openConnections
 
   public var body: some View {
@@ -98,15 +102,15 @@ public struct MemorySources: View {
         VStack(alignment: .leading, spacing: 0) {
           ForEach(sources) { s in
             if s.id != sources.first?.id { Divider().padding(.leading, 40) }
-            MemorySourceRow(source: s) {
+            MemorySourceRow(source: s, importHistory: {
               guard let h = s.history else { return }
               model = ConnectionsModel(backend: backend)
               open = h
-            }
+            }, memorySwitch: switching[s.id], problem: problems[s.id]) { on in setMemory(s, on) }
           }
         }
       }
-      if sources.contains(where: \.optIn) {
+      if sources.contains(where: { $0.optIn || $0.memoryOff }) {
         Text("Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.")
           .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("memory opt-in note")
@@ -126,6 +130,20 @@ public struct MemorySources: View {
     }
   }
 
+  /// A connector's memory on or off (`PUT /api/v1/connect/more/:id {memory}`), then the page reads its sources again.
+  private func setMemory(_ s: MemoryOverview.Source, _ on: Bool) {
+    guard let c = s.connector else { return }
+    switching[s.id] = on
+    problems[s.id] = nil
+    Task {
+      do { try await backend.setConnectorMemory(c.id, on: on) } catch { problems[s.id] = ConnectProblem(error).message }
+      refresh()
+      // The page's sources follow the server's answer; until then the switch shows what he chose.
+      try? await Task.sleep(for: .seconds(2))
+      switching[s.id] = nil
+    }
+  }
+
   public init(sources: [MemoryOverview.Source], backend: SectionsBackend, connections: Bool = true, refresh: @escaping () -> Void = {}) {
     self.sources = sources
     self.backend = backend
@@ -139,22 +157,45 @@ public struct MemorySources: View {
 public struct MemorySourceRow: View {
   public let source: MemoryOverview.Source
   public let importHistory: () -> Void
+  /// A connector's memory switch as he just set it (nil: as the server says).
+  public var memorySwitch: Bool?
+  /// Why the server refused his switch.
+  public var problem: String?
+  public var setMemory: (Bool) -> Void = { _ in }
+  @State private var confirming = false
+
+  /// A connector's memory as shown: his switch at once, else the server's.
+  private var memory: MoreConnector.Memory? {
+    guard var m = source.connector?.memory else { return nil }
+    if let on = memorySwitch { m.on = on }
+    return m
+  }
 
   public var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Image(systemName: ConnectionRow.symbol(source.connection?.id ?? source.id)).foregroundStyle(.secondary).frame(width: 18)
+      Image(systemName: source.connector.map { MoreConnectorRow.symbol($0.id) } ?? ConnectionRow.symbol(source.connection?.id ?? source.id))
+        .foregroundStyle(.secondary).frame(width: 18)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
         RowHeader {
-          Text(MemoryImportText.name(source.id)).lineLimit(1).contrastProbe(probe("name"))
+          Text(source.connector?.title ?? MemoryImportText.name(source.id)).lineLimit(1).contrastProbe(probe("name"))
         } badge: {
           badge
         } action: {
-          if source.optIn { Button("Import…", action: importHistory) }
+          if let m = memory { connectorButton(m) }
+          else if source.optIn { Button("Import…", action: importHistory) }
           // feature: connect.google_setup
           else if let c = source.connection, c.id == "google", c.state != .connected { Button("Set Up Google…") { GoogleSetupRouter.shared.open() } }
         }
-        if let p = source.progress, p.total > 0 {
+        if let m = memory {
+          // A connector: what is imported of what it fetched, or what waits for him; why the import is paused.
+          Text(ConnectorMemoryText.progress(m, import: source.progress)).font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe(probe("progress"))
+          if m.on, let paused = source.pause, case let why = MemoryImportText.pauseReason(paused), !why.isEmpty {
+            Text(why).font(.caption).foregroundStyle(SecretsBadge.warnText)
+              .fixedSize(horizontal: false, vertical: true).contrastProbe(probe("paused"))
+          }
+        } else if let p = source.progress, p.total > 0 {
           Text(p.done >= p.total ? String(localized: "\(p.total) conversation-days imported") : String(localized: "\(p.done) of \(p.total) conversation-days"))
             .font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText).contrastProbe(probe("progress"))
         }
@@ -162,13 +203,43 @@ public struct MemorySourceRow: View {
           Text("Needs the \(source.missingKeys.map(\.label).formatted(.list(type: .and)))")
             .font(.caption).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true).contrastProbe(probe("key"))
         }
+        if let problem {
+          Text(problem).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).contrastProbe(probe("problem"))
+        }
       }
     }
     .padding(.horizontal, 12).padding(.vertical, 9)
+    .confirmationDialog(String(localized: "Import \(source.connector?.title ?? "") into memory?"), isPresented: $confirming) {
+      Button("Import") { setMemory(true) }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text(memory.map { ConnectorMemoryText.confirm($0) } ?? "")
+    }
+  }
+
+  /// A connector's one button, as the others have theirs: Import… while its memory is off and nothing is in it (after
+  /// the confirmation), Resume while it is paused by him, Pause while it is on.
+  @ViewBuilder private func connectorButton(_ m: MoreConnector.Memory) -> some View {
+    let busy = memorySwitch != nil
+    HStack(spacing: 6) {
+      if busy { ProgressView().controlSize(.small) }
+      if m.on { Button("Pause") { setMemory(false) }.disabled(busy) }
+      else if m.episodes > 0 { Button("Resume") { setMemory(true) }.disabled(busy) }
+      else { Button("Import…") { confirming = true }.disabled(busy) }
+    }
   }
 
   @ViewBuilder private var badge: some View {
-    if source.history != nil {
+    if let c = source.connector, let m = memory {
+      // As Import My History says a history: imported, importing, or not (yet); signed out, as Connections says it.
+      let b: (text: String, tone: SecretsBadge.Tone) = c.needsSignin && !c.off ? MoreConnectorRow.badge(c)
+        : !m.on && m.episodes > 0 ? (String(localized: "Paused"), .off)
+        : !m.on ? HistoryBadge.badge(Connection.History(state: .off))
+        : source.pause != nil ? (String(localized: "Paused"), .warn)
+        : m.ready > 0 || (source.progress.map { $0.done < $0.total } ?? false) ? HistoryBadge.badge(Connection.History(state: .importing))
+        : HistoryBadge.badge(Connection.History(state: .done))
+      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
+    } else if source.history != nil {
       HistoryBadge(history: source.connection?.history, probe: probe("badge"))
     } else if let c = source.connection {
       let b = ConnectionRow.badge(c)
@@ -182,9 +253,13 @@ public struct MemorySourceRow: View {
   /// Its words' names in a capture's contrast log (TextContrast; nothing is recorded outside the captures).
   private func probe(_ what: String) -> String { "memory \(source.id) \(what)" }
 
-  public init(source: MemoryOverview.Source, importHistory: @escaping () -> Void) {
+  public init(source: MemoryOverview.Source, importHistory: @escaping () -> Void, memorySwitch: Bool? = nil, problem: String? = nil,
+              setMemory: @escaping (Bool) -> Void = { _ in }) {
     self.source = source
     self.importHistory = importHistory
+    self.memorySwitch = memorySwitch
+    self.problem = problem
+    self.setMemory = setMemory
   }
 }
 

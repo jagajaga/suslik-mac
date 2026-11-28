@@ -39,6 +39,7 @@ struct SettingsView: View {
                 ConnectionsSettings(backend: backend, server: server).id(model.store?.session.token)
                   .environment(\.openSecret) { SettingsRouter.shared.openSecret($0) }
                   .environment(\.openLocalTools) { SettingsRouter.shared.tab = .tools }
+                  .environment(\.askSuslik) { SharedIn.post(files: [], text: $0) }
               }
               else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
             }

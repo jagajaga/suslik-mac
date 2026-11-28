@@ -27,7 +27,8 @@ import Testing
   @Test func pagesDrawTheirWords() async throws {
     let (_, sections) = await Self.demo()
     #expect(sections.memoryOverview.memoryImport?.state == .importing)
-    #expect(sections.memoryOverview.sources.map(\.id) == ["telegram", "whatsapp", "gmail", "meetings"])
+    // The server's order (the import's Gmail first), and Oura, a connector, as a source like the rest.
+    #expect(sections.memoryOverview.sources.map(\.id) == ["gmail", "whatsapp", "telegram", "meetings", "cx-oura", "cx-my-weather"])
     let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
     if let dir { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {

@@ -627,8 +627,13 @@ enum Screenshots {
     // More connectors: the first run's step, the catalog, a connector's form (Slack; Garmin asking for its code), his own
     // MCP server, and the step offline (its last list kept, the server away).
     await sheet("sources", ConnectSourcesSheet(model: await loaded(), server: "demo"))
-    await sheet("catalog", ConnectorCatalogSheet(model: await loaded(), close: {}).environment(\.openLocalTools) {})
+    await sheet("catalog", ConnectorCatalogSheet(model: await loaded(), close: {}).environment(\.openLocalTools) {}.environment(\.askSuslik) { _ in })
     await sheet("form-slack", MoreConnectorSheet(id: "slack", model: await loaded(), close: {}))
+    // The connector framework: Oura's ways to sign in, and a connector proposed for approval (Weather).
+    await demo.showMoreConnector("oura", "off")
+    await sheet("form-oura", MoreConnectorSheet(id: "oura", model: await loaded(), close: {}))
+    await demo.showMoreConnector("oura", "reset")
+    await sheet("approval-weather", ConnectorApprovalSheet(id: "my-weather", model: await loaded(), close: {}))
     await demo.showMoreConnector("garmin", "waiting")
     await sheet("form-garmin-code", MoreConnectorSheet(id: "garmin", model: await loaded(), close: {}))
     await demo.showMoreConnector("garmin", "reset")

@@ -2,9 +2,11 @@ import Foundation
 
 // feature: connect.list
 /// The demo's More connectors (`more` of `/api/v1/connect` and its routes): the bundled catalog in the contract's demo
-/// states: Slack connected with one workspace, Garmin off (its Connect asks for the code Garmin "emails"), Fireflies
-/// needing its key, flight prices connected, and his own MCP server Linear. Checks what it is sent as the server does
-/// and never keeps a value.
+/// states: Slack connected with one workspace, Garmin off (its Connect asks for the code Garmin "emails"), Oura
+/// connected with its memory on (spec §11), Fireflies needing its key, flight prices connected, his own MCP server
+/// Linear, Weather (Open-Meteo, his own, approved and connected) and two connectors the assistant proposed, Air quality
+/// (keyless) and Withings (a token), waiting for his approval. Checks what it is
+/// sent as the server does and never keeps a value.
 struct DemoMore: Sendable {
   /// false: answers as a server older than More connectors (no `more`).
   var on = true
@@ -13,6 +15,12 @@ struct DemoMore: Sendable {
   var keys: [String: [Connection.NeededKey]] = ["fireflies": [.init(key: "FIREFLIES_API_KEY", label: "Fireflies API key")]]
   var custom: [CustomServer]
   var customAvailable = true
+  /// Proposals waiting for his approval, in full (`GET /api/v1/connect/proposals/:id`).
+  var proposals: [DemoProposal]
+  /// A sign-in page opened in the browser, by connector: when; the demo's "callback" connects it a moment later.
+  var browsing: [String: TimeInterval] = [:]
+  /// A browser sign-in finishes this long after its page opened (the demo has no browser).
+  static let signInAfter: TimeInterval = 2
   static let customWhy = "Your server's assistant cannot reach MCP servers of your own yet: update the server to add one."
 
   /// The address the demo pretends does not answer as an MCP server.
@@ -28,15 +36,44 @@ struct DemoMore: Sendable {
       switch c.id {
       case "slack": c.state = .connected; c.accounts = [.init(label: "work", name: "Acme (ann)")]; c.detail = "Connected: Acme (ann)"
       case "flights": c.state = .connected; c.detail = "Connected"
+      case "oura": Self.ouraConnected(&c, now)
       default: c.detail = "Not connected"
       }
       return c
     }
+    proposals = [DemoProposal.airQuality(now - 20 * 60), DemoProposal.withings(now - 5 * 60)]
+    // Weather: approved earlier; its memory is off and its fetched days wait.
+    let weather = DemoProposal.weather(now - 3 * 86_400)
+    connectors.append(MoreConnector(id: weather.id, title: weather.title, blurb: weather.blurb, reads: weather.reads, kind: .form, state: .connected,
+                                    detail: "Connected", source: .custom, auth: [.init(kind: .none, label: "No sign-in")], on: true,
+                                    memory: .init(on: false, episodes: 0, ready: 1240),
+                                    lastRun: .init(at: now - 3600, ok: true, message: "1 request to api.open-meteo.com"), summary: weather.summary,
+                                    digest: weather.digest))
     custom = [CustomServer(id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", host: "mcp.linear.app", header: "Authorization",
                            state: .connected, detail: "Connected: " + EnglishCount.of(23, "tool"), tools: 23, at: now)]
   }
 
+  /// Oura as the demo has it: signed in, its memory on, fetched two hours ago (invented counts).
+  static func ouraConnected(_ c: inout MoreConnector, _ now: TimeInterval) {
+    c.state = .connected; c.detail = "Connected"; c.on = true; c.needsSignin = false
+    c.memory = .init(on: true, episodes: 412, ready: 828)
+    c.lastRun = .init(at: now - 2 * 3600, ok: true, message: "3 requests to api.ouraring.com")
+  }
+
+  static func ouraOff(_ c: inout MoreConnector) {
+    c.state = .off; c.detail = "Not connected"; c.on = true; c.needsSignin = false
+    c.memory = .init(on: false, episodes: 0, ready: 0); c.lastRun = nil
+  }
+
   func index(_ id: String) -> Int? { connectors.firstIndex { $0.id == id } }
+
+  /// The demo's "callback": a sign-in page opened a moment ago has been signed in to.
+  mutating func settle(_ t: TimeInterval) {
+    for (id, at) in browsing where t - at >= Self.signInAfter {
+      browsing[id] = nil
+      if let i = index(id) { Self.ouraConnected(&connectors[i], t); connectors[i].memory?.on = false; connectors[i].memory?.ready = 1240 }
+    }
+  }
 
   func list(_ missing: (String) -> Bool) -> [String: Any] {
     [
@@ -44,6 +81,7 @@ struct DemoMore: Sendable {
       "custom": custom.map(json),
       "customAvailable": customAvailable,
       "customWhy": customAvailable ? "" : Self.customWhy,
+      "proposals": proposals.map { ["id": $0.id, "title": $0.title, "state": $0.state, "at": $0.at] as [String: Any] },
     ]
   }
 
@@ -64,8 +102,41 @@ struct DemoMore: Sendable {
       "steps": c.steps,
       "link": c.link.map { ["title": $0.title, "url": $0.url.absoluteString] as [String: Any] } as Any? ?? NSNull(),
       "needsKeys": needs.map { ["key": $0.key, "label": $0.label] },
-    ]
+    ].merging(framework(c, missing)) { _, b in b }
   }
+
+  /// The connector framework's fields (spec §10), for the connectors that have them: as a newer server sends them.
+  func framework(_ c: MoreConnector, _ missing: (String) -> Bool) -> [String: Any] {
+    guard let source = c.source else { return [:] }
+    var out: [String: Any] = [
+      "source": source.rawValue,
+      "auth": c.auth.map { a -> [String: Any] in
+        var o: [String: Any] = ["kind": a.kind.rawValue, "label": a.label]
+        if let f = a.field { o["field"] = ["label": f.label, "pattern": f.pattern, "placeholder": f.placeholder, "hint": f.hint] }
+        return o
+      },
+      "needsSignin": c.needsSignin, "digest": c.digest,
+      "lastRun": c.lastRun.map { ["at": $0.at ?? 0, "ok": $0.ok, "message": $0.message] as [String: Any] } as Any? ?? NSNull(),
+      "memory": c.memory.map { ["on": $0.on, "episodes": $0.episodes, "ready": $0.ready] as [String: Any] } as Any? ?? NSNull(),
+    ]
+    if let on = c.on { out["on"] = on }
+    // Sign in with Oura needs his own Oura application's client (spec §15): until it is set, the keys say so.
+    if c.auth.contains(where: { $0.kind == .oauth2 }), c.state != .connected, !clientSet {
+      out["needsKeys"] = (oauthKeys[c.id] ?? []).map { ["key": $0.key, "label": $0.label] }
+    }
+    if let s = c.summary {
+      out["summary"] = ["fetches": s.fetches, "domains": s.domains, "every": s.every, "stores": s.stores,
+                        "needs": s.needs.map { ["kind": "token", "label": $0] },
+                        "script": s.scriptLines.map { ["lines": $0] } as Any? ?? NSNull()]
+    }
+    return out
+  }
+
+  /// The demo's own Oura application's client is set (`show("oura", "nokeys")`: not yet).
+  var clientSet = true
+  /// oauth2: the client keys his own application gives (Settings ▸ Secrets).
+  var oauthKeys: [String: [Connection.NeededKey]] = ["oura": [.init(key: "OURA_CLIENT_ID", label: "Oura client ID"),
+                                                               .init(key: "OURA_CLIENT_SECRET", label: "Oura client secret")]]
 
   func json(_ c: CustomServer) -> [String: Any] {
     ["id": c.id, "name": c.name, "url": c.url, "host": c.host, "header": c.header, "state": c.state.rawValue, "detail": c.detail,
@@ -78,6 +149,32 @@ struct DemoMore: Sendable {
                        now t: TimeInterval) throws -> [String: Any] {
     guard on else { throw err(404, "unknown", "Not found") }
     switch (method, rest.first, rest.count) {
+    case ("POST", "more", 3) where rest[2] == "oauth":
+      guard let i = index(rest[1]), connectors[i].auth.contains(where: { $0.kind == .oauth2 }) else { throw err(404, "unknown", "No such connector") }
+      guard clientSet else { throw err(400, "needs_keys", "Set your Oura application's client ID and secret in Settings ▸ Secrets first") }
+      browsing[connectors[i].id] = t
+      return ["url": "https://cloud.ouraring.com/oauth/authorize?response_type=code&state=demo"]
+    case ("PUT", "more", 2):
+      guard let i = index(rest[1]) else { throw err(404, "unknown", "No such connector") }
+      if let on = b["memory"] as? Bool {
+        try setMemory(rest[1], on: on)
+        return json(connectors[i], missing)
+      }
+      guard let on = b["on"] as? Bool else { throw err(400, "bad_request", "Send {on: false} or {memory: true|false}") }
+      guard !on else { throw err(400, "signed_required", "Turning a connector on is a signed change: connector.on") }
+      connectors[i].on = false; connectors[i].detail = "Off"
+      return json(connectors[i], missing)
+    case ("POST", "more", 3) where rest[2] == "token":
+      guard let i = index(rest[1]), connectors[i].auth.contains(where: { $0.kind == .token }) else { throw err(404, "unknown", "No such connector") }
+      try connect(i, ["token": b["token"] as? String ?? ""])
+      return json(connectors[i], missing)
+    case ("GET", "proposals", 2):
+      guard let p = proposals.first(where: { $0.id == rest[1] }) else { throw err(404, "unknown", "This proposal was answered or has expired") }
+      return p.full
+    case ("DELETE", "proposals", 2):
+      guard proposals.contains(where: { $0.id == rest[1] }) else { throw err(404, "unknown", "This proposal was answered or has expired") }
+      proposals.removeAll { $0.id == rest[1] }
+      return ["ok": true]
     case ("POST", "more", 2):
       guard let i = index(rest[1]) else { throw err(404, "unknown", "No such connector") }
       guard connectors[i].kind == .form else { throw err(400, "bad_request", "\(connectors[i].title) is connected with its keys in Settings ▸ Secrets") }
@@ -127,7 +224,9 @@ struct DemoMore: Sendable {
   /// "emails" (and takes any 6 digits), a password "wrong" fails.
   mutating func connect(_ i: Int, _ values: [String: String]) throws {
     let c = connectors[i]
-    for f in c.fields {
+    // A pasted token (the `token` way in): its one field; otherwise the form's.
+    let token = values["token"] != nil ? c.auth.first { $0.kind == .token }?.field : nil
+    for f in token.map({ [$0] }) ?? c.fields {
       let v = values[f.name] ?? ""
       if v.isEmpty || (!f.pattern.isEmpty && v.range(of: f.pattern, options: .regularExpression) == nil) {
         throw err(400, "bad_value", "\(f.label): \(f.hint.isEmpty ? "fill it in" : f.hint)")
@@ -143,6 +242,9 @@ struct DemoMore: Sendable {
     case "garmin" where values["code"] != nil:
       connectors[i].state = .connected; connectors[i].fields = Self.garminFields
       connectors[i].detail = "Connected: \(connectors[i].accounts.first?.name ?? "Garmin")"
+    case "oura":
+      Self.ouraConnected(&connectors[i], Date().timeIntervalSince1970)
+      connectors[i].memory?.on = false; connectors[i].memory?.ready = 1240
     case "garmin":
       if values["password"] == "wrong" {
         connectors[i].state = .failed; connectors[i].detail = "Garmin did not accept that email and password."
@@ -167,14 +269,148 @@ struct DemoMore: Sendable {
       connectors[i].detail = "Garmin emailed you a code. Enter it here to finish."
     case ("garmin", "failed"):
       connectors[i].state = .failed; connectors[i].detail = "Garmin did not accept that email and password."
+    case ("oura", "off"):
+      Self.ouraOff(&connectors[i])
+    case ("oura", "nokeys"):
+      Self.ouraOff(&connectors[i]); clientSet = false
+    case ("oura", "signin"):
+      connectors[i].needsSignin = true; connectors[i].detail = "Oura signed you out: sign in again."
     case (_, "off"):
       connectors[i].accounts = []; connectors[i].state = .off; connectors[i].detail = "Not connected"
     default: break
     }
   }
 
+  // MARK: Signed changes (connector.*), after the demo's Secrets checked the signature
+
+  /// Applies a signed `connector.*` change as the server does: approve only what has the digest he read (else `stale`),
+  /// and a token only with the hash the payload names (the demo's Secrets checked that).
+  mutating func apply(_ op: String, _ args: [String: Any], secret: String? = nil, now t: TimeInterval) -> (ok: Bool, message: String, code: String) {
+    let id = args["id"] as? String ?? ""
+    switch op {
+    case "connector.approve":
+      guard let p = proposals.first(where: { $0.id == id }) else { return (false, "This proposal was answered or has expired.", "unknown") }
+      guard args["digest"] as? String == p.digest else { return (false, "This proposal changed after you read it: open it again.", "stale") }
+      if p.needs.isEmpty == false, secret == nil { return (false, "\(p.title) needs its token to be approved.", "bad_value") }
+      proposals.removeAll { $0.id == id }
+      let host = p.summary.domains.first ?? "its server"
+      var c = MoreConnector(id: p.id, title: p.title, blurb: p.blurb, reads: p.reads, kind: .form, state: .connected, detail: "Connected",
+                            source: .custom, auth: [.init(kind: .none, label: "No sign-in")], on: true, memory: .init(on: false, episodes: 0, ready: 1240),
+                            lastRun: .init(at: t, ok: true, message: "1 request to \(host)"), summary: p.summary, digest: p.digest)
+      c.steps = []
+      connectors.removeAll { $0.id == id }
+      connectors.append(c)
+      return (true, "\(p.title) is approved and running its first fetch.", "")
+    case "connector.on":
+      guard let i = index(id), connectors[i].source == .custom else { return (false, "No such connector.", "unknown") }
+      guard args["digest"] as? String == connectors[i].digest else { return (false, "This connector changed: open it again.", "stale") }
+      connectors[i].on = true; connectors[i].detail = "Connected"
+      return (true, "\(connectors[i].title) is on.", "")
+    case "connector.delete":
+      guard let i = index(id), connectors[i].source == .custom else { return (false, "No such connector.", "unknown") }
+      let title = connectors[i].title
+      connectors.remove(at: i)
+      return (true, args["data"] as? String == "forget" ? "\(title) is deleted, and what it put into memory is being removed." : "\(title) is deleted.", "")
+    default:
+      return (false, "Unknown change.", "unknown_op")
+    }
+  }
+
+  /// `PUT /api/v1/connect/more/:id {memory}`.
+  mutating func setMemory(_ id: String, on: Bool) throws {
+    guard let i = index(id), connectors[i].memory != nil else { throw err(404, "unknown", "No such source") }
+    connectors[i].memory?.on = on
+    if on, let r = connectors[i].memory?.ready, r > 0 { connectors[i].memory?.episodes += r; connectors[i].memory?.ready = 0 }
+  }
+
   func err(_ status: Int, _ code: String, _ message: String) -> GatewayError {
     GatewayError(status: status, message: message, body: try? JSONSerialization.data(withJSONObject: ["error": message, "code": code]))
+  }
+}
+
+/// A connector proposed for his approval, as the demo's server keeps it: its definition and the summary the server
+/// builds from it. Invented, like all the demo's data.
+struct DemoProposal: Sendable {
+  var id: String
+  var title: String
+  var state = "new"
+  var at: TimeInterval
+  var digest: String
+  var blurb: String
+  var reads: String
+  var summary: ConnectorSummary
+  /// The definition's JSON text.
+  var definition: String
+
+  /// What it asks him for (token labels): the summary's `needs`.
+  var needs: [String] { summary.needs }
+
+  var full: [String: Any] {
+    [
+      "id": id, "digest": digest, "title": title,
+      "summary": ["fetches": summary.fetches, "domains": summary.domains, "every": summary.every, "stores": summary.stores,
+                  "needs": summary.needs.map { ["kind": "token", "label": $0] },
+                  "script": NSNull()] as [String: Any],
+      "definition": (try? JSONSerialization.jsonObject(with: Data(definition.utf8))) ?? definition,
+      "transform": NSNull(),
+    ]
+  }
+
+  /// Air quality from Open-Meteo's air-quality API (keyless).
+  static func airQuality(_ at: TimeInterval) -> DemoProposal {
+    DemoProposal(
+      id: "air-quality", title: "Air quality", at: at, digest: "5f0c9e2a7b1d4c3e8a6f2b9d0e1c7a4b5f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c",
+      blurb: "The air where you live, day by day.", reads: "Reads the public air-quality forecast from Open-Meteo; needs no account.",
+      summary: ConnectorSummary(fetches: ["Reads from air-quality-api.open-meteo.com"], domains: ["air-quality-api.open-meteo.com"],
+                                every: "Every 6 hours", stores: ["Each day becomes a memory episode", "A weekly summary of the air, and how it trends"]),
+      definition: #"""
+      {"id":"air-quality","version":1,"title":"Air quality","blurb":"The air where you live, day by day.",
+       "domains":["air-quality-api.open-meteo.com"],"auth":[{"kind":"none","label":"No sign-in"}],
+       "fetch":[{"id":"daily","url":"https://air-quality-api.open-meteo.com/v1/air-quality",
+                 "query":{"latitude":"52.52","longitude":"13.41","hourly":"pm10,pm2_5,european_aqi","past_days":"7"},
+                 "items":"hourly","key":"{time}","every":"6h","backfillDays":7}],
+       "episodes":[{"from":"daily","name":"Air quality · {time}","when":"{time}",
+                    "body":"Air index {european_aqi|round}, fine dust {pm2_5|round1} µg/m³."}],
+       "memory":{"group":"cx_air_quality","kind":"air"}}
+      """#)
+  }
+
+  /// Withings' body scale and sleep mat: a connector that needs a token, so the approval sheet shows its secure field.
+  static func withings(_ at: TimeInterval) -> DemoProposal {
+    DemoProposal(
+      id: "my-withings", title: "Withings", at: at, digest: "9a1e4c7b2d5f8a0c3e6b9d2f5a8c1e4b7d0a3f6c9e2b5d8a1c4f7e0b3d6a9c2f",
+      blurb: "Your weight and sleep from Withings, and how they trend.", reads: "Reads your Withings measures and sleep summaries; changes nothing there.",
+      summary: ConnectorSummary(fetches: ["Reads from wbsapi.withings.net"], domains: ["wbsapi.withings.net"],
+                                every: "Every day", stores: ["Each night becomes a memory episode", "A monthly summary of weight and sleep"],
+                                needs: ["Your Withings token"]),
+      definition: #"""
+      {"id":"my-withings","version":1,"title":"Withings","blurb":"Your weight and sleep from Withings, and how they trend.",
+       "domains":["wbsapi.withings.net"],
+       "auth":[{"kind":"token","label":"Personal token","field":{"label":"Withings token","pattern":"^[A-Za-z0-9_-]{20,}$",
+                "placeholder":"Paste the token from your Withings developer account","hint":"20 or more letters, digits, - and _"}}],
+       "fetch":[{"id":"sleep","url":"https://wbsapi.withings.net/v2/sleep","items":"series","key":"{id}","every":"1d","backfillDays":30}],
+       "episodes":[{"from":"sleep","name":"Sleep · {startdate}","when":"{startdate}","body":"Slept {duration|hours} hours."}],
+       "memory":{"group":"cx_my_withings","kind":"health"}}
+      """#)
+  }
+
+  /// Weather from Open-Meteo (keyless, spec §14's e2e example): in the demo already approved, as his own connector.
+  static func weather(_ at: TimeInterval) -> DemoProposal {
+    DemoProposal(
+      id: "my-weather", title: "Weather", at: at, digest: "7c2e9b4d1a6f3e8c5b0d7a2f9e4c1b6d3a8f5e0c7b2d9a4f1e6c3b8d5a0f7e2c",
+      blurb: "Daily weather where you live, and how each week compares.", reads: "Reads the public forecast from Open-Meteo; needs no account.",
+      summary: ConnectorSummary(fetches: ["Reads from api.open-meteo.com"], domains: ["api.open-meteo.com"],
+                                every: "Every 6 hours", stores: ["Each day becomes a memory episode", "A weekly summary of the highs, and how they trend"]),
+      definition: #"""
+      {"id":"my-weather","version":1,"title":"Weather","blurb":"Daily weather where you live, and how each week compares.",
+       "domains":["api.open-meteo.com"],"auth":[{"kind":"none","label":"No sign-in"}],
+       "fetch":[{"id":"daily","url":"https://api.open-meteo.com/v1/forecast",
+                 "query":{"latitude":"52.52","longitude":"13.41","daily":"temperature_2m_max,temperature_2m_min,precipitation_sum","past_days":"7"},
+                 "items":"daily","key":"{time}","every":"6h","backfillDays":7}],
+       "episodes":[{"from":"daily","name":"Weather · {time}","when":"{time}",
+                    "body":"High {temperature_2m_max|round1} °C, low {temperature_2m_min|round1} °C, rain {precipitation_sum|round1} mm."}],
+       "memory":{"group":"cx_my_weather","kind":"weather"}}
+      """#)
   }
 }
 

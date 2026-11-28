@@ -246,6 +246,7 @@ struct SuslikApp: App {
                 // A key opens in Settings ▸ Secrets, the MCP servers on this Mac in Settings ▸ Tools.
                 .environment(\.openSecret) { SettingsRouter.shared.openSecret($0); SettingsRouter.shared.open(page: nil) }
                 .environment(\.openLocalTools) { SettingsRouter.shared.open(page: "tools") }
+                .environment(\.askSuslik) { SharedIn.post(files: [], text: $0) }
             }
         } else {
           LoginView(model: model) { RunOnThisMacLink() }

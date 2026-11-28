@@ -16,7 +16,9 @@ public enum SecretsOps {
   /// Every change the gateway knows (an unknown one is refused with `unknown_op`).
   public static let all: [String] = ["device.enroll", "device.forget", "secret.set", "secret.clear", "google.client", "google.unlink", "slack.unlink",
                                      "grant.revoke", "card.save", "card.delete", "pay.save", "pay.limits", "pay.on", "pay.off",
-                                     "approval.approve", "approval.always", "approval.deny", "selfadmin.lock", "selfadmin.unlock"]
+                                     "approval.approve", "approval.always", "approval.deny", "selfadmin.lock", "selfadmin.unlock",
+                                     // His own connectors (spec §5): approve a proposal, turn one on again, delete one.
+                                     "connector.approve", "connector.on", "connector.delete"]
 
   public static func needsSignature(_ op: String) -> Bool { !unsigned.contains(op) }
 
@@ -463,13 +465,15 @@ public struct ChangeState: Hashable, Sendable {
   public var at: TimeInterval?
   /// Secret ops only: staged → applying → applied | failed.
   public var apply: ApplyState?
-  public init(id: String, waiting: Bool, ok: Bool = false, message: String = "", at: TimeInterval? = nil, apply: ApplyState? = nil) {
-    self.id = id; self.waiting = waiting; self.ok = ok; self.message = message; self.at = at; self.apply = apply
+  /// A refusal's code the app acts on ("stale", "mismatch", "lost", "unknown", …); "" when there is none.
+  public var code: String
+  public init(id: String, waiting: Bool, ok: Bool = false, message: String = "", at: TimeInterval? = nil, apply: ApplyState? = nil, code: String = "") {
+    self.id = id; self.waiting = waiting; self.ok = ok; self.message = message; self.at = at; self.apply = apply; self.code = code
   }
   public static func parse(_ d: Data) throws -> ChangeState {
     let j = try J.parse(d)
     return ChangeState(id: j["id"].string, waiting: j["state"].str != "done", ok: j["ok"].bool ?? false, message: j["message"].string,
-                       at: j["at"].double, apply: ApplyState(j["apply"]))
+                       at: j["at"].double, apply: ApplyState(j["apply"]), code: j["code"].string)
   }
 }
 
@@ -525,6 +529,8 @@ public enum SecretsProblem: Hashable, Sendable {
   case tryLater(String)
   /// 401 without a code: the session ended.
   case signedOut(String)
+  /// 409 stale: the connector changed since he read it; read it again.
+  case stale(String)
   /// bad_request, unknown_op, 404 and the rest.
   case failed(String)
 
@@ -535,6 +541,7 @@ public enum SecretsProblem: Hashable, Sendable {
     let m = g.message
     switch (g.status, code) {
     case (0, _): self = .tryLater(m)
+    case (409, "stale"): self = .stale(m)
     case (501, _), (403, "owner_only"): self = .unavailable
     case (_, "device_not_enrolled"): self = .notEnrolled(m)
     case (_, "step_up_expired"), (_, "replayed"): self = .confirmAgain(m)
@@ -550,7 +557,7 @@ public enum SecretsProblem: Hashable, Sendable {
   public var message: String {
     switch self {
     case .unavailable: String(localized: "Secrets are not available on this server.")
-    case .notEnrolled(let m), .confirmAgain(let m), .refused(let m), .rateLimited(let m, _), .tryLater(let m), .signedOut(let m), .failed(let m): m
+    case .notEnrolled(let m), .confirmAgain(let m), .refused(let m), .rateLimited(let m, _), .tryLater(let m), .signedOut(let m), .stale(let m), .failed(let m): m
     }
   }
 }
@@ -573,9 +580,11 @@ public extension SectionsBackend {
   }
 
   /// Sends a change: the payload exactly as signed, this Mac's public key, the signature (nil for the unsigned ops).
-  func secretsChange(payload: String, key: String, sig: String?) async throws -> ChangeState {
+  /// [secret]: the token a `connector.approve` carries, as a top-level field outside the signed payload.
+  func secretsChange(payload: String, key: String, sig: String?, secret: String? = nil) async throws -> ChangeState {
     var body: [String: Any] = ["payload": payload, "key": key]
     if let sig { body["sig"] = sig }
+    if let secret { body["secret"] = secret }
     return try ChangeState.parse(try await sectionsData("POST", "api/v1/secrets/changes", query: [], body: JSONBody.data(body)))
   }
 
@@ -611,7 +620,12 @@ public struct SecretChange: Sendable {
   public var args: [String: any Sendable]
   /// What the OS prompt says ("Set OPENAI_API_KEY").
   public var reason: String
-  public init(_ op: String, _ args: [String: any Sendable] = [:], reason: String) { self.op = op; self.args = args; self.reason = reason }
+  /// A token that goes beside the signed payload, never inside it (`connector.approve`: the payload holds only its
+  /// SHA-256, `secretHash`). Sent once, kept nowhere.
+  public var secret: String?
+  public init(_ op: String, _ args: [String: any Sendable] = [:], reason: String, secret: String? = nil) {
+    self.op = op; self.args = args; self.reason = reason; self.secret = secret
+  }
 
   public static func setSecret(_ key: String, value: String, reason: String) -> SecretChange { SecretChange("secret.set", ["key": key, "value": value], reason: reason) }
   /// Whether its answer comes with an apply to follow (staged → applied).
@@ -686,6 +700,8 @@ public final class SecretsModel {
     public var apply: ApplyState?
     /// Still waiting for the host's answer or its apply.
     public var working: Bool
+    /// The refusal's code, when the app acts on it (see `ChangeState.code`; "stale" also from a 409).
+    public var code: String = ""
   }
 
   public enum Outcome: Equatable, Sendable {
@@ -781,7 +797,7 @@ public final class SecretsModel {
           }
           sig = s
         }
-        var answer = try await backend.secretsChange(payload: payload, key: key, sig: sig)
+        var answer = try await backend.secretsChange(payload: payload, key: key, sig: sig, secret: change.secret)
         let started = now()
         while answer.waiting && now().timeIntervalSince(started) < pollFor {
           try await Task.sleep(nanoseconds: UInt64(pollEvery * 1_000_000_000))
@@ -793,11 +809,23 @@ public final class SecretsModel {
         if case .confirmAgain = p, attempt == 0 { continue }
         if case .rateLimited(_, let s) = p { retryAt = now().addingTimeInterval(TimeInterval(s)) }
         if case .notEnrolled = p { wantsEnrollment = true }
-        status = Status(op: change.op, ok: false, message: p.message, working: false)
+        var code = ""
+        if case .stale = p { code = "stale" }
+        status = Status(op: change.op, ok: false, message: p.message, working: false, code: code)
         return .refused
       }
     }
     return .refused
+  }
+
+  /// A refused change's words: the ones that mean "sign again" are this app's own, the rest the server's.
+  static func refusal(_ a: ChangeState) -> String {
+    switch a.code {
+    case "stale": String(localized: "Not changed: it changed after you read it. Read it again, then sign again.")
+    case "mismatch": String(localized: "Not changed: what was signed is not what the server saw. Sign again.")
+    case "lost": String(localized: "Not changed: your server restarted before it could finish. Sign again.")
+    default: a.message
+    }
   }
 
   private func finish(_ change: SecretChange, _ answer: ChangeState) async -> Outcome {
@@ -806,7 +834,8 @@ public final class SecretsModel {
       return .refused
     }
     let following = answer.ok && answer.apply.map { !$0.finished } == true
-    status = Status(op: change.op, ok: answer.ok, message: answer.message, apply: answer.apply, working: following)
+    status = Status(op: change.op, ok: answer.ok, message: answer.ok ? answer.message : Self.refusal(answer), apply: answer.apply, working: following,
+                    code: answer.ok ? "" : answer.code)
     if answer.ok && change.op == "device.forget", let forgotten = change.args["device"] as? String, forgotten == thisKeyId {
       await signer.forget()
       publicKey = nil

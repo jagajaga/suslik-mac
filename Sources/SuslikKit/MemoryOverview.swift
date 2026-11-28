@@ -4,13 +4,17 @@ import Foundation
 /// The Memory page and its sidebar badge, from the three answers it gathers: the memory import
 /// (GET /api/v1/memory-import), the connections' history and missing keys (GET /api/v1/connect) and each source's
 /// freshness in the graph (GET /api/v1/graphs/health). Any of them may be missing (an older server, an account that is
-/// not the owner): the page shows what it has, and the badge counts only what it knows.
+/// not the owner): the page shows what it has, and the badge counts only what it knows. The sources come in the server's
+/// order (the import's first, then the connections', then its connectors'), never an order of this app's; connectors
+/// (`cx-<id>`, spec §8) are sources like the rest.
 public struct MemoryOverview: Equatable, Sendable {
   /// One source of his memory: its sign-in (Settings ▸ Connections), its share of the import and its freshness.
   public struct Source: Equatable, Sendable, Identifiable {
-    /// telegram | whatsapp | gmail | meetings: the memory import's ids.
+    /// The memory import's ids: telegram, whatsapp, gmail, meetings, cx-<connector>, and whatever the server adds.
     public var id: String
     public var connection: Connection?
+    /// A connector's source (`cx-<id>`): the connector as Settings ▸ Connections has it, its memory switch included.
+    public var connector: MoreConnector? = nil
     /// Its part of the import's backlog, while the import counts it.
     public var progress: MemoryImport.Source?
     /// Its sources in the graph (Telegram is its chats and its groups).
@@ -21,6 +25,7 @@ public struct MemoryOverview: Equatable, Sendable {
 
     /// He has it on: signed in, its history imported or on its way, or its module switched on.
     public var on: Bool {
+      if let x = connector { return x.state == .connected && !x.off }
       guard let c = connection else { return progress != nil }
       return c.state == .connected || c.module?.on == true || c.history?.on == true
     }
@@ -28,13 +33,14 @@ public struct MemoryOverview: Equatable, Sendable {
     /// Its chats or mail go into his memory: Telegram's and WhatsApp's history on, the rest connected or switched on
     /// (the Memory list's "1 of 4 on"; `on` also counts Telegram switched on before its history is).
     public var inMemory: Bool {
+      if let x = connector { return x.memory?.on == true }
       guard let c = connection else { return progress != nil }
       if let h = c.history { return h.on }
       return c.state == .connected || c.module?.on == true
     }
 
     /// The keys it still needs (Settings ▸ Secrets names them).
-    public var missingKeys: [Connection.NeededKey] { connection?.needsKeys ?? [] }
+    public var missingKeys: [Connection.NeededKey] { connection?.needsKeys ?? connector?.needsKeys ?? [] }
 
     /// Its history is off: offered with Import… (nothing is imported or spent until he turns it on).
     public var optIn: Bool { history != nil && connection?.history?.state == .off }
@@ -42,13 +48,21 @@ public struct MemoryOverview: Equatable, Sendable {
     /// He has turned it on as a memory source: Telegram's and WhatsApp's history not "off", the rest on. Without the
     /// connections' answer it counts as on (the app cannot tell, and says what data health says).
     public var turnedOn: Bool {
+      if let x = connector { return x.memory?.on == true }
       guard let c = connection else { return true }
       if history != nil { return c.history.map { $0.state != .off } ?? on }
       return on
     }
 
+    /// The import, while the cap, the monthly limit or the subscription's share has paused it and this source is part of
+    /// it (a connector with its memory on, or a source the import counts).
+    public var pause: MemoryImport? = nil
+
     /// Its graph sources that are behind.
     public var stale: [GraphHealth.Source] { health.filter(\.isStale) }
+
+    /// A connector's memory is off: what it fetched waits until he turns it on (nothing is spent on it until then).
+    public var memoryOff: Bool { connector?.memory?.on == false }
   }
 
   /// What the badge counts: each is one thing to look at.
@@ -60,6 +74,8 @@ public struct MemoryOverview: Equatable, Sendable {
     /// A source of the graph he has turned on is behind (data health's `stale`): its backup, not the import into
     /// memory. A source turned off is never one, whatever its freshness.
     case stale(source: String)
+    /// A connector he has on was signed out by its service: he signs in again.
+    case signIn(source: String)
   }
 
   /// The memory import, when the server has one to show.
@@ -71,28 +87,41 @@ public struct MemoryOverview: Equatable, Sendable {
   /// The sidebar badge: how many things need him (0: none, no badge).
   public var badge: Int { attention.count }
 
-  /// The sources in the page's order, and the connection, import and graph ids each one gathers.
-  static let order: [(id: String, connection: String, graph: [String])] = [
-    ("telegram", "telegram", ["telegram", "groups"]),
-    ("whatsapp", "whatsapp", ["whatsapp"]),
-    ("gmail", "google", ["email", "gmail"]),
-    ("meetings", "meetings", ["meetings"]),
+  /// Which connection and graph sources each import source gathers (not an order: the server's is kept). A source
+  /// not here (a connector's `cx-<id>`, one the server adds) is its own graph source and has no connection.
+  static let parts: [String: (connection: String, graph: [String])] = [
+    "telegram": ("telegram", ["telegram", "groups"]),
+    "whatsapp": ("whatsapp", ["whatsapp"]),
+    "gmail": ("google", ["email", "gmail"]),
+    "meetings": ("meetings", ["meetings"]),
   ]
+
+  /// A connector's source id.
+  public static func sourceId(connector id: String) -> String { "cx-" + id }
 
   public init(memoryImport: MemoryImport?, connections: Connections?, health: GraphHealth?) {
     let shown = memoryImport?.shown == true ? memoryImport : nil
     self.memoryImport = shown
     self.health = health
+    // The server's order: what the import counts, then the connections that feed memory, then the connectors with a
+    // memory (spec §8), then what only data health knows.
+    let byConnection = Dictionary(Self.parts.map { ($0.value.connection, $0.key) }, uniquingKeysWith: { a, _ in a })
+    let byGraph = Dictionary(Self.parts.flatMap { p in p.value.graph.map { ($0, p.key) } }, uniquingKeysWith: { a, _ in a })
+    let connectors = (connections?.more?.connectors ?? []).filter { $0.memory != nil }
+    var ids: [String] = []
+    for id in (shown?.sources.map(\.id) ?? []) + (connections?.connections.compactMap { byConnection[$0.id] } ?? [])
+      + connectors.map { Self.sourceId(connector: $0.id) } + (health?.sources.compactMap { byGraph[$0.id] ?? ($0.id.hasPrefix("cx-") ? $0.id : nil) } ?? [])
+    where !ids.contains(id) { ids.append(id) }
     var sources: [Source] = []
-    for o in Self.order {
-      let s = Source(id: o.id, connection: connections?[o.connection],
-                     progress: shown?.sources.first { $0.id == o.id },
-                     health: health?.sources.filter { o.graph.contains($0.id) } ?? [])
-      if s.connection != nil || s.progress != nil || !s.health.isEmpty { sources.append(s) }
-    }
-    // A source this app does not know yet, from the import: listed after the known ones, as it is.
-    for p in shown?.sources ?? [] where !Self.order.contains(where: { $0.id == p.id }) {
-      sources.append(Source(id: p.id, connection: nil, progress: p, health: []))
+    for id in ids {
+      let part = Self.parts[id]
+      let graph = part?.graph ?? [id]
+      var s = Source(id: id, connection: part.flatMap { connections?[$0.connection] },
+                     progress: shown?.sources.first { $0.id == id },
+                     health: health?.sources.filter { graph.contains($0.id) } ?? [])
+      s.connector = id.hasPrefix("cx-") ? connectors.first { Self.sourceId(connector: $0.id) == id } : nil
+      if shown?.state == .paused, s.progress != nil || s.connector?.memory?.on == true { s.pause = shown }
+      if s.connection != nil || s.connector != nil || s.progress != nil || !s.health.isEmpty { sources.append(s) }
     }
     self.sources = sources
 
@@ -101,6 +130,7 @@ public struct MemoryOverview: Equatable, Sendable {
     for s in sources where s.on {
       attention += s.missingKeys.map { .missingKey(source: s.id, key: $0.key) }
     }
+    attention += sources.filter { $0.connector?.needsSignin == true && $0.connector?.off != true }.map { .signIn(source: $0.id) }
     // Behind counts only for what he has turned on: Telegram's backup 8 days old while its history is not imported is
     // not a problem (the Sources row says "Not imported"; owner, 2026-11-26).
     let off = Set(sources.filter { !$0.turnedOn }.flatMap { $0.health.map(\.id) })
