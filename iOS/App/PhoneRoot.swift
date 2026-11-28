@@ -42,7 +42,9 @@ struct PhoneRoot: View {
       Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: PhoneTab.chats) {
         NavigationStack(path: $chatPath) {
           ChatsScreen(store: store, path: $chatPath)
-            .navigationDestination(for: Int64.self) { id in ChatScreen(store: store, chatId: id) }
+            .navigationDestination(for: Int64.self) { id in
+              ChatScreen(store: store, chatId: id, open: { chatPath = [$0] }, back: { chatPath = [] })
+            }
             .toolbar { menuButton }
         }
       }
@@ -93,6 +95,44 @@ struct PhoneRoot: View {
           Platform.open(URL(string: "suslik://workspace/research/supplier-calls.csv")!)
         }
       }
+      // A new chat with its continue hint (feature: chats.tidy.hint).
+      if PhoneLaunch.current.screen == "hint" {
+        for _ in 0..<50 where store.chat(DemoTidy.hintChat) == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        chatPath = [DemoTidy.hintChat]
+      }
+      // Continue in New Chat (feature: chats.new_thread).
+      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("newthread") { await demoNewThread(screen) }
+    }
+  }
+
+  /// The captures' Continue in New Chat (feature: chats.new_thread), from the demo's trip chat: "newthread-menu" the
+  /// trip chat (its menu needs a long press), "newthread-starting" the chat while the server makes the new one, "newthread-move" the
+  /// new chat asking about the automation that can move, "newthread" the new chat once it moved, "newthread-source" the
+  /// trip chat with its "→ Continued in" line, "newthread-offline" the action tried with no connection. The steps are the
+  /// menu item's own (Store.startNewThread, then the new chat opens); only the clicks are the capture's.
+  private func demoNewThread(_ screen: String) async {
+    let trip = DemoNewThread.tripChat
+    for _ in 0..<50 where store.chat(trip) == nil { try? await Task.sleep(for: .milliseconds(100)) }
+    chatPath = [trip]
+    try? await Task.sleep(for: .seconds(1.5))
+    // The menu itself needs a long press: this screen is the trip chat it is opened on.
+    if screen == "newthread-menu" { return }
+    guard let m = store.messages[trip]?.first(where: { $0.id == DemoNewThread.tripMessage }) else { return }
+    if screen == "newthread-offline" {
+      await (store.backend as? DemoBackend)?.setOffline(true)
+      for _ in 0..<50 where store.live { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+    if screen == "newthread-starting" { Task { _ = await store.startNewThread(from: m) }; return }
+    guard let id = await store.startNewThread(from: m) else { return }
+    chatPath = [id]
+    try? await Task.sleep(for: .seconds(1.5))
+    switch screen {
+    case "newthread": NotificationCenter.default.post(name: .suslikNewThreadPress, object: "move")
+    case "newthread-source":
+      NotificationCenter.default.post(name: .suslikNewThreadPress, object: "keep")
+      try? await Task.sleep(for: .seconds(0.8))
+      chatPath = [trip]
+    default: break
     }
   }
 

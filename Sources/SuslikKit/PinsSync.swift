@@ -111,11 +111,17 @@ extension Store {
     guard let before = chat(chatId) else { return }
     let change = PendingChange(kind: .pin, chatId: chatId, on: on, at: Store.nowMs)
     showPin(change)
+    // Waiting from the start, not only once the server is found away: a chat list that arrives while it is asked (a
+    // refresh under way) keeps the pin shown (withPendingPin) instead of putting the server's old order back.
+    changes.put(change)
     do {
-      if let order = try await backend.setPin(chatId: chatId, pinned: on, at: change.at) { applyPins(order) }
+      let order = try await backend.setPin(chatId: chatId, pinned: on, at: change.at)
+      changes.done(change)
+      if let order { applyPins(order) }
     } catch let e as GatewayError where e.isNetwork {
-      changes.put(change)
+      // kept: sent on the next connect
     } catch {
+      changes.done(change)
       if let now = chat(chatId), now.pinned == on { var c = now; c.pinned = before.pinned; c.pinOrder = before.pinOrder; place(others(chatId) + [c]) }
       lastError = (error as? GatewayError)?.message ?? error.localizedDescription
     }

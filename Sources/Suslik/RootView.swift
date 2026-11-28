@@ -37,6 +37,8 @@ struct RootView: View {
   @State private var deleting: Chat?
   @State private var sections: Sections
   @State private var merging: Set<Int64>?
+  /// The folder whose Tidy up sheet is open (feature: chats.folders.tidy).
+  @State private var tidying: TidyFolder?
   @State private var inspector: InspectorTarget?
   /// The columns before the inspector made room for itself in a narrow window (restored when it closes).
   @State private var columnsBeforeInspector: NavigationSplitViewVisibility?
@@ -184,6 +186,14 @@ struct RootView: View {
                       newChat: { Task { if let c = await store.forwardToNewChat(f.messages) { place = .all; finder.query = ""; selection = c.id } } }) { ids in
         store.forward(f.messages, to: ids)
       }
+    }
+    // feature: chats.folders.tidy
+    .sheet(item: $tidying) { t in
+      TidySheet(store: store, folderId: t.id, close: { tidying = nil }) { id in
+        // The new chat is in the folder he combined from: shown there.
+        place = .folder(t.id); finder.query = ""; open(id)
+      }
+      .environment(\.backend, store.backend)
     }
     .sheet(isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
       ChatPickerSheet(store: store, title: String(localized: "Chat about these"),
@@ -401,12 +411,20 @@ struct RootView: View {
       store.pick(ids)
     case "folder":
       if parts.count > 1, let id = Int64(parts[1]), store.folders.contains(where: { $0.id == id }) { place = .folder(id) }
+    case "tidy":
+      // "tidy:<folder>": that folder's Tidy up (its row above the chats; the demo captures). feature: chats.folders.tidy
+      if parts.count > 1, let id = Int64(parts[1]), store.folders.contains(where: { $0.id == id }) {
+        place = .folder(id); finder.query = ""; tidying = TidyFolder(id: id)
+      }
+    case "deselect":
+      // Back to the list with no chat open (after Undo in a chat a combine made).
+      selection = nil; chosen = []
     case "new-folder": NotificationCenter.default.post(name: .suslikNewFolder, object: nil)
     case "favourites": place = .favourites; favourite = favourite ?? store.favourites.first?.id
     case "forward":
       if parts.count > 1, let id = Int64(parts[1]), let m = store.messages[id]?.last(where: { $0.id > 0 }) { forwarding = Forwarding(messages: [m]) }
     case "merge": merging = [store.chats.first?.id ?? 0]
-    case "dismiss": forwarding = nil; merging = nil; renaming = nil; deleting = nil; sections.namingSheet = nil
+    case "dismiss": forwarding = nil; merging = nil; renaming = nil; deleting = nil; tidying = nil; sections.namingSheet = nil
     case "inspect":
       // "inspect:close" shuts it (the demo captures).
       guard parts.count > 2 else { if parts.count == 2, parts[1] == "close" { inspector = nil }; return }
@@ -453,8 +471,15 @@ struct RootView: View {
     inspector = .files
   }
 
+  /// A new chat; started in a folder's list, it goes into that folder and stays listed there (feature: chats.tidy.hint).
   private func newChat() {
-    Task { if let c = await store.newChat() { place = .all; selection = c.id } }
+    let folder = place.folderId
+    Task {
+      guard let c = await store.newChat(folderId: folder) else { return }
+      if folder == nil || !listed(c.id) { place = .all }
+      finder.query = ""
+      selection = c.id
+    }
   }
 }
 

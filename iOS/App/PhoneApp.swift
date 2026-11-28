@@ -3,18 +3,23 @@ import SuslikKit
 import SuslikUI
 
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
-/// <chats|chat|memory|settings|connections|login|file-link-message|file-link>` opens that screen, `-appearance light|dark` fixes the look.
+/// <chats|chat|memory|settings|connections|login|file-link-message|file-link|tidy|tidy-confirm|tidy-combined|tidy-undo|
+/// tidy-offline|hint|newthread-menu|newthread-starting|newthread-move|newthread|newthread-source|newthread-offline>`
+/// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look.
 struct PhoneLaunch {
   let demo: Bool
   let screen: String?
   let appearance: String?
   /// `-scroll end`: the screen's list scrolled to its end (the captures check the last row clears the tab bar).
   var scrollEnd = false
+  /// `-folder <id>`: the chat list shows that folder (feature: chats.folders.tidy).
+  var folder: Int64?
 
   static let current: PhoneLaunch = {
     let a = ProcessInfo.processInfo.arguments
     func value(_ k: String) -> String? { a.firstIndex(of: k).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
-    return PhoneLaunch(demo: a.contains("-demo"), screen: value("-screen"), appearance: value("-appearance"), scrollEnd: value("-scroll") == "end")
+    return PhoneLaunch(demo: a.contains("-demo"), screen: value("-screen"), appearance: value("-appearance"), scrollEnd: value("-scroll") == "end",
+                       folder: value("-folder").flatMap { Int64($0) })
   }()
 }
 
@@ -39,7 +44,7 @@ final class PhoneModel: SignInModel {
     Platform.openOwnLink = { [weak self] in self?.handle($0) }
     if PhoneLaunch.current.demo {
       if PhoneLaunch.current.screen != "login" {
-        open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: DemoBackend(), persist: false)
+        open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: DemoBackend(tidy: true), persist: false)
       }
     } else if let s = SessionStore.load() {
       open(s, backend: Self.gateway(s), persist: true)
@@ -60,6 +65,8 @@ final class PhoneModel: SignInModel {
     store.drafts = Drafts(url: persist ? dir.appendingPathComponent("drafts.json") : nil)
     store.changes = PendingChanges(url: persist ? dir.appendingPathComponent("pending-changes.json") : nil)
     store.draftClock = DraftClock(url: persist ? dir.appendingPathComponent("draft-sync.json") : nil)
+    // feature: chats.folders.tidy
+    store.useTidyCache(url: persist ? dir.appendingPathComponent("tidy.json") : nil)
     LaunchTiming.mark("backend")
     store.start()
     if persist { store.sweepComposerFiles() }

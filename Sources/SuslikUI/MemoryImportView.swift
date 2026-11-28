@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: memory.import
+// feature: memory.page
 /// The memory import's status, the one look for it (on the Memory page, feature: memory.page): what it is doing in a
 /// line, a bar of done/total, how much is left in time and money, why and until when it is paused, the cap he chose. No
 /// container of its own: the host puts it in its card (MemoryImportGuardTests).

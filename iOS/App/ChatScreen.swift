@@ -10,6 +10,9 @@ import SuslikUI
 struct ChatScreen: View {
   @Bindable var store: Store
   let chatId: Int64
+  /// Opens another chat (the continue hint's), and goes back to the list (after Undo in a chat a combine made).
+  var open: (Int64) -> Void = { _ in }
+  var back: () -> Void = {}
   @State private var text = ""
   @FocusState private var typing: Bool
   /// Files put in the composer (copies in the composer's own folder, kept until the server has them). feature: chat.attach
@@ -37,7 +40,7 @@ struct ChatScreen: View {
           ForEach(entries) { e in
             if let day = e.day { DayLabel(text: day) }
             if e.id == firstUnread { NewMessagesLabel() }
-            MessageRow(message: e.message, chatId: chatId, store: store)
+            MessageRow(message: e.message, chatId: chatId, store: store, open: open)
               .id(e.id)
           }
           if store.isThinking(chatId) {
@@ -56,6 +59,11 @@ struct ChatScreen: View {
       .onChange(of: store.isThinking(chatId)) { _, on in if on { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
     }
     .safeAreaInset(edge: .bottom) { composer }
+    // feature: chats.tidy.hint
+    // "Continue in …?" over a new chat, and Undo over one a combine just made; typing and sending go on under them.
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if let chat { ChatTidyBars(store: store, chat: chat, open: open, back: back) }
+    }
     .navigationTitle(chat?.displayTitle ?? String(localized: "New chat"))
     .navigationBarTitleDisplayMode(.inline)
     // The conversation has the whole screen: the composer sits at its foot, not over the tab bar.
@@ -223,6 +231,8 @@ struct MessageRow: View {
   let message: Message
   let chatId: Int64
   let store: Store
+  /// Opens another chat (the one Continue in New Chat made).
+  var open: (Int64) -> Void = { _ in }
 
   var body: some View {
     if message.fromBot {
@@ -234,7 +244,7 @@ struct MessageRow: View {
           .font(.caption2).foregroundStyle(.secondary)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .contextMenu { Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) } }
+      .contextMenu { menu }
     } else {
       HStack {
         Spacer(minLength: 48)
@@ -251,7 +261,20 @@ struct MessageRow: View {
           delivery
         }
       }
-      .contextMenu { Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) } }
+      .contextMenu { menu }
+    }
+  }
+
+  /// The message's menu (the Mac's is its AppKit list's): Copy, and Continue in New Chat.
+  @ViewBuilder private var menu: some View {
+    Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) }
+    // feature: chats.new_thread
+    // This message and what follows it, in a new chat that opens once the server has made it (offline: says so).
+    if message.id > 0 {
+      Button(NewThreadMenu.title, systemImage: NewThreadMenu.symbol) {
+        let m = message, store = store, open = open
+        Task { if let id = await store.startNewThread(from: m) { open(id) } }
+      }
     }
   }
 

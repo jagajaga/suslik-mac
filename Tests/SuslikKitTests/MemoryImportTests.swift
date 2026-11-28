@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-/// GET /api/v1/memory-import read as the contract says (feature: memory.import), leniently, and the demo states.
+/// GET /api/v1/memory-import read as the contract says (feature: memory.page), leniently, and the demo states.
 @Suite struct MemoryImportTests {
   /// The contract's own example.
   static let example = #"""

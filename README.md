@@ -15,7 +15,7 @@ other servers yet.
 
 The iPhone app is in `iOS/` and shares the Mac app's code: its logic (`Sources/SuslikKit`) and its screens
 (`Sources/SuslikUI`, SwiftUI for both). How it is built, shared, tested on suslik-mac's simulators and what it still lacks
-next to the Android app: [iOS/README.md](iOS/README.md). It is in TestFlight beta, by invite: ask for one.
+next to the Android app: [iOS/README.md](iOS/README.md).
 
 ## Build and try it with `--demo`
 
@@ -185,11 +185,11 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 <!-- generated:features -->
 | Status on this app | Features |
 |---|---|
-| done | 120 |
+| done | 122 |
 | partial | 3 |
 | missing | 5 |
 
-128 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
+130 features in the registry. Missing here, present on the Android app: `cache.offline`, `live.companion`, `live.room`, `meetings.upload`, `settings.appearance`.
 <!-- /generated:features -->
 
 ## Docs follow the code

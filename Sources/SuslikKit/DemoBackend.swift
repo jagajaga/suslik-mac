@@ -15,7 +15,7 @@ public actor DemoBackend: Backend {
   private var suggestionList: [FolderSuggestion] = []
   private var nextFolderId: Int64 = 10
   var msgs: [Int64: [Message]]
-  private var nextChatId: Int64 = 200
+  var nextChatId: Int64 = 200
   private var starredAt: [Int64: TimeInterval] = [:]
   /// When each chat's pin and each message's star last changed (ms): the newest change wins, as on the gateway.
   private var pinChangedAt: [Int64: Int64] = [:]
@@ -25,6 +25,16 @@ public actor DemoBackend: Backend {
   private var draftList: [Int64: RemoteDraft] = [:]
   public private(set) var unreachable = false
   public func setUnreachable(_ on: Bool) { unreachable = on }
+  /// The connection gone altogether (feature: chats.new_thread's offline capture): unreachable, and the live stream
+  /// drops and cannot be opened again until it is back, so the app's own connection state says offline.
+  public private(set) var offline = false
+  public func setOffline(_ on: Bool) {
+    offline = on
+    unreachable = on
+    guard on else { return }
+    for c in listeners.values { c.finish(throwing: GatewayError(status: 0, message: "The server cannot be reached")) }
+    listeners = [:]
+  }
   private var merged: [String: Int64] = [:]
   /// Files uploaded here (as the gateway keeps them: name, type, pixel size, the bytes).
   private var uploadedFiles: [String: (attachment: Attachment, data: Data)] = [:]
@@ -35,15 +45,21 @@ public actor DemoBackend: Backend {
   private var listeners: [UUID: AsyncThrowingStream<LiveEvent, Error>.Continuation] = [:]
   /// Background work (feature: chat.background_work): a running task, a finished and a failed one in chat 111.
   var backgroundList: [BackgroundWork] = []
+  /// Tidy up's groups, combines and hint (DemoTidy.swift); empty unless the demo is made with `tidy`.
+  var tidyDemo = DemoTidy()
+  /// Continue in New Chat: the automations bound to the chats, and the chats continued (DemoNewThread.swift).
+  var threadDemo = DemoNewThread()
   /// Reply speed (seconds per streamed word); 0 for tests.
-  private let wordDelay: Double
+  let wordDelay: Double
   /// The keyboard layouts the demo's search reads a wrong-layout query through (DemoFind): the user's enabled ones
   /// unless a test names its own.
   private let keyboardLayouts: KeyboardLayouts?
   var keyboard: KeyboardLayouts { keyboardLayouts ?? .enabled }
 
   /// [benchMessages] > 0: also the scroll benchmark's chat, that long, first in the list (DemoBench.swift).
-  public init(wordDelay: Double = 0.06, now: Date = Date(), benchMessages: Int = 0, keyboard: KeyboardLayouts? = nil) {
+  /// [tidy]: also Tidy up's folders, chats, groups and continue hint (DemoTidy.swift): the apps' demo launches have them;
+  /// the tests that count the demo's chats and folders do not.
+  public init(wordDelay: Double = 0.06, now: Date = Date(), benchMessages: Int = 0, keyboard: KeyboardLayouts? = nil, tidy: Bool = false) {
     self.wordDelay = wordDelay
     keyboardLayouts = keyboard
     let t = now.timeIntervalSince1970
@@ -228,6 +244,14 @@ public actor DemoBackend: Backend {
                      result: BackgroundResult(summary: "Checked all 18 pages: three numbers are out of date and the contacts page misses Jan.",
                                               files: [BackgroundFile(name: "October notes summary.md")])),
     ]
+    // feature: chats.folders.tidy
+    if tidy {
+      let seeded = DemoTidy.seed(now: t)
+      chatList += seeded.chats
+      for (id, list) in seeded.messages { msgs[id] = list }
+      folderList += seeded.folders
+      tidyDemo = seeded.state
+    }
     let (cl, fl) = (chatList, folderList)
     suggestionList = suggestionList.map { Self.describe($0, chats: cl, folders: fl) }
   }
@@ -263,7 +287,7 @@ public actor DemoBackend: Backend {
     FolderView(folders: folderList.sorted { $0.position < $1.position }, suggestions: suggestionList)
   }
 
-  private func emitFolders() { emit(.folders(folderView)) }
+  func emitFolders() { emit(.folders(folderView)) }
 
   private func folderIndex(_ id: Int64) throws -> Int {
     guard let i = folderList.firstIndex(where: { $0.id == id }) else { throw GatewayError(status: 404, message: "Folder not found") }
@@ -723,6 +747,7 @@ public actor DemoBackend: Backend {
   }
 
   private func add(_ id: UUID, _ c: AsyncThrowingStream<LiveEvent, Error>.Continuation) {
+    if offline { c.finish(throwing: GatewayError(status: 0, message: "The server cannot be reached")); return }
     listeners[id] = c
     c.yield(.hello(connected: true))
     // feature: chats.sync.drafts

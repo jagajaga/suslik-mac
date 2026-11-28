@@ -11,7 +11,7 @@ public struct DemoAccount: Sendable {
   var secrets = DemoSecrets()
   /// Settings ▸ Connections (DemoConnections.swift).
   var connect = DemoConnections()
-  /// The Memory page's import (feature: memory.import, memory.page): Gmail, as its connections have it; the captures
+  /// The Memory page's import (feature: memory.page): Gmail, as its connections have it; the captures
   /// step through the states.
   var memoryImport = MemoryImport.Demo.importingGmail
   /// The caps he set from the app, by mode (feature: memory.page): the demo's import is counted at them from then on.

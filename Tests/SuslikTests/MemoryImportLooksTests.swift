@@ -6,7 +6,7 @@ import Testing
 @testable import SuslikUI
 @testable import SuslikKit
 
-/// The memory import's status (feature: memory.import): what it says in English and Russian, from the compiled catalog
+/// The memory import's status (feature: memory.page): what it says in English and Russian, from the compiled catalog
 /// (plural forms, his locale's numbers, money and times), and how it draws: every demo state at Settings' width and a
 /// narrow card's, light and dark. `SUSLIK_SNAPSHOTS=DIR swift test --filter MemoryImportLooksTests` writes the pictures.
 @MainActor @Suite(.serialized) struct MemoryImportLooksTests {

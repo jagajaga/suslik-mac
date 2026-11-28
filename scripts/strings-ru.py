@@ -1554,6 +1554,37 @@ RU = {
  "Can't open this file": "Не удаётся открыть файл",
  "The first %lld of %lld rows. Open in… shows them all.": "Первые %lld из %lld строк. «Открыть в…» покажет все.",
  "Open Document": "Открыть документ",
+ # Tidy up: similar chats in a folder combined, and the continue hint (feature: chats.folders.tidy, chats.tidy.hint;
+ # 2026-11-27). The groups, notes, questions and undo wording are the server's; these are the app's own.
+ "Tidy up · %lld groups of similar chats": {"one": "Навести порядок · %lld группа похожих чатов", "few": "Навести порядок · %lld группы похожих чатов", "many": "Навести порядок · %lld групп похожих чатов", "other": "Навести порядок · %lld группы похожих чатов"},
+ "Tidy Up": "Навести порядок",
+ "Tidy Up %@": "Навести порядок: %@",
+ "Before combining": "Перед объединением",
+ "Combine": "Объединить",
+ "Not These": "Не эти",
+ "Nothing to tidy here right now.": "Здесь пока нечего приводить в порядок.",
+ "Undo…": "Отменить…",
+ "Undo combining?": "Отменить объединение?",
+ "Remove the New Chat": "Удалить новый чат",
+ "Keep It Too": "Оставить и его",
+ "Not Now": "Не сейчас",
+ "Continue There": "Продолжить там",
+ "Pick two or more chats to combine.": "Выберите два чата или больше, чтобы объединить их.",
+ "Combining needs the server, and you're offline. Try again when you're back online.": "Для объединения нужен сервер, а связи нет. Попробуйте снова, когда она появится.",
+ "Turning these down needs the server, and you're offline. Try again when you're back online.": "Чтобы отклонить это, нужен сервер, а связи нет. Попробуйте снова, когда она появится.",
+ "Undoing needs the server, and you're offline. Try again when you're back online.": "Для отмены нужен сервер, а связи нет. Попробуйте снова, когда она появится.",
+ "This needs the server, and you're offline. Try again when you're back online.": "Для этого нужен сервер, а связи нет. Попробуйте снова, когда она появится.",
+ "Suggestion": "Предложение",
+ # Continue in New Chat (feature: chats.new_thread; 2026-11-27). The digest and the "→ Continued in" line are the
+ # server's; these are the app's own.
+ "Continue in New Chat": "Продолжить в новом чате",
+ "Continuing in a new chat…": "Продолжаем в новом чате…",
+ "Automation “%@” reports to the old chat. Move it to the new chat?": "Автоматизация «%@» пишет в старый чат. Перенести её в новый чат?",
+ "Move to New Chat": "Перенести в новый чат",
+ "Keep Here": "Оставить здесь",
+ "Automation “%@” stays with the old chat.": "Автоматизация «%@» остаётся в старом чате.",
+ "Automations %@ stay with the old chat.": "Автоматизации %@ остаются в старом чате.",
+ "Needs a connection to the server": "Нужна связь с сервером",
 }
 
 # Plural counts (2026-11-25): every count followed by a word varies by plural (PluralGuardTests).
@@ -1925,6 +1956,7 @@ EN_ONE = {
  "%lld conversation-days imported": "%lld conversation-day imported", "about %lld hours left": "about %lld hour left",
  "about %lld days left": "about %lld day left", "about %lld weeks left": "about %lld week left",
  "about %lld months left": "about %lld month left", "about %lld years left": "about %lld year left",
+ "Tidy up · %lld groups of similar chats": "Tidy up · %lld group of similar chats",
 }
 
 # Strings with more than one argument whose count is followed by a word: each language's format, the counted parts as

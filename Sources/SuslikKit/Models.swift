@@ -138,6 +138,9 @@ public struct Chat: Codable, Hashable, Sendable, Identifiable {
   public var avatar: Avatar = Avatar()
   /// Tasks the bot is running in the background for this chat ("working in background…").
   public var backgroundRunning: Int = 0
+  // feature: chats.tidy.hint
+  /// "This looks like “Golvik hotel” from 2 days ago. Continue there?": a new chat that starts what a recent one covers.
+  public var continueHint: ContinueHint?
 
   public var displayTitle: String { title.isEmpty ? String(localized: "New chat") : title }
   public var isTelegram: Bool { origin == "telegram" }
@@ -167,6 +170,7 @@ public struct Chat: Codable, Hashable, Sendable, Identifiable {
     lastMessage = try? c.decodeIfPresent(Message.self, forKey: .lastMessage)
     avatar = (try? c.decode(Avatar.self, forKey: .avatar)) ?? Avatar()
     backgroundRunning = (try? c.decode(Int.self, forKey: .backgroundRunning)) ?? 0
+    continueHint = try? c.decodeIfPresent(ContinueHint.self, forKey: .continueHint)
   }
 }
 
@@ -329,6 +333,8 @@ public enum LiveEvent: Sendable, Equatable {
   /// A chat's unsent draft set or cleared on any device (this one too), and the whole list on every connect.
   case draft(RemoteDraft)
   case drafts([RemoteDraft])
+  /// Tidy up's whole view, whenever it changes (feature: chats.folders.tidy).
+  case tidy(TidyView)
   // feature: local_mcp.relay
   /// The gateway takes this Mac's local tools (owner's devices only); a call from the bot; a call it gave up on.
   case mcpHello
@@ -364,6 +370,7 @@ public enum LiveEvent: Sendable, Equatable {
       return .favourite(FavouriteChange(chatId: c, messageId: m, favourite: obj["favourite"] as? Bool ?? false, entry: sub("entry", Favourite.self)))
     case "draft": return sub("draft", RemoteDraft.self).map { .draft($0) }
     case "drafts": return sub("drafts", [RemoteDraft].self).map { .drafts($0) }
+    case "tidy": return TidyView.decode(data).map { .tidy($0) }
     case "mcp.hello": return .mcpHello
     case "mcp.call": return LocalToolCall(obj).map { .mcpCall($0) } ?? .unknown(type)
     case "mcp.cancel": return (obj["callId"] as? String).map { .mcpCancel($0) } ?? .unknown(type)

@@ -5822,6 +5822,36 @@
         }
       }
     },
+    "Automation “%@” reports to the old chat. Move it to the new chat?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматизация «%@» пишет в старый чат. Перенести её в новый чат?"
+          }
+        }
+      }
+    },
+    "Automation “%@” stays with the old chat.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматизация «%@» остаётся в старом чате."
+          }
+        }
+      }
+    },
+    "Automations %@ stay with the old chat.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматизации %@ остаются в старом чате."
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "ru": {
@@ -5948,6 +5978,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Прежде чем Суслик что-либо скачает"
+          }
+        }
+      }
+    },
+    "Before combining": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед объединением"
           }
         }
       }
@@ -6876,6 +6916,26 @@
         }
       }
     },
+    "Combine": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Объединить"
+          }
+        }
+      }
+    },
+    "Combining needs the server, and you're offline. Try again when you're back online.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для объединения нужен сервер, а связи нет. Попробуйте снова, когда она появится."
+          }
+        }
+      }
+    },
     "Command": {
       "localizations": {
         "ru": {
@@ -7238,6 +7298,16 @@
         }
       }
     },
+    "Continue There": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить там"
+          }
+        }
+      }
+    },
     "Continue in Browser": {
       "localizations": {
         "ru": {
@@ -7248,12 +7318,32 @@
         }
       }
     },
+    "Continue in New Chat": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить в новом чате"
+          }
+        }
+      }
+    },
     "Continue…": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Продолжить…"
+          }
+        }
+      }
+    },
+    "Continuing in a new chat…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжаем в новом чате…"
           }
         }
       }
@@ -11147,6 +11237,26 @@
         }
       }
     },
+    "Keep Here": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оставить здесь"
+          }
+        }
+      }
+    },
+    "Keep It Too": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оставить и его"
+          }
+        }
+      }
+    },
     "Keep Suslik running": {
       "localizations": {
         "ru": {
@@ -12572,6 +12682,16 @@
         }
       }
     },
+    "Move to New Chat": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перенести в новый чат"
+          }
+        }
+      }
+    },
     "Mute": {
       "localizations": {
         "ru": {
@@ -12770,6 +12890,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нужно"
+          }
+        }
+      }
+    },
+    "Needs a connection to the server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужна связь с сервером"
           }
         }
       }
@@ -13664,6 +13794,16 @@
         }
       }
     },
+    "Not Now": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сейчас"
+          }
+        }
+      }
+    },
     "Not People": {
       "localizations": {
         "ru": {
@@ -13690,6 +13830,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не он"
+          }
+        }
+      }
+    },
+    "Not These": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не эти"
           }
         }
       }
@@ -14210,6 +14360,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нечего упомянуть с таким именем"
+          }
+        }
+      }
+    },
+    "Nothing to tidy here right now.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь пока нечего приводить в порядок."
           }
         }
       }
@@ -15808,6 +15968,16 @@
         }
       }
     },
+    "Pick two or more chats to combine.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите два чата или больше, чтобы объединить их."
+          }
+        }
+      }
+    },
     "Picture": {
       "localizations": {
         "ru": {
@@ -16556,6 +16726,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Убрать из «%@»"
+          }
+        }
+      }
+    },
+    "Remove the New Chat": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить новый чат"
           }
         }
       }
@@ -19652,6 +19832,16 @@
         }
       }
     },
+    "Suggestion": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предложение"
+          }
+        }
+      }
+    },
     "Suggestions": {
       "localizations": {
         "ru": {
@@ -21549,6 +21739,16 @@
         }
       }
     },
+    "This needs the server, and you're offline. Try again when you're back online.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этого нужен сервер, а связи нет. Попробуйте снова, когда она появится."
+          }
+        }
+      }
+    },
     "This request runs now, and the assistant will not ask you again for this kind of change. You can revoke it below.": {
       "localizations": {
         "ru": {
@@ -21653,6 +21853,78 @@
           "stringUnit": {
             "state": "translated",
             "value": "Цепочка через людей: %lld"
+          }
+        }
+      }
+    },
+    "Tidy Up": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Навести порядок"
+          }
+        }
+      }
+    },
+    "Tidy Up %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Навести порядок: %@"
+          }
+        }
+      }
+    },
+    "Tidy up · %lld groups of similar chats": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tidy up · %lld group of similar chats"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tidy up · %lld groups of similar chats"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Навести порядок · %lld группы похожих чатов"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Навести порядок · %lld групп похожих чатов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Навести порядок · %lld группа похожих чатов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Навести порядок · %lld группы похожих чатов"
+                }
+              }
+            }
           }
         }
       }
@@ -22151,6 +22423,16 @@
         }
       }
     },
+    "Turning these down needs the server, and you're offline. Try again when you're back online.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы отклонить это, нужен сервер, а связи нет. Попробуйте снова, когда она появится."
+          }
+        }
+      }
+    },
     "Two records that may be the same person.": {
       "localizations": {
         "ru": {
@@ -22227,6 +22509,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отменить"
+          }
+        }
+      }
+    },
+    "Undo combining?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить объединение?"
+          }
+        }
+      }
+    },
+    "Undoing needs the server, and you're offline. Try again when you're back online.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для отмены нужен сервер, а связи нет. Попробуйте снова, когда она появится."
+          }
+        }
+      }
+    },
+    "Undo…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить…"
           }
         }
       }

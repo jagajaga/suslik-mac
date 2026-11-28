@@ -156,20 +156,10 @@ public struct CardView: View {
   }
 
   private func itemRow(_ item: CardItem, readOnly: Bool) -> some View {
-    Toggle(isOn: Binding(get: { checked.contains(item.id) }, set: { on in
+    ChoiceRow(isOn: Binding(get: { checked.contains(item.id) }, set: { on in
       if on { checked.insert(item.id) } else { checked.remove(item.id) }
       problem = nil
-    })) {
-      HStack(alignment: .firstTextBaseline) {
-        VStack(alignment: .leading, spacing: 1) {
-          Text(item.label).fixedSize(horizontal: false, vertical: true)
-          if let d = item.detail { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
-        }
-        Spacer(minLength: 8)
-        if let m = item.meta { Text(m).font(.caption).foregroundStyle(.secondary) }
-      }
-    }
-    .choiceToggle()
+    }), title: item.label, detail: item.detail, meta: item.meta)
     // Read-only without the disabled look: what was sent stays as legible as the card was.
     .allowsHitTesting(!readOnly)
     .disabled(!readOnly && sending)

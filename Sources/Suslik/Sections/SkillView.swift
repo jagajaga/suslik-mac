@@ -126,14 +126,7 @@ struct ChatContextBar: View {
   }
 
   private func bar(@ViewBuilder _ content: () -> some View) -> some View {
-    HStack(spacing: 8) {
-      content()
-      Spacer(minLength: 0)
-    }
-    .padding(.horizontal, 16).padding(.vertical, 6)
-    .frame(maxWidth: .infinity)
-    .background(.bar)
-    .overlay(alignment: .bottom) { Divider() }
+    ChatTopBar { content() }
   }
 
   private func title(_ text: String, _ icon: String) -> some View {

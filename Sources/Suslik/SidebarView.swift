@@ -36,6 +36,14 @@ struct SidebarView: View {
             ForEach(pending) { s in FolderSuggestionBanner(store: store, suggestion: s) }
           }
         }
+        // feature: chats.folders.tidy
+        // Groups of similar chats in this folder (from the kept view: offline too), on the same banner.
+        let tidy = store.tidyGroups(in: f)
+        if !tidy.isEmpty {
+          Section {
+            TidyEntry(groups: tidy) { NotificationCenter.default.post(name: .suslikShow, object: "tidy:\(f)") }
+          }
+        }
       }
       Section {
         ForEach(visible) { chat in

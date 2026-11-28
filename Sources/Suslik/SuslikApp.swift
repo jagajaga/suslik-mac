@@ -68,7 +68,7 @@ final class AppModel {
     defer { AppModel.shared = self }
     AppRun.demo = LaunchOptions.current.demo
     if LaunchOptions.current.demo {
-      let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0)
+      let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0, tidy: true)
       open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: backend, persistOutbox: false)
     } else if let s = SessionStore.load() {
       open(s, backend: AppModel.gateway(for: s), persistOutbox: true)
@@ -90,6 +90,8 @@ final class AppModel {
     // feature: offline.cache
     // The chats as this Mac last saw them, drawn in the first frame; the server's list follows.
     store.useKept(url: persistOutbox ? AccountFiles(root: dir, session: s).store : nil)
+    // feature: chats.folders.tidy
+    store.useTidyCache(url: persistOutbox ? dir.appendingPathComponent("tidy.json") : nil)
     store.onBotReply = { chat, message, shown in Notifier.shared.botReplied(chat: chat, message: message, shown: shown) }
     store.onChatRead = { Notifier.shared.chatRead($0) }
     store.onInboxNotify = { Notifier.shared.inboxArrived($0) }

@@ -55,7 +55,7 @@ extension GatewayClient {
     _ = try await call(try request("api/v1/chats/\(chatId)/avatar/emoji", method: "POST", json: [String: Any]()))
   }
 
-  // feature: memory.import
+  // feature: memory.page
   public func memoryImport() async throws -> MemoryImport? {
     do { return try MemoryImport.parse(try await call(try request("api/v1/memory-import"))) }
     catch let e as GatewayError where e.status == 404 || e.status == 501 { return nil }

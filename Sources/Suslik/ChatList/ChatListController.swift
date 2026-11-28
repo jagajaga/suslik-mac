@@ -863,6 +863,20 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     textView.setSelectedRange(NSRange(location: charIndex, length: 1))
   }
 
+  /// [messageId]'s row scrolled into view, a little below the top (the captures; feature: chats.new_thread).
+  func reveal(messageId: Int64) {
+    guard let it = items.first(where: { $0.message.id == messageId }) else { return }
+    benchScroll(to: table.view.rect(ofRow: it.index).minY - table.contentInsets.top - 60)
+  }
+
+  /// [messageId]'s menu as a right-click on its row opens it, and the row (the captures; feature: chats.new_thread).
+  func captureMenu(messageId: Int64) -> (NSMenu, NSView)? {
+    guard let it = items.first(where: { $0.message.id == messageId }), let row = table.viewNecessary(at: it.index) else { return nil }
+    let menu = NSMenu()
+    for i in menuItems(for: it) { menu.addItem(i) }
+    return (menu, row)
+  }
+
   /// The message's menu, as MessageRow's context menu had it.
   func menuItems(for it: MessageItem) -> [NSMenuItem] {
     let m = it.message
@@ -878,8 +892,12 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     }
     if m.id > 0 {
       item(String(localized: "Forward…")) { NotificationCenter.default.post(name: .suslikForward, object: m) }
-      out.append(.separator())
       let store = self.store
+      // feature: chats.new_thread
+      // This message and what follows it, in a new chat that opens once the server has made it (offline: says so; a
+      // second click while it runs does nothing).
+      item(NewThreadMenu.title) { ChatListController.continueInNewChat(m, store: store) }
+      out.append(.separator())
       item(m.favourite ? String(localized: "Remove from Favourites") : String(localized: "Add to Favourites")) { Task { await store.setFavourite(m, !m.favourite) } }
       if m.fromBot, store.finishedRun(chatId: m.chatId, messageId: m.id) != nil {
         item(String(localized: "Show Steps")) { [weak it] in it?.model.stepsOpen = true }
@@ -893,6 +911,16 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       item(String(localized: "Delete…")) { a.delete(m) }
     }
     return out
+  }
+}
+
+extension ChatListController {
+  // feature: chats.new_thread
+  /// Continue in New Chat from [m]; the new chat opens when the server has made it.
+  static func continueInNewChat(_ m: Message, store: Store) {
+    Task {
+      if let id = await store.startNewThread(from: m) { NotificationCenter.default.post(name: .suslikShow, object: "open:\(id)") }
+    }
   }
 }
 

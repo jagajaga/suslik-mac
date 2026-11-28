@@ -24,7 +24,7 @@ public protocol AccountBackend: Sendable {
   func retitleChat(chatId: Int64) async throws
   /// The chat's emoji on its colour, no picture.
   func useEmojiAvatar(chatId: Int64) async throws
-  /// GET /api/v1/memory-import (feature: memory.import): nil when the server has none (404, an older server).
+  /// GET /api/v1/memory-import (feature: memory.page): nil when the server has none (404, an older server).
   func memoryImport() async throws -> MemoryImport?
   /// GET /api/v1/memory-import/cap (feature: memory.page): nil where it cannot be changed from the app (404, 501, an
   /// account that is not the owner): the cap is then shown read-only.

@@ -187,7 +187,17 @@ struct ChatView: View {
   private var conversation: some View {
     conversationBody
       // A chat made from others, or about meetings: where it came from, one click away.
-      .safeAreaInset(edge: .top, spacing: 0) { ChatContextBar(store: store, chat: chat, inspector: $inspector) }
+      .safeAreaInset(edge: .top, spacing: 0) {
+        VStack(spacing: 0) {
+          ChatContextBar(store: store, chat: chat, inspector: $inspector)
+          // feature: chats.tidy.hint
+          // "Continue in …?" over a new chat, and Undo over one a combine just made: the composer stays as it is.
+          if !previewOnly, let live = store.chat(chat.id) {
+            ChatTidyBars(store: store, chat: live, open: { NotificationCenter.default.post(name: .suslikShow, object: "open:\($0)") },
+                         back: { NotificationCenter.default.post(name: .suslikShow, object: "deselect") })
+          }
+        }
+      }
   }
 
   private var conversationBody: some View {

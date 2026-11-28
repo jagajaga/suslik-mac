@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import SuslikKit
+import SuslikUI
 
 /// What the folder sheet is for: a new folder (with these chats in it), or renaming one.
 enum FolderSheetMode: Identifiable {
@@ -129,11 +130,11 @@ struct FolderSheet: View {
 }
 
 // feature: chats.folders.suggestions
-/// One AI suggestion: what it proposes, the chats it is about, Accept and Dismiss.
-struct SuggestionRow: View {
+/// A pending suggestion about the folder on screen, above its chats (SuslikUI's SuggestionBanner, as Tidy up's): what it
+/// proposes, the chats it is about, Accept and Dismiss.
+struct FolderSuggestionBanner: View {
   let store: Store
   let suggestion: FolderSuggestion
-  var compact = false
 
   private var icon: String {
     switch suggestion.kind {
@@ -154,37 +155,13 @@ struct SuggestionRow: View {
   }
 
   var body: some View {
-    HStack(alignment: .top, spacing: 10) {
-      Image(systemName: icon).font(.title3).foregroundStyle(.tint).frame(width: 24)
-      VStack(alignment: .leading, spacing: 6) {
-        Text(suggestion.text.isEmpty ? "Suggestion" : suggestion.text).font(.headline).lineLimit(2)
-        if !suggestion.chatTitles.isEmpty {
-          Text(suggestion.chatTitles.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(compact ? 1 : 3)
-        }
-        HStack(spacing: 8) {
-          Button(accept) { Task { await store.decide(suggestion, accept: true) } }
-            .buttonStyle(.borderedProminent)
-          Button("Dismiss") { Task { await store.decide(suggestion, accept: false) } }
-            .buttonStyle(.bordered)
-        }
-        .controlSize(.small)
-      }
-      Spacer(minLength: 0)
+    SuggestionBanner(icon: icon, title: suggestion.text.isEmpty ? String(localized: "Suggestion") : suggestion.text,
+                     detail: suggestion.chatTitles.joined(separator: ", ")) {
+      Button(accept) { Task { await store.decide(suggestion, accept: true) } }
+        .buttonStyle(.borderedProminent)
+      Button("Dismiss") { Task { await store.decide(suggestion, accept: false) } }
+        .buttonStyle(.bordered)
     }
-    .padding(.vertical, 6)
-  }
-}
-
-/// A pending suggestion about the folder on screen, above its chats (as Mail shows what it found above a mailbox).
-struct FolderSuggestionBanner: View {
-  let store: Store
-  let suggestion: FolderSuggestion
-
-  var body: some View {
-    SuggestionRow(store: store, suggestion: suggestion, compact: true)
-      .padding(.horizontal, 10).padding(.vertical, 4)
-      .background(RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.08)))
-      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.tint.opacity(0.25)))
   }
 }
 

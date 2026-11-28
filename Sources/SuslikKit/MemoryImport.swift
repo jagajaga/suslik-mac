@@ -1,6 +1,6 @@
 import Foundation
 
-// feature: memory.import
+// feature: memory.page
 /// How far the server is in feeding his chat history (Telegram, WhatsApp, mail…) into the memory graph with his AI
 /// provider: what is left, what it costs, the cap he chose and whether the cap has paused it
 /// (GET /api/v1/memory-import; a server without it answers 404 and the app shows nothing).

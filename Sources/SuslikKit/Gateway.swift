@@ -58,6 +58,23 @@ public protocol Backend: SectionsBackend, AccountBackend {
   /// (DraftSync.swift; backends without drafts ignore it).
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention], draftAt: Int64) async throws -> Message
   func createChat(title: String?) async throws -> Chat
+  /// The same, started from a folder's list (POST /api/v1/chats {folderId}): the chat goes into that folder and its first
+  /// message is matched against the folder's recent chats (feature: chats.tidy.hint).
+  func createChat(title: String?, folderId: Int64?) async throws -> Chat
+  // feature: chats.folders.tidy
+  /// Tidy up: the groups of similar chats and the combines that can be undone (GET /api/v1/tidy).
+  func tidy() async throws -> TidyView
+  /// Combine (POST /api/v1/tidy/groups/:id/combine): 409 with `confirm` or `blocked` when the owner must agree first or
+  /// a chat is held back (TidyRefusal reads which).
+  func combineTidy(_ request: TidyCombineRequest) async throws -> TidyCombineResult
+  /// "Not these" (POST /api/v1/tidy/groups/:id/dismiss): remembered; the view after it.
+  func dismissTidy(groupId: Int64) async throws -> TidyView
+  /// Undo (POST /api/v1/tidy/combines/:id/undo): the chats come back, the new one goes unless [keepNew].
+  func undoTidy(combineId: Int64, keepNew: Bool) async throws -> TidyView
+  // feature: chats.tidy.hint
+  /// A chat's continue hint answered: Continue there → the earlier chat (to open); Not now → the chat without it.
+  func continueHint(chatId: Int64) async throws -> Chat
+  func dismissHint(chatId: Int64) async throws -> Chat
   /// PATCH /api/v1/chats/:id (rename, archive, pin, mute, mark unread); the chat as it is now.
   func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat
   func deleteChat(chatId: Int64) async throws
@@ -84,6 +101,13 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?)
   /// "Chat about these": a new chat with the chosen chats' conversations as its context.
   func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat
+  // feature: chats.new_thread
+  /// "Continue in New Chat" (POST /api/v1/chats/:id/continue): the new chat, linked back, and the source chat's
+  /// automations. 404 unknown chat or message, 409 nothing to continue.
+  func continueChat(_ request: ContinueRequest) async throws -> ContinueResult
+  /// The owner said yes to moving [jobIds] from [sourceChatId] to the chat continued from it (POST
+  /// /api/v1/chats/:id/continue/automations); 409/503 with the server's words.
+  func moveThreadAutomations(sourceChatId: Int64, chatId: Int64, jobIds: [String]) async throws -> MovedAutomations
   func dossier(pid: String) async throws -> PersonDossier
   func meeting(id: String) async throws -> MeetingDetail
   /// Read aloud (POST /api/v1/tts, owner only): the reply's speech as MP3. Throws when the server refuses (not the owner,
@@ -408,10 +432,49 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return m
   }
 
-  public func createChat(title: String?) async throws -> Chat {
+  public func createChat(title: String?) async throws -> Chat { try await createChat(title: title, folderId: nil) }
+
+  public func createChat(title: String?, folderId: Int64?) async throws -> Chat {
     var body: [String: Any] = [:]
     if let title { body["title"] = title }
+    if let folderId { body["folderId"] = folderId }
     return try decode(Chat.self, try await call(try request("api/v1/chats", method: "POST", json: body)))
+  }
+
+  // feature: chats.folders.tidy
+  public func tidy() async throws -> TidyView {
+    try JSONDecoder().decode(TidyView.self, from: try await call(try request("api/v1/tidy")))
+  }
+
+  /// The request a combine sends: its body, and the tap's key as the Idempotency-Key header too.
+  func combineRequest(_ r: TidyCombineRequest) throws -> URLRequest {
+    var req = try request(r.path, method: "POST", json: r.json)
+    req.setValue(r.clientKey, forHTTPHeaderField: "Idempotency-Key")
+    return req
+  }
+
+  public func combineTidy(_ r: TidyCombineRequest) async throws -> TidyCombineResult {
+    // The digests are written before it answers (a few seconds per chat): the transfer limit, not a change's.
+    let data = try await call(try combineRequest(r), limit: timeouts.transfer)
+    return TidyCombineResult(combine: try decode(TidyCombine.self, data, key: "combine"), chat: try decode(Chat.self, data, key: "chat"))
+  }
+
+  public func dismissTidy(groupId: Int64) async throws -> TidyView {
+    try JSONDecoder().decode(TidyView.self, from: try await call(try request("api/v1/tidy/groups/\(groupId)/dismiss", method: "POST", json: [String: Any]())))
+  }
+
+  public func undoTidy(combineId: Int64, keepNew: Bool) async throws -> TidyView {
+    try JSONDecoder().decode(TidyView.self, from: try await call(try request("api/v1/tidy/combines/\(combineId)/undo", method: "POST", json: ["keepNew": keepNew])))
+  }
+
+  // feature: chats.tidy.hint
+  public func continueHint(chatId: Int64) async throws -> Chat {
+    try decode(Chat.self, try await call(try request("api/v1/tidy/hints/\(chatId)/continue", method: "POST",
+                                                     json: ["clientId": "hint-\(chatId)-\(UUID().uuidString.prefix(8))"])), key: "chat")
+  }
+
+  public func dismissHint(chatId: Int64) async throws -> Chat {
+    try decode(Chat.self, try await call(try request("api/v1/tidy/hints/\(chatId)/dismiss", method: "POST", json: [String: Any]())))
   }
 
   public func updateChat(chatId: Int64, patch: ChatPatch) async throws -> Chat {
@@ -562,6 +625,24 @@ public final class GatewayClient: Backend, @unchecked Sendable {
                                                             json: ["chatIds": chatIds, "lang": lang, "clientKey": clientKey])))
   }
 
+  // feature: chats.new_thread
+  /// The request a continue sends: its body, and the click's key as the Idempotency-Key header too.
+  func continueRequest(_ r: ContinueRequest) throws -> URLRequest {
+    var req = try request(r.path, method: "POST", json: r.json)
+    req.setValue(r.clientKey, forHTTPHeaderField: "Idempotency-Key")
+    return req
+  }
+
+  public func continueChat(_ r: ContinueRequest) async throws -> ContinueResult {
+    // The digest is written before it answers (the naming model, a few seconds): the transfer limit, not a change's.
+    try ContinueResult.decode(try await call(try continueRequest(r), limit: timeouts.transfer))
+  }
+
+  public func moveThreadAutomations(sourceChatId: Int64, chatId: Int64, jobIds: [String]) async throws -> MovedAutomations {
+    try MovedAutomations.decode(try await call(try request("api/v1/chats/\(sourceChatId)/continue/automations", method: "POST",
+                                                           json: ["chatId": chatId, "jobIds": jobIds])))
+  }
+
   public func events() -> AsyncThrowingStream<LiveEvent, Error> {
     let req: URLRequest
     do {
@@ -687,5 +768,18 @@ public extension Backend {
   func widgetDocument(chatId: Int64, widgetId: String) async throws -> String { throw GatewayError(status: 501, message: "Widgets are not enabled") }
   func sendWidgetResult(chatId: Int64, widgetId: String, text: String, clientId: String) async throws -> Message {
     throw GatewayError(status: 501, message: "Widgets are not enabled")
+  }
+  func createChat(title: String?, folderId: Int64?) async throws -> Chat { try await createChat(title: title) }
+  func tidy() async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func combineTidy(_ request: TidyCombineRequest) async throws -> TidyCombineResult { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func dismissTidy(groupId: Int64) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func undoTidy(combineId: Int64, keepNew: Bool) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func continueHint(chatId: Int64) async throws -> Chat { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func dismissHint(chatId: Int64) async throws -> Chat { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func continueChat(_ request: ContinueRequest) async throws -> ContinueResult {
+    throw GatewayError(status: 501, message: "New threads are not enabled on this server")
+  }
+  func moveThreadAutomations(sourceChatId: Int64, chatId: Int64, jobIds: [String]) async throws -> MovedAutomations {
+    throw GatewayError(status: 501, message: "New threads are not enabled on this server")
   }
 }

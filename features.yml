@@ -108,6 +108,21 @@ features:
     mac: done
     android_notes: "long press selects, taps add or remove; the header counts the rows: Select all, Accept, Move to folder…, New folder…, Dismiss (several ask first); no drag (Move to folder… instead)"
     mac_notes: "⌘-click / ⇧-click / ⌘A; N Suggestions Selected panel, context menu, ⏎ ⌫; rows drag onto a sidebar folder; the count is rows, not suggestions"
+  - id: chats.folders.tidy
+    title: "Tidy up a folder: groups of similar chats (precomputed by the server), Combine into one chat with a digest per source, Not these, Undo"
+    android: done
+    mac: done
+    notes: "gateway src/tidy.js (GET /api/v1/tidy, combine/dismiss/undo); originals archived, automations moved only when confirmed, pinned chats asked; the button shows only when the folder has groups, from cache; combining needs the server"
+  - id: chats.tidy.hint
+    title: "Continue in an earlier chat? A dismissible hint on a new chat whose first message matches a recent chat in its folder"
+    android: done
+    mac: done
+    notes: "gateway Chat.continueHint (tidy.js); POST /api/v1/chats {folderId} from a folder tab; never blocks sending"
+  - id: chats.new_thread
+    title: "Make it a new thread: continue a chat, or one part of it, in a new chat in the same folder that starts with a digest and links back; asked of the bot in words, or Continue in new chat on a message"
+    android: done
+    mac: done
+    notes: "gateway src/new-thread.js (POST /api/v1/chats/:id/continue {fromMessageId}; the bot's suslik_new_chat tool on the bot listener); the source gets a → Continued in line; automations bound to the source are listed and move only after the owner says yes; needs the server (the apps say so offline)"
   - id: chats.auto_rename
     title: "Space renames the selected chat; a name of only spaces, or several chats selected, lets Suslik name them from the conversation"
     android: missing
@@ -308,7 +323,7 @@ features:
     android_notes: "in the chat subtitle: connecting / waiting for network, and \"Bot offline\" from the gateway's hello/status events"
   - id: offline.cache
     title: "Offline-first: chats, messages and the Memory page draw at once from the last answers kept on the device, then refresh; offline they stay readable with \"updated … ago\""
-    android: partial
+    android: missing
     mac: done
     mac_notes: "SuslikKit ResponseCache: every GET's last answer per account on disk; GatewayClient answers from it offline (no network, 502/503/504); Store, Connections and the memory import draw it before asking; shared with the iPhone app"
     android_notes: "chats and messages live in Telegram X's local database (TDLib) and show offline; the Memory page and the other status screens ask the server each time (not checked against the Mac's cache)"
@@ -405,13 +420,6 @@ features:
     android: done
     mac: done
     notes: "gateway GET /api/v1/graphs/health|issues; fixes call the existing people actions (rename, same, different) or ask Suslik"
-  - id: memory.import
-    title: "Memory import: the chat history's backlog going into the memory graph under the cap chosen at setup, time and cost left, progress and why it is paused"
-    android: missing
-    mac: done
-    notes: "gateway GET /api/v1/memory-import (owner only; 404 on older servers: hidden)"
-    mac_notes: "MemoryImportStatus on the Memory page (memory.page), refreshed every minute"
-    deferred: "Android lands with its own memory import PR"
   - id: cache.offline
     title: "People and Meetings open from the copy on the device and refresh in the background"
     android: done
@@ -659,9 +667,8 @@ features:
     deferred: "not applicable: the tools run on the computer that shows the card"
   - id: auth.pair
     title: "Sign in with a setup link or QR code"
-    android: missing
+    android: done
     mac: done
-    deferred: "Android pairing lands with the Android setup plan (jagajaga/suslik-android)"
   - id: setup.local_mac
     title: "Run Suslik on this Mac"
     android: n/a

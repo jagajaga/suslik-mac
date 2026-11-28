@@ -14,10 +14,21 @@ struct ChatsScreen: View {
   @State private var deleting: Chat?
   /// The archived chats instead (feature: chats.archive).
   var archived = false
+  /// The folder shown (nil: all chats), picked from the title's menu (feature: chats.folders).
+  @State private var folderId: Int64? = PhoneLaunch.current.folder
+  /// The folder whose Tidy up sheet is open (feature: chats.folders.tidy).
+  @State private var tidying: TidyFolder?
+
+  private var folder: Folder? { folderId.flatMap { id in store.folders.first { $0.id == id } } }
+
+  private var title: String {
+    if archived { return String(localized: "Archived Chats") }
+    return folder.map { "\($0.emoji) \($0.title)" } ?? String(localized: "Chats")
+  }
 
   private var shown: [Chat] {
     let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-    let all = archived ? store.archived : store.chats
+    let all = archived ? store.archived : store.chats(inFolder: folder?.id)
     guard !q.isEmpty else { return all }
     return all.filter { $0.displayTitle.lowercased().contains(q) || ($0.lastMessage?.text.lowercased().contains(q) ?? false) }
   }
@@ -46,6 +57,13 @@ struct ChatsScreen: View {
   var body: some View {
     ScrollViewReader { proxy in
     List {
+      // feature: chats.folders.tidy
+      // Groups of similar chats in this folder (from the kept view: offline too), on the folder suggestions' banner.
+      if !archived, query.isEmpty, let f = folder?.id, !store.tidyGroups(in: f).isEmpty {
+        TidyEntry(groups: store.tidyGroups(in: f)) { tidying = TidyFolder(id: f) }
+          .listRowSeparator(.hidden)
+          .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+      }
       ForEach(shown) { chat in
         NavigationLink(value: chat.id) {
           ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.isThinking(chat.id),
@@ -97,7 +115,11 @@ struct ChatsScreen: View {
       }
     }
     .searchable(text: $query, prompt: Text("Search chats"))
-    .navigationTitle(archived ? String(localized: "Archived Chats") : String(localized: "Chats"))
+    .navigationTitle(title)
+    .sheet(item: $tidying) { t in
+      TidySheet(store: store, folderId: t.id, close: { tidying = nil }) { path = [$0] }
+    }
+    .task { await pressForCaptures() }
     .alert("Rename Chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Name", text: $newTitle)
       Button("Cancel", role: .cancel) { renaming = nil }
@@ -115,9 +137,23 @@ struct ChatsScreen: View {
       Button("Delete", role: .destructive) { if let c = deleting { Task { await store.deleteChat(c.id) } }; deleting = nil }
     } message: { Text("It is deleted on every device.") }
     .toolbar {
+      // feature: chats.folders
+      // The title is the folder's; this menu picks another (a title menu shows no mark on a large title: nothing said
+      // it could be tapped).
+      if !archived, !store.folders.isEmpty { ToolbarItem(placement: .topBarTrailing) {
+        Menu {
+          Picker("Folder", selection: $folderId) {
+            Label("All Chats", systemImage: "bubble.left.and.bubble.right").tag(Int64?.none)
+            ForEach(store.folders) { f in Text("\(f.emoji) \(f.title)").tag(Int64?.some(f.id)) }
+          }
+        } label: { Image(systemName: "folder") }
+          .accessibilityLabel("Folder")
+      } }
       if !archived { ToolbarItem(placement: .topBarTrailing) {
         // feature: chats.new
-        Button { Task { if let c = await store.newChat() { path = [c.id] } } } label: { Image(systemName: "square.and.pencil") }
+        // Started in a folder: the chat goes into it, and its first message is matched against the folder's recent chats
+        // (feature: chats.tidy.hint).
+        Button { Task { if let c = await store.newChat(folderId: folder?.id) { path = [c.id] } } } label: { Image(systemName: "square.and.pencil") }
           .accessibilityLabel("New Chat")
       } }
     }
@@ -125,6 +161,28 @@ struct ChatsScreen: View {
     .refreshable { await store.refresh() }
     .onChange(of: store.chats.isEmpty, initial: true) { _, empty in
       if !empty { DispatchQueue.main.async { LaunchTiming.firstContent() } }
+    }
+  }
+
+  /// The captures' Tidy up screens (`-screen tidy…`, `-folder <id>`): the sheet open, then its buttons pressed as a
+  /// finger would (TidySheet's suslikTidyPress).
+  private func pressForCaptures() async {
+    guard !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("tidy"), let f = PhoneLaunch.current.folder else { return }
+    for _ in 0..<50 where store.tidyGroups(in: f).isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+    tidying = TidyFolder(id: f)
+    let group = store.tidyGroups(in: f).first?.id ?? 0
+    func press(_ what: String, _ seconds: Double) async {
+      try? await Task.sleep(for: .seconds(seconds))
+      NotificationCenter.default.post(name: .suslikTidyPress, object: what)
+    }
+    switch screen {
+    case "tidy-confirm": await press("combine:\(group)", 1.5)
+    case "tidy-combined": await press("combine:\(group)", 1.5); await press("confirm:\(group)", 1.0)
+    case "tidy-undo": await press("combine:\(group)", 1.5); await press("confirm:\(group)", 1.0); await press("undo", 2.0)
+    case "tidy-offline":
+      await (store.backend as? DemoBackend)?.setUnreachable(true)
+      await press("combine:\(group)", 1.5)
+    default: break
     }
   }
 }

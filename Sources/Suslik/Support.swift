@@ -70,7 +70,7 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
-      // `--captures memory-import` (feature: memory.import): its status in each demo state, in the run's look (the
+      // `--captures memory-import` (feature: memory.page): its status in each demo state, in the run's look (the
       // window's colour scheme is fixed at launch), on the Memory page at the run's size and at 900x640.
       if LaunchOptions.current.captures == "memory-import" {
         let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
@@ -129,6 +129,20 @@ enum Screenshots {
       if LaunchOptions.current.captures == "file-links" {
         let ok = await captureFileLinks(into: dir, window: w, sizes: [size, CGSize(width: 900, height: 640)])
         if ok { log("captures done in \(Int(Date().timeIntervalSince(started))) s") }
+        NSApp.terminate(nil); return
+      }
+      // `--captures tidy` (feature: chats.folders.tidy, chats.tidy.hint): Tidy up in the run's look at the run's size
+      // (captureTidy).
+      if LaunchOptions.current.captures == "tidy" {
+        await captureTidy(model: model, into: dir, size: size)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
+      // `--captures newthread` (feature: chats.new_thread): Continue in New Chat in the run's look at the run's size
+      // (captureNewThread).
+      if LaunchOptions.current.captures == "newthread" {
+        await captureNewThread(model: model, into: dir, size: size)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
       // `--captures live`: the live assistant's panel in its own window (captureLive).
@@ -384,6 +398,130 @@ enum Screenshots {
     }
   }
 
+  /// Tidy up (feature: chats.folders.tidy, chats.tidy.hint) at [size]: the 🧳 Trips folder with its row above the chats,
+  /// its sheet, "Before combining", the new chat with its Undo bar and Undo's question, the 💶 Finance folder's sheet with
+  /// Recent, a combine tried offline, and a new chat's continue hint. Named "9x-tidy-<what>-<width>x<height>.png".
+  static func captureTidy(model: AppModel, into dir: String, size: CGSize) async {
+    let tag = "\(Int(size.width))x\(Int(size.height))"
+    func show(_ target: String, _ wait: Double) async {
+      NotificationCenter.default.post(name: .suslikShow, object: target)
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+    }
+    func press(_ what: String, _ wait: Double) async {
+      NotificationCenter.default.post(name: .suslikTidyPress, object: what)
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+    }
+    let trips = DemoTidy.tripsFolder, work = DemoTidy.workFolder
+    await show("folder:\(trips)", 2.0)
+    await capture(to: "\(dir)/90-tidy-folder-\(tag).png")
+    await show("tidy:\(trips)", 2.0)
+    await capture(to: "\(dir)/91-tidy-sheet-\(tag).png", sheet: true)
+    await press("combine:1", 1.5)
+    await capture(to: "\(dir)/92-tidy-confirm-\(tag).png", sheet: true)
+    await press("confirm:1", 3.0)
+    await capture(to: "\(dir)/93-tidy-combined-\(tag).png")
+    await press("undo", 1.5)
+    await capture(to: "\(dir)/94-tidy-undo-\(tag).png", sheet: true)
+    await press("cancel", 1.0)
+    await show("folder:\(work)", 1.5)
+    await capture(to: "\(dir)/95-tidy-work-folder-\(tag).png")
+    await show("tidy:\(work)", 2.0)
+    await capture(to: "\(dir)/96-tidy-work-sheet-\(tag).png", sheet: true)
+    // Offline: the app's own sentence, never a spinner.
+    await (model.store?.backend as? DemoBackend)?.setUnreachable(true)
+    await press("combine:2", 2.0)
+    await capture(to: "\(dir)/97-tidy-offline-\(tag).png", sheet: true)
+    await press("cancel", 0.8)
+    await (model.store?.backend as? DemoBackend)?.setUnreachable(false)
+    await show("dismiss", 1.0)
+    await show("chat:\(DemoTidy.hintChat)", 2.5)
+    await capture(to: "\(dir)/98-tidy-hint-\(tag).png")
+  }
+
+  /// Continue in New Chat (feature: chats.new_thread) at [size], from the demo's trip chat: its first message's menu,
+  /// the chat while the server makes the new one, the new chat asking about the automation that can move, the new chat
+  /// once it moved (with the note about the one that stays), the trip chat with its "→ Continued in" line, and the
+  /// action tried with no connection. The steps are the menu item's own; only the clicks are the capture's. Named
+  /// "8x-newthread-<what>-<width>x<height>.png".
+  static func captureNewThread(model: AppModel, into dir: String, size: CGSize) async {
+    let tag = "\(Int(size.width))x\(Int(size.height))"
+    func show(_ target: String, _ wait: Double) async {
+      NotificationCenter.default.post(name: .suslikShow, object: target)
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+    }
+    func press(_ what: String, _ wait: Double) async {
+      NotificationCenter.default.post(name: .suslikNewThreadPress, object: what)
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+    }
+    func until(_ seconds: Double, _ ok: () -> Bool) async {
+      for _ in 0..<Int(seconds * 10) where !ok() { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+    let trip = DemoNewThread.tripChat
+    await show("chat:\(trip)", 2.5)
+    guard let store = model.store, let m = store.messages[trip]?.first(where: { $0.id == DemoNewThread.tripMessage }) else {
+      log("newthread: no trip message"); return
+    }
+    // His question is above the reply's pictures: scrolled into view, as he would.
+    ChatListController.current?.reveal(messageId: m.id)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    if let list = ChatListController.current, let (menu, row) = list.captureMenu(messageId: m.id) {
+      await captureMenu(menu, over: row, to: "\(dir)/80-newthread-menu-\(tag).png")
+    } else {
+      log("newthread: no row for the menu")
+    }
+    ChatListController.continueInNewChat(m, store: store)
+    try? await Task.sleep(nanoseconds: 600_000_000)
+    await capture(to: "\(dir)/81-newthread-starting-\(tag).png")
+    await until(6) { store.newThreadStarting.isEmpty }
+    try? await Task.sleep(nanoseconds: 2_000_000_000)
+    await capture(to: "\(dir)/82-newthread-move-\(tag).png", sheet: true)
+    await press("move", 2.0)
+    await capture(to: "\(dir)/83-newthread-chat-\(tag).png")
+    await show("chat:\(trip)", 2.0)
+    await capture(to: "\(dir)/84-newthread-source-\(tag).png")
+    // No connection: the app's own sentence, nothing sent or queued.
+    let backend = store.backend as? DemoBackend
+    await backend?.setOffline(true)
+    await until(5) { !store.live }
+    ChatListController.continueInNewChat(m, store: store)
+    try? await Task.sleep(nanoseconds: 1_500_000_000)
+    await capture(to: "\(dir)/85-newthread-offline-\(tag).png", sheet: true)
+    await press("ok", 0.8)
+    await backend?.setOffline(false)
+  }
+
+  /// [menu] opened over [view] as a right-click opens it, and a picture of it with the window under it, taken while it
+  /// is open (a menu is a window of its own, on the pop-up menu level), then closed.
+  static func captureMenu(_ menu: NSMenu, over view: NSView, to path: String) async {
+    guard let window = view.window else { return }
+    for _ in 0..<30 where !NSApp.isActive || !window.isKeyWindow {
+      NSApp.activate(ignoringOtherApps: true)
+      window.makeKeyAndOrderFront(nil)
+      try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    // The timer fires on the main thread, inside the menu's own tracking loop.
+    nonisolated(unsafe) let menu = menu, main = window
+    let timer = Timer(timeInterval: 1.2, repeats: false) { _ in
+      MainActor.assumeIsolated {
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        let mine = info.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == getpid() }
+        log("menu windows: " + mine.map { "\($0[kCGWindowNumber as String] ?? "?")@\($0[kCGWindowLayer as String] ?? "?") \(($0[kCGWindowBounds as String] as? [String: Any]).map { "\($0)" } ?? "")" }.joined(separator: "; ")
+            + " level=\(level) menuItems=\(menu.numberOfItems), app windows: " + NSApp.windows.filter(\.isVisible).map { "\($0.windowNumber) \($0.className) \($0.level.rawValue)" }.joined(separator: ", "))
+        let menus = mine.filter { ($0[kCGWindowLayer as String] as? Int ?? 0) >= level }.compactMap { $0[kCGWindowNumber as String] as? Int }
+        let picture = WindowPicture.of(menus + [main.windowNumber])
+        if let picture, let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) {
+          try? png.write(to: URL(fileURLWithPath: path))
+        }
+        log("menu picture \(menus): \(picture.map { "\($0.width)x\($0.height)" } ?? "none")")
+        menu.cancelTracking()
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    // Where his bubble is (the right of the row), as a right-click there opens it.
+    menu.popUp(positioning: nil, at: NSPoint(x: max(40, view.bounds.width - 220), y: view.bounds.midY), in: view)
+  }
+
   /// The Graphs section (feature: graphs): how you know someone (and its summary), the pulse, the circles and a picked
   /// bridge, a person's network, the meetings; then back to the chats. (The data's health is Memory's: `--captures memory`.)
   static func captureGraphs(into dir: String, suffix: String) async {
@@ -399,7 +537,7 @@ enum Screenshots {
     try? await Task.sleep(nanoseconds: 600_000_000)
   }
 
-  /// The memory import's demo states (feature: memory.import) on the Memory page in the main window at [size].
+  /// The memory import's demo states (feature: memory.page) on the Memory page in the main window at [size].
   static func captureMemoryImport(model: AppModel, into dir: String, look: String, size: CGSize, appearance: NSAppearance?) async {
     let states: [MemoryImport.Demo] = [.importingAPIKey, .pausedByCap, .subscriptionUnknownTime, .done]
     guard let backend = model.store?.backend else { log("memory import: not signed in"); return }
@@ -1045,7 +1183,11 @@ enum Screenshots {
     defer { if onScreen != nil { main.setFrameOrigin(home) } }
     // The window server's own picture of the window (glass and blur included), a sheet with its window; the view's
     // cached drawing when there is none.
-    let ids = (sheet && target == nil ? [main.attachedSheet, main] : [window]).compactMap { $0?.windowNumber }
+    // A sheet's own sheet (an alert over it) too, front to back.
+    var sheets: [NSWindow] = []
+    var next = main.attachedSheet
+    while let s = next { sheets.insert(s, at: 0); next = s.attachedSheet }
+    let ids = (sheet && target == nil ? sheets + [main] : [window]).map(\.windowNumber)
     let picture = WindowPicture.of(ids)
     if let picture, let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) {
       try? png.write(to: URL(fileURLWithPath: path))

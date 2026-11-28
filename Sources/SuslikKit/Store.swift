@@ -22,6 +22,19 @@ public final class Store {
   public internal(set) var similarSearch: SimilarSearch?
   /// A folder change the server turned down (shown once, then cleared by the view).
   public var folderError: String?
+  /// Tidy up's groups of similar chats and the combines that can be undone, as the server last said (kept on disk with
+  /// `useTidyCache`: a folder's Tidy up row shows offline too). feature: chats.folders.tidy
+  public internal(set) var tidy = TidyView()
+  @ObservationIgnored var tidyURL: URL?
+  /// The combine just made here: its new chat says "Combined 3 chats into …" with Undo until he closes it.
+  public internal(set) var tidyJustCombined: TidyCombine?
+  // feature: chats.new_thread
+  /// Chats whose "Continue in New Chat" is with the server now (the chat shows its progress).
+  public internal(set) var newThreadStarting: Set<Int64> = []
+  /// New chats with automations of the old chat still to ask about or to mention, by new chat (NewThread.swift).
+  public internal(set) var newThreadPlans: [Int64: NewThreadPlan] = [:]
+  /// What a continue could not do, shown once in its chat.
+  public internal(set) var newThreadProblem: NewThreadProblem?
   public internal(set) var messages: [Int64: [Message]] = [:]
   public internal(set) var hasOlder: [Int64: Bool] = [:]
   public private(set) var activities: [Int64: Activity] = [:]
@@ -140,6 +153,8 @@ public final class Store {
   public func refresh() async {
     await chatsFreshness.refresh { try await refreshChats() }
     if let v = try? await backend.folders() { apply(.folders(v)) }
+    // feature: chats.folders.tidy
+    await loadTidy()
   }
 
   /// The server's chat list in place of the one held (what changed here meanwhile kept).
@@ -338,6 +353,7 @@ public final class Store {
     case .inbox(let id): onInbox?(id); onInboxNotify?(id)
     case .draft(let d): applyRemoteDraft(d)
     case .drafts(let list): applyDraftSnapshot(list)
+    case .tidy(let v): setTidy(v)
     case .pins(let order): applyPins(order)
     case .favourite(let f): applyFavourite(f)
     case .unknown, .mcpHello, .mcpCall, .mcpCancel: break
@@ -501,17 +517,21 @@ public final class Store {
   }
 
   // feature: chats.new
-  public func newChat() async -> Chat? {
-    // One empty new chat at a time (as Messages keeps one "New Message"): an untouched one is reused.
+  /// [folderId]: started from that folder's list: the chat goes into it, and the server matches its first message
+  /// against the folder's recent chats (feature: chats.tidy.hint).
+  public func newChat(folderId: Int64? = nil) async -> Chat? {
+    let folder = folderId.flatMap { id in folders.first { $0.id == id && id > 0 } }
+    // One empty new chat at a time (as Messages keeps one "New Message"): an untouched one is reused (in that folder).
     if let empty = chats.first(where: { localNew.contains($0.id) && (messages[$0.id]?.isEmpty ?? true) && outbox.pending(chatId: $0.id).isEmpty
-                                        && incoming[$0.id] == nil && drafts[$0.id] == nil }) {
+                                        && incoming[$0.id] == nil && drafts[$0.id] == nil && (folder?.chatIds.contains($0.id) ?? true) }) {
       return empty
     }
     do {
-      let c = try await backend.createChat(title: nil)
+      let c = try await backend.createChat(title: nil, folderId: folder?.id)
       localNew.insert(c.id)
       apply(.chat(c))
       messages[c.id] = []
+      if let folder, let i = folders.firstIndex(where: { $0.id == folder.id }), !folders[i].chatIds.contains(c.id) { folders[i].chatIds.append(c.id) }
       return c
     } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
   }
