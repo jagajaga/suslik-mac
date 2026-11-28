@@ -1014,6 +1014,8 @@ public final class FilesModel {
   public private(set) var error: String?
   /// The server's answer for `query` (nil until it comes): file id → where it matched.
   public private(set) var hits: [String: FileHit]?
+  /// How fresh the files are (what this device kept shows first). feature: offline.cache
+  public let freshness: Freshness
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var searchGeneration = 0
   @ObservationIgnored private let backend: Backend
@@ -1023,6 +1025,7 @@ public final class FilesModel {
 
   public init(backend: Backend, chatId: Int64? = nil, defaults: UserDefaults = .standard) {
     self.backend = backend; self.scope = chatId; self.defaults = defaults
+    freshness = Freshness(keeps: backend.keepsAnswers)
     sort = FileSort(stored: defaults.string(forKey: Self.sortKey) ?? FileSort.newest.stored)
     layout = FilesLayout(rawValue: defaults.string(forKey: Self.layoutKey) ?? "") ?? .grid
   }
@@ -1047,20 +1050,25 @@ public final class FilesModel {
     let g = generation
     loading = true
     defer { if g == generation { loading = false } }
-    do {
+    // Every page, as this device kept them at once, then the server's (offline: the kept ones and the indicator).
+    let backend = backend, scope = scope
+    await freshness.load({
       var list: [FileItem] = [], seen = Set<String>(), before: String?
       for _ in 0..<40 {
         let page = try await backend.files(kind: .all, query: "", chatId: scope, before: before, limit: 500)
-        guard g == generation else { return }
         for f in page.files where seen.insert(f.id).inserted { list.append(f) }
-        all = list
-        refresh()
         before = page.next
         if before == nil { break }
       }
-      error = nil
-      if filters.types.contains(.transcript) { await loadTranscripts() }
-    } catch { if g == generation { self.error = (error as? GatewayError)?.message ?? error.localizedDescription } }
+      return list
+    }) { [weak self] list in
+      guard let self, g == self.generation else { return }
+      self.all = list
+      self.refresh()
+    }
+    guard g == generation else { return }
+    error = freshness.problem.map { Freshness.text($0) }
+    if freshness.hasData, filters.types.contains(.transcript) { await loadTranscripts() }
   }
 
   public func loadTranscripts() async {

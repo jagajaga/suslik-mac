@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: graphs
 /// The Graphs section's views, in the list column (the most useful first: who can introduce him, who is new or gone,
@@ -54,6 +55,9 @@ struct LaidOut: Sendable, Equatable {
 final class GraphsModel {
   let store: Store
   var backend: Backend { store.backend }
+  /// How fresh the graph on screen is (the one indicator), and data health's (Memory's). feature: offline.cache
+  let freshness = Sections.freshness()
+  let healthFreshness = Sections.freshness()
 
   /// nil until the server said: the sidebar shows Graphs only when it is on. Kept across launches, so it does not
   /// appear a moment after the others.
@@ -158,7 +162,7 @@ final class GraphsModel {
       guard force || (pulse.value == nil && !pulse.loading) else { return }
       pulse.loading = true
       let backend = backend
-      Self.apply(await Self.fetch { try await backend.graphPulse() }, to: &pulse)
+      await load(\.pulse, freshness: freshness) { try await backend.graphPulse() }
     }
   }
 
@@ -172,10 +176,8 @@ final class GraphsModel {
     let backend = backend
     if wantHealth { health.loading = true }
     if wantIssues { issues.loading = true }
-    async let h: Result<GraphHealth, Error>? = wantHealth ? Self.fetch { try await backend.graphHealth() } : nil
-    async let i: Result<GraphIssues, Error>? = wantIssues ? Self.fetch { try await backend.graphIssues() } : nil
-    if let r = await h { Self.apply(r, to: &health) }
-    if let r = await i { Self.apply(r, to: &issues) }
+    if wantHealth { await load(\.health, freshness: healthFreshness) { try await backend.graphHealth() } }
+    if wantIssues { Self.apply(await Self.fetch { try await backend.graphIssues() }, to: &issues) }
     // The gateway keeps its answer for five minutes: what was fixed here stays gone meanwhile.
     for id in fixed { issues.value?.drop(id) }
     if wantIssues { Task { await flushFixes() } }
@@ -185,8 +187,32 @@ final class GraphsModel {
   /// way (a slow pulse, the circles' first load), and its cancellation must not cancel the request (that showed
   /// "Can't reach the server — cancelled").
   nonisolated static func fetch<T: Sendable>(_ f: @escaping @Sendable () async throws -> T) async -> Result<T, Error> {
-    let work = Task.detached(priority: .userInitiated) { try await f() }
+    // How the reads use what this Mac kept goes with them into their task (task-locals stay behind otherwise).
+    let mode = CacheRead.mode, log = CacheRead.log
+    let work = Task.detached(priority: .userInitiated) {
+      try await CacheRead.$mode.withValue(mode) { try await CacheRead.$log.withValue(log) { try await f() } }
+    }
     do { return .success(try await work.value) } catch { return .failure(error) }
+  }
+
+  // feature: offline.cache
+  /// [load] from what this Mac kept at once, then from the server (offline: the kept one stays, the indicator says so).
+  func load<T: Sendable>(_ path: ReferenceWritableKeyPath<GraphsModel, GraphLoad<T>>, freshness: Freshness,
+                         _ f: @escaping @Sendable () async throws -> T) async {
+    if backend.keepsAnswers, self[keyPath: path].value == nil, let kept = await CacheRead.only({ try await f() }) {
+      self[keyPath: path].value = kept.value
+      freshness.showKept(at: kept.savedAt)
+    }
+    freshness.began()
+    let log = CacheRead.Log()
+    let r = await CacheRead.$mode.withValue(.fallBack) { await CacheRead.$log.withValue(log) { await Self.fetch(f) } }
+    switch r {
+    case .success: freshness.answered(log)
+    case .failure(let e) where !GraphProblem.isCancellation(e): freshness.failed(e)
+    case .failure: break
+    }
+    if case .failure = r, self[keyPath: path].value != nil { self[keyPath: path].loading = false; return }
+    Self.apply(r, to: &self[keyPath: path])
   }
 
   static func apply<T>(_ r: Result<T, Error>, to load: inout GraphLoad<T>) {
@@ -210,12 +236,21 @@ final class GraphsModel {
     // the loading.
     func superseded() -> Bool { self[keyPath: path].key != key || newestLoad[path] != ticket }
     let backend = backend
+    // feature: offline.cache
+    // What this Mac kept of it, drawn at once; then the server's (offline: the kept one and the indicator).
+    if backend.keepsAnswers, self[keyPath: path].value == nil, let kept = await CacheRead.only({ try await fetch(backend) }) {
+      let laid = await Task.detached(priority: .userInitiated) { LaidOut(answer: kept.value, layout: GraphLayout.make(kept.value)) }.value
+      if !superseded() { self[keyPath: path].value = laid; freshness.showKept(at: kept.savedAt) }
+    }
+    freshness.began()
+    let log = CacheRead.Log()
     do {
-      let work = Task.detached(priority: .userInitiated) { try await fetch(backend) }
+      let work = Task.detached(priority: .userInitiated) { try await CacheRead.reading(into: log) { try await fetch(backend) } }
       let answer = try await work.value
       // 80 dots and 600 rounds of forces: off the main thread, then shown at once, already still.
       let laid = await Task.detached(priority: .userInitiated) { LaidOut(answer: answer, layout: GraphLayout.make(answer)) }.value
       guard !superseded() else { return }
+      freshness.answered(log)
       self[keyPath: path].value = laid
       self[keyPath: path].problem = nil
       if let s = answer.subject, path != \GraphsModel.circles { remember(GraphRef(id: s.id, name: s.name)) }
@@ -223,7 +258,11 @@ final class GraphsModel {
     } catch {
       guard !superseded() else { return }
       // A request stopped on purpose is not a problem to show: the next ask loads it again.
-      if !GraphProblem.isCancellation(error) { self[keyPath: path].problem = GraphProblem(error) }
+      if !GraphProblem.isCancellation(error) {
+        freshness.failed(error)
+        // A kept graph stays on screen with the indicator; with none, the canvas says why.
+        if self[keyPath: path].value == nil { self[keyPath: path].problem = GraphProblem(error) }
+      }
     }
     self[keyPath: path].loading = false
   }

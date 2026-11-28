@@ -115,6 +115,10 @@ struct RootView: View {
         default: SidebarView(store: store, selection: $selection, chosen: $chosen, place: $place, finder: finder)
         }
       }
+      // feature: offline.cache
+      // The one indicator of the window: how fresh what the place shows is (the list and the page beside it). Above
+      // the Inbox's Mark All as Read bar.
+      .freshness(onScreen, footer: Self.indicatorFooter(place))
       .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 400)
       .navigationTitle(placeTitle)
       .navigationSubtitle(windowSubtitle)
@@ -127,6 +131,8 @@ struct RootView: View {
       }
     } detail: {
       detail
+        // The list column hidden (a narrow window with the inspector): the indicator at the top of the page instead.
+        .freshness(columns == .detailOnly ? onScreen : [], alignment: .top)
         // The system's inspector (Notes, Pages, Xcode), on the detail column itself: it stays put while chats change
         // under it (an inspector on each chat view came and went with them, and its toolbar part crashed AppKit).
         .inspector(isPresented: Binding(get: { inspector != nil && shownChat != nil }, set: { if !$0 { inspector = nil } })) {
@@ -139,6 +145,23 @@ struct RootView: View {
         }
     }
   }
+
+  /// What the place on screen shows from this Mac's copies (the window's one indicator speaks for them).
+  private var onScreen: [Freshness] { Self.freshness(for: place, store: store, sections: sections, files: files) }
+
+  // feature: offline.cache
+  /// Each place's freshness: every place is here (FreshnessGuardTests).
+  static func freshness(for place: Place, store: Store, sections: Sections, files: FilesModel) -> [Freshness] {
+    switch place {
+    case .all, .folder, .archive, .favourites, .suggestions: [store.chatsFreshness]
+    case .files: [files.freshness]
+    case .section(.memory): [MemoryImportFeed.shared.freshness] + sections.freshness(for: .memory)
+    case .section(let s): sections.freshness(for: s)
+    }
+  }
+
+  /// The height of a bar at the foot of the place's list the indicator stands above (the Inbox's Mark All as Read).
+  static func indicatorFooter(_ place: Place) -> CGFloat { place == .section(.inbox) ? 40 : 0 }
 
   private func chrome(_ v: some View) -> some View {
     v.environment(\.backend, store.backend)

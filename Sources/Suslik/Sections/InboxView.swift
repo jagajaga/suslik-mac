@@ -72,8 +72,8 @@ struct InboxList: View {
     }
     .overlay {
       if visible.isEmpty {
-        if let e = sections.inboxError, sections.inbox.isEmpty {
-          ContentUnavailableView("Can't load the inbox", systemImage: "tray", description: Text(e))
+        if sections.inboxFresh.problem != nil, sections.inbox.isEmpty {
+          LoadProblemView(freshness: sections.inboxFresh, title: "Can't load the inbox", icon: "tray")
         } else {
           ContentUnavailableView(search.isEmpty ? "Nothing new" : "Nothing found", systemImage: search.isEmpty ? "tray" : "magnifyingglass",
                                  description: Text(search.isEmpty ? "Reminders, briefs and alerts from Суслик show up here." : ""))

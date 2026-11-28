@@ -316,8 +316,7 @@ struct GraphPage: View {
           }
         default: EmptyView()
         }
-        if load.loading && load.value != nil { ProgressView().controlSize(.small) }
-        else if load.value?.answer.stale == true { Text("Updating…").font(.caption).foregroundStyle(.secondary) }
+        // A refresh of a graph on screen: the window's one indicator says "Updating…" (feature: offline.cache).
       }
       .controlSize(.regular)
     }
@@ -1036,7 +1035,12 @@ struct GraphProblemView: View {
     case .failed(let m):
       retry("Can't draw this graph", m, "exclamationmark.triangle")
     case .offline(let m):
-      retry("Can't reach the server", m, "wifi.slash")
+      // Nothing kept on this Mac: the contract's words (no answer in 15 s, or no network). feature: offline.cache
+      ContentUnavailableView {
+        Label(m.isEmpty || !m.contains("15") ? Freshness.text(.offline) : m, systemImage: LoadProblemView.offlineSymbol)
+      } actions: {
+        Button(Freshness.tryAgainLabel) { Task { await model.load(tab, force: true) } }
+      }
     case .other(let m):
       retry("Something went wrong", m, "exclamationmark.triangle")
     }

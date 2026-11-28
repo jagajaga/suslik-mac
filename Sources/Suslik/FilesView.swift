@@ -207,7 +207,9 @@ struct FilesBrowser: View {
         }
       }
       .overlay {
-        if model.rows.isEmpty && !model.loading { empty }
+        if model.rows.isEmpty, model.freshness.problem != nil, !searching, model.filters.isEmpty {
+          LoadProblemView(freshness: model.freshness, title: "Can't load the files", icon: "folder")
+        } else if model.rows.isEmpty && !model.loading { empty }
       }
       if !selection.isEmpty {
         Divider()

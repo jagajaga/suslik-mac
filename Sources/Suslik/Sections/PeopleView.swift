@@ -36,8 +36,8 @@ struct PeopleList: View {
     .listStyle(.sidebar)
     .overlay {
       if visible.isEmpty && (sections.unknownVoices.isEmpty || !search.isEmpty) {
-        if let e = sections.peopleError, sections.people.isEmpty {
-          ContentUnavailableView("Can't load people", systemImage: "person.2", description: Text(e))
+        if sections.peopleFresh.problem != nil, sections.people.isEmpty {
+          LoadProblemView(freshness: sections.peopleFresh, title: "Can't load people", icon: "person.2")
         } else if sections.peopleLoaded || !search.isEmpty {
           ContentUnavailableView(search.isEmpty ? "No people yet" : "Nothing found", systemImage: search.isEmpty ? "person.2" : "magnifyingglass",
                                  description: Text(search.isEmpty ? "People you meet show up here once their voices are named." : ""))
@@ -131,6 +131,8 @@ struct PersonPage: View {
   @State private var error: String?
   @State private var refreshing = false
   @State private var editing = false
+  /// How fresh the page is (what this Mac kept shows first). feature: offline.cache
+  private var fresh: Freshness { sections.personFresh }
 
   private var entry: PersonEntry? { sections.people.first { $0.id == id } }
   private var name: String { card?.name ?? dossier?.name ?? entry?.name ?? "" }
@@ -307,6 +309,8 @@ struct PersonPage: View {
           }
         }
         Text("Right-click a fact that is wrong to remove it.").font(.caption).foregroundStyle(.tertiary)
+      } else if fresh.problem != nil {
+        LoadProblemView(freshness: fresh, title: "Can't show this person", icon: "person.crop.circle.badge.exclamationmark")
       } else if let error {
         ContentUnavailableView("Can't show this person", systemImage: "person.crop.circle.badge.exclamationmark", description: Text(error))
       } else {
@@ -398,10 +402,24 @@ struct PersonPage: View {
 
   private func load() async {
     card = nil; dossier = nil; meetings = nil; chats = nil; notes = nil; error = nil
-    await sections.loadPeople()
-    card = try? await sections.backend.personCard(id)
-    if let c = card, !c.recordings.isEmpty { meetings = c.recordings.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) } }
-    await loadDossier(refresh: false)
+    fresh.reset()
+    // The list meanwhile, not first: the page does not wait for everyone.
+    Task { await sections.loadPeople() }
+    // Their card and summary as this Mac kept them, at once; then the server's. feature: offline.cache
+    let backend = sections.backend, id = id
+    await fresh.load({
+      // A refusal of either is no dead end (the summary is asked again below); no network is.
+      let c = try await CacheRead.unlessUnreachable { try await backend.personCard(id) }
+      return (c, try await CacheRead.unlessUnreachable { try await backend.dossier(pid: c?.registryId ?? id, refresh: false) })
+    }) { (c: PersonCard?, d: PersonDossier?) in
+      if let c {
+        card = c
+        if !c.recordings.isEmpty { meetings = c.recordings.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) } }
+      }
+      if let d { dossier = d }
+    }
+    // Still being written: asked again while the server is there.
+    if fresh.state == .fresh, dossier?.status == "building" || dossier == nil { await loadDossier(refresh: false) }
   }
 
   /// The dossier, asked again while the gateway is still writing it (every 4 s, as the phone does).

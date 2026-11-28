@@ -300,6 +300,8 @@ public final class MemoryImportFeed {
   /// them, or for an account that is not the owner.
   public private(set) var connections: Connections?
   @ObservationIgnored private var account: String?
+  /// How fresh the Memory page is (the one indicator). feature: offline.cache
+  public let freshness = Freshness()
 
   /// The status to show, when there is one to show.
   public var shown: MemoryImport? { status?.shown == true ? status : nil }
@@ -307,7 +309,7 @@ public final class MemoryImportFeed {
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
   /// same one: another account's status is not shown for a moment.
   public func follow(_ backend: AccountBackend, account: String) async {
-    if self.account != account { self.account = account; status = nil; connections = nil; cap = nil }
+    if self.account != account { self.account = account; status = nil; connections = nil; cap = nil; freshness.reset() }
     while !Task.isCancelled {
       await refresh(backend)
       try? await Task.sleep(for: Self.interval)
@@ -315,16 +317,34 @@ public final class MemoryImportFeed {
   }
 
   public func refresh(_ backend: AccountBackend) async {
+    // What this Mac kept, at once; then the server's (offline: the kept answers stay). feature: offline.cache
+    if (backend as? SectionsBackend)?.keepsAnswers == true, status == nil && connections == nil {
+      let kept = CacheRead.Log()
+      _ = await CacheRead.$mode.withValue(.cacheOnly) { await CacheRead.$log.withValue(kept) { await read(backend) } }
+      if let at = kept.keptSince { freshness.showKept(at: at) }
+    }
+    freshness.began()
+    let log = CacheRead.Log()
+    let unreachable = await CacheRead.$mode.withValue(.fallBack) { await CacheRead.$log.withValue(log) { await read(backend) } }
+    // No answer and nothing kept to fall back on: offline (or the page's problem); else as the reads went.
+    if let unreachable, log.failure == nil { freshness.failed(unreachable) } else { freshness.answered(log) }
+  }
+
+  /// Reads the three; a refusal clears its part, no answer keeps the last one. The first "no answer", if any.
+  private func read(_ backend: AccountBackend) async -> GatewayError? {
+    var unreachable: GatewayError?
+    func note(_ e: Error) { if let g = e as? GatewayError, g.isNetwork, unreachable == nil { unreachable = g } }
     do { status = try await backend.memoryImport() }
     catch let e as GatewayError where (400..<500).contains(e.status) { status = nil }
-    catch {}  // offline for a moment: the last answer stays
+    catch { note(error) }  // offline for a moment: the last answer stays
     do { cap = status == nil ? nil : try await backend.memoryImportCap() }
     catch let e as GatewayError where (400..<600).contains(e.status) && e.status != 502 && e.status != 503 { cap = nil }
-    catch {}
-    guard let sections = backend as? SectionsBackend else { return }
+    catch { note(error) }
+    guard let sections = backend as? SectionsBackend else { return unreachable }
     do { connections = try await sections.connections() }
     catch let e as GatewayError where (400..<600).contains(e.status) && e.status != 502 && e.status != 503 { connections = nil }
-    catch {}
+    catch { note(error) }
+    return unreachable
   }
 
   /// The tests' and the captures' own status (and connections).

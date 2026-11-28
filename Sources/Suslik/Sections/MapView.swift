@@ -27,7 +27,9 @@ struct PlacesList: View {
     .listStyle(.sidebar)
     .overlay {
       if places.isEmpty {
-        if let e = sections.meetingsError { ContentUnavailableView("Can't load the meetings", systemImage: "map", description: Text(e)) }
+        if sections.meetingsFresh.problem != nil, sections.recordings.isEmpty {
+          LoadProblemView(freshness: sections.meetingsFresh, title: "Can't load the meetings", icon: "map")
+        }
         else if sections.meetingsLoaded { ContentUnavailableView(search.isEmpty ? "No places yet" : "Nothing found", systemImage: "map") }
         else { ProgressView() }
       }

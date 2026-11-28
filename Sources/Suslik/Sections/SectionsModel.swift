@@ -89,6 +89,8 @@ final class Sections {
 
   init(store: Store) {
     self.store = store
+    // feature: offline.cache
+    for f in [inboxFresh, meetingsFresh, peopleFresh, notesFresh, recordingFresh, personFresh, noteFresh] { f.keeps = store.backend.keepsAnswers }
     naming = NamingActivity(backend: store.backend, defaults: LaunchOptions.current.demo ? nil : .standard)
     graphs = GraphsModel(store: store, defaults: LaunchOptions.current.demo ? nil : .standard)
     store.onInbox = { [weak self] id in Task { await self?.inboxArrived(id) } }
@@ -109,6 +111,30 @@ final class Sections {
 
   var inbox: [InboxItem] = []
   var inboxError: String?
+  // feature: offline.cache, cache.offline
+  /// How fresh each list is (the one indicator; what this Mac kept shows first).
+  let inboxFresh = Sections.freshness()
+  let meetingsFresh = Sections.freshness()
+  let peopleFresh = Sections.freshness()
+  let notesFresh = Sections.freshness()
+  /// The page beside the list (one at a time: each page resets it when it opens).
+  let recordingFresh = Sections.freshness()
+  let personFresh = Sections.freshness()
+  let noteFresh = Sections.freshness()
+
+  /// What a section shows from this Mac's copies: its list, and the page open beside it.
+  func freshness(for place: SectionPlace) -> [Freshness] {
+    switch place {
+    case .inbox: [inboxFresh]
+    case .meetings: [meetingsFresh] + (meetingSelection.count == 1 ? [recordingFresh] : [])
+    case .people: [peopleFresh] + (personSelection.map { $0 != "voices" } == true ? [personFresh] : [])
+    case .notes: [notesFresh] + (noteTarget != nil ? [noteFresh] : [])
+    case .map: [meetingsFresh]
+    case .graphs: [graphs.freshness]
+    // (and the memory import's, which RootView adds: the window follows that feed)
+    case .memory: [graphs.healthFreshness]
+    }
+  }
   var inboxSelection: String?
   /// Every notification selected (⌘-click, ⇧-click, ⌘A); `inboxSelection` is the one clicked last.
   /// feature: inbox.multiselect
@@ -116,7 +142,19 @@ final class Sections {
   var inboxUnread: Int { inbox.filter { !$0.read }.count }
 
   func loadInbox() async {
-    do { inbox = try await backend.inbox(); inboxError = nil } catch { inboxError = Sections.message(error) }
+    let backend = backend
+    await inboxFresh.load({ try await backend.inbox() }) { [weak self] in self?.inbox = $0 }
+    inboxError = inboxFresh.problem.map(Sections.message)
+  }
+
+  /// A problem in the section's words: the contract's for no network and no answer, the place's for a refusal.
+  static func message(_ p: Freshness.Problem) -> String { Freshness.text(p) }
+
+  /// A section's freshness, its refusals said in the sections' words ("Only the owner can see this.").
+  static func freshness() -> Freshness {
+    let f = Freshness()
+    f.words = { Sections.message($0) }
+    return f
   }
 
   func inboxArrived(_ id: String) async {
@@ -237,9 +275,11 @@ final class Sections {
 
   func loadMeetings(force: Bool = false) async {
     guard Self.meetingsNeedLoad(force: force, loadedAt: meetingsLoaded ? meetingsLoadedAt : nil, now: Date()) else { return }
-    do {
-      recordings = try await backend.recordings(); meetingsError = nil; meetingsLoaded = true; meetingsLoadedAt = Date()
-    } catch { meetingsError = Sections.message(error) }
+    let backend = backend
+    await meetingsFresh.load({ try await backend.recordings() }) { [weak self] in self?.recordings = $0 }
+    if meetingsFresh.hasData { meetingsLoaded = true }
+    if meetingsFresh.state == .fresh { meetingsLoadedAt = Date() }
+    meetingsError = meetingsFresh.problem.map(Sections.message)
   }
 
   func recording(_ id: String) -> Recording? { recordings.first { $0.id == id } }
@@ -251,6 +291,13 @@ final class Sections {
   func detail(_ id: String, reload: Bool = false) async throws -> MeetingDetail {
     if detailsRevision != naming.revision { details = [:]; detailsRevision = naming.revision }
     if !reload, let d = details[id] { return d }
+    // A row's summary from what this Mac kept, without asking (the recording's page asks: reload). feature: offline.cache
+    let backend = backend
+    if !reload, backend.keepsAnswers, let kept = await CacheRead.only({ try await backend.recording(id) }) {
+      details[id] = kept.value
+      if summaries[id] == nil || summaries[id] == "" { summaries[id] = kept.value.description.isEmpty ? kept.value.keyPoints.first ?? "" : kept.value.description }
+      return kept.value
+    }
     let d = try await backend.recording(id)
     details[id] = d
     if summaries[id] == nil { summaries[id] = d.description.isEmpty ? d.keyPoints.first ?? "" : d.description }
@@ -286,13 +333,14 @@ final class Sections {
 
   func loadPeople(force: Bool = false) async {
     guard force || !peopleLoaded else { return }
-    do {
+    let backend = backend
+    await peopleFresh.load({
       async let named = backend.people()
       async let unknown = backend.unknownVoices()
-      people = try await named
-      unknownVoices = (try? await unknown) ?? []
-      peopleError = nil; peopleLoaded = true
-    } catch { peopleError = Sections.message(error) }
+      return (try await named, (try? await unknown) ?? [])
+    }) { [weak self] (named: [PersonEntry], unknown: [VoiceInfo]) in self?.people = named; self?.unknownVoices = unknown }
+    peopleLoaded = peopleFresh.hasData
+    peopleError = peopleFresh.problem.map(Sections.message)
   }
 
   /// "Chat About This Person": a chat that has read their meetings (a plain new chat when there are none).
@@ -317,6 +365,8 @@ final class Sections {
     get { if case .vault(let p)? = noteTarget { p } else { nil } }
     set { noteTarget = newValue.map(NoteTarget.vault) }
   }
+  /// The vault's top folders and notes, as last loaded.
+  var notesRoot: NoteListing?
   /// Notes opened before this one by following links (the page's back button).
   var noteBack: [NoteTarget] = []
   var recent: [NoteRow] = Sections.loadRecent()

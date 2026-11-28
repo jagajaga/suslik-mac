@@ -35,8 +35,8 @@ struct MeetingsList: View {
     .listStyle(.sidebar)
     .overlay {
       if visible.isEmpty {
-        if let e = sections.meetingsError, sections.recordings.isEmpty {
-          ContentUnavailableView("Can't load the meetings", systemImage: "waveform", description: Text(e))
+        if sections.meetingsFresh.problem != nil, sections.recordings.isEmpty {
+          LoadProblemView(freshness: sections.meetingsFresh, title: "Can't load the meetings", icon: "waveform")
         } else if sections.meetingsLoaded || !search.isEmpty {
           ContentUnavailableView(search.isEmpty ? "No meetings yet" : "Nothing found", systemImage: search.isEmpty ? "waveform" : "magnifyingglass",
                                  description: Text(search.isEmpty ? "Recordings from Meeting Sync show up here." : ""))
@@ -105,6 +105,8 @@ struct RecordingPage: View {
   @State private var loadedAt = Date.distantPast
   /// The moment it was opened at (marked in the transcript even without audio).
   @State private var moment: Double?
+  /// How fresh the page is (what this Mac kept shows first). feature: offline.cache
+  private var fresh: Freshness { sections.recordingFresh }
 
   private var row: Recording? { sections.recording(id) }
 
@@ -141,10 +143,12 @@ struct RecordingPage: View {
             }
           case .notes: NotesTab(notes: notes)
           }
-        } else if let error {
+        } else if let error, row?.done == false || fresh.problem == nil {
           ContentUnavailableView(row?.done == false ? row?.statusText ?? "Processing…" : "Can't show this meeting",
                                  systemImage: row?.done == false ? "hourglass" : "exclamationmark.triangle",
                                  description: Text(row?.done == false ? "Суслик is still working on this recording." : error))
+        } else if fresh.problem != nil {
+          LoadProblemView(freshness: fresh, title: "Can't show this meeting")
         } else {
           ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -226,20 +230,25 @@ struct RecordingPage: View {
 
   private func load() async {
     detail = nil; error = nil; notes = nil
-    await sections.loadMeetings()
-    do {
-      let d = try await sections.detail(id)
-      detail = d
-      loadedAt = Date()
+    fresh.reset()
+    // The list's row (title, status) meanwhile, not first: the page does not wait for the whole list.
+    Task { await sections.loadMeetings() }
+    // What this Mac has of it at once (this run's, or kept from the last), then the server's. feature: offline.cache
+    if let held = sections.details[id] { detail = held; loadedAt = Date(); fresh.showKept(at: Date()) }
+    let sections = sections, id = id
+    await fresh.load({ try await sections.detail(id, reload: true) }) { d in detail = d; loadedAt = Date() }
+    if let d = detail {
       if d.audio != nil { player.load(await sections.backend.recordingAudio(id), fallbackDuration: d.duration ?? d.turns.last?.end) }
       seek()
       // Meeting Sync is still guessing who spoke: ask again shortly (as the phone does, up to a minute).
-      for _ in 0..<12 where detail?.matching == true {
+      for _ in 0..<12 where detail?.matching == true && fresh.state == .fresh {
         try? await Task.sleep(nanoseconds: 5_000_000_000)
         if let d = try? await sections.detail(id, reload: true) { detail = d; loadedAt = Date() }
       }
-    } catch { self.error = Sections.message(error) }
-    notes = (try? await sections.backend.meetingNotes(id)) ?? []
+    } else if case .server(let words)? = fresh.problem { error = words }
+    let notesFresh = Freshness(keeps: sections.backend.keepsAnswers)
+    await notesFresh.load({ try await sections.backend.meetingNotes(id) }) { notes = $0 }
+    if notes == nil { notes = [] }
   }
 
   private func reload() async {

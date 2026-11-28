@@ -11,7 +11,8 @@ struct NotesList: View {
   @Bindable var sections: Sections
   @State private var search = ""
   @State private var results: [NoteRow]?
-  @State private var root: NoteListing?
+  /// The vault's top (Sections keeps it: what this Mac kept shows at once on the next visit).
+  private var root: NoteListing? { sections.notesRoot }
   @State private var today: NoteRow?
   @State private var todayEntries: Int?
   @State private var error: String?
@@ -47,8 +48,8 @@ struct NotesList: View {
     }
     .listStyle(.sidebar)
     .overlay {
-      if let error, root == nil {
-        ContentUnavailableView("Can't open the notes", systemImage: "note.text", description: Text(error))
+      if sections.notesFresh.problem != nil, root == nil {
+        LoadProblemView(freshness: sections.notesFresh, title: "Can't open the notes", icon: "note.text")
       } else if results?.isEmpty == true, !search.isEmpty {
         ContentUnavailableView.search(text: search)
       } else if root == nil {
@@ -93,11 +94,13 @@ struct NotesList: View {
   }
 
   private func load() async {
-    do {
-      root = try await sections.backend.notes(dir: nil)
-      error = nil
-    } catch { self.error = Sections.message(error); return }
-    today = try? await sections.backend.dailyNote()
+    // The vault's top as this Mac kept it, at once; then the server's. feature: offline.cache
+    let backend = sections.backend
+    await sections.notesFresh.load({
+      (try await backend.notes(dir: nil), try await CacheRead.unlessUnreachable { try await backend.dailyNote() } ?? nil)
+    }) { (listing: NoteListing, day: NoteRow?) in sections.notesRoot = listing; today = day }
+    error = sections.notesFresh.problem.map(Sections.message)
+    guard root != nil else { return }
     // Today's note only when nothing is on the page: a workspace file a link opened (which is no vault note) stays.
     if sections.noteTarget == nil { sections.notePath = today?.path ?? sections.recent.first?.path }
     if let t = today, let n = try? await sections.backend.note(path: t.path) { todayEntries = NoteMarkdown.entries(n.markdown) }
@@ -138,7 +141,9 @@ private struct FolderNode: View {
     guard listing == nil, !loading else { return }
     loading = true
     Task {
-      listing = try? await sections.backend.notes(dir: folder.path)
+      let backend = sections.backend, path = folder.path
+      let f = Freshness(keeps: backend.keepsAnswers)
+      await f.load({ try await backend.notes(dir: path) }) { listing = $0 }
       loading = false
     }
   }
@@ -190,6 +195,8 @@ struct NotePage: View {
   @State private var failure: NoteFailure?
   @State private var lastMeeting: Recording?
   @State private var meetingCount = 0
+  /// How fresh the page is (what this Mac kept shows first). feature: offline.cache
+  private var fresh: Freshness { sections.noteFresh }
 
   init(sections: Sections, target: NoteTarget) { self.sections = sections; self.target = target }
   init(sections: Sections, path: String) { self.init(sections: sections, target: .vault(path)) }
@@ -230,6 +237,8 @@ struct NotePage: View {
           }
         } else if let error {
           failed(error)
+        } else if fresh.problem != nil {
+          LoadProblemView(freshness: fresh, title: "Can't open this note", icon: "note.text").frame(maxWidth: .infinity)
         } else {
           ProgressView().frame(maxWidth: .infinity)
         }
@@ -324,18 +333,23 @@ struct NotePage: View {
 
   private func load() async {
     note = nil; error = nil; failure = nil; lastMeeting = nil; meetingCount = 0
-    do {
-      let n = try await sections.backend.note(target)
-      note = n
+    fresh.reset()
+    // The note as this Mac kept it, at once; then the server's. feature: offline.cache
+    let backend = sections.backend, target = target
+    var refusal: Error?
+    fresh.words = { refusal = $0; return Sections.message($0) }
+    await fresh.load({ try await backend.note(target) }) { n in note = n }
+    if let n = note {
       sections.noteOpened(n)
       if !n.isWorkspace, let p = n.personId {
         let recs = ((try? await sections.backend.recordings(person: p)) ?? []).filter(\.done)
         meetingCount = recs.count
         lastMeeting = recs.max { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }
       }
-    } catch {
-      failure = NoteFailure.of(error, target: target)
-      self.error = Sections.message(error)
+    } else if let refusal {
+      // A file that is gone, a server without workspace files: said as before.
+      failure = NoteFailure.of(refusal, target: target)
+      self.error = Sections.message(refusal)
     }
   }
 }
