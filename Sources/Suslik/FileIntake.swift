@@ -103,6 +103,8 @@ final class FileIntake {
   @ObservationIgnored let files: ComposerFiles
   /// A promise that never delivers stops holding the composer after this long.
   @ObservationIgnored var promiseTimeout: TimeInterval = 120
+  /// How that timeout is waited out (tests end it when they choose, not when a busy Mac's clock does).
+  @ObservationIgnored var promiseWait: @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
   @ObservationIgnored private var cancelled: Set<UUID> = []
   @ObservationIgnored private var ticking = false
 
@@ -153,8 +155,8 @@ final class FileIntake {
       let got = Collected(expected: p.count)
       let finish: @Sendable ([URL]) -> Void = { urls in Task { @MainActor in self.end(id, i, urls, dir, batch) } }
       p.receive(dir) { url in if let all = got.add(url) { finish(all) } }
-      Task { [promiseTimeout] in
-        try? await Task.sleep(for: .seconds(promiseTimeout))
+      Task { [promiseTimeout, promiseWait] in
+        await promiseWait(promiseTimeout)
         if let all = got.close() { finish(all) }
       }
     case .provider(let p):

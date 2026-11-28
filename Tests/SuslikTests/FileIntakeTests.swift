@@ -85,13 +85,17 @@ import SuslikKit
   /// A promise its app never keeps holds the composer (Send waits) only until the timeout.
   @Test func aPromiseNeverKeptStopsBeingWaitedFor() async throws {
     let intake = FileIntake(files: Self.caches())
-    intake.promiseTimeout = 3
+    // The timeout ends when the test says so: on a busy Mac a real 3 s one could end before the test saw the copy shown.
+    let (expired, expire) = AsyncStream<Void>.makeStream()
+    intake.promiseWait = { _ in for await _ in expired { return } }
     var got: [URL]?
     intake.take([.promised(.init(count: 1) { _, _ in })]) { got = $0 }
     #expect(intake.busy, "Send waits while it is on its way")
     #expect(intake.jobs.first?.shown == false, "not shown at once: most copies are over before a frame")
     await until("the copy on its way shown") { intake.jobs.first?.shown == true }
     #expect(intake.jobs.first?.shown == true, "after a moment it shows in the composer")
+    #expect(got == nil && intake.busy, "still waited for until the timeout")
+    expire.yield()
     await until("the copies") { got != nil }
     #expect(got == [] && !intake.busy)
   }
