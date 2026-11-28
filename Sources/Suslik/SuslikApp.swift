@@ -87,6 +87,9 @@ final class AppModel {
     // feature: chats.sync.drafts
     store.draftClock = DraftClock(url: persistOutbox ? dir.appendingPathComponent("draft-sync.json") : nil)
     store.useComments(url: persistOutbox ? dir.appendingPathComponent("comments.json") : nil)
+    // feature: offline.cache
+    // The chats as this Mac last saw them, drawn in the first frame; the server's list follows.
+    store.useKept(url: persistOutbox ? AccountFiles(root: dir, session: s).store : nil)
     store.onBotReply = { chat, message, shown in Notifier.shared.botReplied(chat: chat, message: message, shown: shown) }
     store.onChatRead = { Notifier.shared.chatRead($0) }
     store.onInboxNotify = { Notifier.shared.inboxArrived($0) }

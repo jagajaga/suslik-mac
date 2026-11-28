@@ -86,6 +86,21 @@ public final class Store {
   /// The largest file the server takes, once a 413 has said it (bytes); checked before uploading the next ones.
   public private(set) var maxUploadBytes: Int64?
 
+  // feature: offline.cache
+  /// How fresh the chats are (the chat list's and a chat's indicator): kept ones until the server's list comes.
+  public let chatsFreshness = Freshness()
+  /// Where the chats are kept between launches (StoreCache.swift), and what was kept there.
+  @ObservationIgnored var keptURL: URL?
+  @ObservationIgnored var keptMessages: [Int64: [Message]] = [:]
+  @ObservationIgnored var keptOlder: [Int64: Bool] = [:]
+  /// Chats whose kept messages are still on disk, read when they open.
+  @ObservationIgnored var keptOnDisk: Set<Int64> = []
+  @ObservationIgnored var keptAt: Date?
+  /// When the server last gave the chat list (what is kept is as of then).
+  @ObservationIgnored var lastConfirmed: Date?
+  @ObservationIgnored var keepTask: Task<Void, Never>?
+  @ObservationIgnored var keepDelay: Duration = .seconds(2)
+
   public init(session: Session, backend: Backend, outbox: Outbox, finishedRuns: FinishedRuns = FinishedRuns(url: nil)) {
     self.session = session
     self.backend = backend
@@ -118,9 +133,17 @@ public final class Store {
 
   public func stop() {
     eventsTask?.cancel(); outboxTask?.cancel(); started = false
+    keepTask?.cancel(); keepTask = nil
+    keepNow()
   }
 
   public func refresh() async {
+    await chatsFreshness.refresh { try await refreshChats() }
+    if let v = try? await backend.folders() { apply(.folders(v)) }
+  }
+
+  /// The server's chat list in place of the one held (what changed here meanwhile kept).
+  private func refreshChats() async throws {
     do {
       let before = readState()
       var list = try await backend.chats()
@@ -138,9 +161,14 @@ public final class Store {
       localNew.formIntersection(chats.map(\.id))
       localNew.subtract(listed)
       place(list.map(withPendingPin))
+      lastConfirmed = Date()
       lastError = nil
-    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
-    if let v = try? await backend.folders() { apply(.folders(v)) }
+    } catch {
+      // Offline with chats to show: the indicator says so; no error on top of it.
+      let g = error as? GatewayError
+      if !(g?.isNetwork ?? false) || (chats.isEmpty && archived.isEmpty) { lastError = g?.message ?? error.localizedDescription }
+      throw error
+    }
   }
 
   private func sorted(_ list: [Chat]) -> [Chat] {
@@ -188,6 +216,14 @@ public final class Store {
       } catch {}
       live = false
       onLocalTools?(.status(connected: false))
+      // feature: offline.cache
+      // Not back within a few seconds: the chats say they are as of the moment it dropped.
+      let dropped = Date()
+      Task { [weak self] in
+        try? await Task.sleep(for: .seconds(5))
+        guard let self, !self.live else { return }
+        self.chatsFreshness.unreachable(since: dropped)
+      }
       try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
       delay = min(delay * 2, 30)
     }
@@ -331,6 +367,7 @@ public final class Store {
   /// when he scrolls down to it (ChatView calls this again without it). feature: search.universal
   public func open(_ chatId: Int64, markRead: Bool = true, shownUpTo: Int64? = nil) async {
     if let shown = shownUpTo, markRead {
+      _ = takeKept(chatId)
       if messages[chatId] == nil {
         do {
           let page = try await backend.messages(chatId: chatId, before: nil, limit: 50)
@@ -350,6 +387,8 @@ public final class Store {
       }
     }
     if markRead { visibleChatId = chatId }
+    // Kept from the last run: shown now, then caught up (recheck) like a chat opened before.
+    _ = takeKept(chatId)
     if messages[chatId] == nil {
       do {
         let page = try await backend.messages(chatId: chatId, before: nil, limit: 50)
