@@ -15,6 +15,9 @@ public protocol SectionsBackend: NamingBackend {
   func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data
   /// The audio at `path` under the meetings proxy ("/v1/recordings/<id>/audio").
   func audioSource(_ path: String) async -> AudioSource?
+  /// Whether its reads keep their answers on this device (a gateway with a ResponseCache): only then do the places read
+  /// them before asking (Freshness.keeps). feature: offline.cache
+  var keepsAnswers: Bool { get }
 }
 
 public extension SectionsBackend {
@@ -23,6 +26,7 @@ public extension SectionsBackend {
     throw GatewayError(status: 501, message: "Not available")
   }
   func audioSource(_ path: String) async -> AudioSource? { nil }
+  var keepsAnswers: Bool { false }
 
   private func get(_ path: String, _ query: [String: String?] = [:]) async throws -> J {
     let q = query.compactMap { k, v in v.map { URLQueryItem(name: k, value: $0) } }.sorted { $0.name < $1.name }
@@ -201,6 +205,8 @@ public extension SectionsBackend {
 }
 
 extension GatewayClient: SectionsBackend {
+  public var keepsAnswers: Bool { cache != nil }
+
   public func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     // The path is already percent-encoded (ids, names), so it is joined as text, not appended as a component.
     guard var comps = URLComponents(string: base.absoluteString + "/" + path) else { throw GatewayError(status: 400, message: "Bad path") }

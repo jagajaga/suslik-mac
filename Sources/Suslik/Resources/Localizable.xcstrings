@@ -6140,6 +6140,16 @@
         }
       }
     },
+    "Can't load the files": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удаётся загрузить файлы"
+          }
+        }
+      }
+    },
     "Can't load the inbox": {
       "localizations": {
         "ru": {
@@ -6156,6 +6166,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удаётся загрузить встречи"
+          }
+        }
+      }
+    },
+    "Can't load this page": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удаётся загрузить страницу"
           }
         }
       }
@@ -7678,6 +7698,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не сохранилось. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "Couldn't update": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось обновить"
           }
         }
       }
@@ -14346,6 +14376,88 @@
         }
       }
     },
+    "Offline · updated %lld days ago": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Offline · updated %lld day ago"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Offline · updated %lld days ago"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Нет сети · обновлено %lld дня назад"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Нет сети · обновлено %lld дней назад"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Нет сети · обновлено %lld день назад"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Нет сети · обновлено %lld дня назад"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Offline · updated %lld h ago": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет сети · обновлено %lld ч назад"
+          }
+        }
+      }
+    },
+    "Offline · updated %lld min ago": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет сети · обновлено %lld мин назад"
+          }
+        }
+      }
+    },
+    "Offline · updated just now": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет сети · обновлено только что"
+          }
+        }
+      }
+    },
     "Oldest First": {
       "localizations": {
         "ru": {
@@ -16634,6 +16746,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Продолжить (⌥-нажатие — стоп)"
+          }
+        }
+      }
+    },
+    "Retry": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить"
           }
         }
       }
@@ -22286,7 +22408,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обновляется…"
+            "value": "Обновление…"
           }
         }
       }
@@ -22629,6 +22751,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ждём вашего сообщения…"
+          }
+        }
+      }
+    },
+    "Waiting to be sent": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ждёт отправки"
           }
         }
       }
@@ -23229,6 +23361,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет связи с интернетом или с вашим сервером. Подключить их можно позже в Настройках ▸ Подключения."
+          }
+        }
+      }
+    },
+    "You're offline. This page hasn't been saved on this device yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет сети. Эта страница ещё не сохранена на этом устройстве."
           }
         }
       }

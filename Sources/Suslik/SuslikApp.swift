@@ -51,7 +51,16 @@ final class AppModel {
     try await GatewayClient(server: link.server, token: nil).pair(code: link.code, deviceName: device, deviceID: DeviceID.current())
   }
   /// The backend a session talks to; tests give a demo one.
-  var backendFor: @MainActor (Session) -> Backend = { GatewayClient(server: $0.server, token: $0.token) }
+  var backendFor: @MainActor (Session) -> Backend = { AppModel.gateway(for: $0) }
+
+  // feature: offline.cache
+  /// Where the app keeps its files (Application Support/Suslik).
+  static var supportDir: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik") }
+
+  /// The gateway of a signed-in session, its answers kept in the account's folder on this Mac (AccountFiles).
+  static func gateway(for s: Session) -> GatewayClient {
+    GatewayClient(server: s.server, token: s.token, cache: ResponseCache(dir: AccountFiles(root: supportDir, session: s).responses))
+  }
   /// False in tests: nothing reaches the Keychain, the disk or the updater.
   var persists = true
 
@@ -62,7 +71,7 @@ final class AppModel {
       let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0)
       open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: backend, persistOutbox: false)
     } else if let s = SessionStore.load() {
-      open(s, backend: GatewayClient(server: s.server, token: s.token), persistOutbox: true)
+      open(s, backend: AppModel.gateway(for: s), persistOutbox: true)
     }
   }
 
@@ -106,7 +115,7 @@ final class AppModel {
       let s = try await GatewayClient(server: server, token: nil).login(username: username, password: password, totp: totp, deviceName: device)
       SessionStore.save(s)
       Updates.shared.startIfSignedIn()
-      open(s, backend: GatewayClient(server: s.server, token: s.token), persistOutbox: true)
+      open(s, backend: AppModel.gateway(for: s), persistOutbox: true)
       Task { await offerSources() }
     } catch {
       self.error = (error as? GatewayError)?.message ?? error.localizedDescription
@@ -143,7 +152,7 @@ final class AppModel {
         LocalTools.shared.detach()
         old.stop()
         self.store = nil
-        if persists { Notifier.shared.store = nil; Notifier.shared.signedOut() }
+        if persists { AccountFiles(root: AppModel.supportDir, session: old.session).remove(); Notifier.shared.store = nil; Notifier.shared.signedOut() }
       }
       if persists { SessionStore.save(s); Updates.shared.startIfSignedIn() }
       pendingPair = nil
@@ -175,6 +184,9 @@ final class AppModel {
       self.store = nil
       signingOut = false
       if persists {
+        // feature: offline.cache
+        // What this account kept on this Mac (its chats and pages) goes with it.
+        AccountFiles(root: AppModel.supportDir, session: store.session).remove()
         Notifier.shared.store = nil
         Notifier.shared.signedOut()
         SessionStore.clear()

@@ -20,9 +20,9 @@ final class NetStub: URLProtocol, @unchecked Sendable {
   static func set(_ mode: Mode) { state.withLock { $0.mode = mode } }
   static func reset(_ mode: Mode = .offline) { state.withLock { $0 = State(mode: mode) } }
 
-  /// A gateway client on this stub with short time limits.
-  static func client(timeouts: GatewayClient.Timeouts = .init(read: 1, connect: 1, mutation: 1, transfer: 2)) -> GatewayClient {
-    GatewayClient(server: "https://gw.example.test/app", token: "t0k", protocols: [NetStub.self], timeouts: timeouts)
+  /// A gateway client on this stub with short time limits, keeping its answers in [cache].
+  static func client(cache: ResponseCache? = nil, timeouts: GatewayClient.Timeouts = .init(read: 1, connect: 1, mutation: 1, transfer: 2)) -> GatewayClient {
+    GatewayClient(server: "https://gw.example.test/app", token: "t0k", protocols: [NetStub.self], cache: cache, timeouts: timeouts)
   }
 
   override class func canInit(with request: URLRequest) -> Bool { true }

@@ -9,6 +9,17 @@ English singular in EN_ONE; a string with more than one argument varies through 
 import json, os, sys
 
 RU = {
+ # The one freshness indicator and pages with nothing kept (feature: offline.cache): the contract's wording, as on the phone.
+ "Couldn't update": "Не удалось обновить",
+ "Retry": "Повторить",
+ "Offline · updated just now": "Нет сети · обновлено только что",
+ "Offline · updated %lld min ago": "Нет сети · обновлено %lld мин назад",
+ "Offline · updated %lld h ago": "Нет сети · обновлено %lld ч назад",
+ "Offline · updated %lld days ago": {"one": "Нет сети · обновлено %lld день назад", "few": "Нет сети · обновлено %lld дня назад", "many": "Нет сети · обновлено %lld дней назад", "other": "Нет сети · обновлено %lld дня назад"},
+ "You're offline. This page hasn't been saved on this device yet.": "Нет сети. Эта страница ещё не сохранена на этом устройстве.",
+ "Can't load this page": "Не удаётся загрузить страницу",
+ "Can't load the files": "Не удаётся загрузить файлы",
+ "Waiting to be sent": "Ждёт отправки",
  # Every request's time limit (feature: offline.timeouts): the contract's wording, the same on the phone.
  "The server didn't answer in %lld s.": "Сервер не ответил за %lld с.",
  # The first run's "Connect your sources" and More connectors (feature: connect.list).
@@ -1284,7 +1295,7 @@ RU = {
  "Search for them in the list on the left.": "Найдите человека в списке слева.",
  "Remove from Recent": "Убрать из недавних", "Open in People": "Открыть в «Людях»", "Open it in Suslik": "Открыть в Суслике",
  "Legend": "Обозначения", "Other circles": "Другие круги", "Zoom In": "Увеличить", "Zoom Out": "Уменьшить", "Fit the Graph": "Показать весь граф",
- "Updating…": "Обновляется…", "Strongest ties": "Самые сильные связи", "Named in it": "Упомянуты", "No ties yet": "Связей пока нет",
+ "Updating…": "Обновление…", "Strongest ties": "Самые сильные связи", "Named in it": "Упомянуты", "No ties yet": "Связей пока нет",
  "You talk directly": "Вы общаетесь напрямую", "Where you talk": "Где вы общаетесь", "Ask for an intro": "Попросить познакомить",
  "Both know": "Знают обоих", "Through": "Через", "Nothing ties you yet.": "Пока вас ничего не связывает.",
  "mutual contact": "общий знакомый", "between you": "между вами",
@@ -1862,6 +1873,7 @@ EN_ONE = {
  "Off: %lld entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on.": "Off: %lld entry is fetched and ready to import. Nothing is imported, or spent, until you turn it on.",
  "Includes a script of %lld lines, run only in the sandbox.": "Includes a script of %lld line, run only in the sandbox.",
  "%lld calendars": "%lld calendar", "%lld contacts": "%lld contact", "%lld mails": "%lld mail",
+ "Offline · updated %lld days ago": "Offline · updated %lld day ago",
  "%lld days behind": "%lld day behind",
  "%lld of 64 digits.": "%lld of 64 digits.", "That is %lld digits; the key is 64. Copy all of it and paste again.": "That is %lld digit; the key is 64. Copy all of it and paste again.",
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",

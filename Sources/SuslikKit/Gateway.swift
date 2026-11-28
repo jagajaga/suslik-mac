@@ -123,7 +123,7 @@ public extension Backend {
 public final class GatewayClient: Backend, @unchecked Sendable {
   public let base: URL
   let token: String?
-  private let session: URLSession
+  let session: URLSession
   let heartbeat: Heartbeat
   /// The live stream's socket while it is open (checkLive pings it).
   private let liveSocket = Mutex<URLSessionWebSocketTask?>(nil)
@@ -156,17 +156,25 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   }
 
   public let timeouts: Timeouts
+  // feature: offline.cache
+  /// Where GET answers are kept (with their ETags) for the next launch and for reading offline; nil keeps nothing.
+  public let cache: ResponseCache?
 
   /// [protocols]: URLProtocol classes tried first (tests stub the network with them).
-  public init(server: String, token: String?, heartbeat: Heartbeat = .standard, protocols: [AnyClass] = [], timeouts: Timeouts = .standard) {
+  public init(server: String, token: String?, heartbeat: Heartbeat = .standard, protocols: [AnyClass] = [], cache: ResponseCache? = nil,
+              timeouts: Timeouts = .standard) {
     base = URL(string: server.hasSuffix("/") ? String(server.dropLast()) : server)!
     self.token = token
     self.heartbeat = heartbeat
+    self.cache = cache
     self.timeouts = timeouts
     let cfg = URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = timeouts.mutation
     cfg.waitsForConnectivity = false
     if !protocols.isEmpty { cfg.protocolClasses = protocols + (cfg.protocolClasses ?? []) }
+    // Answers kept here, never by URLSession: its own cache answered a page offline with an old copy as if it were the
+    // server's (no indicator, and kept again as fresh).
+    if cache != nil { cfg.urlCache = nil; cfg.requestCachePolicy = .reloadIgnoringLocalCacheData }
     session = URLSession(configuration: cfg)
   }
 
@@ -183,8 +191,10 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     return r
   }
 
-  /// Sends [r] and returns the answer's body; any status but 2xx throws.
+  /// Sends [r] and returns the answer's body; any status but 2xx (and a 304 for a kept answer) throws.
   /// [limit]: the request's own time limit in all (seconds); nil: `timeouts.read` for a GET, `timeouts.mutation` else.
+  /// A GET's answer is kept in `cache` with its ETag and asked for again with If-None-Match (CacheRead says how a read
+  /// uses what is kept: `cacheOnly` never touches the network, `fallBack` answers from it when the server is away).
   /// [idle]: seconds without a byte before giving up, for a call whose server stays silent until it is done.
   func call(_ r: URLRequest, limit: Double? = nil, idle: Double? = nil) async throws -> Data {
     var r = r
@@ -194,15 +204,57 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     // Seconds without a byte before giving up: connecting included, so a dead address fails at [connect].
     r.timeoutInterval = idle.map { min(total, $0) }
       ?? (limit != nil ? min(total, max(timeouts.mutation, timeouts.connect)) : read ? timeouts.connect : timeouts.mutation)
-    let (data, resp) = try await answer(to: r, within: total)
+    let key = method == "GET" && cache != nil ? keepKey(r) : nil
+    let kept = key.flatMap { cache?.answer($0) }
+    let mode = CacheRead.mode
+    if mode == .cacheOnly {
+      guard let kept else { throw CacheRead.notKept }
+      CacheRead.log?.used(kept, because: nil)
+      return kept.body
+    }
+    // One read of this load already found the server away: the rest answer from what is kept at once, not each after
+    // its own time limit (a page of three reads took three times 15 s to say it is offline).
+    if mode == .fallBack, CacheRead.log?.failure != nil, let kept {
+      CacheRead.log?.used(kept, because: nil)
+      return kept.body
+    }
+    if let etag = kept?.etag {
+      r.setValue(etag, forHTTPHeaderField: "If-None-Match")
+      // Our own copy decides, not URLSession's (it would turn the 304 back into a 200 of its copy).
+      r.cachePolicy = .reloadIgnoringLocalCacheData
+    }
+    let (data, resp): (Data, URLResponse)
+    do { (data, resp) = try await answer(to: r, within: total) }
+    catch let e as GatewayError {
+      if mode == .fallBack, let kept { CacheRead.log?.used(kept, because: e); return kept.body }
+      throw e
+    }
     let http = resp as? HTTPURLResponse
     let code = http?.statusCode ?? 0
+    // The gateway's proxy says it is down (a restart, a deploy): as good as no answer, for a read that may fall back.
+    if mode == .fallBack, [502, 503, 504].contains(code), let kept {
+      CacheRead.log?.used(kept, because: GatewayError(status: code, message: "HTTP \(code)"))
+      return kept.body
+    }
+    if code == 304, let key, let kept {
+      cache?.confirm(key)
+      return kept.body
+    }
     guard (200..<300).contains(code) else {
       let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
       let retry = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
       throw GatewayError(status: code, message: msg ?? "HTTP \(code)", body: data.isEmpty ? nil : data, retryAfter: retry)
     }
+    if let key, code == 200 { cache?.put(key, body: data, etag: http?.value(forHTTPHeaderField: "ETag")) }
     return data
+  }
+
+  /// The cache key of a GET to the gateway's API (nil for one not to keep: secrets, files, another host).
+  private func keepKey(_ r: URLRequest) -> String? {
+    guard let url = r.url, url.absoluteString.hasPrefix(base.absoluteString + "/") else { return nil }
+    let path = String(url.absoluteString.dropFirst(base.absoluteString.count + 1)).split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
+    guard ResponseCache.mayKeep(path: path) else { return nil }
+    return ResponseCache.key(path: path, query: URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
   }
 
   /// The answer to [r], or a GatewayError: no answer (status 0), or none within [seconds] in all (`timedOut`).
