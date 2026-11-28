@@ -29,6 +29,31 @@ extension StubbedNetworkTests {
       StubURLProtocol.reply { _ in (429, Data()) }
       await #expect(throws: PairError.tooManyTries(retryAfter: 600)) { try await c.pair(code: "K7M2QX9P", deviceName: "M", deviceID: id) }
     }
+    @Test func pairsAsThisPlatform() async throws {
+      #expect(PairPlatform.current == "mac")   // the tests run on the Mac; the iPhone app's build says "ios"
+      let c = client()
+      StubURLProtocol.reply { _ in (200, #"{"token":"t1","owner":{"name":"A"},"bot":{"name":"B"}}"#.data(using: .utf8)!) }
+      _ = try await c.pair(code: "K7M2QX9P", deviceName: "iPhone", deviceID: id, platform: "ios")
+      #expect(StubURLProtocol.requests.count == 1)
+      #expect(StubURLProtocol.json(try #require(StubURLProtocol.requests.last))?["platform"] == "ios")
+    }
+    // A server from before "ios" refuses it with 401 and keeps the code: the iPhone tries once more as "mac".
+    @Test func anOlderServerGetsTheIPhoneAsAMac() async throws {
+      let c = client()
+      StubURLProtocol.reply { r in
+        StubURLProtocol.json(r)?["platform"] == "mac"
+          ? (200, #"{"token":"t2","owner":{"name":"A"},"bot":{"name":"B"}}"#.data(using: .utf8)!)
+          : (401, #"{"code":"pair_invalid"}"#.data(using: .utf8)!)
+      }
+      #expect(try await c.pair(code: "K7M2QX9P", deviceName: "iPhone", deviceID: id, platform: "ios").token == "t2")
+      #expect(StubURLProtocol.requests.compactMap { StubURLProtocol.json($0)?["platform"] } == ["ios", "mac"])
+      let m = client()
+      StubURLProtocol.reply { _ in (401, #"{"code":"pair_invalid"}"#.data(using: .utf8)!) }
+      await #expect(throws: PairError.invalid) { try await m.pair(code: "K7M2QX9P", deviceName: "iPhone", deviceID: id, platform: "ios") }
+      #expect(StubURLProtocol.requests.count == 2, "a wrong code: one retry, then invalid")
+      _ = try? await client().pair(code: "K7M2QX9P", deviceName: "Mac", deviceID: id)
+      #expect(StubURLProtocol.requests.count == 1, "the Mac does not retry")
+    }
     @Test func keepsTheURLItReached() async throws {
       let c = client()
       StubURLProtocol.reply { _ in (200, #"{"token":"t","server_url":"https://other.example.com","owner":{"name":"A"},"bot":{"name":"B"}}"#.data(using: .utf8)!) }

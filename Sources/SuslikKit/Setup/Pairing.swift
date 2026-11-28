@@ -26,15 +26,28 @@ public enum DeviceID {
   }
 }
 
+/// The `platform` this app pairs as: "ios" on the iPhone, "mac" on the Mac.
+public enum PairPlatform {
+  #if os(iOS)
+  public static let current = "ios"
+  #else
+  public static let current = "mac"
+  #endif
+}
+
 extension GatewayClient {
   /// POST api/v1/pair {code, device_name, platform, device_id}. The session keeps the URL this client reached;
   /// a `server_url` with another origin is not an error (contract §4).
-  public func pair(code: String, deviceName: String, deviceID: String) async throws -> Session {
+  /// A server from before "ios" knows only "android" and "mac" and answers another platform 401 without spending the
+  /// code, so a 401 for "ios" is tried once more as "mac".
+  public func pair(code: String, deviceName: String, deviceID: String, platform: String = PairPlatform.current) async throws -> Session {
     let data: Data
     do {
-      data = try await call(try request("api/v1/pair", method: "POST", json: [
-        "code": code, "device_name": deviceName, "platform": "mac", "device_id": deviceID,
-      ]))
+      do {
+        data = try await pairCall(code: code, deviceName: deviceName, deviceID: deviceID, platform: platform)
+      } catch let e as GatewayError where e.status == 401 && platform != "mac" {
+        data = try await pairCall(code: code, deviceName: deviceName, deviceID: deviceID, platform: "mac")
+      }
     } catch let e as GatewayError where e.status == 401 {
       throw PairError.invalid
     } catch let e as GatewayError where e.status == 429 {
@@ -45,6 +58,12 @@ extension GatewayClient {
     let owner = (obj["owner"] as? [String: Any])?["name"] as? String ?? ""
     let bot = (obj["bot"] as? [String: Any])?["name"] as? String ?? "Суслик"
     return Session(server: base.absoluteString, token: t, ownerName: owner, botName: bot)
+  }
+
+  private func pairCall(code: String, deviceName: String, deviceID: String, platform: String) async throws -> Data {
+    try await call(try request("api/v1/pair", method: "POST", json: [
+      "code": code, "device_name": deviceName, "platform": platform, "device_id": deviceID,
+    ]))
   }
 
   /// POST api/v1/pair/codes (signed in): a fresh code for another device.
