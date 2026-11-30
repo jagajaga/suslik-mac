@@ -44,9 +44,7 @@ final class PhoneModel: SignInModel {
     // The app's own links, tapped anywhere in it, come here (feature: deeplinks).
     Platform.openOwnLink = { [weak self] in self?.handle($0) }
     if PhoneLaunch.current.demo {
-      if PhoneLaunch.current.screen != "login" {
-        open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: DemoBackend(tidy: true), persist: false)
-      }
+      if PhoneLaunch.current.screen != "login" { openDemo() }
     } else if let s = SessionStore.load() {
       open(s, backend: Self.gateway(s), persist: true)
     }
@@ -57,6 +55,21 @@ final class PhoneModel: SignInModel {
   static func gateway(_ s: Session) -> GatewayClient {
     GatewayClient(server: s.server, token: s.token)
   }
+
+  /// The in-process demo is on screen (the sign-in's "Try the Demo", or `-demo`): nothing of it is kept, and it signs
+  /// in nowhere and sends nothing anywhere.
+  private(set) var demo = false
+
+  /// "Try the Demo" (feature: auth.demo): the in-process demo server, with nothing kept on disk and no session saved.
+  /// The Keychain's sign-in and the last server stay as they were.
+  func openDemo() {
+    demo = true
+    AppRun.demo = true
+    error = nil
+    open(Self.demoSession, backend: DemoBackend(tidy: true), persist: false)
+  }
+
+  static let demoSession = Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик")
 
   func open(_ s: Session, backend: Backend, persist: Bool) {
     let dir = Self.support
@@ -115,13 +128,19 @@ final class PhoneModel: SignInModel {
   /// Revokes this iPhone's token on the server, then forgets the session and everything cached for it.
   func signOut() {
     guard let store else { return }
+    // Leaving the demo: back to the sign-in, with no server asked and the saved sign-in untouched.
+    if demo {
+      store.stop()
+      self.store = nil
+      demo = false
+      AppRun.demo = PhoneLaunch.current.demo
+      return
+    }
     Task {
       try? await store.backend.logout()
       store.stop()
       self.store = nil
-      if !PhoneLaunch.current.demo {
-        SessionStore.clear()
-      }
+      SessionStore.clear()
     }
   }
 
@@ -176,7 +195,13 @@ struct SuslikPhoneApp: App {
         if let store = model.store {
           PhoneRoot(model: model, store: store).environment(\.backend, store.backend)
         } else {
-          LoginView(model: model)
+          LoginView(model: model) {
+            // Apple's reviewers and the curious: everything on the demo server inside the app, no account needed.
+            // As wide as Sign In above it.
+            Button { model.openDemo() } label: { Text("Try the Demo").frame(width: 120) }
+              .buttonStyle(.bordered).controlSize(.large)
+              .disabled(model.signingIn)
+          }
         }
       }
       .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) {

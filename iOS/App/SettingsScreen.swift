@@ -29,7 +29,11 @@ struct SettingsScreen: View {
         LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
       }
       Section {
-        Button("Sign Out", role: .destructive) { model.signOut() }
+        if model.demo {
+          Button("Leave the Demo", role: .destructive) { model.signOut() }
+        } else {
+          Button("Sign Out", role: .destructive) { model.signOut() }
+        }
       }
     }
     .navigationTitle("Settings")
