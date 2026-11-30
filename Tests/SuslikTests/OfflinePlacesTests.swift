@@ -110,7 +110,9 @@ extension DemoServerTests {
     return view.subviews.reduce(mine) { $0 + spinning(in: $1) }
   }
 
-  /// The first launch, online: every place loads once, so the next launch has it all kept.
+  /// The first launch, online: every place loads once, so the next launch has it all kept. Each place is drawn until it
+  /// shows what it loaded, not for a fixed time: on a busy Mac (two runs at once) a place could still be loading when
+  /// its window closed, its request went with it, and the offline launch then had nothing kept for that place.
   static func fill(_ dir: URL) async {
     DemoServer.mode(.serve)
     let (store, sections, files, connections) = launch(dir)
@@ -119,8 +121,12 @@ extension DemoServerTests {
     await store.open(101, markRead: false)
     store.keepNow()
     sections.graphs.available = true
-    for p in places(store, sections, files, connections) { _ = await draw(p, settle: 1.0) }
+    // The graphs' circles first: their place shows them, and it waits for what it shows.
     await sections.graphs.load(.circles)
+    for p in places(store, sections, files, connections) {
+      _ = await draw(p, settle: 60, until: p.shows)
+      if !p.shows() { Issue.record("\(p.name): nothing loaded online in a minute, so nothing is kept for the offline launch") }
+    }
     store.keepNow()
   }
 
