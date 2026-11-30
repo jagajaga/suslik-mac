@@ -250,7 +250,10 @@ public struct Connections: Hashable, Sendable {
     if var more = o["more"] as? [String: Any], let list = more["custom"] as? [Any] {
       more["custom"] = list.map { item -> Any in
         guard var c = item as? [String: Any], let url = c["url"] else { return item }
-        if (c["host"] as? String).map(\.isEmpty) ?? true { c["host"] = (url as? String).flatMap { URL(string: $0)?.host } ?? "" }
+        // The host the list shows for it, as CustomServer reads a full answer (a blank host: the address's), so a
+        // kept copy draws the same line as the answer it was kept from.
+        let j = J(c)
+        c["host"] = j["host"].str ?? URL(string: j["url"].string)?.host ?? ""
         c["url"] = nil
         changed = true
         return c
