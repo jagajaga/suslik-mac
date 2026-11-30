@@ -177,6 +177,7 @@ struct FilesBrowser: View {
   @State private var selection: Set<String> = []
   @State private var preview: URL?
   @State private var previewItems: [URL] = []
+  @State private var previewRequests = QuickLookRequests()
   @State private var busy = false
   @State private var customRange = false
   @FocusState private var gridFocused: Bool
@@ -257,7 +258,7 @@ struct FilesBrowser: View {
                 .findProbe("tile:\(r.id)", "tile")
                 .onTapGesture(count: 2) { primary(r.item) }
                 .simultaneousGesture(TapGesture().onEnded { tap(r.item) })
-                .contextMenu { menu(for: selection.contains(r.id) ? selected : [r.item]) }
+                .contextMenu { menu(for: selection.contains(r.id) ? selected : [r.item], clicked: r.item) }
             }
           } header: {
             if !group.title.isEmpty {
@@ -337,20 +338,25 @@ struct FilesBrowser: View {
     if let r = TranscriptFile.recording(f.fileId) { openRecording(r) } else { quickLook(f) }
   }
 
+  /// Quick Look on [f], with the rest of the selection beside it when he clicked inside it. By id (QuickLookPick): a
+  /// reload that changed [f] still shows [f]; a newer click wins over a slower, older one.
   private func quickLook(_ f: FileItem) {
+    let n = previewRequests.begin()
     Task {
-      let group = selection.count > 1 && selection.contains(f.id) ? selected : [f]
+      let group = QuickLookPick.group(clicked: f, selected: selected)
       await withFiles(group) { urls in
+        guard previewRequests.isLatest(n), let i = QuickLookPick.index(of: f, in: group), urls.indices.contains(i) else { return }
         previewItems = urls
-        preview = urls[group.firstIndex(of: f) ?? 0]
+        preview = urls[i]
       }
     }
   }
 
-  /// The menu for [group] (the selection when he right-clicks inside it, else the one file).
-  @ViewBuilder private func menu(for group: [FileItem]) -> some View {
+  /// The menu for [group] (the selection when he right-clicks inside it, else the one file). Quick Look shows [clicked],
+  /// the file he right-clicked, when it is known (a tile; the list's menu gets only the rows).
+  @ViewBuilder private func menu(for group: [FileItem], clicked: FileItem? = nil) -> some View {
     if let f = group.first {
-      Button("Quick Look") { quickLook(f) }
+      Button("Quick Look") { quickLook(clicked ?? f) }
       Button("Open") { Task { await withFiles([f]) { Platform.open($0[0]) } } }
       Button("Show in Finder") { Task { await withFiles(group) { FileActions.showInFinder($0) } } }
       Button(group.count > 1 ? String(localized: "Save \(group.count) Files…") : String(localized: "Save As…")) {

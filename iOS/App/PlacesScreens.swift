@@ -11,6 +11,7 @@ struct FilesScreen: View {
   @State private var model: FilesModel
   @State private var preview: URL?
   @State private var opening: String?
+  @State private var requests = QuickLookRequests()
 
   init(store: Store) {
     self.store = store
@@ -61,11 +62,15 @@ struct FilesScreen: View {
   }
 
   /// Downloads it once (the shared FileCache), then Quick Look.
+  /// A newer tap wins: an older, slower download that lands after it shows nothing.
   private func open(_ f: FileItem) {
+    let n = requests.begin()
     opening = f.id
     Task {
-      defer { opening = nil }
-      if let u = try? await FileCache.shared.url(fileId: f.fileId, name: f.name, backend: store.backend) { preview = u }
+      let u = try? await FileCache.shared.url(fileId: f.fileId, name: f.name, backend: store.backend)
+      guard requests.isLatest(n) else { return }
+      opening = nil
+      if let u { preview = u }
     }
   }
 }

@@ -17,6 +17,7 @@ struct MessageDocument: View {
   @State private var loaded: [String: NSImage] = [:]
   @State private var preview: URL?
   @State private var previewItems: [URL] = []
+  @State private var previewRequests = QuickLookRequests()
   /// The width offered to the message: whether a table fits as columns or goes stacked.
   @State private var width: CGFloat = 0
   @Environment(\.chatTextScale) private var scale
@@ -46,11 +47,13 @@ struct MessageDocument: View {
   /// Double-click on a picture: Quick Look, with the message's other pictures beside it.
   private func open(_ fileId: String) {
     guard let backend else { return }
+    let n = previewRequests.begin()
     Task {
-      var urls: [URL] = []
-      for a in images { if let u = try? await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: backend) { urls.append(u) } }
-      previewItems = urls
-      preview = images.firstIndex { $0.fileId == fileId }.flatMap { urls.indices.contains($0) ? urls[$0] : nil }
+      let picked = await QuickLookPick.load(images, clicked: fileId, backend: backend)
+      guard previewRequests.isLatest(n) else { return }
+      guard let picked else { NSSound.beep(); return }
+      previewItems = picked.items
+      preview = picked.shown
     }
   }
 

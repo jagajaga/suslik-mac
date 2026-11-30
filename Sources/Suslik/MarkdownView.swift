@@ -111,6 +111,7 @@ struct AttachmentsView: View {
   let store: Store
   @State private var preview: URL?
   @State private var items: [URL] = []
+  @State private var requests = QuickLookRequests()
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -157,13 +158,15 @@ struct AttachmentsView: View {
     try await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: store.backend)
   }
 
+  /// Quick Look on [a], the message's other files beside it: each downloaded once, and a newer click wins (QuickLookPick).
   private func open(_ a: Attachment) {
+    let n = requests.begin()
     Task {
-      var urls: [URL] = []
-      for x in attachments where !x.missing { if let u = try? await url(x) { urls.append(u) } }
-      guard let u = try? await url(a) else { NSSound.beep(); return }
-      items = urls
-      preview = u
+      let picked = await QuickLookPick.load(attachments, clicked: a.fileId, backend: store.backend)
+      guard requests.isLatest(n) else { return }
+      guard let picked else { NSSound.beep(); return }
+      items = picked.items
+      preview = picked.shown
     }
   }
 }

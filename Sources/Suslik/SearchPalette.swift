@@ -787,22 +787,25 @@ enum ChipLook {
 final class QuickLookFile: NSObject, @preconcurrency QLPreviewPanelDataSource {
   static let shared = QuickLookFile()
   private var url: URL?
+  private var requests = QuickLookRequests()
   /// The names of files seen in search results, for links that carry only the id (Quick Look needs the extension).
   var names: [String: String] = [:]
 
   func show(fileId: String, name: String?, backend: Backend) {
     let name = name ?? names[fileId] ?? "file"
     names[fileId] = name
+    let n = requests.begin()
     Task {
       do {
         let u = try await FileCache.shared.url(fileId: fileId, name: name, backend: backend)
+        guard requests.isLatest(n) else { return }   // a newer result or link was clicked while this one downloaded
         url = u
         NSApp.activate()
         guard let p = QLPreviewPanel.shared() else { Platform.open(u); return }
         p.dataSource = self
         p.reloadData()
         p.makeKeyAndOrderFront(nil)
-      } catch { NSSound.beep() }
+      } catch { if requests.isLatest(n) { NSSound.beep() } }
     }
   }
 

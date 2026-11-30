@@ -60,6 +60,7 @@ struct ChatView: View {
   /// A picture of a message double-clicked: Quick Look, with the message's other pictures beside it.
   @State private var preview: URL?
   @State private var previewItems: [URL] = []
+  @State private var previewRequests = QuickLookRequests()
   @AppStorage(TextSize.key) private var textScale = 1.0
   /// When the window's "working · N min" was last worked out.
   @State private var subtitleClock = Date()
@@ -357,14 +358,17 @@ struct ChatView: View {
     await store.loadOlder(chat.id)
   }
 
+  /// The clicked picture, with the message's other pictures beside it (QuickLookPick: by its own id; a newer click wins).
   private func openImage(_ m: Message, _ fileId: String) {
     let images = m.attachments.filter { $0.isImage && !$0.missing }
     let backend = store.backend
+    let n = previewRequests.begin()
     Task {
-      var urls: [URL] = []
-      for a in images { if let u = try? await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: backend) { urls.append(u) } }
-      previewItems = urls
-      preview = images.firstIndex { $0.fileId == fileId }.flatMap { urls.indices.contains($0) ? urls[$0] : nil }
+      let picked = await QuickLookPick.load(images, clicked: fileId, backend: backend)
+      guard previewRequests.isLatest(n) else { return }
+      guard let picked else { NSSound.beep(); return }
+      previewItems = picked.items
+      preview = picked.shown
     }
   }
 
