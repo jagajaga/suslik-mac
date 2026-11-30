@@ -47,6 +47,9 @@ public final class LocalToolsHost {
   @ObservationIgnored private var clients: [String: MCPClient] = [:]
   @ObservationIgnored private var restartTasks: [String: Task<Void, Never>] = [:]
   @ObservationIgnored private var generation: [String: Int] = [:]
+  /// How often each server was stopped (not restarted): a call from before a Stop does not run after it. Not in
+  /// `runtime`, which goes with a removed server.
+  @ObservationIgnored private var stops: [String: Int] = [:]
   @ObservationIgnored private var lineId = 0
   @ObservationIgnored public var backoff: [Double] = [1, 2, 4, 8, 16, 32, 60]
   @ObservationIgnored public var initializeTimeout: Double = 180
@@ -57,6 +60,8 @@ public final class LocalToolsHost {
   @ObservationIgnored public var makeTransport: (LocalServerConfig, StdioTransport.Launch?, @escaping @Sendable (String) -> Void) throws -> MCPTransport
   @ObservationIgnored public var firefoxControl: FirefoxControl?
   @ObservationIgnored public var firefoxApp: () -> String? = { Firefox.app() }
+  /// Whether Firefox listens for remote control on a port, within a time limit (tests give their own).
+  @ObservationIgnored var firefoxListening: (Int, Double) async -> Bool = { await Firefox.listening(port: $0, timeout: $1) }
   @ObservationIgnored public var discover: () async -> ToolPaths = { await ToolPaths.discover() }
 
   public static let logLimit = 500
@@ -194,6 +199,12 @@ public final class LocalToolsHost {
   }
 
   public func stop(_ id: String) {
+    stops[id, default: 0] += 1
+    end(id)
+  }
+
+  /// Stop, and the first half of a restart.
+  private func end(_ id: String) {
     generation[id] = (generation[id] ?? 0) + 1
     restartTasks[id]?.cancel()
     restartTasks[id] = nil
@@ -209,7 +220,7 @@ public final class LocalToolsHost {
   }
 
   public func restart(_ id: String) {
-    stop(id)
+    end(id)
     start(id)
   }
 
@@ -251,6 +262,8 @@ public final class LocalToolsHost {
       launch = StdioTransport.Launch(executable: exe, arguments: args, environment: environment, directory: config.directory)
       log(id, "$ \(([command] + args).joined(separator: " "))")
     }
+    // Stopped (or started again) meanwhile: nothing is reached. From here to `clients` nothing else can run.
+    guard generation[id] == gen else { return }
     let transport: MCPTransport
     do {
       transport = try makeTransport(config, launch) { [weak self] line in Task { @MainActor in self?.log(id, line) } }
@@ -324,21 +337,45 @@ public final class LocalToolsHost {
     }
   }
 
-  /// One call from the bot. A stopped server is started first; Firefox in his own profile is made ready first.
-  public func call(server id: String, tool: String, arguments: JSONValue) async -> MCPCallResult {
+  /// How often the server was stopped: a call brings what it was when it came.
+  func stopCount(_ id: String) -> Int { stops[id] ?? 0 }
+
+  /// Why a call goes no further now; nil: it may.
+  private func refusal(_ id: String, stops before: Int, allowed: () -> Bool) -> MCPCallResult? {
+    if !allowed() { return .error("The call ended before the tool was asked.") }
     if off { return .error("Local tools are off on the owner's Mac (Suslik ▸ Settings ▸ Tools).") }
     guard let config = config(id) else { return .error("No local server \(id) on the owner's Mac.") }
+    if stopCount(id) != before { return .error("\(config.name) was stopped on the owner's Mac.") }
+    return nil
+  }
+
+  /// One call from the bot. A crashed server is started first (a stopped one only by the owner); Firefox in his own
+  /// profile is made ready first. [stops]: `stopCount` when the call came (nil: now). [allowed] is asked after every
+  /// wait and last of all right before the tool is: from then on the call counts as sent.
+  public func call(server id: String, tool: String, arguments: JSONValue, stops: Int? = nil, allowed: () -> Bool = { true }) async -> MCPCallResult {
+    let stops = stops ?? stopCount(id)
+    if let no = refusal(id, stops: stops, allowed: allowed) { return no }
+    guard let config = config(id) else { return .error("No local server \(id) on the owner's Mac.") }
+    if (runtime[id]?.status ?? .stopped) == .stopped {
+      return .error("\(config.name) is stopped on the owner's Mac. He can start it in Suslik ▸ Settings ▸ Tools.")
+    }
     if !isActive(id) { start(id) }
     // A first start downloads firefox-mcp (npx): up to two minutes.
     for _ in 0..<Int(min(initializeTimeout, 120) * 4) {
+      if let no = refusal(id, stops: stops, allowed: allowed) { return no }
       if runtime[id]?.status == .running { break }
       if case .waiting(let why) = runtime[id]?.status { return .error("\(config.name) can't start on the owner's Mac: \(why)") }
       try? await Task.sleep(for: .milliseconds(250))
     }
+    if let no = refusal(id, stops: stops, allowed: allowed) { return no }
     guard runtime[id]?.status == .running, let client = clients[id] else {
       return .error("\(config.name) is not running on the owner's Mac.")
     }
-    if let f = config.firefox, f.usesOwnProfile, let problem = await readyFirefox(f) { return .error(problem) }
+    if let f = config.firefox, f.usesOwnProfile {
+      let problem = await readyFirefox(f, mayOpen: { refusal(id, stops: stops, allowed: allowed) == nil })
+      if let no = refusal(id, stops: stops, allowed: allowed) { return no }
+      if let problem { return .error(problem) }
+    }
     do {
       return try await client.callTool(tool, arguments: arguments, timeout: callTimeout)
     } catch {
@@ -356,14 +393,15 @@ public final class LocalToolsHost {
 
   private func firefoxRemote(_ f: FirefoxSettings) async -> FirefoxRemote {
     if firefoxApp() == nil { return .notInstalled }
-    if await Firefox.listening(port: f.marionettePort) { return .ready }
+    if await firefoxListening(f.marionettePort, 1) { return .ready }
     if await firefoxControl?.isRunning() == true { return .needsReopen }
     return .closed
   }
 
   /// nil when Firefox listens for remote control; Firefox closed: opened now with his profile and remote control.
   /// Firefox open without it: the bot is told to ask him (a browser he is using is never quit behind his back).
-  func readyFirefox(_ f: FirefoxSettings) async -> String? {
+  /// [mayOpen] is asked right before Firefox is opened: the call may have ended while its state was looked up.
+  func readyFirefox(_ f: FirefoxSettings, mayOpen: () -> Bool = { true }) async -> String? {
     let state = await firefoxRemote(f)
     firefoxState = state
     switch state {
@@ -372,6 +410,7 @@ public final class LocalToolsHost {
     case .needsReopen:
       return "Firefox is open on the owner's Mac without remote control. Ask him to click \"Reopen Firefox\" in Suslik ▸ Settings ▸ Tools (his windows and tabs come back), then try again."
     case .closed:
+      guard mayOpen() else { return "Firefox was not opened on the owner's Mac." }
       do { try await openFirefox(f) } catch { return "Could not open Firefox on the owner's Mac: \(error.localizedDescription)" }
       return firefoxState == .ready ? nil : "Firefox did not start listening for remote control on the owner's Mac."
     }
@@ -382,7 +421,7 @@ public final class LocalToolsHost {
     guard let app = firefoxApp(), let control = firefoxControl, let profile = f.profilePath else { throw MCPError.closed("Firefox is not installed") }
     try await control.open(app: app, arguments: Firefox.remoteArguments(profile: profile))
     for _ in 0..<max(1, Int(firefoxWait * 2)) {
-      if await Firefox.listening(port: f.marionettePort, timeout: 0.5) { firefoxState = .ready; return }
+      if await firefoxListening(f.marionettePort, 0.5) { firefoxState = .ready; return }
       try? await Task.sleep(for: .milliseconds(500))
     }
     firefoxState = await firefoxRemote(f)

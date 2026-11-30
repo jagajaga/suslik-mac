@@ -136,13 +136,16 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func events() -> AsyncThrowingStream<LiveEvent, Error>
   /// Checks the live stream now (the Mac woke up, the app came to the front): a stream that no longer answers ends.
   func checkLive() async
-  /// One message to the server on the live stream (this Mac's local tools); false when no stream is open.
-  func sendLive(_ message: [String: Any]) -> Bool
+  /// The live stream's connection, by an id of its own; nil when none is open. A new connection has a new id.
+  var liveConnection: UUID? { get }
+  /// One message to the server on that connection (this Mac's local tools); false when it is not the open one.
+  func sendLive(_ message: [String: Any], on connection: UUID) -> Bool
 }
 
 public extension Backend {
   func checkLive() async {}
-  func sendLive(_ message: [String: Any]) -> Bool { false }
+  var liveConnection: UUID? { nil }
+  func sendLive(_ message: [String: Any], on connection: UUID) -> Bool { false }
 
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
     try await send(chatId: chatId, clientId: clientId, text: text, fileIds: fileIds, replyTo: replyTo, prompt: prompt)
@@ -158,8 +161,8 @@ public final class GatewayClient: Backend, @unchecked Sendable {
   let token: String?
   let session: URLSession
   let heartbeat: Heartbeat
-  /// The live stream's socket while it is open (checkLive pings it).
-  private let liveSocket = Mutex<URLSessionWebSocketTask?>(nil)
+  /// The live stream's socket while it is open (checkLive pings it), and its connection's id.
+  private let liveSocket = Mutex<(id: UUID, task: URLSessionWebSocketTask)?>(nil)
 
   // feature: offline.cache
   /// When a request last found the server away (no network, no answer in time) and how, until anything answers.
@@ -732,7 +735,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     let heard: @Sendable () -> Void = { [weak self] in self?.answered() }
     return AsyncThrowingStream { cont in
       task.resume()
-      liveSocket.withLock { $0 = task }
+      liveSocket.withLock { $0 = (UUID(), task) }
       @Sendable func receive() {
         task.receive { result in
           switch result {
@@ -749,7 +752,6 @@ public final class GatewayClient: Backend, @unchecked Sendable {
           }
         }
       }
-      receive()
       let beat = Task {
         while !Task.isCancelled {
           try? await Task.sleep(for: .seconds(heartbeat.every))
@@ -764,21 +766,38 @@ public final class GatewayClient: Backend, @unchecked Sendable {
       cont.onTermination = { [weak self] _ in
         beat.cancel()
         task.cancel(with: .goingAway, reason: nil)
-        self?.liveSocket.withLock { if $0 === task { $0 = nil } }
+        self?.liveSocket.withLock { if $0?.task === task { $0 = nil } }
       }
+      // Last: a socket that fails at once is let go of above.
+      receive()
     }
   }
 
   // feature: local_mcp.relay
-  public func sendLive(_ message: [String: Any]) -> Bool {
-    guard let task = liveSocket.withLock({ $0 }), task.state == .running,
-          let data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return false }
-    task.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
-    return true
+  /// Whether a socket in this state may be open, or still become so: just resumed, it may not say `running` yet.
+  /// Only `sendLive` says whether a message can go out.
+  static func mayBeOpen(_ s: URLSessionTask.State) -> Bool { s == .running || s == .suspended }
+
+  public var liveConnection: UUID? {
+    liveSocket.withLock { live in
+      guard let live, Self.mayBeOpen(live.task.state) else { return nil }
+      return live.id
+    }
+  }
+
+  public func sendLive(_ message: [String: Any], on connection: UUID) -> Bool {
+    guard let data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return false }
+    let text = String(decoding: data, as: UTF8.self)
+    // Looked at and sent under one lock: no other socket can take its place in between.
+    return liveSocket.withLock { live in
+      guard let live, live.id == connection, live.task.state == .running else { return false }
+      live.task.send(.string(text)) { _ in }
+      return true
+    }
   }
 
   public func checkLive() async {
-    guard let task = liveSocket.withLock({ $0 }) else { return }
+    guard let task = liveSocket.withLock({ $0?.task }) else { return }
     // Ending the socket fails its pending receive: the stream ends and the store reconnects.
     if await !Self.answers(task, within: heartbeat.timeout) { task.cancel(with: .goingAway, reason: nil) }
   }

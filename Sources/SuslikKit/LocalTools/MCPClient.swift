@@ -161,6 +161,7 @@ public final class MCPClient: @unchecked Sendable {
 
   /// Opens the connection and does the MCP handshake (initialize, then notifications/initialized).
   public func connect(timeout: Double = 120) async throws {
+    if let why = state.withLock({ $0.closed }) { throw MCPError.closed(why) }
     try transport.start(onMessage: { [weak self] m in self?.received(m) }, onClose: { [weak self] why in self?.closed(why) })
     let r = try await request("initialize", [
       "protocolVersion": .string(Self.protocolVersion),

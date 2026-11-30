@@ -17,8 +17,16 @@ public final class StdioTransport: MCPTransport, @unchecked Sendable {
     }
   }
 
+  /// The two system calls that reach a process (tests give their own, so none of theirs starts or stops a real one).
+  struct System: Sendable {
+    /// Returns the result code and the pid of `real`, which does the posix_spawn.
+    var spawn: @Sendable (Launch, () -> (code: Int32, pid: pid_t)) -> (code: Int32, pid: pid_t) = { _, real in real() }
+    var kill: @Sendable (pid_t, Int32) -> Void = { _ = Darwin.kill($0, $1) }
+  }
+
   public let launch: Launch
   public let graceSeconds: Double
+  private let system: System
   private let onStderr: @Sendable (String) -> Void
   private struct State {
     var pid: pid_t = 0
@@ -28,14 +36,22 @@ public final class StdioTransport: MCPTransport, @unchecked Sendable {
     var framer = LineFramer()
     var errBuffer = Data()
     var exited = false
+    /// Closed: nothing is started any more. Looked at under the lock the start holds, so a close is before the start
+    /// (nothing starts) or after it (it has the pid to stop).
+    var closed = false
   }
   private let state = Mutex(State())
   private let writes = DispatchQueue(label: "suslik.mcp.stdin")
   private var exitSource: DispatchSourceProcess?
 
-  public init(_ launch: Launch, graceSeconds: Double = 3, onStderr: @escaping @Sendable (String) -> Void = { _ in }) {
+  public convenience init(_ launch: Launch, graceSeconds: Double = 3, onStderr: @escaping @Sendable (String) -> Void = { _ in }) {
+    self.init(launch, graceSeconds: graceSeconds, system: System(), onStderr: onStderr)
+  }
+
+  init(_ launch: Launch, graceSeconds: Double, system: System, onStderr: @escaping @Sendable (String) -> Void = { _ in }) {
     self.launch = launch
     self.graceSeconds = graceSeconds
+    self.system = system
     self.onStderr = onStderr
   }
 
@@ -80,16 +96,30 @@ public final class StdioTransport: MCPTransport, @unchecked Sendable {
 
     let argv = [launch.executable] + launch.arguments
     let envp = launch.environment.map { "\($0.key)=\($0.value)" }
-    var pid: pid_t = 0
-    let rc = withCStrings(argv) { a in withCStrings(envp) { e in posix_spawn(&pid, launch.executable, &actions, &attr, a, e) } }
+    let toChild = inPipe[1]
+    let started: (rc: Int32, pid: pid_t)? = state.withLock { s in
+      guard !s.closed else { return nil }
+      let (rc, pid) = system.spawn(launch) {
+        var pid: pid_t = 0
+        let code = withCStrings(argv) { a in withCStrings(envp) { e in posix_spawn(&pid, launch.executable, &actions, &attr, a, e) } }
+        return (code, pid)
+      }
+      guard rc == 0 else { return (rc, 0) }
+      // Writing to a server that died must be an error here, not SIGPIPE for the whole app.
+      _ = fcntl(toChild, F_SETNOSIGPIPE, 1)
+      s.pid = pid
+      s.stdin = FileHandle(fileDescriptor: toChild, closeOnDealloc: true)
+      return (rc, pid)
+    }
     for fd in [inPipe[0], outPipe[1], errPipe[1]] { Darwin.close(fd) }
+    guard let (rc, pid) = started else {
+      for fd in [inPipe[1], outPipe[0], errPipe[0]] { Darwin.close(fd) }
+      throw MCPError.closed("stopped before it started")
+    }
     guard rc == 0 else {
       for fd in [inPipe[1], outPipe[0], errPipe[0]] { Darwin.close(fd) }
       throw MCPError.closed("could not start \(launch.executable): \(String(cString: strerror(rc)))")
     }
-    // Writing to a server that died must be an error here, not SIGPIPE for the whole app.
-    _ = fcntl(inPipe[1], F_SETNOSIGPIPE, 1)
-    state.withLock { $0.pid = pid; $0.stdin = FileHandle(fileDescriptor: inPipe[1], closeOnDealloc: true) }
 
     let out = FileHandle(fileDescriptor: outPipe[0], closeOnDealloc: true)
     out.readabilityHandler = { [weak self] h in
@@ -159,17 +189,19 @@ public final class StdioTransport: MCPTransport, @unchecked Sendable {
   /// SIGTERM to its process group; SIGKILL after the grace period if anything of it is still there.
   public func close() {
     let (pid, exited) = state.withLock { s in
+      s.closed = true
       let h = s.stdin
       s.stdin = nil
       try? h?.close()
       return (s.pid, s.exited)
     }
     guard pid > 0 else { return }
-    if !exited { _ = Darwin.kill(-pid, SIGTERM) }
+    let system = system
+    if !exited { system.kill(-pid, SIGTERM) }
     let grace = graceSeconds
     DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
       // The group outlives its leader sometimes (a node child still shutting down): it goes too.
-      _ = Darwin.kill(-pid, SIGKILL)
+      system.kill(-pid, SIGKILL)
     }
   }
 }
@@ -183,7 +215,17 @@ public final class HTTPTransport: MCPTransport, @unchecked Sendable {
   private let session: URLSession
   private let sessionId = Mutex<String?>(nil)
   private let handlers = Mutex<(message: (@Sendable (JSONValue) -> Void)?, close: (@Sendable (String) -> Void)?)>((nil, nil))
-  private var listen: Task<Void, Never>?
+  private struct Life {
+    /// Closed: no request begins any more (but the end of the session).
+    var closed = false
+    /// Requests begun. One begun before the close may still go out after it.
+    var begun = 0
+    /// The GET stream's task.
+    var listen: Task<Void, Never>?
+  }
+  private let life = Mutex(Life())
+  /// Runs in the GET stream's task before its request (tests hold it there).
+  private let beforeListen: @Sendable () async -> Void
 
   /// Whether `url` is on this Mac (http or https to localhost, 127.0.0.0/8 or ::1).
   public static func isLocal(_ url: URL) -> Bool {
@@ -191,10 +233,17 @@ public final class HTTPTransport: MCPTransport, @unchecked Sendable {
     return host == "localhost" || host == "::1" || host == "[::1]" || host.hasPrefix("127.")
   }
 
-  public init(url: URL, headers: [String: String] = [:]) {
+  public convenience init(url: URL, headers: [String: String] = [:]) {
+    self.init(url: url, headers: headers, protocols: [])
+  }
+
+  /// [protocols]: URLProtocol classes tried first (tests stub the network with them).
+  init(url: URL, headers: [String: String] = [:], protocols: [AnyClass], beforeListen: @escaping @Sendable () async -> Void = {}) {
     self.url = url
     self.headers = headers
+    self.beforeListen = beforeListen
     let cfg = URLSessionConfiguration.ephemeral
+    if !protocols.isEmpty { cfg.protocolClasses = protocols + (cfg.protocolClasses ?? []) }
     cfg.timeoutIntervalForRequest = 300
     cfg.connectionProxyDictionary = [:] // never through a proxy: it is this Mac
     session = URLSession(configuration: cfg)
@@ -202,6 +251,7 @@ public final class HTTPTransport: MCPTransport, @unchecked Sendable {
 
   public func start(onMessage: @escaping @Sendable (JSONValue) -> Void, onClose: @escaping @Sendable (String) -> Void) throws {
     guard Self.isLocal(url) else { throw MCPError.closed("only servers on this Mac (localhost) can be added") }
+    guard !life.withLock({ $0.closed }) else { throw MCPError.closed("closed") }
     handlers.withLock { $0 = (onMessage, onClose) }
   }
 
@@ -217,8 +267,19 @@ public final class HTTPTransport: MCPTransport, @unchecked Sendable {
     return r
   }
 
+  /// Whether a request may begin: asked right before each, under the close's lock.
+  private func begin() -> Bool {
+    life.withLock { s in
+      guard !s.closed else { return false }
+      s.begun += 1
+      return true
+    }
+  }
+
   public func send(_ message: JSONValue) async throws {
-    let (bytes, resp) = try await session.bytes(for: request(method: "POST", body: message.data()))
+    let post = request(method: "POST", body: message.data())
+    guard begin() else { throw MCPError.closed("closed") }
+    let (bytes, resp) = try await session.bytes(for: post)
     guard let http = resp as? HTTPURLResponse else { throw MCPError.closed("no HTTP answer") }
     if let sid = http.value(forHTTPHeaderField: "Mcp-Session-Id") {
       let first = sessionId.withLock { s -> Bool in defer { s = sid }; return s == nil }
@@ -262,16 +323,27 @@ public final class HTTPTransport: MCPTransport, @unchecked Sendable {
 
   /// The server's own messages (list_changed) on a GET stream, when it offers one.
   private func openStream() {
-    listen = Task { [weak self] in
-      guard let self else { return }
-      guard let (bytes, resp) = try? await session.bytes(for: request(method: "GET", body: nil)),
-            (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
-      let deliver = handlers.withLock { $0.message }
-      do { for try await m in Self.events(bytes.lines) { deliver?(m) } } catch {}
+    // Kept under the lock the close takes it under: a close either keeps it from being made, or cancels it.
+    life.withLock { s in
+      guard !s.closed else { return }
+      s.listen = Task { [weak self] in
+        guard let self else { return }
+        await beforeListen()
+        let get = request(method: "GET", body: nil)
+        guard begin(), let (bytes, resp) = try? await session.bytes(for: get),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
+        let deliver = handlers.withLock { $0.message }
+        do { for try await m in Self.events(bytes.lines) { deliver?(m) } } catch {}
+      }
     }
   }
 
   public func close() {
+    let listen = life.withLock { s -> Task<Void, Never>? in
+      s.closed = true
+      defer { s.listen = nil }
+      return s.listen
+    }
     listen?.cancel()
     if sessionId.withLock({ $0 }) != nil {
       let r = request(method: "DELETE", body: nil)

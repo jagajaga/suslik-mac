@@ -125,24 +125,30 @@ if CommandLine.arguments.contains("--local-tools") {
     let seconds = Double(value("--serve") ?? "600") ?? 600
     let log = CallLog(url: folder.appendingPathComponent("calls.jsonl"))
     await MainActor.run {
-      bridgeBox.bridge = LocalToolsBridge(host: host, log: log) { m in
+      let bridge = LocalToolsBridge(host: host, log: log)
+      bridge.onSent = { m in
         if m["type"] as? String == "mcp.result" { print("     → result \(m["callId"] ?? "") error=\(m["isError"] ?? "") \(m["summary"] ?? "")") }
-        return api.sendLive(m)
       }
+      bridge.attach(source: api, backend: api)
+      bridgeBox.bridge = bridge
     }
     let serve = Task {
       while !Task.isCancelled {
+        // The stream's connection, read at once: at its end the client no longer has it.
+        let events = api.events()
+        let connection = api.liveConnection
         do {
-          for try await ev in api.events() {
+          for try await ev in events {
             switch ev {
-            case .mcpHello: print("ok   live stream: the server takes this Mac's tools"); await MainActor.run { bridgeBox.bridge?.liveConnected() }
-            case .mcpCall(let c): print("     ← call \(c.callId) \(c.server)/\(c.tool) \(c.arguments.data().count) bytes, chat \(c.chatTitle ?? "-")"); await MainActor.run { bridgeBox.bridge?.handle(c) }
-            case .mcpCancel(let id): await MainActor.run { bridgeBox.bridge?.cancel(id) }
-            default: break
+            case .mcpHello: print("ok   live stream: the server takes this Mac's tools")
+            case .mcpCall(let c): print("     ← call \(c.callId) \(c.server)/\(c.tool) \(c.arguments.data().count) bytes, chat \(c.chatTitle ?? "-")")
+            case .mcpCancel: break
+            default: continue
             }
+            await MainActor.run { bridgeBox.bridge?.event(ev, from: api, on: connection) }
           }
         } catch { print("     live stream ended: \(error.localizedDescription); reconnecting") }
-        await MainActor.run { bridgeBox.bridge?.liveDisconnected() }
+        await MainActor.run { bridgeBox.bridge?.event(.status(connected: false), from: api, on: connection) }
         try? await Task.sleep(for: .seconds(2))
       }
     }

@@ -89,8 +89,9 @@ public final class Store {
   @ObservationIgnored private var outboxTask: Task<Void, Never>?
   @ObservationIgnored private var started = false
   /// This Mac's local tools (LocalToolsBridge): the live stream's hello and its end (`.status(connected: false)`), and
-  /// the gateway's `mcp.*` messages.
-  @ObservationIgnored public var onLocalTools: ((LiveEvent) -> Void)?
+  /// the gateway's `mcp.*` messages. Each comes with this store and the connection it came on (its end too; nil when
+  /// that connection was gone before its first event).
+  @ObservationIgnored public var onLocalTools: ((LiveEvent, Store, UUID?) -> Void)?
   /// Called for every finished bot reply, with whether its chat is the one on screen (notifications decide).
   @ObservationIgnored public var onBotReply: ((Chat, Message, Bool) -> Void)?
   @ObservationIgnored public var visibleChatId: Int64?
@@ -242,20 +243,23 @@ public final class Store {
   private func runEvents() async {
     var delay: UInt64 = 1
     while !Task.isCancelled {
+      // This stream's connection, read before anything else can happen: at its end the backend no longer has it.
+      let events = backend.events()
+      let connection = backend.liveConnection
       do {
-        for try await ev in backend.events() {
+        for try await ev in events {
           // feature: local_mcp.relay
           // This Mac's local tools hear their calls at once (not after a catch-up).
           switch ev {
-          case .mcpHello, .mcpCall, .mcpCancel: onLocalTools?(ev); continue
+          case .mcpHello, .mcpCall, .mcpCancel: onLocalTools?(ev, self, connection); continue
           default: break
           }
-          if case .hello = ev { live = true; delay = 1; onLocalTools?(ev); await catchUp() }
+          if case .hello = ev { live = true; delay = 1; onLocalTools?(ev, self, connection); await catchUp() }
           apply(ev)
         }
       } catch {}
       live = false
-      onLocalTools?(.status(connected: false))
+      onLocalTools?(.status(connected: false), self, connection)
       // feature: offline.cache
       // Not back within a few seconds: the chats say they are as of the moment it dropped.
       let dropped = Date()

@@ -459,19 +459,26 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
   @Test func announcesOnConnectAndChangeAndAnswersCallsWithASummaryAndALogLine() async throws {
     let h = LocalToolsHostTests.host()
     var sent: [[String: Any]] = []
-    let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("calls-\(UUID().uuidString).jsonl")
-    let b = LocalToolsBridge(host: h, log: CallLog(url: logURL)) { sent.append($0); return true }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("calls-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let logURL = dir.appendingPathComponent("calls.jsonl")
+    let b = LocalToolsBridge(host: h, log: CallLog(url: logURL))
+    b.onSent = { sent.append($0) }
+    let line = ToolLine()
+    b.attach(source: line, backend: line)
+    let socket = line.connect()
     h.add(LocalToolsHostTests.fake())
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     #expect(sent.isEmpty, "nothing before the live socket is up")
-    b.liveConnected()
+    b.event(.mcpHello, from: line, on: socket)
     let tools = try #require(sent.last)
     #expect(tools["type"] as? String == "mcp.tools")
     let servers = try #require(tools["servers"] as? [[String: Any]])
     #expect(servers.first?["id"] as? String == "fake")
     #expect((servers.first?["tools"] as? [[String: Any]])?.map { $0["name"] as? String } == ["echo", "crash", "change"])
 
-    b.handle(LocalToolCall(callId: "mc_1", server: "fake", tool: "echo", arguments: .object(["url": .string("https://www.example.com/x")]), chatId: 7, chatTitle: "Firefox check"))
+    b.event(.mcpCall(LocalToolCall(callId: "mc_1", server: "fake", tool: "echo", arguments: .object(["url": .string("https://www.example.com/x")]),
+                                   chatId: 7, chatTitle: "Firefox check")), from: line, on: socket)
     try await untilOrStop("answered") { sent.contains { $0["type"] as? String == "mcp.result" } }
     let r = try #require(sent.first { $0["type"] as? String == "mcp.result" })
     #expect(r["callId"] as? String == "mc_1")
@@ -482,7 +489,7 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
 
     h.setOff(true)
     #expect((sent.last?["servers"] as? [Any])?.isEmpty == true, "off: an empty list at once")
-    b.handle(LocalToolCall(callId: "mc_2", server: "fake", tool: "echo", arguments: .object([:])))
+    b.event(.mcpCall(LocalToolCall(callId: "mc_2", server: "fake", tool: "echo", arguments: .object([:]))), from: line, on: socket)
     try await untilOrStop("refused") { sent.contains { $0["callId"] as? String == "mc_2" } }
     #expect(sent.last?["isError"] as? Bool == true)
     #expect(CallLog(url: logURL).entries().last?.ok == false, "a refused call is logged too")

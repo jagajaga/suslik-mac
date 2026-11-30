@@ -11,7 +11,6 @@ final class LocalTools {
   let host: LocalToolsHost
   let bridge: LocalToolsBridge
   let callLog: URL?
-  private weak var store: Store?
 
   private init() {
     // The app itself (tests and bare builds keep nothing on this Mac).
@@ -20,9 +19,7 @@ final class LocalTools {
     host = LocalToolsHost(folder: folder)
     host.firefoxControl = WorkspaceFirefox()
     callLog = folder?.appendingPathComponent("calls.jsonl")
-    var sender: (@MainActor ([String: Any]) -> Bool)?
-    bridge = LocalToolsBridge(host: host, log: CallLog(url: callLog)) { sender?($0) ?? false }
-    sender = { [weak self] m in self?.store?.backend.sendLive(m) ?? false }
+    bridge = LocalToolsBridge(host: host, log: CallLog(url: callLog))
   }
 
   /// At launch: the servers that start with Suslik start (not in demo runs, screenshots or tests).
@@ -34,27 +31,10 @@ final class LocalTools {
     }
   }
 
-  /// A signed-in account: its live stream carries the tools.
-  func attach(_ store: Store) {
-    self.store = store
-    store.onLocalTools = { [weak self] ev in self?.event(ev) }
-  }
+  /// A signed-in account: its live stream carries the tools (and no longer the one's before it).
+  func attach(_ store: Store) { bridge.attach(store) }
 
-  func detach() {
-    store?.onLocalTools = nil
-    store = nil
-    bridge.liveDisconnected()
-  }
-
-  private func event(_ ev: LiveEvent) {
-    switch ev {
-    case .mcpHello: bridge.liveConnected()
-    case .mcpCall(let call): bridge.handle(call)
-    case .mcpCancel(let id): bridge.cancel(id)
-    case .status(connected: false): bridge.liveDisconnected()
-    default: break
-    }
-  }
+  func detach() { bridge.detach() }
 }
 
 // feature: local_mcp.firefox

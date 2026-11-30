@@ -102,72 +102,167 @@ public struct CallLog: Sendable {
 
 // feature: local_mcp.relay
 /// The host and the gateway, over the app's live socket: the tools on offer are announced (on every connect and
-/// change), the bot's calls run here and their answers go back with a one-line summary for the chat card. Pictures
-/// are made smaller first (the socket takes 8 MB; the bot needs no 5K screenshot).
+/// change), the bot's calls run here and their answers go back with a one-line summary for the chat card. A call, its
+/// cancel and its answer belong to the connection the call came on. Pictures are made smaller first (the socket takes
+/// 8 MB; the bot needs no 5K screenshot).
 @MainActor
 public final class LocalToolsBridge {
+  /// The connection in use: made by the first hello or call on it, by its id, so a later hello is the same one.
+  private final class Link {
+    let backend: Backend
+    let id: UUID
+    /// The server said it takes tools on this connection (`mcp.hello`).
+    var offers = false
+    init(backend: Backend, id: UUID) { self.backend = backend; self.id = id }
+  }
+
+  private struct CallKey: Hashable {
+    var source: ObjectIdentifier
+    var connection: UUID
+    var callId: String
+  }
+
   public let host: LocalToolsHost
   public var log: CallLog
-  /// Sends one message on the live socket; false when there is none.
-  private let send: @MainActor ([String: Any]) -> Bool
-  private var running: [String: Task<Void, Never>] = [:]
-  public private(set) var connected = false
+  /// Hears every message sent (a check prints them).
+  public var onSent: (([String: Any]) -> Void)?
+  /// Whose events are listened to (the app's store), its backend, and the store that calls this bridge.
+  private weak var source: AnyObject?
+  private var backend: Backend?
+  private weak var store: Store?
+  private var link: Link?
+  private var running: [CallKey: Task<Void, Never>] = [:]
+  /// The server takes tools on the connection that is open now.
+  public var connected: Bool { link.map { $0.offers && isCurrent($0) } ?? false }
+  /// The connection in use, if any (it may have ended already).
+  var linked: UUID? { link?.id }
   /// Largest picture side sent, and the size above which a picture is re-encoded.
   public var maxPicture: CGFloat = 1600
   public var pictureBytes = 700_000
+  /// Makes an answer's pictures smaller, off the main thread (tests hold it).
+  var resize: @Sendable ([JSONValue], CGFloat, Int) async -> [JSONValue] = { content, side, bytes in
+    await Task.detached(priority: .userInitiated) { LocalToolsBridge.shrink(content, maxSide: side, limit: bytes) }.value
+  }
 
-  public init(host: LocalToolsHost, log: CallLog, send: @escaping @MainActor ([String: Any]) -> Bool) {
+  public init(host: LocalToolsHost, log: CallLog) {
     self.host = host
     self.log = log
-    self.send = send
     host.onToolsChanged = { [weak self] in self?.announce() }
   }
 
-  /// The live socket (re)connected, or the server said it takes tools (`mcp.hello`).
-  public func liveConnected() {
-    connected = true
-    announce()
+  // MARK: the connection
+
+  /// Listens to [store] alone from now on; the one before is let go of.
+  public func attach(_ store: Store) {
+    attach(source: store, backend: store.backend)
+    self.store = store
+    store.onLocalTools = { [weak self, weak store] ev, from, connection in
+      guard let store, from === store else { return }
+      self?.event(ev, from: store, on: connection)
+    }
   }
 
-  public func liveDisconnected() {
-    connected = false
+  /// The same without a store: whoever reads [backend]'s stream hands its events to `event`.
+  public func attach(source: AnyObject, backend: Backend) {
+    detach()
+    self.source = source
+    self.backend = backend
   }
 
-  /// Everything on offer now (the whole list; empty while "Local tools off").
+  public func detach() {
+    store?.onLocalTools = nil
+    store = nil
+    source = nil
+    backend = nil
+    link = nil
+  }
+
+  /// A live event for the tools, from [from]'s stream on [connection] (nil: that was gone before its first event).
+  /// `.status(connected: false)` is the stream's end.
+  public func event(_ ev: LiveEvent, from: AnyObject, on connection: UUID?) {
+    guard let source, from === source else { return }
+    switch ev {
+    case .mcpHello:
+      guard let link = open(connection) else { return }
+      link.offers = true
+      announce()
+    case .mcpCall(let call): handle(call, from: source, on: open(connection))
+    case .mcpCancel(let id):
+      guard let link, link.id == connection, isCurrent(link) else { return }
+      running.removeValue(forKey: CallKey(source: ObjectIdentifier(source), connection: link.id, callId: id))?.cancel()
+    case .status(connected: false):
+      if let link, link.id == connection { self.link = nil }
+    default: break
+    }
+  }
+
+  /// The link of [connection] while that is the open one: the link there is, or a new one (its offers off).
+  private func open(_ connection: UUID?) -> Link? {
+    guard let connection, let backend, backend.liveConnection == connection else { return nil }
+    if let link, link.id == connection { return link }
+    let new = Link(backend: backend, id: connection)
+    link = new
+    return new
+  }
+
+  /// Whether [l] is still the attached source's link, and its connection the open one.
+  private func isCurrent(_ l: Link) -> Bool {
+    source != nil && l === link && l.backend.liveConnection == l.id
+  }
+
+  private func send(_ message: [String: Any], on l: Link) {
+    if l.backend.sendLive(message, on: l.id) { onSent?(message) }
+  }
+
+  /// Everything on offer now (the whole list; empty while "Local tools off"), to a server that takes tools.
   public func announce() {
-    guard connected else { return }
+    guard let link, link.offers, isCurrent(link) else { return }
     let servers: [[String: Any]] = host.offered.map { s in
       ["id": s.config.id, "name": s.config.name, "tools": s.tools.map { $0.wire.any }]
     }
-    _ = send(["type": "mcp.tools", "servers": servers])
+    send(["type": "mcp.tools", "servers": servers], on: link)
   }
 
-  public func handle(_ call: LocalToolCall) {
-    guard running[call.callId] == nil else { return }
-    running[call.callId] = Task { [weak self] in
+  // MARK: calls
+
+  /// [link] nil: the call's connection has ended, so it is only logged.
+  private func handle(_ call: LocalToolCall, from source: AnyObject, on link: Link?) {
+    guard let link else {
+      record(call, .error("The call's connection had ended."), at: Date(), summary: nil)
+      return
+    }
+    let key = CallKey(source: ObjectIdentifier(source), connection: link.id, callId: call.callId)
+    guard running[key] == nil else { return }
+    // Now, not in the task: a Stop before the task begins counts too.
+    let stops = host.stopCount(call.server)
+    running[key] = Task { [weak self] in
       guard let self else { return }
       let started = Date()
-      let result = await self.host.call(server: call.server, tool: call.tool, arguments: call.arguments)
+      let result = await self.host.call(server: call.server, tool: call.tool, arguments: call.arguments, stops: stops,
+                                        allowed: { !Task.isCancelled && self.isCurrent(link) })
       guard !Task.isCancelled else { return }
-      self.running[call.callId] = nil
-      // Re-encoding a big screenshot takes seconds: off the main thread, or the app (and its live socket) stalls.
-      let (side, bytes) = (self.maxPicture, self.pictureBytes)
-      let raw = result.content
-      let content = await Task.detached(priority: .userInitiated) { Self.shrink(raw, maxSide: side, limit: bytes) }.value
-      guard !Task.isCancelled else { return }
+      self.running[key] = nil
       let summary = Self.summary(call, result)
-      let ms = Int(Date().timeIntervalSince(started) * 1000)
-      var out: [String: Any] = ["type": "mcp.result", "callId": call.callId, "content": content.map(\.any), "isError": result.isError, "summary": summary]
-      if let s = result.structured { out["structuredContent"] = s.any }
-      _ = self.send(out)
-      self.log.append(CallLog.Entry(at: started, chat: call.chatTitle ?? call.chatId.map { "chat \($0)" } ?? "", server: call.server, tool: call.tool,
-                                    arguments: Self.argumentsSummary(call.arguments), ok: !result.isError, ms: ms, result: summary))
+      // Answered on its own connection or not at all: after the call, after the pictures, and once more in sendLive.
+      if self.isCurrent(link) {
+        // Re-encoding a big screenshot takes seconds: off the main thread, or the app (and its live socket) stalls.
+        let content = await self.resize(result.content, self.maxPicture, self.pictureBytes)
+        guard !Task.isCancelled else { return }
+        if self.isCurrent(link) {
+          var out: [String: Any] = ["type": "mcp.result", "callId": call.callId, "content": content.map(\.any), "isError": result.isError, "summary": summary]
+          if let s = result.structured { out["structuredContent"] = s.any }
+          self.send(out, on: link)
+        }
+      }
+      self.record(call, result, at: started, summary: summary)
     }
   }
 
-  /// The gateway gave up on a call (timeout): it stops here too.
-  public func cancel(_ callId: String) {
-    running.removeValue(forKey: callId)?.cancel()
+  /// The call's line in the log, answered or not.
+  private func record(_ call: LocalToolCall, _ result: MCPCallResult, at started: Date, summary: String?) {
+    let ms = Int(Date().timeIntervalSince(started) * 1000)
+    log.append(CallLog.Entry(at: started, chat: call.chatTitle ?? call.chatId.map { "chat \($0)" } ?? "", server: call.server, tool: call.tool,
+                             arguments: Self.argumentsSummary(call.arguments), ok: !result.isError, ms: ms, result: summary ?? Self.summary(call, result)))
   }
 
   // MARK: words for the card and the log
