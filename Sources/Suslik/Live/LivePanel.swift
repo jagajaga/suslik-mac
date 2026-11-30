@@ -146,7 +146,7 @@ struct LivePanelView: View {
           StopButton { live.stop() }
         }
       } else if live.phase == .ending, live.reconnecting {
-        Text("Waiting for the server. The transcript is kept on this Mac and saved when it is back.")
+        Text("Waiting for the server. Suslik will try to send the transcript when it's back.")
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if case .preparing(let what) = live.phase {
         Text(what).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -165,7 +165,7 @@ struct LivePanelView: View {
     case .idle, .failed: String(localized: "Live assistant")
     case .preparing: String(localized: "Starting…")
     case .listening: String(localized: "Listening")
-    case .ending: String(localized: "Saving the call…")
+    case .ending: String(localized: "Finishing the call…")
     case .ended(let state, _): state == "saved" ? String(localized: "Saved") : state == "discarded" ? String(localized: "Not kept") : String(localized: "Not saved")
     }
   }
@@ -190,7 +190,7 @@ struct LivePanelView: View {
 
   private var idle: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("Listens to your call (your microphone and the call app's sound), transcribes it on this Mac and answers your questions about it here. Only the transcript is kept, never the sound; it becomes a meeting when you stop.")
+      Text("Listens to your call (your microphone and the call app's sound), transcribes it on this Mac and answers your questions about it here. Suslik keeps no sound. When you stop, it tries to make a meeting if enough was written down. If very few words are written down, they may not be saved.")
         .font(.callout).fixedSize(horizontal: false, vertical: true)
       consent
       HStack {
@@ -220,7 +220,7 @@ struct LivePanelView: View {
           DeepLinks.open(meeting.link)
         }.buttonStyle(.borderedProminent)
       } else if state == "discarded" {
-        Text("Too little was said to keep, or you chose not to keep it.").font(.callout).foregroundStyle(.secondary)
+        Text("Too few words were written down to make a meeting.").font(.callout).foregroundStyle(.secondary)
       } else {
         Text("The meeting could not be saved. The transcript is kept on the server and saved on the next try.").font(.callout).foregroundStyle(.secondary)
       }
@@ -233,6 +233,10 @@ struct LivePanelView: View {
       VStack(alignment: .leading, spacing: 8) {
         QuickActions(live: live).padding(.bottom, 4)
         consent
+        // An icon like the lines around it (the notice's info icon), so its text starts where theirs does.
+        Label("If very few words are written down, they may not be saved.", systemImage: "info.circle")
+          .font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
         if !live.people.isEmpty { PeopleLine(people: live.people) }
         if live.micOff { hint("Microphone is off: only the other side is transcribed.", action: LiveController.openMicrophoneSettings) }
         if live.callSilent { hint("Not hearing the call. Allow Suslik in Screen & System Audio Recording.", action: LiveController.openAudioRecordingSettings) }
@@ -278,7 +282,7 @@ private struct StopButton: View {
     }
     .buttonStyle(.plain)
     .onHover { hover = $0 }
-    .help("Stop listening and save the call as a meeting")
+    .help("Stop listening. Suslik tries to make a meeting if enough was written down.")
   }
 }
 

@@ -49,6 +49,91 @@ import Testing
   }
 }
 
+/// What the panel says about short calls: if very few words are written down, they may not be saved. Read from the
+/// source and the string catalog; the pictures (LivePanelSnapshotTests) show whether it fits.
+/// feature: live.panel
+@Suite struct LivePanelShortCallTests {
+  static let warning = "If very few words are written down, they may not be saved."
+  static let start = "Listens to your call (your microphone and the call app's sound), transcribes it on this Mac and answers your questions about it here. Suslik keeps no sound. When you stop, it tries to make a meeting if enough was written down. If very few words are written down, they may not be saved."
+  static let stopHelp = "Stop listening. Suslik tries to make a meeting if enough was written down."
+  static let ending = "Finishing the call…"
+  static let offline = "Waiting for the server. Suslik will try to send the transcript when it's back."
+  static let discarded = "Too few words were written down to make a meeting."
+  /// Promises the panel made before.
+  static let old = [
+    "Only the transcript is kept, never the sound; it becomes a meeting when you stop.",
+    "Stop listening and save the call as a meeting",
+    "Saving the call…",
+    "Waiting for the server. The transcript is kept on this Mac and saved when it is back.",
+    "Too little was said to keep, or you chose not to keep it.",
+  ]
+  static let warningLine = """
+            consent
+            // An icon like the lines around it (the notice's info icon), so its text starts where theirs does.
+            Label("\(warning)", systemImage: "info.circle")
+              .font(.caption).foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+    """
+
+  /// Each text in its own place, and the states, the Stop action and the titles as they were.
+  static let places: [(name: String, code: String)] = [
+    ("start", "Text(\"\(start)\")\n        .font(.callout).fixedSize(horizontal: false, vertical: true)"),
+    ("the warning right under the consent line", warningLine),
+    ("listening and ending share that view", "case .listening, .ending: listening\n"),
+    ("Stop's tooltip", ".help(\"\(stopHelp)\")"),
+    ("Stop's action", "StopButton { live.stop() }"),
+    ("Stop's label", "Label(\"Stop\", systemImage: \"stop.fill\")"),
+    ("ending title", "case .ending: String(localized: \"\(ending)\")"),
+    ("ending offline", "} else if live.phase == .ending, live.reconnecting {\n        Text(\"\(offline)\")"),
+    ("discarded", "} else if state == \"discarded\" {\n        Text(\"\(discarded)\")"),
+    ("discarded title", "state == \"discarded\" ? String(localized: \"Not kept\")"),
+  ]
+
+  static func problems(_ source: String) -> [String] {
+    var out = places.filter { !source.contains($0.code) }.map { "missing: \($0.name)" }
+    out += old.filter { source.contains($0) }.map { "back: \($0)" }
+    // The line is in the shared view, not only somewhere in the file.
+    let view = source.components(separatedBy: "private var listening: some View {").dropFirst().first?
+      .components(separatedBy: "private func hint(").first ?? ""
+    if !view.contains(warningLine) { out.append("the warning is not in the listening view") }
+    return out
+  }
+
+  static func panel() throws -> String {
+    try String(contentsOf: PluralGuardTests.root.appendingPathComponent("Sources/Suslik/Live/LivePanel.swift"), encoding: .utf8)
+  }
+
+  @Test func eachTextIsInItsPlaceAndTheOldPromisesAreGone() throws {
+    let found = Self.problems(try Self.panel())
+    #expect(found.isEmpty, "\(found.joined(separator: "\n"))")
+  }
+
+  @Test func theTextsAreInTheCatalogAndTheOldOnesAreNot() {
+    let catalog = PluralGuardTests.catalog
+    for s in [Self.warning, Self.start, Self.stopHelp, Self.ending, Self.offline, Self.discarded] {
+      #expect(catalog[s] != nil, "Not in Localizable.xcstrings: \(s)")
+    }
+    for key in catalog.keys {
+      for o in Self.old where key.hasSuffix(o) { Issue.record("Still in Localizable.xcstrings: \(key)") }
+    }
+  }
+
+  /// Mutants: each must be caught.
+  @Test func theCheckCatchesALostWarningAndOldTexts() throws {
+    let src = try Self.panel()
+    let mutants: [(name: String, from: String, to: String)] = [
+      ("no warning while listening", Self.warningLine, "        consent"),
+      ("the old title", Self.ending, "Saving the call…"),
+      ("the old offline text", Self.offline, "Waiting for the server. The transcript is kept on this Mac and saved when it is back."),
+    ]
+    for m in mutants {
+      let changed = src.replacingOccurrences(of: m.from, with: m.to)
+      #expect(changed != src, "\(m.name): nothing to change")
+      #expect(!Self.problems(changed).isEmpty, "\(m.name) was not caught")
+    }
+  }
+}
+
 enum LiveTestSupport {
   @MainActor static func plain(_ s: String) -> String { LivePanelView.plainAnswer(s) }
 
@@ -98,6 +183,8 @@ enum LiveTestSupport {
       // The gateway out of reach mid-call, and after Stop.
       ("reconnecting", { let l = LiveTestSupport.sample(); l.reconnecting = true; return l }()),
       ("waiting", { let l = LiveTestSupport.sample(phase: .ending); l.reconnecting = true; return l }()),
+      ("ending", LiveTestSupport.sample(phase: .ending)),
+      ("discarded", LiveTestSupport.sample(phase: .ended(state: "discarded", meeting: nil))),
     ]
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       for width in [344, 420] as [CGFloat] {
