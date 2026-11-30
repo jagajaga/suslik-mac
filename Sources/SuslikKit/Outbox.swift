@@ -48,8 +48,8 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
                     date: createdAt, clientId: clientId, delivery: failed == nil ? "sending" : "failed", replyTo: replyTo)
     m.mentions = mentions ?? []
     if let failed { m.deliveryError = DeliveryError(status: 0, error: failed) }
-    // Files on this Mac (uploaded, then still to upload, in the order they go) show from here: "local:" ids, which
-    // ChatImage and FileCache read in place. Their pixel size goes with them, so the bubble has its final shape before
+    // Files on this Mac (uploaded, then still to upload, in the order they go) show from here (Attachment.localPath):
+    // ChatImage and FileCache read them in place. Their pixel size goes with them, so the bubble has its final shape before
     // the picture is decoded (and keeps it when the server's copy takes over).
     let mine = fileIds.compactMap { uploaded?[$0] } + (uploads ?? [])
     m.attachments = mine.map(Attachment.local(path:))
@@ -60,17 +60,6 @@ public struct PendingSend: Codable, Hashable, Sendable, Identifiable {
 public extension Attachment {
   /// The id prefix of a file on this Mac that the server does not have yet ("local:/Users/…/Pasted Image.png").
   static let localPrefix = "local:"
-
-  /// The file at [path] on this Mac as an attachment of a waiting message (its size and, for a picture, its pixels).
-  static func local(path: String) -> Attachment {
-    let u = URL(fileURLWithPath: path)
-    let mime = Mime.of(u)
-    let info = LocalFileInfo.of(path, mimeType: mime)
-    return Attachment(fileId: localPrefix + path, name: u.lastPathComponent, mimeType: mime, size: info.size, width: info.width, height: info.height)
-  }
-
-  /// The file on this Mac this attachment is, while its message waits to be sent.
-  var localPath: String? { fileId.hasPrefix(Attachment.localPrefix) ? String(fileId.dropFirst(Attachment.localPrefix.count)) : nil }
 }
 
 // feature: chat.images

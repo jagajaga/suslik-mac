@@ -17,6 +17,8 @@ public struct ComposerFiles: Sendable {
   public let root: URL
   /// Caches/Suslik/files: downloaded files, <fileId>/<name> (the app's FileCache).
   public let downloads: URL
+  /// How a path is checked ([SafeFilePath]): the system's way, but in tests.
+  var pathForms = SafeFilePath.Forms.system
 
   /// A copy nothing refers to is removed at launch after this long (a composer's own copy is referred to by its draft).
   public static let staleAfter: TimeInterval = 3 * 24 * 3600
@@ -83,16 +85,19 @@ public struct ComposerFiles: Sendable {
     return safe.isEmpty || safe == "." || safe == ".." ? "file" : safe
   }
 
-  /// Where the file [fileId] named [name] is kept once downloaded (the app's FileCache reads it there).
-  public func downloaded(fileId: String, name: String) -> URL {
-    downloads.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(ComposerFiles.safeName(name))
+  /// Where the file [fileId] named [name] is kept once downloaded (the app's FileCache reads it there): one folder for
+  /// the id and one name in it, whatever they hold ([SafeFilePath]).
+  public func downloaded(fileId: String, name: String) throws -> URL {
+    let folder = try SafeFilePath.folder(id: fileId, in: downloads, forms: pathForms)
+    return try SafeFilePath.file(named: ComposerFiles.safeName(name), in: folder, forms: pathForms)
   }
 
   /// The server has the file [fileId] that was uploaded from [path]: a copy of ours becomes its downloaded copy (moved,
   /// so the copy's folder goes). Anything else (a voice note, a file from before copies) is left where it is.
   public func settle(_ path: String, fileId: String, name: String) {
     guard owns(path), FileManager.default.fileExists(atPath: path) else { return }
-    let dest = downloaded(fileId: fileId, name: name)
+    // No place for it: the copy stays where it is.
+    guard let dest = try? downloaded(fileId: fileId, name: name) else { return }
     let fm = FileManager.default
     if !fm.fileExists(atPath: dest.path) {
       try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)

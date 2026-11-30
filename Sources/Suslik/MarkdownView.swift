@@ -155,7 +155,7 @@ struct AttachmentsView: View {
   }
 
   private func url(_ a: Attachment) async throws -> URL {
-    try await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: store.backend)
+    try await FileCache.shared.url(for: a, backend: store.backend)
   }
 
   /// Quick Look on [a], the message's other files beside it: each downloaded once, and a newer click wins (QuickLookPick).

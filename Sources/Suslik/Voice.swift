@@ -270,19 +270,107 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
     if !playing { play() }
   }
 
+  /// The file to play for [url], an Ogg voice note, decoded first when it is not yet: beside it ([decodedBeside]), else
+  /// in this run's folder ([decodedApart]). Only a test gives [earlier], [folder] or [decode].
+  static func playable(_ url: URL, earlier: URL? = nil, folder: DecodedFolder? = nil,
+                       decode: @escaping @Sendable (URL, URL) throws -> Void = { _ = try OggOpus.decode(from: $0, to: $1) }) async throws -> URL {
+    if let beside = decodedBeside(url, earlier: earlier) {
+      // The note itself is played as it is. It is never decoded to, also when it is gone.
+      if same(beside, url) { return url }
+      if !FileManager.default.fileExists(atPath: beside.path) { try await Task.detached { try decode(url, beside) }.value }
+      return beside
+    }
+    let key = try decodedKey(url)
+    let own = folder ?? DecodedFolder.run
+    let root = try own.url()
+    let caf = try decodedApart(key, in: root)
+    if !FileManager.default.fileExists(atPath: caf.path) {
+      try await Task.detached { try VoicePlayer.decodeApart(url, to: caf, decode: decode) }.value
+    }
+    guard own.isStill(root) else { throw CocoaError(.fileReadNoSuchFile) }
+    return caf
+  }
+
+  /// Where [url]'s decoded file is, for tests: the places [playable] takes, with [apart] for this run's folder.
+  nonisolated static func decodedFile(for url: URL, earlier: URL? = nil, apart: URL? = nil) throws -> URL {
+    if let file = decodedBeside(url, earlier: earlier) { return file }
+    let key = try decodedKey(url)
+    guard let apart else { throw CocoaError(.fileWriteNoPermission) }
+    return try decodedApart(key, in: apart)
+  }
+
+  /// Where the URL's own extension calls put it ([earlier]): a .decoded.caf file right beside the note, or the note
+  /// itself; nil when they give neither. (NSString's take another part of some names for the extension.)
+  nonisolated static func decodedBeside(_ url: URL, earlier: URL? = nil) -> URL? {
+    let before = earlier ?? url.deletingPathExtension().appendingPathExtension("decoded.caf")
+    if same(before, url) { return url }
+    // By bytes: as characters, some letters take the dot after them.
+    let ending = Array(".decoded.caf".utf8)
+    guard let path = bytes(before), path.suffix(ending.count).elementsEqual(ending),
+          let file = try? SafeFilePath.file(named: before.lastPathComponent, in: url.deletingLastPathComponent()),
+          same(file, before) else { return nil }
+    return file
+  }
+
+  /// What another note's decoded file is named by: the note's path, size and time of change. Throws when the size and
+  /// time can't be read.
+  nonisolated static func decodedKey(_ url: URL) throws -> String {
+    var info = stat()
+    let found = url.withUnsafeFileSystemRepresentation { (p: UnsafePointer<CChar>?) -> Bool in
+      guard let p else { return false }
+      return stat(p, &info) == 0
+    }
+    guard found, let path = bytes(url) else { throw CocoaError(.fileReadUnknown) }
+    // Four parts with "/" between them, which none of them holds. An id with a "/" is always replaced by its hash.
+    let hex = path.map { String(format: "%02x", $0) }.joined()
+    return "/\(hex)/\(info.st_size)/\(info.st_mtimespec.tv_sec)/\(info.st_mtimespec.tv_nsec)"
+  }
+
+  /// The file for [key] ([decodedKey]) in [folder]: its name is the key's hash. Nothing is made here.
+  nonisolated static func decodedApart(_ key: String, in folder: URL) throws -> URL {
+    let name = try SafeFilePath.folder(id: key, in: folder).lastPathComponent + ".caf"
+    let file = try SafeFilePath.file(named: name, in: folder)
+    // Not SafeFilePath's own stand-in for the name.
+    guard file.lastPathComponent == name else { throw CocoaError(.fileWriteInvalidFileName) }
+    return file
+  }
+
+  /// Decodes [note] under a new name in [file]'s folder, then moves it to [file]. The folder is not made here. How a
+  /// move meets another one at the same time is the disk's, and nothing is synced.
+  nonisolated static func decodeApart(_ note: URL, to file: URL, decode: (URL, URL) throws -> Void) throws {
+    let fm = FileManager.default, folder = file.deletingLastPathComponent()
+    let part = folder.appendingPathComponent("part-\(UUID().uuidString).caf")
+    // Only this call's own part, and only when it was not moved.
+    defer { try? fm.removeItem(at: part) }
+    try decode(note, part)
+    do { try fm.moveItem(at: part, to: file) } catch {
+      // Another decode of the same note may have been first.
+      guard fm.fileExists(atPath: file.path) else { throw error }
+    }
+  }
+
+  /// The bytes the system gets for [url] (equal strings can be different bytes).
+  nonisolated private static func bytes(_ url: URL) -> [UInt8]? {
+    url.withUnsafeFileSystemRepresentation { (p: UnsafePointer<CChar>?) -> [UInt8]? in
+      guard let p else { return nil }
+      return Array(UnsafeRawBufferPointer(start: p, count: strlen(p)))
+    }
+  }
+
+  /// Whether [a] and [b] are the same bytes in both forms SafeFilePath checks: as the URL, and as its path.
+  nonisolated private static func same(_ a: URL, _ b: URL) -> Bool {
+    guard let url = bytes(a), let path = bytes(URL(fileURLWithPath: a.path)) else { return false }
+    return url == bytes(b) && path == bytes(URL(fileURLWithPath: b.path))
+  }
+
   private func prepare(_ a: Attachment, backend: Backend) async {
     guard player == nil, !loading else { return }
     loading = true
     defer { loading = false }
     do {
-      var url = try await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: backend)
+      var url = try await FileCache.shared.url(for: a, backend: backend)
       if a.mimeType == "audio/ogg" || url.pathExtension.lowercased() == "ogg" || url.pathExtension.lowercased() == "opus" {
-        let caf = url.deletingPathExtension().appendingPathExtension("decoded.caf")
-        if !FileManager.default.fileExists(atPath: caf.path) {
-          let src = url
-          _ = try await Task.detached { try OggOpus.decode(from: src, to: caf) }.value
-        }
-        url = caf
+        url = try await Self.playable(url)
       }
       let p = try AVAudioPlayer(contentsOf: url)
       p.delegate = self
@@ -322,5 +410,61 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
 
   nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) {
     Task { @MainActor in self.stop() }
+  }
+}
+
+/// This run's folder for decoded notes that can't be beside theirs: a new one in [parent] (Caches/Suslik), with a
+/// random name, made when it is first needed and for this user only. A folder that was there is never used; one that
+/// is gone or is another by now is left, and a new one is made. Earlier runs' folders are left to the system. Only a
+/// test gives [parent] or [name].
+@MainActor final class DecodedFolder {
+  static let run = DecodedFolder()
+  private let parent: URL?
+  private let name: () -> String
+  private var made: (url: URL, id: [UInt64])?
+
+  init(parent: URL? = nil, name: @escaping () -> String = { "decoded-voice-\(UUID().uuidString)" }) {
+    self.parent = parent
+    self.name = name
+  }
+
+  func url() throws -> URL {
+    if let made, isStill(made.url) { return made.url }
+    made = nil
+    let caches = parent ?? ComposerFiles.standard.downloads.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+    for _ in 0..<5 {
+      let random = name()
+      let folder = try SafeFilePath.folder(id: random, in: caches)
+      guard folder.lastPathComponent == random else { continue }
+      // One step, which fails for anything that is there, a link too.
+      let failed = folder.withUnsafeFileSystemRepresentation { (p: UnsafePointer<CChar>?) -> Int32 in
+        guard let p else { return EINVAL }
+        return mkdir(p, 0o700) == 0 ? 0 : errno
+      }
+      if failed == 0, let id = Self.id(folder) {
+        made = (folder, id)
+        return folder
+      }
+      guard failed == 0 || failed == EEXIST else { throw CocoaError(.fileWriteUnknown) }
+    }
+    throw CocoaError(.fileWriteFileExists)
+  }
+
+  /// Whether [url] is the folder this run made, and not another in its place.
+  func isStill(_ url: URL) -> Bool {
+    guard let made, made.url == url, let id = Self.id(url) else { return false }
+    return id == made.id
+  }
+
+  /// The folder's disk and number on it; nil when it is no folder (or a link to one).
+  private static func id(_ url: URL) -> [UInt64]? {
+    var info = stat()
+    let found = url.withUnsafeFileSystemRepresentation { (p: UnsafePointer<CChar>?) -> Bool in
+      guard let p else { return false }
+      return lstat(p, &info) == 0
+    }
+    guard found, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+    return [UInt64(bitPattern: Int64(info.st_dev)), UInt64(info.st_ino)]
   }
 }

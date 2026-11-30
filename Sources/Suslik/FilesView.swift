@@ -15,8 +15,11 @@ enum FileActions {
     panel.nameFieldStringValue = suggested + ".zip"
     panel.allowedContentTypes = [.zip]
     guard panel.runModal() == .OK, let dest = panel.url else { return }
-    let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-      .appendingPathComponent(suggested, isDirectory: true)
+    let staging: URL
+    do { staging = try stagingFolder(in: FileManager.default.temporaryDirectory, suggested: suggested) } catch {
+      NSAlert(error: error).runModal()
+      return
+    }
     try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
     var used = Set<String>()
     for u in urls {
@@ -32,6 +35,11 @@ enum FileActions {
     p.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", staging.path, dest.path]
     try? p.run(); p.waitUntilExit()
     NSWorkspace.shared.activateFileViewerSelecting([dest])
+  }
+
+  /// Where a zip's files are gathered: the zip's folder (the last part of [suggested]), in a new one under [temporary].
+  nonisolated static func stagingFolder(in temporary: URL, suggested: String) throws -> URL {
+    try SafeFilePath.folder(titled: suggested, or: "Suslik files", in: temporary.appendingPathComponent(UUID().uuidString))
   }
 
   /// "Show in Finder" for a chat's file (owner, 2026-11-16: "show file in folder or save as"): the cached copy lives in

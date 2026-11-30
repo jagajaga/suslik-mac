@@ -416,7 +416,7 @@ struct PictureTile: View {
     .frame(maxWidth: 260)
     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     .task(id: attachment.fileId) {
-      guard let backend, let u = try? await FileCache.shared.url(fileId: attachment.fileId, name: attachment.name, backend: backend) else { return }
+      guard let backend, let u = try? await FileCache.shared.url(for: attachment, backend: backend) else { return }
       image = UIImage(contentsOfFile: u.path)
     }
   }

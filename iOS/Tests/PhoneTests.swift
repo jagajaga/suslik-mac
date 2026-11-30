@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import SuslikKit
 @testable import Suslik
-import SuslikUI
+@testable import SuslikUI
 
 /// The iPhone app's own logic: what a link opened from outside does, and the launch options the captures use.
 @MainActor @Suite struct PhoneTests {
@@ -49,6 +49,32 @@ import SuslikUI
     m.handle(URL(string: "suslik://workspace/research/supplier-intros-2030-05-07.md")!)
     for _ in 0..<100 where m.openProblem == nil { try await Task.sleep(for: .milliseconds(20)) }
     #expect(m.openProblem?.contains("no longer") == true && m.preview == nil)
+  }
+
+  /// An id from the server is an id, whatever it starts with: the file is downloaded, into a cache of the test's own.
+  @Test func aReceivedIdIsNotAFileOnThisPhone() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("file cache \(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = root.appendingPathComponent("marker.txt")
+    try Data("marker".utf8).write(to: marker)
+    let files = ComposerFiles(caches: root.appendingPathComponent("caches", isDirectory: true))
+    let a = try JSONDecoder().decode(SuslikKit.Attachment.self, from: JSONSerialization.data(withJSONObject: ["fileId": "local:" + marker.path, "name": "marker.txt"]))
+    let opened = try await FileCache(files: files).url(fileId: a.fileId, name: a.name, backend: DemoBackend(wordDelay: 0))
+    #expect(opened.path != marker.path && opened.path.hasPrefix(files.downloads.path + "/"))
+    #expect(try Data(contentsOf: marker) == Data("marker".utf8))
+  }
+
+  /// A file of a message still waiting to be sent is read where it is.
+  @Test func aWaitingFileOpensWhereItIs() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("file cache \(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appendingPathComponent("waiting.txt")
+    try Data("waiting".utf8).write(to: file)
+    let files = ComposerFiles(caches: root.appendingPathComponent("caches", isDirectory: true))
+    let opened = try await FileCache(files: files).url(for: SuslikKit.Attachment.local(path: file.path), backend: DemoBackend(wordDelay: 0))
+    #expect(opened.path == file.path && !FileManager.default.fileExists(atPath: files.downloads.path))
   }
 
   @Test func theProcessStartIsBeforeNow() {

@@ -78,9 +78,11 @@ import SuslikKit
   @Test func aWaitingFileOpensWhereItIs() async throws {
     let url = try PendingPictureLookTests.picture("Pasted Image 2026-11-23 at 10.00.00.png", width: 40, height: 30)
     let a = Attachment.local(path: url.path)
-    #expect(FileCache.shared.has(fileId: a.fileId, name: a.name))
-    let opened = try await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: DemoBackend(wordDelay: 0))
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("waiting file \(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let opened = try await FileCache(files: ComposerFiles(caches: root)).url(for: a, backend: DemoBackend(wordDelay: 0))
     #expect(opened == url)
+    #expect(!FileManager.default.fileExists(atPath: root.path), "nothing is downloaded")
   }
 
   // MARK: the bubble

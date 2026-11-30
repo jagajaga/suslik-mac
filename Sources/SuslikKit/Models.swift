@@ -33,8 +33,14 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
   public var height: Int = 0
   public var duration: Int = 0
   public var missing: Bool = false
+  /// The file on this Mac this attachment is, while its message waits to be sent. Only [local] sets it: it is never
+  /// saved or read from what the server sends, whatever [fileId] starts with.
+  public private(set) var localPath: String?
   public var id: String { fileId }
   public var isImage: Bool { mimeType.hasPrefix("image/") }
+
+  /// What is saved and received: all but [localPath].
+  enum CodingKeys: String, CodingKey { case fileId, name, mimeType, size, width, height, duration, missing }
 
   public init(fileId: String, name: String = "file", mimeType: String = "application/octet-stream", size: Int64 = 0,
               width: Int = 0, height: Int = 0) {
@@ -51,6 +57,16 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
     height = (try? c.decode(Int.self, forKey: .height)) ?? 0
     duration = (try? c.decode(Int.self, forKey: .duration)) ?? 0
     missing = (try? c.decode(Bool.self, forKey: .missing)) ?? false
+  }
+
+  /// The file at [path] on this Mac as an attachment of a waiting message (its size and, for a picture, its pixels).
+  public static func local(path: String) -> Attachment {
+    let u = URL(fileURLWithPath: path)
+    let mime = Mime.of(u)
+    let info = LocalFileInfo.of(path, mimeType: mime)
+    var a = Attachment(fileId: localPrefix + path, name: u.lastPathComponent, mimeType: mime, size: info.size, width: info.width, height: info.height)
+    a.localPath = path
+    return a
   }
 }
 

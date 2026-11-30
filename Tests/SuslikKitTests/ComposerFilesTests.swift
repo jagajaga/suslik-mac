@@ -94,7 +94,7 @@ import Testing
     let sent = try #require(s.timeline(101).last { $0.clientId == cid }?.attachments.first)
     #expect(!sent.fileId.hasPrefix("local:") && sent.name == "Screenshot 2026-11-23 at 10.00.00.png")
     #expect(s.sentFrom[sent.fileId] == copy.path)
-    let kept = files.downloaded(fileId: sent.fileId, name: sent.name)
+    let kept = try files.downloaded(fileId: sent.fileId, name: sent.name)
     #expect(try Data(contentsOf: kept) == bytes, "the copy is the file's downloaded copy")
     #expect(!FileManager.default.fileExists(atPath: copy.path))
     #expect(!FileManager.default.fileExists(atPath: copy.deletingLastPathComponent().path), "its folder goes too")

@@ -6,28 +6,35 @@ import SuslikKit
 @MainActor
 public final class FileCache {
   public static let shared = FileCache()
+  private let files: ComposerFiles
   private var inflight: [String: Task<URL, Error>] = [:]
+
+  /// [files]: the app's own folders, or a test's.
+  init(files: ComposerFiles = .standard) { self.files = files }
+
   /// Caches/Suslik/files/<fileId>/<name>: also where a file he sent from a composer's copy is kept (ComposerFiles.settle).
-  private func path(_ fileId: String, _ name: String) -> URL { ComposerFiles.standard.downloaded(fileId: fileId, name: name) }
+  private func path(_ fileId: String, _ name: String) throws -> URL { try files.downloaded(fileId: fileId, name: name) }
 
-  /// Downloaded already, or a file on this Mac (no request needed).
+  /// Downloaded already (no request needed).
   public func has(fileId: String, name: String) -> Bool {
-    if let local = FileCache.local(fileId) { return FileManager.default.fileExists(atPath: local.path) }
-    return FileManager.default.fileExists(atPath: path(fileId, name).path)
+    guard let dest = try? path(fileId, name) else { return false }
+    return FileManager.default.fileExists(atPath: dest.path)
   }
 
-  /// A file of a message still waiting to be sent ("local:" ids, PendingSend.localMessage): read where it is, as the
-  /// server has nothing under that id.
-  nonisolated static func local(_ fileId: String) -> URL? {
-    Attachment(fileId: fileId).localPath.map { URL(fileURLWithPath: $0) }
-  }
-
-  public func url(fileId: String, name: String, backend: Backend) async throws -> URL {
-    if let local = FileCache.local(fileId) {
+  /// [attachment]'s file. One of a message still waiting to be sent (PendingSend.localMessage) is read where it is, as
+  /// the server has nothing under its id; any other is the server's.
+  public func url(for attachment: Attachment, backend: Backend) async throws -> URL {
+    if let path = attachment.localPath {
+      let local = URL(fileURLWithPath: path)
       guard FileManager.default.fileExists(atPath: local.path) else { throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: local.path]) }
       return local
     }
-    let dest = path(fileId, name)
+    return try await url(fileId: attachment.fileId, name: attachment.name, backend: backend)
+  }
+
+  /// The server's file [fileId], downloaded when it is not kept yet. Never a file elsewhere on this Mac.
+  public func url(fileId: String, name: String, backend: Backend) async throws -> URL {
+    let dest = try path(fileId, name)
     if FileManager.default.fileExists(atPath: dest.path) { return dest }
     if let t = inflight[fileId] { return try await t.value }
     let t = Task<URL, Error> {

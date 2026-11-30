@@ -6,15 +6,15 @@ import Foundation
 /// one is not. The Mac's document page (its preview, Show in Finder, Open in…) and the iPhone's Quick Look use it.
 public enum WorkspaceFiles {
   /// Where [note]'s file is kept once downloaded.
-  public static func cached(_ note: Note, files: ComposerFiles = .standard) -> URL {
+  public static func cached(_ note: Note, files: ComposerFiles = .standard) throws -> URL {
     var h: UInt64 = 0xcbf29ce484222325
     for b in "\(note.path)|\(note.mtime)|\(note.size ?? -1)".utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
-    return files.downloaded(fileId: "workspace-" + String(h, radix: 16), name: note.name)
+    return try files.downloaded(fileId: "workspace-" + String(h, radix: 16), name: note.name)
   }
 
   /// [note]'s file on this device, downloaded first when it is not kept yet.
   public static func url(_ note: Note, backend: SectionsBackend, files: ComposerFiles = .standard) async throws -> URL {
-    let dest = cached(note, files: files)
+    let dest = try cached(note, files: files)
     if FileManager.default.fileExists(atPath: dest.path) { return dest }
     let data = try await backend.workspaceFile(path: note.path)
     try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -116,7 +116,7 @@ public extension WorkspaceFiles {
   static func localCopy(_ target: NoteTarget, backend: SectionsBackend, files: ComposerFiles = .standard) async throws -> URL {
     let note = try await backend.note(target)
     if note.isWorkspace { return try await url(note, backend: backend, files: files) }
-    let dest = cached(Note(path: "vault/" + note.path, title: note.title, mtime: note.mtime, markdown: "", name: note.name,
+    let dest = try cached(Note(path: "vault/" + note.path, title: note.title, mtime: note.mtime, markdown: "", name: note.name,
                            size: note.markdown.utf8.count), files: files)
     try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(note.markdown.utf8).write(to: dest, options: .atomic)
