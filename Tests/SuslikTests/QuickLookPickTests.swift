@@ -53,16 +53,16 @@ import SuslikKit
     #expect(requests.isLatest(second))
   }
 
-  /// End to end through FileCache, with files on this Mac ("local:" ids need no server): the first picture is gone.
+  /// End to end through FileCache, with a waiting message's files on this Mac (Attachment.local: only those are read
+  /// from this Mac, never a server id that starts with "local:"): the first picture is gone.
   @Test func loadingAMessageSkipsAMissingFileWithoutMovingTheOthers() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("quicklook-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     let b = dir.appendingPathComponent("b.png"), c = dir.appendingPathComponent("c.png")
     try Data([1]).write(to: b); try Data([2]).write(to: c)
-    let gone = Attachment(fileId: "local:" + dir.appendingPathComponent("a.png").path, name: "a.png", mimeType: "image/png")
-    let files = [gone, Attachment(fileId: "local:" + b.path, name: "b.png", mimeType: "image/png"),
-                 Attachment(fileId: "local:" + c.path, name: "c.png", mimeType: "image/png")]
+    let gone = Attachment.local(path: dir.appendingPathComponent("a.png").path)
+    let files = [gone, Attachment.local(path: b.path), Attachment.local(path: c.path)]
     let picked = try #require(await QuickLookPick.load(files, clicked: files[1].fileId, backend: DemoBackend(wordDelay: 0)))
     #expect(picked.shown == b)
     #expect(picked.items == [b, c])

@@ -24,11 +24,12 @@ public enum QuickLookPick {
     group.firstIndex { $0.id == clicked.id }
   }
 
-  /// A message's files for Quick Look, each downloaded once (the shared FileCache), the clicked one shown.
+  /// A message's files for Quick Look, each downloaded once (the shared FileCache; a waiting message's own files are read
+  /// where they are), the clicked one shown.
   @MainActor public static func load(_ attachments: [Attachment], clicked fileId: String, backend: Backend) async -> (items: [URL], shown: URL)? {
     var loaded: [(id: String, url: URL)] = []
     for a in attachments where !a.missing {
-      if let u = try? await FileCache.shared.url(fileId: a.fileId, name: a.name, backend: backend) { loaded.append((a.fileId, u)) }
+      if let u = try? await FileCache.shared.url(for: a, backend: backend) { loaded.append((a.fileId, u)) }
     }
     return pick(clicked: fileId, loaded: loaded)
   }
