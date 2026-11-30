@@ -4509,6 +4509,7 @@
     "Waiting for your message…": {},
     "Waiting to be sent": {},
     "Waiting to sync: %lld. Sent when the server can be reached.": {},
+    "Waiting. May be lost if Suslik quits.": {},
     "What This Circle Is Made Of": {},
     "What each one can read is in its sheet.": {},
     "What is off in your data": {},

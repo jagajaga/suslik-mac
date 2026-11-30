@@ -417,6 +417,8 @@ public final class MemorySourceCache {
   @ObservationIgnored private let url: URL?
   @ObservationIgnored private var account: String?
   @ObservationIgnored private var flushing = false
+  /// What waited at this cache's last save that worked (or in the file it opened). Only for what the sheet says.
+  private var saved: [MemorySourcePending] = []
 
   /// An answer this old is said to be ("updated 2 hours ago").
   public static let fresh: TimeInterval = 15 * 60
@@ -432,6 +434,7 @@ public final class MemorySourceCache {
     self.url = url
     if let url, let d = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(Saved.self, from: d) {
       account = saved.account; savedAt = saved.savedAt; server = saved.list; pending = saved.pending
+      self.saved = saved.pending
     }
   }
 
@@ -459,6 +462,11 @@ public final class MemorySourceCache {
 
   public func pending(_ source: String) -> [MemorySourcePending] { pending.filter { $0.source == source } }
   public func isPending(_ source: String, _ kind: MemorySourcePending.Kind) -> Bool { pending.contains { $0.source == source && $0.kind == kind } }
+  /// It waits, but the last save by this cache that worked (or the file it opened) did not have it. Only for what the
+  /// sheet says.
+  public func isUnsaved(_ source: String, _ kind: MemorySourcePending.Kind) -> Bool {
+    url != nil && pending.contains { $0.source == source && $0.kind == kind && !saved.contains($0) }
+  }
 
   /// Offline, or the answer is older than `fresh`: the sheet says when it is from.
   public func dated(now: Date = Date()) -> Bool {
@@ -541,7 +549,10 @@ public final class MemorySourceCache {
     guard let url, let account else { return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     if let d = try? JSONEncoder().encode(Saved(account: account, savedAt: savedAt, list: server, pending: pending)) {
-      try? d.write(to: url, options: .atomic)
+      do {
+        try d.write(to: url, options: .atomic)
+        saved = pending
+      } catch {}  // the next save tries again; until then the sheet says what is not saved
     }
   }
 }
@@ -569,6 +580,7 @@ public final class MemorySourceEditor {
   /// The server could not be reached the last time it was tried.
   public var offline: Bool { cache?.offline ?? false }
   public func isPending(_ k: MemorySourcePending.Kind) -> Bool { cache?.isPending(source.id, k) ?? false }
+  public func isUnsaved(_ k: MemorySourcePending.Kind) -> Bool { cache?.isUnsaved(source.id, k) ?? false }
 
   public func set(_ change: MemorySourceChange) async {
     let before = source

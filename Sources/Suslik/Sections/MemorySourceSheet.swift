@@ -132,7 +132,13 @@ struct MemorySourceSheet: View {
   /// A change made offline, on its control's line until the server has it.
   static let waiting = String(localized: "Not sent yet: it goes once your server can be reached.")
 
-  private func detail(_ k: MemorySourcePending.Kind, _ otherwise: String?) -> String? { editor.isPending(k) ? Self.waiting : otherwise }
+  /// The same, when the last save that worked did not have it. It does not promise that it goes: it may be refused, or
+  /// may already have been sent.
+  static let unsaved = String(localized: "Waiting. May be lost if Suslik quits.")
+
+  private func detail(_ k: MemorySourcePending.Kind, _ otherwise: String?) -> String? {
+    editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : otherwise
+  }
 
   /// "12,345 episodes · Jan 1, 2019 – Nov 25": what is in memory (nothing for a source Suslik reads directly).
   static func span(_ s: MemorySource) -> String? {
@@ -513,8 +519,13 @@ struct MemorySourceSheet: View {
     if let k = MemorySourcePending(source: s.id, action: a)?.kind, editor.isPending(k) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         SecretsBadge(text: String(localized: "Not sent yet"), tone: .off, probe: "action \(a.rawValue)")
-        Text("It goes once your server can be reached.").font(.callout).foregroundStyle(SecretsBadge.quietText)
-          .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) text")
+        if editor.isUnsaved(k) {
+          Text(Self.unsaved).font(.callout).foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) unsaved")
+        } else {
+          Text("It goes once your server can be reached.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) text")
+        }
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 12).padding(.bottom, 9)
