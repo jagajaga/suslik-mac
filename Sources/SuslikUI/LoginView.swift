@@ -15,11 +15,13 @@ import SuslikKit
   /// Any route's pairing link: ask first, never pair on arrival.
   func receive(_ link: PairLink)
   func confirmPair() async
+  /// "Try the Demo" (feature: auth.sign_in): the in-process demo server, with nothing kept on disk and no session saved.
+  func openDemo()
 }
 
 /// Sign in with the same account as the phone: server, user name, password and the authenticator code. A pairing
-/// link pasted into the server field signs in with it instead (after the question). [footer]: the app's own way
-/// in below the button (the Mac's "Run Suslik on This Mac…").
+/// link pasted into the server field signs in with it instead (after the question). "Try the Demo" below opens the
+/// demo inside the app. [footer]: the app's own way in below them (the Mac's "Run Suslik on This Mac…").
 public struct LoginView<Model: SignInModel, Footer: View>: View {
   @Bindable var model: Model
   let footer: Footer
@@ -81,6 +83,12 @@ public struct LoginView<Model: SignInModel, Footer: View>: View {
           .keyboardShortcut(.defaultAction)
           .disabled(model.signingIn || ServerAddress.normalize(server) == nil || username.isEmpty || password.isEmpty || totp.count < 6)
         }
+        // feature: auth.sign_in
+        // Apple's reviewers and the curious: everything on the demo server inside the app, no account needed. As wide
+        // as Sign In above it.
+        Button { model.openDemo() } label: { Text("Try the Demo").frame(width: 120) }
+          .buttonStyle(.bordered).controlSize(.large)
+          .disabled(model.signingIn)
         footer
       }
       .padding(Self.margins)

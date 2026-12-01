@@ -68,8 +68,7 @@ final class AppModel {
     defer { AppModel.shared = self }
     AppRun.demo = LaunchOptions.current.demo
     if LaunchOptions.current.demo {
-      let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0, tidy: true)
-      open(Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик"), backend: backend, persistOutbox: false)
+      openDemo()
     } else if let s = SessionStore.load() {
       open(s, backend: AppModel.gateway(for: s), persistOutbox: true)
     }
@@ -77,6 +76,35 @@ final class AppModel {
 
   /// Test-only: no session loaded, no demo, no keychain.
   init(testing: Void) { persists = false }
+
+  // feature: auth.sign_in
+  /// The in-process demo is on screen (the sign-in's "Try the Demo", or `--demo`): nothing of it is kept, it signs in
+  /// nowhere and sends nothing anywhere.
+  private(set) var demo = false
+
+  /// "Try the Demo": the in-process demo server, the same one `--demo` opens, without a restart. Nothing is kept on
+  /// disk and no session is saved; the Keychain's sign-in and the last server stay as they were.
+  func openDemo() {
+    guard store == nil else { return }
+    demo = true
+    AppRun.demo = true
+    error = nil
+    let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0, tidy: true)
+    open(Self.demoSession, backend: backend, persistOutbox: false)
+  }
+
+  static let demoSession = Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик")
+
+  /// Leaving the demo: back to the sign-in, with no server asked and the saved sign-in untouched.
+  private func leaveDemo() {
+    guard let store else { return }
+    LocalTools.shared.detach()
+    store.stop()
+    self.store = nil
+    Notifier.shared.store = nil
+    demo = false
+    AppRun.demo = LaunchOptions.current.demo
+  }
 
   func open(_ s: Session, backend: Backend, persistOutbox: Bool) {
     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
@@ -111,7 +139,8 @@ final class AppModel {
     }
     // feature: local_mcp.relay
     LocalTools.shared.attach(store)
-    DiagnosticsReporter.report(store)
+    // The demo reports nothing (its answers are made up, and the report's gate is kept on disk).
+    if persistOutbox { DiagnosticsReporter.report(store) }
   }
 
   func signIn(server: String, username: String, password: String, totp: String) async {
@@ -159,7 +188,8 @@ final class AppModel {
         LocalTools.shared.detach()
         old.stop()
         self.store = nil
-        if persists { AccountFiles(root: AppModel.supportDir, session: old.session).remove(); Notifier.shared.store = nil; Notifier.shared.signedOut() }
+        if persists && !demo { AccountFiles(root: AppModel.supportDir, session: old.session).remove(); Notifier.shared.store = nil; Notifier.shared.signedOut() }
+        demo = false; AppRun.demo = LaunchOptions.current.demo
       }
       if persists { SessionStore.save(s); Updates.shared.startIfSignedIn() }
       pendingPair = nil
@@ -183,6 +213,7 @@ final class AppModel {
   /// [revoke] false skips the server (one that no longer exists would only make it wait for the request to time out).
   func signOut(revoke: Bool) {
     guard let store, !signingOut else { return }
+    if demo { leaveDemo(); return }
     signingOut = true
     Task {
       if revoke { try? await store.backend.logout() }

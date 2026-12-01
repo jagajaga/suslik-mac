@@ -23,7 +23,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
   /// Inbox categories made so far (one per set of actions), registered with the reply category.
   private var inboxCategories: [String: UNNotificationCategory] = [:]
 
-  private var enabled: Bool { Bundle.main.bundleIdentifier != nil && !LaunchOptions.current.demo }
+  // No banners for the demo, whether `--demo` or the sign-in's "Try the Demo" (feature: auth.sign_in).
+  private var enabled: Bool { Bundle.main.bundleIdentifier != nil && !LaunchOptions.current.demo && !AppRun.demo }
 
   func requestPermission() {
     guard enabled else { return }

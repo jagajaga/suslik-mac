@@ -213,13 +213,7 @@ struct SuslikPhoneApp: App {
         if let store = model.store {
           PhoneRoot(model: model, store: store).environment(\.backend, store.backend)
         } else {
-          LoginView(model: model) {
-            // Apple's reviewers and the curious: everything on the demo server inside the app, no account needed.
-            // As wide as Sign In above it.
-            Button { model.openDemo() } label: { Text("Try the Demo").frame(width: 120) }
-              .buttonStyle(.bordered).controlSize(.large)
-              .disabled(model.signingIn)
-          }
+          LoginView(model: model)
         }
       }
       .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) {

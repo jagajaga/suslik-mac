@@ -184,7 +184,13 @@ private struct AccountSettings: View {
           HStack {
             Spacer()
             if model.signingOut { ProgressView().controlSize(.small) }
-            Button("Sign Out…", role: .destructive) { confirming = true }.disabled(model.signingOut)
+            // feature: auth.sign_in
+            // The demo has no account to sign out of: straight back to the sign-in, nothing to confirm.
+            if model.demo {
+              Button("Leave the Demo", role: .destructive) { model.signOut() }
+            } else {
+              Button("Sign Out…", role: .destructive) { confirming = true }.disabled(model.signingOut)
+            }
           }
         }
       } else {
