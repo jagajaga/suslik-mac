@@ -158,6 +158,8 @@ import Testing
   /// A key a connection needs opens on Secrets ▸ API Keys with its Set sheet.
   @Test func aNeededKeyOpensItsSheet() async throws {
     #expect(SettingsTab(page: "connections") == .connections)
+    #expect(SettingsTab(page: "ext-google-drive") == .connections, "the assistant's link to a service's page")
+    #expect(SettingsTab(page: "connections-telegram") == .connections && SettingsTab(page: "connector-oura") == .connections)
     SettingsRouter.shared.openSecret("WHATSAPP_DECRYPTION_KEY")
     #expect(SettingsRouter.shared.tab == .secure && SettingsRouter.shared.secretKey == "WHATSAPP_DECRYPTION_KEY")
     let model = await SecretsSnapshotTests.demoModel(enrolled: true)
