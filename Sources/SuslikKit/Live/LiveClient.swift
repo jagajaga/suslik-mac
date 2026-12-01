@@ -57,11 +57,29 @@ public struct GatewayLiveTransport: LiveTransport {
       }
     }
     func close() { task.cancel(with: .normalClosure, reason: nil) }
+    /// URLSession may call the pong handler more than once (an answer, then an error when the socket is cancelled);
+    /// a checked continuation resumed twice traps, so only the first call counts (crash 2026-12-01, 2.1.117).
     func ping() async throws {
       try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-        task.sendPing { e in if let e { c.resume(throwing: e) } else { c.resume() } }
+        let once = FirstCallOnly()
+        task.sendPing { e in
+          guard once.claim() else { return }
+          if let e { c.resume(throwing: e) } else { c.resume() }
+        }
       }
     }
+  }
+}
+
+/// True for the first `claim()` only, from any thread.
+final class FirstCallOnly: @unchecked Sendable {
+  private let lock = NSLock()
+  private var done = false
+  func claim() -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    if done { return false }
+    done = true
+    return true
   }
 }
 
