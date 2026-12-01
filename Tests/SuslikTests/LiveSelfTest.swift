@@ -67,7 +67,9 @@ import Testing
 
   @Test func theSystemOutputTapComesUpAndDeliversSound() async throws {
     guard let dir = Self.dir else { return }
+    LiveDiagnostics.shared.begin(LiveController.diagnosticsHeader())
     let procs = CallAudioTap.processes()
+    LiveDiagnostics.shared.processes(procs, why: "selftest")
     print("[selftest] processes with audio: \(procs.map { "\($0.bundleID.isEmpty ? "?" : $0.bundleID)\($0.playing ? " (playing)" : "")" }.joined(separator: ", "))")
     let tap = CallAudioTap()
     let frames = ResultCount()
@@ -81,6 +83,8 @@ import Testing
     let peak = tap.recentPeak
     tap.stop()
     print("[selftest] tap: \(frames.value) frames, peak \(peak) (0 = silence: System Audio Recording not allowed for this process)")
+    LiveDiagnostics.shared.note("call: \(tap.counts.take())")
+    print("[selftest] diagnostics report:\n\(LiveDiagnostics.shared.report())")
     #expect(frames.value > 0)
   }
 

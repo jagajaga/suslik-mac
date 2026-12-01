@@ -185,6 +185,8 @@ enum LiveTestSupport {
       ("waiting", { let l = LiveTestSupport.sample(phase: .ending); l.reconnecting = true; return l }()),
       ("ending", LiveTestSupport.sample(phase: .ending)),
       ("discarded", LiveTestSupport.sample(phase: .ended(state: "discarded", meeting: nil))),
+      // After ⋯ ▸ Send Live Diagnostics.
+      ("diagnostics", { let l = LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))); l.diagnosticsNote = "Sent to the chat “Live diagnostics”."; return l }()),
     ]
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       for width in [344, 420] as [CGFloat] {

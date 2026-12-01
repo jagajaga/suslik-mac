@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import Observation
+import Speech
 import SuslikKit
 import SuslikUI
 
@@ -56,6 +57,8 @@ final class LiveController {
   var event: LiveEventInfo?
   var people: [LivePerson] = []
   var notice: String?
+  /// After Send Live Diagnostics: where it went, or why not (feature: live.session).
+  var diagnosticsNote: String?
   /// The gateway is out of reach mid-call or while saving (a deploy, the network): the panel says "Reconnecting…";
   /// the transcript goes on and is kept on disk until the gateway has it.
   var reconnecting = false
@@ -97,6 +100,7 @@ final class LiveController {
       return
     }
     reset()
+    LiveDiagnostics.shared.begin(Self.diagnosticsHeader())
     phase = .preparing(String(localized: "Getting ready…"))
     LivePanel.shared.show()
     Task { await begin(server: store.session.server, token: store.session.token) }
@@ -104,7 +108,7 @@ final class LiveController {
 
   private func reset() {
     lines = []; partial = [:]; answers = []; question = ""; dictating = false; micOff = false; callSilent = false; reconnecting = false
-    event = nil; people = []; notice = nil; language = nil; source = nil; startedAt = nil
+    event = nil; people = []; notice = nil; diagnosticsNote = nil; language = nil; source = nil; startedAt = nil
     held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); picker = LanguagePicker(candidates: ["en-US", "ru-RU"])
     dictation = []; outgoing = []; sender = nil
   }
@@ -128,7 +132,10 @@ final class LiveController {
       await LiveRecovery.shared.settle(timeout: 10)
       let client = LiveClient(transport: transport, journalDir: LiveJournal.directory)
       self.client = client
-      let pick = CallApps.pick(CallAudioTap.processes())
+      let procs = CallAudioTap.processes()
+      LiveDiagnostics.shared.processes(procs, why: "start")
+      let pick = CallApps.pick(procs)
+      LiveDiagnostics.shared.note("pick at start: \(pick.ids.isEmpty ? "whole system output" : "\(pick.name ?? "?") \(pick.ids)")")
       let info = try await client.start(lang: setting, app: pick.name, event: nil)
       frameTask = Task { [weak self] in
         for await f in client.frames { self?.handle(f) }
@@ -150,6 +157,7 @@ final class LiveController {
         }
       }
     } catch {
+      LiveDiagnostics.shared.note("start failed: \(error.localizedDescription)")
       await teardown()
       phase = .failed(Self.message(error))
     }
@@ -169,12 +177,15 @@ final class LiveController {
       return { buffer in for r in rs { r.feed(buffer) } }
     }
     let tap = CallAudioTap()
-    try tap.start(pick, sink: feed(.call))
+    do { try tap.start(pick, sink: feed(.call)) } catch { LiveDiagnostics.shared.note("tap failed: \(error.localizedDescription)"); throw error }
     self.tap = tap
     source = pick.name
     if useMic {
       let m = MicCapture()
-      do { try m.start(feed(.mic)); mic = m } catch { micOff = true; notice = Self.message(error) }
+      do { try m.start(feed(.mic)); mic = m } catch {
+        LiveDiagnostics.shared.note("mic failed: \(error.localizedDescription)")
+        micOff = true; notice = Self.message(error)
+      }
     }
   }
 
@@ -183,6 +194,7 @@ final class LiveController {
   func stop(discard: Bool = false) {
     guard listening else { if case .preparing = phase { Task { await teardown(); phase = .idle } }; return }
     phase = .ending
+    LiveDiagnostics.shared.note("stop\(discard ? " (discard)" : "")")
     Task {
       mic?.stop(); tap?.stop()
       for r in recognizers.values { if discard { await r.cancel() } else { await r.finish() } }
@@ -335,12 +347,16 @@ final class LiveController {
       let procs = CallAudioTap.processes()
       let playing = procs.contains { $0.playing }
       callSilent = now > 20 && playing && tap.silent
+      let log = LiveDiagnostics.shared
+      log.processes(procs, why: "tick")
+      log.note("call (\(tap.tapped?.name ?? "whole output")): \(tap.counts.take()); mic: \(mic?.counts.take() ?? "off"); silent \(tap.silent), callSilent \(callSilent)")
       // A call app started playing after we fell back to the whole system output: tap it instead. Still silent while
       // something plays: tap again every 15 s, so allowing System Audio Recording (or a new output device) takes
       // effect without a restart. The old tap runs until the new one does.
       let pick = CallApps.pick(procs)
       let retap = (tap.tapped?.ids.isEmpty == true && !pick.ids.isEmpty) || (callSilent && Int(now) % 15 == 0)
       if retap {
+        log.note("retap → \(pick.ids.isEmpty ? "whole system output" : "\(pick.name ?? "?") \(pick.ids)") (\(callSilent ? "silent" : "a call app plays"))")
         let rs = recognizers.filter { $0.key.hasPrefix("call|") }.map(\.value)
         let fresh = CallAudioTap()
         if (try? fresh.start(pick, sink: { b in for r in rs { r.feed(b) } })) != nil {
@@ -449,6 +465,39 @@ final class LiveController {
   static func clock(_ s: Double) -> String {
     let t = max(0, Int(s))
     return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%02d:%02d", t / 60, t % 60)
+  }
+
+  // feature: live.session
+  func sendDiagnostics() {
+    diagnosticsNote = String(localized: "Sending the diagnostics…")
+    Task { diagnosticsNote = await LiveDiagnosticsSender.send(store: AppModel.shared?.store) }
+  }
+
+  /// The diagnostics report's first lines: the app, the system, the permissions as the app sees them, the devices.
+  static func diagnosticsHeader() -> [String] {
+    let mic: String = switch MicCapture.permission {
+    case .authorized: "allowed"
+    case .denied: "denied"
+    case .restricted: "restricted"
+    case .notDetermined: "not asked yet"
+    @unknown default: "unknown"
+    }
+    let speech: String = switch SFSpeechRecognizer.authorizationStatus() {
+    case .authorized: "allowed"
+    case .denied: "denied"
+    case .restricted: "restricted"
+    case .notDetermined: "not asked yet"
+    @unknown default: "unknown"
+    }
+    return [
+      "Suslik live diagnostics (no sound, no transcript)",
+      "app \(DiagnosticsReporter.appVersion) (\(DiagnosticsReporter.appBuild.map(String.init) ?? "-")), \(DiagnosticsReporter.macModel)",
+      "system \(ProcessInfo.processInfo.operatingSystemVersionString)",
+      "started \(ISO8601DateFormatter().string(from: Date()))",
+      "microphone permission: \(mic); speech recognition: \(speech); screen recording preflight: \(CGPreflightScreenCaptureAccess())",
+      "system audio recording: no system call tells; a tap that only ever has peak 0.0000 while something plays means it is not allowed",
+      "language setting: \(UserDefaults.standard.string(forKey: languageKey) ?? "auto")",
+    ] + CallAudioTap.describeDevices()
   }
 
   /// Opens the system pane where System Audio Recording is allowed.

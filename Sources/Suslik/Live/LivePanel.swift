@@ -123,6 +123,14 @@ struct LivePanelView: View {
           }
         }
         Spacer(minLength: 8)
+        // feature: live.session
+        Menu {
+          Button("Send Live Diagnostics") { live.sendDiagnostics() }
+        } label: {
+          Image(systemName: "ellipsis").font(.caption.weight(.semibold)).frame(width: 20, height: 20).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
+        .help("More")
         Button { close() } label: { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 20, height: 20).contentShape(Rectangle()) }
           .buttonStyle(.plain).foregroundStyle(.secondary)
           .help(live.listening ? "Hide the panel (it keeps listening)" : "Close")
@@ -150,6 +158,9 @@ struct LivePanelView: View {
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if case .preparing(let what) = live.phase {
         Text(what).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+      }
+      if let note = live.diagnosticsNote {
+        Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
     }
     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)

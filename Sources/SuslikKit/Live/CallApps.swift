@@ -45,7 +45,9 @@ public enum CallApps {
     public var id: UInt32
     public var bundleID: String
     public var playing: Bool
-    public init(id: UInt32, bundleID: String, playing: Bool) { self.id = id; self.bundleID = bundleID; self.playing = playing }
+    /// The Unix process (0 when not known).
+    public var pid: Int32
+    public init(id: UInt32, bundleID: String, playing: Bool, pid: Int32 = 0) { self.id = id; self.bundleID = bundleID; self.playing = playing; self.pid = pid }
   }
 
   public struct Pick: Sendable, Equatable {

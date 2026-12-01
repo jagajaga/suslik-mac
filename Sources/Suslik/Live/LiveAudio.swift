@@ -14,10 +14,43 @@ import SuslikUI
 /// A copy of one buffer of sound, handed to a recognizer.
 typealias SoundSink = @Sendable (AVAudioPCMBuffer) -> Void
 
+/// Buffers and the loudest sample since the last read, for the diagnostics (written on audio queues, read on main).
+final class BufferCount: @unchecked Sendable {
+  private let lock = NSLock()
+  private var buffers = 0
+  private var frames = 0
+  private var peak: Float = 0
+  private var since = Date()
+
+  func add(_ b: AVAudioPCMBuffer) {
+    var p: Float = 0
+    if b.format.commonFormat == .pcmFormatFloat32 {
+      for buf in UnsafeMutableAudioBufferListPointer(b.mutableAudioBufferList) {
+        guard let d = buf.mData else { continue }
+        let f = d.assumingMemoryBound(to: Float.self)
+        let n = Int(buf.mDataByteSize) / MemoryLayout<Float>.size
+        var i = 0
+        while i < n { p = max(p, abs(f[i])); i += 4 }
+      }
+    }
+    lock.withLock { buffers += 1; frames += Int(b.frameLength); peak = max(peak, p) }
+  }
+
+  /// "12.0 buffers/s, 48000 frames/s, peak 0.0312" since the last call, and starts over.
+  func take() -> String {
+    lock.withLock {
+      let s = max(Date().timeIntervalSince(since), 0.001)
+      defer { buffers = 0; frames = 0; peak = 0; since = Date() }
+      return String(format: "%.1f buffers/s, %.0f frames/s, peak %.4f", Double(buffers) / s, Double(frames) / s, peak)
+    }
+  }
+}
+
 /// The owner's microphone.
 final class MicCapture: @unchecked Sendable {
   private let engine = AVAudioEngine()
   private(set) var running = false
+  let counts = BufferCount()
 
   static var permission: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
 
@@ -45,7 +78,9 @@ final class MicCapture: @unchecked Sendable {
   }
 
   private func startEngine() throws {
-    guard let sink else { return }
+    guard let base = sink else { return }
+    let counts = counts
+    let sink: SoundSink = { b in counts.add(b); base(b) }
     let input = engine.inputNode
     // Echo cancellation of what the speakers play (the call); other sound is not ducked.
     do {
@@ -55,12 +90,15 @@ final class MicCapture: @unchecked Sendable {
       try? input.setVoiceProcessingEnabled(false)
     }
     let format = input.outputFormat(forBus: 0)
+    LiveDiagnostics.shared.note("mic: voice processing \(input.isVoiceProcessingEnabled), format \(format)")
     guard format.sampleRate > 0, format.channelCount > 0 else { throw LiveAudioError.noMicrophone }
     input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in sink(buffer) }
     engine.prepare()
     do {
       try engine.start()
+      LiveDiagnostics.shared.note("mic: started")
     } catch {
+      LiveDiagnostics.shared.note("mic: start failed (\(error.localizedDescription)), plain input")
       // Some devices refuse voice processing: plain input then.
       input.removeTap(onBus: 0)
       try? input.setVoiceProcessingEnabled(false)
@@ -104,6 +142,7 @@ final class CallAudioTap: @unchecked Sendable {
   private var peakResetAt = Date()
   /// When the last buffer came (the output device going away stops them without an error).
   private(set) var lastBufferAt = Date()
+  let counts = BufferCount()
 
   /// Hearing nothing: no buffers for 3 s, or only silence.
   var silent: Bool { Date().timeIntervalSince(lastBufferAt) > 3 || recentPeak == 0 }
@@ -120,7 +159,7 @@ final class CallAudioTap: @unchecked Sendable {
       guard let pid: pid_t = read(id, kAudioProcessPropertyPID), pid != me else { return nil }
       let bundle: String = readString(id, kAudioProcessPropertyBundleID) ?? ""
       let playing: UInt32 = read(id, kAudioProcessPropertyIsRunningOutput) ?? 0
-      return CallApps.Process(id: id, bundleID: bundle, playing: playing != 0)
+      return CallApps.Process(id: id, bundleID: bundle, playing: playing != 0, pid: pid)
     }
   }
 
@@ -160,6 +199,35 @@ final class CallAudioTap: @unchecked Sendable {
     return (dev, uid)
   }
 
+  /// The default output and input devices, for the diagnostics.
+  static func describeDevices() -> [String] {
+    [("default output", kAudioHardwarePropertyDefaultOutputDevice), ("default system output", kAudioHardwarePropertyDefaultSystemOutputDevice),
+     ("default input", kAudioHardwarePropertyDefaultInputDevice)].map { label, sel in
+      var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+      var dev = AudioObjectID(0)
+      var size = UInt32(MemoryLayout<AudioObjectID>.size)
+      let s = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev)
+      return "\(label): " + (s == noErr ? describeDevice(dev) : "none (\(s))")
+    }
+  }
+
+  /// "…'s AirPods Pro (id 91), Bluetooth, 24000 Hz, in 1 / out 2 streams".
+  static func describeDevice(_ dev: AudioObjectID) -> String {
+    let name = readString(dev, kAudioObjectPropertyName).map(LiveDiagnostics.deviceName) ?? "?"
+    let transport: UInt32 = read(dev, kAudioDevicePropertyTransportType) ?? 0
+    let kinds: [UInt32: String] = [
+      kAudioDeviceTransportTypeBuiltIn: "built-in", kAudioDeviceTransportTypeBluetooth: "Bluetooth", kAudioDeviceTransportTypeBluetoothLE: "Bluetooth LE",
+      kAudioDeviceTransportTypeUSB: "USB", kAudioDeviceTransportTypeAggregate: "aggregate", kAudioDeviceTransportTypeVirtual: "virtual",
+      kAudioDeviceTransportTypeHDMI: "HDMI", kAudioDeviceTransportTypeDisplayPort: "DisplayPort", kAudioDeviceTransportTypeAirPlay: "AirPlay",
+      kAudioDeviceTransportTypeThunderbolt: "Thunderbolt", kAudioDeviceTransportTypeContinuityCaptureWired: "Continuity", kAudioDeviceTransportTypeContinuityCaptureWireless: "Continuity",
+    ]
+    let rate: Float64 = read(dev, kAudioDevicePropertyNominalSampleRate) ?? 0
+    var outAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+    var outSize: UInt32 = 0
+    _ = AudioObjectGetPropertyDataSize(dev, &outAddr, 0, nil, &outSize)
+    return "\(name) (id \(dev)), \(kinds[transport] ?? "transport \(transport)"), \(Int(rate)) Hz, in \(inputStreams(dev).count) / out \(Int(outSize) / MemoryLayout<AudioObjectID>.size) streams"
+  }
+
   /// A device's input streams (a headset used as the output device has its microphone among them).
   static func inputStreams(_ device: AudioObjectID) -> [AudioObjectID] {
     var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
@@ -185,11 +253,16 @@ final class CallAudioTap: @unchecked Sendable {
     desc.muteBehavior = .unmuted
     desc.isPrivate = true
     desc.name = "Suslik live assistant"
+    let log = LiveDiagnostics.shared
+    log.note("tap: \(pick.ids.isEmpty ? "whole system output minus Suslik" : "\(pick.name ?? "?") objects \(pick.ids)")")
     var tapID = AudioObjectID(kAudioObjectUnknown)
     var s = AudioHardwareCreateProcessTap(desc, &tapID)
+    log.note("tap: AudioHardwareCreateProcessTap → \(s)")
     guard s == noErr else { throw LiveAudioError.core("tap", s) }
     tap = tapID
-    let output = try Self.defaultOutput()
+    let output: (id: AudioObjectID, uid: String)
+    do { output = try Self.defaultOutput() } catch { log.note("tap: no output device (\(error.localizedDescription))"); throw error }
+    log.note("tap: aggregate's main device: \(Self.describeDevice(output.id))")
     let outUID = output.uid
     let spec: [String: Any] = [
       kAudioAggregateDeviceNameKey: "Suslik live", kAudioAggregateDeviceUIDKey: UUID().uuidString,
@@ -200,6 +273,7 @@ final class CallAudioTap: @unchecked Sendable {
     ]
     var agg = AudioObjectID(kAudioObjectUnknown)
     s = AudioHardwareCreateAggregateDevice(spec as CFDictionary, &agg)
+    log.note("tap: AudioHardwareCreateAggregateDevice → \(s)")
     guard s == noErr else { stop(); throw LiveAudioError.core("aggregate device", s) }
     aggregate = agg
     // The aggregate's input: the output device's own input streams first (a headset's microphone), then the tap's.
@@ -209,19 +283,24 @@ final class CallAudioTap: @unchecked Sendable {
     if streams.count > skip, let f: AudioStreamBasicDescription = Self.read(streams[skip], kAudioStreamPropertyVirtualFormat) { asbd = f }
     else if let f: AudioStreamBasicDescription = Self.read(tapID, kAudioTapPropertyFormat) { asbd = f }
     else { stop(); throw LiveAudioError.core("tap format", -1) }
+    log.note("tap: aggregate input streams \(streams.count), skipped \(skip) of the output device; format \(asbd.mSampleRate) Hz, \(asbd.mChannelsPerFrame) ch, flags \(asbd.mFormatFlags)")
     guard let format = AVAudioFormat(streamDescription: &asbd) else { stop(); throw LiveAudioError.core("tap format", -2) }
     let queue = queue
+    let counts = counts
     s = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, nil) { [weak self] _, input, _, _, _ in
       // The IO thread's buffer is only valid now: copy it, then work on our own queue.
       guard let copy = Self.copy(input, from: skip, format: format) else { return }
       let tap = self
       queue.async {
+        counts.add(copy)
         tap?.notePeak(copy)
         sink(copy)
       }
     }
+    log.note("tap: AudioDeviceCreateIOProcIDWithBlock → \(s)")
     guard s == noErr else { stop(); throw LiveAudioError.core("io proc", s) }
     s = AudioDeviceStart(agg, proc)
+    log.note("tap: AudioDeviceStart → \(s)")
     guard s == noErr else { stop(); throw LiveAudioError.core("start", s) }
     tapped = pick
   }
