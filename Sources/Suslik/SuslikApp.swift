@@ -426,6 +426,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.setActivationPolicy(.regular)
     AppAppearance.apply()  // feature: settings.appearance
     NSApp.activate()
+    // Launched from Downloads or the disk image: offer once to move to Applications (and relaunch from there).
+    if MoveToApplications.offerIfNeeded() { return }
     _ = Updates.shared  // starts Sparkle: its scheduled check, and the menu item's state
     if !LaunchOptions.current.demo { Notifier.shared.requestPermission() }
     // feature: local_mcp.host

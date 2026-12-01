@@ -94,6 +94,8 @@ jobs:
         run: python3 scripts/check_no_default_server.py && python3 scripts/test_check_no_default_server.py
       - name: The installed release can update to what is published (scripts/update_path.py, run by publish.sh)
         run: python3 scripts/test_update_path.py
+      - name: The disk image's window (scripts/dmg_layout.py)
+        run: python3 scripts/test_dmg_layout.py
       - name: The Mac and iPhone apps share their screens (Sources/SuslikUI)
         run: python3 scripts/check_shared_ui.py && python3 scripts/test_check_shared_ui.py
       - name: Same features on the Mac, the iPhone and Android (features.yml, feature markers)
@@ -172,7 +174,7 @@ jobs:
     runs-on: [self-hosted, suslik-main]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.bundle == 'true'
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     steps:
@@ -212,6 +214,19 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: scripts/notarize.sh out/Suslik.app
+      # The download for a first install (the website's link): the notarized app in a disk image that opens to the app,
+      # an arrow and Applications (scripts/make-dmg.sh), itself signed, notarized and stapled, so Gatekeeper opens it
+      # without a warning. Sparkle updates keep using the zip.
+      - name: Disk image (signed, notarized, stapled)
+        id: dmg
+        if: steps.notarize.outcome == 'success'
+        continue-on-error: ${{ env.MAIN != 'true' }}
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          scripts/make-dmg.sh out/Suslik.app out/Suslik.dmg
+          scripts/notarize.sh out/Suslik.dmg
+          scripts/github-release.sh --check-dmg out/Suslik.dmg
       - name: Zip
         run: cd out && ditto -c -k --keepParent Suslik.app Suslik.zip
       # The publish job runs on this Mac too: it takes the zip from here (a copy is the artifact, for the record).
@@ -219,17 +234,17 @@ jobs:
         if: env.MAIN == 'true'
         run: |
           d="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff"
-          mkdir -p "$d/${{ github.run_id }}"; cp out/Suslik.zip "$d/${{ github.run_id }}/Suslik.zip"
+          mkdir -p "$d/${{ github.run_id }}"; cp out/Suslik.zip out/Suslik.dmg "$d/${{ github.run_id }}/"
           find "$d" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
       - name: Keep the release for this tree (pull request; main publishes it if its tree is the same)
-        if: env.MAIN != 'true' && steps.notarize.outcome == 'success' && needs.changes.outputs.tree != ''
+        if: env.MAIN != 'true' && steps.notarize.outcome == 'success' && steps.dmg.outcome == 'success' && needs.changes.outputs.tree != ''
         env:
           TREE: ${{ needs.changes.outputs.tree }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           r="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/releases"; mkdir -p "$r"
           tmp=$(mktemp -d "$r/.new.XXXXXX")
-          cp out/Suslik.zip "$tmp/Suslik.zip"
+          cp out/Suslik.zip out/Suslik.dmg "$tmp/"
           plist() { /usr/libexec/PlistBuddy -c "Print :$1" out/Suslik.app/Contents/Info.plist; }
           printf 'version=%s\nbuild=%s\nrun=%s\n' "$(plist CFBundleShortVersionString)" "$(plist CFBundleVersion)" "$RUN" > "$tmp/meta"
           rm -rf "$r/$TREE"; mv "$tmp" "$r/$TREE"
@@ -238,7 +253,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Suslik-${{ github.sha }}
-          path: out/Suslik.zip
+          path: |
+            out/Suslik.zip
+            out/Suslik.dmg
           retention-days: 7
 
   # The iPhone app (iOS/, sharing SuslikKit and SuslikUI with the Mac app), in a build directory of its own. A pull
@@ -307,7 +324,10 @@ jobs:
         run: |
           z="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff/${{ github.run_id }}/Suslik.zip"
           [ -n "$KEPT" ] && [ ! -f "$z" ] && z="$KEPT/Suslik.zip" && echo "the pull request's release: $(head -2 "$KEPT/meta" | tr '\n' ' ')"
-          if [ -f "$z" ]; then mkdir -p out && cp "$z" out/Suslik.zip && echo found=true >> "$GITHUB_OUTPUT"; fi
+          # The disk image beside it; a kept release from before there was one has none, and the artifact is used.
+          if [ -f "$z" ] && [ -f "$(dirname "$z")/Suslik.dmg" ]; then
+            mkdir -p out && cp "$z" "$(dirname "$z")/Suslik.dmg" out/ && echo found=true >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
         if: steps.local.outputs.found != 'true'
         with:
@@ -315,6 +335,9 @@ jobs:
           path: out
       - name: Unzip
         run: cd out && ditto -x -k Suslik.zip . && rm Suslik.zip && codesign --verify --deep --strict Suslik.app
+      # Before anything is published: the disk image must be Developer ID signed, notarized and stapled.
+      - name: The disk image is notarized and stapled
+        run: scripts/github-release.sh --check-dmg out/Suslik.dmg
       - name: Publish
         env:
           SUSLIK_PUBLISH_TOKEN: ${{ secrets.SUSLIK_PUBLISH_TOKEN }}
@@ -326,7 +349,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd out && ditto -c -k --keepParent Suslik.app Suslik.zip
-          ../scripts/github-release.sh Suslik.zip "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Suslik.app/Contents/Info.plist)"
+          ../scripts/github-release.sh Suslik.zip "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Suslik.app/Contents/Info.plist)" Suslik.dmg
       - name: Clean up the hand-off
         if: always()
         run: rm -rf "${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff/${{ github.run_id }}"

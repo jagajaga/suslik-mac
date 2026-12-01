@@ -1,20 +1,26 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Developer ID signs, notarizes and staples an app, from the signing keychain on this Mac.
+# Developer ID signs, notarizes and staples an app or a disk image, from the signing keychain on this Mac.
 #
 #   APPLE_TEAM_ID=<team> scripts/notarize.sh out/Suslik.app
+#   APPLE_TEAM_ID=<team> scripts/notarize.sh out/Suslik.dmg    (scripts/make-dmg.sh, from the notarized app)
 #
 # Reads ~/.suslik-signing/signing.env (or $SIGNING_ENV): SIGNING_KEYCHAIN, SIGNING_KEYCHAIN_PASSWORD_FILE, NOTARY_PROFILE.
 # The file lives on the runner, never in the repo. The keychain is unlocked and put on the user search list only
-# while this runs; the list is restored exactly and the keychain locked on any exit. Exit 0 only when the app is
-# signed, notarized, stapled and Gatekeeper says "source=Notarized Developer ID".
+# while this runs; the list is restored exactly and the keychain locked on any exit. Exit 0 only when the app (or the
+# image) is signed, notarized, stapled and Gatekeeper says "source=Notarized Developer ID" (for an image: as it judges
+# a downloaded one being opened, spctl -t open --context context:primary-signature).
 set -euo pipefail
 set +x
 
-APP="${1:?usage: notarize.sh path/to/Suslik.app}"
+APP="${1:?usage: notarize.sh path/to/Suslik.app|Suslik.dmg}"
 : "${APPLE_TEAM_ID:?set APPLE_TEAM_ID (the repository variable)}"
-[ -d "$APP" ] || { echo "notarize: $APP is not an app bundle" >&2; exit 1; }
-APP="$(cd "$APP" && pwd)"
+case "$APP" in
+  *.dmg) [ -f "$APP" ] || { echo "notarize: $APP is not a disk image" >&2; exit 1; }
+         APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")" ;;
+  *) [ -d "$APP" ] || { echo "notarize: $APP is not an app bundle" >&2; exit 1; }
+     APP="$(cd "$APP" && pwd)" ;;
+esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/sign-lib.sh"
 
@@ -59,13 +65,21 @@ ID=$(security find-identity -v -p codesigning "$KC" | grep "Developer ID Applica
 cd "$(dirname "$APP")"
 APP="$(basename "$APP")"
 export APP
-sign_all --options runtime --timestamp --keychain "$KC" --sign "$ID"
-sign_app "$APP" --options runtime --timestamp --keychain "$KC" --sign "$ID"
-codesign --verify --deep --strict "$APP"   # not --verbose=2: it lists every nested part by absolute path
-
-ditto -c -k --keepParent "$APP" "$work/Suslik.zip"
+case "$APP" in
+  *.dmg)
+    # The image itself is signed (no hardened runtime: that is for code) and sent as it is.
+    codesign --force --timestamp --keychain "$KC" --sign "$ID" "$APP"
+    codesign --verify --strict "$APP"
+    upload="$APP" ;;
+  *)
+    sign_all --options runtime --timestamp --keychain "$KC" --sign "$ID"
+    sign_app "$APP" --options runtime --timestamp --keychain "$KC" --sign "$ID"
+    codesign --verify --deep --strict "$APP"   # not --verbose=2: it lists every nested part by absolute path
+    ditto -c -k --keepParent "$APP" "$work/Suslik.zip"
+    upload="$work/Suslik.zip" ;;
+esac
 submit_rc=0
-xcrun notarytool submit "$work/Suslik.zip" --keychain-profile "$NOTARY_PROFILE" --keychain "$KC" \
+xcrun notarytool submit "$upload" --keychain-profile "$NOTARY_PROFILE" --keychain "$KC" \
   --wait --timeout 30m --output-format json > "$work/result.json" || submit_rc=$?
 field() { python3 -c 'import json,sys
 try: print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))
@@ -81,6 +95,9 @@ fi
 
 xcrun stapler staple "$APP"
 xcrun stapler validate "$APP"
-assess=$(spctl -a -t exec -vv "$APP" 2>&1) || { echo "$assess"; exit 1; }
+case "$APP" in
+  *.dmg) assess=$(spctl -a -t open --context context:primary-signature -vv "$APP" 2>&1) || { echo "$assess"; exit 1; } ;;
+  *) assess=$(spctl -a -t exec -vv "$APP" 2>&1) || { echo "$assess"; exit 1; } ;;
+esac
 echo "$assess"
 case "$assess" in *"source=Notarized Developer ID"*) ;; *) echo "notarize: Gatekeeper does not call it Notarized Developer ID" >&2; exit 1 ;; esac

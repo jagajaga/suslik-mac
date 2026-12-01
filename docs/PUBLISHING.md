@@ -165,8 +165,17 @@ The publish job signs and notarizes the bundled app (`scripts/notarize.sh`), the
 Sparkle update as before (same EdDSA key, same appcast). With `SUSLIK_REQUIRE_NOTARIZED=1`, which the job sets,
 `publish.sh` refuses an app without a `Developer ID Application` authority or a valid stapled ticket ("not notarized:
 refusing to publish") before it uploads anything. Last, `scripts/github-release.sh` creates the release `v<version>` and
-attaches `Suslik-<version>.zip` and `Suslik.zip` (a re-run replaces them). The stable download link is
-`https://github.com/jagajaga/suslik-mac/releases/latest/download/Suslik.zip`. Only the publish job has
+attaches `Suslik-<version>.zip` and `Suslik.zip`, and `Suslik-<version>.dmg` and `Suslik.dmg` (a re-run replaces them).
+The stable download links are `https://github.com/jagajaga/suslik-mac/releases/latest/download/Suslik.zip` and
+`…/Suslik.dmg`; the website links the disk image.
+
+The disk image (`scripts/make-dmg.sh`, built by the bundle job right after the app is notarized) is what people install
+from: it opens to the app, an arrow and an Applications shortcut over a light background (`scripts/dmg-background.swift`,
+1x and 2x, dithered), with the Finder layout written by `scripts/dmg_layout.py` (no dmgbuild). `scripts/notarize.sh
+out/Suslik.dmg` signs, notarizes and staples the image itself, so Gatekeeper opens it with no warning; the publish job
+refuses to publish (`github-release.sh --check-dmg`) an image without a Developer ID signature, a stapled ticket and
+Gatekeeper's "Notarized Developer ID". Opened from anywhere but Applications, the app offers once to move itself there
+(`Sources/Suslik/MoveToApplications.swift`). Only the publish job has
 `permissions: contents: write`.
 
 Note for the owner: the first Developer ID update changes the app's code requirement, so macOS asks once again for the

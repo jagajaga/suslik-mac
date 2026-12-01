@@ -66,7 +66,7 @@ DOCS_FILES = {"LICENSE", "NOTICE"}
 LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
                "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
                "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", "scripts/check_shared_ui.py",
-                "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_update_path.py", ".gitignore"}
+                "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_update_path.py", "scripts/test_dmg_layout.py", ".gitignore"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/ios-nightly.yml", "scripts/ios-shots.sh",
                 "scripts/runner/setup.sh", "scripts/runner/job-hook.sh", "scripts/runner/watchdog.sh", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
@@ -82,6 +82,7 @@ BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/",
                    "scripts/bundle.sh", "scripts/defaults.sh", "scripts/next-version.sh", "scripts/publish.sh",
                    "scripts/update_path.py",
                    "scripts/sign-lib.sh", "scripts/notarize.sh", "scripts/github-release.sh",
+                   "scripts/make-dmg.sh", "scripts/dmg_layout.py", "scripts/dmg-background.swift",
                    "scripts/make-icon.swift", "VERSION")
 
 
@@ -211,7 +212,7 @@ def main(argv: list[str]) -> int:
     if reuse and a.releases and a.version and p["bundle"]:
         d = os.path.join(a.releases, key)
         meta = read_meta(os.path.join(d, "meta"))
-        if meta.get("version") == a.version and os.path.exists(os.path.join(d, "Suslik.zip")):
+        if meta.get("version") == a.version and all(os.path.exists(os.path.join(d, f)) for f in ("Suslik.zip", "Suslik.dmg")):
             release = d
             p["bundle"] = False
             notes.append(f"Its release {a.version} (build {meta.get('build', '?')}) is built, signed and notarized already "

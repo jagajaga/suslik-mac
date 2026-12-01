@@ -218,11 +218,12 @@ class Kept(unittest.TestCase):
         self.commit("docs/NOTES.md", "notes\n")
         self.assertEqual(self.run_plan()["test"], "true")
 
-    def keep_release(self, tree, version):
+    def keep_release(self, tree, version, files=("Suslik.zip", "Suslik.dmg")):
         d = os.path.join(self.releases, tree)
         os.makedirs(d)
-        with open(os.path.join(d, "Suslik.zip"), "wb") as f:
-            f.write(b"zip")
+        for name in files:
+            with open(os.path.join(d, name), "wb") as f:
+                f.write(b"data")
         with open(os.path.join(d, "meta"), "w") as f:
             f.write(f"version={version}\nbuild=20990101000000\nrun=https://example.invalid/run/2\n")
         return d
@@ -233,6 +234,12 @@ class Kept(unittest.TestCase):
         p = self.run_plan("--version", "2.1.9")
         self.assertEqual((p["bundle"], p["release"]), ("false", d))
         self.assertEqual(self.run_plan("--version", "2.1.9", event="pull_request")["bundle"], "false")
+
+    def test_a_kept_release_without_its_disk_image_is_built_again(self):
+        tree = self.run_plan("--version", "2.1.9")["tree"]
+        self.keep_release(tree, "2.1.9", files=("Suslik.zip",))
+        p = self.run_plan("--version", "2.1.9")
+        self.assertEqual((p["bundle"], p["release"]), ("true", ""))
 
     def test_a_kept_release_of_another_version_is_built_again(self):
         tree = self.run_plan("--version", "2.1.9")["tree"]
