@@ -159,6 +159,7 @@ import Testing
   @Test func aNeededKeyOpensItsSheet() async throws {
     #expect(SettingsTab(page: "connections") == .connections)
     #expect(SettingsTab(page: "ext-google-drive") == .connections, "the assistant's link to a service's page")
+    #expect(SettingsTab(page: "secrets-key-OPENAI_API_KEY") == .secure, "the assistant's link to a key it needs")
     #expect(SettingsTab(page: "connections-telegram") == .connections && SettingsTab(page: "connector-oura") == .connections)
     SettingsRouter.shared.openSecret("WHATSAPP_DECRYPTION_KEY")
     #expect(SettingsRouter.shared.tab == .secure && SettingsRouter.shared.secretKey == "WHATSAPP_DECRYPTION_KEY")

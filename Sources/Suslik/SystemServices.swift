@@ -61,7 +61,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case "notifications": self = .notifications
     case "read-aloud", "readaloud", "tts": self = .readAloud
     case "storage": self = .storage
-    case let p? where p.hasPrefix("secure") || p == "secrets": self = .secure
+    case let p? where p.hasPrefix("secure") || p.hasPrefix("secrets"): self = .secure
     case "connections", "connect", "google-setup": self = .connections
     // One connection or service, as the assistant links it (suslik://settings/ext-google-drive, connections-telegram,
     // the older connector-<id>): the phone opens its sheet; here the Connections tab, at its row when it has one.
@@ -87,6 +87,9 @@ final class SettingsRouter {
 
   func open(page: String?) {
     if page != nil { tab = SettingsTab(page: page) }
+    // suslik://settings/secrets-key-<KEY> (the key's name only; the assistant's button for a key it needs): Secrets with
+    // that key's Set sheet, as a connection that needs it opens it.
+    if let p = page, p.hasPrefix("secrets-key-"), p.count > 12 { secretKey = String(p.dropFirst(12)) }
     if let p = page?.lowercased(), tab == .connections, let dash = p.firstIndex(of: "-"), p != "google-setup" {
       ConnectionFocus.shared.id = String(p[p.index(after: dash)...])
     }
