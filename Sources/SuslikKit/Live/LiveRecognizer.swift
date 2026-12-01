@@ -32,6 +32,31 @@ public final class LiveRecognizer: @unchecked Sendable {
   private var target: AVAudioFormat?
   private var converter: AVAudioConverter?
   private let lock = NSLock()
+  private let convertLock = NSLock()
+  private var stats = Stats()
+
+  /// What this recognizer did, for the live diagnostics (LiveDiagnostics): never text, only counts and formats.
+  public struct Stats: Sendable, Equatable {
+    public var model = "?"
+    public var buffersIn = 0
+    public var framesIn = 0
+    public var buffersOut = 0
+    public var framesOut = 0
+    public var dropped = 0
+    public var partials = 0
+    public var finals = 0
+    public var inFormat = "-"
+    public var outFormat = "-"
+    public var errors: [String] = []
+    public var state = "made"
+    public var line: String {
+      "\(state), \(model), in \(buffersIn) buffers/\(framesIn) frames (\(inFormat)) → out \(buffersOut)/\(framesOut) (\(outFormat)), dropped \(dropped), partials \(partials), finals \(finals)"
+        + (errors.isEmpty ? "" : ", errors: " + errors.suffix(3).joined(separator: " | "))
+    }
+  }
+
+  public var snapshot: Stats { lock.withLock { stats } }
+  private func note(_ change: (inout Stats) -> Void) { lock.withLock { change(&stats) } }
 
   public init(channel: LiveChannel, locale: Locale, callStart: Date) {
     self.channel = channel
@@ -68,6 +93,9 @@ public final class LiveRecognizer: @unchecked Sendable {
     let module = await Self.module(for: locale)
     let analyzer = SpeechAnalyzer(modules: [module])
     target = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module])
+    let model = module is SpeechTranscriber ? "SpeechTranscriber" : "DictationTranscriber"
+    let out = target.map(Self.describe) ?? "none"
+    note { $0.model = model; $0.outFormat = out; $0.state = "starting" }
     let (stream, cont) = AsyncStream.makeStream(of: AnalyzerInput.self)
     lock.withLock { input = cont }
     self.analyzer = analyzer
@@ -78,13 +106,33 @@ public final class LiveRecognizer: @unchecked Sendable {
         } else if let d = module as? DictationTranscriber {
           for try await r in d.results { self?.deliver(r.text, range: r.range, isFinal: r.isFinal, onResult) }
         }
-      } catch {}
+        self?.note { $0.state = "results ended" }
+      } catch {
+        self?.note { $0.state = "results failed"; $0.errors.append("results: \(error.localizedDescription)") }
+      }
     }
-    try await analyzer.start(inputSequence: stream)
+    do { try await analyzer.start(inputSequence: stream) } catch {
+      note { $0.state = "start failed"; $0.errors.append("start: \(error.localizedDescription)") }
+      throw error
+    }
+    note { $0.state = "running" }
+  }
+
+  /// "48000 Hz 2 ch float32 interleaved".
+  static func describe(_ f: AVAudioFormat) -> String {
+    let kind: String = switch f.commonFormat {
+    case .pcmFormatFloat32: "float32"
+    case .pcmFormatInt16: "int16"
+    case .pcmFormatInt32: "int32"
+    case .pcmFormatFloat64: "float64"
+    default: "other"
+    }
+    return "\(Int(f.sampleRate)) Hz \(f.channelCount) ch \(kind)\(f.isInterleaved ? " interleaved" : "")"
   }
 
   private func deliver(_ text: AttributedString, range: CMTimeRange, isFinal: Bool, _ onResult: @Sendable (Result) -> Void) {
     let s = String(text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+    note { if isFinal { $0.finals += 1 } else { $0.partials += 1 } }
     guard !s.isEmpty || isFinal else { return }
     var confs: [Double] = []
     for run in text.runs { if let c = run.transcriptionConfidence { confs.append(c) } }
@@ -98,9 +146,20 @@ public final class LiveRecognizer: @unchecked Sendable {
   /// One buffer of the channel's sound (any format: converted here to what the model takes).
   public func feed(_ buffer: AVAudioPCMBuffer) {
     // `input` goes away on the main actor (finish, cancel) while capture threads still feed: read it under the lock.
-    guard let target, let input = lock.withLock({ self.input }) else { return }
-    lock.withLock { if offset == nil { offset = Date().timeIntervalSince(callStart) } }
-    if buffer.format == target { input.yield(AnalyzerInput(buffer: buffer)); return }
+    guard let target, let input = lock.withLock({ self.input }) else { note { $0.dropped += 1 }; return }
+    lock.withLock {
+      if offset == nil { offset = Date().timeIntervalSince(callStart) }
+      stats.buffersIn += 1; stats.framesIn += Int(buffer.frameLength)
+      if stats.buffersIn == 1 || buffer.format != converter?.inputFormat { stats.inFormat = Self.describe(buffer.format) }
+    }
+    if buffer.format == target {
+      input.yield(AnalyzerInput(buffer: buffer))
+      note { $0.buffersOut += 1; $0.framesOut += Int(buffer.frameLength) }
+      return
+    }
+    // Two taps feed one recognizer for a moment while the call is tapped again: one conversion at a time.
+    convertLock.lock()
+    defer { convertLock.unlock() }
     if converter == nil || converter?.inputFormat != buffer.format {
       converter = AVAudioConverter(from: buffer.format, to: target)
       converter?.downmix = true  // voice-processed microphones and taps can have more channels than the model's one
@@ -117,14 +176,19 @@ public final class LiveRecognizer: @unchecked Sendable {
       status.pointee = .haveData
       return buffer
     }
-    if err == nil, out.frameLength > 0 { input.yield(AnalyzerInput(buffer: out)) }
+    if let err { note { if $0.errors.count < 20 { $0.errors.append("convert: \(err.localizedDescription)") } }; return }
+    if out.frameLength > 0 {
+      input.yield(AnalyzerInput(buffer: out))
+      note { $0.buffersOut += 1; $0.framesOut += Int(out.frameLength) }
+    }
   }
 
   /// Finishes what was heard so far (its last words come as final results), then stops.
   public func finish() async {
     lock.withLock { input }?.finish()
     lock.withLock { input = nil }
-    try? await analyzer?.finalizeAndFinishThroughEndOfInput()
+    note { $0.state = "finishing" }
+    do { try await analyzer?.finalizeAndFinishThroughEndOfInput() } catch { note { $0.errors.append("finish: \(error.localizedDescription)") } }
     _ = await resultsTask?.value
     analyzer = nil
   }

@@ -169,12 +169,48 @@ enum LiveAudioError: LocalizedError {
   }
 }
 
+/// The tap's format as its frames really are: read when the tap starts, read again when the device's rate or the
+/// stream's format changes, and corrected by the rate the frames arrive at (CallApps.trueRate). Read on the IO thread.
+final class TapFormat: @unchecked Sendable {
+  private let lock = NSLock()
+  private var current: AVAudioFormat
+  private var frames = 0
+  private var since = Date()
+  private var windows = 0
+  init(_ f: AVAudioFormat) { current = f }
+  var format: AVAudioFormat { lock.withLock { current } }
+
+  func set(_ f: AVAudioFormat, why: String) {
+    let old = lock.withLock { () -> AVAudioFormat in defer { current = f; frames = 0; since = Date(); windows = 0 }; return current }
+    if old != f { LiveDiagnostics.shared.note("tap: format \(old.sampleRate) → \(f.sampleRate) Hz, \(f.channelCount) ch (\(why))") }
+  }
+
+  /// Counts arriving frames; every 4 s checks their rate against the format's (the first window is skipped: the device
+  /// may burst while it starts).
+  func count(_ n: Int) {
+    let fix: (AVAudioFormat, Double)? = lock.withLock {
+      frames += n
+      let s = Date().timeIntervalSince(since)
+      guard s >= 4 else { return nil }
+      defer { frames = 0; since = Date(); windows += 1 }
+      guard windows > 0, let rate = CallApps.trueRate(frames: frames, seconds: s, claimed: current.sampleRate),
+            let f = AVAudioFormat(commonFormat: current.commonFormat, sampleRate: rate, channels: current.channelCount, interleaved: current.isInterleaved)
+      else { return nil }
+      return (f, Double(frames) / s)
+    }
+    if let (f, measured) = fix { set(f, why: String(format: "frames arrive at %.0f a second", measured)) }
+  }
+}
+
 /// Core Audio's processes with sound, and the tap on the call's ones.
 final class CallAudioTap: @unchecked Sendable {
   private var tap = AudioObjectID(kAudioObjectUnknown)
   private var aggregate = AudioObjectID(kAudioObjectUnknown)
   private var proc: AudioDeviceIOProcID?
   private let queue = DispatchQueue(label: "suslik.live.tap")
+  /// The format its buffers are given in (the diagnostics say its rate).
+  private(set) var tapFormat: TapFormat?
+  private var listeners: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
   private(set) var tapped: CallApps.Pick?
   /// Its level and whether sound arrives (silence all along: nothing playing, or System Audio Recording not allowed;
   /// no buffers: the output device went away, which stops them without an error).
@@ -318,13 +354,28 @@ final class CallAudioTap: @unchecked Sendable {
     else if let f: AudioStreamBasicDescription = Self.read(tapID, kAudioTapPropertyFormat) { asbd = f }
     else { stop(); throw LiveAudioError.core("tap format", -1) }
     log.note("tap: aggregate input streams \(streams.count), skipped \(skip) of the output device; format \(asbd.mSampleRate) Hz, \(asbd.mChannelsPerFrame) ch, flags \(asbd.mFormatFlags)")
-    guard let format = AVAudioFormat(streamDescription: &asbd) else { stop(); throw LiveAudioError.core("tap format", -2) }
+    guard let first = AVAudioFormat(streamDescription: &asbd) else { stop(); throw LiveAudioError.core("tap format", -2) }
+    let format = TapFormat(first)
+    tapFormat = format
     let queue = queue
     let meter = meter, counts = counts
+    // The device's rate or the stream's format changes while the tap runs: read the format again.
+    if streams.count > skip {
+      let stream = streams[skip]
+      let reread: AudioObjectPropertyListenerBlock = { _, _ in
+        guard var f: AudioStreamBasicDescription = Self.read(stream, kAudioStreamPropertyVirtualFormat), let next = AVAudioFormat(streamDescription: &f) else { return }
+        format.set(next, why: "the device changed it")
+      }
+      for (obj, sel) in [(stream, kAudioStreamPropertyVirtualFormat), (agg, kAudioDevicePropertyNominalSampleRate)] {
+        var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        if AudioObjectAddPropertyListenerBlock(obj, &addr, queue, reread) == noErr { listeners.append((obj, addr, reread)) }
+      }
+    }
     s = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, nil) { _, input, _, _, _ in
       // The IO thread's buffer is only valid now: copy it, then work on our own queue.
-      guard let copy = Self.copy(input, from: skip, format: format) else { return }
+      guard let copy = Self.copy(input, from: skip, format: format.format) else { return }
       queue.async {
+        format.count(Int(copy.frameLength))
         meter.note(copy)
         counts.add(copy)
         sink(copy)
@@ -357,6 +408,8 @@ final class CallAudioTap: @unchecked Sendable {
   }
 
   func stop() {
+    for (obj, a, block) in listeners { var addr = a; AudioObjectRemovePropertyListenerBlock(obj, &addr, queue, block) }
+    listeners = []
     if aggregate != kAudioObjectUnknown {
       if let proc { AudioDeviceStop(aggregate, proc); AudioDeviceDestroyIOProcID(aggregate, proc) }
       AudioHardwareDestroyAggregateDevice(aggregate)

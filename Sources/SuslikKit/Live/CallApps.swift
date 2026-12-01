@@ -126,6 +126,19 @@ public enum CallApps {
     return pick(all)
   }
 
+  /// The sample rate the tap's frames really arrive at, when it is not the one its format says (nil when it is, or
+  /// when too little was measured). The aggregate's format is read once when the tap starts; the output device can
+  /// change its rate underneath (the microphone's voice processing starting after it, AirPods switching to their
+  /// headset mode for a call). Speech labelled 48 kHz that is really 24 kHz reaches the recognizer at twice its speed:
+  /// the level moves, no words come out (2026-12-01).
+  public static func trueRate(frames: Int, seconds: Double, claimed: Double) -> Double? {
+    guard seconds >= 2, claimed > 0, frames > 0 else { return nil }
+    let measured = Double(frames) / seconds
+    guard abs(measured - claimed) / claimed > 0.15 else { return nil }
+    let rates: [Double] = [8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
+    return rates.min { abs($0 - measured) < abs($1 - measured) }
+  }
+
   /// Seconds the whole output's tap stays silent, while sound plays, before the panel asks for System Audio Recording.
   public static let notAllowedAfter: Double = 20
 

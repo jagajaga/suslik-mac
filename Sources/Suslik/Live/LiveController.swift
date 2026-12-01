@@ -62,6 +62,9 @@ final class LiveController {
   /// The tap went to the whole output because an app's tap stayed silent while sound played: it stays there.
   private var widened = false
   private var levels: Task<Void, Never>?
+  /// Results and transcript lines per side, for the diagnostics.
+  private var heardCount: [LiveSpeaker: Int] = [:]
+  private var lineCount: [LiveSpeaker: Int] = [:]
   var event: LiveEventInfo?
   var people: [LivePerson] = []
   var notice: String?
@@ -87,9 +90,15 @@ final class LiveController {
   private var tap: CallAudioTap?
   /// Recognizers by channel and language (two languages while detecting).
   private var recognizers: [String: LiveRecognizer] = [:]
-  private var picker = LanguagePicker(candidates: ["en-US", "ru-RU"])
-  /// Final results held per language until the language is known.
-  private var held: [String: [TranscriptPiece]] = [:]
+  /// The language is decided per channel: the others may speak another language than he does, and an English model
+  /// writes nothing at all for Russian speech (measured: confidence 0.00, no words). One decision for the whole call
+  /// from both channels cancelled the call's right recognizer and left "Them" blank while its level moved (2026-12-01).
+  private var pickers: [LiveChannel: LanguagePicker] = [:]
+  /// The locale decided for each channel ("en-US", "ru-RU").
+  private(set) var channelLocale: [LiveChannel: String] = [:]
+  /// Final results held per channel and language until that channel's language is known.
+  private var held: [LiveChannel: [String: [TranscriptPiece]]] = [:]
+  private var candidates = ["en-US", "ru-RU"]
   private var segmenter = LiveSegmenter()
   private var bleed = BleedFilter()
   private var ticker: Task<Void, Never>?
@@ -123,9 +132,9 @@ final class LiveController {
 
   private func reset() {
     lines = []; partial = [:]; answers = []; question = ""; dictating = false; micOff = false; callSilent = false; reconnecting = false
-    callLevel = 0; micLevel = 0; widened = false
+    callLevel = 0; micLevel = 0; widened = false; heardCount = [:]; lineCount = [:]
     event = nil; people = []; notice = nil; diagnosticsNote = nil; language = nil; source = nil; startedAt = nil
-    held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); picker = LanguagePicker(candidates: ["en-US", "ru-RU"])
+    held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); pickers = [:]; channelLocale = [:]
     dictation = []; outgoing = []; sender = nil
   }
 
@@ -135,7 +144,12 @@ final class LiveController {
     micOff = !micOK
     let setting = languageSetting
     let candidates = setting == "auto" ? ["en-US", "ru-RU"] : [Self.locales[setting] ?? "en-US"]
-    if setting != "auto" { language = setting }
+    if setting != "auto" {
+      language = setting
+      let l = Self.locales[setting] ?? "en-US"
+      channelLocale = [.call: l, .mic: l]
+    }
+    self.candidates = candidates
     do {
       for (i, id) in candidates.enumerated() {
         phase = .preparing(String(localized: "Getting the speech model ready (\(i + 1) of \(candidates.count))…"))
@@ -198,10 +212,8 @@ final class LiveController {
       let rs = recognizers.filter { $0.key.hasPrefix(channel.rawValue + "|") }.map(\.value)
       return { buffer in for r in rs { r.feed(buffer) } }
     }
-    let tap = CallAudioTap()
-    do { try tap.start(pick, sink: feed(.call)) } catch { LiveDiagnostics.shared.note("tap failed: \(error.localizedDescription)"); throw error }
-    self.tap = tap
-    source = pick.name
+    // The microphone first: its voice processing can change the output device's rate, and the tap reads its format
+    // when it starts.
     if useMic {
       let m = MicCapture()
       do { try m.start(feed(.mic)); mic = m } catch {
@@ -209,6 +221,14 @@ final class LiveController {
         micOff = true; notice = Self.message(error)
       }
     }
+    let tap = CallAudioTap()
+    do { try tap.start(pick, sink: feed(.call)) } catch {
+      LiveDiagnostics.shared.note("tap failed: \(error.localizedDescription)")
+      mic?.stop(); mic = nil
+      throw error
+    }
+    self.tap = tap
+    source = pick.name
   }
 
   // feature: live.meeting
@@ -220,9 +240,10 @@ final class LiveController {
     Task {
       mic?.stop(); tap?.stop()
       for r in recognizers.values { if discard { await r.cancel() } else { await r.finish() } }
+      for (key, r) in recognizers.sorted(by: { $0.key < $1.key }) { LiveDiagnostics.shared.note("recognizer \(key) at the end: \(r.snapshot.line)") }
       // The recognizers' last words arrive on the main actor: let them land, then send what is waiting.
       try? await Task.sleep(for: .milliseconds(300))
-      if language == nil, !discard { decideLanguage(force: true) }
+      if !discard { for c in [LiveChannel.call, .mic] { decideLanguage(c, force: true) } }
       if !discard { for s in segmenter.flush(now: .infinity, force: true) { emit(s) } }
       await drained()
       do {
@@ -253,27 +274,30 @@ final class LiveController {
 
   private var elapsed: Double { startedAt.map { Date().timeIntervalSince($0) } ?? 0 }
 
-  private func heard(_ r: LiveRecognizer.Result, channel: LiveChannel, locale: String) {
+  func heard(_ r: LiveRecognizer.Result, channel: LiveChannel, locale: String) {
     guard listening || phase == .ending else { return }
     let route = LiveRouter.route(channel, dictatingQuestion: inDictation(r.start), micMuted: micOff)
     if route == .question {
       // Only the chosen language's text (both are listening while detecting: take the one leading). Speech from a
       // dictation that has ended (the question was sent) is dropped: it is not part of the call's transcript.
-      guard locale == currentLocale, dictating else { return }
+      guard locale == currentLocale(.mic), dictating else { return }
       question = (questionBase + " " + r.text).trimmingCharacters(in: .whitespaces)
       if r.isFinal { questionBase = question }
       return
     }
     guard case .transcript(let speaker) = route else { return }
-    if r.isFinal { picker.add(locale: locale, text: r.text, confidence: r.confidence) }
+    heardCount[speaker, default: 0] += 1
     let piece = TranscriptPiece(speaker: speaker, text: r.text, start: r.start, end: r.end, lang: String(locale.prefix(2)))
-    if language == nil {
-      if r.isFinal { held[locale, default: []].append(piece) }
-      if locale == currentLocale { partial[speaker] = r.isFinal ? nil : r.text }
-      decideLanguage(force: false)
+    if channelLocale[channel] == nil {
+      if r.isFinal {
+        pickers[channel, default: LanguagePicker(candidates: candidates)].add(locale: locale, text: r.text, confidence: r.confidence)
+        held[channel, default: [:]][locale, default: []].append(piece)
+      }
+      if locale == currentLocale(channel) { partial[speaker] = r.isFinal ? nil : r.text }
+      decideLanguage(channel, force: false)
       return
     }
-    guard locale == currentLocale else { return }
+    guard locale == currentLocale(channel) else { return }
     if r.isFinal {
       partial[speaker] = nil
       for s in segmenter.add(piece) { emit(s) }
@@ -282,33 +306,42 @@ final class LiveController {
     }
   }
 
-  /// The locale whose text is shown: the decided one, else the one leading the detection.
-  private var currentLocale: String {
-    if let language { return Self.locales[language] ?? "en-US" }
-    return picker.mean("ru-RU") > picker.mean("en-US") ? "ru-RU" : "en-US"
+  /// The locale whose text a channel shows: its decided one, else the one leading its detection.
+  func currentLocale(_ channel: LiveChannel) -> String {
+    if let l = channelLocale[channel] { return l }
+    guard let p = pickers[channel], candidates.count > 1 else { return candidates.first ?? "en-US" }
+    return candidates.max { p.mean($0) < p.mean($1) } ?? "en-US"
   }
 
-  private func decideLanguage(force: Bool) {
-    guard language == nil else { return }
-    guard let pick = picker.decision(elapsed: force ? .infinity : elapsed) ?? (force ? currentLocale : nil) else { return }
-    language = String(pick.prefix(2))
-    // The loser stops; the winner's words so far become the transcript.
-    for (key, r) in recognizers where !key.hasSuffix("|" + pick) {
+  /// Decides one channel's language when its words are clear enough (or at once with `force`): its other recognizer
+  /// stops, and its words so far become the transcript. The call's language is the meeting's (sent to the gateway);
+  /// the microphone's counts only while the call has none yet.
+  func decideLanguage(_ channel: LiveChannel, force: Bool) {
+    guard channelLocale[channel] == nil else { return }
+    let picker = pickers[channel] ?? LanguagePicker(candidates: candidates)
+    guard let pick = picker.decision(elapsed: force ? .infinity : elapsed) ?? (force ? currentLocale(channel) : nil) else { return }
+    channelLocale[channel] = pick
+    LiveDiagnostics.shared.note("language decided for \(channel.rawValue): \(pick)\(force ? " (forced)" : "")")
+    for (key, r) in recognizers where key.hasPrefix(channel.rawValue + "|") && !key.hasSuffix("|" + pick) {
       recognizers[key] = nil
       Task { await r.cancel() }
     }
-    let pieces = (held[pick] ?? []).sorted { $0.start < $1.start }
-    held = [:]
-    partial = [:]
+    let pieces = (held[channel]?[pick] ?? []).sorted { $0.start < $1.start }
+    held[channel] = nil
+    partial[channel == .call ? .them : .me] = nil
     for p in pieces { for s in segmenter.add(p) { emit(s) } }
-    let lang = language ?? "auto"
-    Task { await client?.setLanguage(lang) }
+    let code = String(pick.prefix(2))
+    if channel == .call || channelLocale[.call] == nil, language != code {
+      language = code
+      Task { await client?.setLanguage(code) }
+    }
   }
 
   /// Switches the language by hand (EN / RU in the panel).
   func setLanguage(_ code: String) {
     guard listening, code != language, let locale = Self.locales[code], let start = startedAt else { return }
     language = code
+    channelLocale = [.call: locale, .mic: locale]
     held = [:]; partial = [:]
     Task {
       for r in recognizers.values { await r.finish() }
@@ -331,6 +364,7 @@ final class LiveController {
   private func emit(_ s: LiveSegment) {
     if s.speaker == .me && bleed.isEcho(s, alsoWaiting: segmenter.waiting(.them)) { return }
     if s.speaker == .them { bleed.heard(s) }
+    lineCount[s.speaker, default: 0] += 1
     lines.append(s)
     if lines.count > 2000 { lines.removeFirst(lines.count - 2000) }
     outgoing.append(s)
@@ -363,7 +397,7 @@ final class LiveController {
     }
     guard listening else { return }
     let now = elapsed
-    if language == nil { decideLanguage(force: false) }
+    for c in [LiveChannel.call, .mic] { decideLanguage(c, force: false) }
     for s in segmenter.flush(now: now) { emit(s) }
     // The call's sound, every 2 s (CallApps.next): a call app that starts playing later is added, a stalled tap
     // (a new output device) is made again, an app's tap silent while sound plays widens to the whole output. The whole
@@ -376,7 +410,9 @@ final class LiveController {
       let log = LiveDiagnostics.shared
       log.processes(procs, why: "tick")
       if Int(now) % 6 == 0 {
-        log.note("call (\(current.name ?? "whole output")): \(tap.counts.take()); mic: \(mic?.counts.take() ?? "off"); quiet \(Int(hearing.quietFor)) s, stalled \(hearing.stalled), callSilent \(callSilent)")
+        log.note("call (\(current.name ?? "whole output"), format \(Int(tap.tapFormat?.format.sampleRate ?? 0)) Hz): \(tap.counts.take()); mic: \(mic?.counts.take() ?? "off"); quiet \(Int(hearing.quietFor)) s, stalled \(hearing.stalled), callSilent \(callSilent)")
+        for (key, r) in recognizers.sorted(by: { $0.key < $1.key }) { log.note("recognizer \(key): \(r.snapshot.line)") }
+        log.note("transcript: them results=\(heardCount[.them] ?? 0) lines=\(lineCount[.them] ?? 0); me results=\(heardCount[.me] ?? 0) lines=\(lineCount[.me] ?? 0); call language \(channelLocale[.call] ?? "deciding"), mic language \(channelLocale[.mic] ?? "deciding")")
       }
       var next = CallApps.next(current: current, widened: widened, processes: procs, hearing: hearing)
       if next == nil, callSilent, Int(now) % 10 == 0 { next = .everything }

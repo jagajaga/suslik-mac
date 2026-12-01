@@ -165,6 +165,21 @@ import Testing
     for id in ["com.apple.Music", "com.spotify.client", "", "com.apple.WebKit.Networking"] { #expect(CallApps.name(id) == nil, "\(id)") }
   }
 
+  /// The tap's frames arrive at another rate than its format says (the device changed under it): the true rate.
+  @Test func theTapsTrueRateIsMeasured() {
+    // As labelled (small jitter): nothing to correct.
+    #expect(CallApps.trueRate(frames: 46_700 * 4, seconds: 4, claimed: 48_000) == nil)
+    #expect(CallApps.trueRate(frames: 44_100 * 4 + 900, seconds: 4, claimed: 44_100) == nil)
+    // AirPods in headset mode: 24 kHz (or 16 kHz) labelled 48 kHz.
+    #expect(CallApps.trueRate(frames: 24_000 * 4, seconds: 4, claimed: 48_000) == 24_000)
+    #expect(CallApps.trueRate(frames: 15_800 * 4, seconds: 4, claimed: 48_000) == 16_000)
+    // The other way, and 44.1 kHz labelled 48 kHz is within 15 %: left alone.
+    #expect(CallApps.trueRate(frames: 96_000 * 4, seconds: 4, claimed: 48_000) == 96_000)
+    #expect(CallApps.trueRate(frames: 44_100 * 4, seconds: 4, claimed: 48_000) == nil)
+    // Too short to tell.
+    #expect(CallApps.trueRate(frames: 24_000, seconds: 1, claimed: 48_000) == nil)
+  }
+
   /// The running tap is checked every few seconds; the call is never left unheard.
   @Test func theTapFollowsTheCall() {
     let heard = CallApps.Hearing(stalled: false, quietFor: 0)

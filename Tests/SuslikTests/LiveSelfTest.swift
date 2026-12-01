@@ -120,6 +120,118 @@ import Testing
     #expect(!hearing.stalled)
   }
 
+  /// The call channel as Live runs it: four recognizers at once (English and Russian, call and microphone, as while
+  /// the language is detected), the call's fed speech in the tap's own shape (48 kHz stereo float32 interleaved, 512
+  /// frames, through CallAudioTap.copy, about real time), the microphone fed its own silence. The call's English
+  /// recognizer must write the words down ("bar for others, but no recognition", 2026-12-01).
+  @Test func theCallChannelTranscribesTapShapedSound() async throws {
+    guard let dir = Self.dir else { return }
+    let file = try AVAudioFile(forReading: URL(fileURLWithPath: dir).appendingPathComponent("en.aiff"))
+    let tapFormat = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: true))
+    let micFormat = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false))
+    // The file in the tap's shape.
+    let whole = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+    try file.read(into: whole)
+    let conv = try #require(AVAudioConverter(from: file.processingFormat, to: tapFormat))
+    let shaped = try #require(AVAudioPCMBuffer(pcmFormat: tapFormat, frameCapacity: AVAudioFrameCount(Double(whole.frameLength) * 48_000 / file.processingFormat.sampleRate) + 4096))
+    var given = false
+    var err: NSError?
+    conv.convert(to: shaped, error: &err) { _, status in
+      if given { status.pointee = .endOfStream; return nil }
+      given = true; status.pointee = .haveData; return whole
+    }
+    #expect(err == nil && shaped.frameLength > 0)
+
+    let start = Date()
+    var recs: [String: LiveRecognizer] = [:]
+    let results: [String: ResultBox] = ["call|en-US": ResultBox(), "call|ru-RU": ResultBox(), "mic|en-US": ResultBox(), "mic|ru-RU": ResultBox()]
+    for locale in ["en-US", "ru-RU"] {
+      try await LiveRecognizer.prepare(Locale(identifier: locale)) { _ in }
+      for channel in [LiveChannel.call, .mic] {
+        let key = "\(channel.rawValue)|\(locale)"
+        let r = LiveRecognizer(channel: channel, locale: Locale(identifier: locale), callStart: start)
+        let box = results[key]!
+        try await r.start { box.add($0) }
+        recs[key] = r
+      }
+    }
+    let silence = try #require(AVAudioPCMBuffer(pcmFormat: micFormat, frameCapacity: 512))
+    silence.frameLength = 512
+    let bytes = Int(tapFormat.streamDescription.pointee.mBytesPerFrame)
+    var at: AVAudioFrameCount = 0
+    // Two seconds of the call's silence first, then the speech, then two more seconds.
+    let pad = AVAudioFrameCount(96_000)
+    while at < shaped.frameLength + 2 * pad {
+      let chunk = try #require(AVAudioPCMBuffer(pcmFormat: tapFormat, frameCapacity: 512))
+      chunk.frameLength = 512
+      let dst = chunk.audioBufferList.pointee.mBuffers.mData!
+      memset(dst, 0, 512 * bytes)
+      if at >= pad, at - pad < shaped.frameLength {
+        let n = min(512, Int(shaped.frameLength - (at - pad)))
+        memcpy(dst, shaped.audioBufferList.pointee.mBuffers.mData!.advanced(by: Int(at - pad) * bytes), n * bytes)
+      }
+      let copied = try #require(CallAudioTap.copy(chunk.audioBufferList, from: 0, format: tapFormat))
+      for (key, r) in recs { r.feed(key.hasPrefix("call") ? copied : silence) }
+      at += 512
+      try await Task.sleep(nanoseconds: 10_000_000)
+    }
+    for r in recs.values { await r.finish() }
+    for (key, r) in recs.sorted(by: { $0.key < $1.key }) {
+      print("[selftest] \(key): \(r.snapshot.line): \(results[key]!.all.filter(\.isFinal).map(\.text).joined(separator: " "))")
+    }
+    let heard = results["call|en-US"]!.all.filter(\.isFinal).map(\.text).joined(separator: " ").lowercased()
+    #expect(heard.contains("budget"), "the call's English recognizer wrote: \(heard)")
+    #expect(recs["call|en-US"]!.snapshot.errors.isEmpty)
+  }
+
+  /// Speech at 24 kHz labelled 48 kHz (the output device changed its rate under the tap) reaches the recognizer at
+  /// twice its speed: its words still come (measured), but its times are half the real ones, and the other way round
+  /// they run ahead of the call's clock and the segmenter waits for them. Labelled with its true rate (TapFormat's
+  /// correction from CallApps.trueRate) the words and their times are right.
+  @Test func aWrongTapRateBreaksTheTimes() async throws {
+    guard let dir = Self.dir else { return }
+    let file = try AVAudioFile(forReading: URL(fileURLWithPath: dir).appendingPathComponent("en.aiff"))
+    let whole = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+    try file.read(into: whole)
+    let real = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 2, interleaved: true))
+    let conv = try #require(AVAudioConverter(from: file.processingFormat, to: real))
+    let shaped = try #require(AVAudioPCMBuffer(pcmFormat: real, frameCapacity: AVAudioFrameCount(Double(whole.frameLength) * 24_000 / file.processingFormat.sampleRate) + 4096))
+    var given = false
+    var err: NSError?
+    conv.convert(to: shaped, error: &err) { _, status in
+      if given { status.pointee = .endOfStream; return nil }
+      given = true; status.pointee = .haveData; return whole
+    }
+    try await LiveRecognizer.prepare(Locale(identifier: "en-US")) { _ in }
+    let seconds = Double(shaped.frameLength) / 24_000
+    func run(labelled rate: Double) async throws -> (text: String, end: Double) {
+      let label = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 2, interleaved: true))
+      let r = LiveRecognizer(channel: .call, locale: Locale(identifier: "en-US"), callStart: Date())
+      let box = ResultBox()
+      try await r.start { box.add($0) }
+      let bytes = 8
+      var at: AVAudioFrameCount = 0
+      while at < shaped.frameLength {
+        let n = min(512, shaped.frameLength - at)
+        let chunk = try #require(AVAudioPCMBuffer(pcmFormat: label, frameCapacity: 512))
+        chunk.frameLength = n
+        memcpy(chunk.audioBufferList.pointee.mBuffers.mData!, shaped.audioBufferList.pointee.mBuffers.mData!.advanced(by: Int(at) * bytes), Int(n) * bytes)
+        r.feed(chunk)
+        at += n
+      }
+      await r.finish()
+      let text = box.all.filter(\.isFinal).map(\.text).joined(separator: " ")
+      let end = box.all.filter(\.isFinal).map(\.end).max() ?? 0
+      print("[selftest] 24 kHz speech (\(String(format: "%.1f", seconds)) s) labelled \(Int(rate)) Hz: last word ends at \(String(format: "%.1f", end)) s; \(r.snapshot.line): \(text)")
+      return (text.lowercased(), end)
+    }
+    let wrong = try await run(labelled: 48_000)
+    let right = try await run(labelled: CallApps.trueRate(frames: 24_000 * 4, seconds: 4, claimed: 48_000) ?? 48_000)
+    #expect(wrong.end < seconds * 0.6, "labelled at twice its rate, its times are halved")
+    #expect(right.end > seconds * 0.8 && right.end <= seconds + 0.5)
+    #expect(right.text.contains("budget"), "\(right.text)")
+  }
+
   final class ResultCount: @unchecked Sendable {
     private let lock = NSLock()
     private var n = 0
