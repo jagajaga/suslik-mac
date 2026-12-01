@@ -151,6 +151,26 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
     }
   }
 
+  // feature: connect.modules
+  /// A setting the server declares for it (`settings[]`, an instance setting such as GOOGLE_ACTIONS_SEND): a switch is
+  /// drawn as one, its value "true" or "false"; other types are not drawn yet.
+  public struct Setting: Hashable, Sendable, Identifiable {
+    public var key: String
+    public var label: String
+    public var type: String
+    public var value: String
+    public var id: String { key }
+    public var isSwitch: Bool { type == "switch" }
+    public var on: Bool { ["true", "on", "1", "yes"].contains(value.lowercased()) }
+    public init(key: String, label: String, type: String = "switch", value: String) {
+      self.key = key; self.label = label; self.type = type; self.value = value
+    }
+    init?(_ j: J) {
+      guard let key = j["key"].str, !key.isEmpty else { return nil }
+      self.init(key: key, label: j["label"].str ?? key, type: j["type"].string, value: j["value"].str ?? (j["value"].bool.map { $0 ? "true" : "false" } ?? ""))
+    }
+  }
+
   /// Its last fetch, in the server's words ("3 requests to api.ouraring.com").
   public struct Run: Hashable, Sendable {
     public var at: TimeInterval?
@@ -195,17 +215,22 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
   public var summary: ConnectorSummary?
   /// His own connector: the digest of what is installed (`connector.on` signs it).
   public var digest: String
+  /// The settings it declares ([] from an older server).
+  public var settings: [Setting]
+  /// Its switches, drawn on/off in its sheet.
+  public var switches: [Setting] { settings.filter(\.isSwitch) }
 
   public init(id: String, title: String, blurb: String = "", reads: String = "", kind: Kind = .form, state: State = .off, detail: String = "",
               accounts: [Account] = [], multiple: Bool = false, fields: [Field] = [], steps: [String] = [], link: Link? = nil,
               needsKeys: [Connection.NeededKey] = [], source: Source? = nil, auth: [Auth] = [], on: Bool? = nil, memory: Memory? = nil,
-              lastRun: Run? = nil, needsSignin: Bool = false, summary: ConnectorSummary? = nil, digest: String = "") {
+              lastRun: Run? = nil, needsSignin: Bool = false, summary: ConnectorSummary? = nil, digest: String = "",
+              settings: [Setting] = []) {
     let names = Dictionary(needsKeys.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     self.id = id; self.title = title; self.blurb = blurb; self.reads = reads; self.kind = kind; self.state = state
     self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
     self.accounts = accounts; self.multiple = multiple; self.fields = fields; self.steps = steps; self.link = link; self.needsKeys = needsKeys
     self.source = source; self.auth = auth; self.on = on; self.memory = memory; self.lastRun = lastRun; self.needsSignin = needsSignin
-    self.summary = summary; self.digest = digest
+    self.summary = summary; self.digest = digest; self.settings = settings
   }
 
   init?(_ j: J) {
@@ -225,7 +250,8 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
               needsKeys: j["needsKeys"].array.compactMap { k in k["key"].str.map { Connection.NeededKey(key: $0, label: k["label"].string) } },
               source: Source(rawValue: j["source"].string), auth: j["auth"].array.compactMap(Auth.init), on: j["on"].bool,
               memory: Memory(j["memory"]), lastRun: Run(j["lastRun"]), needsSignin: j["needsSignin"].bool ?? false,
-              summary: ConnectorSummary(j["summary"]), digest: j["digest"].string)
+              summary: ConnectorSummary(j["summary"]), digest: j["digest"].string,
+              settings: j["settings"].array.compactMap(Setting.init))
   }
 
   public static func parse(_ d: Data) throws -> MoreConnector {
@@ -346,8 +372,10 @@ public extension SectionsBackend {
   }
 
   /// Sign in with the service's page (oauth2): the address to open in the browser; the server's callback finishes it.
-  func connectorSignInPage(_ id: String) async throws -> URL {
-    let j = try J.parse(try await sectionsData("POST", "api/v1/connect/more/\(Self.moreId(id))/oauth", query: [], body: JSONBody.data([:])))
+  /// [account]: the account it is for, when the page knows (Google Drive from an account's row on the Google page).
+  func connectorSignInPage(_ id: String, account: String? = nil) async throws -> URL {
+    let j = try J.parse(try await sectionsData("POST", "api/v1/connect/more/\(Self.moreId(id))/oauth",
+                                               query: account.map { [URLQueryItem(name: "account", value: $0)] } ?? [], body: JSONBody.data([:])))
     guard let u = j["url"].str.flatMap(URL.init(string:)), u.scheme?.lowercased() == "https" else {
       throw GatewayError(status: 500, message: "The server's answer could not be read")
     }
@@ -357,6 +385,12 @@ public extension SectionsBackend {
   /// Switches [id] off (unsigned: it only takes power away). Turning it on again is a signed `connector.on`.
   func switchConnectorOff(_ id: String) async throws -> MoreConnector {
     try MoreConnector.parse(try await sectionsData("PUT", "api/v1/connect/more/\(Self.moreId(id))", query: [], body: JSONBody.data(["on": false])))
+  }
+
+  /// One of its switches on or off (`PUT /api/v1/connect/ext/:id {settings: {KEY: "true"|"false"}}`): the server writes
+  /// the instance setting and restarts only the service that reads it.
+  func setConnectorSwitch(_ id: String, key: String, on: Bool) async throws {
+    _ = try await sectionsData("PUT", "api/v1/connect/ext/\(Self.moreId(id))", query: [], body: JSONBody.data(["settings": [key: on ? "true" : "false"]]))
   }
 
   /// Its memory on or off (`PUT /api/v1/connect/more/:id {memory}`): on, what it fetched goes into memory under the cap.
@@ -481,13 +515,13 @@ public extension ConnectionsModel {
   /// Sign in with the service's page: the server gives the address, the browser opens it ([open]), the server's
   /// callback finishes it; the page reads the list until it is connected. nil when the server refused.
   @discardableResult
-  func signInPage(_ id: String, open: (URL) -> Void) async -> URL? {
+  func signInPage(_ id: String, account: String? = nil, open: (URL) -> Void) async -> URL? {
     let key = Self.moreKey(id)
     errors[key] = nil
     begin(key)
     defer { end(key) }
     do {
-      let u = try await backend.connectorSignInPage(id)
+      let u = try await backend.connectorSignInPage(id, account: account)
       browsing[id] = Date()
       open(u)
       return u
@@ -524,6 +558,28 @@ public extension ConnectionsModel {
     }
   }
 
+  /// One of a connector's switches ([key]) on or off: shown at once, put back with the server's words when it refuses.
+  func setSwitch(_ id: String, key: String, on: Bool) async {
+    let k = Self.switchKey(id)
+    func at() -> (Int, Int)? {
+      guard let i = list?.more?.connectors.firstIndex(where: { $0.id == id }),
+            let s = list?.more?.connectors[i].settings.firstIndex(where: { $0.key == key }) else { return nil }
+      return (i, s)
+    }
+    guard let (i, s) = at(), let before = list?.more?.connectors[i].settings[s].value else { return }
+    errors[k] = nil
+    list?.more?.connectors[i].settings[s].value = on ? "true" : "false"
+    begin(k)
+    defer { end(k) }
+    do {
+      try await backend.setConnectorSwitch(id, key: key, on: on)
+      await load()
+    } catch {
+      if let (i, s) = at() { list?.more?.connectors[i].settings[s].value = before }
+      errors[k] = ConnectProblem(error).message
+    }
+  }
+
   /// Why a Connect or an Add did not go through. No answer at all (offline, or the server took longer than the
   /// request may: GatewayClient gives these two minutes and a half) is said plainly, not as the network's own words.
   static func slowAnswer(_ error: Error) -> String {
@@ -536,5 +592,6 @@ public extension ConnectionsModel {
   /// Where a connector's errors and work in progress are kept (apart from the six's ids).
   static func moreKey(_ id: String) -> String { "more." + id }
   static func memoryKey(_ id: String) -> String { "memory." + id }
+  static func switchKey(_ id: String) -> String { "switch." + id }
   static let customKey = "custom"
 }

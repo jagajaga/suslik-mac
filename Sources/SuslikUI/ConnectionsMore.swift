@@ -445,6 +445,19 @@ public struct MoreConnectorSheet: View {
         } else {
           status(c)
         }
+        // feature: connect.modules
+        if !c.switches.isEmpty {
+          Divider()
+          ForEach(c.switches) { st in
+            ConnectorSwitchRow(title: st.label, caption: nil, isOn: st.on, working: model.working.contains(ConnectionsModel.switchKey(id)),
+                               disabled: model.offline, probe: "form switch") { on in
+              Task { await model.setSwitch(id, key: st.key, on: on) }
+            }
+          }
+          if let e = model.errors[ConnectionsModel.switchKey(id)] {
+            Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          }
+        }
         if let m = c.memory, c.state != .unavailable {
           Divider()
           ConnectorMemorySwitch(memory: m, working: model.working.contains(ConnectionsModel.memoryKey(id)), probe: "form memory") { on in
@@ -567,7 +580,8 @@ public struct MoreConnectorSheet: View {
       }
       Spacer(minLength: 8)
       // Each account of an older connector has its own Disconnect in Settings ▸ Connections; a framework one is one.
-      if c.source == .catalog { Button("Disconnect…") { disconnecting = true }.disabled(model.offline) }
+      // A row of switches only (Gmail and Calendar for the assistant) has nothing to disconnect.
+      if c.source == .catalog, c.switches.isEmpty || !c.accounts.isEmpty { Button("Disconnect…") { disconnecting = true }.disabled(model.offline) }
     }
     if let r = c.lastRun {
       Text(Self.lastRun(r)).font(.callout).foregroundStyle(r.ok ? SecretsBadge.quietText : SecretsBadge.badText)
@@ -662,6 +676,38 @@ public struct MoreConnectorSheet: View {
   }
 }
 
+// feature: connect.modules
+/// One on/off switch in a connector's sheet, the same for every switch there: its memory and the settings the server
+/// declares as switches (Gmail and Calendar for the assistant: send drafts, invite guests, read mail).
+public struct ConnectorSwitchRow: View {
+  public let title: String
+  public let caption: String?
+  public let isOn: Bool
+  public var working: Bool
+  public var disabled: Bool
+  public var probe: String
+  public let set: (Bool) -> Void
+
+  public init(title: String, caption: String?, isOn: Bool, working: Bool = false, disabled: Bool = false, probe: String, set: @escaping (Bool) -> Void) {
+    self.title = title; self.caption = caption; self.isOn = isOn; self.working = working; self.disabled = disabled; self.probe = probe; self.set = set
+  }
+
+  public var body: some View {
+    HStack(alignment: .center, spacing: 10) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: title).fixedSize(horizontal: false, vertical: true).contrastProbe("\(probe) title")
+        if let caption {
+          Text(verbatim: caption).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("\(probe) caption")
+        }
+      }
+      Spacer(minLength: 8)
+      if working { ProgressView().controlSize(.small) }
+      Toggle(title, isOn: Binding(get: { isOn }, set: set)).labelsHidden().toggleStyle(.switch).disabled(working || disabled)
+    }
+  }
+}
+
 /// "Add to memory": a connector's memory switch in its sheet. Off by default: nothing it fetched goes into memory, or is
 /// spent on, until he turns it on. (On the Memory page a connector is a row like the other sources: ConnectorMemoryText.)
 public struct ConnectorMemorySwitch: View {
@@ -675,17 +721,7 @@ public struct ConnectorMemorySwitch: View {
   }
 
   public var body: some View {
-    HStack(alignment: .center, spacing: 10) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Add to memory").contrastProbe("\(probe) title")
-        Text(Self.words(memory)).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-          .contrastProbe("\(probe) caption")
-      }
-      Spacer(minLength: 8)
-      if working { ProgressView().controlSize(.small) }
-      Toggle(String(localized: "Add to memory"), isOn: Binding(get: { memory.on }, set: set))
-        .labelsHidden().toggleStyle(.switch).disabled(working)
-    }
+    ConnectorSwitchRow(title: String(localized: "Add to memory"), caption: Self.words(memory), isOn: memory.on, working: working, probe: probe, set: set)
   }
 
   /// What its memory holds, or what waits for it.

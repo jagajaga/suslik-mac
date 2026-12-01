@@ -53,6 +53,15 @@ struct DemoMore: Sendable {
                            state: .connected, detail: "Connected: " + EnglishCount.of(23, "tool"), tools: 23, at: now)]
   }
 
+  /// Gmail and Calendar for the assistant, as the server draws it: three switches (instance settings).
+  static let googleAssistant = MoreConnector(
+    id: "google-assistant", title: "Gmail and Calendar for the assistant",
+    blurb: "What the assistant may do in your Gmail and Calendar. It always creates events and drafts; these switches allow more.",
+    kind: .form, state: .connected, detail: "Besides events and drafts: reading and sorting mail.", source: .catalog, on: true,
+    settings: [.init(key: "GOOGLE_MAIL_TOOL", label: "Read and sort my mail (search, archive, mark read)", value: "true"),
+               .init(key: "GOOGLE_ACTIONS_SEND", label: "Send a draft when I ask it to send that message", value: "false"),
+               .init(key: "GOOGLE_ACTIONS_INVITES", label: "Invite guests to events (Google mails them an invitation)", value: "false")])
+
   /// Oura as the demo has it: signed in, its memory on, fetched two hours ago (invented counts).
   static func ouraConnected(_ c: inout MoreConnector, _ now: TimeInterval) {
     c.state = .connected; c.detail = "Connected"; c.on = true; c.needsSignin = false
@@ -120,6 +129,7 @@ struct DemoMore: Sendable {
       "memory": c.memory.map { ["on": $0.on, "episodes": $0.episodes, "ready": $0.ready] as [String: Any] } as Any? ?? NSNull(),
     ]
     if let on = c.on { out["on"] = on }
+    if !c.settings.isEmpty { out["settings"] = c.settings.map { ["key": $0.key, "label": $0.label, "type": $0.type, "value": $0.value] } }
     // Sign in with Oura needs his own Oura application's client (spec §15): until it is set, the keys say so.
     if c.auth.contains(where: { $0.kind == .oauth2 }), c.state != .connected, !clientSet {
       out["needsKeys"] = (oauthKeys[c.id] ?? []).map { ["key": $0.key, "label": $0.label] }
@@ -163,6 +173,15 @@ struct DemoMore: Sendable {
       guard let on = b["on"] as? Bool else { throw err(400, "bad_request", "Send {on: false} or {memory: true|false}") }
       guard !on else { throw err(400, "signed_required", "Turning a connector on is a signed change: connector.on") }
       connectors[i].on = false; connectors[i].detail = "Off"
+      return json(connectors[i], missing)
+    case ("PUT", "ext", 2):
+      guard let i = index(rest[1]) else { throw err(404, "unknown", "No such extension") }
+      guard let set = b["settings"] as? [String: Any], !set.isEmpty else { throw err(400, "bad_request", "Send {settings: {KEY: value}}") }
+      for (k, v) in set {
+        guard let s = connectors[i].settings.firstIndex(where: { $0.key == k }) else { throw err(400, "not_its_setting", "\(k) is not its setting") }
+        guard let v = v as? String, v == "true" || v == "false" else { throw err(400, "bad_value", "\(k) is true or false") }
+        connectors[i].settings[s].value = v
+      }
       return json(connectors[i], missing)
     case ("POST", "more", 3) where rest[2] == "token":
       guard let i = index(rest[1]), connectors[i].auth.contains(where: { $0.kind == .token }) else { throw err(404, "unknown", "No such connector") }

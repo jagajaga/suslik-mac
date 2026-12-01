@@ -74,6 +74,9 @@ public struct GoogleSetup: Hashable, Sendable {
     public var id: String { rawValue }
   }
 
+  /// Google Drive (Docs, Sheets, Slides) for an account: full access, or the older read-only grant.
+  public enum Drive: String, Sendable, Hashable { case full, read }
+
   public struct Account: Hashable, Sendable, Identifiable {
     public var label: String
     public var email: String
@@ -81,11 +84,15 @@ public struct GoogleSetup: Hashable, Sendable {
     public var parts: [Part]?
     public var actions: Bool
     public var triage: Bool
+    /// Google Drive, when granted (nil: not, or a server that does not say).
+    public var drive: Drive?
     /// > 0: linked while the app was in Testing; Google ends the link then.
     public var expiresAt: TimeInterval
     public var id: String { label }
-    public init(label: String, email: String, parts: [Part]? = nil, actions: Bool = false, triage: Bool = false, expiresAt: TimeInterval = 0) {
-      self.label = label; self.email = email; self.parts = parts; self.actions = actions; self.triage = triage; self.expiresAt = expiresAt
+    public init(label: String, email: String, parts: [Part]? = nil, actions: Bool = false, triage: Bool = false, drive: Drive? = nil,
+                expiresAt: TimeInterval = 0) {
+      self.label = label; self.email = email; self.parts = parts; self.actions = actions; self.triage = triage; self.drive = drive
+      self.expiresAt = expiresAt
     }
   }
 
@@ -191,7 +198,8 @@ public struct GoogleSetup: Hashable, Sendable {
       accounts: j["accounts"].array.compactMap { a in
         a["label"].str.map {
           Account(label: $0, email: a["email"].string, parts: a["parts"].v is [Any] ? a["parts"].array.compactMap { $0.str.flatMap(Part.init(rawValue:)) } : nil,
-                  actions: a["actions"].bool ?? false, triage: a["triage"].bool ?? false, expiresAt: a["expiresAt"].double ?? 0)
+                  actions: a["actions"].bool ?? false, triage: a["triage"].bool ?? false, drive: a["drive"].str.flatMap(Drive.init(rawValue:)),
+                  expiresAt: a["expiresAt"].double ?? 0)
         }
       },
       testing: j["testing"].bool ?? false, check: check, login: ConnectLogin(j["login"]),
@@ -284,16 +292,76 @@ public struct GoogleLinkBody: Equatable, Sendable {
   public var parts: [GoogleSetup.Part]
   public var actions: Bool
   public var triage: Bool
+  /// false: Google Drive is given up with this link; nil: not said (the server keeps a full Drive grant).
+  public var drive: Bool?
 
-  public init(label: String, redirectUri: String? = nil, parts: [GoogleSetup.Part] = GoogleSetup.Part.allCases, actions: Bool = false, triage: Bool = false) {
-    self.label = label; self.redirectUri = redirectUri; self.parts = parts; self.actions = actions; self.triage = triage
+  public init(label: String, redirectUri: String? = nil, parts: [GoogleSetup.Part] = GoogleSetup.Part.allCases, actions: Bool = false, triage: Bool = false,
+              drive: Bool? = nil) {
+    self.label = label; self.redirectUri = redirectUri; self.parts = parts; self.actions = actions; self.triage = triage; self.drive = drive
   }
 
   public var json: [String: Any] {
     var o: [String: Any] = ["label": label, "parts": GoogleSetup.Part.allCases.filter(parts.contains).map(\.rawValue), "actions": actions,
                             "triage": triage && parts.contains(.gmail)]
     if let redirectUri { o["redirectUri"] = redirectUri } else { o["via"] = "server" }
+    if let drive { o["drive"] = drive }
     return o
+  }
+}
+
+// feature: connect.google_setup
+/// What a linked account lets Suslik do, one row each on the Google page, with Add and Remove. Gmail, Calendar,
+/// Contacts and drafts are changed by linking the account again with the new set (Google asks exactly what is sent);
+/// Google Drive has its own sign-in (`google-drive` among the connectors) and its own Remove.
+public enum GoogleAccess: String, Sendable, CaseIterable, Identifiable, Hashable {
+  case calendar, contacts, gmail, drafts, drive
+  public var id: String { rawValue }
+
+  public enum State: Sendable, Hashable {
+    case on, off
+    /// Google Drive granted read-only (the older grant): full access is offered.
+    case readOnly
+  }
+
+  /// The Google part it is, for the three that are one.
+  public var part: GoogleSetup.Part? {
+    switch self {
+    case .calendar: .calendar
+    case .contacts: .contacts
+    case .gmail: .gmail
+    case .drafts, .drive: nil
+    }
+  }
+
+  /// Its state for [a]; nil when the server does not know what the account was linked for (link it again to see).
+  public static func state(_ x: GoogleAccess, of a: GoogleSetup.Account) -> State? {
+    switch x {
+    case .drive: return a.drive == .full ? .on : a.drive == .read ? .readOnly : .off
+    case .drafts: return a.parts == nil ? nil : a.actions ? .on : .off
+    default: return a.parts.map { $0.contains(x.part!) ? .on : .off }
+    }
+  }
+
+  /// Why [x] cannot be removed from [a], or nil when it can: an account keeps one of Gmail, Calendar and Contacts.
+  public enum Refusal: Sendable, Hashable { case lastPart }
+  public static func refusal(removing x: GoogleAccess, from a: GoogleSetup.Account) -> Refusal? {
+    guard let p = x.part, let parts = a.parts else { return nil }
+    return parts == [p] ? .lastPart : nil
+  }
+
+  /// The link that adds ([on]) or removes [x] for [a]: everything else as it is. nil for Google Drive (its own sign-in
+  /// and Remove), for an account whose parts are unknown, and for removing its last part.
+  public static func linkBody(_ x: GoogleAccess, on: Bool, for a: GoogleSetup.Account) -> GoogleLinkBody? {
+    guard x != .drive, var parts = a.parts else { return nil }
+    if !on, refusal(removing: x, from: a) != nil { return nil }
+    var actions = a.actions
+    if let p = x.part {
+      if on { if !parts.contains(p) { parts.append(p) } } else { parts.removeAll { $0 == p } }
+    } else {
+      actions = on
+    }
+    let ordered = GoogleSetup.Part.allCases.filter(parts.contains)
+    return GoogleLinkBody(label: a.label, parts: ordered, actions: actions, triage: a.triage && ordered.contains(.gmail))
   }
 }
 
@@ -361,6 +429,8 @@ public final class GoogleSetupFlow {
     case couldNotCheck
     /// Google's answer to Link Account did not come in time.
     case linkTimedOut
+    /// Remove was asked of an account's last Google part.
+    case lastPart(GoogleSetup.Part)
   }
 
   public private(set) var setup: GoogleSetup?
@@ -620,6 +690,10 @@ public final class GoogleSetupFlow {
     guard step == .link, canLink, let s = setup else { return }
     let body = GoogleLinkBody(label: SecretsLabel.normalize(label), parts: GoogleSetup.Part.allCases.filter(parts.contains), actions: actions,
                               triage: triage && parts.contains(.gmail))
+    startLink(body, s)
+  }
+
+  private func startLink(_ body: GoogleLinkBody, _ s: GoogleSetup) {
     linking?.cancel()
     working = true
     let backend = connections.backend
@@ -719,6 +793,44 @@ public final class GoogleSetupFlow {
     adding = true
     if path == nil { path = .external }
     show(.link)
+  }
+
+  // MARK: an account's accesses
+
+  /// Google Drive's connector (its own sign-in and Remove).
+  public static let driveConnector = "google-drive"
+
+  /// Drive's sign-in or Remove under way, or its refusal (`connections.errors[driveKey]`).
+  public var driveKey: String { ConnectionsModel.moreKey(Self.driveConnector) }
+  public var driveWorking: Bool { connections.working.contains(driveKey) }
+
+  /// Whether an access can be changed now (no link or Drive change under way, the server reachable).
+  public var canChangeAccess: Bool { step == .link && !linkRunning && !working && !driveWorking && !offline }
+
+  /// Add or Remove [x] for the account [label] (Remove after his yes): Gmail, Calendar, Contacts and drafts link the
+  /// account again with the new set; Google Drive opens its own sign-in, or is removed on the server.
+  public func change(_ x: GoogleAccess, on: Bool, account label: String) async {
+    guard canChangeAccess, let s = setup, let a = s.accounts.first(where: { $0.label == label }) else { return }
+    problem = nil
+    connections.errors[driveKey] = nil
+    if !on, let p = x.part, GoogleAccess.refusal(removing: x, from: a) != nil { problem = .lastPart(p); return }
+    if x == .drive {
+      if on {
+        guard await connections.signInPage(Self.driveConnector, account: label, open: open) != nil else { return }
+      } else {
+        await connections.disconnectMore(Self.driveConnector, account: label)
+      }
+      await reload()
+      return
+    }
+    guard let body = GoogleAccess.linkBody(x, on: on, for: a) else { return }
+    connections.clearLogin("google")
+    consent = nil
+    relinking = label
+    self.label = label
+    parts = Set(body.parts); actions = body.actions; triage = body.triage
+    adding = false
+    startLink(body, s)
   }
 
   /// Back from the browser (the app came to the front): what changed meanwhile.

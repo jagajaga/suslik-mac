@@ -121,6 +121,8 @@ public struct GoogleSetupSheet: View {
   }
 
   @State private var path: GoogleSetup.Path = .personal
+  /// The access whose Remove waits for his yes.
+  @State private var removing: Removing?
 
   /// The step's one button at the bottom and whether it can be pressed: Next where Suslik checked the step, Done where
   /// only he can see it (the check at the end shows it), Save and Link Account where the step is that.
@@ -399,21 +401,81 @@ public struct GoogleSetupSheet: View {
   }
 
   private func linked(_ accounts: [GoogleSetup.Account]) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 12) {
       ForEach(accounts) { a in
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          SecretsBadge(text: String(localized: "Linked"), tone: a.expiresAt > 0 ? .warn : .good, probe: "linked \(a.label)")
-          Text(a.email.isEmpty ? a.label : a.email).textSelection(.enabled).lineLimit(1)
-          Text(verbatim: a.label).font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("linked label")
-          Spacer(minLength: 4)
-          if let parts = a.parts {
-            Text(parts.map(Self.name).formatted(.list(type: .and))).font(.caption).foregroundStyle(SecretsBadge.quietText).lineLimit(1)
-              .contrastProbe("linked parts")
+        VStack(alignment: .leading, spacing: 4) {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            SecretsBadge(text: String(localized: "Linked"), tone: a.expiresAt > 0 ? .warn : .good, probe: "linked \(a.label)")
+            Text(a.email.isEmpty ? a.label : a.email).fontWeight(.semibold).textSelection(.enabled).lineLimit(1)
+            Text(verbatim: a.label).font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("linked label")
+            Spacer(minLength: 4)
           }
+          accesses(a)
         }
       }
+      if flow.driveWorking { ProgressView().controlSize(.small) }
+      if let e = m.errors[flow.driveKey] {
+        Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
+    }
+    .confirmationDialog(Text(removing.map { "Remove \(Self.name($0.access)) from \($0.email)?" } ?? ""),
+                        isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+      Button("Remove", role: .destructive) {
+        guard let r = removing else { return }
+        Task { await flow.change(r.access, on: false, account: r.label) }
+      }
+    } message: {
+      if let r = removing { Text(Self.removeNote(r.access)) }
     }
   }
+
+  // feature: connect.google_setup
+  /// What the account lets Suslik do, a row each: its state, and Add or Remove (Remove asks first; the last of Gmail,
+  /// Calendar and Contacts says why it stays). Unknown (linked before the server kept it): Link Again shows it.
+  @ViewBuilder private func accesses(_ a: GoogleSetup.Account) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if a.parts == nil {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text("What this account allows is not known. Link it again to see.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("access unknown")
+          Spacer(minLength: 4)
+          Button("Link Again") { flow.relink(a.label) }.controlSize(.small).disabled(!flow.canChangeAccess)
+        }
+      }
+      ForEach(GoogleAccess.allCases) { x in
+        if let state = GoogleAccess.state(x, of: a) { accessRow(x, state, a) }
+      }
+    }
+    .padding(.leading, 12)
+  }
+
+  private func accessRow(_ x: GoogleAccess, _ state: GoogleAccess.State, _ a: GoogleSetup.Account) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text(Self.name(x)).fixedSize(horizontal: false, vertical: true).frame(width: 200, alignment: .leading)
+      switch state {
+      case .on: SecretsBadge(text: String(localized: "Allowed"), tone: .good, probe: "access \(x.rawValue)")
+      case .off: SecretsBadge(text: String(localized: "Not allowed"), tone: .off, probe: "access \(x.rawValue) off")
+      case .readOnly: SecretsBadge(text: String(localized: "Read only"), tone: .warn, probe: "access \(x.rawValue) read")
+      }
+      Spacer(minLength: 4)
+      if state == .readOnly {
+        Button("Allow Full Access") { Task { await flow.change(x, on: true, account: a.label) } }.controlSize(.small)
+      }
+      if state == .off {
+        Button("Add") { Task { await flow.change(x, on: true, account: a.label) } }.controlSize(.small)
+      } else {
+        Button("Remove…") {
+          // The last Google part is not removed: the flow says why instead of asking.
+          if GoogleAccess.refusal(removing: x, from: a) != nil { Task { await flow.change(x, on: false, account: a.label) } }
+          else { removing = Removing(access: x, label: a.label, email: a.email.isEmpty ? a.label : a.email) }
+        }
+        .controlSize(.small)
+      }
+    }
+    .disabled(!flow.canChangeAccess)
+  }
+
+  struct Removing: Equatable { let access: GoogleAccess; let label: String; let email: String }
 
   // MARK: check
 
@@ -513,6 +575,22 @@ public struct GoogleSetupSheet: View {
     }
   }
 
+  static func name(_ x: GoogleAccess) -> String {
+    switch x {
+    case .calendar: String(localized: "Calendar")
+    case .contacts: String(localized: "Contacts")
+    case .gmail: String(localized: "Gmail (read)")
+    case .drafts: String(localized: "Gmail drafts and events")
+    case .drive: String(localized: "Google Drive")
+    }
+  }
+
+  /// What Remove does, in the question before it.
+  static func removeNote(_ x: GoogleAccess) -> String {
+    x == .drive ? String(localized: "Suslik stops using this account's Drive. What it already remembers stays. You can add it again anytime.")
+      : String(localized: "Google's page opens to link this account again without it. What Suslik already remembers stays.")
+  }
+
   static func count(_ p: GoogleSetup.Part, _ n: Int) -> String {
     switch p {
     case .gmail: String(localized: "\(n) mails")
@@ -528,6 +606,7 @@ public struct GoogleSetupSheet: View {
     case .refused(let m): m.isEmpty ? String(localized: "Your server did not take it. Try again.") : KeyNames.words(in: m)
     case .couldNotCheck: String(localized: "Could not check; try again.")
     case .linkTimedOut: String(localized: "Google's answer did not arrive. Link again.")
+    case .lastPart(let p): String(localized: "\(name(p)) stays: an account is linked for at least one of Gmail, Calendar and Contacts. Add another first.")
     }
   }
 }
@@ -613,6 +692,33 @@ public enum GoogleSetupPictures {
     i.value = id; sec.value = "GOCSPX-right"
     await mac.saveClient(id: i, secret: sec)
     add("20-set-up-mac", mac)
+    out += await accessShots()
+    return out
+  }
+
+  // feature: connect.google_setup
+  /// The Google page's accesses: two accounts (one with full Drive and drafts, one with read-only Drive and Calendar
+  /// only), an account linked before the server kept its parts, and the last part refused.
+  public static func accessShots() async -> [Shot] {
+    var out: [Shot] = []
+    func demo(unknown: Bool = false) async -> DemoBackend {
+      let d = DemoBackend(wordDelay: 0)
+      await d.demoGoogleSetup(fresh: false, path: "external", accounts: ["personal", "work"], drive: ["personal": "full", "work": "read"],
+                              parts: ["work": ["calendar"]], actions: ["personal"], partsUnknown: unknown ? ["work"] : [])
+      return d
+    }
+    out.append(Shot(name: "21-accesses", view: AnyView(GoogleSetupSheet(flow: await flow(await demo(), start: .link), typed: nil))))
+    out.append(Shot(name: "22-accesses-unknown", view: AnyView(GoogleSetupSheet(flow: await flow(await demo(unknown: true), start: .link), typed: nil))))
+    let last = await flow(await demo(), start: .link)
+    await last.change(.calendar, on: false, account: "work")
+    out.append(Shot(name: "23-accesses-last-part", view: AnyView(GoogleSetupSheet(flow: last, typed: nil))))
+    // Gmail and Calendar for the assistant: the server's row with its three switches (one on, two off).
+    let d = DemoBackend(wordDelay: 0)
+    await d.demoGoogleSetup(fresh: false, accounts: ["personal"])
+    await d.demoGoogleAssistant()
+    let m = ConnectionsModel(backend: d, fast: 60, slow: 60)
+    await m.load()
+    out.append(Shot(name: "24-assistant-switches", view: AnyView(MoreConnectorSheet(id: "google-assistant", model: m, close: {}))))
     return out
   }
 

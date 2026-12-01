@@ -53,4 +53,20 @@ import Testing
       MemoryImportFeed.shared.show(nil)
     }
   }
+
+  /// The Google page's accesses and the assistant's Gmail and Calendar switches, light and dark, at two widths each
+  /// (feature: connect.google_setup, connect.modules).
+  @Test func accessPictures() async throws {
+    guard let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] else { return }
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+      for width in [540, 680] as [CGFloat] {
+        for s in await GoogleSetupPictures.accessShots() {
+          let h = max(200, ceil(NSHostingView(rootView: s.view.frame(width: width)).fittingSize.height))
+          try Offscreen.write(await Offscreen.draw(s.view.frame(maxHeight: .infinity, alignment: .top), size: NSSize(width: width, height: h), look: look, settle: 0.6),
+                              "\(dir)/google-\(s.name)-\(Int(width))-\(name).png")
+        }
+      }
+    }
+  }
 }

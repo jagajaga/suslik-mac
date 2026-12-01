@@ -5,7 +5,11 @@ import Foundation
 /// gateway computes it, the redirect check and the live check without Google, and "Link account" answered by itself a
 /// few looks after the consent page opened (the demo has no Google account to approve with).
 struct DemoGoogleSetup: @unchecked Sendable {
-  struct Notes: Sendable { var parts: [String]; var actions: Bool; var triage: Bool; var linkedAt: TimeInterval; var expiresAt: TimeInterval = 0 }
+  struct Notes: Sendable {
+    var parts: [String]; var actions: Bool; var triage: Bool; var linkedAt: TimeInterval; var expiresAt: TimeInterval = 0
+    /// Google Drive: "full", "read" or nil.
+    var drive: String? = nil
+  }
 
   /// The client's path and type, once the demo's client is saved ("" before).
   var path = ""
@@ -43,7 +47,7 @@ struct DemoGoogleSetup: @unchecked Sendable {
       let label = a["label"] ?? ""
       let n = notes[label]
       return ["label": label, "email": a["email"] ?? "", "parts": n.map { $0.parts as Any } ?? NSNull(), "actions": n?.actions ?? false,
-              "triage": n?.triage ?? false, "linkedAt": n?.linkedAt ?? 0, "expiresAt": n?.expiresAt ?? 0]
+              "triage": n?.triage ?? false, "drive": n?.drive ?? NSNull(), "linkedAt": n?.linkedAt ?? 0, "expiresAt": n?.expiresAt ?? 0]
     }
     let newest = notes.values.map(\.linkedAt).max() ?? 0
     let testingNow = notes.values.contains { $0.expiresAt > 0 }
@@ -92,6 +96,29 @@ struct DemoGoogleSetup: @unchecked Sendable {
 }
 
 extension DemoConnections {
+  /// Google Drive's connector (`api/v1/connect/more/google-drive`): its sign-in answers at once for the account asked
+  /// (the demo has no Google), its Remove gives Drive up for one account.
+  mutating func googleDriveRoute(_ method: String, _ rest: [String], query: [URLQueryItem]) throws -> [String: Any]? {
+    guard rest.count >= 2, rest[0] == "more", rest[1] == "google-drive", let gi = index("google") else { return nil }
+    let asked = query.first { $0.name == "account" }?.value
+    let labels = items[gi].accounts.compactMap { $0["label"] }
+    switch (method, rest.count) {
+    case ("POST", 3) where rest[2] == "oauth":
+      guard let label = asked ?? labels.first(where: { google.notes[$0]?.drive != "full" }), google.notes[label] != nil else {
+        throw err(400, "bad_request", "Link a Google account first")
+      }
+      google.notes[label]?.drive = "full"
+      return ["url": "https://accounts.google.com/o/oauth2/v2/auth?state=demo-drive"]
+    case ("DELETE", 2):
+      for l in labels where asked == nil || l == asked { google.notes[l]?.drive = nil }
+    default: return nil
+    }
+    let with = labels.filter { google.notes[$0]?.drive != nil }
+    return ["id": "google-drive", "title": "Google Drive (Docs, Sheets, Slides)", "kind": "oauth2", "state": with.isEmpty ? "off" : "connected",
+            "detail": with.isEmpty ? "Not connected" : "Connected: " + with.joined(separator: ", "),
+            "accounts": with.map { ["label": $0, "name": $0] }, "multiple": true, "auth": [["kind": "oauth2", "label": "Sign in with Google"]]]
+  }
+
   /// The Google setup's routes (`api/v1/connect/google/setup|redirects|check`).
   mutating func googleSetupRoute(_ method: String, _ what: String, _ missing: (String) -> Bool, _ t: TimeInterval) throws -> Data? {
     guard let i = index("google") else { return nil }
@@ -115,7 +142,8 @@ extension DemoBackend {
   /// For the captures and tests: the Google setup in a known state. `fresh`: no client and no account (a new server);
   /// else the client saved on [path], with [accounts] linked.
   public func demoGoogleSetup(fresh: Bool, path: String = "personal", accounts: [String] = [], redirectMissing: Bool = false,
-                              testing: Bool = false, calendarOff: Bool = false, checked: Bool = false) {
+                              testing: Bool = false, calendarOff: Bool = false, checked: Bool = false,
+                              drive: [String: String] = [:], parts: [String: [String]] = [:], actions: [String] = [], partsUnknown: [String] = []) {
     let now = Date().timeIntervalSince1970
     var g = DemoGoogleSetup()
     g.path = fresh ? "" : path
@@ -133,6 +161,10 @@ extension DemoBackend {
     let emails = ["personal": "alex@example.com", "work": "alex@northwind.example"]
     account.connect.items[gi].accounts = accounts.map { ["label": $0, "email": emails[$0] ?? "alex+\($0)@example.com"] }
     for a in accounts { g.notes[a] = .init(parts: ["gmail", "calendar", "contacts"], actions: false, triage: false, linkedAt: now - 60, expiresAt: testing ? now + 6 * 86_400 : 0) }
+    for (a, d) in drive where g.notes[a] != nil { g.notes[a]?.drive = d }
+    for a in actions where g.notes[a] != nil { g.notes[a]?.actions = true }
+    for a in partsUnknown { g.notes[a] = nil }
+    for (a, p) in parts where g.notes[a] != nil { g.notes[a]?.parts = p }
     account.connect.items[gi].state = accounts.isEmpty ? (fresh ? "needs_keys" : "ready") : "connected"
     account.connect.items[gi].detail = accounts.isEmpty ? (fresh ? "Needs your Google OAuth client (Settings ▸ Secrets)" : "On; not signed in yet")
       : "Connected: " + account.connect.items[gi].accounts.compactMap { $0["email"] }.joined(separator: ", ")
