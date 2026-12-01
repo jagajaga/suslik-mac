@@ -57,6 +57,26 @@ struct SettingsScreen: View {
 
 enum SettingsPage: Hashable { case connections, devices, updates }
 
+/// A suslik://settings/<page> link, read as the Mac's SettingsTab(page:) reads it: the page the iPhone has, and the
+/// connection to show for ext-<id>, connector-<id> and connections-<id>. Pages the iPhone does not have yet (secrets,
+/// notifications, …) open Settings itself.
+struct SettingsRequest: Hashable {
+  let page: String?
+  var settingsPage: SettingsPage? {
+    switch page?.lowercased() {
+    case "connections", "connect": .connections
+    case let p? where p.hasPrefix("ext-") || p.hasPrefix("connector-") || p.hasPrefix("connections-"): .connections
+    case "devices": .devices
+    case "updates": .updates
+    default: nil
+    }
+  }
+  var connection: String? {
+    guard let p = page?.lowercased(), settingsPage == .connections, let dash = p.firstIndex(of: "-") else { return nil }
+    return String(p[p.index(after: dash)...])
+  }
+}
+
 // feature: auth.devices
 // iOS only: the account's signed-in devices in an iOS list (the Mac's Devices tab is its Settings window's).
 struct DevicesScreen: View {

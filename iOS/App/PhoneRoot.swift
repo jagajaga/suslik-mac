@@ -29,11 +29,13 @@ struct PhoneRoot: View {
     let screen = PhoneLaunch.current.screen ?? ""
     _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" ? .meetings : .chats)
     let connections = screen == "connections" || screen == "google-setup"
-    let place = PhonePlace(rawValue: connections ? "settings" : screen)
+    let place = PhonePlace(rawValue: connections ? "settings" : screen == "note" ? "notes" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
     if connections { path.append(SettingsPage.connections) }
+    // The captures' note page: the demo's note with a table (feature: notes).
+    if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }
     _menuPath = State(initialValue: path)
   }
 
@@ -76,6 +78,18 @@ struct PhoneRoot: View {
     .alert("Can't open this file", isPresented: Binding(get: { model.openProblem != nil }, set: { if !$0 { model.openProblem = nil } })) {
       Button("OK") { model.openProblem = nil }
     } message: { Text(model.openProblem ?? "") }
+    .sheet(item: Binding(get: { menu ? nil : model.noteRequest }, set: { model.noteRequest = $0 })) { r in
+      NoteSheet(store: store, request: r)
+    }
+    .onChange(of: model.settingsRequest) { _, r in
+      guard let r else { return }
+      model.settingsRequest = nil
+      if let id = r.connection { ConnectionFocus.shared.id = id }
+      var p = NavigationPath()
+      p.append(PhonePlace.settings)
+      if let page = r.settingsPage { p.append(page) }
+      menuPath = p; menu = true
+    }
     .onChange(of: model.chatRequest) { _, id in
       guard let id else { return }
       model.chatRequest = nil; menu = false; tab = .chats; chatPath = [id]
@@ -194,6 +208,9 @@ struct PhoneMenu: View {
         ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
       }
       .navigationDestination(for: PhonePlace.self) { p in destination(p) }
+      // feature: notes
+      .navigationDestination(for: NoteFolder.self) { f in NoteFolderScreen(store: store, folder: f) }
+      .navigationDestination(for: NoteTarget.self) { t in NoteScreen(store: store, target: t) { path.append($0) } }
     }
   }
 
@@ -218,7 +235,8 @@ struct PhoneMenu: View {
     case .inbox: InboxScreen(store: store)
     case .favourites: FavouritesScreen(store: store)
     case .settings: SettingsScreen(model: model, store: store)
-    case .people, .graphs, .notes: ComingScreen(place: p)
+    case .notes: NotesScreen(store: store)
+    case .people, .graphs: ComingScreen(place: p)
     }
   }
 }
@@ -249,7 +267,7 @@ extension PhonePlace {
   }
 
   /// Built on the iPhone yet (the rest say so, and where they are meanwhile).
-  var onIPhone: Bool { ![.people, .graphs, .notes].contains(self) }
+  var onIPhone: Bool { ![.people, .graphs].contains(self) }
 }
 
 // iOS only: a place the iPhone does not have yet, saying so (the menu lists every place Android has).

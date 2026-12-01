@@ -272,7 +272,7 @@ public actor DemoSections {
         def scale(values: list[float], factor: float) -> list[float]
         ```
         """, t - 50_000, nil, nil),
-      "Projects/Notes on item 2.md": ("# Notes on item 2\n\n1. Pick the items we use most\n2. Try each one on a sample\n3. Publish what worked and what did not\n\nOwner: [[Marcus Fairweather]].\n", t - 30_000, nil, nil),
+      "Projects/Notes on item 2.md": ("# Notes on item 2\n\n1. Pick the items we use most\n2. Try each one on a sample\n3. Publish what worked and what did not\n\n| Item | Owner | State |\n|---|---|---|\n| Part 1 | [[Marcus Fairweather]] | **Done** |\n| Part 2 | [[Jan Novak]] | In progress |\n| Part 3 | Tobias | Not started |\n\nOwner: [[Marcus Fairweather]].\n", t - 30_000, nil, nil),
       "Real Meetings/\(DemoSections.day(ago(days: 5, hour: 15)))/15-00 Kick-off meeting.md": ("""
         # Kick-off meeting
 

@@ -21,6 +21,29 @@ import SuslikKit
     #expect(m.pendingPair?.host == "example.com")
   }
 
+  /// suslik://settings/<page> from a chat card (feature: deeplinks): the page the iPhone has, at the connection's row.
+  @Test func settingsLinksOpenTheirPage() {
+    #expect(SettingsRequest(page: "ext-google-drive").settingsPage == .connections)
+    #expect(SettingsRequest(page: "ext-google-drive").connection == "google-drive")
+    #expect(SettingsRequest(page: "connections-telegram").connection == "telegram")
+    #expect(SettingsRequest(page: "connections").connection == nil)
+    #expect(SettingsRequest(page: "Updates").settingsPage == .updates)
+    #expect(SettingsRequest(page: "devices").settingsPage == .devices)
+    #expect(SettingsRequest(page: "secrets-key-OPENAI_API_KEY").settingsPage == nil)
+    #expect(SettingsRequest(page: nil).settingsPage == nil)
+  }
+
+  /// A vault note link from a reply opens the note viewer (feature: notes), not Quick Look.
+  @Test func aNoteLinkOpensTheViewer() async throws {
+    let m = PhoneModel()
+    m.openDemo()
+    m.handle(URL(string: "suslik://note/Projects/Notes%20on%20item%202.md")!)
+    #expect(m.noteRequest?.target == .vault("Projects/Notes on item 2.md"))
+    #expect(m.opening == nil)
+    m.handle(URL(string: "suslik://settings/updates")!)
+    #expect(m.settingsRequest?.settingsPage == .updates)
+  }
+
   @Test func otherLinksAreIgnored() {
     let m = PhoneModel()
     m.handle(URL(string: "https://example.com/somewhere")!)

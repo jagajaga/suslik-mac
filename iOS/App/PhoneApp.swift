@@ -151,6 +151,10 @@ final class PhoneModel: SignInModel {
   var openProblem: String?
   /// A chat a link opened (PhoneRoot shows it in Chats).
   var chatRequest: Int64?
+  /// A vault note a link opened (PhoneRoot shows it in a sheet).
+  var noteRequest: NoteRequest?
+  /// A Settings page a link opened (PhoneRoot shows it in the menu).
+  var settingsRequest: SettingsRequest?
 
   /// A suslik:// or https://…/pair link: opened from outside (the camera, Safari, Messages) or tapped in the app
   /// (Platform.open). A workspace file opens here in Quick Look (CSV as a table), downloaded once into the cache it
@@ -163,8 +167,12 @@ final class PhoneModel: SignInModel {
     guard let store else { return }
     switch SuslikLink(url) {
     case .workspace(let p)?: openDocument(.workspace(p), backend: store.backend)
-    case .note(let p)?: openDocument(.vault(p), backend: store.backend)
+    // A vault note opens in the note viewer (feature: notes); the assistant's workspace files in Quick Look.
+    case .note(let p)?: noteRequest = NoteRequest(target: .vault(p))
     case .chat(let id, _)?: chatRequest = id
+    // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu
+    // (feature: deeplinks). google-setup is handled above.
+    case .settings(let page)? where page?.lowercased() != "google-setup": settingsRequest = SettingsRequest(page: page)
     default: break
     }
   }
