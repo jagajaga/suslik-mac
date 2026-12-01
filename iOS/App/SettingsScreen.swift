@@ -2,7 +2,7 @@ import SwiftUI
 import SuslikKit
 import SuslikUI
 
-// feature: settings.root
+// feature: settings
 // iOS only: the iPhone's Settings list (the Mac's Settings is a window with tabs). Each page in it is the shared one
 // (ConnectionsSettings, SecretsSettings, UpdatesSettings) or the kit's data in a standard iOS list (devices).
 struct SettingsScreen: View {
@@ -98,7 +98,7 @@ struct SettingsRequest: Hashable {
   }
 }
 
-// feature: auth.devices
+// feature: settings.devices
 // iOS only: the account's signed-in devices in an iOS list (the Mac's Devices tab is its Settings window's).
 struct DevicesScreen: View {
   let backend: Backend

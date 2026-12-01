@@ -588,6 +588,7 @@ struct LiveRoomScreen: View {
     .safeAreaBar(edge: .bottom) { askBar }
   }
 
+  // feature: live.ask
   private var askBar: some View {
     HStack(spacing: 8) {
       TextField("Ask about the meeting", text: $live.question, axis: .vertical)

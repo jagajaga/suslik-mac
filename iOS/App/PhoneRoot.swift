@@ -48,6 +48,8 @@ struct PhoneRoot: View {
 
   var body: some View {
     let _ = LaunchTiming.mark("root")
+    // feature: look.glass
+    // iOS 26's own Liquid Glass tab bar and navigation bars: the system's look, nothing drawn over it.
     TabView(selection: $tab) {
       Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: PhoneTab.chats) {
         NavigationStack(path: $chatPath) {

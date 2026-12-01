@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prints the features one Suslik app has and the other lacks (from the vendored features.yml).
-#   scripts/parity-report [android|mac]      both platforms when no argument
+# Prints, per Suslik app, the features another app has and it lacks (from the vendored features.yml).
+#   scripts/parity-report [android|mac|ios]      every platform when no argument
 # For the current registry instead: scripts/sync-features.sh first, or run it in the suslik/ folder of jagajaga/suslik.
 set -u
 cd "$(dirname "$0")/.."

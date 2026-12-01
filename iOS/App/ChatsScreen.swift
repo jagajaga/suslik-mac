@@ -139,7 +139,7 @@ struct ChatsScreen: View {
       Button("Delete", role: .destructive) { if let c = deleting { Task { await store.deleteChat(c.id) } }; deleting = nil }
     } message: { Text("It is deleted on every device.") }
     .toolbar {
-      // feature: chats.folders
+      // feature: chats.folders, chats.folders.shortcuts
       // The title is the folder's; this menu picks another (a title menu shows no mark on a large title: nothing said
       // it could be tapped).
       if !archived, !store.folders.isEmpty { ToolbarItem(placement: .topBarTrailing) {

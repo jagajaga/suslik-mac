@@ -177,14 +177,16 @@ SUSLIK_TOKEN_FILE=~/.suslik-owner-token swift run SuslikCheck --readonly   # own
 
 ## Same features as the Android app
 
-**A feature lands on both apps, or the registry says why not.** The registry is `suslik/features.yml` in
+**A feature lands on every app (Android, Mac, iPhone), or the registry says why not.** The registry is `suslik/features.yml` in
 jagajaga/suslik, next to the server (not public yet; rules: its `suslik/docs/FEATURES.md`); this repo keeps a copy
 (`features.yml`, `scripts/features.py`) so CI and outside contributors work without it.
 
 - Mark the code that implements a feature with a comment `// feature: <id>` (the id from `features.yml`).
-- `scripts/check-features.sh` (CI) fails when a feature that is done/partial here has no marker, a marker names an
-  unknown id or one the registry does not list as done/partial here, or a feature is done on one app and `missing`
-  on the other without `deferred: <reason>`.
+- `scripts/check-features.sh` (CI) checks the Mac app (`Sources`) and the iPhone app (`iOS/App` plus the shared
+  `Sources/SuslikUI` and `Sources/SuslikKit`, where a marker serves either Apple app). It fails when a feature that is
+  done/partial on that app has no marker, a marker names an unknown id or one the registry does not list as
+  done/partial there, or a feature is `missing` on an app while another has it, without `<app>_deferred: <work item>`
+  or `<app>_by_design: <reason>`. Set `ios: done` only when the iPhone really shows it.
 - New or changed feature: update `suslik/features.yml` in jagajaga/suslik first, then `scripts/sync-features.sh` here
   (`SUSLIK_SERVER_DIR=<jagajaga/suslik checkout>` to sync from a local branch), add the markers, commit both.
 - `scripts/parity-report` prints what each app lacks.
@@ -196,9 +198,9 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 |---|---|
 | done | 127 |
 | partial | 3 |
-| missing | 2 |
+| missing | 3 |
 
-132 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`.
+133 features in the registry. Missing here, present on the Android app: `connect.extensions`, `live.companion`, `live.room`.
 <!-- /generated:features -->
 
 ## Docs follow the code

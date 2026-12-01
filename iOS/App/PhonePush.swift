@@ -58,6 +58,7 @@ final class PhonePush: NSObject, UNUserNotificationCenterDelegate {
   func install() {
     let center = UNUserNotificationCenter.current()
     center.delegate = self
+    // feature: notify.actions
     let reply = UNTextInputNotificationAction(identifier: "reply", title: String(localized: "Reply"), options: [],
                                               textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: String(localized: "Message"))
     let read = UNNotificationAction(identifier: "read", title: String(localized: "Mark as Read"), options: [])

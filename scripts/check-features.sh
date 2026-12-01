@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Guard: this app and the other Suslik app have the same features, or the registry says why not.
+# Guard: the Mac and iPhone apps have the same features as the Android app, or the registry says why not.
 # Checks the vendored registry (features.yml, from jagajaga/suslik suslik/) against this repo's `// feature: <id>`
-# markers (scripts/features.py check), then tells whether the vendored copy is behind jagajaga/suslik's main.
+# markers (scripts/features.py check), once for the Mac app (Sources) and once for the iPhone app (iOS/App and the
+# shared Sources/SuslikUI and Sources/SuslikKit), then tells whether the vendored copy is behind jagajaga/suslik's main.
 #   scripts/check-features.sh     exit 1 with ::error:: lines when a rule breaks (see features.yml's header)
 # SUSLIK_FEATURES_STRICT=1 also fails when the vendored copy differs from jagajaga/suslik's main (default: warning).
 set -u
 cd "$(dirname "$0")/.."
-PLATFORM=mac
-python3 scripts/features.py check --platform "$PLATFORM" --registry features.yml; rc=$?
+rc=0
+for PLATFORM in mac ios; do
+  python3 scripts/features.py check --platform "$PLATFORM" --registry features.yml || rc=1
+done
 scripts/sync-features.sh --check >/tmp/sync-features.$$ 2>&1; s=$?
 case $s in
   0) cat /tmp/sync-features.$$ ;;

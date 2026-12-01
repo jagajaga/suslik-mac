@@ -105,7 +105,9 @@ through the system, signatures and hashes only, all exempt.
 
 ## Parity with the Android app
 
-From the feature registry (`features.yml`, the features Android has): ✅ done on iPhone, ◐ partly, ☐ not yet.
+The feature registry (`features.yml`) has the iPhone's own column, `ios:`, checked by `scripts/check-features.sh`
+(`features.py check --platform ios`); `scripts/parity-report ios` lists what the iPhone lacks and why. The list
+below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet.
 
 **Account and chats**
 - ✅ `auth.sign_in` sign in (server, user, password, code); demo · ✅ pairing links (`suslik://pair`, landing link) with the question first

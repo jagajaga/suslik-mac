@@ -22,6 +22,7 @@ struct ChatScreen: View {
   @State private var choosingFiles = false
   /// The first reply he had not read when the chat opened: "New Messages" above it, and the chat opens there
   /// (feature: chat.reading_position).
+  // feature: chat.reading_position
   @State private var firstUnread: Int64?
 
   private var chat: Chat? { store.chat(chatId) }
@@ -269,6 +270,7 @@ struct MessageRow: View {
 
   /// The message's menu (the Mac's is its AppKit list's): Copy, and Continue in New Chat.
   @ViewBuilder private var menu: some View {
+    // feature: chat.message_actions
     Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) }
     // feature: chats.new_thread
     // This message and what follows it, in a new chat that opens once the server has made it (offline: says so).
@@ -327,8 +329,11 @@ struct PhoneMarkdown: View {
   let text: String
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
+      // feature: chat.code, chat.tables, chat.long_messages
+      // Every block of a reply, however long, in one message: code wrapped in monospace, tables drawn (no viewers yet).
       ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, b in block(b) }
     }
+    // feature: chat.selection.text
     .textSelection(.enabled)
   }
 

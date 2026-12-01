@@ -95,7 +95,7 @@ jobs:
         run: python3 scripts/test_update_path.py
       - name: The Mac and iPhone apps share their screens (Sources/SuslikUI)
         run: python3 scripts/check_shared_ui.py && python3 scripts/test_check_shared_ui.py
-      - name: Same features as the Android app (features.yml, feature markers)
+      - name: Same features on the Mac, the iPhone and Android (features.yml, feature markers)
         run: scripts/check-features.sh
       - name: The documents match the code (generated tables, links, paths)
         run: python3 scripts/docs_check.py && python3 scripts/test_docs_check.py
