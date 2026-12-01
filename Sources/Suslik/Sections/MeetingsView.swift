@@ -1,6 +1,7 @@
 import SwiftUI
 import SuslikKit
 import SuslikUI
+import UniformTypeIdentifiers
 
 // feature: meetings
 /// Meeting Sync's recordings, newest first: picture, title, two lines of summary, date and length. ⌘-click several and
@@ -9,11 +10,21 @@ struct MeetingsList: View {
   @Bindable var sections: Sections
   @State private var search = ""
   @FocusState private var searchFocused: Bool
+  @State private var dropping = false
 
   private var visible: [Recording] { sections.recordings.filter { $0.matches(search, summary: sections.summaries[$0.id]) } }
 
   var body: some View {
     List(selection: $sections.meetingSelection) {
+      // feature: meetings.upload
+      if !sections.uploads.shown.isEmpty {
+        Section {
+          ForEach(sections.uploads.shown) { u in
+            UploadRow(item: u, retry: { sections.uploads.retry(u.id) }, cancel: { sections.uploads.cancel(u.id) })
+              .selectionDisabled()
+          }
+        }
+      }
       ForEach(visible) { r in
         MeetingRow(recording: r, summary: sections.summaries[r.id]).tag(r.id)
           .task { await sections.loadSummary(r) }
@@ -33,8 +44,27 @@ struct MeetingsList: View {
       }
     }
     .listStyle(.sidebar)
+    // feature: meetings.upload
+    // A recording from this Mac: the button at the foot of the list, or an audio or video file dropped on it.
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      HStack {
+        Button { MeetingUploadPanel.pick(sections.uploads) } label: { Label("Upload Recording…", systemImage: "square.and.arrow.up") }
+          .buttonStyle(.borderless)
+          .foregroundStyle(.secondary)
+          .help("Send an audio or video recording from this Mac to your meetings")
+        Spacer()
+      }
+      .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+    .dropDestination(for: URL.self) { urls, _ in sections.uploads.add(urls.filter(\.isFileURL)) > 0 } isTargeted: { dropping = $0 }
     .overlay {
-      if visible.isEmpty {
+      if dropping {
+        RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7]))
+          .padding(6).allowsHitTesting(false)
+      }
+    }
+    .overlay {
+      if visible.isEmpty && sections.uploads.shown.isEmpty {
         if sections.meetingsFresh.problem != nil, sections.recordings.isEmpty {
           LoadProblemView(freshness: sections.meetingsFresh, title: "Can't load the meetings", icon: "waveform")
         } else if sections.meetingsLoaded || !search.isEmpty {
@@ -62,6 +92,22 @@ struct MeetingsList: View {
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
       Task { await sections.loadMeetings() }
     }
+  }
+}
+
+// feature: meetings.upload
+/// The open panel for a recording (audio or video), several at once.
+enum MeetingUploadPanel {
+  @MainActor static func pick(_ uploads: MeetingUploads) {
+    let p = NSOpenPanel()
+    p.title = String(localized: "Upload Recording")
+    p.prompt = String(localized: "Upload")
+    p.message = String(localized: "Pick audio or video recordings of meetings. They are transcribed and summarised on your server.")
+    p.allowsMultipleSelection = true
+    p.canChooseDirectories = false
+    p.allowedContentTypes = [.audio, .movie, .audiovisualContent]
+    guard p.runModal() == .OK else { return }
+    uploads.add(p.urls)
   }
 }
 

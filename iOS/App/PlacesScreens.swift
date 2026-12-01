@@ -2,6 +2,7 @@ import QuickLook
 import SwiftUI
 import SuslikKit
 import SuslikUI
+import UniformTypeIdentifiers
 
 // feature: files, files.sort_search
 // iOS only: Files on the iPhone, one list grouped by date over SuslikKit's FilesModel (the Mac's FilesBrowser is a
@@ -109,6 +110,14 @@ struct MeetingsScreen: View {
   @State private var summaries: [String: String] = [:]
   @State private var problem: String?
   @State private var query = ""
+  /// Recordings sent from this iPhone (Files), above the list until the meeting is in it. feature: meetings.upload
+  @State private var uploads: MeetingUploads
+  @State private var picking = false
+
+  init(store: Store) {
+    self.store = store
+    _uploads = State(initialValue: MeetingUploads { [weak store] in store?.backend })
+  }
 
   private var shown: [Recording] {
     let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -117,26 +126,41 @@ struct MeetingsScreen: View {
   }
 
   var body: some View {
-    List(shown) { r in
-      NavigationLink { RecordingScreen(store: store, recording: r) } label: {
-        MeetingRow(recording: r, summary: summaries[r.id])
+    List {
+      ForEach(uploads.shown) { u in UploadRow(item: u, retry: { uploads.retry(u.id) }, cancel: { uploads.cancel(u.id) }) }
+      ForEach(shown) { r in
+        NavigationLink { RecordingScreen(store: store, recording: r) } label: {
+          MeetingRow(recording: r, summary: summaries[r.id])
+        }
+        .task { await summary(r) }
       }
-      .task { await summary(r) }
     }
     .listStyle(.plain)
+    // feature: meetings.upload
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button { picking = true } label: { Label("Upload Recording", systemImage: "square.and.arrow.up") }
+      }
+    }
+    .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .movie, .audiovisualContent], allowsMultipleSelection: true) { r in
+      if case .success(let urls) = r { uploads.add(urls) }
+    }
     .scrollEdgeEffectStyle(.hard, for: .all)
     .overlay {
       if recordings == nil, problem == nil { ProgressView() }
       else if let problem, recordings == nil {
         ContentUnavailableView("Meetings", systemImage: "waveform", description: Text(problem))
-      } else if shown.isEmpty {
+      } else if shown.isEmpty && uploads.shown.isEmpty {
         if query.isEmpty { ContentUnavailableView("No Meetings Yet", systemImage: "waveform") } else { ContentUnavailableView.search(text: query) }
       }
     }
     .searchable(text: $query, prompt: Text("Search meetings"))
     .navigationTitle("Meetings")
     .refreshable { await load() }
-    .task { if recordings == nil { await load() } }
+    .task {
+      uploads.onFinished = { _ in Task { await load() } }
+      if recordings == nil { await load() }
+    }
   }
 
   private func load() async {

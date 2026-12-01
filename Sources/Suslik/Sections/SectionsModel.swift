@@ -60,6 +60,8 @@ final class Sections {
   var namingSheet: NamingSheetTarget?
   /// The Graphs section (owner only). feature: graphs
   let graphs: GraphsModel
+  /// Recordings this Mac is sending to Meeting Sync, above the meetings. feature: meetings.upload
+  let uploads: MeetingUploads
   /// The Memory page's part picked in its list (the page scrolls to it). feature: memory.page
   var memoryPart: MemoryPart?
 
@@ -79,9 +81,17 @@ final class Sections {
     for f in [inboxFresh, meetingsFresh, peopleFresh, notesFresh, recordingFresh, personFresh, noteFresh] { f.keeps = store.backend.keepsAnswers }
     naming = NamingActivity(backend: store.backend, defaults: LaunchOptions.current.demo ? nil : .standard)
     graphs = GraphsModel(store: store, defaults: LaunchOptions.current.demo ? nil : .standard)
+    uploads = MeetingUploads { [weak store] in store?.backend }
     store.onInbox = { [weak self] id in Task { await self?.inboxArrived(id) } }
     // A read or dismiss the server refused after waiting offline: the Inbox as the server has it. feature: offline.cache
     store.onActionRefused = { [weak self] a, _ in if a.inboxId != nil { NSSound.beep(); Task { await self?.loadInbox() } } }
+    // An upload done: the meeting is in the list at once, processing, and picked.
+    uploads.onFinished = { [weak self] id in
+      Task {
+        await self?.loadMeetings(force: true)
+        if let id, self?.recording(id) != nil { self?.meetingSelection = [id] }
+      }
+    }
     // A naming still running when the app quit (or started on another device) shows its progress from the start.
     Task { [naming] in await naming.adopt() }
   }
@@ -409,6 +419,10 @@ final class Sections {
       inboxSelection = ids.last; inboxChosen = Set(ids)
       return .inbox
     case "meetings": return .meetings
+    // "demo-upload:<path>": a recording sent as a drop sends it (the demo captures). feature: meetings.upload
+    case "demo-upload" where LaunchOptions.current.demo:
+      if let rest { uploads.add([URL(fileURLWithPath: rest)]) }
+      return .meetings
     case "meeting":
       guard let rest else { return .meetings }
       let parts = rest.split(separator: ":").map(String.init)

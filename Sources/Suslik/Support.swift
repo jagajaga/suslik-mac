@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import SuslikKit
 import SuslikUI
+import Synchronization
 
 /// `--demo --screenshot DIR`: the app captures its own window (the chat list and an open chat, before and after
 /// a streamed demo reply), writes PNGs, then quits. CI runs it at two sizes in light and dark.
@@ -89,6 +90,13 @@ enum Screenshots {
           w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
           await captureMemory(model: model, window: w, into: dir, look: look, size: s)
         }
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
+      // `--captures upload` (feature: meetings.upload): a recording uploading in Meetings, held half-way, at the run's
+      // size and at 900x640, in the run's look; then let go, the meeting in the list, processing.
+      if LaunchOptions.current.captures == "upload" {
+        await captureUpload(model: model, window: w, into: dir, look: LaunchOptions.current.appearance == "dark" ? "dark" : "light", sizes: [size, CGSize(width: 900, height: 640)])
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
@@ -597,6 +605,30 @@ enum Screenshots {
   /// page as the demo has it (Gmail importing, Telegram and WhatsApp offered, two graph sources behind: a badge of 2),
   /// then paused by the cap with Telegram and WhatsApp importing (a badge of 3), and its data health; each picture's
   /// words measured (TextContrast). The demo's own state again at the end.
+  // feature: meetings.upload
+  static func captureUpload(model: AppModel, window w: NSWindow, into dir: String, look: String, sizes: [CGSize]) async {
+    guard let demo = model.store?.backend as? DemoBackend else { log("upload: not the demo"); return }
+    // A 22 MB demo recording (six chunks), held after about two.
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("Design review 14 March.m4a")
+    try? Data(count: 22 << 20).write(to: file)
+    NotificationCenter.default.post(name: .suslikShow, object: "meetings")
+    try? await Task.sleep(nanoseconds: 2_000_000_000)
+    NotificationCenter.default.post(name: .suslikShow, object: "demo-upload:\(file.path)")
+    // About two chunks of 4 MB in (each takes the demo 0.35 s): hold the rest.
+    try? await Task.sleep(nanoseconds: 1_000_000_000)
+    demo.uploadsHeld.withLock { $0 = true }
+    log("upload: held")
+    for s in sizes {
+      w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      await capture(to: "\(dir)/97-upload-progress-\(look)-\(Int(s.width))x\(Int(s.height)).png")
+    }
+    demo.uploadsHeld.withLock { $0 = false }
+    try? await Task.sleep(nanoseconds: 4_000_000_000)
+    await capture(to: "\(dir)/98-upload-processing-\(look)-\(Int(w.frame.width))x\(Int(w.frame.height)).png")
+    try? FileManager.default.removeItem(at: file)
+  }
+
   static func captureMemory(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {
     guard let backend = model.store?.backend, let demo = backend as? DemoBackend else { log("memory: not the demo"); return }
     let feed = MemoryImportFeed.shared

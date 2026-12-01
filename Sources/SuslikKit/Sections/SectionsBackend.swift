@@ -15,6 +15,9 @@ public protocol SectionsBackend: NamingBackend {
   func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data
   /// The audio at `path` under the meetings proxy ("/v1/recordings/<id>/audio").
   func audioSource(_ path: String) async -> AudioSource?
+  /// One resumable-upload request (tus) under the meetings proxy: `path` as "/v1/uploads[/<id>]", raw headers and
+  /// bytes; the answer's status and headers, whatever the status. feature: meetings.upload
+  func meetingsUpload(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> UploadReply
   /// Whether its reads keep their answers on this device (a gateway with a ResponseCache): only then do the places read
   /// them before asking (Freshness.keeps). feature: offline.cache
   var keepsAnswers: Bool { get }
@@ -26,6 +29,9 @@ public extension SectionsBackend {
     throw GatewayError(status: 501, message: "Not available")
   }
   func audioSource(_ path: String) async -> AudioSource? { nil }
+  func meetingsUpload(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> UploadReply {
+    UploadReply(status: 501)
+  }
   var keepsAnswers: Bool { false }
 
   private func get(_ path: String, _ query: [String: String?] = [:]) async throws -> J {
@@ -256,6 +262,20 @@ extension GatewayClient: SectionsBackend {
     let p = path.hasPrefix("/") ? String(path.dropFirst()) : path
     guard let url = URL(string: base.absoluteString + "/api/v1/meetings/" + p) else { return nil }
     return AudioSource(url: url, headers: token.map { ["Authorization": "Bearer \($0)"] } ?? [:])
+  }
+
+  // feature: meetings.upload
+  public func meetingsUpload(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> UploadReply {
+    let p = path.hasPrefix("/") ? String(path.dropFirst()) : path
+    guard let url = URL(string: base.absoluteString + "/api/v1/meetings/" + p) else { throw GatewayError(status: 400, message: "Bad path") }
+    var r = URLRequest(url: url, timeoutInterval: timeouts.transfer)
+    r.httpMethod = method
+    if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+    let answer: URLResponse
+    if let body { answer = try await session.upload(for: r, from: body).1 } else { answer = try await session.data(for: r).1 }
+    guard let h = answer as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    return UploadReply(status: h.statusCode, headers: h.allHeaderFields.reduce(into: [:]) { o, kv in o["\(kv.key)"] = "\(kv.value)" })
   }
 }
 

@@ -162,8 +162,9 @@ struct RootView: View {
     }
   }
 
-  /// The height of a bar at the foot of the place's list the indicator stands above (the Inbox's Mark All as Read).
-  static func indicatorFooter(_ place: Place) -> CGFloat { place == .section(.inbox) ? 40 : 0 }
+  /// The height of a bar at the foot of the place's list the indicator stands above (the Inbox's Mark All as Read, the
+  /// Meetings' Upload Recording…).
+  static func indicatorFooter(_ place: Place) -> CGFloat { place == .section(.inbox) || place == .section(.meetings) ? 40 : 0 }
 
   private func chrome(_ v: some View) -> some View {
     v.environment(\.backend, store.backend)

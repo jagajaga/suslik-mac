@@ -373,9 +373,9 @@ features:
   - id: meetings.upload
     title: "Upload meeting recordings from this device"
     android: done
-    mac: missing
+    mac: done
     android_notes: "watches the recorder folder, resumable upload"
-    deferred: "Mac: no recorder folder to watch; uploading a picked audio file is possible but not asked for"
+    mac_notes: "Meetings: Upload Recording... or drop audio/video files on the list; resumable tus upload with progress; no folder watching (iPhone: Files picker)"
   - id: meetings.map
     title: "Map of meetings and places"
     android: done

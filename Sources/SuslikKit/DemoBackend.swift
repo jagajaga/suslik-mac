@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Synchronization
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -40,6 +41,8 @@ public actor DemoBackend: Backend {
   private var uploadedFiles: [String: (attachment: Attachment, data: Data)] = [:]
   /// The stand-in for the other sections' routes (Inbox, Meetings, People, Notes, skills): DemoSections.swift.
   let sections = DemoSections()
+  /// Demo uploads wait here while it is true (pictures of an upload in progress). feature: meetings.upload
+  public nonisolated let uploadsHeld = Mutex(false)
   /// Devices, passkeys, server settings and the inbox of the demo account (DemoAccount.swift).
   var account = DemoAccount()
   private var listeners: [UUID: AsyncThrowingStream<LiveEvent, Error>.Continuation] = [:]

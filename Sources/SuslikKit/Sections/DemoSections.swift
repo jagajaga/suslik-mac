@@ -61,7 +61,14 @@ public actor DemoSections {
     var lines: [(Int, String)]
   }
 
-  private var recs: [Rec] {
+  /// Recordings uploaded from this device in the demo, newest first: processing, as a new upload is.
+  private var uploaded: [Rec] = []
+  /// The demo's tus uploads by id (the file's SHA-256). feature: meetings.upload
+  private var uploads: [String: (length: Int64, offset: Int64, name: String, recording: String?)] = [:]
+
+  private var recs: [Rec] { uploaded + seeded }
+
+  private var seeded: [Rec] {
     [
       Rec(id: "rec_processing", title: nil, filename: "\(DemoSections.day(now)) 10-02.m4a", start: ago(days: 0, hour: 10, minute: 2), duration: 1260, place: nil,
           status: "processing", stage: "transcribing", speakers: [:], summary: "", points: [], decisions: [], lines: []),
@@ -737,6 +744,54 @@ public actor DemoSections {
   }
 
   func duration(_ id: String) -> Double? { recs.first { $0.id == id }?.duration }
+
+  // feature: meetings.upload
+  /// Meeting Sync's tus endpoint as the demo answers it: create (a file already sent is a duplicate), HEAD, PATCH at
+  /// the right offset; the last byte makes a recording that is processing.
+  func tus(_ method: String, _ path: String, headers: [String: String], body: Data?) -> UploadReply {
+    let h = Dictionary(headers.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { a, _ in a })
+    guard h["tus-resumable"] == "1.0.0" else { return UploadReply(status: 412) }
+    let p = path.split(separator: "/").map(String.init)  // v1, uploads[, id]
+    guard p.count >= 2, p[0] == "v1", p[1] == "uploads" else { return UploadReply(status: 404) }
+    func offsetHeaders(_ id: String) -> [String: String] {
+      guard let u = uploads[id] else { return [:] }
+      var o = ["Upload-Offset": String(u.offset), "Upload-Length": String(u.length), "Tus-Resumable": "1.0.0"]
+      if let r = u.recording { o["X-Recording-Id"] = r }
+      return o
+    }
+    switch (method, p.count) {
+    case ("POST", 2):
+      guard let len = Int64(h["upload-length"] ?? ""), len > 0 else { return UploadReply(status: 400) }
+      var meta: [String: String] = [:]
+      for pair in (h["upload-metadata"] ?? "").split(separator: ",") {
+        let kv = pair.split(separator: " ", maxSplits: 1).map(String.init)
+        if kv.count == 2, let d = Data(base64Encoded: kv[1]) { meta[kv[0]] = String(decoding: d, as: UTF8.self) }
+      }
+      guard let id = meta["sha256"], id.count == 64 else { return UploadReply(status: 400) }
+      if uploads[id] == nil { uploads[id] = (len, 0, meta["filename"] ?? "recording", nil) }
+      var o = offsetHeaders(id)
+      o["Location"] = "/v1/uploads/\(id)"
+      if uploads[id]?.recording != nil { o["X-Duplicate"] = "true" }
+      return UploadReply(status: 201, headers: o)
+    case ("HEAD", 3):
+      return uploads[p[2]] == nil ? UploadReply(status: 404) : UploadReply(status: 200, headers: offsetHeaders(p[2]))
+    case ("PATCH", 3):
+      let id = p[2]
+      guard var u = uploads[id] else { return UploadReply(status: 404) }
+      guard Int64(h["upload-offset"] ?? "") == u.offset else { return UploadReply(status: 409, headers: offsetHeaders(id)) }
+      u.offset = min(u.length, u.offset + Int64(body?.count ?? 0))
+      if u.offset == u.length, u.recording == nil {
+        let rid = "rec_up_" + id.prefix(10)
+        u.recording = rid
+        uploaded.insert(Rec(id: rid, title: nil, filename: u.name, start: Date(), duration: 0, place: nil, status: "processing", stage: "transcribing",
+                            speakers: [:], summary: "", points: [], decisions: [], lines: []), at: 0)
+      }
+      uploads[id] = u
+      return UploadReply(status: 204, headers: offsetHeaders(id))
+    default:
+      return UploadReply(status: 405)
+    }
+  }
 }
 
 extension DemoBackend {
@@ -750,6 +805,16 @@ extension DemoBackend {
     if path == "api/v1/memory/sources" || path.hasPrefix("api/v1/memory/sources/") { return try await memorySourcesData(method, path, body: body) }
     let data = try await sections.handle(method, path, query: query, body: body, demo: self)
     return path == "api/v1/graphs/health" ? await healthWithCatalog(data) : data
+  }
+
+  /// How long each demo upload chunk takes (so its progress is seen), and whether uploads stop half-way (pictures of
+  /// one in progress). feature: meetings.upload
+  public nonisolated func meetingsUpload(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> UploadReply {
+    if method == "PATCH" {
+      try await Task.sleep(nanoseconds: 350_000_000)
+      while uploadsHeld.withLock({ $0 }) { try await Task.sleep(nanoseconds: 200_000_000) }
+    }
+    return await sections.tus(method, path, headers: headers, body: body)
   }
 
   public nonisolated func audioSource(_ path: String) async -> AudioSource? {
