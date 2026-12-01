@@ -197,10 +197,10 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 | Status on this app | Features |
 |---|---|
 | done | 127 |
-| partial | 3 |
-| missing | 3 |
+| partial | 4 |
+| missing | 2 |
 
-133 features in the registry. Missing here, present on the Android app: `connect.extensions`, `live.companion`, `live.room`.
+133 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`.
 <!-- /generated:features -->
 
 ## Docs follow the code

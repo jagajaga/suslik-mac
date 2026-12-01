@@ -62,6 +62,9 @@ if [ "${SUSLIK_NEXT_VERSION:-}" = 1 ]; then
   VERSION="$(scripts/next-version.sh mac)"
   [ -n "${SUSLIK_BUILD_NOW:-}" ] && BUILD="$(TZ=UTC date +%Y%m%d%H%M%S)"
 fi
+# The extension catalogue and its kinds (Sources/SuslikKit/Resources/connect, scripts/sync-catalog.sh), where SuslikKit's
+# ConnectResources reads them in the app.
+cp -R Sources/SuslikKit/Resources/connect "$APP/Contents/Resources/connect"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

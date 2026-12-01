@@ -162,3 +162,18 @@ public enum WhatsAppSignIn {
     }?.value
   }
 }
+
+// feature: connect.extensions
+/// A sign-in in the in-app, non-persistent web view (GoogleSignInView): the one cookie it waits for, set by the page's
+/// own host (or a parent domain of it, as hosts set them), and nothing else. An extension's embedded-web sign-in names
+/// its cookie (login.input); the WhatsApp backup's sign-in keeps its own stricter rule above.
+public enum WebSignIn {
+  /// The value of the cookie [name] that [page]'s host set; nil when there is none (or it is empty).
+  public static func cookie(_ name: String, in cookies: [HTTPCookie], for page: URL) -> String? {
+    guard !name.isEmpty, let host = page.host()?.lowercased() else { return nil }
+    return cookies.first { c in
+      let d = c.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+      return c.name == name && !c.value.isEmpty && d.contains(".") && (host == d || host.hasSuffix("." + d))
+    }?.value
+  }
+}

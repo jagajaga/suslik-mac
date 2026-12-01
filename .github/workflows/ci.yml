@@ -53,6 +53,7 @@ jobs:
       bundle: ${{ steps.plan.outputs.bundle }}
       ios: ${{ steps.plan.outputs.ios }}
       ios_test: ${{ steps.plan.outputs.ios_test }}
+      ios_flows: ${{ steps.plan.outputs.ios_flows }}
       tree: ${{ steps.plan.outputs.tree }}
       release: ${{ steps.plan.outputs.release }}
     steps:
@@ -139,6 +140,11 @@ jobs:
           swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -5 \
             || { echo "--- errors:"; grep -E ": error: " "$RUNNER_TEMP/build.log" | head -80; exit 1; }
       - name: Test (three processes at once, scripts/ci-test.sh)
+        env:
+          # The shrink-only guards compare with this commit (ExtensionStandardGuardTests: no sheet of its own beyond
+          # the base's); on a pull request's run they fail rather than skip without it. A new branch's all-zero
+          # "before" falls back to the merge base with origin/main.
+          SHRINK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: scripts/ci-test.sh 3
       - name: Remember the tree passed (the plan skips the tests of a tree that passed)
         env:
@@ -246,7 +252,7 @@ jobs:
     runs-on: [self-hosted, suslik-pr]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name != 'push' && needs.changes.outputs.ios == 'true'
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
@@ -263,6 +269,21 @@ jobs:
         with:
           name: ios-test-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-test.log
+          retention-days: 7
+      # The tapped flows (iOS/Flows) when the iPhone app or the screens they go through changed: each "Set the … key"
+      # (Your Connectors, Add a Service's row, a service's sheet) opens that key's page. On the smallest iPhone, light
+      # (ios-flows.sh runs both iPhones and both looks by hand).
+      - name: Tapped flows on the simulator
+        if: needs.changes.outputs.ios_flows == 'true'
+        env:
+          IOS_DEVICES: se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation
+          FLOWS_LOOKS: light
+        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-flows.sh "$RUNNER_TEMP/ios-flows"
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.changes.outputs.ios_flows == 'true'
+        with:
+          name: ios-flows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-flows
           retention-days: 7
 
   publish:

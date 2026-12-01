@@ -18,15 +18,17 @@ public enum HealthWords {
     return t == id ? label : t
   }
 
+  /// A source's name. An extension's is its description's title (the server's list, else the bundled catalogue:
+  /// Extensions.described); the legacy connections and the platform's own sources keep theirs here until they are
+  /// migrated.
   public static func source(_ id: String) -> String {
-    switch id {
+    if let title = Extensions.described(id)?.title, !title.isEmpty { return title }
+    return switch id {
     case "whatsapp": String(localized: "WhatsApp chats")
     case "wagroups": String(localized: "WhatsApp groups")
     case "gmail": String(localized: "Gmail")
     case "calendar": String(localized: "Google Calendar")
     case "contacts": String(localized: "Google Contacts")
-    case "garmin": String(localized: "Garmin")
-    case "slack": String(localized: "Slack")
     case "telegram": String(localized: "Telegram")
     case "groups": String(localized: "Telegram groups")
     case "email": String(localized: "Email")

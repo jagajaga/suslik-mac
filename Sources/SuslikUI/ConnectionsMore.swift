@@ -52,11 +52,17 @@ enum MoreSheet: Identifiable, Hashable {
 struct MoreSheetContent: View {
   let sheet: MoreSheet
   let model: ConnectionsModel
+  /// What this sheet is in closes too before a key opens in Settings (the catalog over the page), so the key's page
+  /// is what shows; nil when it is in nothing.
+  var leave: (() -> Void)? = nil
   let close: () -> Void
 
   var body: some View {
     switch sheet {
-    case .connector(let id): MoreConnectorSheet(id: id, model: model, close: close)
+    // feature: connect.extensions
+    // A catalogue extension the server lists is drawn by its kinds; an older server's connector (and his own) by its form.
+    case .connector(let id):
+      if model.catalogExtension(id) != nil { ExtensionSheet(id: id, model: model, leave: leave, close: close) } else { MoreConnectorSheet(id: id, model: model, close: close) }
     case .custom: CustomServerSheet(model: model, close: close)
     case .connection(let s): ConnectSheetContent(kind: s, model: model, close: close)
     case .google(let start): GoogleSetupSheet(connections: model, start: start) { _ in close(); Task { await model.load() } }
@@ -76,11 +82,26 @@ struct MoreConnectorsSection: View {
   @State private var sheet: MoreSheet?
 
   /// What the catalog has, in one line (here and on the first run's step).
-  static var blurb: String { String(localized: "Oura, Garmin, Slack, your own MCP server and more.") }
+  /// (The first three catalogue services by their descriptions' titles, the server's list first.)
+  static var blurb: String {
+    let names = (Extensions.described?.extensions ?? []).filter { !$0.custom && !$0.title.isEmpty }.prefix(3).map(\.title)
+    return names.isEmpty ? String(localized: "Your own MCP server and more.")
+      : String(localized: "\(names.joined(separator: ", ")), your own MCP server and more.")
+  }
 
   var body: some View {
     Section {
-      ForEach(more.touched) { c in MoreConnectorRow(connector: c, model: model, open: { sheet = .connector(c.id) }) }
+      // feature: connect.extensions
+      // A catalogue extension the server lists is the same row as in Add a Service; his own and an older server's
+      // connectors keep theirs.
+      // Every one in use is listed (YourConnectorRow): an extension still feeding memory while off too, with its
+      // memory's words, as the old row said them.
+      ForEach(model.list?.yourConnectors(more) ?? more.touched.map(YourConnectorRow.old)) { row in
+        switch row {
+        case .ext(let e): ExtensionRow(ext: e, model: model, open: { sheet = .connector(e.id) }, withMemory: true)
+        case .old(let c): MoreConnectorRow(connector: c, model: model, open: { sheet = .connector(c.id) })
+        }
+      }
       ForEach(more.proposals) { p in ConnectorProposalRow(proposal: p, model: model, open: { sheet = .proposal(p.id) }) }
       ForEach(more.custom) { s in CustomServerRow(server: s, model: model) }
       NoteWithAction {
@@ -113,7 +134,7 @@ struct MoreConnectorRow: View {
   private var working: Bool { model.working.contains(ConnectionsModel.moreKey(c.id)) }
 
   var body: some View {
-    ConnectorRowLayout(symbol: Self.symbol(c.id), title: c.title, badge: model.known ? Self.badge(c) : ConnectionRow.checking, probe: c.id) {
+    ConnectorRowLayout(symbol: Self.symbol(c.id, from: model.list?.extensions), title: c.title, badge: model.known ? Self.badge(c) : ConnectionRow.checking, probe: c.id) {
       if working {
         ProgressView().controlSize(.small)
       } else if c.connectable || c.source != nil {
@@ -156,15 +177,10 @@ struct MoreConnectorRow: View {
     }
   }
 
-  static func symbol(_ id: String) -> String {
-    switch id {
-    case "slack": "number"
-    case "garmin": "heart.text.square"
-    case "fireflies": "waveform.badge.mic"
-    case "flights": "airplane"
-    case "oura": "bed.double"
-    default: "puzzlepiece.extension"
-    }
+  /// Its symbol: its extension's (the description's icon), from the server's list or the catalogue this app ships;
+  /// a puzzle piece for one that has none (his own, a proposal).
+  static func symbol(_ id: String, from x: Extensions? = nil) -> String {
+    ExtensionRow.symbol(x?[id] ?? Extensions.described(id))
   }
 
   static func badge(_ c: MoreConnector) -> (text: String, tone: SecretsBadge.Tone) {
@@ -258,7 +274,7 @@ struct ConnectorProposalRow: View {
 
   var body: some View {
     let p = proposal
-    ConnectorRowLayout(symbol: MoreConnectorRow.symbol(p.id), title: p.title, badge: (String(localized: "Waiting for approval"), .warn),
+    ConnectorRowLayout(symbol: MoreConnectorRow.symbol(p.id, from: model.list?.extensions), title: p.title, badge: (String(localized: "Waiting for approval"), .warn),
                        probe: "proposal \(p.id)") {
       Button("Review…") { open() }.disabled(!model.known || model.offline)
     } below: {
@@ -293,7 +309,9 @@ public struct ConnectorCatalogSheet: View {
   public var body: some View {
     SecretsSheet(title: String(localized: "Add a Service"), width: 580, close: close) {
       ConnectOfflineNote(model: model, text: ConnectSources.offline)
-      ScrollView {
+      // The Mac's sheet scrolls its list; the iPhone's sheet scrolls already, and a scroller in it got the height it
+      // asked for (the services past the first were cut off, the rest of the sheet blank).
+      MacSheetScroll(minHeight: 320, idealHeight: Self.height, maxHeight: 900) {
         VStack(alignment: .leading, spacing: 10) {
           let more = model.list?.more
           let others = model.list?.connections.filter { !Self.inSetup.contains($0.id) } ?? []
@@ -304,7 +322,17 @@ public struct ConnectorCatalogSheet: View {
               Divider()
             }
           }
-          if let catalog = more?.catalog, !catalog.isEmpty {
+          // feature: connect.extensions
+          // The server's extensions, in its order, one row each (an older server's: its connectors).
+          if let services = model.services {
+            if !services.isEmpty {
+              ConnectGroupHeader(title: String(localized: "Services")).padding(.top, others.isEmpty ? 0 : 8)
+              ForEach(services) { e in
+                ExtensionRow(ext: e, model: model, open: { sheet = .connector(e.id) }, before: close)
+                Divider()
+              }
+            }
+          } else if let catalog = more?.catalog, !catalog.isEmpty {
             ConnectGroupHeader(title: String(localized: "Services")).padding(.top, others.isEmpty ? 0 : 8)
             ForEach(catalog) { c in
               MoreConnectorRow(connector: c, model: model, open: { sheet = .connector(c.id) }, before: close)
@@ -337,15 +365,12 @@ public struct ConnectorCatalogSheet: View {
           }
         }
         .padding(.vertical, 4)
-        // The scroller clear of the buttons.
-        .padding(.trailing, 14)
       }
-      .frame(minHeight: 320, idealHeight: Self.height, maxHeight: 900)
       if let p = model.loadProblem, model.list == nil {
         Text(p.message).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
       }
     }
-    .sheet(item: $sheet) { s in MoreSheetContent(sheet: s, model: model) { sheet = nil } }
+    .sheet(item: $sheet) { s in MoreSheetContent(sheet: s, model: model, leave: close) { sheet = nil } }
   }
 
   static let height: CGFloat = 560
@@ -624,27 +649,7 @@ public struct MoreConnectorSheet: View {
     .padding(.top, 2)
   }
 
-  @ViewBuilder private func field(_ f: MoreConnector.Field, labelled: Bool = true) -> some View {
-    let typed = Binding(get: { entry[f.name] }, set: { entry[f.name] = $0 })
-    let verdict = f.check(entry[f.name])
-    let wrong = verdict == .mismatch || verdict == .unusable
-    VStack(alignment: .leading, spacing: 4) {
-      if labelled { Text(f.label).font(.callout).contrastProbe("field \(f.name) label") }
-      Group {
-        if f.secret {
-          SecureField(f.placeholder.isEmpty ? f.label : f.placeholder, text: typed).textContentType(nil)
-        } else {
-          TextField(f.placeholder.isEmpty ? f.label : f.placeholder, text: typed)
-        }
-      }
-      .textFieldStyle(.roundedBorder).autocorrectionDisabled()
-      if !f.hint.isEmpty || wrong {
-        Text(f.hint.isEmpty ? String(localized: "This does not look right.") : f.hint).font(.caption)
-          .foregroundStyle(wrong ? SecretsBadge.warnText : SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-          .contrastProbe("field \(f.name) hint")
-      }
-    }
-  }
+  private func field(_ f: MoreConnector.Field, labelled: Bool = true) -> some View { ConnectorFieldRow(field: f, entry: entry, labelled: labelled) }
 
   private func send(_ fields: [MoreConnector.Field]) {
     // Handed over once; the form (a token, a password) is empty from here on.
@@ -704,6 +709,38 @@ public struct ConnectorSwitchRow: View {
       Spacer(minLength: 8)
       if working { ProgressView().controlSize(.small) }
       Toggle(title, isOn: Binding(get: { isOn }, set: set)).labelsHidden().toggleStyle(.switch).disabled(working || disabled)
+    }
+  }
+}
+
+/// One field of a connector's or an extension's form, as the server describes it: its label, a secure field for a
+/// secret (what is typed lives in [entry] only, which the sheet empties once it is sent and when it goes away), its hint,
+/// and "This does not look right." while it does not match its pattern.
+struct ConnectorFieldRow: View {
+  let field: MoreConnector.Field
+  let entry: ConnectorEntry
+  var labelled = true
+
+  var body: some View {
+    let f = field
+    let typed = Binding(get: { entry[f.name] }, set: { entry[f.name] = $0 })
+    let verdict = f.check(entry[f.name])
+    let wrong = verdict == .mismatch || verdict == .unusable
+    VStack(alignment: .leading, spacing: 4) {
+      if labelled { Text(f.label).font(.callout).contrastProbe("field \(f.name) label") }
+      Group {
+        if f.secret {
+          SecureField(f.placeholder.isEmpty ? f.label : f.placeholder, text: typed).textContentType(nil)
+        } else {
+          TextField(f.placeholder.isEmpty ? f.label : f.placeholder, text: typed)
+        }
+      }
+      .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+      if !f.hint.isEmpty || wrong {
+        Text(f.hint.isEmpty ? String(localized: "This does not look right.") : f.hint).font(.caption)
+          .foregroundStyle(wrong ? SecretsBadge.warnText : SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("field \(f.name) hint")
+      }
     }
   }
 }
@@ -831,5 +868,23 @@ public struct CustomServerSheet: View {
   private func finish() {
     value.clear()
     close()
+  }
+}
+
+/// A sheet's content that scrolls in a scroller of its own on the Mac (between these heights, clear of the scroller),
+/// and as it is on the iPhone, whose sheet (SecretsSheet) scrolls already.
+struct MacSheetScroll<Content: View>: View {
+  let minHeight: CGFloat
+  let idealHeight: CGFloat
+  let maxHeight: CGFloat
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    #if os(macOS)
+    ScrollView { content.padding(.trailing, 14) }
+      .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: maxHeight)
+    #else
+    content
+    #endif
   }
 }

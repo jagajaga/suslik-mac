@@ -10,6 +10,8 @@ struct SettingsScreen: View {
   let store: Store
   /// Whether this account may see Secrets (the owner's server publishes them): as the Mac's Settings hides its tab.
   @State private var secretsShown = false
+  /// The key a Connections "Set the …" button asked for: its page opens over Connections.
+  @State private var secretKey: String?
 
   var body: some View {
     List {
@@ -49,9 +51,13 @@ struct SettingsScreen: View {
     .navigationDestination(for: SettingsPage.self) { page in
       switch page {
       case .connections:
+        // feature: connect.list
+        // A key a connection or an extension still needs opens its page here (the Mac's: Settings ▸ Secrets).
         ConnectionsSettings(backend: store.backend, server: store.session.server).navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
-          // A key a connection still needs: its Set sheet in Secrets ▸ API Keys, as on the Mac.
-          .environment(\.openSecret) { model.settingsRequest = SettingsRequest(page: "secrets-key-" + $0) }
+          // A key a connection or an extension still needs: its page over Connections, so back returns there (all of
+          // Secrets is Settings ▸ Secrets).
+          .environment(\.openSecret) { secretKey = $0 }
+          .navigationDestination(item: $secretKey) { key in SecretKeyScreen(key: key, backend: store.backend) }
       // feature: settings.secrets, secrets.payments
       case .secrets:
         SecretsSettings(backend: store.backend).id(store.session.token)
@@ -95,6 +101,88 @@ struct SettingsRequest: Hashable {
   var connection: String? {
     guard let p = page?.lowercased(), settingsPage == .connections, let dash = p.firstIndex(of: "-") else { return nil }
     return String(p[p.index(after: dash)...])
+  }
+}
+
+// feature: secrets.keys
+// iOS only: one API key of Settings ▸ Secrets in an iOS list, opened from a Connections "Set the …" button (the Mac's
+// Secrets is a tab of its Settings window). The value is typed into a secure field, signed with this iPhone's own key
+// (set up once with the authenticator code), sent once and emptied; it is never shown again.
+struct SecretKeyScreen: View {
+  let key: String
+  let demo: Bool
+  @State private var model: SecretsModel
+  @State private var entry = SecretEntry()
+  @State private var code = ""
+
+  init(key: String, backend: Backend) {
+    self.key = key
+    demo = backend is DemoBackend
+    _model = State(initialValue: SecretsModel(backend: backend, signer: demo ? DemoSigner.shared : MacKeySigner()))
+  }
+
+  var body: some View {
+    let secret = model.overview?.key(key)
+    List {
+      if let secret {
+        Section {
+          LabeledContent(secret.name) {
+            SecretsBadge(text: secret.set ? String(localized: "Set") : String(localized: "Not set"), tone: secret.set ? .good : .warn)
+          }
+          if !secret.shownDescription.isEmpty {
+            Text(secret.shownDescription).font(.callout).foregroundStyle(SecretsBadge.quietText).textSelection(.enabled)
+          }
+        }
+        Section {
+          SecureField(secret.set ? String(localized: "New value (replaces the current one)") : String(localized: "Value"), text: $entry.value)
+            .textContentType(nil).autocorrectionDisabled().textInputAutocapitalization(.never)
+          Button("Save") { save(secret) }
+            .disabled(SecretFormat.check(entry.value, pattern: secret.pattern) != .ok || model.busy)
+        } footer: {
+          Text(secret.hint.isEmpty ? String(localized: "Sent once, signed on this iPhone, and never shown again.")
+               : secret.hint + " " + String(localized: "Sent once, signed on this iPhone, and never shown again."))
+        }
+        if model.wantsEnrollment || (!model.enrolled && model.status?.ok == false) {
+          Section {
+            TextField("Authenticator code", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
+            Button("Set Up This iPhone") { setUp() }.disabled(code.filter(\.isNumber).count != 6 || model.busy)
+          } header: {
+            Text("Set Up This iPhone")
+          } footer: {
+            Text("Once per iPhone: type the 6-digit code from your authenticator app. Changes to your secrets are then signed on this iPhone.")
+          }
+        }
+        if let s = model.status {
+          Section { Text(s.message).foregroundStyle(s.ok ? SecretsBadge.quietText : SecretsBadge.badText).textSelection(.enabled) }
+        }
+      } else if model.overview != nil {
+        Text("Your server does not list this key.").foregroundStyle(SecretsBadge.quietText)
+      } else if let p = model.loadProblem {
+        Label(p.message, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)
+      } else {
+        ProgressView()
+      }
+    }
+    .navigationTitle(secret?.name ?? String(localized: "API Key"))
+    .navigationBarTitleDisplayMode(.inline)
+    .task { await model.load() }
+    // What he typed does not outlive the page.
+    .onDisappear { entry.clear(); code = ""; model.stop() }
+  }
+
+  private func save(_ secret: SecretKey) {
+    let name = secret.name
+    Task { _ = await model.setSecret(secret.key, from: entry, reason: String(localized: "set \(name)")) }
+  }
+
+  private func setUp() {
+    let c = code.filter(\.isNumber)
+    code = ""
+    Task {
+      if await model.enroll(code: c, name: Platform.deviceName, reason: String(localized: "set up this iPhone for changes to your secrets")) == .done {
+        model.wantsEnrollment = false
+      }
+    }
   }
 }
 

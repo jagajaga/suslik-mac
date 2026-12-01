@@ -10,6 +10,8 @@ Prints `key=value` lines for $GITHUB_OUTPUT:
     bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on suslik-mac
     ios      true/false   the iPhone app and its tests built for the simulator (scripts/ios-test.sh) on suslik-mac
     ios_test true/false   ... and its unit tests run on a booted simulator
+    ios_flows true/false  ... and its tapped flows (scripts/ios-flows.sh: a "Set the … key" opens that key) on the
+                          smallest iPhone, light
     tree     <tree>-<compiler>   what the tests' result and the release are kept under (the commit's tree, the compiler)
     release  <folder>     the kept release of this tree, signed and notarized, when there is one of the next version
 
@@ -28,6 +30,9 @@ request, not the last push), and:
              nothing of the Mac's.
     ios_test iOS/ itself or its test script: the shared code is only built for the iPhone (a booted simulator is a
              hundred processes on a shared Mac; the nightly run tests it all).
+    ios_flows what ios_test runs on, the flows' script, and the shared code the flows go through (Settings ▸
+             Connections, Secrets, the extensions and the demo they run on): a key button there that stops opening its
+             key on the iPhone is caught before the merge.
 
 A tree whose tests passed already (`--passed DIR` holds a file `test-<tree>` for it, written by the test job: the same
 commit tree and the same compiler, in any run, so a pull request's merge result is main's tree once squashed) does not
@@ -70,9 +75,9 @@ MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/ios-nightly.ym
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
 IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swift", "Package.resolved",
                 "Sources/Suslik/Resources/Localizable.xcstrings", "Resources/suslik-avatar.jpg",
-                "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
+                "scripts/ios-test.sh", "scripts/ios-flows.sh", "scripts/make-ios-icon.sh")
 # The iPhone app's own files: they run its job and nothing of the Mac's.
-IOS_ONLY = ("iOS/", "scripts/ios-test.sh", "scripts/make-ios-icon.sh")
+IOS_ONLY = ("iOS/", "scripts/ios-test.sh", "scripts/ios-flows.sh", "scripts/make-ios-icon.sh")
 BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/", "Sources/Suslik/Resources/",
                    "scripts/bundle.sh", "scripts/defaults.sh", "scripts/next-version.sh", "scripts/publish.sh",
                    "scripts/update_path.py",
@@ -94,12 +99,16 @@ def area(path: str) -> str:
 
 
 IOS_TEST = ("iOS/", "scripts/ios-test.sh")
+# What the tapped flows (iOS/Flows) go through besides iOS/.
+IOS_FLOWS = ("scripts/ios-flows.sh", "Sources/SuslikUI/Connections", "Sources/SuslikUI/Secrets", "Sources/SuslikKit/Connect",
+             "Sources/SuslikKit/Extensions", "Sources/SuslikKit/Secrets", "Sources/SuslikKit/Demo",
+             "Sources/SuslikKit/Resources/connect/")
 
 
 def plan(changed: list[str] | None, event: str = "pull_request") -> dict:
     """What to run. `changed` is None when everything runs (not a pull request, or no base)."""
     if changed is None:
-        return {"test": True, "bundle": True, "ios": True, "ios_test": event != "push"}
+        return {"test": True, "bundle": True, "ios": True, "ios_test": event != "push", "ios_flows": event != "push"}
     ios = ci_change(changed) or any(p.startswith(IOS_PREFIXES) for p in changed if area(p) == "code")
     code = [p for p in changed if area(p) == "code" and not p.startswith(IOS_ONLY)]
     ci = any(area(p) == "ci" for p in changed)
@@ -110,6 +119,7 @@ def plan(changed: list[str] | None, event: str = "pull_request") -> dict:
         "bundle": ci or any(p.startswith(BUNDLE_PREFIXES) for p in code),
         "ios": ios,
         "ios_test": ci or any(p.startswith(IOS_TEST) for p in changed),
+        "ios_flows": ci or any(p.startswith(IOS_TEST + IOS_FLOWS) for p in changed),
     }
 
 

@@ -76,7 +76,8 @@ public struct ConnectionsSettings: View {
             .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("switches footer")
         }
         // Slack, Garmin, his own MCP servers…: only from a server that has them (`more`).
-        if let more = list.more { MoreConnectorsSection(model: model, more: more) }
+        // An extensions-only server (no "more") still lists what is in use.
+        if list.more != nil || list.extensions != nil { MoreConnectorsSection(model: model, more: list.more ?? MoreConnections(connectors: [])) }
       } else if let p = model.loadProblem {
         HStack {
           Label(p.message, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)
@@ -131,7 +132,7 @@ public struct ConnectionRow: View {
 
   public var body: some View {
     ConnectorRowLayout(symbol: ConnectionRow.symbol(c.id), title: c.title, badge: model.known ? ConnectionRow.badge(c) : ConnectionRow.checking,
-                       probe: c.id) {
+                       probe: c.id, switchRow: c.kind == .toggle) {
       // Nothing to do until the server has said where it stands, or while it can't be reached.
       actions.disabled(!model.known || model.offline)
     } below: {
@@ -315,12 +316,17 @@ public struct ConnectorRowLayout<Actions: View, Below: View>: View {
   var badge: (text: String, tone: SecretsBadge.Tone)?
   /// The name its words are measured by in `--captures`.
   var probe: String
+  /// Its action is a switch: on the iPhone the switch sits at the title line's end, centred on it, with the state under
+  /// the title (an iOS settings row; beside the title the state pushed the switch down, and on the SE onto a line of
+  /// its own). The Mac's row is the same as every other.
+  var switchRow = false
   @ViewBuilder var actions: Actions
   @ViewBuilder var below: Below
 
-  public init(symbol: String, title: String, badge: (text: String, tone: SecretsBadge.Tone)? = nil, probe: String,
+  public init(symbol: String, title: String, badge: (text: String, tone: SecretsBadge.Tone)? = nil, probe: String, switchRow: Bool = false,
               @ViewBuilder actions: () -> Actions, @ViewBuilder below: () -> Below) {
-    self.symbol = symbol; self.title = title; self.badge = badge; self.probe = probe; self.actions = actions(); self.below = below()
+    self.symbol = symbol; self.title = title; self.badge = badge; self.probe = probe; self.switchRow = switchRow
+    self.actions = actions(); self.below = below()
   }
 
   public var body: some View {
@@ -330,18 +336,42 @@ public struct ConnectorRowLayout<Actions: View, Below: View>: View {
         .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + ConnectionRow.capMiddle }
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
-        // Side by side where they fit; on a narrow screen the button goes under the title and its state.
-        RowHeader {
-          Text(title).contrastProbe("\(probe) title")
-        } badge: {
+        #if os(iOS)
+        if switchRow {
+          HStack(alignment: .center, spacing: 8) {
+            Text(title).fixedSize(horizontal: false, vertical: true).contrastProbe("\(probe) title")
+            Spacer(minLength: 8)
+            actions.fixedSize()
+          }
+          // The title is centred on the switch: the symbol's middle on the line's middle, as on a row without one.
+          .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + ConnectionRow.capMiddle }
           if let badge { SecretsBadge(text: badge.text, tone: badge.tone, probe: "\(probe) badge") }
-        } action: {
-          actions
+        } else {
+          header
         }
+        #else
+        header
+        #endif
         below
       }
     }
     .padding(.vertical, 3)
+    #if os(iOS)
+    // In an iPhone list a row of plain buttons is one tap target that fires them all (a row's "Set the … key" opened
+    // its last key, never the one tapped): each button is its own target.
+    .buttonStyle(.borderless)
+    #endif
+  }
+
+  /// Side by side where they fit; on a narrow screen the button goes under the title and its state.
+  private var header: some View {
+    RowHeader {
+      Text(title).contrastProbe("\(probe) title")
+    } badge: {
+      if let badge { SecretsBadge(text: badge.text, tone: badge.tone, probe: "\(probe) badge") }
+    } action: {
+      actions
+    }
   }
 }
 

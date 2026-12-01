@@ -44,9 +44,12 @@ PY
 # run loop ends under them, swift-testing's async main returns and the process exits 0 without its summary (in CI,
 # about 100 of the 148 app tests never ran, and it was green). In the runner user's own session (what ssh gets, a
 # Background one) they all run. Not the logged-in screen session: no window there, nothing to take the focus from.
+# sudo resets the environment: what the shrink-only guards read (the base to compare with, whether this is a pull
+# request's run, ExtensionStandardGuardTests) is passed on by name.
 in_session=()
 if [ "$(launchctl managername 2>/dev/null)" = System ]; then
-  in_session=(sudo -n launchctl asuser "$(id -u)" sudo -n -u "$(id -un)" -- env HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}")
+  in_session=(sudo -n launchctl asuser "$(id -u)" sudo -n -u "$(id -un)" -- env HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}"
+    SHRINK_BASE="${SHRINK_BASE:-}" GITHUB_EVENT_NAME="${GITHUB_EVENT_NAME:-}")
 fi
 # SwiftPM locks the build directory for a whole command; these only read it.
 pids=()

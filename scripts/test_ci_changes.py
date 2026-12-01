@@ -20,6 +20,7 @@ def plan(*files):
     p = cc.plan(list(files))
     p.pop("ios")
     p.pop("ios_test")
+    p.pop("ios_flows")
     return p
 
 
@@ -29,10 +30,12 @@ def ios_plan(*files):
 
 class Plan(unittest.TestCase):
     def test_not_a_pull_request_runs_everything(self):
-        self.assertEqual(cc.plan(None, "workflow_dispatch"), {"test": True, "bundle": True, "ios": True, "ios_test": True})
+        self.assertEqual(cc.plan(None, "workflow_dispatch"), {"test": True, "bundle": True, "ios": True, "ios_test": True,
+                                                                  "ios_flows": True})
 
     def test_main_boots_no_simulator(self):
-        self.assertEqual(cc.plan(None, "push"), {"test": True, "bundle": True, "ios": True, "ios_test": False})
+        self.assertEqual(cc.plan(None, "push"), {"test": True, "bundle": True, "ios": True, "ios_test": False,
+                                                      "ios_flows": False})
 
     def test_docs_only_runs_nothing_on_the_mac(self):
         self.assertEqual(plan("README.md", "docs/PUBLISHING.md", "Vendor/TelegramUI/README.md", "LICENSE"),
@@ -89,10 +92,22 @@ class Plan(unittest.TestCase):
             self.assertFalse(cc.plan([f])["ios_test"], f)
             self.assertEqual(cc.plan([f])["ios"], not f.startswith("Sources/Suslik/"), f)
 
+    def test_the_key_flows_run_where_they_go_through(self):
+        for f in ("iOS/App/SettingsScreen.swift", "iOS/Flows/SecretKeyFlows.swift", "scripts/ios-flows.sh",
+                  "Sources/SuslikUI/ConnectionsSettings.swift", "Sources/SuslikUI/ConnectionsExtension.swift",
+                  "Sources/SuslikUI/SecretsPieces.swift", "Sources/SuslikKit/Extensions.swift", "Sources/SuslikKit/DemoSecrets.swift",
+                  "Sources/SuslikKit/Resources/connect/catalog.json", ".github/workflows/ci.yml"):
+            self.assertTrue(cc.plan([f])["ios_flows"], f)
+        for f in ("Sources/SuslikKit/Store.swift", "Sources/SuslikUI/ChatRow.swift", "Sources/Suslik/ChatView.swift", "README.md"):
+            self.assertFalse(cc.plan([f])["ios_flows"], f)
+        # The flows' script is the iPhone's own: nothing of the Mac's runs for it.
+        self.assertEqual(plan("scripts/ios-flows.sh"), {"test": False, "bundle": False})
+
     def test_the_pictures_and_the_runners_scripts_run_nothing(self):
         for f in ("scripts/ios-shots.sh", ".github/workflows/ios-nightly.yml", "scripts/runner/job-hook.sh",
                   "scripts/runner/watchdog.sh", "scripts/runner/setup.sh"):
-            self.assertEqual(cc.plan([f]), {"test": False, "bundle": False, "ios": False, "ios_test": False}, f)
+            self.assertEqual(cc.plan([f]), {"test": False, "bundle": False, "ios": False, "ios_test": False,
+                                           "ios_flows": False}, f)
 
     def test_the_mac_app_alone_skips_the_iphone(self):
         for f in ("Sources/Suslik/ChatView.swift", "Tests/SuslikTests/ChatListTests.swift", "scripts/bundle.sh", "README.md"):

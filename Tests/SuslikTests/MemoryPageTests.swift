@@ -52,6 +52,26 @@ import Testing
 
   /// Memory is a section of its own, after Graphs, always there; its badge is the page's count of things to look at,
   /// and the list's parts share it out.
+  /// A window that closes before its follow of the feed ever runs (another test's, or a sign-in switched at once)
+  /// leaves the feed as it was: a follow that never reads does not empty it. Otherwise the Memory page, which reads the
+  /// feed once as it appears, showed nothing until something read it again (OfflinePlacesTests' "memory: shows
+  /// nothing" while a window of another suite opened and closed).
+  @Test func aFollowCancelledBeforeItRunsLeavesTheFeedAsItWas() async throws {
+    let (store, _) = await GraphPageTests.demo()
+    let feed = MemoryImportFeed()
+    await feed.refresh(store.backend)
+    #expect(feed.status != nil && feed.connections != nil && feed.freshness.hasData)
+    let other = Task { await feed.follow(DemoBackend(wordDelay: 0), account: "another-account") }
+    other.cancel()
+    await other.value
+    #expect(feed.status != nil && feed.connections != nil && feed.freshness.hasData, "the feed still shows what it read")
+    // A follow that runs under another account starts that account afresh and reads it.
+    let next = Task { await feed.follow(store.backend, account: "another-account") }
+    await until("the other account's status") { feed.status != nil && feed.freshness.hasData }
+    next.cancel()
+    await next.value
+  }
+
   @Test func theSidebarHasMemoryWithItsBadge() async throws {
     #expect(SectionPlace.allCases.map(\.rawValue) == ["inbox", "meetings", "people", "graphs", "memory", "notes", "map"])
     #expect(SectionPlace.memory.title == "Memory" && SectionPlace.memory.icon == "brain")

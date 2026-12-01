@@ -179,7 +179,9 @@ public struct MemorySourceRow: View {
 
   public var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Image(systemName: source.connector.map { MoreConnectorRow.symbol($0.id) } ?? ConnectionRow.symbol(source.connection?.id ?? source.id))
+      // A connector's, or an extension's without one listed: its description's icon; a legacy connection's own.
+      Image(systemName: source.connector.map { MoreConnectorRow.symbol($0.id) }
+            ?? (Extensions.described(source.id) != nil ? MoreConnectorRow.symbol(source.id) : ConnectionRow.symbol(source.connection?.id ?? source.id)))
         .foregroundStyle(.secondary).frame(width: 18)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {

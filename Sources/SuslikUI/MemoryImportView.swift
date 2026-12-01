@@ -264,8 +264,10 @@ public struct MemoryImportText {
   public func source(_ id: String) -> String { Self.name(id, bundle: b, locale: l) }
 
   /// A source by its import id: "Telegram", "Gmail", "Meetings" (the Memory page's rows say it so too).
+  /// An extension's is its description's title (cx-oura: Oura's).
   public static func name(_ id: String, bundle: Bundle = .main, locale: Locale = .current) -> String {
-    switch id {
+    if let title = Extensions.described(id)?.title, !title.isEmpty { return title }
+    return switch id {
     case "telegram": "Telegram"
     case "whatsapp": "WhatsApp"
     case "gmail": "Gmail"
@@ -315,6 +317,9 @@ public final class MemoryImportFeed {
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
   /// same one: another account's status is not shown for a moment.
   public func follow(_ backend: AccountBackend, account: String) async {
+    // A follow cancelled before it runs (its window closed at once) changes nothing: emptied for another account
+    // without reading it, the feed showed nothing until something read it again.
+    guard !Task.isCancelled else { return }
     if self.account != account {
       self.account = account; status = nil; connections = nil; cap = nil; freshness.reset()
       // The demo keeps nothing on disk; a server's sources are kept for its account (a tag of the token, not the token).
@@ -322,10 +327,11 @@ public final class MemoryImportFeed {
       sourceCache = MemorySourceCache(url: backend is DemoBackend ? nil : dir.appendingPathComponent("memory-sources.json"))
       sourceCache.use(account: Self.tag(account))
     }
-    while !Task.isCancelled {
+    // Read at least once: an account started afresh is read before the follow can end.
+    repeat {
       await refresh(backend)
       try? await Task.sleep(for: Self.interval)
-    }
+    } while !Task.isCancelled
   }
 
   public func refresh(_ backend: AccountBackend) async {

@@ -1,0 +1,112 @@
+{
+  "connections": [],
+  "busy": null,
+  "extensions": [
+    {
+      "id": "example-chat",
+      "title": "Example chat account",
+      "blurb": "Copies your chats every night and adds them to memory.",
+      "icon": {"sf": "paperplane", "material": "send"},
+      "source": "builtin",
+      "account": null,
+      "order": 5,
+      "facets": ["runs", "memory", "backup"],
+      "state": "connected",
+      "detail": "Last copy 12:04, 38 chats",
+      "on": true,
+      "needs": [],
+      "signin": {"ways": [{"kind": "device-link", "label": "Link Suslik as a device", "steps": ["Open the app on your phone.", "Scan the code."], "fields": []}], "login": null},
+      "accounts": [{"label": "personal", "name": "Ann Example"}],
+      "stores": [{"what": "Chat session: full access to your account", "sealed": true}, {"what": "Your copied chats", "sealed": false}],
+      "runs": [{"id": "backup", "role": "copy", "lastRun": {"at": 1764331440, "ok": true}, "next": 1764417600}, {"id": "signin", "role": "signin", "lastRun": null, "next": null}],
+      "memory": {"source": "example-chat", "on": true, "episodes": 41210, "ready": 0},
+      "backup": {"on": true, "schedule": "daily", "last": {"at": 1764303000, "ok": true}, "destinations": ["disk", "s3-main"]},
+      "settings": [{"key": "EXAMPLE_CHAT_SELF_ID", "label": "Your user id", "type": "digits", "value": "1234567"}],
+      "actions": ["signin", "off", "copy-now"]
+    },
+    {
+      "id": "example-mail",
+      "title": "Example mail",
+      "blurb": "Reads and writes your mail.",
+      "reads": "Reads your mail and drafts replies.",
+      "link": {"title": "Create the app", "url": "https://console.example.com/apps/new"},
+      "icon": null,
+      "source": "builtin",
+      "account": "example-cloud",
+      "order": null,
+      "facets": ["tools"],
+      "state": "needs_signin",
+      "detail": "Sign in again",
+      "on": false,
+      "needs": [{"key": "EXAMPLE_MAIL_CLIENT_ID", "label": "Example mail client ID"}],
+      "signin": {
+        "ways": [
+          {"kind": "oauth2", "label": "Sign in with Example", "steps": [], "fields": [], "client": "owner", "checks": [{"name": "client", "label": "Your client is saved"}, {"name": "redirects", "label": "Its redirect addresses"}, {"name": "apis", "label": "The services it may use"}]},
+          {"kind": "token", "label": "Use a token", "steps": ["Paste it here."], "fields": [
+            {"name": "label", "label": "Nickname for this account", "secret": false, "placeholder": "work", "pattern": "^[a-z][a-z0-9_]{0,15}$", "hint": "a-z, 0-9 and _"},
+            {"name": "token", "label": "Token", "secret": true, "placeholder": "", "pattern": "^[A-Za-z0-9_-]{20,200}$", "hint": "20 or more letters"}
+          ]}
+        ],
+        "login": {"kind": "oauth2", "state": "open_url", "detail": "Choose your account", "fields": [], "url": "https://auth.example.com/authorize?state=abc"}
+      },
+      "accounts": [],
+      "stores": [],
+      "runs": [],
+      "memory": null,
+      "backup": null,
+      "settings": [],
+      "actions": ["signin"]
+    },
+    {
+      "id": "my-weather",
+      "title": "Weather",
+      "blurb": "Daily weather where you live.",
+      "icon": {"sf": "cloud.sun", "material": "partly_cloudy_day"},
+      "source": "custom",
+      "account": null,
+      "order": 90,
+      "facets": ["fetch", "memory"],
+      "state": "late",
+      "detail": "",
+      "on": true,
+      "needs": [],
+      "signin": {"ways": [], "login": null},
+      "accounts": [],
+      "stores": [],
+      "runs": [{"id": "daily", "role": null, "lastRun": {"at": 1764300000, "ok": false}, "next": null}],
+      "memory": {"source": "cx-my-weather", "on": false, "episodes": 0, "ready": 12},
+      "backup": null,
+      "settings": [],
+      "actions": ["off"]
+    },
+    {
+      "id": "example-notes",
+      "title": "Example notes",
+      "blurb": "Meetings the service recorded become notes.",
+      "icon": null,
+      "source": "builtin",
+      "account": null,
+      "order": 30,
+      "facets": ["skill"],
+      "state": "off",
+      "detail": "",
+      "on": false,
+      "needs": [{"key": "EXAMPLE_NOTES_KEY", "label": "Example notes API key"}],
+      "signin": {"ways": [{"kind": "keys", "label": "", "steps": ["Set it in Settings ▸ Secrets."], "fields": [], "keys": ["EXAMPLE_NOTES_KEY"]}], "login": null},
+      "accounts": [],
+      "stores": [],
+      "runs": [],
+      "memory": null,
+      "backup": null,
+      "settings": [],
+      "actions": []
+    }
+  ],
+  "accounts": [
+    {"id": "example-cloud", "title": "Example cloud", "state": "connected", "accounts": [{"label": "work"}], "extensions": ["example-mail"]}
+  ],
+  "destinations": [
+    {"id": "disk", "title": "This server's disk", "blurb": "A copy on the server itself.", "icon": {"sf": "internaldrive", "material": "hard_drive"}, "state": "off"}
+  ],
+  "backup": {"keyExported": true, "offServer": false, "last": {"at": 1764303000, "ok": true}}
+}

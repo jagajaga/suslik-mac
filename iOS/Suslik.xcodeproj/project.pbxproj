@@ -21,11 +21,19 @@
 			remoteGlobalIDString = AB0000000000000000000010;
 			remoteInfo = Suslik;
 		};
+		AB0000000000000000000043 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AB0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AB0000000000000000000010;
+			remoteInfo = Suslik;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		AB0000000000000000000005 /* Suslik.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Suslik.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AB0000000000000000000006 /* SuslikTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SuslikTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB0000000000000000000009 /* SuslikFlows.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SuslikFlows.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AB0000000000000000000032 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = ../Sources/Suslik/Resources/Localizable.xcstrings; sourceTree = SOURCE_ROOT; };
 		AB0000000000000000000039 /* suslik-avatar.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "suslik-avatar.jpg"; path = "../Resources/suslik-avatar.jpg"; sourceTree = SOURCE_ROOT; };
 		AB0000000000000000000034 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -34,6 +42,7 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		AB0000000000000000000007 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
 		AB0000000000000000000008 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		AB000000000000000000000A /* Flows */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Flows; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -53,6 +62,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB0000000000000000000082 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -61,6 +77,7 @@
 			children = (
 				AB0000000000000000000007 /* App */,
 				AB0000000000000000000008 /* Tests */,
+				AB000000000000000000000A /* Flows */,
 				AB0000000000000000000034 /* Info.plist */,
 				AB0000000000000000000035 /* Shared */,
 				AB0000000000000000000003 /* Products */,
@@ -72,6 +89,7 @@
 			children = (
 				AB0000000000000000000005 /* Suslik.app */,
 				AB0000000000000000000006 /* SuslikTests.xctest */,
+				AB0000000000000000000009 /* SuslikFlows.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -133,6 +151,27 @@
 			productReference = AB0000000000000000000006 /* SuslikTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		AB0000000000000000000080 /* SuslikFlows */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB0000000000000000000090 /* Build configuration list for PBXNativeTarget "SuslikFlows" */;
+			buildPhases = (
+				AB0000000000000000000081 /* Sources */,
+				AB0000000000000000000082 /* Frameworks */,
+				AB0000000000000000000083 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AB0000000000000000000044 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				AB000000000000000000000A /* Flows */,
+			);
+			name = SuslikFlows;
+			productName = SuslikFlows;
+			productReference = AB0000000000000000000009 /* SuslikFlows.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -149,6 +188,9 @@
 					AB0000000000000000000020 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = AB0000000000000000000010;
+					};
+					AB0000000000000000000080 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -171,6 +213,7 @@
 			targets = (
 				AB0000000000000000000010 /* Suslik */,
 				AB0000000000000000000020 /* SuslikTests */,
+				AB0000000000000000000080 /* SuslikFlows */,
 			);
 		};
 /* End PBXProject section */
@@ -186,6 +229,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AB0000000000000000000023 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB0000000000000000000083 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -209,6 +259,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB0000000000000000000081 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -217,9 +274,44 @@
 			target = AB0000000000000000000010 /* Suslik */;
 			targetProxy = AB0000000000000000000041 /* PBXContainerItemProxy */;
 		};
+		AB0000000000000000000044 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AB0000000000000000000010 /* Suslik */;
+			targetProxy = AB0000000000000000000043 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		AB0000000000000000000091 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = me.jagajaga.suslik.ios.flows;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		AB0000000000000000000092 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = me.jagajaga.suslik.ios.flows;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		AB0000000000000000000051 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -385,6 +477,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		AB0000000000000000000090 /* Build configuration list for PBXNativeTarget "SuslikFlows" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AB0000000000000000000091 /* Debug */,
+				AB0000000000000000000092 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		AB0000000000000000000050 /* Build configuration list for PBXNativeTarget "Suslik" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

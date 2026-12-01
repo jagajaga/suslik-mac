@@ -297,8 +297,14 @@ import Testing
   }
 
   /// One language of the compiled catalog in Suslik's resource bundle (as scripts/bundle.sh copies it into the app).
+  /// (Found beside this test bundle: `Bundle.module` is ambiguous here, SuslikKit having resources of its own.)
   static func lproj(_ lang: String) throws -> Bundle {
-    let path = try #require(Bundle.module.path(forResource: lang, ofType: "lproj"), "no \(lang).lproj in \(Bundle.module.bundlePath)")
+    let dir = Bundle(for: PluralGuardBundle.self).bundleURL.deletingLastPathComponent()
+    let suslik = try #require(Bundle(url: dir.appendingPathComponent("Suslik_Suslik.bundle")), "no Suslik_Suslik.bundle in \(dir.path)")
+    let path = try #require(suslik.path(forResource: lang, ofType: "lproj"), "no \(lang).lproj in \(suslik.bundlePath)")
     return try #require(Bundle(path: path))
   }
 }
+
+/// A class of this test target's, to find its bundle by.
+private final class PluralGuardBundle {}

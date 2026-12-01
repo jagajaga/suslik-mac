@@ -266,9 +266,11 @@ struct SecretsSlackPage: View {
           }
         }
         .padding(.vertical, 2)
-        ForEach([(w.userTokenKey, String(localized: "User OAuth Token")), (w.clientIdKey, String(localized: "Client ID (sign-in only)")),
-                 (w.clientSecretKey, String(localized: "Client Secret (sign-in only)"))], id: \.0) { key, title in
-          let k = o.key(key) ?? SecretKey(key: key, kind: "slack", restartsAssistant: false)
+        // A key the server has not listed yet: its wire kind (SecretKey.kind).
+        ForEach([(w.userTokenKey, "slack_user_token", String(localized: "User OAuth Token")),
+                 (w.clientIdKey, "slack_client_id", String(localized: "Client ID (sign-in only)")),
+                 (w.clientSecretKey, "slack_client_secret", String(localized: "Client Secret (sign-in only)"))], id: \.0) { key, kind, title in
+          let k = o.key(key) ?? SecretKey(key: key, kind: kind, restartsAssistant: false)
           SecretKeyRow(secret: k, title: title, change: { sheet = .setKey(k) }, clear: { clearing(k, model, $confirm) })
         }
       } header: {

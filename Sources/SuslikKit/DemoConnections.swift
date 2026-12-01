@@ -43,6 +43,8 @@ public struct DemoConnections: Sendable {
   var logins: [String: Login] = [:]
   /// More connectors and his own MCP servers (`more`): the contract's demo data.
   var more = DemoMore()
+  /// The one extension standard's `extensions[]` and `/ext/:id` routes (DemoExtensions).
+  var ext = DemoExtensions()
   /// The guided Google setup's own state (DemoGoogleSetup).
   var google = DemoGoogleSetup()
   /// The switch running now and when it is over.
@@ -68,6 +70,8 @@ public struct DemoConnections: Sendable {
            kind: "toggle", state: "switching", detail: "Switching Tailscale on…", keys: [], module: "tailscale", on: true),
     ]
     busy = ("tailnet", "Switching on Tailscale…", now, now + 45)
+    // The catalogue's extensions start where the old demo's connectors stand.
+    ext.seed(from: more.connectors)
   }
 
   /// The owner's opt-in sentences, as the server sends them (docs/API.md "Connections").
@@ -86,9 +90,12 @@ public struct DemoConnections: Sendable {
 
   /// The demo's stand-in for a Telegram login code: a real QR code of a `tg://login` link, its quiet zone cut off as
   /// the server sends it.
-  static let qrRows: [String] = {
+  static let qrRows: [String] = qrRows(for: link)
+
+  /// A real QR code of [text], row by row, its quiet zone cut off as the server sends it.
+  static func qrRows(for text: String) -> [String] {
     let f = CIFilter.qrCodeGenerator()
-    f.message = Data(link.utf8)
+    f.message = Data(text.utf8)
     f.correctionLevel = "M"
     guard let out = f.outputImage, let cg = CIContext(options: [.useSoftwareRenderer: true]).createCGImage(out, from: out.extent) else { return [] }
     let w = cg.width, h = cg.height
@@ -102,7 +109,7 @@ public struct DemoConnections: Sendable {
     let rows = dark.indices.filter { dark[$0].contains(true) }, cols = (0..<w).filter { x in dark.contains { $0[x] } }
     guard let r0 = rows.first, let r1 = rows.last, let c0 = cols.first, let c1 = cols.last else { return [] }
     return (r0...r1).map { y in String((c0...c1).map { dark[y][$0] ? "1" : "0" }) }
-  }()
+  }
 
   // MARK: The routes
 
@@ -113,6 +120,12 @@ public struct DemoConnections: Sendable {
     let rest = Array(path.split(separator: "/").map(String.init).dropFirst(3))   // api v1 connect …
     let b = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     if let d = try googleDriveRoute(method, rest, query: query) { return json(d) }
+    // An extension of the standard answers under …/ext/<id>; a connector's server switches (Gmail and Calendar for the
+    // assistant) keep their PUT …/ext/<id> in `more`.
+    if rest.first == "ext", ext.on, rest.count > 1, ext.knows(rest[1]) {
+      return json(try ext.handle(method, Array(rest.dropFirst()), body: b, missing: missing, now: t))
+    }
+    ext.settle(t, missing: missing)   // the list's extensions (…/ext/ settles in its handle)
     if rest.first == "more" || rest.first == "custom" || rest.first == "proposals" || rest.first == "ext" {
       return json(try more.handle(method, rest, query: query, body: b, missing: missing, now: t))
     }
@@ -227,6 +240,7 @@ public struct DemoConnections: Sendable {
       "busy": busy.map { ["id": $0.id, "message": $0.message, "at": $0.at] as [String: Any] } as Any? ?? NSNull(),
     ]
     if more.on { out["more"] = more.list(missing) }
+    if ext.on { out.merge(ext.overview(missing)) { _, b in b } }
     return out
   }
 
@@ -438,6 +452,20 @@ extension DemoBackend {
   public func demoGoogleAssistant() {
     if account.connect.more.index(DemoMore.googleAssistant.id) == nil { account.connect.more.connectors.append(DemoMore.googleAssistant) }
   }
+
+  /// For the captures and tests: the demo server as one older than the extension standard (no `extensions`), or back.
+  public func demoExtensions(_ on: Bool) { account.connect.ext.on = on }
+
+  /// Demo only: one extension of every sign-in kind besides the catalogue's ("demo-<kind>", and the owner-client
+  /// variant), so each kind's block can be seen; off, they go again (demoAllBuilt lifts the unbuilt kinds' 501s).
+  public func demoEveryKind(_ on: Bool) { account.connect.ext.setEveryKind(on) }
+
+  /// Demo only: every sign-in kind built, as a server that has them all (no 501 for device-link, embedded-web or an
+  /// owner client).
+  public func demoAllBuilt(_ on: Bool) { account.connect.ext.allBuilt = on }
+
+  /// Demo only: these setup checks of an owner client fail, saying why (the pictures' failed check).
+  public func demoFailingChecks(_ names: Set<String>) { account.connect.ext.failingChecks = names }
 
   /// For the captures: his own MCP servers can not be added on this server (its `customWhy` instead).
   public func demoCustomUnavailable(_ off: Bool) { account.connect.more.customAvailable = !off }

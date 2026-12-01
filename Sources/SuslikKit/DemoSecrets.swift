@@ -80,6 +80,13 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "SLACK_CLIENT_SECRET_ACME", description: "Slack «acme», only for the sign-in alternative.", set: false, kind: "slack_client_secret", restarts: false,
           hint: "the Slack app's Client Secret: 32 characters 0-9 a-f", pattern: "^[0-9a-f]{32}$"),
     ]
+    // The keys the catalogue's services need, not set: a server lists every key its extensions name, so the
+    // services' "Set the …" buttons open a key the demo has (the iPhone's key page, the Mac's Secrets).
+    for e in Extensions.bundled?.extensions ?? [] {
+      for n in e.needs where !keys.contains(where: { $0.key == n.key }) {
+        keys.append(Key(key: n.key, label: n.label, description: "Used by \(e.title).", restarts: false))
+      }
+    }
     google = [
       ["label": "personal", "email": "alex@example.com", "linked": true, "linkedAt": now - 40 * day, "tokenKey": "GOOGLE_REFRESH_TOKEN_PERSONAL",
        "reloginUrl": "https://suslik.example.com/secrets/?oauth=start&label=personal"],

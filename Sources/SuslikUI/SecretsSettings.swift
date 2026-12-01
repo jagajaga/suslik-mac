@@ -332,7 +332,7 @@ enum SecretsSheetKind: Identifiable {
     switch self {
     case .setUp: "setup"
     case .setKey(let k): "key:" + k.key
-    case .addSlack: "slack"
+    case .addSlack: "add-workspace"
     case .card: "card"
     case .diff(let p): "diff:" + p.id
     case .shot(let p): "shot:" + p.id

@@ -199,9 +199,12 @@ public struct Connections: Hashable, Sendable {
   /// The connectors beyond the six and his own MCP servers (`more`); nil from a server older than them: no catalog
   /// beyond the six, no MCP server of his own.
   public var more: MoreConnections?
+  /// The one extension standard's fields (Extensions.swift); nil from a server older than them: the fields above are
+  /// all there is.
+  public var extensions: Extensions?
 
-  public init(connections: [Connection], busy: Busy? = nil, more: MoreConnections? = nil) {
-    self.connections = connections; self.busy = busy; self.more = more
+  public init(connections: [Connection], busy: Busy? = nil, more: MoreConnections? = nil, extensions: Extensions? = nil) {
+    self.connections = connections; self.busy = busy; self.more = more; self.extensions = extensions
   }
 
   /// The contract's order, whatever the server's: google, whatsapp, telegram, bot, meetings, tailnet; ids this app
@@ -216,7 +219,7 @@ public struct Connections: Hashable, Sendable {
     let b = j["busy"]
     return Connections(connections: known + all.filter { !order.contains($0.id) },
                        busy: b["id"].str.map { Busy(id: $0, message: b["message"].string, at: b["at"].double) },
-                       more: MoreConnections(j["more"]))
+                       more: MoreConnections(j["more"]), extensions: Extensions.parse(j))
   }
 
   public subscript(_ id: String) -> Connection? { connections.first { $0.id == id } }
@@ -421,7 +424,7 @@ public extension SectionsBackend {
 /// screen, put back when the server refuses) and the sign-in each sheet follows.
 @MainActor @Observable
 public final class ConnectionsModel {
-  public internal(set) var list: Connections?
+  public internal(set) var list: Connections? { didSet { Extensions.remember(list?.extensions) } }
   /// Why the list could not be read (nil while it loads or when it did).
   public private(set) var loadProblem: ConnectProblem?
   /// The sign-ins followed here, by connection: fresher than the list's `login`.
@@ -464,6 +467,8 @@ public final class ConnectionsModel {
     } else if bundled {
       list = .bundled; source = .bundled
     }
+    // (didSet does not run in init) A new model is a new server's or a new session's: what it has, or nothing.
+    Extensions.remember(list?.extensions)
   }
 
   public var unavailable: Bool { loadProblem == .unavailable }
@@ -483,6 +488,7 @@ public final class ConnectionsModel {
   /// Anything moving: poll fast.
   public var moving: Bool {
     list?.busy != nil || (list?.connections.contains(where: \.moving) ?? false) || logins.values.contains { !$0.finished } || !browsing.isEmpty
+      || (list?.extensions?.moving ?? false)
   }
 
   public func load() async {

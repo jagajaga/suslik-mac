@@ -66,13 +66,22 @@ public struct ConnectProgress: View {
 // MARK: - WhatsApp
 
 // feature: connect.whatsapp
-/// Google's sign-in page in a web view with a fresh cookie store that lives in memory only; hands over the
-/// `oauth_token` cookie once Google sets it, then empties the store.
+/// A sign-in page in a web view with a fresh cookie store that lives in memory only; hands over the one cookie it
+/// waits for once the page sets it, then empties the store. Google's for the WhatsApp backup (its `oauth_token`), or,
+/// given [cookie], an extension's embedded-web sign-in page (that cookie, set by the page's host: WebSignIn).
+// feature: connect.extensions
 @MainActor public struct GoogleSignInView {
   public let url: URL
+  /// nil: the WhatsApp backup's sign-in (WhatsAppSignIn); else the cookie of this name.
+  public var cookie: String?
   public let token: @MainActor (String) -> Void
 
-  public func makeCoordinator() -> Coordinator { Coordinator(token: token) }
+  public func makeCoordinator() -> Coordinator {
+    let url = url
+    let pick: @MainActor ([HTTPCookie]) -> String?
+    if let name = cookie { pick = { WebSignIn.cookie(name, in: $0, for: url) } } else { pick = { WhatsAppSignIn.token(in: $0) } }
+    return Coordinator(pick: pick, token: token)
+  }
 
   func make(_ coordinator: Coordinator) -> WKWebView {
     let config = WKWebViewConfiguration()
@@ -90,16 +99,17 @@ public struct ConnectProgress: View {
   }
 
   @MainActor public final class Coordinator: NSObject, WKHTTPCookieStoreObserver {
+    let pick: @MainActor ([HTTPCookie]) -> String?
     let token: @MainActor (String) -> Void
     var store: WKWebsiteDataStore?
     private var done = false
-    init(token: @escaping @MainActor (String) -> Void) { self.token = token }
+    init(pick: @escaping @MainActor ([HTTPCookie]) -> String?, token: @escaping @MainActor (String) -> Void) { self.pick = pick; self.token = token }
 
     public func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
       Task { @MainActor in
         guard !self.done else { return }
         let cookies = await cookieStore.allCookies()
-        guard !self.done, let t = WhatsAppSignIn.token(in: cookies) else { return }
+        guard !self.done, let t = self.pick(cookies) else { return }
         self.done = true
         self.token(t)
         self.wipe()
@@ -117,6 +127,13 @@ public struct ConnectProgress: View {
 
   public init(url: URL, token: @escaping @MainActor (String) -> Void) {
     self.url = url
+    self.token = token
+  }
+
+  /// The page at [url], waiting for the cookie [cookie] its host sets.
+  public init(url: URL, cookie: String, token: @escaping @MainActor (String) -> Void) {
+    self.url = url
+    self.cookie = cookie
     self.token = token
   }
 }

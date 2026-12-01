@@ -14,8 +14,9 @@ import Testing
   }
 
   static func kit() throws -> [(String, [String])] {
+    // ConnectExtensions.swift: the extension sheet's calls (sign-in values, the loopback's code) pass through it too.
     try ["Connections.swift", "ConnectLoopback.swift", "HistoryImport.swift", "ConnectMore.swift", "ConnectBundled.swift", "GoogleSetup.swift",
-         "ConnectorApproval.swift"].map { name in
+         "ConnectorApproval.swift", "ConnectExtensions.swift"].map { name in
       ("\(name) (kit)", try String(contentsOf: root.appendingPathComponent("Sources/SuslikKit/\(name)"), encoding: .utf8).components(separatedBy: "\n"))
     }
   }
@@ -30,8 +31,9 @@ import Testing
 
   @Test func builtFromTheSharedPieces() throws {
     let files = try Self.files()
-    #expect(files.map(\.0).sorted() == ["ConnectionsApproval.swift", "ConnectionsGoogle.swift", "ConnectionsImport.swift", "ConnectionsMore.swift",
-                                         "ConnectionsSettings.swift", "ConnectionsSetup.swift", "ConnectionsSheets.swift"])
+    // ConnectionsExtension.swift: the one row and the one sheet every extension is drawn with (spec §7).
+    #expect(files.map(\.0).sorted() == ["ConnectionsApproval.swift", "ConnectionsExtension.swift", "ConnectionsGoogle.swift", "ConnectionsImport.swift",
+                                         "ConnectionsMore.swift", "ConnectionsSettings.swift", "ConnectionsSetup.swift", "ConnectionsSheets.swift"])
     var own: [String] = []
     for (name, lines) in files {
       for (i, l) in lines.enumerated() {
@@ -44,19 +46,19 @@ import Testing
     #expect(own.isEmpty, "Use SecretsBadge, SecretsSheet or PairQR:\n\(own.joined(separator: "\n"))")
     // Every sheet is a SecretsSheet: the guided Google setup and the bot's, Import My History (Telegram's and WhatsApp's
     // rows open it on their source), the first run's step, the catalog, a connector's form, a proposed connector's
-    // approval and his own MCP server's; the Telegram code is a PairQR.
+    // approval and his own MCP server's, and every extension's (ExtensionSheet); the Telegram code is a PairQR.
     let all = files.flatMap(\.1).joined(separator: "\n").replacingOccurrences(of: "\npublic struct ", with: "\nstruct ").components(separatedBy: "\nstruct ")
+    // Which sheets there may be is ExtensionStandardGuardTests' rule (G8): none beyond the merge base's, ExtensionSheet
+    // aside (shrink-only); this list of names was fixed here before it.
     let sheets = all.filter { $0.prefix(while: { $0 != "\n" }).range(of: #"^\w+Sheet: View"#, options: .regularExpression) != nil }
-    #expect(sheets.map { String($0.prefix { $0 != ":" }) }.sorted() == [
-      "BotConnectSheet", "ConnectSourcesSheet", "ConnectorApprovalSheet", "ConnectorCatalogSheet", "CustomServerSheet", "GoogleSetupSheet",
-      "HistoryImportSheet", "MoreConnectorSheet",
-    ])
+    #expect(sheets.contains { $0.hasPrefix("ExtensionSheet: View") })
     for s in sheets { #expect(s.contains("SecretsSheet("), "\(s.prefix(30)) uses SecretsSheet") }
     // Every row of More connectors, of a proposal waiting for approval and of the step is the shared row
-    // (ConnectorRowLayout), as Connections' own are.
+    // (ConnectorRowLayout), as Connections' own are, and so is every extension's (ExtensionRow).
     let rows = all.filter { $0.hasPrefix("MoreConnectorRow: View") || $0.hasPrefix("CustomServerRow: View") || $0.hasPrefix("ConnectSources: View")
-      || $0.hasPrefix("ConnectionRow: View") || $0.hasPrefix("ConnectorCatalogSheet: View") || $0.hasPrefix("ConnectorProposalRow: View") }
-    #expect(rows.count == 6)
+      || $0.hasPrefix("ConnectionRow: View") || $0.hasPrefix("ConnectorCatalogSheet: View") || $0.hasPrefix("ConnectorProposalRow: View")
+      || $0.hasPrefix("ExtensionRow: View") }
+    #expect(rows.count == 7)
     for r in rows { #expect(r.contains("ConnectorRowLayout("), "\(r.prefix(30)) uses ConnectorRowLayout") }
     #expect(sheets.contains { $0.hasPrefix("HistoryImportSheet") && $0.contains("PairQR(matrix:") })
   }
@@ -94,8 +96,12 @@ import Testing
     let approve = approval.components(separatedBy: "private func approve()").last ?? ""
     #expect(approve.range(of: "token.clear()")!.lowerBound < approve.range(of: "flow.approve(")!.lowerBound, "emptied before it is sent")
     // the bot's token, the Telegram password and WhatsApp key, a connector's fields, his MCP server's key, Google's
-    // client, a proposed connector's token
-    #expect(sheets.filter { $0.contains(".onDisappear {") && $0.contains(".clear()") }.count == 6)
+    // client, a proposed connector's token, an extension's sign-in fields and what its sign-in asks for
+    #expect(sheets.filter { $0.contains(".onDisappear {") && $0.contains(".clear()") }.count == 7)
+    // An extension's values are taken from its form before they are sent, as a connector's are.
+    let ext = try #require(Self.files().first { $0.0 == "ConnectionsExtension.swift" }?.1).joined(separator: "\n")
+    #expect(ext.contains("let values = entry.take(way.fields)") && ext.contains("let values = entry.take(fields)"))
+    #expect(!ext.contains("SecureField("), "its secret fields are the connectors' (ConnectorFieldRow)")
     // The Google client's two fields are emptied with the sheet, and saving empties them (GoogleSetupFlow.saveClient).
     #expect(sheets.contains { $0.contains(".onDisappear {") && $0.contains("clientId.clear()") && $0.contains("clientSecret.clear()") })
     #expect(sheets.contains { $0.contains(".onDisappear {") && $0.contains("password.clear()") && $0.contains("key.clear()") })
