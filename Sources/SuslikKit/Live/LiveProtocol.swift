@@ -45,6 +45,7 @@ public struct LiveMeetingRef: Codable, Sendable, Hashable {
   public var id: String
   public var title: String?
   public var link: String
+  public init(id: String, title: String?, link: String) { self.id = id; self.title = title; self.link = link }
 }
 
 public struct LiveSessionInfo: Codable, Sendable, Hashable {

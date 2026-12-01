@@ -25,6 +25,38 @@ import Testing
     return rep
   }
 
+  /// [view] in the live panel's own window, on screen and drawn by the window server (glass included), as a bitmap:
+  /// `cacheDisplay` (draw above) renders glass without its vibrancy, and in dark the panel's text came out black on
+  /// the dark card. Needs a screen session (scripts/screen-session.sh); nil without one.
+  static func onScreen(_ view: some View, size: NSSize, look: NSAppearance.Name, settle: Double = 1.0) async -> NSBitmapImageRep? {
+    _ = NSApplication.shared
+    let before = NSApp.appearance
+    NSApp.appearance = NSAppearance(named: look)
+    defer { NSApp.appearance = before }
+    let screen = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1024, height: 768)
+    let origin = CGPoint(x: screen.minX + 60, y: screen.maxY - 60 - size.height)
+    // What is behind the panel on screen: the window's own background, as in the offscreen pictures.
+    let back = NSWindow(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    back.appearance = NSAppearance(named: look)
+    back.backgroundColor = .windowBackgroundColor
+    back.isOpaque = true
+    back.orderFrontRegardless()
+    let panel = LivePanelWindow.make(size: size)
+    panel.sharingType = .readOnly   // the app's panel is left out of every picture; this one is for the record
+    panel.appearance = NSAppearance(named: look)
+    let host = NSHostingView(rootView: view.preferredColorScheme(look == .darkAqua ? .dark : .light))
+    host.sizingOptions = []
+    panel.contentView = host
+    panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    panel.orderFrontRegardless()
+    try? await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000))
+    defer { panel.orderOut(nil); back.orderOut(nil) }
+    guard let picture = WindowPicture.of([panel.windowNumber, back.windowNumber]) else { return nil }
+    let rep = NSBitmapImageRep(cgImage: picture)
+    rep.size = size   // points, as draw's
+    return rep
+  }
+
   static func write(_ rep: NSBitmapImageRep?, _ path: String) throws {
     try rep?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
   }

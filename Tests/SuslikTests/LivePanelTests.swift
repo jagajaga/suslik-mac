@@ -195,9 +195,14 @@ enum LiveTestSupport {
       for width in [344, 420] as [CGFloat] {
         for (state, live) in states {
           let view = LivePanelView(live: live, close: {})
-          // Twice: symbols load on the first drawing and are only there on the second.
-          _ = await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look, settle: 0.2)
-          let rep = await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look)
+          // On screen in the panel's own window when there is a screen session (the glass and its text colours as he
+          // sees them); offscreen otherwise, where dark text comes out black (look at those only in light).
+          var rep = await Offscreen.onScreen(view, size: NSSize(width: width, height: Self.height), look: look)
+          if rep == nil {
+            // Twice: symbols load on the first drawing and are only there on the second.
+            _ = await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look, settle: 0.2)
+            rep = await Offscreen.draw(view, size: NSSize(width: width, height: Self.height), look: look)
+          }
           try Offscreen.write(rep, "\(dir)/live-\(state)-\(Int(width))-\(name).png")
         }
       }

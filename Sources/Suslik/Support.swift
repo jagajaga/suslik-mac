@@ -1090,10 +1090,12 @@ enum Screenshots {
             // state line under the title (the status words, or the waiting text after Stop) and each quick action's
             // title (from its tile, past its symbol). The disabled tiles after Stop are not text to read.
             let scale = CGFloat(picture.width) / back.frame.width
+            let ended = state == "saved" || state == "diagnostics"
             var regions: [(String, CGRect)] = state == "waiting"
               ? [("waiting text", CGRect(x: 26, y: 54, width: width - 52, height: 30))]
+              : ended ? [("title", CGRect(x: 44, y: 18, width: 70, height: 22))]
               : [("status line", CGRect(x: 44, y: 56, width: width / 2 - 44, height: 22))]
-            if state != "waiting" {
+            if state != "waiting" && !ended {
               for a in LiveQuickAction.grid {
                 guard let r = tiles.frames[a] else { regions.append(("tile \(a.rawValue): no frame", .zero)); continue }
                 regions.append(("tile \(a.rawValue)", CGRect(x: r.minX + 34, y: r.minY + 5, width: r.width - 40, height: r.height - 10)))
@@ -1462,7 +1464,12 @@ enum LiveCaptureSample {
     reconnecting.reconnecting = true
     waiting.phase = .ending
     waiting.reconnecting = true
-    return [("listening", call()), ("reconnecting", reconnecting), ("waiting", waiting)]
+    // After the call: saved (its meeting card), and after ⋯ ▸ Send Live Diagnostics (its confirmation).
+    let saved = call(), diagnostics = call()
+    saved.phase = .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))
+    diagnostics.phase = saved.phase
+    diagnostics.diagnosticsNote = .init(kind: .sent, text: "Diagnostics sent to the chat “Live diagnostics”.")
+    return [("listening", call()), ("reconnecting", reconnecting), ("waiting", waiting), ("saved", saved), ("diagnostics", diagnostics)]
   }
 
   static func call() -> LiveController {
