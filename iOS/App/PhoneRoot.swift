@@ -119,6 +119,14 @@ struct PhoneRoot: View {
         shown.wrappedValue = true
       }
       if PhoneLaunch.current.screen == "google-setup" { GoogleSetupRouter.shared.open() }
+      // The notification prompt over a chat, as after his first message (feature: notify.push); "push-delivered":
+      // allowed quietly, so the captures can show a pushed reply arriving.
+      if PhoneLaunch.current.screen == "push-ask" || PhoneLaunch.current.screen == "push-delivered" {
+        for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        if PhoneLaunch.current.screen == "push-ask", let first = store.chats.first { chatPath = [first.id] }
+        try? await Task.sleep(for: .milliseconds(800))
+        await PhonePush.shared.ask(options: PhoneLaunch.current.screen == "push-ask" ? [.alert, .sound, .badge] : [.alert, .sound, .provisional])
+      }
       // The captures open a chat straight away (the demo's first).
       if PhoneLaunch.current.screen == "chat" {
         for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }

@@ -171,6 +171,8 @@ struct ChatScreen: View {
     store.drafts.remove(chatId)
     // The outbox keeps it until the server has it (offline too), idempotent per clientId; the files upload first.
     store.send(chatId: chatId, text: t, files: sending)
+    // He is waiting for an answer: the moment to offer notifications (feature: notify.push).
+    PhonePush.shared.messageSent()
   }
 }
 

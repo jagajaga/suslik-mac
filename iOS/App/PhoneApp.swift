@@ -5,7 +5,7 @@ import SuslikUI
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
 /// <chats|chat|memory|settings|connections|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
-/// newthread-move|newthread|newthread-source|newthread-offline>`
+/// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look.
 struct PhoneLaunch {
   let demo: Bool
@@ -86,6 +86,9 @@ final class PhoneModel: SignInModel {
     if persist { store.sweepComposerFiles() }
     self.store = store
     LaunchTiming.mark("store")
+    // feature: notify.push
+    PhonePush.shared.model = self
+    Task { await PhonePush.shared.refresh() }
   }
 
   func signIn(server: String, username: String, password: String, totp: String) async {
@@ -141,6 +144,7 @@ final class PhoneModel: SignInModel {
       store.stop()
       self.store = nil
       SessionStore.clear()
+      PhonePush.shared.signedOut()
     }
   }
 
@@ -198,6 +202,8 @@ final class PhoneModel: SignInModel {
 
 @main
 struct SuslikPhoneApp: App {
+  // feature: notify.push
+  @UIApplicationDelegateAdaptor(PhoneAppDelegate.self) private var appDelegate
   @State private var model = PhoneModel()
   @Environment(\.scenePhase) private var phase
 
@@ -224,7 +230,10 @@ struct SuslikPhoneApp: App {
     }
     .onChange(of: phase) { _, p in
       model.store?.appActive = p == .active
-      if p == .active { model.store?.checkLive() }
+      if p == .active {
+        model.store?.checkLive()
+        Task { await PhonePush.shared.refresh() }
+      }
     }
   }
 }

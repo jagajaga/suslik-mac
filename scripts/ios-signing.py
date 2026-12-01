@@ -7,7 +7,8 @@
 Uses ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH and APPLE_TEAM_ID from the environment (scripts/ios-testflight.sh loads
 ~/.suslik-signing/asc.env). The keychain must be unlocked and on the search list. Each step reuses what exists:
 
-1. the bundle id (registered if missing);
+1. the bundle id (registered if missing), with the Push Notifications capability (turned on if missing; the profile is
+   then made again, as Apple's old one lacks the aps-environment entitlement);
 2. an Apple Distribution certificate whose private key is in the keychain; when none is, a new key and certificate
    (the key also kept as ~/.suslik-signing/ios-distribution-<serial>.p12, mode 600, its password next to it);
 3. Apple's WWDR G3 intermediate in the keychain, so the identity is valid;
@@ -122,6 +123,18 @@ def bundle_id(asc, identifier, team):
         "identifier": identifier, "name": "Suslik iPhone", "platform": "IOS", "seedId": team}}})["data"]["id"]
 
 
+def push_capability(asc, bundle):
+    """Turns on Push Notifications for the bundle id; True when it was off (the profile must be made again)."""
+    caps = asc.call("GET", f"/bundleIds/{bundle}/bundleIdCapabilities", query={"limit": "200"})["data"]
+    if any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in caps):
+        return False
+    log("turning on Push Notifications for the bundle id")
+    asc.call("POST", "/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities",
+                                                        "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+                                                        "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle}}}}})
+    return True
+
+
 def days_left(cert):
     exp = datetime.datetime.fromisoformat(cert["attributes"]["expirationDate"].replace("Z", "+00:00"))
     return (exp - datetime.datetime.now(datetime.timezone.utc)).days
@@ -194,9 +207,9 @@ def wwdr_g3(kc):
         log("added Apple's WWDR G3 intermediate to the keychain")
 
 
-def app_store_profile(asc, name, bundle, cert_id):
+def app_store_profile(asc, name, bundle, cert_id, fresh=False):
     found = asc.call("GET", "/profiles", query={"filter[name]": name, "include": "certificates,bundleId", "limit": "200"})
-    for p in found["data"]:
+    for p in ([] if fresh else found["data"]):
         a = p["attributes"]
         certs = {c["id"] for c in p["relationships"]["certificates"]["data"]} if "data" in p["relationships"]["certificates"] else set()
         if a["name"] == name and a["profileType"] == "IOS_APP_STORE" and a["profileState"] == "ACTIVE" \
@@ -235,9 +248,10 @@ def main():
     kc_pass = open(args.keychain_password_file).read().strip()
 
     bundle = bundle_id(asc, args.bundle_id, env["APPLE_TEAM_ID"])
+    capability_added = push_capability(asc, bundle)
     wwdr_g3(args.keychain)
     cert_id, sha1 = distribution_cert(asc, args.keychain, kc_pass)
-    profile = app_store_profile(asc, args.profile_name, bundle, cert_id)
+    profile = app_store_profile(asc, args.profile_name, bundle, cert_id, fresh=capability_added)
     install_profile(profile)
     print(f"IOS_SIGN_IDENTITY={sha1}")
     print(f"IOS_PROFILE_NAME={shlex.quote(profile['attributes']['name'])}")

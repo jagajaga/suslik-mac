@@ -74,6 +74,13 @@ for d in $DEVICES; do
       sleep 4
       # A sheet the screen opens by itself (the guided Google setup) is still sliding up after 4 s on the small iPhone.
       if [ "$s" = google-setup ]; then sleep 2; fi
+      # "push-delivered": the app allowed notifications quietly by itself; a reply's push as the server sends it
+      # (fixed words, the ids, no text) arrives over the chat list.
+      if [ "$s" = push-delivered ]; then
+        printf '%s' '{"aps":{"alert":{"title":"Suslik","body":"New reply"},"sound":"default","thread-id":"chat-101","category":"suslik.reply"},"kind":"message","chatId":"101","messageId":"1"}' > "$OUT/push.json"
+        xcrun simctl push "$udid" "$BUNDLE" "$OUT/push.json" >/dev/null || true
+        sleep 1.5
+      fi
       xcrun simctl io "$udid" screenshot --type=png "$OUT/$size-$look-$s.png" >/dev/null
       echo "$size $look $s"
     done

@@ -32,6 +32,15 @@ extension GatewayClient {
     return try await call(try request("api/v1/tts", method: "POST", json: body), limit: timeouts.transfer)
   }
 
+  // feature: notify.push
+  public func pushStatus() async throws -> PushStatus { try decode(PushStatus.self, try await call(try request("api/v1/push"))) }
+
+  public func registerApplePush(token: String) async throws {
+    _ = try await call(try request("api/v1/push/apns", method: "PUT", json: ["token": token]))
+  }
+
+  public func forgetApplePush() async throws { _ = try await call(try request("api/v1/push/apns", method: "DELETE")) }
+
   public func reportDiagnostics(_ d: Diagnostics) async throws {
     var r = try request("api/v1/devices/diagnostics", method: "POST")
     r.setValue("application/json", forHTTPHeaderField: "Content-Type")

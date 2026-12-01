@@ -33,6 +33,29 @@ public protocol AccountBackend: Sendable {
   func memoryImportCap() async throws -> MemoryCap?
   /// PUT /api/v1/memory-import/cap: applied at once; the answer is the cap and its new estimate.
   func setMemoryImportCap(_ cap: MemoryImport.Amount) async throws -> MemoryCap
+  /// GET /api/v1/push (feature: notify.push): which push this server sends, and whether this device has a token.
+  func pushStatus() async throws -> PushStatus
+  /// PUT /api/v1/push/apns: this iPhone's APNs device token (hex). 501 while the server has no Apple key.
+  func registerApplePush(token: String) async throws
+  /// DELETE /api/v1/push/apns: no more Apple push for this device.
+  func forgetApplePush() async throws
+}
+
+// feature: notify.push
+/// What GET /api/v1/push says. A server from before Apple push has no `apns` (false).
+public struct PushStatus: Codable, Hashable, Sendable {
+  public var fcm: Bool
+  public var apns: Bool
+  public var registered: Bool
+  public init(fcm: Bool = false, apns: Bool = false, registered: Bool = false) { self.fcm = fcm; self.apns = apns; self.registered = registered }
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    fcm = try c.decodeIfPresent(Bool.self, forKey: .fcm) ?? false
+    apns = try c.decodeIfPresent(Bool.self, forKey: .apns) ?? false
+    registered = try c.decodeIfPresent(Bool.self, forKey: .registered) ?? false
+  }
+  /// An APNs device token as the server wants it: lowercase hex.
+  public static func hex(_ token: Data) -> String { token.map { String(format: "%02x", $0) }.joined() }
 }
 
 // feature: settings.devices
@@ -226,4 +249,7 @@ public extension AccountBackend {
   func memoryImport() async throws -> MemoryImport? { nil }
   func memoryImportCap() async throws -> MemoryCap? { nil }
   func setMemoryImportCap(_ cap: MemoryImport.Amount) async throws -> MemoryCap { throw none() }
+  func pushStatus() async throws -> PushStatus { PushStatus() }
+  func registerApplePush(token: String) async throws { throw none() }
+  func forgetApplePush() async throws {}
 }
