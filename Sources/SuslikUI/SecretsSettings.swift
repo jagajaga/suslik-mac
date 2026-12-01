@@ -1,38 +1,40 @@
-import AppKit
 import SwiftUI
 import SuslikKit
-import SuslikUI
 
 // feature: settings.secrets
 // feature: secrets.keys
 /// Settings ▸ Secrets (owner only): what the gateway's secrets web panel shows and changes, in five pages as the web
 /// panel groups them: API keys, Google accounts, Slack workspaces, the assistant's requests (self-administration) and
-/// payments. Every change is signed by this Mac's key right after Touch ID or the password (MacKey); the bar at the
-/// bottom says what the server answered, word for word, and follows the apply. Typed values live only in the sheet
-/// that sends them and are cleared when it closes.
+/// payments. Every change is signed by this device's key right after Touch ID, Face ID or the passcode/password (MacKey);
+/// the bar at the bottom says what the server answered, word for word, and follows the apply. Typed values live only in
+/// the sheet that sends them and are cleared when it closes.
+///
+/// One screen for both apps: on the Mac a segmented control over the page; on the iPhone a list of the pages, each
+/// pushed as its own screen (SecretsPageScreen).
 ///
 /// Built from the shared pieces below only (SecretsBadge, SecretKeyRow, SecretsSheet, SecretsStatusBar inside the
 /// standard grouped Form): SecretsComponentGuardTests fails when a page draws its own.
-struct SecretsSettings: View {
+public struct SecretsSettings: View {
   @State private var model: SecretsModel
   @State private var page: SecretsPage = .keys
   @State private var sheet: SecretsSheetKind?
   @State private var confirm: SecretsConfirm?
 
-  init(backend: Backend, signer: SecretsSigner = MacKeySigner()) {
+  public init(backend: Backend, signer: SecretsSigner = MacKeySigner()) {
     _model = State(initialValue: SecretsModel(backend: backend, signer: signer))
   }
 
   /// For pictures and tests: a model already loaded, on [page].
-  init(model: SecretsModel, page: SecretsPage) {
+  public init(model: SecretsModel, page: SecretsPage) {
     _model = State(initialValue: model)
     _page = State(initialValue: page)
   }
 
-  @Bindable private var router = SettingsRouter.shared
+  @Bindable private var focus = SecretsFocus.shared
 
-  var body: some View {
+  public var body: some View {
     let pages = SecretsPage.shown(model.overview)
+    #if os(macOS)
     VStack(spacing: 0) {
       // A server that publishes API keys only (one set up from the setup page) has no pages to pick from.
       if pages.count > 1 {
@@ -44,67 +46,223 @@ struct SecretsSettings: View {
       }
       Form {
         if model.overview != nil {
-          switch pages.contains(page) ? page : .keys {
-          case .keys: SecretsKeysPage(model: model, sheet: $sheet, confirm: $confirm)
-          case .google: SecretsGooglePage(model: model, sheet: $sheet, confirm: $confirm)
-          case .slack: SecretsSlackPage(model: model, sheet: $sheet, confirm: $confirm)
-          case .approvals: SecretsApprovalsPage(model: model, sheet: $sheet, confirm: $confirm)
-          case .payments: SecretsPaymentsPage(model: model, sheet: $sheet, confirm: $confirm)
-          }
+          SecretsPageContent(page: pages.contains(page) ? page : .keys, model: model, sheet: $sheet, confirm: $confirm)
         } else {
           SecretsLoadRow(problem: model.loadProblem) { Task { await model.load() } }
         }
       }
       .formStyle(.grouped)
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      if let s = model.status { SecretsStatusBar(status: s, overview: model.overview) { model.dismissStatus() } }
-    }
+    .secretsChrome(model: model, sheet: $sheet, confirm: $confirm)
     .task { await model.load() }
-    // Back from Google's or Slack's sign-in in the browser: read what the host did.
-    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await model.load() } }
     .onDisappear { model.stop() }
-    .onChange(of: model.wantsEnrollment) { _, want in
-      if want { model.wantsEnrollment = false; sheet = .setUp }
-    }
     // feature: connect.list
-    // A connection that needs a key opens it here (SettingsRouter.openSecret): its page, its Set sheet.
-    .onChange(of: model.overview) { _, _ in openRequestedKey() }
-    .onChange(of: router.secretKey) { _, _ in openRequestedKey() }
-    .onAppear { openRequestedKey() }
-    .sheet(item: $sheet) { kind in SecretsSheetContent(kind: kind, model: model) { sheet = nil } }
-    .confirmationDialog(confirm?.title ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { c in
-      Button(c.button, role: c.destructive ? .destructive : nil) { c.action() }
-    } message: { c in
-      if let m = c.message { Text(m) }
+    // A connection that needs a key opens it here (SecretsFocus, from SettingsRouter.openSecret): its page, its Set sheet.
+    .onChange(of: model.overview) { _, _ in openRequested() }
+    .onChange(of: focus.key) { _, _ in openRequested() }
+    .onChange(of: focus.page) { _, _ in openRequested() }
+    .onAppear { openRequested() }
+    #else
+    // The iPhone: the pages as a list, as its Settings lists its pages; each opens as a screen of its own.
+    Form {
+      if model.overview != nil {
+        Section {
+          ForEach(pages) { p in
+            NavigationLink(value: p) {
+              LabeledContent {
+                Text(p.summary(model))
+              } label: {
+                // The waiting requests are counted beside it.
+                Label(p == .approvals ? String(localized: "Requests") : p.title(model), systemImage: p.symbol)
+              }
+            }
+          }
+        } footer: {
+          Text(SecretsWords.listFooter).font(.caption).foregroundStyle(SecretsBadge.quietText)
+        }
+      } else {
+        SecretsLoadRow(problem: model.loadProblem) { Task { await model.load() } }
+      }
+    }
+    .navigationTitle(String(localized: "Secrets"))
+    .navigationBarTitleDisplayMode(.inline)
+    .navigationDestination(for: SecretsPage.self) { p in SecretsPageScreen(model: model, page: p) }
+    .refreshable { await model.load() }
+    .task { await model.load() }
+    #endif
+  }
+}
+
+/// The page [page] of the pane, inside a Form.
+struct SecretsPageContent: View {
+  let page: SecretsPage
+  let model: SecretsModel
+  @Binding var sheet: SecretsSheetKind?
+  @Binding var confirm: SecretsConfirm?
+
+  var body: some View {
+    switch page {
+    case .keys: SecretsKeysPage(model: model, sheet: $sheet, confirm: $confirm)
+    case .google: SecretsGooglePage(model: model, sheet: $sheet, confirm: $confirm)
+    case .slack: SecretsSlackPage(model: model, sheet: $sheet, confirm: $confirm)
+    case .approvals: SecretsApprovalsPage(model: model, sheet: $sheet, confirm: $confirm)
+    case .payments: SecretsPaymentsPage(model: model, sheet: $sheet, confirm: $confirm)
     }
   }
 }
 
-extension SecretsSettings {
-  /// Opens the key a connection asked for, once the keys are read: on the API Keys page, its Set sheet (when this
-  /// server lists it; otherwise the page alone).
+#if os(iOS)
+/// One page of the pane on the iPhone, pushed from the list: its own sheets, questions and answer bar, over the model
+/// the list loaded.
+struct SecretsPageScreen: View {
+  let model: SecretsModel
+  let page: SecretsPage
+  @State private var sheet: SecretsSheetKind?
+  @State private var confirm: SecretsConfirm?
+  @Bindable private var focus = SecretsFocus.shared
+
+  var body: some View {
+    Form {
+      if model.overview != nil {
+        SecretsPageContent(page: page, model: model, sheet: $sheet, confirm: $confirm)
+      } else {
+        SecretsLoadRow(problem: model.loadProblem) { Task { await model.load() } }
+      }
+    }
+    .navigationTitle(page.title(model))
+    .navigationBarTitleDisplayMode(.inline)
+    .refreshable { await model.load() }
+    .secretsChrome(model: model, sheet: $sheet, confirm: $confirm)
+    // feature: connect.list
+    // A key asked for by a link (suslik://settings/secrets-key-<KEY>) or a connection: its Set sheet, on API Keys.
+    .onChange(of: model.overview) { _, _ in openRequestedKey() }
+    .onChange(of: focus.key) { _, _ in openRequestedKey() }
+    .onAppear { openRequestedKey() }
+  }
+
   private func openRequestedKey() {
-    guard let k = router.secretKey, let o = model.overview, sheet == nil else { return }
-    router.secretKey = nil
+    guard page == .keys, let k = focus.key, let o = model.overview, sheet == nil else { return }
+    focus.key = nil
+    if let s = o.key(k), s.kind == "secret" { sheet = .setKey(s) }
+  }
+}
+#endif
+
+extension SecretsSettings {
+  /// Opens what a link or a connection asked for, once the keys are read: a page, or a key on the API Keys page with its
+  /// Set sheet (when this server lists it; otherwise the page alone).
+  private func openRequested() {
+    guard let o = model.overview, sheet == nil else { return }
+    if let p = focus.page {
+      focus.page = nil
+      if SecretsPage.shown(o).contains(p) { page = p }
+    }
+    guard let k = focus.key else { return }
+    focus.key = nil
     page = .keys
     if let s = o.key(k), s.kind == "secret" { sheet = .setKey(s) }
   }
 }
 
-enum SecretsPage: String, CaseIterable, Identifiable {
+/// What the pane is asked to open by a link (suslik://settings/secrets-payments, …/secrets-key-<KEY>) or by a connection
+/// that needs a key; the pane clears it once it has.
+@MainActor @Observable public final class SecretsFocus {
+  public static let shared = SecretsFocus()
+  /// A key whose Set sheet opens on API Keys.
+  public var key: String?
+  /// A page to show.
+  public var page: SecretsPage?
+}
+
+extension View {
+  /// What every page of the pane has around it: the answer bar at the bottom, the sheets and the questions, setting
+  /// this device up when a change needed it, and reading again when the app is back in front (from Google's or
+  /// Slack's sign-in in the browser).
+  func secretsChrome(model: SecretsModel, sheet: Binding<SecretsSheetKind?>, confirm: Binding<SecretsConfirm?>) -> some View {
+    self
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        if let s = model.status { SecretsStatusBar(status: s, overview: model.overview) { model.dismissStatus() } }
+      }
+      // Back from Google's or Slack's sign-in in the browser: read what the host did.
+      .onReceive(NotificationCenter.default.publisher(for: Platform.didBecomeActive)) { _ in Task { await model.load() } }
+      .onChange(of: model.wantsEnrollment) { _, want in
+        if want { model.wantsEnrollment = false; sheet.wrappedValue = .setUp }
+      }
+      .sheet(item: sheet) { kind in SecretsSheetContent(kind: kind, model: model) { sheet.wrappedValue = nil } }
+      .confirmationDialog(confirm.wrappedValue?.title ?? "", isPresented: Binding(get: { confirm.wrappedValue != nil }, set: { if !$0 { confirm.wrappedValue = nil } }),
+                          presenting: confirm.wrappedValue) { c in
+        Button(c.button, role: c.destructive ? .destructive : nil) { c.action() }
+      } message: { c in
+        if let m = c.message { Text(m) }
+      }
+  }
+}
+
+extension View {
+  /// Second-rank words (a footer, a row's details): the system's secondary on the Mac; on the iPhone the darker quiet
+  /// grey, as a list's footer is already grey and the secondary over it read faint.
+  @ViewBuilder func quietWords() -> some View {
+    #if os(macOS)
+    foregroundStyle(.secondary)
+    #else
+    foregroundStyle(SecretsBadge.quietText)
+    #endif
+  }
+}
+
+/// The words of the pane that depend on the device: the Mac's Touch ID or password, the iPhone's Face ID (or Touch
+/// ID) or passcode.
+enum SecretsWords {
+  /// [mac] on the Mac, [phone] on the iPhone.
+  static func pick(_ mac: String, _ phone: String) -> String {
+    #if os(macOS)
+    mac
+    #else
+    phone
+    #endif
+  }
+
+  /// "Touch ID or your password" on the Mac; on the iPhone what it has: "Face ID or your passcode".
+  @MainActor static var unlock: String { MacKey.unlockWords }
+
+  #if os(iOS)
+  @MainActor static var listFooter: String {
+    String(localized: "Every change is signed on this iPhone after \(unlock), and your server checks it. Values are write-only: the server shows only whether a key is set and its last 4 characters.")
+  }
+  #endif
+}
+
+public enum SecretsPage: String, CaseIterable, Identifiable, Sendable {
   case keys, google, slack, approvals, payments
-  var id: String { rawValue }
+  public var id: String { rawValue }
 
   /// The server's name for the page in the overview's `only`.
   var published: String { self == .approvals ? "selfadmin" : rawValue }
 
   /// The pages the server publishes (all of them unless its overview says `only`); API Keys always.
-  static func shown(_ o: SecretsOverview?) -> [SecretsPage] {
+  public static func shown(_ o: SecretsOverview?) -> [SecretsPage] {
     allCases.filter { $0 == .keys || o?.publishes($0.published) != false }
   }
 
-  @MainActor func title(_ model: SecretsModel) -> String {
+  /// The page a suslik://settings/<page> link names, nil for the pane itself (`secrets`, `secure…`): `secrets-keys`,
+  /// `secrets-google`, `secrets-slack`, `secrets-requests` (or `-approvals`, `-selfadmin`), `secrets-payments` (or
+  /// `-pay`, `-card`); `secrets-key-<KEY>` is API Keys.
+  public init?(link page: String) {
+    let p = page.lowercased()
+    guard p.hasPrefix("secrets-") else { return nil }
+    let rest = p.dropFirst("secrets-".count)
+    if rest.hasPrefix("key-") { self = .keys; return }
+    switch rest {
+    case "keys", "api-keys": self = .keys
+    case "google": self = .google
+    case "slack": self = .slack
+    case "requests", "approvals", "selfadmin": self = .approvals
+    case "payments", "pay", "card": self = .payments
+    default: return nil
+    }
+  }
+
+  @MainActor public func title(_ model: SecretsModel) -> String {
     switch self {
     case .keys: String(localized: "API Keys")
     case .google: String(localized: "Google")
@@ -113,6 +271,40 @@ enum SecretsPage: String, CaseIterable, Identifiable {
       // What waits for him shows on the tab itself.
       (model.selfAdmin?.pending.count ?? 0) > 0 ? String(localized: "Requests (\(model.selfAdmin?.pending.count ?? 0))") : String(localized: "Requests")
     case .payments: String(localized: "Payments")
+    }
+  }
+
+  /// The page's symbol in the iPhone's list.
+  var symbol: String {
+    switch self {
+    case .keys: "key"
+    case .google: "envelope"
+    case .slack: "number"
+    case .approvals: "checkmark.shield"
+    case .payments: "creditcard"
+    }
+  }
+
+  /// The page's state in a few words, beside it in the iPhone's list: "2 required not set", "3 linked", "On".
+  @MainActor func summary(_ model: SecretsModel) -> String {
+    guard let o = model.overview else { return "" }
+    switch self {
+    case .keys:
+      let missing = o.apiKeys.filter { $0.required && !$0.set }.count
+      return missing > 0 ? String(localized: "\(missing) required not set") : String(localized: "All set")
+    case .google:
+      let n = o.google.accounts.filter(\.linked).count
+      return n == 0 ? String(localized: "None") : String(localized: "\(n) linked")
+    case .slack:
+      let n = o.slack.workspaces.filter(\.linked).count
+      return n == 0 ? String(localized: "None") : String(localized: "\(n) linked")
+    case .approvals:
+      guard let sa = model.selfAdmin, sa.published else { return "" }
+      if sa.locked { return String(localized: "Locked") }
+      return sa.pending.isEmpty ? (sa.enabled ? String(localized: "On") : String(localized: "Off")) : String(localized: "\(sa.pending.count) waiting")
+    case .payments:
+      guard let p = model.payments, p.published else { return "" }
+      return p.enabled ? String(localized: "On") : String(localized: "Off")
     }
   }
 }
@@ -162,12 +354,12 @@ struct SecretKeyRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
+      SecretsActionRow(alignment: .firstTextBaseline, spacing: 8, minLength: 8) {
         // What it is called, never its variable name.
         Text(title ?? secret.name).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         SecretsBadge(text: secret.set ? String(localized: "Set") : String(localized: "Not set"), tone: secret.set ? .good : .off)
         if secret.required && !secret.set { SecretsBadge(text: String(localized: "Required"), tone: .bad) }
-        Spacer(minLength: 8)
+      } actions: {
         Button(secret.set ? "Change…" : "Set…", action: change)
           .disabled(secret.kind == "google_token")
           .help(secret.kind == "google_token" ? String(localized: "A Google token is made by signing in: use Re-login.") : "")
@@ -194,6 +386,37 @@ struct SecretKeyRow: View {
     }
     if !s.restartsAssistant { parts.append(String(localized: "saving restarts nothing")) }
     return parts.joined(separator: " · ")
+  }
+}
+
+/// A row's words and its buttons: side by side on the Mac (the words, room, the buttons); on the iPhone the buttons on a
+/// line of their own under the words, as borderless buttons (a list row with several buttons presses them all at a tap),
+/// wrapping under each other when even that line is too narrow.
+struct SecretsActionRow<Lead: View, Actions: View>: View {
+  var alignment: VerticalAlignment = .center
+  var spacing: CGFloat?
+  /// The room between the words and the buttons on the Mac (nil: the system's).
+  var minLength: CGFloat?
+  @ViewBuilder let lead: Lead
+  @ViewBuilder let actions: Actions
+
+  var body: some View {
+    #if os(macOS)
+    HStack(alignment: alignment, spacing: spacing) {
+      lead
+      Spacer(minLength: minLength)
+      actions
+    }
+    #else
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: alignment, spacing: spacing) { lead }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 20) { actions }
+        VStack(alignment: .leading, spacing: 10) { actions }
+      }
+      .buttonStyle(.borderless)
+    }
+    #endif
   }
 }
 
@@ -290,18 +513,21 @@ struct SetUpMacSheet: View {
 
   var body: some View {
     let digits = code.filter(\.isNumber)
-    SecretsSheet(title: String(localized: "Set Up This Mac"), action: String(localized: "Set Up"), canAct: digits.count == 6 && !model.busy, act: {
+    SecretsSheet(title: SecretsWords.pick(String(localized: "Set Up This Mac"), String(localized: "Set Up This iPhone")), action: String(localized: "Set Up"),
+                 canAct: digits.count == 6 && !model.busy, act: {
       let c = digits
       code = ""
       Task {
-        let name = "Mac · " + (Host.current().localizedName ?? DiagnosticsReporter.macModel)
-        if await model.enroll(code: c, name: name, reason: String(localized: "set up this Mac for changes to your secrets")) != .cancelled { close() }
+        let reason = SecretsWords.pick(String(localized: "set up this Mac for changes to your secrets"), String(localized: "set up this iPhone for changes to your secrets"))
+        if await model.enroll(code: c, name: Platform.deviceName, reason: reason) != .cancelled { close() }
       }
     }, close: { code = ""; close() }) {
-      Text("Type the 6-digit code from your authenticator app (the same one the web panel asks for). This Mac then makes its own key in its Secure Enclave; after that every change asks for Touch ID or your password, and your server checks it.")
+      Text(SecretsWords.pick(
+        String(localized: "Type the 6-digit code from your authenticator app (the same one the web panel asks for). This Mac then makes its own key in its Secure Enclave; after that every change asks for Touch ID or your password, and your server checks it."),
+        String(localized: "Type the 6-digit code from your authenticator app (the same one the web panel asks for). This iPhone then makes its own key in its Secure Enclave; after that every change asks for \(SecretsWords.unlock), and your server checks it.")))
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       TextField("Authenticator code", text: $code).textFieldStyle(.roundedBorder).font(.title3.monospacedDigit())
-        .textContentType(.oneTimeCode).autocorrectionDisabled()
+        .textContentType(.oneTimeCode).autocorrectionDisabled().codeField()
       Text("Five wrong codes in a row block approvals until they are unlocked on the server.").font(.caption).foregroundStyle(.secondary)
     }
   }
@@ -331,8 +557,11 @@ struct SetKeySheet: View {
         }
       }
       .font(.callout).fixedSize(horizontal: false, vertical: true)
-      Text(secret.restartsAssistant ? "Saving restarts the assistant (about a minute). The value is sent once, signed on this Mac, and never shown again."
-                                    : "Saving restarts nothing. The value is sent once, signed on this Mac, and never shown again.")
+      Text(secret.restartsAssistant
+           ? SecretsWords.pick(String(localized: "Saving restarts the assistant (about a minute). The value is sent once, signed on this Mac, and never shown again."),
+                               String(localized: "Saving restarts the assistant (about a minute). The value is sent once, signed on this iPhone, and never shown again."))
+           : SecretsWords.pick(String(localized: "Saving restarts nothing. The value is sent once, signed on this Mac, and never shown again."),
+                               String(localized: "Saving restarts nothing. The value is sent once, signed on this iPhone, and never shown again.")))
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
     .onDisappear { entry.clear() }
@@ -377,7 +606,8 @@ struct AddSlackSheet: View {
         Text("A field does not look right: a User OAuth Token starts with xoxp-, a Client ID looks like 1234567890.1234567890, a Client Secret is 32 characters 0-9 a-f.")
           .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
       }
-      Text("Each key is saved on its own and asks for Touch ID or your password. Saving restarts nothing.").font(.caption).foregroundStyle(.secondary)
+      Text(SecretsWords.pick(String(localized: "Each key is saved on its own and asks for Touch ID or your password. Saving restarts nothing."),
+                             String(localized: "Each key is saved on its own and asks for \(SecretsWords.unlock). Saving restarts nothing."))).font(.caption).foregroundStyle(.secondary)
     }
     .onDisappear { clearAll() }
   }
@@ -418,7 +648,7 @@ struct CardSheet: View {
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
         GridRow {
-          TextField("Card number", text: $card.number).gridCellColumns(2)
+          TextField("Card number", text: $card.number).gridCellColumns(2).codeField()
           TextField("MM/YY", text: $card.exp).frame(width: 70)
           SecureField("CVC", text: $card.cvc).frame(width: 60)
         }
@@ -434,6 +664,7 @@ struct CardSheet: View {
       .textFieldStyle(.roundedBorder).textContentType(nil).autocorrectionDisabled()
       if let cardProblem { Text(cardProblem).font(.callout).foregroundStyle(.orange) }
       Divider()
+      #if os(macOS)
       HStack(spacing: 8) {
         Text("Limits (\(pay.currency))")
         TextField("Per payment", text: $perPayment).frame(width: 90).multilineTextAlignment(.trailing)
@@ -442,6 +673,21 @@ struct CardSheet: View {
         Text("a month").foregroundStyle(.secondary)
       }
       .textFieldStyle(.roundedBorder)
+      #else
+      // The iPhone's width has room for one limit a line.
+      Text("Limits (\(pay.currency))")
+      Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+        GridRow {
+          TextField("Per payment", text: $perPayment).frame(width: 110).multilineTextAlignment(.trailing).amountField()
+          Text("per payment").foregroundStyle(.secondary)
+        }
+        GridRow {
+          TextField("A month", text: $monthly).frame(width: 110).multilineTextAlignment(.trailing).amountField()
+          Text("a month").foregroundStyle(.secondary)
+        }
+      }
+      .textFieldStyle(.roundedBorder)
+      #endif
       if !limitsOK { Text("Limits are amounts like 200 or 49.90; empty means no limit.").font(.callout).foregroundStyle(.orange) }
       Toggle("Payments on", isOn: $enabled)
     }
@@ -487,7 +733,7 @@ struct DiffSheet: View {
         }
       }
       .frame(height: 460)
-      .border(Color(nsColor: .separatorColor))
+      .border(Color.separatorLine)
     }
     .task {
       do { text = try await model.backend.selfAdminDiff(id: pending.id) } catch { self.error = SecretsProblem(error).message }
@@ -507,10 +753,7 @@ struct DiffSheet: View {
 
   /// Darker in the light look, lighter in the dark one: the system green and red are too faint as text on white.
   static func color(_ line: String) -> Color {
-    func tone(_ light: UInt32, _ dark: UInt32) -> Color {
-      func c(_ v: UInt32) -> NSColor { NSColor(srgbRed: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1) }
-      return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? c(dark) : c(light) })
-    }
+    func tone(_ light: UInt32, _ dark: UInt32) -> Color { Color.tone(light, dark: PlatformColor.rgb(dark)) }
     if line.hasPrefix("+++") || line.hasPrefix("---") { return .secondary }
     if line.hasPrefix("+") { return tone(0x1A7F37, 0x3FB950) }
     if line.hasPrefix("-") { return tone(0xCF222E, 0xF85149) }
@@ -524,14 +767,14 @@ struct ShotSheet: View {
   let pending: SelfAdminView.Pending
   let model: SecretsModel
   let close: () -> Void
-  @State private var image: NSImage?
+  @State private var image: PlatformImage?
   @State private var error: String?
 
   var body: some View {
     SecretsSheet(title: pending.purchase?.site ?? pending.sentence, width: 760, close: close) {
       Group {
         if let image {
-          Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+          Image(platformImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
         } else if let error {
           Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
         } else {
@@ -544,7 +787,7 @@ struct ShotSheet: View {
       }
     }
     .task {
-      do { image = NSImage(data: try await model.backend.selfAdminShot(id: pending.id)) } catch { self.error = SecretsProblem(error).message }
+      do { image = PlatformImage(data: try await model.backend.selfAdminShot(id: pending.id)) } catch { self.error = SecretsProblem(error).message }
     }
   }
 }

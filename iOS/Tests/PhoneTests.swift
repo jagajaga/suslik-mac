@@ -29,7 +29,15 @@ import SuslikKit
     #expect(SettingsRequest(page: "connections").connection == nil)
     #expect(SettingsRequest(page: "Updates").settingsPage == .updates)
     #expect(SettingsRequest(page: "devices").settingsPage == .devices)
-    #expect(SettingsRequest(page: "secrets-key-OPENAI_API_KEY").settingsPage == nil)
+    // Secrets (feature: settings.secrets): its list, a page, a key's Set sheet on API Keys.
+    #expect(SettingsRequest(page: "secrets").settingsPage == .secrets)
+    #expect(SettingsRequest(page: "secrets").secretsPage == nil)
+    #expect(SettingsRequest(page: "secure").settingsPage == .secrets)
+    #expect(SettingsRequest(page: "secrets-payments").secretsPage == .payments)
+    #expect(SettingsRequest(page: "secrets-key-OPENAI_API_KEY").settingsPage == .secrets)
+    #expect(SettingsRequest(page: "secrets-key-OPENAI_API_KEY").secretsPage == .keys)
+    #expect(SettingsRequest(page: "secrets-key-OPENAI_API_KEY").secretKey == "OPENAI_API_KEY")
+    #expect(SettingsRequest(page: "secrets-payments").secretKey == nil)
     #expect(SettingsRequest(page: nil).settingsPage == nil)
   }
 
@@ -42,6 +50,8 @@ import SuslikKit
     #expect(m.opening == nil)
     m.handle(URL(string: "suslik://settings/updates")!)
     #expect(m.settingsRequest?.settingsPage == .updates)
+    m.handle(URL(string: "suslik://settings/secrets-key-OPENAI_API_KEY")!)
+    #expect(m.settingsRequest?.secretKey == "OPENAI_API_KEY", "the key's name as it is written")
   }
 
   /// suslik://person/<id> (a reply, the Inbox's birthday) opens their page in People (feature: people.person).

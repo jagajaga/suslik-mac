@@ -1,7 +1,5 @@
-import AppKit
 import SwiftUI
 import SuslikKit
-import SuslikUI
 
 private func when(_ t: TimeInterval?) -> String {
   guard let t else { return "" }
@@ -49,21 +47,24 @@ struct SecretsKeysPage: View {
     // server has no Google page (a server set up from the setup page: Settings ▸ Connections signs the account in).
     let keys = o.publishes("google") ? o.apiKeys.filter { !$0.key.hasPrefix("GOOGLE_OAUTH_") } : o.apiKeys
     Section {
-      HStack {
+      SecretsActionRow {
         if model.enrolled {
-          SecretsBadge(text: String(localized: "This Mac can make changes"), tone: .good)
+          SecretsBadge(text: SecretsWords.pick(String(localized: "This Mac can make changes"), String(localized: "This iPhone can make changes")), tone: .good)
         } else {
-          SecretsBadge(text: String(localized: "This Mac is not set up for changes"), tone: .off)
+          SecretsBadge(text: SecretsWords.pick(String(localized: "This Mac is not set up for changes"), String(localized: "This iPhone is not set up for changes")), tone: .off)
         }
-        Spacer()
-        if !model.enrolled { Button("Set Up This Mac…") { sheet = .setUp } }
+      } actions: {
+        if !model.enrolled { Button(SecretsWords.pick(String(localized: "Set Up This Mac…"), String(localized: "Set Up This iPhone…"))) { sheet = .setUp } }
       }
     } header: {
-      Text("This Mac")
+      Text(SecretsWords.pick(String(localized: "This Mac"), String(localized: "This iPhone")))
     } footer: {
-      Text(model.enrolled ? "Every change asks for Touch ID or your password, and your server checks that it was signed on this Mac."
-                          : "Once, with the 6-digit code of your authenticator app. After that every change asks for Touch ID or your password.")
-        .font(.caption).foregroundStyle(.secondary)
+      Text(model.enrolled
+           ? SecretsWords.pick(String(localized: "Every change asks for Touch ID or your password, and your server checks that it was signed on this Mac."),
+                               String(localized: "Every change asks for \(SecretsWords.unlock), and your server checks that it was signed on this iPhone."))
+           : SecretsWords.pick(String(localized: "Once, with the 6-digit code of your authenticator app. After that every change asks for Touch ID or your password."),
+                               String(localized: "Once, with the 6-digit code of your authenticator app. After that every change asks for \(SecretsWords.unlock).")))
+        .font(.caption).quietWords()
     }
     let groups = SecretsKeysPage.groups(keys)
     ForEach(groups.filter { !$0.1.isEmpty }, id: \.0) { title, list in
@@ -76,7 +77,7 @@ struct SecretsKeysPage: View {
       } footer: {
         if title == groups.last?.0 || groups.last?.1.isEmpty == true {
           Text("Values are write-only: the server never shows a stored secret, only whether it is set and its last 4 characters. Saving a key restarts the assistant (about a minute) unless it says it restarts nothing.")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).quietWords()
         }
       }
     }
@@ -87,7 +88,7 @@ struct SecretsKeysPage: View {
         } label: {
           VStack(alignment: .leading, spacing: 2) {
             SecretsBadge(text: SecretsStatusBar.applyLine(a, o), tone: a.failed ? .bad : a.state == "applied" ? .good : .warn)
-            if let src = a.source { Text(SecretsKeysPage.source(src)).font(.caption).foregroundStyle(.secondary) }
+            if let src = a.source { Text(SecretsKeysPage.source(src)).font(.caption).quietWords() }
           }
         }
       }
@@ -95,16 +96,16 @@ struct SecretsKeysPage: View {
     Section {
       if o.devices.isEmpty { Text("No device is set up for changes yet.").foregroundStyle(.secondary) }
       ForEach(o.devices) { d in
-        HStack {
+        SecretsActionRow {
           VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
               Text(d.name.isEmpty ? d.id : d.name)
-              if d.id == model.thisKeyId { SecretsBadge(text: String(localized: "This Mac"), tone: .good) }
+              if d.id == model.thisKeyId { SecretsBadge(text: SecretsWords.pick(String(localized: "This Mac"), String(localized: "This iPhone")), tone: .good) }
             }
             Text(d.enrolled.map { String(localized: "key \(d.id) · set up \(day($0))") } ?? String(localized: "key \(d.id)"))
               .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           }
-          Spacer()
+        } actions: {
           Button("Forget…") {
             confirm = SecretsConfirm(
               title: String(localized: "Forget “\(d.name)”?"),
@@ -150,10 +151,10 @@ struct SecretsGooglePage: View {
       if g.accounts.isEmpty { Text("No Google accounts linked yet.").foregroundStyle(.secondary) }
       ForEach(g.accounts) { a in
         VStack(alignment: .leading, spacing: 3) {
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
+          SecretsActionRow(alignment: .firstTextBaseline, spacing: 8, minLength: 8) {
             Text(a.email.isEmpty ? a.label : a.email).lineLimit(1).truncationMode(.middle)
             SecretsBadge(text: a.linked ? String(localized: "Linked") : String(localized: "Token missing"), tone: a.linked ? .good : .bad)
-            Spacer(minLength: 8)
+          } actions: {
             if let u = a.reloginUrl {
               Button("Re-login…") { Platform.open(u) }
                 .help(String(localized: "Sign in with Google again in your browser for a fresh token (fixes an expired one; tokens of a Google app in testing expire every 7 days)."))
@@ -168,7 +169,7 @@ struct SecretsGooglePage: View {
             }
           }
           Text(a.linkedAt.map { String(localized: "label \(a.label) · linked \(day($0))") } ?? String(localized: "label \(a.label)"))
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).quietWords()
         }
         .padding(.vertical, 2)
       }
@@ -176,19 +177,26 @@ struct SecretsGooglePage: View {
       Text("Google Accounts")
     } footer: {
       Text("Access: \(g.scopes.joined(separator: " · ")), read and write. Re-login refreshes an expired token under the same label.")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.caption).quietWords()
     }
     Section {
       if g.configured {
         let l = SecretsLabel.normalize(label)
+        let connect = Button("Connect in Browser…") { if let u = g.connectURL(label: l) { Platform.open(u); label = "" } }
+          .disabled(g.connectURL(label: l) == nil || g.accounts.contains { $0.label == l })
+        #if os(macOS)
         LabeledContent("Nickname") {
           HStack {
             TextField("Nickname", text: $label, prompt: Text("personal, work…")).labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
               .autocorrectionDisabled().frame(width: 160)
-            Button("Connect in Browser…") { if let u = g.connectURL(label: l) { Platform.open(u); label = "" } }
-              .disabled(g.connectURL(label: l) == nil || g.accounts.contains { $0.label == l })
+            connect
           }
         }
+        #else
+        // The iPhone: the field across the row, the button under it.
+        TextField("Nickname", text: $label, prompt: Text("Nickname: personal, work…")).plainField()
+        connect
+        #endif
         Text(label.isEmpty || SecretsLabel.valid(l, pattern: g.labelPattern) ? "Give the account a short nickname, not the email: you pick the account on Google's page, and the email is found by itself."
                                                                                : "Use a-z, 0-9 and _ (up to 16), starting with a letter.")
           .font(.caption).foregroundStyle(label.isEmpty || SecretsLabel.valid(l, pattern: g.labelPattern) ? Color.secondary : Color.orange)
@@ -207,7 +215,7 @@ struct SecretsGooglePage: View {
       Text("Connect a Google Account")
     } footer: {
       Text("Sign-in happens in your browser. Come back here afterwards: the list updates when Suslik is in front again.")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.caption).quietWords()
     }
     let client = o.secrets.filter { $0.key.hasPrefix("GOOGLE_OAUTH_") } + o.strayGoogleTokens
     if !client.isEmpty {
@@ -236,9 +244,9 @@ struct SecretsSlackPage: View {
     ForEach(s.workspaces) { w in
       Section {
         VStack(alignment: .leading, spacing: 3) {
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
+          SecretsActionRow(alignment: .firstTextBaseline, spacing: 8, minLength: 8) {
             SecretsBadge(text: w.linked ? String(localized: "Linked") : String(localized: "Not linked"), tone: w.linked ? .good : .off)
-            Spacer(minLength: 8)
+          } actions: {
             if let u = w.connectUrl { Button(w.linked ? "Re-link in Browser…" : "Connect in Browser…") { Platform.open(u) } }
             if w.linked {
               Button("Unlink…") {
@@ -280,7 +288,7 @@ struct SecretsSlackPage: View {
     } header: {
       Text("Link a Workspace")
     } footer: {
-      Text("Pasting a token restarts nothing: the server checks it with Slack and shows the result here.").font(.caption).foregroundStyle(.secondary)
+      Text("Pasting a token restarts nothing: the server checks it with Slack and shows the result here.").font(.caption).quietWords()
     }
   }
 
@@ -309,10 +317,10 @@ struct SecretsApprovalsPage: View {
   var body: some View {
     if let sa = model.selfAdmin, sa.published {
       Section {
-        HStack(spacing: 10) {
+        SecretsActionRow(spacing: 10) {
           SecretsBadge(text: sa.enabled ? String(localized: "On") : String(localized: "Off: the server ignores every request and decision"), tone: sa.enabled ? .good : .off)
           if sa.locked { SecretsBadge(text: String(localized: "Locked"), tone: .warn) }
-          Spacer()
+        } actions: {
           if sa.locked {
             Button("Unlock…") { Task { await model.send(SecretChange("selfadmin.unlock", reason: String(localized: "unlock self-administration"))) } }
           } else {
@@ -323,7 +331,7 @@ struct SecretsApprovalsPage: View {
       } header: {
         Text("Self-Administration")
       } footer: {
-        Text("What your assistant asks to change about itself. Nothing here runs without you.").font(.caption).foregroundStyle(.secondary)
+        Text("What your assistant asks to change about itself. Nothing here runs without you.").font(.caption).quietWords()
       }
       if sa.pending.isEmpty {
         Section { Text("Nothing is waiting for you.").foregroundStyle(.secondary) }
@@ -332,13 +340,13 @@ struct SecretsApprovalsPage: View {
       Section("Always Allowed") {
         if sa.grants.isEmpty { Text("Nothing is always allowed: every change asks you.").foregroundStyle(.secondary) }
         ForEach(sa.grants) { g in
-          HStack {
+          SecretsActionRow {
             VStack(alignment: .leading, spacing: 1) {
               Text(g.kind).font(.body.monospaced())
               Text(g.created.map { String(localized: "used \(g.uses)× · since \(day($0))") } ?? String(localized: "used \(g.uses)×"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).quietWords()
             }
-            Spacer()
+          } actions: {
             Button("Revoke…") {
               confirm = SecretsConfirm(title: String(localized: "Revoke “\(g.kind)”?"),
                                        message: String(localized: "The assistant asks you again for this kind of change."),
@@ -357,8 +365,9 @@ struct SecretsApprovalsPage: View {
         }
       }
       Section {
-        Text("Approving asks for Touch ID or your password, and your server checks the signature. Never give your authenticator code to the assistant.")
-          .font(.caption).foregroundStyle(.secondary)
+        Text(SecretsWords.pick(String(localized: "Approving asks for Touch ID or your password, and your server checks the signature. Never give your authenticator code to the assistant."),
+                               String(localized: "Approving asks for \(SecretsWords.unlock), and your server checks the signature. Never give your authenticator code to the assistant.")))
+          .font(.caption).quietWords()
       }
     } else if model.selfAdmin != nil {
       Section("Self-Administration") { Text("Self-administration has not published anything yet.").foregroundStyle(.secondary) }
@@ -385,7 +394,7 @@ private struct PendingSection: View {
       }
       if !p.reason.isEmpty {
         VStack(alignment: .leading, spacing: 2) {
-          Text("Why, in the assistant's own words (not checked):").font(.caption).foregroundStyle(.secondary)
+          Text("Why, in the assistant's own words (not checked):").font(.caption).quietWords()
           Text("“\(p.reason)”").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
       }
@@ -399,9 +408,9 @@ private struct PendingSection: View {
         }
       }
       if p.hasDiff {
-        HStack {
+        SecretsActionRow {
           Text("Read the full diff before you approve.").foregroundStyle(.secondary)
-          Spacer()
+        } actions: {
           Button("Show Diff…") { sheet = .diff(p) }
         }
       }
@@ -412,16 +421,16 @@ private struct PendingSection: View {
           SecretsBadge(text: b.amountSeen ? String(localized: "yes") : String(localized: "NO: compare with the screenshot"), tone: b.amountSeen ? .good : .bad)
         }
         if !b.amounts.isEmpty { LabeledContent("Amounts", value: b.amounts.joined(separator: ", ")) }
-        HStack {
+        SecretsActionRow {
           Text("Every payment asks for your confirmation; there is no “always”.").font(.callout).foregroundStyle(.secondary)
-          Spacer()
+        } actions: {
           if b.hasShot { Button("Show Screenshot…") { sheet = .shot(p) } }
         }
       }
       if let e = p.error { Text("Last attempt: \(e)").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-      HStack {
+      SecretsActionRow {
         Text(SecretsApprovalsPage.expiry(p)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        Spacer()
+      } actions: {
         Button("Deny") { Task { await model.send(SecretChange("approval.deny", args, reason: "")) } }
         if p.canAlways {
           Button("Always Allow This Kind…") {
@@ -482,9 +491,10 @@ struct SecretsPaymentsPage: View {
       })) {
         VStack(alignment: .leading, spacing: 2) {
           Text(pay.enabled ? "Payments are on" : "Payments are off")
-          Text(pay.enabled ? "Turning them off needs no confirmation. The assistant cannot pay until you switch them on again."
-                           : "The assistant cannot pay. Switching them on asks for Touch ID or your password.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Text(pay.enabled ? String(localized: "Turning them off needs no confirmation. The assistant cannot pay until you switch them on again.")
+                           : SecretsWords.pick(String(localized: "The assistant cannot pay. Switching them on asks for Touch ID or your password."),
+                                               String(localized: "The assistant cannot pay. Switching them on asks for \(SecretsWords.unlock).")))
+            .font(.caption).quietWords().fixedSize(horizontal: false, vertical: true)
         }
       }
       .disabled(!pay.enabled && pay.card == nil)
@@ -492,19 +502,19 @@ struct SecretsPaymentsPage: View {
       Text("Payments")
     } footer: {
       Text("The assistant pays only after you approve a summary in your own words in your chat with it. It sees the brand and the last 4 digits, never the number or the CVC.")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.caption).quietWords()
     }
     Section("Card") {
-      HStack {
+      SecretsActionRow {
         if let c = pay.card {
           VStack(alignment: .leading, spacing: 2) {
             Text("\(c.brand) •••• \(c.last4)").monospacedDigit()
-            Text(SecretsPaymentsPage.cardLine(c)).font(.caption).foregroundStyle(.secondary)
+            Text(SecretsPaymentsPage.cardLine(c)).font(.caption).quietWords()
           }
         } else {
           Text("No card saved.").foregroundStyle(.secondary)
         }
-        Spacer()
+      } actions: {
         Button(pay.card == nil ? "Add Card…" : "Replace Card…") { sheet = .card }
         if pay.card != nil {
           Button("Delete…") {
@@ -519,20 +529,20 @@ struct SecretsPaymentsPage: View {
     Section {
       LabeledContent("Per payment") {
         HStack(spacing: 6) {
-          TextField("Per payment", text: $perPayment, prompt: Text("no limit")).labelsHidden().frame(width: 90).multilineTextAlignment(.trailing)
+          TextField("Per payment", text: $perPayment, prompt: Text("no limit")).labelsHidden().frame(width: 90).multilineTextAlignment(.trailing).amountField()
           Text(pay.currency).foregroundStyle(.secondary)
         }
       }
       LabeledContent("Per month") {
         HStack(spacing: 6) {
-          TextField("Per month", text: $monthly, prompt: Text("no limit")).labelsHidden().frame(width: 90).multilineTextAlignment(.trailing)
+          TextField("Per month", text: $monthly, prompt: Text("no limit")).labelsHidden().frame(width: 90).multilineTextAlignment(.trailing).amountField()
           Text(pay.currency).foregroundStyle(.secondary)
         }
       }
       let valid = [perPayment, monthly].allSatisfy { $0.isEmpty || $0.range(of: #"^[0-9]{1,6}([.,][0-9]{1,2})?$"#, options: .regularExpression) != nil }
-      HStack {
+      SecretsActionRow {
         Text(SecretsPaymentsPage.month(pay)).foregroundStyle(.secondary)
-        Spacer()
+      } actions: {
         Button("Save Limits") {
           Task { await model.send(SecretChange("pay.limits", ["per_payment": perPayment, "monthly": monthly],
                                                reason: String(localized: "change the payment limits"))) }
@@ -555,7 +565,7 @@ struct SecretsPaymentsPage: View {
           VStack(alignment: .leading, spacing: 1) {
             Text([when(a.at), a.ref, "\(a.amount) \(a.currency)"].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: " · "))
               .monospacedDigit()
-            Text([a.site, a.whyText.isEmpty ? a.why : a.whyText].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+            Text([a.site, a.whyText.isEmpty ? a.why : a.whyText].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).quietWords()
           }
           Spacer()
           SecretsBadge(text: a.result, tone: a.result == "paid" ? .good : a.result == "refused" || a.result == "failed" ? .bad : .off)

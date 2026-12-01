@@ -779,7 +779,12 @@ public final class SecretsModel {
     let signed = change.op == "device.enroll" || !overview.unsigned.contains(change.op)
     if signed && change.op != "device.enroll" && !enrolled {
       wantsEnrollment = true
-      status = Status(op: change.op, ok: false, message: String(localized: "Set up this Mac first, with your authenticator code."), working: false)
+      #if os(macOS)
+      let first = String(localized: "Set up this Mac first, with your authenticator code.")
+      #else
+      let first = String(localized: "Set up this iPhone first, with your authenticator code.")
+      #endif
+      status = Status(op: change.op, ok: false, message: first, working: false)
       return .refused
     }
     status = Status(op: change.op, ok: true, message: String(localized: "Sending…"), working: true)

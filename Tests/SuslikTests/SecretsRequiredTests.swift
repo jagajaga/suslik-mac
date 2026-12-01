@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import Suslik
+@testable import SuslikUI
 @testable import SuslikKit
 
 /// Settings ▸ Secrets ▸ API Keys lists under Required exactly the keys the server marks `required` (from its AI

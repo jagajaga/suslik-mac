@@ -81,8 +81,12 @@ enum SettingsTab: String, CaseIterable, Hashable {
 final class SettingsRouter {
   static let shared = SettingsRouter()
   var tab: SettingsTab = .account
-  /// A key Settings ▸ Secrets is asked to open (its Set sheet), from a connection that needs it.
-  var secretKey: String?
+  /// A key Settings ▸ Secrets is asked to open (its Set sheet), from a connection that needs it: the shared
+  /// SecretsFocus, which the page (shared with the iPhone) reads.
+  var secretKey: String? {
+    get { SecretsFocus.shared.key }
+    set { SecretsFocus.shared.key = newValue }
+  }
   /// SwiftUI's openSettings, kept by the main window's content.
   @ObservationIgnored var openSettings: (() -> Void)?
 
@@ -91,6 +95,8 @@ final class SettingsRouter {
     // suslik://settings/secrets-key-<KEY> (the key's name only; the assistant's button for a key it needs): Secrets with
     // that key's Set sheet, as a connection that needs it opens it.
     if let p = page, p.hasPrefix("secrets-key-"), p.count > 12 { secretKey = String(p.dropFirst(12)) }
+    // suslik://settings/secrets-payments (…-google, -slack, -requests, -keys): that page of Secrets.
+    else if let p = page, let shown = SecretsPage(link: p) { SecretsFocus.shared.page = shown }
     if let p = page?.lowercased(), tab == .connections, let dash = p.firstIndex(of: "-"), p != "google-setup" {
       ConnectionFocus.shared.id = String(p[p.index(after: dash)...])
     }

@@ -4,10 +4,12 @@ import SuslikUI
 
 // feature: settings.root
 // iOS only: the iPhone's Settings list (the Mac's Settings is a window with tabs). Each page in it is the shared one
-// (ConnectionsSettings) or the kit's data in a standard iOS list (devices).
+// (ConnectionsSettings, SecretsSettings, UpdatesSettings) or the kit's data in a standard iOS list (devices).
 struct SettingsScreen: View {
   let model: PhoneModel
   let store: Store
+  /// Whether this account may see Secrets (the owner's server publishes them): as the Mac's Settings hides its tab.
+  @State private var secretsShown = false
 
   var body: some View {
     List {
@@ -23,6 +25,8 @@ struct SettingsScreen: View {
       }
       Section {
         NavigationLink(value: SettingsPage.connections) { Label("Connections", systemImage: "link") }
+        // feature: settings.secrets
+        if secretsShown { NavigationLink(value: SettingsPage.secrets) { Label("Secrets", systemImage: "lock.shield") } }
         NavigationLink(value: SettingsPage.devices) { Label("Devices", systemImage: "iphone.and.arrow.forward") }
         NavigationLink(value: SettingsPage.updates) { Label("Updates", systemImage: "arrow.down.circle") }
       }
@@ -38,10 +42,19 @@ struct SettingsScreen: View {
       }
     }
     .navigationTitle("Settings")
+    .task(id: store.session.token) {
+      do { _ = try await store.backend.secretsOverview(); secretsShown = true }
+      catch { secretsShown = SecretsProblem(error) != .unavailable }
+    }
     .navigationDestination(for: SettingsPage.self) { page in
       switch page {
       case .connections:
         ConnectionsSettings(backend: store.backend, server: store.session.server).navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
+          // A key a connection still needs: its Set sheet in Secrets ▸ API Keys, as on the Mac.
+          .environment(\.openSecret) { model.settingsRequest = SettingsRequest(page: "secrets-key-" + $0) }
+      // feature: settings.secrets, secrets.payments
+      case .secrets:
+        SecretsSettings(backend: store.backend).id(store.session.token)
       case .devices:
         DevicesScreen(backend: store.backend)
       // feature: updates
@@ -55,21 +68,29 @@ struct SettingsScreen: View {
   }
 }
 
-enum SettingsPage: Hashable { case connections, devices, updates }
+enum SettingsPage: Hashable { case connections, secrets, devices, updates }
 
-/// A suslik://settings/<page> link, read as the Mac's SettingsTab(page:) reads it: the page the iPhone has, and the
-/// connection to show for ext-<id>, connector-<id> and connections-<id>. Pages the iPhone does not have yet (secrets,
-/// notifications, …) open Settings itself.
+/// A suslik://settings/<page> link, read as the Mac's SettingsTab(page:) reads it: the page the iPhone has, the
+/// connection to show for ext-<id>, connector-<id> and connections-<id>, and the Secrets page or key for secrets-<page>
+/// and secrets-key-<KEY>. Pages the iPhone does not have yet (notifications, …) open Settings itself.
 struct SettingsRequest: Hashable {
   let page: String?
   var settingsPage: SettingsPage? {
     switch page?.lowercased() {
     case "connections", "connect": .connections
     case let p? where p.hasPrefix("ext-") || p.hasPrefix("connector-") || p.hasPrefix("connections-"): .connections
+    case let p? where p.hasPrefix("secrets") || p.hasPrefix("secure"): .secrets
     case "devices": .devices
     case "updates": .updates
     default: nil
     }
+  }
+  /// The page of Secrets a secrets-<page> link names (secrets-key-<KEY>: API Keys); nil for Secrets' list.
+  var secretsPage: SecretsPage? { page.flatMap(SecretsPage.init(link:)) }
+  /// The key whose Set sheet a secrets-key-<KEY> link opens (the key's name as it is written).
+  var secretKey: String? {
+    guard let p = page, p.lowercased().hasPrefix("secrets-key-"), p.count > 12 else { return nil }
+    return String(p.dropFirst(12))
   }
   var connection: String? {
     guard let p = page?.lowercased(), settingsPage == .connections, let dash = p.firstIndex(of: "-") else { return nil }

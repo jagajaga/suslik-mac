@@ -269,7 +269,7 @@ public struct DemoSecrets: @unchecked Sendable {
       guard args["code"] as? String == Self.code else { return done(false, "not set up: the code is wrong") }
       deviceKeys[keyId] = key
       devices.append(["id": keyId, "name": args["name"] as? String ?? "Mac", "enrolled": at])
-      return done(true, "This Mac is set up.")
+      return done(true, (args["name"] as? String ?? "").hasPrefix("iPhone") ? "This iPhone is set up." : "This Mac is set up.")
     case "device.forget":
       let d = args["device"] as? String ?? ""
       guard deviceKeys.removeValue(forKey: d) != nil else { return done(false, "no such device key") }

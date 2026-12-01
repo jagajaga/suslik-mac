@@ -68,6 +68,23 @@ public enum MacKey {
     }.value
   }
 
+  /// How a change is confirmed here: "Touch ID or your password" on the Mac; on the iPhone what it has, "Face ID or
+  /// your passcode" (Touch ID on an iPhone SE, the passcode alone when no face or finger is enrolled).
+  public static var unlockWords: String {
+    #if os(macOS)
+    String(localized: "Touch ID or your password")
+    #else
+    let ctx = LAContext()
+    _ = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    return switch ctx.biometryType {
+    case .faceID: String(localized: "Face ID or your passcode")
+    case .touchID: String(localized: "Touch ID or your passcode")
+    case .opticID: String(localized: "Optic ID or your passcode")
+    default: String(localized: "your passcode")
+    }
+    #endif
+  }
+
   private static func readBlob() -> Data? {
     var out: CFTypeRef?
     let q: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
@@ -96,9 +113,15 @@ public enum MacKeyError: LocalizedError {
   case noEnclave, noPrompt, notMade
   public var errorDescription: String? {
     switch self {
+    #if os(macOS)
     case .noEnclave: String(localized: "This Mac has no Secure Enclave.")
     case .noPrompt: String(localized: "This Mac cannot confirm with Touch ID or its password right now.")
     case .notMade: String(localized: "Set up this Mac first.")
+    #else
+    case .noEnclave: String(localized: "This iPhone has no Secure Enclave.")
+    case .noPrompt: String(localized: "This iPhone cannot confirm with Face ID, Touch ID or its passcode right now. Set a passcode in Settings ▸ Face ID & Passcode.")
+    case .notMade: String(localized: "Set up this iPhone first.")
+    #endif
     }
   }
 }

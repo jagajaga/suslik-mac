@@ -90,6 +90,15 @@ public enum Platform {
     #endif
   }
 
+  /// Posted when the app is in front again (back from the browser's sign-in, say).
+  @MainActor public static var didBecomeActive: Notification.Name {
+    #if os(macOS)
+    NSApplication.didBecomeActiveNotification
+    #else
+    UIApplication.didBecomeActiveNotification
+    #endif
+  }
+
   /// "Mac" or "iPhone": the words "This Mac" / "this iPhone" in shared screens.
   public static var deviceKind: String {
     #if os(macOS)
@@ -107,6 +116,16 @@ public typealias PlatformColor = UIColor
 #endif
 
 extension PlatformColor {
+  /// 0xRRGGBB in sRGB.
+  static func rgb(_ v: UInt32) -> PlatformColor {
+    let r = CGFloat(v >> 16 & 0xFF) / 255, g = CGFloat(v >> 8 & 0xFF) / 255, b = CGFloat(v & 0xFF) / 255
+    #if os(macOS)
+    return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    #else
+    return UIColor(red: r, green: g, blue: b, alpha: 1)
+    #endif
+  }
+
   /// Second-rank text: AppKit's secondaryLabelColor, UIKit's secondaryLabel.
   static var secondaryWords: PlatformColor {
     #if os(macOS)
@@ -243,6 +262,15 @@ extension View {
   @ViewBuilder func plainField() -> some View {
     #if os(iOS)
     textInputAutocapitalization(.never).autocorrectionDisabled()
+    #else
+    self
+    #endif
+  }
+
+  /// An amount of money: the iPhone's decimal pad.
+  @ViewBuilder func amountField() -> some View {
+    #if os(iOS)
+    keyboardType(.decimalPad)
     #else
     self
     #endif

@@ -29,12 +29,16 @@ struct PhoneRoot: View {
     let screen = PhoneLaunch.current.screen ?? ""
     _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") ? .meetings : .chats)
     let connections = screen == "connections" || screen == "google-setup"
-    let place = PhonePlace(rawValue: connections ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+    // The captures' Secrets (feature: settings.secrets): "secrets" its list, "secrets-<page>" a page, "secrets-key" API
+    // Keys with a key's Set sheet open, as its link opens it.
+    let secrets = screen.hasPrefix("secrets") ? SettingsRequest(page: screen == "secrets-key" ? "secrets-key-DEEPSEEK_API_KEY" : screen) : nil
+    let place = PhonePlace(rawValue: connections || secrets != nil ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
     if connections { path.append(SettingsPage.connections) }
+    if let secrets { PhoneRoot.append(secrets, to: &path) }
     // The captures' note page: the demo's note with a table (feature: notes).
     if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }
     // The captures' person page (feature: people.person).
@@ -90,7 +94,7 @@ struct PhoneRoot: View {
       if let id = r.connection { ConnectionFocus.shared.id = id }
       var p = NavigationPath()
       p.append(PhonePlace.settings)
-      if let page = r.settingsPage { p.append(page) }
+      PhoneRoot.append(r, to: &p)
       menuPath = p; menu = true
     }
     // suslik://person/<id> (feature: people.person, deeplinks): their page in People.
@@ -181,6 +185,15 @@ struct PhoneRoot: View {
       chatPath = [trip]
     default: break
     }
+  }
+
+  /// The Settings page [r] asks for, after Settings itself: a page, and in Secrets its page and the key whose sheet opens.
+  static func append(_ r: SettingsRequest, to path: inout NavigationPath) {
+    guard let page = r.settingsPage else { return }
+    path.append(page)
+    guard page == .secrets else { return }
+    if let k = r.secretKey { SecretsFocus.shared.key = k }
+    if let sp = r.secretsPage { path.append(sp) }
   }
 
   @ToolbarContentBuilder private var menuButton: some ToolbarContent {
