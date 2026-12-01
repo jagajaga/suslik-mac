@@ -1,0 +1,381 @@
+import SwiftUI
+import SuslikKit
+import SuslikUI
+
+/// A person a row, a link (suslik://person/<id>) or a graph opened: their id (a voice or a registry id), and what the
+/// list already knew of them so the page has a name at once.
+struct PersonRoute: Hashable {
+  let id: String
+  var name = ""
+  var entry: PersonEntry?
+
+  /// The captures' person page: the demo's person with a summary, facts and contacts.
+  static let demo = PersonRoute(id: "v_marcus", name: "Marcus Fairweather")
+}
+
+// feature: people
+// iOS only: People on the iPhone, an iOS list A to Z with letter headers as in Contacts (the Mac's PeopleList is a
+// sidebar column beside the page). The data, the order and the search are SuslikKit's, the same as the Mac's.
+struct PeopleScreen: View {
+  let store: Store
+  @State private var people: [PersonEntry]?
+  @State private var problem: String?
+  @State private var search = ""
+
+  var body: some View {
+    let visible = (people ?? []).filter { $0.matches(search) }
+    List {
+      ForEach(PeopleBook.sections(visible), id: \.letter) { group in
+        Section(group.letter) {
+          ForEach(group.people) { p in
+            NavigationLink(value: PersonRoute(id: p.id, name: p.name, entry: p)) {
+              HStack(spacing: 12) {
+                Badge(text: PeopleBook.initials(p.name), color: Badge.color(p.id), size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(p.name).lineLimit(1)
+                  Text(p.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+              }
+              .padding(.vertical, 2)
+            }
+          }
+        }
+      }
+    }
+    .listStyle(.plain)
+    .overlay {
+      if let problem, people == nil {
+        ContentUnavailableView("Can't Load People", systemImage: "person.2", description: Text(problem))
+      } else if people == nil {
+        ProgressView()
+      } else if visible.isEmpty {
+        if search.isEmpty {
+          ContentUnavailableView("No People Yet", systemImage: "person.2", description: Text("People you meet show up here once their voices are named."))
+        } else {
+          ContentUnavailableView.search(text: search)
+        }
+      }
+    }
+    .searchable(text: $search, prompt: "Search People")
+    .navigationTitle("People")
+    .navigationBarTitleDisplayMode(.inline)
+    .refreshable { await load() }
+    .task { if people == nil { await load() } }
+  }
+
+  private func load() async {
+    do { people = try await store.backend.people(); problem = nil }
+    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+  }
+}
+
+// feature: people.person
+// iOS only: a person on the iPhone, one scrolling iOS list with the tabs as a segmented control (the Mac's PersonPage
+// has its tabs over panes in its window, a toolbar and right-click menus). The summary, its words and the loading are
+// SuslikKit's and SuslikUI's, the same as the Mac's; a meeting opens RecordingScreen, a note NoteScreen, a chat Chats.
+struct PersonScreen: View {
+  let store: Store
+  let route: PersonRoute
+  @State private var tab = PersonTab.overview
+  @State private var card: PersonCard?
+  @State private var dossier: PersonDossier?
+  @State private var meetings: [Recording]?
+  @State private var summaries: [String: String] = [:]
+  @State private var chats: [Message]?
+  @State private var notes: (note: NoteRow?, mentions: [NoteRow])?
+  @State private var problem: String?
+  @State private var gathering = true
+  @State private var starting = false
+  @State private var chatProblem: String?
+
+  private var name: String { card?.name ?? (route.name.isEmpty ? dossier?.name ?? "" : route.name) }
+  private var pid: String { card?.registryId ?? route.id }
+
+  var body: some View {
+    List {
+      Section { header }
+      Section {
+        Picker("Show", selection: $tab) { ForEach(PersonTab.allCases) { Text($0.title).tag($0) } }
+          .pickerStyle(.segmented).labelsHidden()
+      }
+      .listRowBackground(Color.clear)
+      .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+      switch tab {
+      case .overview: overview
+      case .meetings: meetingsTab
+      case .chats: chatsTab
+      case .notes: notesTab
+      }
+    }
+    .listSectionSpacing(.compact)
+    .navigationTitle(name)
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button { Task { await loadDossier(refresh: true) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+          .disabled(gathering)
+      }
+    }
+    .alert("Can't Start the Chat", isPresented: Binding(get: { chatProblem != nil }, set: { if !$0 { chatProblem = nil } })) {
+      Button("OK") { chatProblem = nil }
+    } message: { Text(chatProblem ?? "") }
+    .task(id: route.id) { await load() }
+    .task(id: tab) { await loadTab() }
+  }
+
+  private var header: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(spacing: 14) {
+        Badge(text: PeopleBook.initials(name), color: Badge.color(route.id), size: 56)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(name).font(.title2.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+          // Their other names on a line of their own: wrapped into the meta line, a "·" began the second line on the SE.
+          let meta = PeopleBook.meta(entry: route.entry, dossier: dossier, aliases: [])
+          if !meta.isEmpty { Text(meta).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+          if let a = card?.aliases, !a.isEmpty {
+            Text("Also \(a.joined(separator: ", "))").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+      Button { chatAbout() } label: {
+        Label(starting ? "Starting the Chat…" : "Chat About This Person", systemImage: "bubble.left.and.text.bubble.right")
+          .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.borderedProminent).controlSize(.large)
+      .disabled(starting)
+    }
+    .padding(.vertical, 6)
+  }
+
+  // MARK: overview
+
+  @ViewBuilder private var overview: some View {
+    if let p = dossier {
+      if let d = p.dossier {
+        if !d.summary.isEmpty { Section { Text(d.summary).fixedSize(horizontal: false, vertical: true) } }
+        if let lc = d.lastContact {
+          Section("Last Contact") {
+            Label { Text("\(lc.about) · \(When.isoDay(lc.date))") } icon: { Image(systemName: lc.kind == "meeting" ? "waveform" : "bubble.left") }
+          }
+        }
+        if !d.threads.isEmpty {
+          Section("Open Threads") {
+            ForEach(d.threads, id: \.self) { t in
+              Label {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(t.text).fixedSize(horizontal: false, vertical: true)
+                  Text(t.who == "them" ? "They owe you" : "You owe them").font(.caption).foregroundStyle(.secondary)
+                }
+              } icon: { Image(systemName: t.who == "them" ? "arrow.down.left" : "arrow.up.right").foregroundStyle(Color.accentColor) }
+              .contextMenu { factMenu(t.text) }
+            }
+          }
+        }
+        if !d.facts.isEmpty {
+          Section {
+            ForEach(d.facts, id: \.self) { f in
+              VStack(alignment: .leading, spacing: 2) {
+                Text(f.text).fixedSize(horizontal: false, vertical: true)
+                let cited = p.citation(f)
+                if !cited.isEmpty { Text(cited).font(.caption).foregroundStyle(.secondary) }
+              }
+              .contextMenu { factMenu(f.text) }
+            }
+          } header: { Text("Facts") } footer: { Text("Touch and hold a fact that is wrong to remove it.") }
+        }
+        if !d.topics.isEmpty {
+          Section("Topics") {
+            FlowRow(spacing: 6) {
+              ForEach(d.topics, id: \.self) { t in
+                Text(t.text).font(.subheadline).padding(.horizontal, 10).padding(.vertical, 4)
+                  .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                  .contextMenu { Button("Not Right", systemImage: "xmark.circle") { reject(t.text) } }
+              }
+            }
+            .padding(.vertical, 4)
+          }
+        }
+      } else {
+        Section {
+          Label(p.status == "building" ? "Putting together what Suslik knows…" : "Nothing on this person yet.",
+                systemImage: p.status == "building" ? "hourglass" : "person.crop.circle.badge.questionmark")
+            .foregroundStyle(.secondary)
+        }
+      }
+      if !p.contacts.isEmpty {
+        Section("Contacts") {
+          ForEach(p.contacts, id: \.self) { c in
+            HStack(spacing: 10) {
+              Image(systemName: c.symbol).foregroundStyle(Color.accentColor).frame(width: 22)
+              if let url = c.url { Link(c.value, destination: url) } else { Text(c.value).textSelection(.enabled) }
+              Spacer(minLength: 4)
+              if let l = c.label { Text(l).font(.caption).foregroundStyle(.secondary) }
+            }
+            .contextMenu {
+              Button("Copy", systemImage: "doc.on.doc") { Platform.copy(c.value) }
+              Button("Not Them", systemImage: "person.crop.circle.badge.xmark", role: .destructive) { exclude(c) }
+            }
+          }
+        }
+      }
+    } else if let problem {
+      Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+    } else {
+      // Meetings, Chats and Notes work meanwhile; the summary comes when the server has gathered the sources.
+      Section {
+        HStack(spacing: 10) {
+          ProgressView()
+          Text("Gathering what your meetings, chats, mail and notes say about them…").font(.subheadline).foregroundStyle(.secondary)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func factMenu(_ text: String) -> some View {
+    Button("Copy", systemImage: "doc.on.doc") { Platform.copy(text) }
+    Button("Not Right", systemImage: "xmark.circle", role: .destructive) { reject(text) }
+  }
+
+  // MARK: the other tabs
+
+  @ViewBuilder private var meetingsTab: some View {
+    if let meetings {
+      if meetings.isEmpty {
+        Section { empty("No recordings with them yet", "waveform") }
+      } else {
+        Section {
+          ForEach(meetings) { r in
+            NavigationLink { RecordingScreen(store: store, recording: r) } label: { MeetingRow(recording: r, summary: summaries[r.id]) }
+              .task { await summary(r) }
+          }
+        }
+      }
+    } else {
+      Section { ProgressView().frame(maxWidth: .infinity) }
+    }
+  }
+
+  @ViewBuilder private var chatsTab: some View {
+    if let chats {
+      if chats.isEmpty {
+        Section { empty("Not mentioned in your chats", "bubble.left.and.bubble.right") }
+      } else {
+        Section {
+          ForEach(chats, id: \.self) { m in
+            Button { Platform.open(URL(string: "suslik://chat/\(m.chatId)?message=\(m.id)")!) } label: { chatRow(m) }
+              .buttonStyle(.plain)
+          }
+        }
+      }
+    } else {
+      Section { ProgressView().frame(maxWidth: .infinity) }
+    }
+  }
+
+  private func chatRow(_ m: Message) -> some View {
+    let chat = store.chat(m.chatId)
+    return VStack(alignment: .leading, spacing: 3) {
+      HStack(spacing: 6) {
+        if let chat { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
+        Text(chat?.displayTitle ?? String(localized: "Chat")).font(.subheadline.weight(.semibold)).lineLimit(1)
+        Spacer(minLength: 4)
+        Text(Dates.short(m.date)).font(.caption).foregroundStyle(.secondary)
+      }
+      Text((m.fromBot ? "" : String(localized: "You: ")) + Markdown.preview(m.text, limit: 240))
+        .font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+    }
+    .padding(.vertical, 2)
+    .contentShape(Rectangle())
+  }
+
+  @ViewBuilder private var notesTab: some View {
+    if let notes {
+      if let own = notes.note {
+        Section("Their Note") { NavigationLink(value: NoteTarget.vault(own.path)) { NoteResultRow(note: own) } }
+      }
+      if !notes.mentions.isEmpty {
+        Section("Linked From") {
+          ForEach(notes.mentions) { n in NavigationLink(value: NoteTarget.vault(n.path)) { NoteResultRow(note: n) } }
+        }
+      }
+      if notes.note == nil, notes.mentions.isEmpty { Section { empty("No notes about them", "doc.text") } }
+    } else {
+      Section { ProgressView().frame(maxWidth: .infinity) }
+    }
+  }
+
+  private func empty(_ title: LocalizedStringKey, _ icon: String) -> some View {
+    Label(title, systemImage: icon).foregroundStyle(.secondary)
+  }
+
+  // MARK: loading
+
+  private func load() async {
+    card = try? await store.backend.personCard(route.id)
+    if let c = card, !c.recordings.isEmpty { meetings = PeopleBook.newestFirst(c.recordings) }
+    await loadDossier(refresh: false)
+  }
+
+  /// The dossier, asked again while the gateway is still writing it (every 4 s, as the Mac and Android do).
+  private func loadDossier(refresh: Bool) async {
+    gathering = true
+    defer { gathering = false }
+    for attempt in 0..<30 {
+      do {
+        let d = try await store.backend.dossier(pid: pid, refresh: refresh && attempt == 0)
+        dossier = d; problem = nil
+        guard d.status == "building" else { return }
+      } catch {
+        // A slow or restarting server is no dead end: the problem shows only after the last try.
+        if attempt == 29, dossier == nil { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+      }
+      try? await Task.sleep(for: .seconds(4))
+      if Task.isCancelled { return }
+    }
+  }
+
+  private func loadTab() async {
+    switch tab {
+    case .meetings where meetings == nil:
+      meetings = PeopleBook.newestFirst((try? await store.backend.recordings(person: route.id)) ?? [])
+    case .chats where chats == nil:
+      chats = await store.backend.personChats(name: name, aliases: card?.aliases ?? [])
+    case .notes where notes == nil:
+      notes = (try? await store.backend.personNotes(card?.registryId, name: name)) ?? (nil, [])
+    default: break
+    }
+  }
+
+  /// A meeting row's second line: its summary's description, fetched once.
+  private func summary(_ r: Recording) async {
+    guard r.done, summaries[r.id] == nil else { return }
+    summaries[r.id] = ""
+    if let d = try? await store.backend.recording(r.id) { summaries[r.id] = d.description.isEmpty ? d.keyPoints.first ?? "" : d.description }
+  }
+
+  private func chatAbout() {
+    starting = true
+    Task {
+      defer { starting = false }
+      do {
+        let ids = (meetings ?? card?.recordings ?? []).map(\.id)
+        if let id = try await store.chatAbout(personId: pid, meetings: ids) { Platform.open(URL(string: "suslik://chat/\(id)")!) }
+      } catch { chatProblem = (error as? GatewayError)?.message ?? error.localizedDescription }
+    }
+  }
+
+  private func reject(_ text: String) {
+    guard var d = dossier, var body = d.dossier else { return }
+    body.facts.removeAll { $0.text == text }
+    body.topics.removeAll { $0.text == text }
+    body.threads.removeAll { $0.text == text }
+    d.dossier = body
+    dossier = d
+    Task { try? await store.backend.rejectFact(pid: pid, text: text) }
+  }
+
+  private func exclude(_ c: PersonDossier.Contact) {
+    dossier?.contacts.removeAll { $0 == c }
+    Task { try? await store.backend.excludeContact(pid: pid, kind: c.kind, value: c.value) }
+  }
+}

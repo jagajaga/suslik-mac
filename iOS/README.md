@@ -38,8 +38,10 @@ in flight have landed, then the Settings pages (devices, passkeys, notifications
 
 The bottom row is Chats · Files · Meetings. Every other place Android's side menu lists (Memory, Inbox, Favourites,
 People, Graphs, Notes, Settings) is in the menu that Суслик's picture opens, at the top left of every tab: one tap
-from anywhere, a sheet with the account at its top, as Android's menu has it. The places not built for the iPhone yet
-say so there ("Soon") and where they are meanwhile. The brand is Суслик's own picture (`BrandMark`, from
+from anywhere, a sheet with the account at its top, as Android's menu has it. People opens a person's page (summary,
+meetings, chats and notes about them; `suslik://person/<id>` opens it too); Graphs shows the circles and Pulse as
+lists of cards (the Mac's canvas needs a pointer and a wide window); naming voices is still on the Mac and Android.
+The brand is Суслик's own picture (`BrandMark`, from
 `Resources/suslik-avatar.jpg`, the Android launcher's and the Mac icon's source) on the sign-in, the menu and Settings,
 on both Apple apps; `scripts/check_shared_ui.py` fails when an emoji stands in for it.
 

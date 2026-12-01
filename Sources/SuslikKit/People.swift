@@ -98,6 +98,24 @@ public struct PersonDossier: Decodable, Hashable, Sendable {
   public func source(_ id: String) -> Source? { sources.first { $0.id == id } }
 }
 
+// feature: people.person
+public extension PersonDossier.Contact {
+  /// What a tap on it opens: mail, a call, their Telegram; nil for anything else (it is shown as text).
+  var url: URL? {
+    switch kind {
+    case "email": return URL(string: "mailto:\(value)")
+    case "phone": return URL(string: "tel:\(value.filter { $0.isNumber || $0 == "+" })")
+    case "telegram":
+      let v = value.hasPrefix("@") ? String(value.dropFirst()) : value
+      return v.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" } ? URL(string: "https://t.me/\(v)") : nil
+    default: return nil
+    }
+  }
+
+  /// Its icon: an envelope, a phone, a paper plane.
+  var symbol: String { kind == "email" ? "envelope" : kind == "phone" ? "phone" : "paperplane" }
+}
+
 // feature: meetings.recording
 /// A recording's detail from Meeting Sync (GET /api/v1/meetings/v1/recordings/:id/detail through the gateway's proxy),
 /// read the way the Android app's MeetingData.parseDetail reads it.

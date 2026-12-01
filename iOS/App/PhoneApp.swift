@@ -153,6 +153,8 @@ final class PhoneModel: SignInModel {
   var chatRequest: Int64?
   /// A vault note a link opened (PhoneRoot shows it in a sheet).
   var noteRequest: NoteRequest?
+  /// A person a link opened (PhoneRoot shows their page in People).
+  var personRequest: PersonRoute?
   /// A Settings page a link opened (PhoneRoot shows it in the menu).
   var settingsRequest: SettingsRequest?
 
@@ -170,6 +172,8 @@ final class PhoneModel: SignInModel {
     // A vault note opens in the note viewer (feature: notes); the assistant's workspace files in Quick Look.
     case .note(let p)?: noteRequest = NoteRequest(target: .vault(p))
     case .chat(let id, _)?: chatRequest = id
+    // feature: people.person
+    case .person(let id)?: personRequest = PersonRoute(id: id)
     // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu
     // (feature: deeplinks). google-setup is handled above.
     case .settings(let page)? where page?.lowercased() != "google-setup": settingsRequest = SettingsRequest(page: page)

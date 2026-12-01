@@ -548,6 +548,16 @@ public final class Store {
     return c
   }
 
+  // feature: people.person
+  /// A person page's "Chat About This Person": a chat that has read their meetings (the same meetings twice give the
+  /// same chat), or a new chat when there are none. The chat's id; nil when none could be started.
+  public func chatAbout(personId: String, meetings: [String]) async throws -> Int64? {
+    guard !meetings.isEmpty else { return await newChat()?.id }
+    let c = try await backend.discuss(recordingIds: meetings, clientKey: "person:\(personId):\(meetings.count)")
+    apply(.chat(c))
+    return c.id
+  }
+
   // feature: chats.new
   /// [folderId]: started from that folder's list: the chat goes into it, and the server matches its first message
   /// against the folder's recent chats (feature: chats.tidy.hint).

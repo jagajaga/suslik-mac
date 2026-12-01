@@ -46,20 +46,6 @@ enum RecordingTab: String, CaseIterable, Identifiable {
   }
 }
 
-/// The person page's tabs.
-enum PersonTab: String, CaseIterable, Identifiable {
-  case overview, meetings, chats, notes
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .overview: String(localized: "Overview")
-    case .meetings: String(localized: "Meetings")
-    case .chats: String(localized: "Chats")
-    case .notes: String(localized: "Notes")
-    }
-  }
-}
-
 /// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
 /// what is selected in each (kept while the owner goes to his chats and back).
 @MainActor @Observable
@@ -355,14 +341,9 @@ final class Sections {
 
   /// "Chat About This Person": a chat that has read their meetings (a plain new chat when there are none).
   func chatAbout(personId: String, name: String, meetings: [String]) async {
-    if meetings.isEmpty {
-      if let c = await store.newChat() { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(c.id)") }
-      return
-    }
     do {
-      let c = try await backend.discuss(recordingIds: meetings, clientKey: "person:\(personId):\(meetings.count)")
-      store.apply(.chat(c))
-      await showChat(c.id)
+      guard let id = try await store.chatAbout(personId: personId, meetings: meetings) else { return }
+      if meetings.isEmpty { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)") } else { await showChat(id) }
     } catch { peopleError = Sections.message(error); NSSound.beep() }
   }
 

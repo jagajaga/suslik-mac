@@ -29,13 +29,16 @@ struct PhoneRoot: View {
     let screen = PhoneLaunch.current.screen ?? ""
     _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" ? .meetings : .chats)
     let connections = screen == "connections" || screen == "google-setup"
-    let place = PhonePlace(rawValue: connections ? "settings" : screen == "note" ? "notes" : screen)
+    let place = PhonePlace(rawValue: connections ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+                           : screen.hasPrefix("graphs") ? "graphs" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
     if connections { path.append(SettingsPage.connections) }
     // The captures' note page: the demo's note with a table (feature: notes).
     if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }
+    // The captures' person page (feature: people.person).
+    if screen == "person" { path.append(PersonRoute.demo) }
     _menuPath = State(initialValue: path)
   }
 
@@ -88,6 +91,15 @@ struct PhoneRoot: View {
       var p = NavigationPath()
       p.append(PhonePlace.settings)
       if let page = r.settingsPage { p.append(page) }
+      menuPath = p; menu = true
+    }
+    // suslik://person/<id> (feature: people.person, deeplinks): their page in People.
+    .onChange(of: model.personRequest) { _, r in
+      guard let r else { return }
+      model.personRequest = nil
+      var p = NavigationPath()
+      p.append(PhonePlace.people)
+      p.append(r)
       menuPath = p; menu = true
     }
     .onChange(of: model.chatRequest) { _, id in
@@ -211,6 +223,8 @@ struct PhoneMenu: View {
       // feature: notes
       .navigationDestination(for: NoteFolder.self) { f in NoteFolderScreen(store: store, folder: f) }
       .navigationDestination(for: NoteTarget.self) { t in NoteScreen(store: store, target: t) { path.append($0) } }
+      // feature: people.person
+      .navigationDestination(for: PersonRoute.self) { r in PersonScreen(store: store, route: r) }
     }
   }
 
@@ -224,7 +238,6 @@ struct PhoneMenu: View {
     HStack {
       Label(p.title, systemImage: p.symbol)
       Spacer()
-      if !p.onIPhone { Text("Soon").font(.caption).foregroundStyle(.secondary) }
       if attention > 0 { Text("\(attention)").font(.caption.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(.red)) }
     }
   }
@@ -236,7 +249,8 @@ struct PhoneMenu: View {
     case .favourites: FavouritesScreen(store: store)
     case .settings: SettingsScreen(model: model, store: store)
     case .notes: NotesScreen(store: store)
-    case .people, .graphs: ComingScreen(place: p)
+    case .people: PeopleScreen(store: store)
+    case .graphs: GraphsScreen(store: store)
     }
   }
 }
@@ -264,22 +278,5 @@ extension PhonePlace {
     case .notes: "doc.text"
     case .settings: "gearshape"
     }
-  }
-
-  /// Built on the iPhone yet (the rest say so, and where they are meanwhile).
-  var onIPhone: Bool { ![.people, .graphs].contains(self) }
-}
-
-// iOS only: a place the iPhone does not have yet, saying so (the menu lists every place Android has).
-struct ComingScreen: View {
-  let place: PhonePlace
-  var body: some View {
-    ContentUnavailableView {
-      Label(place.title, systemImage: place.symbol)
-    } description: {
-      Text("Not on the iPhone yet. It is in Suslik for Mac and on Android meanwhile.")
-    }
-    .navigationTitle(place.title)
-    .navigationBarTitleDisplayMode(.inline)
   }
 }

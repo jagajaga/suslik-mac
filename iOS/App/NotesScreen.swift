@@ -112,7 +112,7 @@ struct NoteFolderScreen: View {
 }
 
 // iOS only: a search hit or a "Linked from" row: the note's name, where it is, the matched words in bold.
-private struct NoteResultRow: View {
+struct NoteResultRow: View {
   let note: NoteRow
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {

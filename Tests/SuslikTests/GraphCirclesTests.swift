@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit
+import SuslikUI
 
 /// The circles drawn offscreen with semantic zoom (AppKit's own drawing, measured through the window's coordinates):
 /// who is on screen at which zoom, what a click hits, what a circle's focus shows, which names are drawn, and pictures

@@ -242,6 +242,24 @@ public enum PeopleBook {
     }.map { ($0, groups[$0]!) }
   }
 
+  /// A person page's line under the name: "4 meetings · last Oct 22 · Updated 2 hours ago · 12 sources · Also Mark".
+  /// feature: people.person
+  public static func meta(entry: PersonEntry?, dossier: PersonDossier?, aliases: [String]) -> String {
+    var parts: [String] = []
+    if let e = entry { parts.append(e.subtitle) }
+    if let u = dossier?.updatedAt {
+      parts.append(String(localized: "Updated \(Date(timeIntervalSince1970: u).formatted(.relative(presentation: .named)))"))
+    }
+    if let n = dossier?.dossier?.sourceCount { parts.append(String(localized: "\(n) sources")) }
+    if !aliases.isEmpty { parts.append(String(localized: "Also \(aliases.joined(separator: ", "))")) }
+    return parts.joined(separator: " · ")
+  }
+
+  /// Meetings newest first (the person page's list).
+  public static func newestFirst(_ recordings: [Recording]) -> [Recording] {
+    recordings.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+  }
+
   /// "Person B" → "PB", "Madonna" → "M", "  " → "?".
   public static func initials(_ name: String) -> String {
     let parts = name.split(whereSeparator: \.isWhitespace)

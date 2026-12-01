@@ -1,14 +1,13 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: graphs
-/// The colour of a group slot (0...7, -1 grey): the system's own categorical colours, so they follow light and dark
-/// and sit with the rest of the Mac. The same slot is the same circle within one answer only.
-enum GraphColors {
+/// The canvas's colours: SuslikUI's GraphColors as AppKit colours (the same system colours, slot by slot).
+extension GraphColors {
   static let slots: [NSColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPink, .systemPurple, .systemTeal, .systemYellow, .systemBrown]
   static func ns(_ slot: Int) -> NSColor { slots.indices.contains(slot) ? slots[slot] : .systemGray }
-  static func color(_ slot: Int) -> Color { Color(nsColor: ns(slot)) }
 }
 
 /// What a click picked on the canvas.
@@ -17,6 +16,50 @@ enum GraphPick: Hashable {
   case edge(String)
   /// A circle (its title or its region): where it comes from and who is in it.
   case group(Int)
+}
+
+extension GraphText {
+  /// The hover card for a dot or a tie: who or what it is, then why it is here (its strongest evidence).
+  static func tooltip(_ pick: GraphPick, in a: GraphAnswer) -> [String] {
+    switch pick {
+    case .node(let id):
+      guard let n = a.node(id) else { return [] }
+      var out = [n.kind == .you ? String(localized: "You") : n.name]
+      if a.ranked {
+        // His circles (their own first), when he was last in touch, what puts them there.
+        let cs = n.meta.circles.compactMap { a.circle($0)?.label }
+        if !cs.isEmpty { out.append(cs.joined(separator: " · ")) }
+        if let l = n.meta.last { out.append(String(localized: "In touch \(day(l))")) }
+        out.append(contentsOf: sorted(n.evidence).prefix(2).map(line))
+        return out
+      }
+      if let s = subtitle(n, in: a), s != out[0] { out.append(s) }
+      if !n.evidence.isEmpty {
+        out.append(contentsOf: sorted(n.evidence).prefix(2).map(line))
+      } else {
+        // Its tie to each subject (him, them), in a line each.
+        for s in a.nodes where (s.focus || s.kind == .you) && s.id != n.id {
+          guard let e = a.edges.first(where: { $0.touches(n.id) && $0.touches(s.id) }), let first = evidence(e).first else { continue }
+          out.append((s.kind == .you ? String(localized: "With you") : s.name) + ": " + first)
+        }
+        if out.count < 3, let d = n.detail { out.append(d) }
+      }
+      if n.kind == .meeting, n.name != n.label, !out.contains(n.name) { out.insert(n.name, at: 1) }
+      return out
+    case .group(let id):
+      guard let g = a.groups.first(where: { ($0.circle ?? $0.id) == id }) else { return [] }
+      var out = [circleTitle(g)]
+      if let t = circleSubtitle(g) { out.append(t) }
+      out.append(circleKind(g))
+      if let n = g.size { out.append(people(n)) }
+      out.append(contentsOf: sorted(g.evidence).prefix(2).map(line))
+      return out
+    case .edge(let id):
+      guard let e = a.edges.first(where: { $0.id == id }) else { return [] }
+      let name: (String) -> String = { i in a.node(i).map { $0.kind == .you ? String(localized: "You") : $0.name } ?? i }
+      return [name(e.source) + " — " + name(e.target), strength(e.strong)] + evidence(e).prefix(3)
+    }
+  }
 }
 
 /// Where the details panel covers the canvas while something is picked: its right side (that wide) or its bottom

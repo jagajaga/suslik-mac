@@ -160,6 +160,17 @@ public extension SectionsBackend {
     try await get("api/v1/search", ["q": q, "limit": String(limit)])["messages"].decode([Message].self)
   }
 
+  /// The messages of his chats that name a person (by their name or another they go by), newest first, each once, at
+  /// most 40: a person page's Chats. feature: people.person
+  func personChats(name: String, aliases: [String]) async -> [Message] {
+    var seen = Set<String>()
+    var out: [Message] = []
+    for n in PeopleBook.searchNames(name, aliases: aliases) {
+      for m in (try? await searchMessages(n, limit: 30)) ?? [] where seen.insert("\(m.chatId):\(m.id)").inserted { out.append(m) }
+    }
+    return Array(out.sorted { $0.date > $1.date }.prefix(40))
+  }
+
   // MARK: notes (the vault, owner only)
 
   func notes(dir: String?) async throws -> NoteListing { NoteListing.parse(try await get("api/v1/notes", ["dir": dir])) }

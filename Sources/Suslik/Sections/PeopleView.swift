@@ -176,7 +176,7 @@ struct PersonPage: View {
       Task {
         guard let c = try? await sections.backend.personCard(id) else { return }
         card = c
-        if !c.recordings.isEmpty { meetings = c.recordings.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) } }
+        if !c.recordings.isEmpty { meetings = PeopleBook.newestFirst(c.recordings) }
       }
     }
   }
@@ -231,16 +231,7 @@ struct PersonPage: View {
       .buttonStyle(.borderedProminent)
   }
 
-  private var meta: String {
-    var parts: [String] = []
-    if let e = entry { parts.append(e.subtitle) }
-    if let u = dossier?.updatedAt {
-      parts.append(String(localized: "Updated \(Date(timeIntervalSince1970: u).formatted(.relative(presentation: .named)))"))
-    }
-    if let n = dossier?.dossier?.sourceCount { parts.append(String(localized: "\(n) sources")) }
-    if let a = card?.aliases, !a.isEmpty { parts.append(String(localized: "Also \(a.joined(separator: ", "))")) }
-    return parts.joined(separator: " · ")
-  }
+  private var meta: String { PeopleBook.meta(entry: entry, dossier: dossier, aliases: card?.aliases ?? []) }
 
   @ViewBuilder private var overview: some View {
     VStack(alignment: .leading, spacing: 20) {
@@ -270,8 +261,8 @@ struct PersonPage: View {
                 fact(f, p) {
                   VStack(alignment: .leading, spacing: 2) {
                     Text(f.text).fixedSize(horizontal: false, vertical: true)
-                    let cited = f.sources.compactMap { p.source($0).map { s in [s.title, s.date.map(When.isoDay)].compactMap { $0 }.joined(separator: ", ") } }
-                    if !cited.isEmpty { Text(cited.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+                    let cited = p.citation(f)
+                    if !cited.isEmpty { Text(cited).font(.caption).foregroundStyle(.secondary) }
                   }
                 }
               }
@@ -297,8 +288,8 @@ struct PersonPage: View {
           InspectorSection("Contacts") {
             ForEach(p.contacts, id: \.self) { c in
               HStack(spacing: 8) {
-                Image(systemName: c.kind == "email" ? "envelope" : c.kind == "phone" ? "phone" : "paperplane").foregroundStyle(Color.accentColor).frame(width: 18)
-                if let url = contactURL(c) { Link(c.value, destination: url) } else { Text(c.value).textSelection(.enabled) }
+                Image(systemName: c.symbol).foregroundStyle(Color.accentColor).frame(width: 18)
+                if let url = c.url { Link(c.value, destination: url) } else { Text(c.value).textSelection(.enabled) }
                 if let l = c.label { Text(l).font(.caption).foregroundStyle(.secondary) }
               }
               .contextMenu {
@@ -389,17 +380,6 @@ struct PersonPage: View {
       .buttonStyle(.plain)
   }
 
-  private func contactURL(_ c: PersonDossier.Contact) -> URL? {
-    switch c.kind {
-    case "email": return URL(string: "mailto:\(c.value)")
-    case "phone": return URL(string: "tel:\(c.value.filter { $0.isNumber || $0 == "+" })")
-    case "telegram":
-      let v = c.value.hasPrefix("@") ? String(c.value.dropFirst()) : c.value
-      return v.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" } ? URL(string: "https://t.me/\(v)") : nil
-    default: return nil
-    }
-  }
-
   private func load() async {
     card = nil; dossier = nil; meetings = nil; chats = nil; notes = nil; error = nil
     fresh.reset()
@@ -414,7 +394,7 @@ struct PersonPage: View {
     }) { (c: PersonCard?, d: PersonDossier?) in
       if let c {
         card = c
-        if !c.recordings.isEmpty { meetings = c.recordings.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) } }
+        if !c.recordings.isEmpty { meetings = PeopleBook.newestFirst(c.recordings) }
       }
       if let d { dossier = d }
     }
@@ -449,13 +429,7 @@ struct PersonPage: View {
     case .meetings where meetings == nil:
       meetings = (try? await sections.backend.recordings(person: id)) ?? []
     case .chats where chats == nil:
-      let names = PeopleBook.searchNames(name, aliases: card?.aliases ?? [])
-      var seen = Set<String>()
-      var out: [Message] = []
-      for n in names {
-        for m in (try? await sections.backend.searchMessages(n, limit: 30)) ?? [] where seen.insert("\(m.chatId):\(m.id)").inserted { out.append(m) }
-      }
-      chats = Array(out.sorted { $0.date > $1.date }.prefix(40))
+      chats = await sections.backend.personChats(name: name, aliases: card?.aliases ?? [])
     case .notes where notes == nil:
       notes = (try? await sections.backend.personNotes(card?.registryId, name: name)) ?? (nil, [])
     default: break

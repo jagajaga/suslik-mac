@@ -44,6 +44,16 @@ import SuslikKit
     #expect(m.settingsRequest?.settingsPage == .updates)
   }
 
+  /// suslik://person/<id> (a reply, the Inbox's birthday) opens their page in People (feature: people.person).
+  @Test func aPersonLinkOpensTheirPage() {
+    let m = PhoneModel()
+    m.openDemo()
+    m.handle(URL(string: "suslik://person/p_marcus")!)
+    #expect(m.personRequest == PersonRoute(id: "p_marcus"))
+    // People and Graphs are real places now: the menu has no "Soon" left, and the captures open them.
+    #expect(PhonePlace(rawValue: "people") == .people && PhonePlace(rawValue: "graphs") == .graphs)
+  }
+
   @Test func otherLinksAreIgnored() {
     let m = PhoneModel()
     m.handle(URL(string: "https://example.com/somewhere")!)

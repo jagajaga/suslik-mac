@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit
+import SuslikUI
 
 /// The Graphs section drawn offscreen (AppKit's own drawing): what the pointer hits, which labels are drawn and where,
 /// and pictures to look at. feature: graphs

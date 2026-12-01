@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: graphs
 /// What ties two people (or puts someone in a circle), thing by thing: the strong first (a direct chat, a small group,

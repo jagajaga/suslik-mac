@@ -31,21 +31,6 @@ struct GraphTag: View {
   }
 }
 
-/// A dot as the canvas draws it, for the legend and the details.
-struct GraphDot: View {
-  let slot: Int
-  var kind: GraphNode.Kind = .person
-  var size: CGFloat = 10
-  var body: some View {
-    let c = GraphColors.color(slot)
-    switch kind {
-    case .place, .meeting: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(c).frame(width: size, height: size)
-    case .topic: Circle().fill(c.opacity(0.28)).overlay(Circle().strokeBorder(c, lineWidth: 2)).frame(width: size, height: size)
-    default: Circle().fill(c).frame(width: size, height: size)
-    }
-  }
-}
-
 // MARK: list column
 
 /// What the list column lists: a view, a person looked at lately, a person found by the search.
