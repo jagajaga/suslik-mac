@@ -104,6 +104,22 @@ import Testing
     store.apply(.chatDeleted(3))
     #expect(store.finishedRun(chatId: 3, messageId: 9) == nil)
   }
+
+  /// A turn held from before a reconnect is not at work any more unless the server says so after its hello.
+  @MainActor @Test func reconnectDropsATurnTheServerNoLongerHas() {
+    let store = Store(session: Session(server: "demo", token: "t", ownerName: "", botName: ""), backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))
+    var stale = activity(9, done: false); stale.messageId = nil
+    store.apply(.activity(stale))
+    store.apply(.typing(chatId: 3, active: true))
+    #expect(store.isThinking(3))
+    store.apply(.hello(connected: true))
+    #expect(!store.isThinking(3))
+    #expect(store.activities[3] == nil)
+    #expect(!store.typing.contains(3))
+    // The server's replay after the hello brings a turn really at work back.
+    store.apply(.activity(stale))
+    #expect(store.isThinking(3))
+  }
 }
 
 @Suite struct WidgetPolicyTests {

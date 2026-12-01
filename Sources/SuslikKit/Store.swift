@@ -320,7 +320,14 @@ public final class Store {
 
   public func apply(_ ev: LiveEvent) {
     switch ev {
-    case .hello(let c), .status(let c): botConnected = c
+    case .hello(let c):
+      botConnected = c
+      // A (re)connected socket: the server sends the turns at work right after its hello, so a turn held from before
+      // (a gateway restart forgets it, and its end never comes) stops saying "thinking…" or "typing…" (owner,
+      // 2026-12-01: chats last active days ago said "thinking…" after the server restarted).
+      activities = activities.filter { !$0.value.active }
+      typing.removeAll()
+    case .status(let c): botConnected = c
     case .chat(var chat):
       // Read here or on another device: its notifications go.
       if let held = self.chat(chat.id), chat.lastReadId > held.lastReadId {
