@@ -110,6 +110,14 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures updates` (feature: updates): Settings ▸ Updates with an update waiting and up to date, at the
+      // settings window's width and a wide one, in the run's look.
+      if LaunchOptions.current.captures == "updates" {
+        w.orderOut(nil)
+        await captureUpdates(model: model, into: dir, look: LaunchOptions.current.appearance == "dark" ? "dark" : "light", appearance: w.appearance)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures import` (feature: connect.list): Import My History, each step, in the run's look (captureImport).
       if LaunchOptions.current.captures == "import" {
         w.orderOut(nil)
@@ -1092,6 +1100,28 @@ enum Screenshots {
       if r % 10 == 0 { log("stress round \(r)") }
     }
     log("stress ok: \(rounds) rounds")
+  }
+
+  /// Settings ▸ Updates (feature: updates) in a window of its own: each demo state at 640 and 900 points wide.
+  static func captureUpdates(model: AppModel, into dir: String, look: String, appearance: NSAppearance?) async {
+    guard let demo = model.store?.backend as? DemoBackend else { log("updates: not the demo"); return }
+    let scheme: ColorScheme = look == "dark" ? .dark : .light
+    SettingsRouter.shared.tab = .updates
+    for (state, upToDate) in [("available", false), ("uptodate", true)] {
+      await demo.demoUpdates(upToDate: upToDate)
+      let sw = NSWindow(contentRect: NSRect(x: 160, y: 120, width: 640, height: 640), styleMask: [.titled, .closable, .resizable],
+                        backing: .buffered, defer: false)
+      sw.appearance = appearance
+      sw.title = "Updates"
+      sw.contentView = NSHostingView(rootView: SettingsView(model: model).preferredColorScheme(scheme))
+      sw.makeKeyAndOrderFront(nil)
+      for size in [CGSize(width: 640, height: 720), CGSize(width: 900, height: 900)] {
+        sw.setContentSize(size)
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await capture(to: "\(dir)/96-updates-\(state)-\(look)-\(Int(size.width)).png", target: sw)
+      }
+      sw.orderOut(nil)
+    }
   }
 
   /// Every Settings tab, in a window of its own (the Settings scene does not open on a CI runner's session).

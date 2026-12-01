@@ -24,6 +24,7 @@ struct SettingsScreen: View {
       Section {
         NavigationLink(value: SettingsPage.connections) { Label("Connections", systemImage: "link") }
         NavigationLink(value: SettingsPage.devices) { Label("Devices", systemImage: "iphone.and.arrow.forward") }
+        NavigationLink(value: SettingsPage.updates) { Label("Updates", systemImage: "arrow.down.circle") }
       }
       Section {
         LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -43,12 +44,18 @@ struct SettingsScreen: View {
         ConnectionsSettings(backend: store.backend, server: store.session.server).navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
       case .devices:
         DevicesScreen(backend: store.backend)
+      // feature: updates
+      case .updates:
+        UpdatesSettings(backend: store.backend, appSymbol: "iphone",
+                        appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—",
+                        appBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+          .navigationTitle("Updates").navigationBarTitleDisplayMode(.inline)
       }
     }
   }
 }
 
-enum SettingsPage: Hashable { case connections, devices }
+enum SettingsPage: Hashable { case connections, devices, updates }
 
 // feature: auth.devices
 // iOS only: the account's signed-in devices in an iOS list (the Mac's Devices tab is its Settings window's).

@@ -55,6 +55,11 @@ extension GatewayClient {
     _ = try await call(try request("api/v1/chats/\(chatId)/avatar/emoji", method: "POST", json: [String: Any]()))
   }
 
+  // feature: updates
+  public func updates() async throws -> UpdatesInfo? {
+    try await UpdatesInfo.read { try await call(try request("api/v1/updates")) }
+  }
+
   // feature: memory.page
   public func memoryImport() async throws -> MemoryImport? {
     do { return try MemoryImport.parse(try await call(try request("api/v1/memory-import"))) }

@@ -8,6 +8,8 @@ public protocol AccountBackend: Sendable {
   func devices() async throws -> [DeviceInfo]
   func revokeDevice(id: Int64) async throws
   func passkeys() async throws -> [Passkey]
+  /// GET /api/v1/updates (feature: updates): nil from a server older than the call (404).
+  func updates() async throws -> UpdatesInfo?
   func removePasskey(id: String) async throws
   func serverSettings() async throws -> ServerSettings
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings
@@ -206,6 +208,7 @@ public extension AccountBackend {
   func devices() async throws -> [DeviceInfo] { throw none() }
   func revokeDevice(id: Int64) async throws { throw none() }
   func passkeys() async throws -> [Passkey] { throw none() }
+  func updates() async throws -> UpdatesInfo? { nil }
   func removePasskey(id: String) async throws { throw none() }
   func serverSettings() async throws -> ServerSettings { throw none() }
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings { throw none() }

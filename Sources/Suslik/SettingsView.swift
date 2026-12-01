@@ -63,7 +63,24 @@ struct SettingsView: View {
           .formStyle(.grouped)
           .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
       }
-      Tab("Advanced", systemImage: "gearshape.2", value: SettingsTab.advanced) { AdvancedSettings(model: model).page(400) }
+      // (Two pieces as one, for the builder's ten.)
+      Group {
+        // feature: updates
+        Tab("Updates", systemImage: "arrow.down.circle", value: SettingsTab.updates) {
+          Group {
+            if let backend = model.store?.backend {
+              UpdatesSettings(backend: backend, appSymbol: "macbook", appVersion: Updates.shortVersion, appBuild: Updates.build,
+                              checkForUpdates: { Updates.shared.checkForUpdates() },
+                              canCheck: Updates.shared.canCheck)
+                .id(model.store?.session.token)
+            }
+            else { Form { Text("Not signed in.").foregroundStyle(.secondary) }.formStyle(.grouped) }
+          }
+          // Release notes read better wider and taller: the page grows with the window, as Connections does.
+          .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
+        }
+        Tab("Advanced", systemImage: "gearshape.2", value: SettingsTab.advanced) { AdvancedSettings(model: model).page(400) }
+      }
     }
     .task(id: model.store?.session.token) {
       guard let backend = model.store?.backend else { return }

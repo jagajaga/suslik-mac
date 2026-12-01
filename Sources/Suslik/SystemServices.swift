@@ -52,7 +52,7 @@ enum DeepLinks {
 
 /// The Settings window's tabs; suslik://settings/<page> picks one (the phone's page names map onto them).
 enum SettingsTab: String, CaseIterable, Hashable {
-  case account, general, thisMac, notifications, devices, readAloud, storage, connections, secure, tools, advanced
+  case account, general, thisMac, notifications, devices, readAloud, storage, connections, secure, tools, updates, advanced
 
   init(page: String?) {
     switch page?.lowercased() {
@@ -66,7 +66,8 @@ enum SettingsTab: String, CaseIterable, Hashable {
     // One connection or service, as the assistant links it (suslik://settings/ext-google-drive, connections-telegram,
     // the older connector-<id>): the phone opens its sheet; here the Connections tab, at its row when it has one.
     case let p? where p.hasPrefix("ext-") || p.hasPrefix("connector-") || p.hasPrefix("connections-"): self = .connections
-    case "updates", "advanced", "diagnostics": self = .advanced
+    case "updates": self = .updates
+    case "advanced", "diagnostics": self = .advanced
     case "tools", "local-tools", "mcp": self = .tools
     case "interface", "themes", "general", "chats", "appearance": self = .general
     case "this-mac", "local", "local-mac": self = .thisMac

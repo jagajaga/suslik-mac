@@ -35,11 +35,14 @@ final class Updates {
 
   /// "2.1.4 (20261116190630)", from the running bundle.
   static var versionLine: String {
-    let info = Bundle.main.infoDictionary ?? [:]
-    let short = info["CFBundleShortVersionString"] as? String ?? "—"
-    let build = info["CFBundleVersion"] as? String ?? "—"
+    let short = shortVersion, build = Self.build ?? "—"
     return short == build ? short : "\(short) (\(build))"
   }
+
+  /// "2.1.4" (Settings ▸ Updates' "Version 2.1.4"); "—" for a binary outside Suslik.app.
+  static var shortVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—" }
+  /// "20261116190630": what Sparkle compares.
+  static var build: String? { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
 
   private init() {
     available = !LaunchOptions.current.demo && Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil

@@ -18,6 +18,8 @@ public struct DemoAccount: Sendable {
   var memoryImport = MemoryImport.Demo.importingGmail
   /// The caps he set from the app, by mode (feature: memory.page): the demo's import is counted at them from then on.
   var capSet: [MemoryCap.Mode: MemoryImport.Amount] = [:]
+  /// Settings ▸ Updates (feature: updates): an update waiting, or (`demoUpdates(upToDate: true)`) up to date.
+  var updatesUpToDate = false
 
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970
@@ -41,6 +43,15 @@ extension DemoBackend {
   }
 
   public func passkeys() async throws -> [Passkey] { account.passkeys }
+
+  // feature: updates
+  public func updates() async throws -> UpdatesInfo? {
+    let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+    return account.updatesUpToDate ? UpdatesInfo.Demo.upToDate(app: app) : UpdatesInfo.Demo.updateAvailable(app: app)
+  }
+
+  /// The pictures' second state of Settings ▸ Updates.
+  public func demoUpdates(upToDate: Bool) { account.updatesUpToDate = upToDate }
 
   public func removePasskey(id: String) async throws {
     guard account.passkeys.contains(where: { $0.id == id }) else { throw GatewayError(status: 404, message: "Passkey not found") }
