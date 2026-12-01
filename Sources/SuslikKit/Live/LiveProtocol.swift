@@ -5,9 +5,10 @@ import Foundation
 // assistant"). Text only, by construction: no frame the app sends has a Data, buffer or sample field, and
 // LiveNoAudioGuardTests fails the build if one appears. The gateway also refuses binary frames and sound-like fields.
 
-/// Who said a piece of the call: the owner's microphone, or the call app's sound.
+/// Who said a piece of the call: the owner's microphone, or the call app's sound; `room` is everyone at the table of an
+/// in-person meeting (one microphone, people not told apart: the iPhone's and Android's in-person mode).
 public enum LiveSpeaker: String, Codable, Sendable, Hashable {
-  case me, them
+  case me, them, room
 }
 
 /// The calendar event of the call, as the gateway or the app knows it.
@@ -103,7 +104,8 @@ public enum LiveQuickAction: String, CaseIterable, Sendable, Codable, Hashable {
 
 /// What the app sends. Every case carries text and numbers only.
 public enum LiveOutFrame: Sendable, Equatable {
-  case start(id: String, lang: String, app: String?, event: LiveEventInfo?)
+  /// `mode`: "room" for an in-person meeting (the gateway's default is "call").
+  case start(id: String, lang: String, app: String?, event: LiveEventInfo?, mode: String? = nil)
   case resume(id: String, session: String)
   case segment(session: String, LiveSegment)
   case lang(session: String, lang: String)
@@ -117,9 +119,10 @@ public enum LiveOutFrame: Sendable, Equatable {
   public func json() -> String {
     var o: [String: Any]
     switch self {
-    case let .start(id, lang, app, event):
+    case let .start(id, lang, app, event, mode):
       o = ["type": "live.start", "id": id, "lang": lang]
       if let app { o["app"] = app }
+      if let mode { o["mode"] = mode }
       if let event, let d = try? JSONEncoder().encode(event), let e = try? JSONSerialization.jsonObject(with: d) { o["event"] = e }
     case let .resume(id, session):
       o = ["type": "live.resume", "id": id, "session": session]

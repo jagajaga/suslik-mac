@@ -2,24 +2,27 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import Speech
-import SuslikKit
 
 // feature: live.session
 /// On-device speech recognition of one channel in one language (macOS 26 SpeechAnalyzer). English and the other
 /// languages SpeechTranscriber has use it; Russian is not among them on macOS 26.7 (checked on suslik-mac, 2026-11-20),
 /// so it uses DictationTranscriber, the same framework's on-device dictation model, which has ru-RU. Nothing leaves
-/// the Mac: the sound is converted in memory and given to the analyzer.
-final class LiveRecognizer: @unchecked Sendable {
-  struct Result: Sendable {
-    var text: String
-    var start: Double
-    var end: Double
-    var isFinal: Bool
-    var confidence: Double?
+/// the device: the sound is converted in memory and given to the analyzer. The Mac's calls and the iPhone's in-person
+/// meetings use it alike.
+public final class LiveRecognizer: @unchecked Sendable {
+  public struct Result: Sendable {
+    public var text: String
+    public var start: Double
+    public var end: Double
+    public var isFinal: Bool
+    public var confidence: Double?
+    public init(text: String, start: Double, end: Double, isFinal: Bool, confidence: Double? = nil) {
+      self.text = text; self.start = start; self.end = end; self.isFinal = isFinal; self.confidence = confidence
+    }
   }
 
-  let channel: LiveChannel
-  let locale: Locale
+  public let channel: LiveChannel
+  public let locale: Locale
   /// Seconds from the start of the call when this recognizer got its first sound (its own times start at 0).
   private var offset: Double?
   private let callStart: Date
@@ -30,14 +33,14 @@ final class LiveRecognizer: @unchecked Sendable {
   private var converter: AVAudioConverter?
   private let lock = NSLock()
 
-  init(channel: LiveChannel, locale: Locale, callStart: Date) {
+  public init(channel: LiveChannel, locale: Locale, callStart: Date) {
     self.channel = channel
     self.locale = locale
     self.callStart = callStart
   }
 
   /// Whether this language uses SpeechTranscriber (else DictationTranscriber).
-  static func usesSpeechTranscriber(_ locale: Locale) async -> Bool {
+  public static func usesSpeechTranscriber(_ locale: Locale) async -> Bool {
     let id = locale.identifier(.bcp47)
     return await SpeechTranscriber.supportedLocales.contains { $0.identifier(.bcp47) == id }
   }
@@ -52,7 +55,7 @@ final class LiveRecognizer: @unchecked Sendable {
   }
 
   /// Downloads the language's model once (≈10–20 s); progress 0…1 while it does.
-  static func prepare(_ locale: Locale, progress: @escaping @Sendable (Double) -> Void) async throws {
+  public static func prepare(_ locale: Locale, progress: @escaping @Sendable (Double) -> Void) async throws {
     let m = await module(for: locale)
     if let req = try await AssetInventory.assetInstallationRequest(supporting: [m]) {
       let watch = Task { while !Task.isCancelled { progress(req.progress.fractionCompleted); try? await Task.sleep(for: .milliseconds(300)) } }
@@ -61,7 +64,7 @@ final class LiveRecognizer: @unchecked Sendable {
     }
   }
 
-  func start(onResult: @escaping @Sendable (Result) -> Void) async throws {
+  public func start(onResult: @escaping @Sendable (Result) -> Void) async throws {
     let module = await Self.module(for: locale)
     let analyzer = SpeechAnalyzer(modules: [module])
     target = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module])
@@ -93,7 +96,7 @@ final class LiveRecognizer: @unchecked Sendable {
   }
 
   /// One buffer of the channel's sound (any format: converted here to what the model takes).
-  func feed(_ buffer: AVAudioPCMBuffer) {
+  public func feed(_ buffer: AVAudioPCMBuffer) {
     // `input` goes away on the main actor (finish, cancel) while capture threads still feed: read it under the lock.
     guard let target, let input = lock.withLock({ self.input }) else { return }
     lock.withLock { if offset == nil { offset = Date().timeIntervalSince(callStart) } }
@@ -118,7 +121,7 @@ final class LiveRecognizer: @unchecked Sendable {
   }
 
   /// Finishes what was heard so far (its last words come as final results), then stops.
-  func finish() async {
+  public func finish() async {
     lock.withLock { input }?.finish()
     lock.withLock { input = nil }
     try? await analyzer?.finalizeAndFinishThroughEndOfInput()
@@ -127,7 +130,7 @@ final class LiveRecognizer: @unchecked Sendable {
   }
 
   /// Stops at once (the language lost the detection, or the call was discarded).
-  func cancel() async {
+  public func cancel() async {
     lock.withLock { input }?.finish()
     lock.withLock { input = nil }
     await analyzer?.cancelAndFinishNow()

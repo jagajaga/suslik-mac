@@ -119,6 +119,12 @@ struct MeetingsScreen: View {
     _uploads = State(initialValue: MeetingUploads { [weak store] in store?.backend })
   }
 
+  // feature: live.room
+  /// The in-person meeting screen (Live), and a meeting it saved, opened here.
+  @State private var liveShown = false
+  @State private var opened: Recording?
+  private var live: PhoneLive { PhoneLive.shared }
+
   private var shown: [Recording] {
     let q = query.trimmingCharacters(in: .whitespaces).lowercased()
     guard !q.isEmpty else { return recordings ?? [] }
@@ -160,6 +166,52 @@ struct MeetingsScreen: View {
     .task {
       uploads.onFinished = { _ in Task { await load() } }
       if recordings == nil { await load() }
+    }
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button { liveShown = true } label: {
+          Label("Live", systemImage: live.active ? "record.circle" : "waveform.badge.mic")
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(live.active ? Color.red : Color.accentColor)
+        }
+        .accessibilityIdentifier("meetings.live")
+      }
+    }
+    .sheet(isPresented: $liveShown) {
+      LiveRoomScreen(live: live, store: store) { id in
+        Task {
+          await load()
+          opened = recordings?.first { $0.id == id }
+        }
+      }
+    }
+    .navigationDestination(item: $opened) { RecordingScreen(store: store, recording: $0) }
+    .task { await demoLive() }
+  }
+
+  /// The captures' live screens (`-screen live…`, demo only): before the start, listening with an answer, and the two
+  /// ends (too few words, saved).
+  private func demoLive() async {
+    guard let screen = PhoneLaunch.current.screen, screen.hasPrefix("live"), store.backend is DemoBackend, !liveShown else { return }
+    // A sheet asked for while the tab is still appearing can be dropped: once the list is up.
+    for _ in 0..<50 where recordings == nil { try? await Task.sleep(for: .milliseconds(100)) }
+    try? await Task.sleep(for: .milliseconds(300))
+    liveShown = true
+    guard screen != "live" else { return }
+    live.start(store: store, speed: screen == "live-listening" ? 2 : screen == "live-short" ? 1 : 8)
+    switch screen {
+    case "live-listening":
+      for _ in 0..<60 where live.lines.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
+      live.question = String(localized: "What did we agree on so far?")
+      live.ask()
+    case "live-short":
+      // The first line heard and final (a few words), then Stop.
+      for _ in 0..<60 where live.partial == nil { try? await Task.sleep(for: .milliseconds(100)) }
+      try? await Task.sleep(for: .milliseconds(800))
+      live.stop()
+    default:
+      for _ in 0..<100 where live.lines.count < DemoLive.script.count { try? await Task.sleep(for: .milliseconds(100)) }
+      live.stop()
     }
   }
 

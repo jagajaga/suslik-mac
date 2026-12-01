@@ -430,7 +430,7 @@ import Testing
 
   /// Transcript only on disk: the journal's lines are text and numbers with known keys, the file is private.
   @Test func theJournalHoldsTheTranscriptOnly() throws {
-    let allowed: Set<String> = ["k", "session", "lang", "app", "event", "at", "seg", "discard"]
+    let allowed: Set<String> = ["k", "session", "lang", "app", "event", "mode", "at", "seg", "discard"]
     #expect(Set(Mirror(reflecting: LiveJournal.Entry(k: "x")).children.compactMap(\.label)) == allowed)
     #expect(Set(Mirror(reflecting: Self.seg(1)).children.compactMap(\.label)) == ["seq", "speaker", "t0", "t1", "text", "lang"])
     let dir = Self.tmp()

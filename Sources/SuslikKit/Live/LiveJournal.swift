@@ -18,6 +18,8 @@ public final class LiveJournal: @unchecked Sendable {
     public var lang: String?
     public var app: String?
     public var event: LiveEventInfo?
+    /// call: "room" for an in-person meeting (nil: a call).
+    public var mode: String?
     /// call: when it started (seconds since 1970); end: when Stop was pressed.
     public var at: Double?
     public var seg: LiveSegment?
@@ -30,6 +32,7 @@ public final class LiveJournal: @unchecked Sendable {
   public private(set) var lang = "auto"
   public private(set) var app: String?
   public private(set) var event: LiveEventInfo?
+  public private(set) var mode: String?
   public private(set) var startedAt: Double = 0
   /// Every segment of the call, in the order made (a seq once).
   public private(set) var segments: [LiveSegment] = []
@@ -62,16 +65,16 @@ public final class LiveJournal: @unchecked Sendable {
   public static func isInUse(_ url: URL) -> Bool { inUse { $0.contains(url.standardizedFileURL.path) } }
 
   /// A new call's file (private to this user: the folder 0700, the file 0600).
-  public static func create(in dir: URL, lang: String, app: String?, event: LiveEventInfo?, at: Date = Date()) throws -> LiveJournal {
+  public static func create(in dir: URL, lang: String, app: String?, event: LiveEventInfo?, mode: String? = nil, at: Date = Date()) throws -> LiveJournal {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let url = dir.appendingPathComponent("\(Int(at.timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).jsonl")
     guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
       throw CocoaError(.fileWriteUnknown)
     }
     let j = LiveJournal(url: url)
-    j.lang = lang; j.app = app; j.event = event; j.startedAt = at.timeIntervalSince1970
+    j.lang = lang; j.app = app; j.event = event; j.mode = mode; j.startedAt = at.timeIntervalSince1970
     try j.openForAppend()
-    j.write(Entry(k: "call", lang: lang, app: app, event: event, at: j.startedAt))
+    j.write(Entry(k: "call", lang: lang, app: app, event: event, mode: mode, at: j.startedAt))
     return j
   }
 
@@ -101,7 +104,7 @@ public final class LiveJournal: @unchecked Sendable {
   private func apply(_ e: Entry) {
     switch e.k {
     case "call":
-      lang = e.lang ?? lang; app = e.app; event = e.event; startedAt = e.at ?? startedAt
+      lang = e.lang ?? lang; app = e.app; event = e.event; mode = e.mode; startedAt = e.at ?? startedAt
     case "session":
       session = e.session
     case "seg":

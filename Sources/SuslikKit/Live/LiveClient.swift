@@ -100,7 +100,7 @@ public actor LiveClient {
   public private(set) var journal: LiveJournal?
   private let journalDir: URL?
   /// The call's settings, for a new session when the gateway no longer has this one open.
-  private var meta: (lang: String, app: String?, event: LiveEventInfo?) = ("auto", nil, nil)
+  private var meta: (lang: String, app: String?, event: LiveEventInfo?, mode: String?) = ("auto", nil, nil, nil)
   /// Whether this client may start a new session for the rest of a call (a recovery must not while another call is
   /// live: a start ends the owner's open session).
   private var mayStartSession: @Sendable () async -> Bool = { true }
@@ -136,7 +136,7 @@ public actor LiveClient {
     journalDir = nil
     (frames, cont) = AsyncStream.makeStream(of: LiveInFrame.self)
     journal = j
-    meta = (j.lang, j.app, j.event)
+    meta = (j.lang, j.app, j.event, j.mode)
     if let sid = j.session { session = LiveSessionInfo(id: sid, lang: j.lang, app: j.app, event: j.event) }
     for s in j.segments { made[s.seq] = s }
     unacked = j.segments.sorted { $0.seq < $1.seq }
@@ -156,15 +156,16 @@ public actor LiveClient {
   private func trace(_ m: String) { Self.log.notice("\(m, privacy: .public)") }
 
   /// Opens the socket and starts a new session (and its journal).
-  public func start(lang: String, app: String?, event: LiveEventInfo?) async throws -> LiveSessionInfo {
-    meta = (lang, app, event)
+  /// `mode`: "room" for an in-person meeting (nil: a call, the gateway's default).
+  public func start(lang: String, app: String?, event: LiveEventInfo?, mode: String? = nil) async throws -> LiveSessionInfo {
+    meta = (lang, app, event, mode)
     try await open()
     let id = nextId("s")
-    let reply = try await request(id, .start(id: id, lang: lang, app: app, event: event))
+    let reply = try await request(id, .start(id: id, lang: lang, app: app, event: event, mode: mode))
     guard case .started(_, let s) = reply else { throw LiveClientError(status: 0, message: "Unexpected answer") }
     session = s
     if let journalDir, journal == nil {
-      journal = try? LiveJournal.create(in: journalDir, lang: lang, app: app, event: event)
+      journal = try? LiveJournal.create(in: journalDir, lang: lang, app: app, event: event, mode: mode)
     }
     journal?.setSession(s.id)
     return s
@@ -478,7 +479,7 @@ public actor LiveClient {
     guard let c = conn else { throw LiveClientError(status: 0, message: "Not connected") }
     guard await mayStartSession() else { throw LiveClientError(status: 0, message: "Another call is live: later") }
     let id = nextId("s")
-    let reply = try await request(id, .start(id: id, lang: meta.lang, app: meta.app, event: meta.event))
+    let reply = try await request(id, .start(id: id, lang: meta.lang, app: meta.app, event: meta.event, mode: meta.mode))
     guard case .started(_, let s) = reply else { throw LiveClientError(status: 0, message: "Unexpected answer") }
     session = s
     journal?.setSession(s.id)

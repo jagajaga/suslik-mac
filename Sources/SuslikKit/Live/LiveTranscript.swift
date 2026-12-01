@@ -69,7 +69,7 @@ public struct LiveSegmenter: Sendable {
     p.end = max(p.end, p.start)
     var out: [LiveSegment] = []
     // The other side said something before this piece: it goes first.
-    for other in [LiveSpeaker.me, .them] where other != p.speaker {
+    for other in [LiveSpeaker.me, .them, .room] where other != p.speaker {
       if let o = pending[other], o.end <= p.start { out += emit(other) }
     }
     if let cur = pending[p.speaker] {

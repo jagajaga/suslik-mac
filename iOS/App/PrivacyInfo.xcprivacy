@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The App Store's privacy manifest. No tracking, no tracking domains. The APIs Apple asks a reason for, as this app
      uses them: UserDefaults for the app's own settings and session (CA92.1), the dates of files in its own container
-     for its caches and drafts (C617.1), free disk space shown to him in the shared setup check (85F4.1). What it
-     collects is answered in App Store Connect. -->
+     for its caches and drafts (C617.1), free disk space shown to him in the shared setup check (85F4.1). Live
+     meetings: the microphone's sound is transcribed on the iPhone and never kept or sent; the words go to the owner's
+     own server, not to the developer, and the microphone and speech recognition need no reason here (their
+     Info.plist usage strings say what they are for). What it collects is answered in App Store Connect. -->
 <plist version="1.0">
 <dict>
   <key>NSPrivacyTracking</key>

@@ -27,7 +27,7 @@ struct PhoneRoot: View {
     self.model = model
     self.store = store
     let screen = PhoneLaunch.current.screen ?? ""
-    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" ? .meetings : .chats)
+    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") ? .meetings : .chats)
     let connections = screen == "connections" || screen == "google-setup"
     let place = PhonePlace(rawValue: connections ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen)

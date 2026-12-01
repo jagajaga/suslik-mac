@@ -20,7 +20,7 @@ import Testing
       .filter { !$0.1.trimmingCharacters(in: .whitespaces).hasPrefix("//") && !$0.1.trimmingCharacters(in: .whitespaces).hasPrefix("///") }
   }
 
-  static var liveFiles: [URL] { (files("Sources/Suslik/Live") + files("Sources/SuslikKit/Live")) }
+  static var liveFiles: [URL] { (files("Sources/Suslik/Live") + files("Sources/SuslikKit/Live") + [root.appendingPathComponent("iOS/App/LiveScreen.swift")]) }
 
   /// Nothing in the live code touches the disk: no files, no audio files, no recorders, no file handles. The one
   /// exception is the transcript journal (LiveJournal.swift, since 2026-11-25: a call must survive the gateway going
@@ -91,6 +91,15 @@ import Testing
       #expect(j.hasPrefix("{\"") && !j.isEmpty)
       #expect(j.range(of: #"audio|pcm|wav|sample|opus|blob|bytes|buffer"#, options: [.regularExpression, .caseInsensitive]) == nil, "\(j)")
     }
+  }
+
+  /// The iPhone's microphone (feature: live.room) has one sink, and that sink feeds the recognizer.
+  @Test func theIPhoneMicrophoneOnlyFeedsTheRecognizer() throws {
+    let src = try String(contentsOf: Self.root.appendingPathComponent("iOS/App/LiveScreen.swift"), encoding: .utf8)
+    #expect(src.components(separatedBy: "try m.start {").count == 2, "one place starts the iPhone's microphone")
+    #expect(src.contains("try m.start { buffer in r.feed(buffer) }"))
+    #expect(src.components(separatedBy: "installTap(").count - 1 == 1)
+    #expect(src.contains("input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in sink(buffer) }"))
   }
 
   /// The capture hands sound to the recognizers and nowhere else.
