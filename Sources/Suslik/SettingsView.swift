@@ -18,7 +18,12 @@ struct SettingsView: View {
   var body: some View {
     TabView(selection: $router.tab) {
       Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
-      Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height) }
+      // (Two pieces as one, for the builder's ten.)
+      Group {
+        Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height) }
+        // feature: settings.appearance
+        Tab("Appearance", systemImage: "paintpalette", value: SettingsTab.appearance) { AppearanceSettings().page(AppearanceSettings.height) }
+      }
       // feature: setup.local_mac
       if localInstalled {
         Tab("This Mac", systemImage: "desktopcomputer", value: SettingsTab.thisMac) {

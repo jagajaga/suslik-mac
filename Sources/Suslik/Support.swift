@@ -118,6 +118,14 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures appearance` (feature: settings.appearance): Settings ▸ Appearance at the settings window's width and
+      // a wide one, at the usual text size and the largest, in the run's look.
+      if LaunchOptions.current.captures == "appearance" {
+        w.orderOut(nil)
+        await captureAppearance(model: model, into: dir, look: LaunchOptions.current.appearance == "dark" ? "dark" : "light", appearance: w.appearance)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures updates` (feature: updates): Settings ▸ Updates with an update waiting and up to date, at the
       // settings window's width and a wide one, in the run's look.
       if LaunchOptions.current.captures == "updates" {
@@ -1154,6 +1162,29 @@ enum Screenshots {
       }
       sw.orderOut(nil)
     }
+  }
+
+  // feature: settings.appearance
+  static func captureAppearance(model: AppModel, into dir: String, look: String, appearance: NSAppearance?) async {
+    let scheme: ColorScheme = look == "dark" ? .dark : .light
+    SettingsRouter.shared.tab = .appearance
+    let sw = NSWindow(contentRect: NSRect(x: 160, y: 120, width: 640, height: 640), styleMask: [.titled, .closable, .resizable],
+                      backing: .buffered, defer: false)
+    sw.appearance = appearance
+    sw.title = "Appearance"
+    sw.contentView = NSHostingView(rootView: SettingsView(model: model).preferredColorScheme(scheme))
+    sw.makeKeyAndOrderFront(nil)
+    let kept = UserDefaults.standard.object(forKey: TextSize.key)
+    for (name, scale) in [("actual", 1.0), ("largest", TextSize.range.upperBound)] {
+      UserDefaults.standard.set(scale, forKey: TextSize.key)
+      for size in [CGSize(width: 640, height: AppearanceSettings.height + 60), CGSize(width: 900, height: AppearanceSettings.height + 60)] {
+        sw.setContentSize(size)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await capture(to: "\(dir)/95-appearance-\(name)-\(look)-\(Int(size.width)).png", target: sw)
+      }
+    }
+    if let kept { UserDefaults.standard.set(kept, forKey: TextSize.key) } else { UserDefaults.standard.removeObject(forKey: TextSize.key) }
+    sw.orderOut(nil)
   }
 
   /// Every Settings tab, in a window of its own (the Settings scene does not open on a CI runner's session).

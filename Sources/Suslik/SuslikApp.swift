@@ -424,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     // A bare executable launched outside a bundle starts as a background app: make it a regular one with a window.
     NSApp.setActivationPolicy(.regular)
+    AppAppearance.apply()  // feature: settings.appearance
     NSApp.activate()
     _ = Updates.shared  // starts Sparkle: its scheduled check, and the menu item's state
     if !LaunchOptions.current.demo { Notifier.shared.requestPermission() }

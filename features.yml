@@ -460,9 +460,9 @@ features:
   - id: settings.appearance
     title: "Themes and chat appearance"
     android: done
-    mac: missing
+    mac: done
     android_notes: "Telegram X theme pages"
-    deferred: "Mac follows the system light / dark appearance; a theme picker is not planned"
+    mac_notes: "Settings > Appearance: Automatic / Light / Dark, the chat's text size with a sample; the accent colour is the Mac's (System Settings)"
   - id: settings.storage
     title: "Storage and cache usage; clear"
     android: done
