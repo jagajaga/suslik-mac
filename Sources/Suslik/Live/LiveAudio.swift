@@ -14,6 +14,44 @@ import SuslikUI
 /// A copy of one buffer of sound, handed to a recognizer.
 typealias SoundSink = @Sendable (AVAudioPCMBuffer) -> Void
 
+/// How loud a channel is (the panel's level) and whether sound arrives; written from the audio queues, read on main.
+final class SoundMeter: @unchecked Sendable {
+  private let lock = NSLock()
+  private var peak: Float = 0
+  private var lastBuffer = Date()
+  private var lastSound = Date()
+  /// Below this a sample is silence (a muted call still plays digital zeros or dither).
+  static let floor: Float = 0.001
+
+  func note(_ b: AVAudioPCMBuffer) {
+    var p: Float = 0
+    if b.format.commonFormat == .pcmFormatFloat32 {
+      for buf in UnsafeMutableAudioBufferListPointer(b.mutableAudioBufferList) {
+        guard let d = buf.mData else { continue }
+        let n = Int(buf.mDataByteSize) / MemoryLayout<Float>.size
+        let f = d.assumingMemoryBound(to: Float.self)
+        var i = 0
+        while i < n { p = max(p, abs(f[i])); i += 4 }
+      }
+    }
+    let now = Date()
+    lock.withLock {
+      peak = max(peak, p)
+      lastBuffer = now
+      if p > Self.floor { lastSound = now }
+    }
+  }
+
+  /// The loudest sample since the last call (0…1), and starts over.
+  func take() -> Float { lock.withLock { defer { peak = 0 }; return min(peak, 1) } }
+
+  /// Whether buffers come and how long they have been silent.
+  var hearing: CallApps.Hearing {
+    let now = Date()
+    return lock.withLock { CallApps.Hearing(stalled: now.timeIntervalSince(lastBuffer) > 3, quietFor: now.timeIntervalSince(lastSound)) }
+  }
+}
+
 /// Buffers and the loudest sample since the last read, for the diagnostics (written on audio queues, read on main).
 final class BufferCount: @unchecked Sendable {
   private let lock = NSLock()
@@ -50,6 +88,7 @@ final class BufferCount: @unchecked Sendable {
 final class MicCapture: @unchecked Sendable {
   private let engine = AVAudioEngine()
   private(set) var running = false
+  let meter = SoundMeter()
   let counts = BufferCount()
 
   static var permission: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
@@ -79,8 +118,8 @@ final class MicCapture: @unchecked Sendable {
 
   private func startEngine() throws {
     guard let base = sink else { return }
-    let counts = counts
-    let sink: SoundSink = { b in counts.add(b); base(b) }
+    let meter = meter, counts = counts
+    let sink: SoundSink = { b in meter.note(b); counts.add(b); base(b) }
     let input = engine.inputNode
     // Echo cancellation of what the speakers play (the call); other sound is not ducked.
     do {
@@ -137,15 +176,10 @@ final class CallAudioTap: @unchecked Sendable {
   private var proc: AudioDeviceIOProcID?
   private let queue = DispatchQueue(label: "suslik.live.tap")
   private(set) var tapped: CallApps.Pick?
-  /// Loudest sample in the last few seconds (0 = silence: nothing playing, or System Audio Recording not allowed).
-  private(set) var recentPeak: Float = 0
-  private var peakResetAt = Date()
-  /// When the last buffer came (the output device going away stops them without an error).
-  private(set) var lastBufferAt = Date()
+  /// Its level and whether sound arrives (silence all along: nothing playing, or System Audio Recording not allowed;
+  /// no buffers: the output device went away, which stops them without an error).
+  let meter = SoundMeter()
   let counts = BufferCount()
-
-  /// Hearing nothing: no buffers for 3 s, or only silence.
-  var silent: Bool { Date().timeIntervalSince(lastBufferAt) > 3 || recentPeak == 0 }
 
   /// Every process Core Audio lists, with its bundle id and whether it is playing now.
   static func processes() -> [CallApps.Process] {
@@ -190,8 +224,9 @@ final class CallAudioTap: @unchecked Sendable {
     return obj
   }
 
+  /// The device the call plays to (its clock drives the aggregate; when it changes the tap stalls and is made again).
   private static func defaultOutput() throws -> (id: AudioObjectID, uid: String) {
-    var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultSystemOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     var dev = AudioObjectID(0)
     var size = UInt32(MemoryLayout<AudioObjectID>.size)
     let s = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev)
@@ -242,7 +277,6 @@ final class CallAudioTap: @unchecked Sendable {
   /// else, start a new CallAudioTap and stop this one once it runs (never leave the call unheard on a failed retap).
   func start(_ pick: CallApps.Pick, sink: @escaping SoundSink) throws {
     stop()
-    lastBufferAt = Date()
     let desc: CATapDescription
     if pick.ids.isEmpty {
       desc = CATapDescription(stereoGlobalTapButExcludeProcesses: Self.ownProcessObject().map { [$0] } ?? [])
@@ -286,14 +320,13 @@ final class CallAudioTap: @unchecked Sendable {
     log.note("tap: aggregate input streams \(streams.count), skipped \(skip) of the output device; format \(asbd.mSampleRate) Hz, \(asbd.mChannelsPerFrame) ch, flags \(asbd.mFormatFlags)")
     guard let format = AVAudioFormat(streamDescription: &asbd) else { stop(); throw LiveAudioError.core("tap format", -2) }
     let queue = queue
-    let counts = counts
-    s = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, nil) { [weak self] _, input, _, _, _ in
+    let meter = meter, counts = counts
+    s = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, nil) { _, input, _, _, _ in
       // The IO thread's buffer is only valid now: copy it, then work on our own queue.
       guard let copy = Self.copy(input, from: skip, format: format) else { return }
-      let tap = self
       queue.async {
+        meter.note(copy)
         counts.add(copy)
-        tap?.notePeak(copy)
         sink(copy)
       }
     }
@@ -303,18 +336,6 @@ final class CallAudioTap: @unchecked Sendable {
     log.note("tap: AudioDeviceStart → \(s)")
     guard s == noErr else { stop(); throw LiveAudioError.core("start", s) }
     tapped = pick
-  }
-
-  private func notePeak(_ b: AVAudioPCMBuffer) {
-    lastBufferAt = Date()
-    if Date().timeIntervalSince(peakResetAt) > 5 { recentPeak = 0; peakResetAt = Date() }
-    guard let ch = b.floatChannelData else { return }
-    let n = Int(b.frameLength)
-    for c in 0..<Int(b.format.channelCount) {
-      let p = ch[c]
-      var i = 0
-      while i < n { recentPeak = max(recentPeak, abs(p[i])); i += 8 }
-    }
   }
 
   /// The tap's buffers (from index `skip` of the aggregate's input) copied into a buffer of `format`.

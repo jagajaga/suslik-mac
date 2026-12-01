@@ -52,13 +52,28 @@ final class LiveController {
   var question = ""
   var dictating = false
   var micOff = false
-  /// A hint when the call can't be heard (System Audio Recording not allowed, or nothing playing).
+  /// A hint when the call can't be heard: the whole output's tap stays silent while sound plays (System Audio
+  /// Recording not allowed, or everyone muted).
   var callSilent = false
+  /// How loud the other side (the tap) and his microphone are now, 0…1: the panel's two levels, so he sees both
+  /// sides arrive.
+  var callLevel: Float = 0
+  var micLevel: Float = 0
+  /// The tap went to the whole output because an app's tap stayed silent while sound played: it stays there.
+  private var widened = false
+  private var levels: Task<Void, Never>?
   var event: LiveEventInfo?
   var people: [LivePerson] = []
   var notice: String?
   /// After Send Live Diagnostics: where it went, or why not (feature: live.session).
-  var diagnosticsNote: String?
+  var diagnosticsNote: DiagnosticsNote?
+
+  /// The confirmation after Send Live Diagnostics, shown on its own under the header (a sent one goes after a while).
+  struct DiagnosticsNote: Equatable {
+    enum Kind { case sending, sent, failed }
+    var kind: Kind
+    var text: String
+  }
   /// The gateway is out of reach mid-call or while saving (a deploy, the network): the panel says "Reconnecting…";
   /// the transcript goes on and is kept on disk until the gateway has it.
   var reconnecting = false
@@ -108,6 +123,7 @@ final class LiveController {
 
   private func reset() {
     lines = []; partial = [:]; answers = []; question = ""; dictating = false; micOff = false; callSilent = false; reconnecting = false
+    callLevel = 0; micLevel = 0; widened = false
     event = nil; people = []; notice = nil; diagnosticsNote = nil; language = nil; source = nil; startedAt = nil
     held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); picker = LanguagePicker(candidates: ["en-US", "ru-RU"])
     dictation = []; outgoing = []; sender = nil
@@ -154,6 +170,12 @@ final class LiveController {
         while !Task.isCancelled {
           try? await Task.sleep(for: .seconds(1))
           self?.tick()
+        }
+      }
+      levels = Task { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(150))
+          self?.readLevels()
         }
       }
     } catch {
@@ -215,6 +237,8 @@ final class LiveController {
 
   private func teardown(keepPhase: Bool = false) async {
     ticker?.cancel(); ticker = nil
+    levels?.cancel(); levels = nil
+    callLevel = 0; micLevel = 0
     mic?.stop(); mic = nil
     tap?.stop(); tap = nil
     for r in recognizers.values { await r.cancel() }
@@ -341,31 +365,50 @@ final class LiveController {
     let now = elapsed
     if language == nil { decideLanguage(force: false) }
     for s in segmenter.flush(now: now) { emit(s) }
-    // The call's sound: silent for long while a call app plays → System Audio Recording is probably not allowed (or
-    // the output device went away).
-    if let tap, Int(now) % 5 == 0 {
+    // The call's sound, every 2 s (CallApps.next): a call app that starts playing later is added, a stalled tap
+    // (a new output device) is made again, an app's tap silent while sound plays widens to the whole output. The whole
+    // output silent while sound plays → System Audio Recording is probably not allowed: the panel says so, and the tap
+    // is made again every 10 s so allowing it takes effect without a restart. The old tap runs until the new one does.
+    if let tap, let current = tap.tapped, Int(now) % 2 == 0 {
       let procs = CallAudioTap.processes()
-      let playing = procs.contains { $0.playing }
-      callSilent = now > 20 && playing && tap.silent
+      let hearing = tap.meter.hearing
+      callSilent = CallApps.probablyNotAllowed(current: current, processes: procs, hearing: hearing)
       let log = LiveDiagnostics.shared
       log.processes(procs, why: "tick")
-      log.note("call (\(tap.tapped?.name ?? "whole output")): \(tap.counts.take()); mic: \(mic?.counts.take() ?? "off"); silent \(tap.silent), callSilent \(callSilent)")
-      // A call app started playing after we fell back to the whole system output: tap it instead. Still silent while
-      // something plays: tap again every 15 s, so allowing System Audio Recording (or a new output device) takes
-      // effect without a restart. The old tap runs until the new one does.
-      let pick = CallApps.pick(procs)
-      let retap = (tap.tapped?.ids.isEmpty == true && !pick.ids.isEmpty) || (callSilent && Int(now) % 15 == 0)
-      if retap {
-        log.note("retap → \(pick.ids.isEmpty ? "whole system output" : "\(pick.name ?? "?") \(pick.ids)") (\(callSilent ? "silent" : "a call app plays"))")
-        let rs = recognizers.filter { $0.key.hasPrefix("call|") }.map(\.value)
-        let fresh = CallAudioTap()
-        if (try? fresh.start(pick, sink: { b in for r in rs { r.feed(b) } })) != nil {
-          tap.stop()
-          self.tap = fresh
-          source = pick.name
-        }
+      if Int(now) % 6 == 0 {
+        log.note("call (\(current.name ?? "whole output")): \(tap.counts.take()); mic: \(mic?.counts.take() ?? "off"); quiet \(Int(hearing.quietFor)) s, stalled \(hearing.stalled), callSilent \(callSilent)")
+      }
+      var next = CallApps.next(current: current, widened: widened, processes: procs, hearing: hearing)
+      if next == nil, callSilent, Int(now) % 10 == 0 { next = .everything }
+      if let next {
+        if !current.ids.isEmpty, next.ids.isEmpty, !hearing.stalled { widened = true }
+        log.note("retap → \(next.ids.isEmpty ? "whole system output" : "\(next.name ?? "?") \(next.ids)") (stalled \(hearing.stalled), quiet \(Int(hearing.quietFor)) s, widened \(widened))")
+        retap(next)
       }
     }
+  }
+
+  /// Taps `pick` in place of the running tap, once the new one runs (a failed retap keeps the old one).
+  private func retap(_ pick: CallApps.Pick) {
+    let rs = recognizers.filter { $0.key.hasPrefix("call|") }.map(\.value)
+    let fresh = CallAudioTap()
+    do { try fresh.start(pick, sink: { b in for r in rs { r.feed(b) } }) } catch {
+      LiveDiagnostics.shared.note("retap failed: \(error.localizedDescription)")
+      return
+    }
+    tap?.stop()
+    tap = fresh
+    source = pick.name
+  }
+
+  /// The panel's two levels: the loudest sample of each side since the last read, falling off smoothly.
+  private func readLevels() {
+    let call = tap?.meter.take() ?? 0, me = mic?.meter.take() ?? 0
+    // Set only when it moves: each set redraws the levels.
+    let c = max(call, callLevel * 0.6) < SoundMeter.floor ? 0 : max(call, callLevel * 0.6)
+    let m = max(me, micLevel * 0.6) < SoundMeter.floor ? 0 : max(me, micLevel * 0.6)
+    if c != callLevel { callLevel = c }
+    if m != micLevel { micLevel = m }
   }
 
   // MARK: - questions
@@ -469,8 +512,14 @@ final class LiveController {
 
   // feature: live.session
   func sendDiagnostics() {
-    diagnosticsNote = String(localized: "Sending the diagnostics…")
-    Task { diagnosticsNote = await LiveDiagnosticsSender.send(store: AppModel.shared?.store) }
+    diagnosticsNote = DiagnosticsNote(kind: .sending, text: String(localized: "Sending the diagnostics…"))
+    Task {
+      let note = await LiveDiagnosticsSender.send(store: AppModel.shared?.store)
+      diagnosticsNote = note
+      guard note.kind == .sent else { return }
+      try? await Task.sleep(for: .seconds(6))
+      if diagnosticsNote == note { diagnosticsNote = nil }
+    }
   }
 
   /// The diagnostics report's first lines: the app, the system, the permissions as the app sees them, the devices.

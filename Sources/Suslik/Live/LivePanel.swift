@@ -127,12 +127,18 @@ struct LivePanelView: View {
         Menu {
           Button("Send Live Diagnostics") { live.sendDiagnostics() }
         } label: {
-          Image(systemName: "ellipsis").font(.caption.weight(.semibold)).frame(width: 20, height: 20).contentShape(Rectangle())
+          Image(systemName: "ellipsis").font(.caption.weight(.semibold)).foregroundStyle(Self.headerIcon)
+            .frame(width: 20, height: 20).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("More")
-        Button { close() } label: { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 20, height: 20).contentShape(Rectangle()) }
-          .buttonStyle(.plain).foregroundStyle(.secondary)
+        // The colour on the symbol itself: on the button, a plain button in the (never key) panel drew it nearly
+        // invisible in light mode.
+        Button { close() } label: {
+          Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Self.headerIcon)
+            .frame(width: 20, height: 20).contentShape(Rectangle())
+        }
+          .buttonStyle(.plain)
           .help(live.listening ? "Hide the panel (it keeps listening)" : "Close")
       }
       if live.listening {
@@ -147,7 +153,7 @@ struct LivePanelView: View {
             }
             .font(.caption.weight(.semibold)).lineLimit(1).help("The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.")
           } else {
-            Text(callLine).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Text(callLine).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
           }
           Spacer(minLength: 6)
           LanguageSwitch(current: live.language, set: live.setLanguage)
@@ -159,16 +165,17 @@ struct LivePanelView: View {
       } else if case .preparing(let what) = live.phase {
         Text(what).font(.caption).foregroundStyle(.secondary).lineLimit(2)
       }
-      if let note = live.diagnosticsNote {
-        Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      }
+      if let note = live.diagnosticsNote { DiagnosticsConfirmation(note: note) }
     }
     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
   }
 
-  /// "Zoom · Northwind pilot": what it hears and the calendar event.
+  /// The ⋯ and × symbols: the same secondary label colour in both looks.
+  static let headerIcon = Color(nsColor: .secondaryLabelColor)
+
+  /// "Hearing Zoom · Northwind pilot": what it hears and the calendar event.
   private var callLine: String {
-    [live.source ?? String(localized: "All sound on this Mac"), live.event?.title].compactMap { $0 }.joined(separator: " · ")
+    [live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"), live.event?.title].compactMap { $0 }.joined(separator: " · ")
   }
 
   private var title: String {
@@ -242,6 +249,7 @@ struct LivePanelView: View {
   private var listening: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
+        SoundLevels(live: live).padding(.bottom, 2)
         QuickActions(live: live).padding(.bottom, 4)
         consent
         // An icon like the lines around it (the notice's info icon), so its text starts where theirs does.
@@ -250,7 +258,7 @@ struct LivePanelView: View {
           .fixedSize(horizontal: false, vertical: true)
         if !live.people.isEmpty { PeopleLine(people: live.people) }
         if live.micOff { hint("Microphone is off: only the other side is transcribed.", action: LiveController.openMicrophoneSettings) }
-        if live.callSilent { hint("Not hearing the call. Allow Suslik in Screen & System Audio Recording.", action: LiveController.openAudioRecordingSettings) }
+        if live.callSilent { hint("Not hearing the other people. Turn Suslik on in Privacy & Security ▸ Screen & System Audio Recording ▸ System Audio Recording Only.", action: LiveController.openAudioRecordingSettings) }
         if let n = live.notice { Label(n, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         AskField(live: live, focused: $askFocused)
       }
@@ -275,6 +283,74 @@ struct LivePanelView: View {
       Button("Open Settings", action: action).buttonStyle(.link)
     }
     .font(.caption)
+  }
+}
+
+/// After ⋯ ▸ Send Live Diagnostics: a small confirmation of its own (a tinted capsule with its symbol), so it does not
+/// read as the call's status line.
+private struct DiagnosticsConfirmation: View {
+  let note: LiveController.DiagnosticsNote
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      switch note.kind {
+      case .sending: ProgressView().controlSize(.mini)
+      case .sent: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: .systemGreen))
+      case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemOrange))
+      }
+      Text(note.text).fixedSize(horizontal: false, vertical: true)
+    }
+    .font(.caption)
+    .padding(.horizontal, 10).padding(.vertical, 6)
+    .background(Capsule().fill(Color.primary.opacity(0.07)))
+    .frame(maxWidth: .infinity, alignment: .trailing)
+    .transition(.opacity)
+  }
+}
+
+/// What reaches the transcript now: the other people (the call app's sound) and him (the microphone), each with a
+/// live level, so he sees both sides arrive. A flat "Others" while they talk is the sign that the call is not heard.
+private struct SoundLevels: View {
+  let live: LiveController
+  var body: some View {
+    HStack(spacing: 14) {
+      side("Others", level: live.callLevel, off: false)
+        .help(live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"))
+      side("You", level: live.micLevel, off: live.micOff)
+        .help(live.micOff ? String(localized: "The microphone is off") : String(localized: "Your microphone"))
+    }
+  }
+
+  private func side(_ label: LocalizedStringKey, level: Float, off: Bool) -> some View {
+    HStack(spacing: 6) {
+      Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+      if off {
+        Text("Off").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        LevelBar(fraction: Self.fraction(level))
+      }
+    }
+    .frame(maxWidth: .infinity)
+  }
+
+  /// A peak (0…1) on a −50…0 dB scale, so speech fills most of the bar and silence leaves it empty.
+  static func fraction(_ peak: Float) -> CGFloat {
+    guard peak > SoundMeter.floor else { return 0 }
+    return CGFloat(min(1, max(0, (20 * log10(peak) + 50) / 50)))
+  }
+}
+
+private struct LevelBar: View {
+  let fraction: CGFloat
+  var body: some View {
+    GeometryReader { g in
+      ZStack(alignment: .leading) {
+        Capsule().fill(Color.primary.opacity(0.12))
+        Capsule().fill(Color(nsColor: .systemGreen)).frame(width: max(fraction > 0 ? 4 : 0, g.size.width * fraction))
+      }
+    }
+    .frame(height: 5)
+    .animation(.linear(duration: 0.15), value: fraction)
+    .accessibilityValue(Text("\(Int(fraction * 100)) percent"))
   }
 }
 

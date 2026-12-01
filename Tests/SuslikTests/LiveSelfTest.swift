@@ -80,12 +80,44 @@ import Testing
     try play.run()
     play.waitUntilExit()
     await until("sound from the tap") { frames.value > 0 }
-    let peak = tap.recentPeak
+    let peak = tap.meter.take()
     tap.stop()
     print("[selftest] tap: \(frames.value) frames, peak \(peak) (0 = silence: System Audio Recording not allowed for this process)")
     LiveDiagnostics.shared.note("call: \(tap.counts.take())")
     print("[selftest] diagnostics report:\n\(LiveDiagnostics.shared.report())")
     #expect(frames.value > 0)
+  }
+
+  /// The path a call in an app takes: the process playing is found in Core Audio's list, tapped alone, and its tap
+  /// delivers buffers; then CallApps.next keeps that tap while it plays and widens it if it stays silent.
+  @Test func anAppsTapDeliversSound() async throws {
+    guard let dir = Self.dir else { return }
+    LiveDiagnostics.shared.begin(["selftest: an app's tap"])
+    let play = Process()
+    play.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
+    play.arguments = [URL(fileURLWithPath: dir).appendingPathComponent("en.aiff").path]
+    try play.run()
+    defer { if play.isRunning { play.terminate() } }
+    var mine: CallApps.Process?
+    await until("afplay in Core Audio's list, playing") {
+      mine = CallAudioTap.processes().first { $0.pid == play.processIdentifier && $0.playing }
+      return mine != nil
+    }
+    let app = try #require(mine)
+    let tap = CallAudioTap()
+    let frames = ResultCount()
+    let pick = CallApps.Pick(ids: [app.id], name: "afplay")
+    try tap.start(pick) { b in frames.add(Int(b.frameLength)) }
+    await until("sound from the app's tap") { frames.value > 0 }
+    let procs = CallAudioTap.processes()
+    LiveDiagnostics.shared.processes(procs, why: "selftest")
+    let hearing = tap.meter.hearing
+    LiveDiagnostics.shared.note("call: \(tap.counts.take()); stalled \(hearing.stalled)")
+    play.waitUntilExit()
+    tap.stop()
+    print("[selftest] app tap on afplay (object \(app.id)): \(frames.value) frames\n\(LiveDiagnostics.shared.report())")
+    #expect(frames.value > 0)
+    #expect(!hearing.stalled)
   }
 
   final class ResultCount: @unchecked Sendable {

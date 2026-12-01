@@ -7,10 +7,10 @@ import SuslikKit
 /// it is kept with the chat's files. Outside Live/ on purpose: the live code itself writes nothing (LiveNoAudioGuardTests).
 enum LiveDiagnosticsSender {
   /// What the panel says afterwards.
-  @MainActor static func send(store: Store?) async -> String {
+  @MainActor static func send(store: Store?) async -> LiveController.DiagnosticsNote {
     let log = LiveDiagnostics.shared
-    guard let store, store.session.server != "demo" else { return String(localized: "Diagnostics need your server: they are not sent from the demo.") }
-    guard !log.isEmpty else { return String(localized: "Nothing to send yet: start listening first.") }
+    guard let store, store.session.server != "demo" else { return .init(kind: .failed, text: String(localized: "Diagnostics need your server: they are not sent from the demo.")) }
+    guard !log.isEmpty else { return .init(kind: .failed, text: String(localized: "Nothing to send yet: start listening first.")) }
     let stamp = DateFormatter()
     stamp.dateFormat = "yyyyMMdd-HHmmss"
     stamp.locale = Locale(identifier: "en_US_POSIX")
@@ -19,9 +19,9 @@ enum LiveDiagnosticsSender {
       try Data(log.report().utf8).write(to: url, options: .atomic)
       let chat = try await store.backend.createChat(title: "Live diagnostics", folderId: nil)
       store.send(chatId: chat.id, text: "Live diagnostics from Suslik for Mac: sound devices, audio processes and taps of the last call (no sound, no transcript). For the developer; no answer needed.", files: [url])
-      return String(localized: "Sent to the chat “Live diagnostics”.")
+      return .init(kind: .sent, text: String(localized: "Diagnostics sent to the chat “Live diagnostics”."))
     } catch {
-      return String(localized: "Could not send the diagnostics: \(error.localizedDescription)")
+      return .init(kind: .failed, text: String(localized: "Could not send the diagnostics: \(error.localizedDescription)"))
     }
   }
 }

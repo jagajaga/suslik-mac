@@ -2,11 +2,13 @@ import Foundation
 
 // feature: live.session
 /// Which processes' sound is "the call". Core Audio lists every process that has audio (with its bundle id and
-/// whether it is playing now); the call app's processes are tapped, so music or a video elsewhere stays out. A
-/// browser counts (Meet, Teams and Zoom on the web); a dedicated call app playing sound wins over a browser. Nothing
-/// recognized → the whole system output (minus Suslik itself).
+/// whether it is playing now); the call apps' processes that play are tapped, so music elsewhere mostly stays out. A
+/// browser counts (Meet, Teams and Zoom on the web). Every call app or browser playing is tapped together: hearing a
+/// YouTube tab next to the call is better than missing the call because Slack or Discord holds a silent stream open.
+/// Nothing of theirs playing → the whole system output (minus Suslik itself), never nothing.
 public enum CallApps {
-  /// Bundle id prefixes → the name the panel shows. Helpers match by prefix ("com.google.Chrome.helper").
+  /// Bundle id prefixes → the name the panel shows. Matched by prefix and case-insensitively: helpers and renderers
+  /// play the sound ("com.google.Chrome.helper", "company.thebrowser.browser.helper").
   public static let dedicated: [(prefix: String, name: String)] = [
     ("us.zoom.", "Zoom"),
     ("com.microsoft.teams", "Microsoft Teams"),
@@ -27,19 +29,26 @@ public enum CallApps {
   ]
 
   public static let browsers: [(prefix: String, name: String)] = [
-    ("com.google.Chrome", "Chrome"),
+    ("com.google.Chrome", "Chrome"),  // also Beta, Canary, its helpers and installed web apps (Meet as an app)
+    ("org.chromium.", "Chromium"),
+    ("com.apple.SafariTechnologyPreview", "Safari Technology Preview"),
     ("com.apple.Safari", "Safari"),
-    ("com.apple.WebKit.GPU", "Safari"),  // Safari's pages play from WebKit's GPU process
-    ("org.mozilla.firefox", "Firefox"),
+    ("com.apple.WebKit.GPU", "Safari"),  // Safari's (and Orion's) pages play from WebKit's GPU process
+    ("com.apple.WebKit.WebContent", "Safari"),
+    ("org.mozilla.", "Firefox"),  // Firefox, Developer Edition, Nightly and its plugin-container media processes
     ("company.thebrowser.Browser", "Arc"),
+    ("company.thebrowser.dia", "Dia"),
+    ("ai.perplexity.comet", "Comet"),
     ("com.microsoft.edgemac", "Edge"),
     ("com.brave.Browser", "Brave"),
     ("com.operasoftware.Opera", "Opera"),
     ("com.vivaldi.Vivaldi", "Vivaldi"),
+    ("com.kagi.kagimacOS", "Orion"),
+    ("app.zen-browser.zen", "Zen"),
+    ("net.waterfox.", "Waterfox"),
+    ("io.gitlab.librewolf", "LibreWolf"),
     ("ru.yandex.desktop.yandex-browser", "Yandex Browser"),
   ]
-
-  static let alwaysRunning: Set<String> = ["com.apple.avconferenced"]
 
   public struct Process: Sendable, Equatable {
     public var id: UInt32
@@ -55,25 +64,74 @@ public enum CallApps {
     public var ids: [UInt32]
     /// "Zoom", "Chrome", "Zoom, Chrome"; nil = the whole system output.
     public var name: String?
+    public init(ids: [UInt32], name: String?) { self.ids = ids; self.name = name }
+    public static let everything = Pick(ids: [], name: nil)
   }
 
-  static func name(_ bundleID: String, in list: [(prefix: String, name: String)]) -> String? {
-    list.first { bundleID.hasPrefix($0.prefix) }?.name
+  public static func name(_ bundleID: String) -> String? {
+    let b = bundleID.lowercased()
+    return (dedicated + browsers).first { b.hasPrefix($0.prefix.lowercased()) }?.name
   }
 
-  /// The processes to tap: dedicated call apps playing now; else browsers playing now; else dedicated call apps that
-  /// are open (a call that has not made a sound yet); else nothing (the whole system output).
+  /// The processes to tap: every call app and browser playing now (dedicated apps named first); else the whole
+  /// system output. An app open but silent is not tapped: the whole output hears it once it plays, and `next` then
+  /// narrows to it.
   public static func pick(_ processes: [Process]) -> Pick {
-    func take(_ list: [(prefix: String, name: String)], playingOnly: Bool) -> Pick? {
-      let hits = processes.filter { (!playingOnly || $0.playing) && name($0.bundleID, in: list) != nil }
-      guard !hits.isEmpty else { return nil }
-      var names: [String] = []
-      for p in hits { if let n = name(p.bundleID, in: list), !names.contains(n) { names.append(n) } }
-      return Pick(ids: hits.map(\.id).sorted(), name: names.joined(separator: ", "))
+    let hits = processes.filter { $0.playing && name($0.bundleID) != nil }
+    guard !hits.isEmpty else { return .everything }
+    var names: [String] = []
+    let order = hits.sorted { (dedicatedName($0.bundleID) == nil ? 1 : 0, $0.id) < (dedicatedName($1.bundleID) == nil ? 1 : 0, $1.id) }
+    for p in order { if let n = name(p.bundleID), !names.contains(n) { names.append(n) } }
+    return Pick(ids: hits.map(\.id).sorted(), name: names.joined(separator: ", "))
+  }
+
+  static func dedicatedName(_ bundleID: String) -> String? {
+    let b = bundleID.lowercased()
+    return dedicated.first { b.hasPrefix($0.prefix.lowercased()) }?.name
+  }
+
+  /// What the running tap sees, every few seconds.
+  public struct Hearing: Sendable, Equatable {
+    /// No buffers for a few seconds: the output device changed (headphones, AirPods) and the tap's device stopped.
+    public var stalled: Bool
+    /// Seconds since the tap last carried sound above silence (since it started, if never).
+    public var quietFor: Double
+    public init(stalled: Bool, quietFor: Double) { self.stalled = stalled; self.quietFor = quietFor }
+  }
+
+  /// Seconds of silence on an app's tap, while something on the Mac plays, before the whole output is tapped instead.
+  public static let widenAfter: Double = 12
+
+  /// What to tap next, or nil to keep the tap that runs. `current` is what is tapped now. Never leaves the call
+  /// unheard: a stalled tap is made again; an app's tap that stays silent while sound plays widens to the whole output
+  /// (its sound may come from a process not on the lists, or a new helper); a call app that starts playing later (the
+  /// Meet tab opened after Live) is added. Once widened for silence it stays wide for the call.
+  public static func next(current: Pick, widened: Bool, processes: [Process], hearing: Hearing) -> Pick? {
+    let desired = widened ? .everything : pick(processes)
+    if hearing.stalled { return current.ids.isEmpty || widened ? .everything : merge(desired, keeping: current, processes) }
+    if widened || !current.ids.isEmpty && hearing.quietFor >= widenAfter && processes.contains(where: \.playing) {
+      return current.ids.isEmpty ? nil : .everything
     }
-    // System daemons are always listed (avconferenced runs on every Mac): they count only while they play.
-    let apps = dedicated.filter { !alwaysRunning.contains($0.prefix) }
-    return take(dedicated, playingOnly: true) ?? take(browsers, playingOnly: true) ?? take(apps, playingOnly: false)
-      ?? Pick(ids: [], name: nil)
+    guard !desired.ids.isEmpty, !Set(desired.ids).isSubset(of: Set(current.ids)) else { return nil }
+    return merge(desired, keeping: current, processes)
+  }
+
+  /// `desired` plus the tapped processes still listed (an app that paused keeps its place, so taps do not flap).
+  static func merge(_ desired: Pick, keeping current: Pick, _ processes: [Process]) -> Pick {
+    guard !desired.ids.isEmpty else { return desired }
+    let alive = Set(processes.map(\.id))
+    let kept = current.ids.filter { alive.contains($0) && !desired.ids.contains($0) }
+    guard !kept.isEmpty else { return desired }
+    let all = processes.filter { desired.ids.contains($0.id) || kept.contains($0.id) }.map { Process(id: $0.id, bundleID: $0.bundleID, playing: true, pid: $0.pid) }
+    return pick(all)
+  }
+
+  /// Seconds the whole output's tap stays silent, while sound plays, before the panel asks for System Audio Recording.
+  public static let notAllowedAfter: Double = 20
+
+  /// The whole output's tap is silent while sound plays on the Mac: System Audio Recording is most likely not allowed
+  /// for Suslik (macOS hands a denied tap zeros, never an error), or everyone in the call is muted.
+  public static func probablyNotAllowed(current: Pick, processes: [Process], hearing: Hearing) -> Bool {
+    current.ids.isEmpty && !hearing.stalled && hearing.quietFor >= notAllowedAfter && processes.contains(where: \.playing)
   }
 }

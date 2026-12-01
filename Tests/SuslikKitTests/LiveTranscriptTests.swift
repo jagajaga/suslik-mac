@@ -121,24 +121,85 @@ import Testing
     #expect(c.decision(elapsed: 31) == "en-US")
   }
 
-  @Test func theCallIsTheCallAppNotTheMusic() {
+  @Test func theCallIsEveryCallAppOrBrowserPlaying() {
     let music = CallApps.Process(id: 10, bundleID: "com.apple.Music", playing: true)
     let zoom = CallApps.Process(id: 11, bundleID: "us.zoom.xos", playing: true)
     let chrome = CallApps.Process(id: 12, bundleID: "com.google.Chrome.helper", playing: true)
     let telegramQuiet = CallApps.Process(id: 13, bundleID: "ru.keepcoder.Telegram", playing: false)
-    // A call app playing wins over a browser playing (a YouTube tab next to the Zoom call).
-    #expect(CallApps.pick([music, chrome, zoom]) == CallApps.Pick(ids: [11], name: "Zoom"))
+    // Everything call-like that plays, dedicated apps named first; music stays out.
+    #expect(CallApps.pick([music, chrome, zoom]) == CallApps.Pick(ids: [11, 12], name: "Zoom, Chrome"))
     // Meet in a browser.
     #expect(CallApps.pick([music, chrome, telegramQuiet]) == CallApps.Pick(ids: [12], name: "Chrome"))
-    // A call app open but silent so far: tapped anyway (the call has not said anything yet).
-    #expect(CallApps.pick([music, telegramQuiet]) == CallApps.Pick(ids: [13], name: "Telegram"))
-    // Nothing known: the whole system output. FaceTime's daemon and Safari's GPU process are always there (seen on a
-    // Mac with no call): silent, they are not a call.
-    #expect(CallApps.pick([music]) == CallApps.Pick(ids: [], name: nil))
+    // A case: a chat app open but silent, a browser call tab not playing yet when Live starts. The old
+    // pick tapped Telegram and never heard the call; now the whole output is tapped until something call-like plays.
+    #expect(CallApps.pick([music, telegramQuiet]) == .everything)
+    #expect(CallApps.pick([telegramQuiet, CallApps.Process(id: 12, bundleID: "com.google.Chrome.helper", playing: false)]) == .everything)
+    // Slack or Discord holding a stream open does not shut the browser's call out.
+    let slack = CallApps.Process(id: 14, bundleID: "com.tinyspeck.slackmacgap.helper", playing: true)
+    #expect(CallApps.pick([slack, chrome]) == CallApps.Pick(ids: [12, 14], name: "Slack, Chrome"))
+    // Nothing known: the whole system output. FaceTime's daemon and Safari's GPU process idle are not a call.
+    #expect(CallApps.pick([music]) == .everything)
     let idle = [CallApps.Process(id: 20, bundleID: "com.apple.avconferenced", playing: false), CallApps.Process(id: 21, bundleID: "com.apple.WebKit.GPU", playing: false), music]
-    #expect(CallApps.pick(idle) == CallApps.Pick(ids: [], name: nil))
+    #expect(CallApps.pick(idle) == .everything)
     // FaceTime plays from avconferenced; two processes of one app are one name.
     let ft = CallApps.pick([CallApps.Process(id: 3, bundleID: "com.apple.avconferenced", playing: true), CallApps.Process(id: 2, bundleID: "com.apple.FaceTime", playing: true)])
     #expect(ft == CallApps.Pick(ids: [2, 3], name: "FaceTime"))
   }
+
+  /// Every browser Meet runs in, by the bundle id its sound plays from (helpers, renderers, case as macOS reports it).
+  @Test func browsersAndTheirHelpersAreKnown() {
+    let ids: [(String, String)] = [
+      ("com.google.Chrome", "Chrome"), ("com.google.Chrome.helper", "Chrome"), ("com.google.Chrome.canary", "Chrome"),
+      ("com.google.Chrome.beta.helper", "Chrome"), ("com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan", "Chrome"),
+      ("org.chromium.Chromium.helper", "Chromium"),
+      ("com.apple.Safari", "Safari"), ("com.apple.WebKit.GPU", "Safari"), ("com.apple.SafariTechnologyPreview", "Safari Technology Preview"),
+      ("org.mozilla.firefox", "Firefox"), ("org.mozilla.plugincontainer", "Firefox"), ("org.mozilla.firefoxdeveloperedition", "Firefox"), ("org.mozilla.nightly", "Firefox"),
+      ("company.thebrowser.Browser", "Arc"), ("company.thebrowser.browser.helper", "Arc"), ("company.thebrowser.dia", "Dia"), ("company.thebrowser.dia.helper", "Dia"),
+      ("ai.perplexity.comet", "Comet"), ("com.microsoft.edgemac", "Edge"), ("com.microsoft.edgemac.helper", "Edge"), ("com.microsoft.edgemac.Canary", "Edge"),
+      ("com.brave.Browser", "Brave"), ("com.brave.Browser.helper", "Brave"), ("com.brave.Browser.beta", "Brave"),
+      ("com.operasoftware.Opera", "Opera"), ("com.operasoftware.OperaGX", "Opera"), ("com.vivaldi.Vivaldi", "Vivaldi"),
+      ("com.kagi.kagimacOS", "Orion"), ("app.zen-browser.zen", "Zen"), ("ru.yandex.desktop.yandex-browser", "Yandex Browser"),
+      ("com.microsoft.teams2", "Microsoft Teams"), ("us.zoom.xos", "Zoom"),
+    ]
+    for (id, name) in ids { #expect(CallApps.name(id) == name, "\(id)") }
+    for id in ["com.apple.Music", "com.spotify.client", "", "com.apple.WebKit.Networking"] { #expect(CallApps.name(id) == nil, "\(id)") }
+  }
+
+  /// The running tap is checked every few seconds; the call is never left unheard.
+  @Test func theTapFollowsTheCall() {
+    let heard = CallApps.Hearing(stalled: false, quietFor: 0)
+    let chrome = CallApps.Process(id: 12, bundleID: "com.google.Chrome.helper", playing: true)
+    let chromeQuiet = CallApps.Process(id: 12, bundleID: "com.google.Chrome.helper", playing: false)
+    let tabHelper = CallApps.Process(id: 15, bundleID: "com.google.Chrome.helper", playing: true)
+    let music = CallApps.Process(id: 10, bundleID: "com.apple.Music", playing: true)
+    let chromePick = CallApps.Pick(ids: [12], name: "Chrome")
+    // Started before the Meet tab played: the whole output, narrowed to Chrome once it plays.
+    #expect(CallApps.next(current: .everything, widened: false, processes: [chromeQuiet], hearing: heard) == nil)
+    #expect(CallApps.next(current: .everything, widened: false, processes: [chrome], hearing: heard) == chromePick)
+    // A new helper starts playing: added, the old one kept while it is listed.
+    #expect(CallApps.next(current: chromePick, widened: false, processes: [chrome, tabHelper], hearing: heard) == CallApps.Pick(ids: [12, 15], name: "Chrome"))
+    // The tapped app paused: kept (no flapping).
+    #expect(CallApps.next(current: chromePick, widened: false, processes: [chromeQuiet], hearing: heard) == nil)
+    // Same processes, hearing sound: kept.
+    #expect(CallApps.next(current: chromePick, widened: false, processes: [chrome], hearing: heard) == nil)
+    // The app's tap silent while sound plays (the call plays from a process not on the lists): the whole output.
+    let quiet = CallApps.Hearing(stalled: false, quietFor: CallApps.widenAfter + 1)
+    #expect(CallApps.next(current: chromePick, widened: false, processes: [chrome, music], hearing: quiet) == .everything)
+    // …and it stays there for the call.
+    #expect(CallApps.next(current: .everything, widened: true, processes: [chrome], hearing: heard) == nil)
+    // Silent but nothing plays anywhere: nothing to chase.
+    #expect(CallApps.next(current: chromePick, widened: false, processes: [chromeQuiet], hearing: quiet) == nil)
+    // No buffers (AirPods connected, the old device gone): made again, also on the whole output.
+    let stalled = CallApps.Hearing(stalled: true, quietFor: 4)
+    #expect(CallApps.next(current: chromePick, widened: false, processes: [chrome], hearing: stalled) == chromePick)
+    #expect(CallApps.next(current: .everything, widened: false, processes: [music], hearing: stalled) == .everything)
+    #expect(CallApps.next(current: .everything, widened: true, processes: [chrome], hearing: stalled) == .everything)
+    // The whole output silent while sound plays: System Audio Recording is probably off.
+    let long = CallApps.Hearing(stalled: false, quietFor: CallApps.notAllowedAfter + 1)
+    #expect(CallApps.probablyNotAllowed(current: .everything, processes: [music], hearing: long))
+    #expect(!CallApps.probablyNotAllowed(current: .everything, processes: [chromeQuiet], hearing: long))
+    #expect(!CallApps.probablyNotAllowed(current: chromePick, processes: [chrome], hearing: long))
+    #expect(!CallApps.probablyNotAllowed(current: .everything, processes: [music], hearing: heard))
+  }
+
 }

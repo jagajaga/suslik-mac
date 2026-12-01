@@ -147,6 +147,9 @@ enum LiveTestSupport {
     live.startedAt = Date().addingTimeInterval(-754)
     live.language = "en"
     live.source = "Zoom"
+    // Both sides arriving: the other people loud, his microphone quieter.
+    live.callLevel = 0.4
+    live.micLevel = 0.03
     live.event = LiveEventInfo(title: "Northwind pilot")
     live.people = [LivePerson(name: "Ann Lee", brief: "dm ×40"), LivePerson(name: "Bob Stone")]
     live.lines = [
@@ -179,14 +182,14 @@ enum LiveTestSupport {
       ("listening", LiveTestSupport.sample()),
       ("idle", { let l = LiveController(); return l }()),
       ("saved", LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1")))),
-      ("hints", { let l = LiveTestSupport.sample(); l.micOff = true; l.callSilent = true; l.answers = []; return l }()),
+      ("hints", { let l = LiveTestSupport.sample(); l.micOff = true; l.callSilent = true; l.callLevel = 0; l.micLevel = 0; l.answers = []; return l }()),
       // The gateway out of reach mid-call, and after Stop.
       ("reconnecting", { let l = LiveTestSupport.sample(); l.reconnecting = true; return l }()),
       ("waiting", { let l = LiveTestSupport.sample(phase: .ending); l.reconnecting = true; return l }()),
       ("ending", LiveTestSupport.sample(phase: .ending)),
       ("discarded", LiveTestSupport.sample(phase: .ended(state: "discarded", meeting: nil))),
       // After ⋯ ▸ Send Live Diagnostics.
-      ("diagnostics", { let l = LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))); l.diagnosticsNote = "Sent to the chat “Live diagnostics”."; return l }()),
+      ("diagnostics", { let l = LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))); l.diagnosticsNote = .init(kind: .sent, text: "Diagnostics sent to the chat “Live diagnostics”."); return l }()),
     ]
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       for width in [344, 420] as [CGFloat] {
