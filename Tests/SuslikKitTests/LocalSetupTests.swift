@@ -252,8 +252,8 @@ extension StubbedNetworkTests {
       let r = rig(env: ["SUSLIK_FETCH_TOKEN": "ghp_test123"])
       await r.setup.run(answers)
       let fetch = try #require(r.runner.calls.first { script($0.stdin).contains("repo=jagajaga/suslik") })
-      #expect(LocalSetup.releaseTag == "v0.9.0-setup.17")
-      #expect(script(fetch.stdin).contains("tag='v0.9.0-setup.17'"))
+      #expect(LocalSetup.releaseTag == "v0.9.0-setup.19")
+      #expect(script(fetch.stdin).contains("tag='v0.9.0-setup.19'"))
     }
 
     @Test func theTailscaleAuthKeyOnlyComesFromTheInitAndTravelsOnStdin() async throws {

@@ -14,7 +14,7 @@
 # KIND, by what ci.yml asks for (its labels; a runner's labels can also be set in the repository's settings):
 #   light   suslik-light           the plan, the guards, publishing, the verdict: nothing that compiles; nice -5,
 #                                  so these few seconds of work never wait for the cores
-#   pr      suslik-pr, suslik-mac      pull requests' builds and tests, and the manual workflows; nice 10, so a
+#   pr      suslik-pr, suslik-mac  pull requests' builds and tests, and the manual workflows; nice 10, so a
 #                                  release's builds come first when both run
 #   main    suslik-main            the release builds (every pull request's and main's) and main's tests
 # Every runner gets the job hook (before and after each job) and SUSLIK_CI_CACHE (the kept build directories, outside

@@ -461,7 +461,7 @@ public enum BrowserReason: Sendable, Equatable {
   }
 
   /// The server release this app sets up (pre-release period); `SUSLIK_FETCH_TAG` overrides it.
-  public static let releaseTag = "v0.9.0-setup.17"
+  public static let releaseTag = "v0.9.0-setup.19"
 
   private var token: String? { value("SUSLIK_FETCH_TOKEN") }
   private func value(_ key: String) -> String? {
