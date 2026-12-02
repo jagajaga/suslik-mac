@@ -66,10 +66,62 @@ import Testing
     #expect(UpdatesInfo.compare("v1.10.0", "1.9.2") == .orderedDescending && UpdatesInfo.compare("1.2", "v1.2.0") == .orderedSame)
   }
 
+  /// The server's newer fields: a development build's changes by day and the apps' releases with their notes.
+  @Test func whatsNewAndAppReleases() throws {
+    let u = try Self.info("""
+    {"server":{"running":"untagged","commit":"fc726d72","newer":false,"checkedAt":5,"problem":null,
+      "whatsNew":{"since":"v1.2.0","days":[{"date":"2026-12-02","items":["Новые заметки", "  B  "]},
+                                           {"date":"2026-12-01","items":[]},{"date":"2026-11-30","items":["C"]}]}},
+     "apps":{"mac":{"version":"2.1.5","build":"20261202100000","releases":[
+        {"version":"2.1.5","build":20261202100000,"date":"2026-12-02","notes":["New one"]},
+        {"version":"2.1.4","build":20261128120000,"date":null,"notes":["Mine","Shared"]},
+        {"version":"2.1.4","build":20261120120000,"notes":["Older build"]},
+        {"version":"2.1.3","build":null,"date":"2026-11-10","notes":[]},
+        {"build":7}]},
+      "android":{"version":"1.3.0","releases":[{"version":"1.3.0","build":"130","notes":["Android"]}]}}}
+    """)
+    let s = try #require(u.server)
+    // A development build with no newer release known: not called up to date.
+    #expect(s.state == .development)
+    let tagged = try Self.info(#"{"server":{"running":"untagged","latest":"v1.2.0","newer":false}}"#)
+    #expect(tagged.server?.state == .upToDate)
+    #expect(s.whatsNew?.since == "v1.2.0")
+    // Empty days are dropped, items trimmed, text untouched.
+    #expect(s.whatsNew?.days.map(\.date) == ["2026-12-02", "2026-11-30"])
+    #expect(s.whatsNew?.days.first?.items == ["Новые заметки", "B"] && s.whatsNew?.days.first?.day != nil)
+    let mac = try #require(u.apps.mac)
+    // A release without a version is skipped, not the whole list.
+    #expect(mac.releases.map(\.version) == ["2.1.5", "2.1.4", "2.1.4", "2.1.3"] && mac.releases[1].date == nil)
+    #expect(mac.releases[0].build == 20_261_202_100_000 && mac.releases[3].build == nil && mac.releases[3].notes.isEmpty)
+    #expect(u.apps.android?.releases.first?.build == 130)
+    // The installed build's notes; the same version's other build is not it.
+    #expect(u.installedMacRelease(version: "2.1.4", build: "20261128120000")?.notes == ["Mine", "Shared"])
+    #expect(u.installedMacRelease(version: "2.1.4", build: "20261120120000")?.notes == ["Older build"])
+    #expect(u.installedMacRelease(version: "2.1.3", build: nil) == nil)   // no notes: nothing to show
+    #expect(u.installedMacRelease(version: "2.0.0", build: nil) == nil)
+    // What is newer than the installed one, newest first.
+    #expect(u.newerMacNotes(than: "2.1.4", build: "20261120120000") == ["New one", "Mine", "Shared"])
+    #expect(u.newerMacNotes(than: "2.1.5", build: "20261202100000") == [])
+  }
+
+  @Test func withoutTheNewFields() throws {
+    let u = try Self.info(#"{"server":{"running":"v1.2.0","newer":false,"checkedAt":5},"apps":{"mac":{"version":"2.1.4","build":"1"},"android":{"version":"1.3.0"}}}"#)
+    #expect(u.server?.whatsNew == nil && u.apps.mac?.releases == [] && u.apps.android?.releases == [])
+    #expect(u.installedMacRelease(version: "2.1.4", build: "1") == nil && u.newerMacNotes(than: "2.0.0", build: nil) == [])
+    // Mistyped new fields read as absent, the rest still read.
+    let odd = try Self.info(#"{"server":{"running":"v1.2.0","whatsNew":"soon"},"apps":{"mac":{"version":"2.1.4","build":7,"releases":{}}}}"#)
+    #expect(odd.server?.whatsNew == nil && odd.server?.running == "v1.2.0" && odd.apps.mac?.build == "7" && odd.apps.mac?.releases == [])
+    let noDays = try Self.info(#"{"server":{"running":"untagged","whatsNew":{"since":null,"days":[]}}}"#)
+    #expect(noDays.server?.whatsNew?.days == [] && noDays.server?.whatsNew?.since == nil)
+  }
+
   @Test func theDemo() {
     let a = UpdatesInfo.Demo.updateAvailable(app: "2.1.4")
     #expect(a.server?.state == .updateAvailable("v1.3.0") && a.server?.changes.count == 2 && a.newerMac(than: "2.1.4", build: nil) == "2.2.0")
     let b = UpdatesInfo.Demo.upToDate(app: "2.1.4")
     #expect(b.server?.state == .upToDate && b.server?.current?.version == "v1.3.0" && b.newerMac(than: "2.1.4", build: nil) == nil)
+    #expect(a.newerMacNotes(than: "2.1.4", build: nil).count == 2 && b.installedMacRelease(version: "2.1.4", build: nil) != nil)
+    let c = UpdatesInfo.Demo.development(app: "2.1.4")
+    #expect(c.server?.running == "untagged" && c.server?.whatsNew?.days.count == 3 && c.server?.state == .development)
   }
 }

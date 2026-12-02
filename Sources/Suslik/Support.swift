@@ -126,8 +126,8 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
-      // `--captures updates` (feature: updates): Settings ▸ Updates with an update waiting and up to date, at the
-      // settings window's width and a wide one, in the run's look.
+      // `--captures updates` (feature: updates): Settings ▸ Updates with an update waiting, up to date and on a
+      // development build, at the settings window's width and a wide one, in the run's look.
       if LaunchOptions.current.captures == "updates" {
         w.orderOut(nil)
         await captureUpdates(model: model, into: dir, look: LaunchOptions.current.appearance == "dark" ? "dark" : "light", appearance: w.appearance)
@@ -1159,8 +1159,8 @@ enum Screenshots {
     guard let demo = model.store?.backend as? DemoBackend else { log("updates: not the demo"); return }
     let scheme: ColorScheme = look == "dark" ? .dark : .light
     SettingsRouter.shared.tab = .updates
-    for (state, upToDate) in [("available", false), ("uptodate", true)] {
-      await demo.demoUpdates(upToDate: upToDate)
+    for (state, upToDate, development) in [("available", false, false), ("uptodate", true, false), ("development", false, true)] {
+      await demo.demoUpdates(upToDate: upToDate, development: development)
       let sw = NSWindow(contentRect: NSRect(x: 160, y: 120, width: 640, height: 640), styleMask: [.titled, .closable, .resizable],
                         backing: .buffered, defer: false)
       sw.appearance = appearance

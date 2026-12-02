@@ -37,15 +37,7 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
     }
 
     /// The date as a day (nil when absent or not YYYY-MM-DD).
-    public var day: Date? {
-      guard let date else { return nil }
-      let f = DateFormatter()
-      f.calendar = Calendar(identifier: .gregorian)
-      f.locale = Locale(identifier: "en_US_POSIX")
-      f.timeZone = TimeZone(identifier: "UTC")
-      f.dateFormat = "yyyy-MM-dd"
-      return f.date(from: date)
-    }
+    public var day: Date? { UpdatesInfo.day(date) }
 
     public var isEmpty: Bool { new.isEmpty && fixed.isEmpty && security.isEmpty }
   }
@@ -66,11 +58,14 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
     public var current: Release?
     /// Updating from the app (not built yet: `detail` says what to do meanwhile).
     public var updateNow: UpdateNow
+    /// What a development build has that its release has not, by day; nil from an older server.
+    public var whatsNew: WhatsNew?
 
     public init(running: String, commit: String? = nil, latest: String? = nil, newer: Bool = false, checkedAt: Double? = nil,
-                problem: String? = nil, changes: [Release] = [], current: Release? = nil, updateNow: UpdateNow = UpdateNow()) {
+                problem: String? = nil, changes: [Release] = [], current: Release? = nil, updateNow: UpdateNow = UpdateNow(),
+                whatsNew: WhatsNew? = nil) {
       self.running = running; self.commit = commit; self.latest = latest; self.newer = newer; self.checkedAt = checkedAt
-      self.problem = problem; self.changes = changes; self.current = current; self.updateNow = updateNow
+      self.problem = problem; self.changes = changes; self.current = current; self.updateNow = updateNow; self.whatsNew = whatsNew
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,12 +79,16 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
       changes = try c.decodeIfPresent([Release].self, forKey: .changes) ?? []
       current = try c.decodeIfPresent(Release.self, forKey: .current)
       updateNow = try c.decodeIfPresent(UpdateNow.self, forKey: .updateNow) ?? UpdateNow()
+      whatsNew = try? c.decodeIfPresent(WhatsNew.self, forKey: .whatsNew)
     }
 
     /// Where the server stands, for its badge and the page's words.
     public enum State: Equatable, Sendable {
       case updateAvailable(String)
       case upToDate
+      /// A development build (between releases) with no newer release known: whether it is current is not known, so
+      /// no badge is shown.
+      case development
       /// The daily check has not run yet (a fresh install).
       case neverChecked
       /// The last check could not reach the releases; what it knew before may be stale.
@@ -101,23 +100,124 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
       if problem == "never_checked" { return .neverChecked }
       if newer, let latest { return .updateAvailable(latest) }
       if problem == "check_failed" { return .checkFailed }
+      if running == "untagged" && latest == nil { return .development }
       return .upToDate
+    }
+  }
+
+  /// What a development build brought since its release (`since`, nil before the first), one entry per day, newest
+  /// first. Days without items are dropped as they are read.
+  public struct WhatsNew: Codable, Equatable, Sendable {
+    public var since: String?
+    public var days: [Day]
+
+    public init(since: String? = nil, days: [Day] = []) { self.since = since; self.days = days }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      since = try? c.decodeIfPresent(String.self, forKey: .since)
+      days = ((try? c.decodeIfPresent([Day].self, forKey: .days)) ?? []).filter { !$0.items.isEmpty }
+    }
+
+    public struct Day: Codable, Equatable, Sendable, Identifiable {
+      /// "YYYY-MM-DD".
+      public var date: String
+      public var items: [String]
+      public var id: String { date }
+
+      public init(date: String, items: [String]) { self.date = date; self.items = items }
+
+      public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decodeIfPresent(String.self, forKey: .date) ?? ""
+        items = ((try c.decodeIfPresent([String].self, forKey: .items)) ?? []).map(UpdatesInfo.trimmed).filter { !$0.isEmpty }
+      }
+
+      public var day: Date? { UpdatesInfo.day(date) }
+    }
+  }
+
+  /// One published build of an app and what it brought, as its publisher wrote it.
+  public struct AppRelease: Codable, Equatable, Sendable, Identifiable {
+    public var version: String
+    public var build: Int?
+    /// "YYYY-MM-DD", or nil.
+    public var date: String?
+    public var notes: [String]
+    public var id: String { "\(version)+\(build.map(String.init) ?? "")" }
+
+    public init(version: String, build: Int? = nil, date: String? = nil, notes: [String] = []) {
+      self.version = version; self.build = build; self.date = date; self.notes = notes
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      version = try c.decode(String.self, forKey: .version)
+      build = UpdatesInfo.lenientInt(c, .build)
+      date = try? c.decodeIfPresent(String.self, forKey: .date)
+      notes = ((try? c.decodeIfPresent([String].self, forKey: .notes)) ?? []).map(UpdatesInfo.trimmed).filter { !$0.isEmpty }
     }
   }
 
   public struct AndroidApp: Codable, Equatable, Sendable {
     public var version: String
     public var publishedAt: Double?
-    public init(version: String, publishedAt: Double? = nil) { self.version = version; self.publishedAt = publishedAt }
+    /// Newest first; empty from an older server.
+    public var releases: [AppRelease]
+    public init(version: String, publishedAt: Double? = nil, releases: [AppRelease] = []) {
+      self.version = version; self.publishedAt = publishedAt; self.releases = releases
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      version = try c.decode(String.self, forKey: .version)
+      publishedAt = try? c.decodeIfPresent(Double.self, forKey: .publishedAt)
+      releases = (try? c.decodeIfPresent([Lenient<AppRelease>].self, forKey: .releases))?.compactMap(\.value) ?? []
+    }
   }
 
   public struct MacApp: Codable, Equatable, Sendable {
     public var version: String
     public var build: String?
     public var publishedAt: Double?
-    public init(version: String, build: String? = nil, publishedAt: Double? = nil) {
-      self.version = version; self.build = build; self.publishedAt = publishedAt
+    /// Newest first; empty from an older server.
+    public var releases: [AppRelease]
+    public init(version: String, build: String? = nil, publishedAt: Double? = nil, releases: [AppRelease] = []) {
+      self.version = version; self.build = build; self.publishedAt = publishedAt; self.releases = releases
     }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      version = try c.decode(String.self, forKey: .version)
+      build = (try? c.decodeIfPresent(String.self, forKey: .build)) ?? UpdatesInfo.lenientInt(c, .build).map(String.init)
+      publishedAt = try? c.decodeIfPresent(Double.self, forKey: .publishedAt)
+      releases = (try? c.decodeIfPresent([Lenient<AppRelease>].self, forKey: .releases))?.compactMap(\.value) ?? []
+    }
+  }
+
+  /// An element that may not decode: nil instead of failing the whole list.
+  struct Lenient<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+  }
+
+  static func lenientInt<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int? {
+    if let i = try? c.decodeIfPresent(Int.self, forKey: key) { return i }
+    if let s = try? c.decodeIfPresent(String.self, forKey: key) { return Int(s) }
+    return nil
+  }
+
+  static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  /// "YYYY-MM-DD" as a day (UTC midnight), nil otherwise.
+  static func day(_ s: String?) -> Date? {
+    guard let s else { return nil }
+    let f = DateFormatter()
+    f.calendar = Calendar(identifier: .gregorian)
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: "UTC")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.date(from: s)
   }
 
   public struct Apps: Codable, Equatable, Sendable {
@@ -160,6 +260,33 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
       guard let b = mac.build, let mine = build, let theirs = Int(b), let ours = Int(mine), theirs > ours else { return nil }
       return mac.version
     }
+  }
+
+  /// What the installed Mac app brought: the release of its version and build, else of its version (a release
+  /// published without a build number); nil when the server lists none, or it has no notes.
+  public func installedMacRelease(version: String, build: String?) -> AppRelease? {
+    let list = apps.mac?.releases ?? []
+    let same = list.filter { Self.compare($0.version, version) == .orderedSame }
+    let mine = build.flatMap { Int($0) }
+    let hit = same.first { $0.build != nil && $0.build == mine } ?? same.first { $0.build == nil || mine == nil }
+    return hit.flatMap { $0.notes.isEmpty ? nil : $0 }
+  }
+
+  /// The notes of every Mac release after the installed one, newest first, each line once.
+  public func newerMacNotes(than version: String, build: String?) -> [String] {
+    let mine = build.flatMap { Int($0) }
+    var seen = Set<String>(), out: [String] = []
+    for r in apps.mac?.releases ?? [] {
+      let newer: Bool
+      switch Self.compare(r.version, version) {
+      case .orderedDescending: newer = true
+      case .orderedAscending: newer = false
+      case .orderedSame: if let b = r.build, let mine { newer = b > mine } else { newer = false }
+      }
+      guard newer else { continue }
+      for n in r.notes where seen.insert(n).inserted { out.append(n) }
+    }
+    return out
   }
 
   /// "v1.10.0" after "1.9.2": by numbers, a leading "v" ignored, missing parts zero.
@@ -205,18 +332,49 @@ public extension UpdatesInfo {
     public static func updateAvailable(app: String, now: Date = Date()) -> UpdatesInfo {
       UpdatesInfo(
         server: Server(running: "v1.2.0", commit: "6e67cf4", latest: "v1.3.0", newer: true, checkedAt: now.timeIntervalSince1970 - 3 * 3600,
-                       changes: [v130, v121], current: v120, updateNow: soon),
-        apps: Apps(android: AndroidApp(version: "1.3.0"), mac: MacApp(version: nextMinor(app), build: nil)))
+                       changes: [v130, v121], current: v120),
+        apps: Apps(android: AndroidApp(version: "1.3.0"),
+                   mac: MacApp(version: nextMinor(app), build: nil, releases: [
+                     AppRelease(version: nextMinor(app), date: "2026-11-29",
+                                notes: ["Settings ▸ Updates shows what each version of the app brings",
+                                        "Pictures you paste into a chat keep their original quality"]),
+                     installed(app)])))
     }
 
     public static func upToDate(app: String, now: Date = Date()) -> UpdatesInfo {
       UpdatesInfo(
         server: Server(running: "v1.3.0", commit: "b41d07a", latest: "v1.3.0", newer: false, checkedAt: now.timeIntervalSince1970 - 40 * 60,
-                       changes: [], current: v130, updateNow: soon),
-        apps: Apps(android: AndroidApp(version: "1.3.0"), mac: MacApp(version: app, build: nil)))
+                       changes: [], current: v130),
+        apps: Apps(android: AndroidApp(version: "1.3.0"), mac: MacApp(version: app, build: nil, releases: [installed(app)])))
     }
 
-    static let soon = UpdateNow(available: false, detail: "Updating from the app is coming soon. Until then, the server is updated where it runs.")
+    /// A development build (between releases) with what it has that v1.2.0 has not, day by day; the app up to date.
+    public static func development(app: String, now: Date = Date()) -> UpdatesInfo {
+      let day = { (back: Int) -> String in
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: now.addingTimeInterval(Double(-back) * 86_400))
+      }
+      return UpdatesInfo(
+        server: Server(running: "untagged", commit: "fc726d72", latest: nil, newer: false, checkedAt: now.timeIntervalSince1970 - 9 * 3600,
+                       whatsNew: WhatsNew(since: "v1.2.0", days: [
+                         .init(date: day(0), items: ["Settings ▸ Updates shows what changed in your server, day by day",
+                                                     "Search finds a meeting by a word said in it, even when the title doesn't have it"]),
+                         .init(date: day(1), items: ["Reminders you set by voice keep the time you said, not the time you said it"]),
+                         .init(date: day(3), items: ["Long answers stay readable on a small screen: tables scroll sideways instead of being cut off",
+                                                     "Your Google connection reconnects by itself after you change your password",
+                                                     "Faster start when you have many chats"]),
+                       ])),
+        apps: Apps(android: AndroidApp(version: "1.3.0"), mac: MacApp(version: app, build: nil, releases: [installed(app)])))
+    }
+
+    static func installed(_ app: String) -> AppRelease {
+      AppRelease(version: app, date: "2026-11-24",
+                 notes: ["The chat list keeps your place when you come back to it",
+                         "Meetings you record on this Mac upload again by themselves after a dropped connection"])
+    }
+
 
     static func nextMinor(_ v: String) -> String {
       let p = v.split(separator: ".").map { Int($0) ?? 0 }

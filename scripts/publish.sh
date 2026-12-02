@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publishes out/Suslik.app (scripts/bundle.sh) as a Sparkle update: zips it, signs the zip with the EdDSA key, checks
 # the signature against the app's own SUPublicEDKey and that the published release can update to it
-# (scripts/update_path.py), uploads it to the gateway and reads the appcast back.
+# (scripts/update_path.py), uploads it to the gateway with its notes (scripts/changelog_notes.py) and reads the appcast
+# back.
 # Needs SUSLIK_PUBLISH_TOKEN (the gateway's keys/publish-token) and the private key, ~/.suslik-signing/sparkle-ed25519.key
 # on the publishing Mac (or SPARKLE_KEY_FILE); the gateway is SUSLIK_SERVER (scripts/defaults.sh). Run by
 # .github/workflows/ci.yml for every push to main (docs/PUBLISHING.md). SUSLIK_REQUIRE_NOTARIZED=1 refuses an app that
@@ -55,10 +56,15 @@ swift "$V/v.swift" "$PUBKEY" "$ZIP" "$SIG"; rm -rf "$V"
 python3 scripts/update_path.py --feed "$SERVER/app/mac/appcast.xml" --app "$APP" --zip "$ZIP" --signature "$SIG"
 
 enc() { printf '%s' "$1" | sed -e 's/+/%2B/g' -e 's#/#%2F#g' -e 's/=/%3D/g'; }
+# What this build brings, in the users' words: the `Changelog:` paragraphs of the commits since the previous release
+# (scripts/changelog_notes.py), shown in the apps' Settings ▸ Updates. Never stops a publish: no notes is "[]".
+NOTES=$(python3 scripts/changelog_notes.py HEAD 2>/dev/null || echo '[]')
+echo "notes: $NOTES"
+NOTES_Q=$(printf '%s' "$NOTES" | python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))')
 # The token goes in through curl's config on stdin, not the command line.
 printf 'header = "Authorization: Bearer %s"\n' "$SUSLIK_PUBLISH_TOKEN" | curl -sSf --retry 3 -K - -X POST \
   -H 'Content-Type: application/zip' --data-binary @"$ZIP" \
-  "$SERVER/api/v1/app/publish-mac?version=$VERSION&build=$BUILD&length=$LEN&edSignature=$(enc "$SIG")&minimumSystemVersion=26.0"
+  "$SERVER/api/v1/app/publish-mac?version=$VERSION&build=$BUILD&length=$LEN&edSignature=$(enc "$SIG")&minimumSystemVersion=26.0&notes=$NOTES_Q"
 echo
 curl -sSf "$SERVER/app/mac/appcast.xml" | grep -q "<sparkle:version>$BUILD</sparkle:version>" \
   || { echo "the appcast does not list build $BUILD" >&2; exit 1; }

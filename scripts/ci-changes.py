@@ -66,7 +66,8 @@ DOCS_FILES = {"LICENSE", "NOTICE"}
 LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
                "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_no_default_server.py",
                "scripts/test_check_no_default_server.py", "scripts/test_ci_changes.py", "scripts/check_shared_ui.py",
-                "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_update_path.py", "scripts/test_dmg_layout.py", ".gitignore"}
+                "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_update_path.py", "scripts/test_dmg_layout.py", ".gitignore",
+                "scripts/test_changelog_notes.py"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/ios-nightly.yml", "scripts/ios-shots.sh",
                 "scripts/runner/setup.sh", "scripts/runner/job-hook.sh", "scripts/runner/watchdog.sh", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
@@ -80,7 +81,7 @@ IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swif
 IOS_ONLY = ("iOS/", "scripts/ios-test.sh", "scripts/ios-flows.sh", "scripts/make-ios-icon.sh")
 BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/", "Sources/Suslik/Resources/",
                    "scripts/bundle.sh", "scripts/defaults.sh", "scripts/next-version.sh", "scripts/publish.sh",
-                   "scripts/update_path.py",
+                   "scripts/update_path.py", "scripts/changelog_notes.py",
                    "scripts/sign-lib.sh", "scripts/notarize.sh", "scripts/github-release.sh",
                    "scripts/make-dmg.sh", "scripts/dmg_layout.py", "scripts/dmg-background.swift",
                    "scripts/make-icon.swift", "VERSION")

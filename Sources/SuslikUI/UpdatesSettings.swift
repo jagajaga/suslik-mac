@@ -50,6 +50,7 @@ public struct UpdatesSettings: View {
       case .loaded(let info):
         if let server = info?.server {
           serverSection(server)
+          whatsNew(server)
           releases(server)
         } else {
           Section("Server") {
@@ -84,23 +85,30 @@ public struct UpdatesSettings: View {
     } header: {
       Text("Server")
     } footer: {
-      if !s.updateNow.available, let detail = s.updateNow.detail, !detail.isEmpty {
+      if let detail = Self.updateNowLine(s.updateNow) {
         Text(detail).font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("updates detail")
       }
     }
   }
 
+  /// The server's own words on updating from the app, under the server; nil (no line at all) when it sends none.
+  static func updateNowLine(_ u: UpdatesInfo.UpdateNow) -> String? {
+    guard !u.available, let d = u.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty else { return nil }
+    return d
+  }
+
   private func running(_ s: UpdatesInfo.Server) -> String {
     if s.running == "untagged" {
-      return s.commit.map { String(localized: "Running build \($0)") } ?? String(localized: "Running a build between releases")
+      return s.commit.map { String(localized: "Running a development build (\($0))") } ?? String(localized: "Running a development build")
     }
     return String(localized: "Running \(s.running)")
   }
 
-  static func badge(_ state: UpdatesInfo.Server.State) -> (text: String, tone: SecretsBadge.Tone) {
+  static func badge(_ state: UpdatesInfo.Server.State) -> (text: String, tone: SecretsBadge.Tone)? {
     switch state {
     case .updateAvailable: (String(localized: "Update available"), .busy)
     case .upToDate: (String(localized: "Up to date"), .good)
+    case .development: nil
     case .neverChecked: (String(localized: "Not checked yet"), .off)
     case .checkFailed: (String(localized: "Couldn't check"), .warn)
     }
@@ -118,10 +126,43 @@ public struct UpdatesSettings: View {
     case .checkFailed:
       let last = checked.map { String(localized: "Last \($0).") } ?? ""
       return [String(localized: "Your server couldn't reach the list of releases."), last].filter { !$0.isEmpty }.joined(separator: " ")
-    case .updateAvailable, .upToDate:
+    case .updateAvailable, .upToDate, .development:
       guard let latest = s.latest else { return checked.map { $0.prefix(1).uppercased() + $0.dropFirst() } }
       return [String(localized: "Latest \(latest)"), checked].compactMap { $0 }.joined(separator: " · ")
     }
+  }
+
+  // MARK: What's new in this build
+
+  /// A development build's changes since its release, a row per day (newest first); nothing at all without any.
+  @ViewBuilder private func whatsNew(_ s: UpdatesInfo.Server) -> some View {
+    if let w = s.whatsNew, !w.days.isEmpty {
+      Section {
+        ForEach(w.days) { d in
+          NotesRow(symbol: "calendar", title: Self.dayTitle(d.day) ?? d.date, lines: d.items, probe: "whats new \(d.date)")
+        }
+      } header: {
+        Text("What's New in This Build")
+      } footer: {
+        if let since = w.since, !since.isEmpty {
+          Text("Changes since \(since)").font(.caption).foregroundStyle(SecretsBadge.quietText)
+        }
+      }
+    }
+  }
+
+  /// "Today", "Yesterday", "Monday, 30 November" (with the year when it is not this one), in the reader's language.
+  static func dayTitle(_ day: Date?, now: Date = Date(), calendar: Calendar = .current) -> String? {
+    guard let day else { return nil }
+    // The server's day is a UTC date: read its parts as such, then place them in the reader's calendar.
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+    let parts = utc.dateComponents([.year, .month, .day], from: day)
+    guard let local = calendar.date(from: parts) else { return nil }
+    if calendar.isDate(local, inSameDayAs: now) { return String(localized: "Today") }
+    if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(local, inSameDayAs: y) { return String(localized: "Yesterday") }
+    var style = Date.FormatStyle(date: .omitted, time: .omitted).weekday(.wide).day().month(.wide)
+    if calendar.component(.year, from: local) != calendar.component(.year, from: now) { style = style.year() }
+    return local.formatted(style)
   }
 
   // MARK: Releases
@@ -141,9 +182,12 @@ public struct UpdatesSettings: View {
   private var appSection: some View {
     // The server offers builds of the Mac app only (the iPhone's come from the App Store).
     #if os(macOS)
-    let newer: String? = if case .loaded(let info?) = phase { info.newerMac(than: appVersion, build: appBuild) } else { nil }
+    let info: UpdatesInfo? = if case .loaded(let info?) = phase { info } else { nil }
+    let newer = info?.newerMac(than: appVersion, build: appBuild)
+    let coming = newer == nil ? [] : info?.newerMacNotes(than: appVersion, build: appBuild) ?? []
+    let installed = info?.installedMacRelease(version: appVersion, build: appBuild)?.notes ?? []
     #else
-    let newer: String? = nil
+    let newer: String? = nil, coming: [String] = [], installed: [String] = []
     #endif
     return Section {
       ConnectorRowLayout(symbol: appSymbol, title: String(localized: "Version \(appVersion)"),
@@ -151,6 +195,12 @@ public struct UpdatesSettings: View {
         if let checkForUpdates { Button("Check for Updates") { checkForUpdates() }.disabled(!canCheck) }
       } below: {
         EmptyView()
+      }
+      if let newer, !coming.isEmpty {
+        NotesRow(symbol: "sparkles", title: String(localized: "What's New in \(newer)"), lines: coming, probe: "updates app coming")
+      }
+      if !installed.isEmpty {
+        NotesRow(symbol: "checkmark.seal", title: String(localized: "In This Version"), lines: installed, probe: "updates app installed")
       }
     } header: {
       Text("This App")
@@ -181,18 +231,32 @@ struct ReleaseSection: View {
   }
 
   @ViewBuilder private func kind(_ symbol: String, _ name: String, _ lines: [String]) -> some View {
+    NotesRow(symbol: symbol, title: name, lines: lines, probe: "release \(release.version) \(name)")
+  }
+}
+
+/// A row of notes: its symbol and title, then one bulleted line each, as the server or the publisher wrote them
+/// (`Text(verbatim:)`: never looked up as a key or read as Markdown). Nothing at all without lines.
+struct NotesRow: View {
+  let symbol: String
+  let title: String
+  let lines: [String]
+  let probe: String
+
+  var body: some View {
     if !lines.isEmpty {
-      ConnectorRowLayout(symbol: symbol, title: name, probe: "release \(release.version) \(name)") {
+      ConnectorRowLayout(symbol: symbol, title: title, probe: probe) {
         EmptyView()
       } below: {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
           ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
             HStack(alignment: .firstTextBaseline, spacing: 6) {
               Text(verbatim: "•").font(.callout).foregroundStyle(SecretsBadge.quietText).accessibilityHidden(true)
-              Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
+              Text(verbatim: line).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
           }
         }
+        .padding(.top, 2)
       }
     }
   }

@@ -38,6 +38,11 @@ other build in the appcast, its zip's `Info.plist`): the build number compares h
 signature verifies with that release's `SUPublicEDKey`, the minimum macOS is not raised and that release reads this
 feed. A build that fails any of them would be published and reach no one, so `publish.sh` stops instead.
 
+The upload carries the build's notes (`notes`, a JSON array): `scripts/changelog_notes.py` reads the `Changelog:`
+paragraphs (a paragraph ends at a blank line; `Changelog: none` is left out) of the commits since the previous release
+tag, or of the last 14 days without one. The gateway lists them per build in `GET /api/v1/updates`, and Settings ▸
+Updates shows them as "In This Version" and "What's New in …".
+
 Updates install themselves: `SUAutomaticallyUpdate` is on in `Info.plist` (Settings ▸ General can turn it off), and a
 downloaded update installs and relaunches the app once the Mac has had no input for ten minutes and no live session is
 running (`UpdateInstallTime`, `Updates.installWhenIdle`), or on Quit if that comes first. Sparkle's defaults left a

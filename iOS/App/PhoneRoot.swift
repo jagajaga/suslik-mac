@@ -36,7 +36,10 @@ struct PhoneRoot: View {
     // The captures' Secrets (feature: settings.secrets): "secrets" its list, "secrets-<page>" a page, "secrets-key" API
     // Keys with a key's Set sheet open, as its link opens it.
     let secrets = screen.hasPrefix("secrets") ? SettingsRequest(page: screen == "secrets-key" ? "secrets-key-DEEPSEEK_API_KEY" : screen) : nil
-    let place = PhonePlace(rawValue: connections || secrets != nil ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+    // The captures' Settings ▸ Updates (feature: updates): "updates" an update waiting, "updates-dev" a development
+    // build with what changed day by day (the page is opened by the task below, once the demo is in that state).
+    let updates = screen == "updates" || screen == "updates-dev"
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
@@ -159,6 +162,10 @@ struct PhoneRoot: View {
       }
       // Continue in New Chat (feature: chats.new_thread).
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("newthread") { await demoNewThread(screen) }
+      if let screen = PhoneLaunch.current.screen, screen == "updates" || screen == "updates-dev" {
+        await (store.backend as? DemoBackend)?.demoUpdates(upToDate: false, development: screen == "updates-dev")
+        menuPath.append(SettingsPage.updates)
+      }
     }
   }
 
