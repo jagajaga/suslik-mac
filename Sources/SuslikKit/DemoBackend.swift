@@ -61,8 +61,10 @@ public actor DemoBackend: Backend {
 
   /// [benchMessages] > 0: also the scroll benchmark's chat, that long, first in the list (DemoBench.swift).
   /// [tidy]: also Tidy up's folders, chats, groups and continue hint (DemoTidy.swift): the apps' demo launches have them;
-  /// the tests that count the demo's chats and folders do not.
-  public init(wordDelay: Double = 0.06, now: Date = Date(), benchMessages: Int = 0, keyboard: KeyboardLayouts? = nil, tidy: Bool = false) {
+  /// the tests that count the demo's chats and folders do not. [memoryImport]: the memory import's state from the start
+  /// (the iPhone's `-memory-import` captures).
+  public init(wordDelay: Double = 0.06, now: Date = Date(), benchMessages: Int = 0, keyboard: KeyboardLayouts? = nil, tidy: Bool = false,
+              memoryImport: MemoryImport.Demo? = nil) {
     self.wordDelay = wordDelay
     keyboardLayouts = keyboard
     let t = now.timeIntervalSince1970
@@ -260,6 +262,7 @@ public actor DemoBackend: Backend {
     }
     let (cl, fl) = (chatList, folderList)
     suggestionList = suggestionList.map { Self.describe($0, chats: cl, folders: fl) }
+    if let memoryImport { account.memoryImport = memoryImport }
   }
 
   public func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session {

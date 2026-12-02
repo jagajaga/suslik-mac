@@ -17,6 +17,7 @@ EN_ONE = {
  "%lld calendars": "%lld calendar", "%lld contacts": "%lld contact", "%lld mails": "%lld mail",
  "Offline · updated %lld days ago": "Offline · updated %lld day ago",
  "%lld days behind": "%lld day behind",
+ "%lld days ago": "%lld day ago",
  "%lld of 64 digits.": "%lld of 64 digits.", "That is %lld digits; the key is 64. Copy all of it and paste again.": "That is %lld digit; the key is 64. Copy all of it and paste again.",
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",
  "%lld days with messages": "%lld day with messages", "in %lld circles": "in %lld circle",
@@ -71,6 +72,8 @@ SUBS = {
    "en": ("Remove %#@episodes@ of %2$@ from memory?", {"episodes": (1, en("%arg episode", "%arg episodes"))})},
  "%@ backup is %lld days behind": {
    "en": ("%1$@ backup is %#@days@", {"days": (2, en("%arg day behind", "%arg days behind"))})},
+ "%@ memory is %lld days behind": {
+   "en": ("%1$@ memory is %#@days@", {"days": (2, en("%arg day behind", "%arg days behind"))})},
  "%@ (%lld chats) goes into %@ (%lld chats). Its chats stay in their other folders.": {
    "en": ("%1$@ (%#@from@) goes into %3$@ (%#@into@). Its chats stay in their other folders.",
           {"from": (2, en("%arg chat", "%arg chats")), "into": (4, en("%arg chat", "%arg chats"))})},

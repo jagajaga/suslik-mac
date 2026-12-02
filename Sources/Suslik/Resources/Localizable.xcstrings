@@ -103,6 +103,7 @@
     },
     "%@ backup is behind": {},
     "%@ data ends %@, so people you talk to there look quieter than they are.": {},
+    "%@ day average": {},
     "%@ did not finish": {},
     "%@ entities · %@ facts · %@ episodes · %@ chats and threads": {},
     "%@ episodes · %@": {},
@@ -116,6 +117,39 @@
     "%@ is installed. Suslik still uses its own small Linux system, because its server needs Linux.": {},
     "%@ is needed": {},
     "%@ is no longer in the assistant's workspace. Ask Suslik to send it again.": {},
+    "%@ memory is %lld days behind": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ memory is %#@days@"
+          },
+          "substitutions": {
+            "days": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg day behind"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg days behind"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@ memory is behind": {},
     "%@ needs a key": {},
     "%@ of %@": {},
     "%@ of your weekly limit": {},
@@ -480,6 +514,28 @@
         }
       }
     },
+    "%lld days ago": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld day ago"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days ago"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld days are fetched and ready. Importing them uses your import cap; nothing is spent until you import.": {
       "localizations": {
         "en": {
@@ -779,6 +835,7 @@
     },
     "%lld h": {},
     "%lld h %lld min": {},
+    "%lld h ago": {},
     "%lld issues": {
       "localizations": {
         "en": {
@@ -801,6 +858,7 @@
         }
       }
     },
+    "%lld last hour": {},
     "%lld lately": {},
     "%lld lines": {
       "localizations": {
@@ -1010,6 +1068,7 @@
     },
     "%lld min": {},
     "%lld min %lld s": {},
+    "%lld min ago": {},
     "%lld more on your Mac": {
       "localizations": {
         "en": {
@@ -1333,6 +1392,7 @@
       }
     },
     "%lld s": {},
+    "%lld s ago": {},
     "%lld scopes": {
       "localizations": {
         "en": {
@@ -1424,6 +1484,7 @@
         }
       }
     },
+    "%lld this pass": {},
     "%lld ties": {
       "localizations": {
         "en": {
@@ -2818,6 +2879,7 @@
     },
     "Last Change on the Server": {},
     "Last Meeting · %@": {},
+    "Last added": {},
     "Last attempt: %@": {},
     "Last backup": {},
     "Last contact": {},
@@ -3133,6 +3195,7 @@
     "Newest data": {},
     "Newest day backed up": {},
     "Next": {},
+    "Next run": {},
     "Nickname": {},
     "Nickname (e.g. work)": {},
     "No": {},
@@ -3256,8 +3319,11 @@
     "Notes in the vault about this meeting show up here.": {},
     "Nothing fetched yet": {},
     "Nothing found": {},
+    "Nothing has gone into memory since then; Suslik tries again at %@.": {},
+    "Nothing has gone into memory since then; Suslik tries again at its next run.": {},
     "Nothing in memory yet": {},
     "Nothing is always allowed: every change asks you.": {},
+    "Nothing is going into memory right now": {},
     "Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.": {},
     "Nothing is imported, or spent, until you import it.": {},
     "Nothing is waiting for you.": {},
@@ -3431,6 +3497,7 @@
     "Paused by your cap": {},
     "Paused by your cap until %@": {},
     "Paused until %@": {},
+    "Paused until %@: your Claude subscription's weekly limit is used up": {},
     "Paused: the import used its %@ of this week": {},
     "Paused: the import used its %@ of this week until %@": {},
     "Paused: the import used its share of this week": {},
@@ -3438,6 +3505,7 @@
     "Paused: what is in memory stays.": {},
     "Paused: what was backed up stays.": {},
     "Paused: what was synced stays.": {},
+    "Paused: your Claude subscription's weekly limit is used up": {},
     "Paused: your monthly AI limit is reached": {},
     "Paused: your monthly AI limit is reached until %@": {},
     "Payment Attempts": {},
@@ -3452,6 +3520,7 @@
     "People, chats, meetings, files, notes and more": {},
     "People: %@ · merged %@ · %@ questions waiting": {},
     "Per": {},
+    "Per hour": {},
     "Per month": {},
     "Per payment": {},
     "Percent of the week": {},
@@ -3860,6 +3929,7 @@
     "Send Now": {},
     "Send your bot any message in Telegram: the first one makes you its owner.": {},
     "Sending": {},
+    "Sending %@": {},
     "Sending…": {},
     "Sent": {},
     "Sent %@": {},
@@ -4043,6 +4113,8 @@
     "Splitting off the sample": {},
     "Spoke %@": {},
     "Spoken Content Settings…": {},
+    "Stalled": {},
+    "Stalled since %@": {},
     "Start": {},
     "Start Again": {},
     "Start Chat": {},
@@ -4672,6 +4744,8 @@
     "Your Cap…": {},
     "Your Chat History": {},
     "Your Circles": {},
+    "Your Claude subscription's weekly limit is used up": {},
+    "Your Claude subscription's weekly limit is used up until %@": {},
     "Your Connectors": {},
     "Your Own": {},
     "Your Telegram account has a cloud password. Enter it here to finish signing in.": {},
@@ -4949,6 +5023,7 @@
     "no name, its people in no one circle": {},
     "none changed": {},
     "now": {},
+    "on %@": {},
     "one occasion": {},
     "one occasion, its people in no one circle": {},
     "one per line": {},

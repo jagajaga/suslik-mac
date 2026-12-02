@@ -6,7 +6,8 @@ import SuslikUI
 /// <chats|chat|memory|settings|connections|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
 /// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered>`
-/// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look.
+/// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import
+/// <state>` puts the demo's memory import in that state (MemoryImport.Demo).
 struct PhoneLaunch {
   let demo: Bool
   let screen: String?
@@ -15,12 +16,14 @@ struct PhoneLaunch {
   var scrollEnd = false
   /// `-folder <id>`: the chat list shows that folder (feature: chats.folders.tidy).
   var folder: Int64?
+  /// `-memory-import <state>`: the demo's memory import in that state (feature: memory.page).
+  var memoryImport: MemoryImport.Demo?
 
   static let current: PhoneLaunch = {
     let a = ProcessInfo.processInfo.arguments
     func value(_ k: String) -> String? { a.firstIndex(of: k).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
     return PhoneLaunch(demo: a.contains("-demo"), screen: value("-screen"), appearance: value("-appearance"), scrollEnd: value("-scroll") == "end",
-                       folder: value("-folder").flatMap { Int64($0) })
+                       folder: value("-folder").flatMap { Int64($0) }, memoryImport: value("-memory-import").flatMap(MemoryImport.Demo.init(rawValue:)))
   }()
 }
 
@@ -66,7 +69,8 @@ final class PhoneModel: SignInModel {
     demo = true
     AppRun.demo = true
     error = nil
-    open(Self.demoSession, backend: DemoBackend(tidy: true), persist: false)
+    // `-memory-import <state>` (the captures): the memory import in that demo state (MemoryImport.Demo) from the start.
+    open(Self.demoSession, backend: DemoBackend(tidy: true, memoryImport: PhoneLaunch.current.memoryImport), persist: false)
   }
 
   static let demoSession = Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик")

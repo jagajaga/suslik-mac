@@ -48,7 +48,8 @@ import Testing
     #expect(Self.plain(try Self.text(.pausedSubscription).headline) == "Paused: the import used its 20% of this week until Sun 7:00 PM")
     let month = try Self.text(.pausedMonthlyLimit)
     #expect(month.headline == "Paused: your monthly AI limit is reached until Dec 1")
-    #expect(month.progress == "9,100 of 12,000 conversation-days · about 2 weeks left · about $58 more")
+    // Paused: nothing moves, so no time left.
+    #expect(month.progress == "9,100 of 12,000 conversation-days · about $58 more")
     #expect(month.cap == "Cap: $40 a month · $40 used this month")
 
     let done = try Self.text(.done)
@@ -58,6 +59,74 @@ import Testing
     let waiting = try Self.text(.waiting)
     #expect(waiting.headline == "Counting what to import…" && waiting.bar == nil && waiting.progress == nil)
     #expect(waiting.sources == "Sources: Telegram and Gmail")
+  }
+
+  /// The import as it goes: what is sent now, when the last went in, the rate, the next run; a time left only while it
+  /// moves; stalled in plain words with no time left; the subscription's whole week used up said as that.
+  @Test func saysTheLiveImport() throws {
+    let live = try Self.text(.importingLive)
+    let pass = 41 + (1_795_620_000 / 17) % 30
+    #expect(live.liveShown && live.headline == "Importing your history into memory")
+    #expect(live.sendingNow == "Sending Telegram · \(pass) this pass · on Nov 19")
+    #expect(live.lastAddedAgo == "\(1_795_620_000 % 17) s ago")
+    #expect(live.rate == "52 last hour · 12.5 day average")
+    #expect(Self.plain(live.nextRunAt) == "5:00 PM")
+    #expect(live.progress == "3,400 of 12,000 conversation-days · about 2 months left · about $172 more")
+    // (The list's summary is in this Mac's own locale: "28 %" in some.)
+    #expect(MemoryImportStatus.summary(MemoryImport.demo(.importingLive, now: Self.now, calendar: Self.calendar)).hasPrefix("Importing · 28"))
+
+    // Importing, but nothing went in for three hours: no time left.
+    let idle = try Self.text(.importingIdle)
+    #expect(idle.sendingNow == "Nothing is going into memory right now" && idle.lastAddedAgo == "3 h ago")
+    #expect(idle.progress == "3,400 of 12,000 conversation-days · about $172 more")
+    #expect(idle.stalledWhy == nil)
+
+    let stalled = try Self.text(.stalled)
+    #expect(stalled.headline == "Stalled since Nov 19")
+    #expect(Self.plain(stalled.stalledWhy) == "Nothing has gone into memory since then; Suslik tries again at 5:00 PM.")
+    #expect(stalled.progress == "3,400 of 12,000 conversation-days · about $172 more")
+    #expect(stalled.percent == "28%" && stalled.lastAddedAgo == "6 days ago" && stalled.rate == "0 last hour · 0 day average")
+    #expect(MemoryImportStatus.summary(MemoryImport.demo(.stalled, now: Self.now, calendar: Self.calendar)).hasPrefix("Stalled · 28"))
+    // Without a next run, still a why and no time.
+    var noRun = MemoryImport.demo(.stalled, now: Self.now, calendar: Self.calendar)
+    noRun.nextRun = nil
+    #expect(MemoryImportText(status: noRun, now: Self.now, locale: Locale(identifier: "en_US"), calendar: Self.calendar,
+                             bundle: try PluralGuardTests.lproj("en")).stalledWhy == "Nothing has gone into memory since then; Suslik tries again at its next run.")
+
+    let week = try Self.text(.pausedSubscriptionWeek)
+    #expect(Self.plain(week.headline) == "Paused until Sun 7:00 PM: your Claude subscription's weekly limit is used up")
+    #expect(Self.plain(week.pauseReason) == "Your Claude subscription's weekly limit is used up until Sun 7:00 PM")
+    #expect(!week.liveShown)
+
+    // An older server (no live view, no last episode): no live rows, the time left as before.
+    let old = try Self.text(.importingAPIKey)
+    #expect(!old.liveShown && old.progress?.contains("about 2 months left") == true)
+  }
+
+  /// Memory behind (the backup has newer data, or the import stopped writing) or the backup behind (it brought nothing
+  /// newer), named as what lags.
+  @Test func saysMemoryOrBackupBehind() {
+    let tg = GraphHealth.Source(id: "telegram", label: "Telegram chats", newest: "2026-11-17T10:00:00Z", lastWrite: "2026-11-25T13:00:00Z",
+                                ageDays: 0.2, dataAgeDays: 8, status: "stale")
+    // Data health alone: the import wrote today and found nothing newer, so it is the backup.
+    #expect(HealthWords.behind(tg) == "Telegram backup is 8 days behind")
+    // The import has not written for days: memory.
+    var stopped = tg
+    stopped.ageDays = 6
+    #expect(HealthWords.behind(stopped) == "Telegram memory is 8 days behind")
+    // The backup has newer days than memory: memory.
+    let backed = MemorySource(id: "telegram", label: "Telegram", backup: .init(newest: "2026-11-25"))
+    #expect(HealthWords.behind(tg, setup: backed) == "Telegram memory is 8 days behind")
+    // The backup's newest is as old as memory's: the backup.
+    let oldBackup = MemorySource(id: "telegram", label: "Telegram", backup: .init(newest: "2026-11-17"))
+    #expect(HealthWords.behind(stopped, setup: oldBackup) == "Telegram backup is 8 days behind")
+    // The server's own reason wins.
+    let notFed = MemorySource(id: "telegram", label: "Telegram", backup: .init(newest: "2026-11-17"), behind: .init(reason: "not-fed", text: ""))
+    #expect(HealthWords.behind(tg, setup: notFed) == "Telegram memory is 8 days behind")
+    let failed = MemorySource(id: "telegram", label: "Telegram", backup: .init(newest: "2026-11-25"), behind: .init(reason: "backup-failed", text: ""))
+    #expect(HealthWords.behind(stopped, setup: failed) == "Telegram backup is 8 days behind")
+    // Nothing to go by: the backup, as before.
+    #expect(HealthWords.behind(GraphHealth.Source(id: "telegram", label: "Telegram chats", dataAgeDays: 3, status: "stale")) == "Telegram backup is 3 days behind")
   }
 
   /// Each count in its plural form.
@@ -108,8 +177,9 @@ import Testing
         // As tall as it wants at this width: the Form's own fitting height.
         let host = NSHostingView(rootView: MemoryImportStatus(status: status, now: Self.now).frame(width: width - 80))
         let wants = host.fittingSize.height
-        #expect(wants >= 40 && wants < 200, "\(d) \(width): \(wants) tall")
-        let rep = try #require(await Offscreen.draw(view, size: NSSize(width: width, height: 260), look: look, settle: 0.5))
+        // The live rows (importing on a server that says them, stalled) add four lines.
+        #expect(wants >= 40 && wants < 260, "\(d) \(width): \(wants) tall")
+        let rep = try #require(await Offscreen.draw(view, size: NSSize(width: width, height: 320), look: look, settle: 0.5))
         #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: 40, width: width - 60, height: 60)) > 0.01, "\(d) \(width) \(name): the status")
         if let dir { try Offscreen.write(rep, "\(dir)/memory-import-\(d.rawValue)-\(Int(width))-\(name).png") }
       }

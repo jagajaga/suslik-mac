@@ -5,7 +5,8 @@ import Foundation
 /// provider: what is left, what it costs, the cap he chose and whether the cap has paused it
 /// (GET /api/v1/memory-import; a server without it answers 404 and the app shows nothing).
 public struct MemoryImport: Equatable, Sendable {
-  public enum State: String, Sendable { case waiting, importing, paused, done, off }
+  /// stalled: work is left, nothing pauses it, and no source sent anything for a day (the server's `stalled_since`).
+  public enum State: String, Sendable { case waiting, importing, paused, stalled, done, off }
   public enum AI: String, Sendable { case apiKey = "api-key", subscription }
   public enum Period: String, Sendable { case day, month }
   /// What he chose at setup, or what the import used in the cap's current window.
@@ -39,14 +40,63 @@ public struct MemoryImport: Equatable, Sendable {
   public var spent: Amount?
   public var pausedUntil: Date?
   public var pausedReason: PauseReason?
+  /// Stalled: when the last episode went in (only in that state).
+  public var stalledSince: Date?
+  /// When the last episode any source sent went in; nil on an older server or before the first.
+  public var lastEpisodeAt: Date?
+  /// The next scheduled import run.
+  public var nextRun: Date?
+  /// What the feeders send right now; nil on an older server, or while the host's minute job is not running.
+  public var live: Live?
   public var updated: Date?
+
+  /// One source the feeders are sending now: its passes running, the episodes this pass started, the day it is on.
+  public struct Sending: Equatable, Sendable {
+    public var source: String
+    public var passes: Int
+    public var episodes: Int
+    /// "YYYY-MM-DD", the day of the conversation it is on.
+    public var day: String?
+    public init(source: String, passes: Int = 1, episodes: Int = 0, day: String? = nil) {
+      self.source = source; self.passes = passes; self.episodes = episodes; self.day = day
+    }
+  }
+
+  /// The import as it goes, rewritten by the host every minute (counts and days only, never a chat or a name).
+  public struct Live: Equatable, Sendable {
+    public var sending: [Sending]
+    public var lastEpisodeAt: Date?
+    /// Episodes in the last hour.
+    public var lastHour: Int
+    /// Episodes an hour, averaged over the last day.
+    public var dayAverage: Double
+    public var updated: Date?
+    public init(sending: [Sending] = [], lastEpisodeAt: Date? = nil, lastHour: Int = 0, dayAverage: Double = 0, updated: Date? = nil) {
+      self.sending = sending; self.lastEpisodeAt = lastEpisodeAt; self.lastHour = lastHour; self.dayAverage = dayAverage; self.updated = updated
+    }
+  }
 
   public init(state: State, ai: AI? = nil, cap: Amount? = nil, sources: [Source] = [], total: Int = 0, done: Int = 0, left: Int? = nil,
               secondsLeft: Double? = nil, usdLeft: Double? = nil, spent: Amount? = nil, pausedUntil: Date? = nil,
-              pausedReason: PauseReason? = nil, updated: Date? = nil) {
+              pausedReason: PauseReason? = nil, stalledSince: Date? = nil, lastEpisodeAt: Date? = nil, nextRun: Date? = nil,
+              live: Live? = nil, updated: Date? = nil) {
     self.state = state; self.ai = ai; self.cap = cap; self.sources = sources; self.total = total; self.done = done
     self.left = left ?? max(0, total - done); self.secondsLeft = secondsLeft; self.usdLeft = usdLeft; self.spent = spent
-    self.pausedUntil = pausedUntil; self.pausedReason = pausedReason; self.updated = updated
+    self.pausedUntil = pausedUntil; self.pausedReason = pausedReason; self.stalledSince = stalledSince
+    self.lastEpisodeAt = lastEpisodeAt; self.nextRun = nextRun; self.live = live; self.updated = updated
+  }
+
+  /// The last episode that went in, as the newest of the two answers say it.
+  public var lastAdded: Date? { [lastEpisodeAt, live?.lastEpisodeAt].compactMap { $0 }.max() }
+
+  /// Whether the import is moving at [now]: importing, and a source is sending or the last episode went in within the
+  /// hour. A server that says neither (older than the live view) counts as moving, as it always did. Only then is a
+  /// time left shown: a "2 months left" over an import that sends nothing reads as a promise it does not keep.
+  public func moving(at now: Date) -> Bool {
+    guard state == .importing else { return false }
+    if live == nil && lastEpisodeAt == nil { return true }
+    if live?.sending.isEmpty == false { return true }
+    return lastAdded.map { now.timeIntervalSince($0) < 3600 } ?? false
   }
 
   /// Whether the app shows it: once a source is connected, or the server is past waiting for one.
@@ -78,7 +128,30 @@ public struct MemoryImport: Equatable, Sendable {
       spent: amount(j["spent"]),
       pausedUntil: j["paused_until"].double.map { Date(timeIntervalSince1970: $0) },
       pausedReason: j["paused_reason"].str.flatMap(PauseReason.init(rawValue:)),
+      stalledSince: state == .stalled ? time(j["stalled_since"]) : nil,
+      lastEpisodeAt: time(j["last_episode_at"]), nextRun: time(j["next_run"]), live: live(j["live"]),
       updated: j["updated"].double.map { Date(timeIntervalSince1970: $0) })
+  }
+
+  /// A unix time in seconds (a JSON number); anything else (a string, a bool, 0, before 2001) is nil.
+  static func time(_ j: J) -> Date? {
+    guard j.int != nil, let t = j.double, t.isFinite, t > 1_000_000_000 else { return nil }
+    return Date(timeIntervalSince1970: t)
+  }
+
+  /// `live`, field by field: a source must be a short lower-case id, counts whole and not negative, a day YYYY-MM-DD.
+  static func live(_ j: J) -> Live? {
+    guard !j.object.isEmpty else { return nil }
+    func count(_ v: J) -> Int { max(0, v.int ?? 0) }  // a JSON number only: J.int reads no strings
+    let sending: [Sending] = j["sending"].array.compactMap { e in
+      let s = e["source"].string
+      guard !s.isEmpty, s.count <= 40, s.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return nil }
+      let day = e["day"].str.flatMap { d in d.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil ? d : nil }
+      return Sending(source: s, passes: count(e["passes"]), episodes: count(e["episodes"]), day: day)
+    }
+    let avg = j["per_hour"]["last_day"].int != nil ? (j["per_hour"]["last_day"].double ?? 0) : 0
+    return Live(sending: sending, lastEpisodeAt: time(j["last_episode_at"]), lastHour: count(j["per_hour"]["last_hour"]),
+                dayAverage: avg.isFinite ? max(0, avg) : 0, updated: time(j["updated"]))
   }
 
   static func amount(_ j: J) -> Amount? {
@@ -106,6 +179,14 @@ extension MemoryImport {
     case pausedSubscription = "paused-subscription"
     /// Paused by the monthly AI limit until the 1st.
     case pausedMonthlyLimit = "paused-monthly-limit"
+    /// Importing and moving, as the live view shows it: Telegram sending, the last episode seconds ago, the rate.
+    case importingLive = "importing-live"
+    /// Importing, but nothing is going in now (the last episode three hours ago): no time left is said.
+    case importingIdle = "importing-idle"
+    /// Paused: the Claude subscription's weekly limit is used up (before the import's own share of it).
+    case pausedSubscriptionWeek = "paused-subscription-week"
+    /// Stalled: nothing went in for six days, with work left and nothing pausing it.
+    case stalled
     /// Sources connected, the first count not in yet.
     case waiting
     case done
@@ -121,12 +202,31 @@ extension MemoryImport {
       if d <= now { d = calendar.date(byAdding: .day, value: 1, to: d) ?? d }
       return Int(d.timeIntervalSince1970)
     }
+    // The live view: the last episode a few seconds ago (counting up to 16 s, then another goes in), and the day a
+    // pass is on, six days back.
+    let tick = t - t % 17
+    let pass = 41 + (t / 17) % 30
+    let sixDaysAgo = calendar.date(byAdding: .day, value: -6, to: now) ?? now
+    let day = String(format: "%04d-%02d-%02d", calendar.component(.year, from: sixDaysAgo), calendar.component(.month, from: sixDaysAgo),
+                     calendar.component(.day, from: sixDaysAgo))
+    let stalledAt = Int(calendar.date(bySettingHour: 13, minute: 0, second: 0, of: sixDaysAgo)?.timeIntervalSince1970 ?? Double(t))
+    func live(_ source: String) -> String {
+      #""last_episode_at":\#(tick),"next_run":\#(at(17)),"live":{"sending":[{"source":"\#(source)","passes":3,"episodes":\#(pass),"day":"\#(day)"}],"last_episode_at":\#(tick),"per_hour":{"last_hour":52,"last_day":12.5},"updated":\#(t)}"#
+    }
     let sources = #"[{"id":"telegram","total":7400,"done":2100},{"id":"whatsapp","total":2900,"done":800},{"id":"gmail","total":1700,"done":500}]"#
     let s: String = switch demo {
     case .importingAPIKey:
       #"{"state":"importing","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":\#(sources),"episodes":{"total":12000,"done":3400,"left":8600},"estimate":{"seconds":5184000,"usd":172.4},"spent":{"usd":1.24,"period":"day"},"paused_until":null,"paused_reason":null,"updated":\#(t)}"#
     case .importingGmail:
-      #"{"state":"importing","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":[{"id":"gmail","total":1700,"done":500}],"episodes":{"total":1700,"done":500,"left":1200},"estimate":{"seconds":777600,"usd":24},"spent":{"usd":1.1,"period":"day"},"paused_until":null,"paused_reason":null,"updated":\#(t)}"#
+      #"{"state":"importing","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":[{"id":"gmail","total":1700,"done":500}],"episodes":{"total":1700,"done":500,"left":1200},"estimate":{"seconds":777600,"usd":24},"spent":{"usd":1.1,"period":"day"},"paused_until":null,"paused_reason":null,\#(live("gmail")),"updated":\#(t)}"#
+    case .importingLive:
+      #"{"state":"importing","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":\#(sources),"episodes":{"total":12000,"done":3400,"left":8600},"estimate":{"seconds":5184000,"usd":172.4},"spent":{"usd":1.24,"period":"day"},"paused_until":null,"paused_reason":null,\#(live("telegram")),"updated":\#(t)}"#
+    case .importingIdle:
+      #"{"state":"importing","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":\#(sources),"episodes":{"total":12000,"done":3400,"left":8600},"estimate":{"seconds":5184000,"usd":172.4},"spent":{"usd":1.24,"period":"day"},"paused_until":null,"paused_reason":null,"last_episode_at":\#(t - 3 * 3600),"next_run":\#(at(17)),"live":{"sending":[],"last_episode_at":\#(t - 3 * 3600),"per_hour":{"last_hour":0,"last_day":9.4},"updated":\#(t)},"updated":\#(t)}"#
+    case .stalled:
+      #"{"state":"stalled","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":\#(sources),"episodes":{"total":12000,"done":3400,"left":8600},"estimate":{"seconds":null,"usd":172.4},"spent":{"usd":0,"period":"day"},"paused_until":null,"paused_reason":null,"stalled_since":\#(stalledAt),"last_episode_at":\#(stalledAt),"next_run":\#(at(17)),"live":{"sending":[],"last_episode_at":\#(stalledAt),"per_hour":{"last_hour":0,"last_day":0},"updated":\#(t)},"updated":\#(t)}"#
+    case .pausedSubscriptionWeek:
+      #"{"state":"paused","ai":"subscription","cap":{"share":0.2},"sources":\#(sources),"episodes":{"total":12000,"done":5200,"left":6800},"estimate":{"seconds":2419200,"usd":null},"spent":{"share":0.08},"paused_until":\#(at(19, daysAhead: 4)),"paused_reason":"subscription","next_run":\#(at(19, daysAhead: 4)),"live":null,"updated":\#(t)}"#
     case .pausedByCap:
       #"{"state":"paused","ai":"api-key","cap":{"usd":5,"period":"day"},"sources":\#(sources),"episodes":{"total":12000,"done":3400,"left":8600},"estimate":{"seconds":5184000,"usd":172.4},"spent":{"usd":5,"period":"day"},"paused_until":\#(at(19)),"paused_reason":"cap","updated":\#(t)}"#
     case .subscriptionUnknownTime:

@@ -591,7 +591,8 @@ enum Screenshots {
 
   /// The memory import's demo states (feature: memory.page) on the Memory page in the main window at [size].
   static func captureMemoryImport(model: AppModel, into dir: String, look: String, size: CGSize, appearance: NSAppearance?) async {
-    let states: [MemoryImport.Demo] = [.importingAPIKey, .pausedByCap, .subscriptionUnknownTime, .done]
+    let states: [MemoryImport.Demo] = [.importingAPIKey, .importingLive, .importingIdle, .stalled, .pausedByCap, .pausedSubscriptionWeek,
+                                       .subscriptionUnknownTime, .done]
     guard let backend = model.store?.backend else { log("memory import: not signed in"); return }
     let feed = MemoryImportFeed.shared
     for d in states {

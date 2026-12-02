@@ -13,6 +13,8 @@ struct MemoryScreen: View {
   @State private var health: GraphHealth?
   @State private var healthProblem: String?
   @State private var cap: CapSheet?
+  /// The import reads live while the screen is open and the app is not in the background.
+  @Environment(\.scenePhase) private var phase
   private var feed: MemoryImportFeed { .shared }
 
   private struct CapSheet: Identifiable {
@@ -69,6 +71,10 @@ struct MemoryScreen: View {
     .refreshable { await feed.refresh(store.backend); await loadHealth() }
     .task { await feed.follow(store.backend, account: store.session.server + store.session.token) }
     .task { await followHealth() }
+    .task(id: phase == .background) {
+      guard phase != .background else { return }
+      await feed.watch(store.backend)
+    }
     .sheet(item: $cap) { c in
       MemoryCapSheet(editor: c.editor, saved: { Task { await feed.refresh(store.backend) } }) { cap = nil }
     }

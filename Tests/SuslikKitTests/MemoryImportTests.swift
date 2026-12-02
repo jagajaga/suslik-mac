@@ -74,10 +74,73 @@ import Testing
       case .pausedSubscription: #expect(m.pausedReason == .subscription && cal.component(.day, from: m.pausedUntil!) == 29)
       case .pausedMonthlyLimit:
         #expect(m.pausedReason == .monthlyLimit && cal.dateComponents([.month, .day, .hour], from: m.pausedUntil!) == DateComponents(month: 12, day: 1, hour: 0))
+      case .importingLive:
+        #expect(m.state == .importing && m.live?.sending.map(\.source) == ["telegram"] && m.live?.sending.first?.day == "2026-11-19")
+        #expect(m.moving(at: now) && m.nextRun != nil && m.live?.lastHour == 52)
+      case .importingIdle: #expect(m.state == .importing && m.live?.sending == [] && !m.moving(at: now))
+      case .stalled:
+        #expect(m.state == .stalled && m.secondsLeft == nil && m.stalledSince != nil && m.stalledSince == m.lastAdded)
+        #expect(!m.moving(at: now))
+      case .pausedSubscriptionWeek: #expect(m.pausedReason == .subscription && m.spent == .share(0.08) && m.live == nil)
       case .waiting: #expect(m.state == .waiting && !m.sources.isEmpty)
       case .done: #expect(m.state == .done && m.left == 0 && m.fraction == 1)
       }
     }
+  }
+
+  // MARK: the live view (state "stalled", last_episode_at, next_run, live)
+
+  @Test func readsTheLiveView() throws {
+    let m = try MemoryImport.parse(Data(#"""
+      {"state":"importing","episodes":{"total":12000,"done":3400,"left":8600},"last_episode_at":1795619970,"next_run":1795629600,
+       "live":{"sending":[{"source":"telegram","passes":3,"episodes":41,"day":"2026-11-26"},{"source":"gmail","passes":1,"episodes":2,"day":null}],
+               "last_episode_at":1795619990,"per_hour":{"last_hour":52,"last_day":12.5},"updated":1795619995},
+       "updated":1795620000}
+      """#.utf8))
+    #expect(m.lastEpisodeAt == Date(timeIntervalSince1970: 1_795_619_970) && m.nextRun == Date(timeIntervalSince1970: 1_795_629_600))
+    #expect(m.stalledSince == nil)
+    let live = try #require(m.live)
+    #expect(live.sending == [.init(source: "telegram", passes: 3, episodes: 41, day: "2026-11-26"), .init(source: "gmail", passes: 1, episodes: 2)])
+    #expect(live.lastHour == 52 && live.dayAverage == 12.5 && live.updated == Date(timeIntervalSince1970: 1_795_619_995))
+    // The newer of the two times.
+    #expect(m.lastAdded == Date(timeIntervalSince1970: 1_795_619_990))
+    let stalled = try MemoryImport.parse(Data(#"{"state":"stalled","stalled_since":1795100000,"estimate":{"seconds":null}}"#.utf8))
+    #expect(stalled.state == .stalled && stalled.stalledSince == Date(timeIntervalSince1970: 1_795_100_000) && stalled.secondsLeft == nil)
+  }
+
+  /// An older server says none of it; null and garbage are dropped field by field, never guessed at.
+  @Test func readsTheLiveViewLeniently() throws {
+    let old = try MemoryImport.parse(Data(Self.example.utf8))
+    #expect(old.live == nil && old.lastEpisodeAt == nil && old.nextRun == nil && old.stalledSince == nil && old.lastAdded == nil)
+    let nulls = try MemoryImport.parse(Data(#"{"state":"importing","last_episode_at":null,"next_run":null,"stalled_since":null,"live":null}"#.utf8))
+    #expect(nulls.live == nil && nulls.lastEpisodeAt == nil && nulls.nextRun == nil)
+    let junk = try MemoryImport.parse(Data(#"""
+      {"state":"importing","last_episode_at":"soon","next_run":true,"stalled_since":1795100000,
+       "live":{"sending":[{"source":"telegram","passes":"3","episodes":-4,"day":"26 Nov"},{"source":7},{"source":""},{"source":"a b"},"x",
+                          {"source":"whatsapp","passes":2.0,"episodes":9,"day":"2026-11-2"}],
+               "last_episode_at":0,"per_hour":{"last_hour":"many","last_day":"x"},"updated":[]}}
+      """#.utf8))
+    #expect(junk.lastEpisodeAt == nil && junk.nextRun == nil)
+    #expect(junk.stalledSince == nil, "stalled_since only means something in the stalled state")
+    let live = try #require(junk.live)
+    #expect(live.sending == [.init(source: "telegram", passes: 0, episodes: 0, day: nil), .init(source: "whatsapp", passes: 2, episodes: 9, day: nil)])
+    #expect(live.lastEpisodeAt == nil && live.lastHour == 0 && live.dayAverage == 0 && live.updated == nil)
+    for odd in [#""live":"x""#, #""live":[]"#, #""live":{}"#, #""live":7"#] {
+      #expect(try MemoryImport.parse(Data("{\"state\":\"importing\",\(odd)}".utf8)).live == nil, "\(odd)")
+    }
+  }
+
+  /// Moving: a source sending, or the last episode within the hour; an older server (none of it said) as it was.
+  @Test func movingIsSendingOrRecent() {
+    let now = Date(timeIntervalSince1970: 1_795_620_000)
+    #expect(MemoryImport(state: .importing).moving(at: now))
+    #expect(MemoryImport(state: .importing, live: .init(sending: [.init(source: "telegram")])).moving(at: now))
+    #expect(MemoryImport(state: .importing, lastEpisodeAt: now.addingTimeInterval(-600), live: .init()).moving(at: now))
+    #expect(!MemoryImport(state: .importing, lastEpisodeAt: now.addingTimeInterval(-7200), live: .init()).moving(at: now))
+    #expect(!MemoryImport(state: .importing, live: .init()).moving(at: now))
+    #expect(!MemoryImport(state: .importing, lastEpisodeAt: now.addingTimeInterval(-7200)).moving(at: now))
+    #expect(!MemoryImport(state: .stalled, live: .init(sending: [.init(source: "telegram")])).moving(at: now))
+    #expect(!MemoryImport(state: .paused).moving(at: now))
   }
 
   /// The demo backend answers with the state it is told to show; a backend without the call has none.

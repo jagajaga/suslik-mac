@@ -308,6 +308,8 @@ public enum GraphText {
   /// memory is another thing, with its own state on the Memory page). feature: memory.page
   // The health words both apps show (Memory's sources and data health): SuslikUI's HealthWords.
   public static func backupBehind(_ s: GraphHealth.Source) -> String { HealthWords.backupBehind(s) }
+  /// "Telegram memory is 8 days behind" or "… backup is …", whichever lags (HealthWords.memoryBehind).
+  public static func behind(_ s: GraphHealth.Source, setup: MemorySource? = nil) -> String { HealthWords.behind(s, setup: setup) }
   public static func source(_ id: String, label: String) -> String { HealthWords.source(id, label: label) }
   public static func source(_ id: String) -> String { HealthWords.source(id) }
 

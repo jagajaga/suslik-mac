@@ -87,7 +87,7 @@ struct MemoryList: View {
   static func count(_ p: MemoryPart, _ o: MemoryOverview) -> Int {
     o.attention.filter {
       switch ($0, p) {
-      case (.paused, .importing), (.missingKey, .sources), (.signIn, .sources), (.stale, .health): true
+      case (.paused, .importing), (.stalled, .importing), (.missingKey, .sources), (.signIn, .sources), (.stale, .health): true
       default: false
       }
     }.count
@@ -107,13 +107,13 @@ struct MemoryList: View {
       return String(localized: "\(o.sources.filter(\.inMemory).count) of \(o.sources.count) on")
     case .health:
       guard let h = sections.graphs.health.value else { return String(localized: "What is off in your data") }
-      // What the badge counts (a source turned on), and named as what it is: the source's backup, not the import into
-      // memory ("Telegram is behind" read as the import while the Sources row said Telegram was not imported).
+      // What the badge counts (a source turned on), and named as what lags: memory, when the backup has newer data
+      // than memory, or the backup itself (HealthWords.memoryBehind). "Telegram is behind" read as either.
       let first = o.attention.lazy.compactMap { a -> GraphHealth.Source? in
         if case .stale(let id) = a { return h.sources.first { $0.id == id } } else { return nil }
       }.first
       guard let s = first else { return String(localized: "Backups up to date") }
-      return GraphText.backupBehind(s)
+      return GraphText.behind(s, setup: feed.sources?.source(for: s, catalog: h.catalog))
     }
   }
 }
@@ -127,6 +127,8 @@ struct MemoryPage: View {
   @State private var capEditor: MemoryCapEditor?
   /// The page's height: a source's sheet fits in the window (feature: memory.sources).
   @State private var viewport: CGFloat = 700
+  /// The import reads live while the page is open and the app is not in the background.
+  @Environment(\.scenePhase) private var phase
   private var feed: MemoryImportFeed { .shared }
   private var graphs: GraphsModel { sections.graphs }
 
@@ -216,6 +218,10 @@ struct MemoryPage: View {
       async let status: Void = feed.refresh(sections.backend)
       if graphs.available == true { await graphs.loadHealth() }
       await status
+    }
+    .task(id: phase == .background) {
+      guard phase != .background else { return }
+      await feed.watch(sections.backend)
     }
   }
 

@@ -69,6 +69,8 @@ public struct MemoryOverview: Equatable, Sendable {
   public enum Attention: Hashable, Sendable {
     /// The import is paused (by his cap, the monthly AI limit or the subscription's share).
     case paused
+    /// The import is stalled: work is left, nothing pauses it, and nothing went in for a day.
+    case stalled
     /// A source he has on lacks a key.
     case missingKey(source: String, key: String)
     /// A source of the graph he has turned on is behind (data health's `stale`): its backup, not the import into
@@ -129,6 +131,7 @@ public struct MemoryOverview: Equatable, Sendable {
 
     var attention: [Attention] = []
     if shown?.state == .paused { attention.append(.paused) }
+    if shown?.state == .stalled { attention.append(.stalled) }
     for s in sources where s.on {
       attention += s.missingKeys.map { .missingKey(source: s.id, key: $0.key) }
     }
