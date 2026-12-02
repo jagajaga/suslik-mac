@@ -463,10 +463,10 @@ struct LiveMenuRow: View {
       if live.listening {
         Text("Listening").fontWeight(.medium)
         Spacer()
-        Button("Show") { LivePanel.shared.show(focusAsk: true) }.buttonStyle(.borderless)
+        Button("Show") { live.open(store: store, focusAsk: true) }.buttonStyle(.borderless)
         Button("Stop") { live.stop() }.buttonStyle(.borderless).foregroundStyle(.red)
       } else {
-        Button { LivePanel.shared.show() } label: {
+        Button { live.open(store: store) } label: {
           HStack { Text("Live Assistant…"); Spacer(); Text("⌥⇧Space").foregroundStyle(.secondary) }.contentShape(Rectangle())
         }
         .buttonStyle(.plain)

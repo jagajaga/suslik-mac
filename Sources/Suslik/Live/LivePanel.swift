@@ -9,7 +9,10 @@ import SuslikKit
 final class LivePanelWindow: NSPanel {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
-  override func cancelOperation(_ sender: Any?) { orderOut(nil) }
+  override func cancelOperation(_ sender: Any?) {
+    orderOut(nil)
+    LiveController.shared.clearFinished()
+  }
 
   static func make(size: CGSize) -> LivePanelWindow {
     let p = LivePanelWindow(contentRect: NSRect(origin: .zero, size: size),
@@ -65,8 +68,10 @@ final class LivePanel {
     }
   }
 
+  /// ⌥⇧Space: hides the panel while it is in front; else opens it (a new call after a finished one).
   func toggle() {
-    if let w = window, w.isVisible, w.isKeyWindow { w.orderOut(nil) } else { show(focusAsk: true) }
+    let live = LiveController.shared
+    if let w = window, w.isVisible, w.isKeyWindow, !live.finished { w.orderOut(nil) } else { live.open(store: AppModel.shared?.store, focusAsk: true) }
   }
 }
 
@@ -134,7 +139,8 @@ struct LivePanelView: View {
         .help("More")
         // The colour on the symbol itself: on the button, a plain button in the (never key) panel drew it nearly
         // invisible in light mode.
-        Button { close() } label: {
+        // A finished call's card goes with it: the next open starts clean.
+        Button { close(); live.clearFinished() } label: {
           Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Self.headerIcon)
             .frame(width: 20, height: 20).contentShape(Rectangle())
         }
@@ -233,17 +239,30 @@ struct LivePanelView: View {
       if let meeting, state == "saved" {
         Text(meeting.title ?? String(localized: "Live call")).font(.title3.weight(.semibold))
         Text("The summary, decisions and action items are in Meetings.").font(.callout).foregroundStyle(.secondary)
-        Button("Open the Meeting") {
-          close()
-          DeepLinks.open(meeting.link)
-        }.buttonStyle(.borderedProminent)
+        HStack(spacing: 8) {
+          Button("Open the Meeting") {
+            close()
+            live.clearFinished()
+            DeepLinks.open(meeting.link)
+          }.buttonStyle(.borderedProminent)
+          newCall(prominent: false)
+          Spacer(minLength: 0)
+        }
       } else if state == "discarded" {
         Text("Too few words were written down to make a meeting.").font(.callout).foregroundStyle(.secondary)
+        HStack { newCall(prominent: true); Spacer(minLength: 0) }
       } else {
         Text("The meeting could not be saved. The transcript is kept on the server and saved on the next try.").font(.callout).foregroundStyle(.secondary)
+        HStack { newCall(prominent: true); Spacer(minLength: 0) }
       }
     }
     .padding(16)
+  }
+
+  /// After a call: straight into the next one (the card of this one goes).
+  @ViewBuilder private func newCall(prominent: Bool) -> some View {
+    let b = Button { live.start(store: AppModel.shared?.store) } label: { Label("New Call", systemImage: "waveform") }
+    if prominent { b.buttonStyle(.borderedProminent) } else { b.buttonStyle(.bordered) }
   }
 
   private var listening: some View {

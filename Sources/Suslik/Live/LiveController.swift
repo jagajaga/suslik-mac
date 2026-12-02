@@ -115,6 +115,27 @@ final class LiveController {
 
   // MARK: - start / stop
 
+  /// The call is over (saved, not kept, not saved, or it could not start): the panel shows its card.
+  var finished: Bool {
+    switch phase {
+    case .ended, .failed: true
+    default: false
+    }
+  }
+
+  /// Every way in (the File menu, the menu bar's row, ⌥⇧Space): a finished call's card never stands in the way, a new
+  /// call starts; else the panel as it is (the call going on, or the start card).
+  func open(store: Store?, focusAsk: Bool = false) {
+    if finished { start(store: store) } else { LivePanel.shared.show(focusAsk: focusAsk) }
+  }
+
+  /// × or Esc on a finished call's card: everything of that call goes, the next open is a clean start.
+  func clearFinished() {
+    guard finished else { return }
+    reset()
+    phase = .idle
+  }
+
   func start(store: Store?) {
     guard !active else { LivePanel.shared.show(); return }
     guard let store else { MainWindow.show(); return }
@@ -123,11 +144,22 @@ final class LiveController {
       LivePanel.shared.show()
       return
     }
+    start(server: store.session.server, token: store.session.token)
+  }
+
+  /// A new call after any earlier one (a finished call's card included): everything of the last call goes first.
+  func start(server: String, token: String) {
+    guard !active else { LivePanel.shared.show(); return }
     reset()
     LiveDiagnostics.shared.begin(Self.diagnosticsHeader())
     phase = .preparing(String(localized: "Getting ready…"))
     LivePanel.shared.show()
-    Task { await begin(server: store.session.server, token: store.session.token) }
+    Task { await opener(self, server, token) }
+  }
+
+  /// What gets a call going once the panel says "Getting ready…" (tests put a scripted gateway in its place).
+  var opener: @MainActor (LiveController, String, String) async -> Void = { live, server, token in
+    await live.begin(server: server, token: token)
   }
 
   private func reset() {
@@ -135,7 +167,7 @@ final class LiveController {
     callLevel = 0; micLevel = 0; widened = false; heardCount = [:]; lineCount = [:]
     event = nil; people = []; notice = nil; diagnosticsNote = nil; language = nil; source = nil; startedAt = nil
     held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); pickers = [:]; channelLocale = [:]
-    dictation = []; outgoing = []; sender = nil
+    dictation = []; outgoing = []; sender = nil; questionBase = ""
   }
 
   private func begin(server: String, token: String) async {
@@ -255,13 +287,17 @@ final class LiveController {
       if !discard { for c in [LiveChannel.call, .mic] { decideLanguage(c, force: true) } }
       if !discard { for s in segmenter.flush(now: .infinity, force: true) { emit(s) } }
       await drained()
+      let next: Phase
       do {
         let s = try await client?.end(discard: discard)
-        phase = .ended(state: s?.state ?? (discard ? "discarded" : "failed"), meeting: s?.meeting)
+        next = .ended(state: s?.state ?? (discard ? "discarded" : "failed"), meeting: s?.meeting)
       } catch {
-        phase = .failed(Self.message(error))
+        next = .failed(Self.message(error))
       }
-      await teardown(keepPhase: true)
+      // Torn down before the card shows: a New Call pressed on it must not have this call's teardown close the new
+      // call's link and recognizers.
+      await teardown()
+      phase = next
     }
   }
 

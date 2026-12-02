@@ -332,7 +332,7 @@ struct SuslikApp: App {
           // The global shortcut (Settings ▸ General) opens it from anywhere; no fixed menu shortcut to go stale.
         // feature: live.session
         Button(LiveController.shared.listening ? "Stop Live Assistant" : "Live Assistant…") {
-          if LiveController.shared.listening { LiveController.shared.stop() } else { LivePanel.shared.show() }
+          if LiveController.shared.listening { LiveController.shared.stop() } else { LiveController.shared.open(store: model.store) }
         }
         Button("Chat About Chats…") { NotificationCenter.default.post(name: .suslikShow, object: "merge") }
           .keyboardShortcut("n", modifiers: [.command, .shift])
