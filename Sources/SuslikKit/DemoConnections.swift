@@ -130,6 +130,7 @@ public struct DemoConnections: Sendable {
       return json(try more.handle(method, rest, query: query, body: b, missing: missing, now: t))
     }
     if rest.count == 2, rest[0] == "google", let d = try googleSetupRoute(method, rest[1], missing, t) { return d }
+    if method == "POST", rest.count == 2, rest[1] == "restart" { return json(try more.restart(rest[0])) }
     switch (method, rest.count, rest.first) {
     case ("GET", 0, _): return json(list(missing, t))
     case ("PUT", 2, _) where rest[1] == "module":

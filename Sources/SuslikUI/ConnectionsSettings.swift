@@ -13,6 +13,9 @@ import SuslikKit
 public struct ConnectionsSettings: View {
   @State private var model: ConnectionsModel
   @State private var sheet: ConnectSheet?
+  /// A connector's sheet a link asked for (suslik://settings/connector-<id>: the warning that one of his modules stopped
+  /// answering links it, with Restart).
+  @State private var linked: MoreSheet?
   @Bindable private var google = GoogleSetupRouter.shared
 
   /// [server]: the last list kept for it on this device is drawn at once (ConnectCache), the server's replaces it.
@@ -31,6 +34,7 @@ public struct ConnectionsSettings: View {
       form
         // A Memory source's sheet asks for its sign-in's row (feature: memory.sources): scrolled to once the list is in.
         .onChange(of: model.list?.connections.map(\.id), initial: true) { _, _ in show(ConnectionFocus.shared.id, proxy) }
+        .onChange(of: model.list?.more?.connectors.map(\.id)) { _, _ in show(ConnectionFocus.shared.id, proxy) }
         .onChange(of: ConnectionFocus.shared.id) { _, id in show(id, proxy) }
     }
     .task(id: model.round) { await model.poll() }
@@ -39,6 +43,12 @@ public struct ConnectionsSettings: View {
   }
 
   private func show(_ id: String?, _ proxy: ScrollViewProxy) {
+    // One of the connectors (`more`): its sheet. The rows below may not be drawn yet (a lazy list), so the page opens it.
+    if let id, model.list?.more?[id] != nil {
+      ConnectionFocus.shared.id = nil
+      linked = .connector(id)
+      return
+    }
     guard let id, model.list?[id] != nil else { return }
     ConnectionFocus.shared.id = nil
     DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: .center) } }
@@ -89,6 +99,7 @@ public struct ConnectionsSettings: View {
       }
     }
     .formStyle(.grouped)
+    .sheet(item: $linked) { s in MoreSheetContent(sheet: s, model: model) { linked = nil } }
     // feature: connect.google_setup
     // The guided Google setup, whoever asked for it (this page's Google row, a Data health row, a link, first-run setup).
     .sheet(item: $google.request) { r in

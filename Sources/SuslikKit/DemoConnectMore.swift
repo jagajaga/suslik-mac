@@ -49,8 +49,27 @@ struct DemoMore: Sendable {
                                     memory: .init(on: false, episodes: 0, ready: 1240),
                                     lastRun: .init(at: now - 3600, ok: true, message: "1 request to api.open-meteo.com"), summary: weather.summary,
                                     digest: weather.digest))
+    connectors.append(Self.readingList(broken: true))
     custom = [CustomServer(id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", host: "mcp.linear.app", header: "Authorization",
                            state: .connected, detail: "Connected: " + EnglishCount.of(23, "tool"), tools: 23, at: now)]
+  }
+
+  /// A module he installed on his server himself (invented): the server's liveness job gave up restarting it, so its row
+  /// says so and offers Restart (`restartable`); restarted, it runs again.
+  static func readingList(broken: Bool) -> MoreConnector {
+    MoreConnector(id: "reading-list", title: "Reading list", blurb: "The assistant saves and finds the articles you keep for later.",
+                  reads: "You installed this module on your server yourself: Suslik neither ships nor updates it. You turn it on or off on the server.",
+                  kind: .form, state: broken ? .failed : .connected,
+                  detail: broken ? "It stopped answering, and restarting it by itself did not help. Tap Restart, or ask the assistant to restart it"
+                                 : "Running · installed by you",
+                  restartable: true)
+  }
+
+  /// Restart, as the server: only one of his own modules that is on.
+  mutating func restart(_ id: String) throws -> [String: Any] {
+    guard let i = index(id), connectors[i].restartable else { throw err(404, "unknown", "Nothing of that name runs on this server") }
+    connectors[i] = Self.readingList(broken: false)
+    return ["ok": true, "restarted": [id + "-mcp"]]
   }
 
   /// Gmail and Calendar for the assistant, as the server draws it: three switches (instance settings).
@@ -111,7 +130,7 @@ struct DemoMore: Sendable {
       "steps": c.steps,
       "link": c.link.map { ["title": $0.title, "url": $0.url.absoluteString] as [String: Any] } as Any? ?? NSNull(),
       "needsKeys": needs.map { ["key": $0.key, "label": $0.label] },
-    ].merging(framework(c, missing)) { _, b in b }
+    ].merging(framework(c, missing)) { _, b in b }.merging(c.restartable ? ["restartable": true] : [:]) { _, b in b }
   }
 
   /// The connector framework's fields (spec §10), for the connectors that have them: as a newer server sends them.
@@ -292,6 +311,8 @@ struct DemoMore: Sendable {
       Self.ouraOff(&connectors[i])
     case ("oura", "nokeys"):
       Self.ouraOff(&connectors[i]); clientSet = false
+    case ("reading-list", "running"):
+      connectors[i] = Self.readingList(broken: false)
     case ("oura", "signin"):
       connectors[i].needsSignin = true; connectors[i].detail = "Oura signed you out: sign in again."
     case (_, "off"):

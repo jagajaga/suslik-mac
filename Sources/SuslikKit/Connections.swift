@@ -435,6 +435,8 @@ public final class ConnectionsModel {
   public private(set) var sending: Set<String> = []
   /// More connectors (ConnectMore.swift): calls on their way, by `moreKey` / `customKey`.
   public private(set) var working: Set<String> = []
+  /// What went through, said once, by key (a module's Restart: `restartKey`).
+  public internal(set) var notes: [String: String] = [:]
   /// A connector's answer while it waits for more from him (its new fields), by id.
   public private(set) var moreAnswers: [String: MoreConnector] = [:]
   /// Connectors whose sign-in page is open in the browser: the list is read fast until the server's callback has

@@ -217,6 +217,8 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
   public var digest: String
   /// The settings it declares ([] from an older server).
   public var settings: [Setting]
+  /// One of his own modules that is on: Restart restarts it on the server (`POST /api/v1/connect/:id/restart`).
+  public var restartable: Bool
   /// Its switches, drawn on/off in its sheet.
   public var switches: [Setting] { settings.filter(\.isSwitch) }
 
@@ -224,13 +226,13 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
               accounts: [Account] = [], multiple: Bool = false, fields: [Field] = [], steps: [String] = [], link: Link? = nil,
               needsKeys: [Connection.NeededKey] = [], source: Source? = nil, auth: [Auth] = [], on: Bool? = nil, memory: Memory? = nil,
               lastRun: Run? = nil, needsSignin: Bool = false, summary: ConnectorSummary? = nil, digest: String = "",
-              settings: [Setting] = []) {
+              settings: [Setting] = [], restartable: Bool = false) {
     let names = Dictionary(needsKeys.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     self.id = id; self.title = title; self.blurb = blurb; self.reads = reads; self.kind = kind; self.state = state
     self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
     self.accounts = accounts; self.multiple = multiple; self.fields = fields; self.steps = steps; self.link = link; self.needsKeys = needsKeys
     self.source = source; self.auth = auth; self.on = on; self.memory = memory; self.lastRun = lastRun; self.needsSignin = needsSignin
-    self.summary = summary; self.digest = digest; self.settings = settings
+    self.summary = summary; self.digest = digest; self.settings = settings; self.restartable = restartable
   }
 
   init?(_ j: J) {
@@ -251,7 +253,7 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
               source: Source(rawValue: j["source"].string), auth: j["auth"].array.compactMap(Auth.init), on: j["on"].bool,
               memory: Memory(j["memory"]), lastRun: Run(j["lastRun"]), needsSignin: j["needsSignin"].bool ?? false,
               summary: ConnectorSummary(j["summary"]), digest: j["digest"].string,
-              settings: j["settings"].array.compactMap(Setting.init))
+              settings: j["settings"].array.compactMap(Setting.init), restartable: j["restartable"].bool ?? false)
   }
 
   public static func parse(_ d: Data) throws -> MoreConnector {
@@ -406,6 +408,14 @@ public extension SectionsBackend {
   /// Rejects a proposal (unsigned: nothing runs).
   func rejectConnectorProposal(_ id: String) async throws {
     _ = try await sectionsData("DELETE", "api/v1/connect/proposals/\(Self.moreId(id))", query: [], body: nil)
+  }
+
+  /// Restarts one of his own modules on the server (`POST /api/v1/connect/:id/restart`): its containers start again and
+  /// the server forgets that it stopped answering. Answers the services restarted.
+  @discardableResult
+  func restartModule(_ id: String) async throws -> [String] {
+    let j = try J.parse(try await sectionsData("POST", "api/v1/connect/\(Self.moreId(id))/restart", query: [], body: JSONBody.data([:])))
+    return j["restarted"].array.compactMap(\.str)
   }
 
   /// Ids only ever go into a path as lowercase letters, digits, - and _.
@@ -580,6 +590,26 @@ public extension ConnectionsModel {
     }
   }
 
+  /// Restart one of his own modules, after his yes: "Restarting…" while it runs (`working` has `restartKey`), then
+  /// `notes[restartKey]` says it was restarted and the list is read again, or `errors[restartKey]` says why not.
+  @discardableResult
+  func restart(_ id: String) async -> Bool {
+    let key = Self.restartKey(id)
+    errors[key] = nil
+    notes[key] = nil
+    begin(key)
+    defer { end(key) }
+    do {
+      try await backend.restartModule(id)
+      notes[key] = String(localized: "Restarted")
+      await load()
+      return true
+    } catch {
+      errors[key] = Self.slowAnswer(error)
+      return false
+    }
+  }
+
   /// Why a Connect or an Add did not go through. No answer at all (offline, or the server took longer than the
   /// request may: GatewayClient gives these two minutes and a half) is said plainly, not as the network's own words.
   static func slowAnswer(_ error: Error) -> String {
@@ -593,5 +623,6 @@ public extension ConnectionsModel {
   static func moreKey(_ id: String) -> String { "more." + id }
   static func memoryKey(_ id: String) -> String { "memory." + id }
   static func switchKey(_ id: String) -> String { "switch." + id }
+  static func restartKey(_ id: String) -> String { "restart." + id }
   static let customKey = "custom"
 }

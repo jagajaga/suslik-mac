@@ -66,7 +66,7 @@ import Testing
     let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
     await m.load()
     let more = try #require(m.list?.more)
-    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather"], "the shipped catalogue's order")
+    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather", "reading-list"], "the shipped catalogue's order")
     #expect(more["fireflies"]?.needsKeys.map(\.key) == ["FIREFLIES_API_KEY"] && more["flights"]?.state == .connected)
     #expect(await m.connectMore("slack", values: ["label": "home", "token": "nope"]) == nil)
     #expect(m.errors[ConnectionsModel.moreKey("slack")]?.contains("xoxp-") == true)
@@ -301,5 +301,33 @@ import Testing
     #expect(SecretsOps.all.contains("connector.approve") && !SecretsOps.unsigned.contains("connector.approve"))
     let parsed = try? ConnectorProposal.parse(Data(#"{"id":"my-scale","digest":"d1","title":"Scale","summary":{"needs":["Your scale token"]},"definition":"{\"auth\":[{\"kind\":\"token\",\"label\":\"Token\",\"field\":{\"label\":\"Scale token\",\"pattern\":\"^[a-z]{8}$\"}}]}"}"#.utf8))
     #expect(parsed?.tokenField?.label == "Scale token" && parsed?.tokenField?.secret == true && parsed?.summary.needs == ["Your scale token"])
+  }
+
+  /// One of his own modules (`restartable`): decoded (absent from an older server: false), Restart goes to
+  /// `POST api/v1/connect/<id>/restart` once, "Restarting…" while it runs, then the note and the row read again; a
+  /// refusal or no answer is said instead. feature: connect.extensions
+  @Test func restartsOneOfHisOwnModules() async throws {
+    let j = #"{"connections":[],"more":{"connectors":[{"id":"notes","title":"Notes","kind":"form","state":"failed","detail":"Tap Restart","restartable":true},{"id":"old","title":"Old","kind":"form","state":"failed"}],"custom":[]}}"#
+    let more = try #require(try Connections.parse(Data(j.utf8)).more)
+    #expect(more["notes"]?.restartable == true && more["old"]?.restartable == false)
+
+    let rec = RecordingBackend(DemoBackend(wordDelay: 0))
+    let m = ConnectionsModel(backend: rec, fast: 60, slow: 60)
+    await m.load()
+    let before = try #require(m.connector("reading-list"))
+    #expect(before.restartable && before.state == .failed && before.detail.contains("Tap Restart"))
+    let key = ConnectionsModel.restartKey("reading-list")
+    let going = Task { await m.restart("reading-list") }
+    #expect(await going.value)
+    #expect(rec.calls.filter { $0.contains("/restart") } == ["POST api/v1/connect/reading-list/restart {}"])
+    #expect(!m.working.contains(key) && m.errors[key] == nil && m.notes[key] == "Restarted")
+    #expect(m.connector("reading-list")?.state == .connected, "the row is read again")
+    // Nothing of that name: the server's words.
+    #expect(await m.restart("slack") == false)
+    #expect(m.errors[ConnectionsModel.restartKey("slack")] == "Nothing of that name runs on this server")
+    // No answer: said plainly, no note.
+    let off = ConnectionsModel(backend: DemoUnreachable(), fast: 60, slow: 60)
+    #expect(await off.restart("reading-list") == false)
+    #expect(off.errors[key]?.hasPrefix("No answer from your server") == true && off.notes[key] == nil)
   }
 }

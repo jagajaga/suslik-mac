@@ -137,7 +137,7 @@ struct MoreConnectorRow: View {
     ConnectorRowLayout(symbol: Self.symbol(c.id, from: model.list?.extensions), title: c.title, badge: model.known ? Self.badge(c) : ConnectionRow.checking, probe: c.id) {
       if working {
         ProgressView().controlSize(.small)
-      } else if c.connectable || c.source != nil {
+      } else if c.connectable || c.source != nil || c.restartable {
         // A framework connector's sheet has its memory switch, last fetch and Disconnect even when connected.
         Button(Self.action(c)) { open() }.disabled(!model.known || model.offline)
       }
@@ -209,6 +209,8 @@ struct MoreConnectorRow: View {
   }
 
   static func action(_ c: MoreConnector) -> String {
+    // One of his own modules: nothing to connect; its sheet has Restart, said here when it stopped answering.
+    if c.restartable { return c.state == .failed ? String(localized: "Restart…") : String(localized: "Details…") }
     if c.needsSignin && !c.off { return String(localized: "Sign In Again…") }
     return switch c.state {
     case .waiting: String(localized: "Continue…")
@@ -422,6 +424,7 @@ public struct MoreConnectorSheet: View {
   @State private var macCode = ""
   @State private var disconnecting = false
   @State private var deleting = false
+  @State private var restarting = false
 
   public init(id: String, model: ConnectionsModel, close: @escaping () -> Void) {
     self.id = id; self.model = model; self.close = close
@@ -445,7 +448,8 @@ public struct MoreConnectorSheet: View {
     let fields = c.map { c in way.map { c.fields(for: $0) } ?? [] } ?? []
     let working = model.working.contains(ConnectionsModel.moreKey(id))
     let setUp = changes.step == .setUpMac
-    let connected = c.map { !Self.signsIn($0) || ($0.state == .connected && !$0.needsSignin) } ?? false
+    // One of his own modules has nothing to connect: its sheet is titled by its name, failed or not.
+    let connected = c.map { !Self.signsIn($0) || ($0.state == .connected && !$0.needsSignin) || $0.restartable } ?? false
     SecretsSheet(title: setUp ? String(localized: "Set Up This Mac") : connected && c?.multiple != true ? (c?.title ?? id) : String(localized: "Connect \(c?.title ?? id)"),
                  width: 480, action: setUp ? String(localized: "Set Up") : way == nil ? nil : String(localized: "Connect"),
                  canAct: setUp ? macCode.filter(\.isNumber).count == 6 && !changes.working : (fields.isEmpty || entry.ready(fields)) && !working && !model.offline,
@@ -493,9 +497,11 @@ public struct MoreConnectorSheet: View {
           }
         }
         if c.source == .custom { own(c) }
+        // feature: connect.extensions
+        if c.restartable { restart(c) }
         if working {
           HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Connecting…").foregroundStyle(SecretsBadge.quietText) }.font(.callout)
-        } else if c.state == .failed, !c.detail.isEmpty, sent || MoreConnectorRow.showsDetail(c) {
+        } else if c.state == .failed, !c.restartable, !c.detail.isEmpty, sent || MoreConnectorRow.showsDetail(c) {
           Text(c.detail).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             .contrastProbe("form failed")
         }
@@ -518,6 +524,11 @@ public struct MoreConnectorSheet: View {
       Button("Disconnect", role: .destructive) { Task { await model.disconnectMore(id, account: nil) } }
     } message: {
       Text("Suslik stops reading it. What it already remembers stays. You can connect it again anytime.")
+    }
+    .confirmationDialog(Text("Restart \(c?.title ?? id)?"), isPresented: $restarting) {
+      Button("Restart") { Task { await model.restart(id) } }
+    } message: {
+      Text("It is back within a minute; nothing is lost.")
     }
     .confirmationDialog(Text("Delete \(c?.title ?? id)?"), isPresented: $deleting) {
       if let c {
@@ -611,6 +622,44 @@ public struct MoreConnectorSheet: View {
     if let r = c.lastRun {
       Text(Self.lastRun(r)).font(.callout).foregroundStyle(r.ok ? SecretsBadge.quietText : SecretsBadge.badText)
         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("form last run")
+    }
+  }
+
+  /// One of his own modules: the server's sentence when it stopped answering, with Restart beside it (after his yes);
+  /// "Restarting…" while the server restarts it, then what came of it.
+  @ViewBuilder private func restart(_ c: MoreConnector) -> some View {
+    let key = ConnectionsModel.restartKey(id)
+    let going = model.working.contains(key)
+    let failed = c.state == .failed
+    Divider()
+    HStack(alignment: .center, spacing: 8) {
+      if going {
+        ProgressView().controlSize(.small)
+        Text("Restarting…").font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("form restarting")
+      } else if model.errors[key] == nil, let n = model.notes[key] {
+        SecretsBadge(text: n, tone: .good, probe: "form restart done")
+      } else if failed {
+        SecretsBadge(text: String(localized: "Not answering"), tone: .bad, probe: "form restart badge")
+      } else {
+        Text("Restart it if it stops answering.").font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("form restart hint")
+      }
+      Spacer(minLength: 8)
+      if failed {
+        Button("Restart") { restarting = true }.buttonStyle(.borderedProminent).disabled(going || model.offline)
+      } else {
+        Button("Restart…") { restarting = true }.disabled(going || model.offline)
+      }
+    }
+    if let e = model.errors[key] {
+      Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        .contrastProbe("form restart error")
+    } else if failed, !going, !c.detail.isEmpty {
+      // The server's reason, plainly, under the badge: it gave up restarting it by itself.
+      Text(c.detail).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        .contrastProbe("form restart why")
+    } else if model.notes[key] != nil, !going {
+      Text("It is back within a minute; nothing was lost.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+        .fixedSize(horizontal: false, vertical: true).contrastProbe("form restart after")
     }
   }
 

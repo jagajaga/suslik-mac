@@ -872,6 +872,13 @@ enum Screenshots {
     await sheet("form-garmin-code", MoreConnectorSheet(id: "garmin", model: await loaded(), close: {}))
     await demo.showMoreConnector("garmin", "reset")
     await sheet("custom", CustomServerSheet(model: await loaded(), close: {}))
+    // One of his own modules that stopped answering (the server gave up restarting it): its reason and Restart; then
+    // restarted from the sheet, the note and the row running again.
+    await sheet("form-module-failed", MoreConnectorSheet(id: "reading-list", model: await loaded(), close: {}))
+    let restarted = await loaded()
+    await restarted.restart("reading-list")
+    await sheet("form-module-restarted", MoreConnectorSheet(id: "reading-list", model: restarted, close: {}))
+    await demo.showMoreConnector("reading-list", "reset")
     // The last list kept, the server away: polling gives up after three looks and says so (fast, for the picture).
     let away = ConnectionsModel(backend: DemoUnreachable(), fast: 0.2, slow: 0.2, seed: (await loaded()).list)
     await away.poll()
