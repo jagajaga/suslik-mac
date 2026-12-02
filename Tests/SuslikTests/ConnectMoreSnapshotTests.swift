@@ -76,7 +76,7 @@ import Testing
     let demo = DemoBackend(wordDelay: 0)
     let m = await Self.model(demo)
     let more = try #require(m.list?.more)
-    #expect(more.touched.map(\.id) == ["slack", "flights", "oura", "my-weather", "reading-list"] && more.proposals.map(\.title) == ["Air quality", "Withings"])
+    #expect(more.touched.map(\.id) == ["slack", "flights", "oura", "my-weather", "reading-list", "example"] && more.proposals.map(\.title) == ["Air quality", "Withings"])
     #expect(MoreConnectorRow.badge(try #require(more["oura"])).text == "Connected")
     #expect(MoreConnectorRow.action(try #require(more["oura"])) == "Details…")
     #expect(ConnectorMemorySwitch.words(.init(on: true, episodes: 412)) == "412 episodes in memory")

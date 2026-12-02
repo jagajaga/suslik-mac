@@ -50,6 +50,7 @@ struct DemoMore: Sendable {
                                     lastRun: .init(at: now - 3600, ok: true, message: "1 request to api.open-meteo.com"), summary: weather.summary,
                                     digest: weather.digest))
     connectors.append(Self.readingList(broken: true))
+    connectors.append(Self.example(now))
     custom = [CustomServer(id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", host: "mcp.linear.app", header: "Authorization",
                            state: .connected, detail: "Connected: " + EnglishCount.of(23, "tool"), tools: 23, at: now)]
   }
@@ -58,17 +59,33 @@ struct DemoMore: Sendable {
   /// says so and offers Restart (`restartable`); restarted, it runs again.
   static func readingList(broken: Bool) -> MoreConnector {
     MoreConnector(id: "reading-list", title: "Reading list", blurb: "The assistant saves and finds the articles you keep for later.",
-                  reads: "You installed this module on your server yourself: Suslik neither ships nor updates it. You turn it on or off on the server.",
+                  reads: "You installed this module yourself; Suslik doesn't ship it. You can restart it here, or ask the assistant to check it, update it or turn it off.",
                   kind: .form, state: broken ? .failed : .connected,
-                  detail: broken ? "It stopped answering, and restarting it by itself did not help. Tap Restart, or ask the assistant to restart it"
+                  detail: broken ? "It stopped answering, and restarting it by itself did not help. Tap Restart, or ask the assistant to restart it."
                                  : "Running · installed by you",
                   restartable: true)
+  }
+
+  /// A module of his own that leaks processes (invented): running and answering, but its processes climb towards their
+  /// limit and its memory is near its own; the liveness job restarted it once, he changed a setting, and the assistant
+  /// asks to rebuild it from its source (module doctor's `care`).
+  static func example(_ now: TimeInterval) -> MoreConnector {
+    MoreConnector(id: "example", title: "Example", blurb: "An example module: the assistant looks things up in it.",
+                  reads: "You installed this module yourself; Suslik doesn't ship it. You can restart it here, or ask the assistant to check it, update it or turn it off.",
+                  kind: .form, state: .connected, detail: "Running · installed by you", restartable: true,
+                  care: ModuleCare(
+                    usage: [.init(container: "example-mcp", pids: 498, pidsLimit: 512, pidsAtStart: 12, memMb: 900, memLimitMb: 1024, memMbAtStart: 140,
+                                  cpuPct: 3.4, startedAt: now - 6 * 3600, at: now - 40)],
+                    history: [.init(at: now - 6 * 3600, container: "example-mcp", event: "Restarted automatically: it stopped answering"),
+                              .init(at: now - 2 * 86_400, container: "example-mcp", event: "Settings changed", why: "memory limit 512 → 1024 MB",
+                                    by: "owner approved")],
+                    pending: [.init(id: "5e7f00a1c2d3e4f5", sentence: "rebuild example-mcp from its source", tier: "low", expires: now + 47 * 60)]))
   }
 
   /// Restart, as the server: only one of his own modules that is on.
   mutating func restart(_ id: String) throws -> [String: Any] {
     guard let i = index(id), connectors[i].restartable else { throw err(404, "unknown", "Nothing of that name runs on this server") }
-    connectors[i] = Self.readingList(broken: false)
+    if id == "reading-list" { connectors[i] = Self.readingList(broken: false) }
     return ["ok": true, "restarted": [id + "-mcp"]]
   }
 
@@ -131,6 +148,7 @@ struct DemoMore: Sendable {
       "link": c.link.map { ["title": $0.title, "url": $0.url.absoluteString] as [String: Any] } as Any? ?? NSNull(),
       "needsKeys": needs.map { ["key": $0.key, "label": $0.label] },
     ].merging(framework(c, missing)) { _, b in b }.merging(c.restartable ? ["restartable": true] : [:]) { _, b in b }
+      .merging(c.care.map { ["care": $0.json] } ?? [:]) { _, b in b }
   }
 
   /// The connector framework's fields (spec §10), for the connectors that have them: as a newer server sends them.

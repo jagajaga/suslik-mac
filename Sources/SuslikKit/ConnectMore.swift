@@ -219,6 +219,8 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
   public var settings: [Setting]
   /// One of his own modules that is on: Restart restarts it on the server (`POST /api/v1/connect/:id/restart`).
   public var restartable: Bool
+  /// One of his own modules: its resources, what was done to it and the fixes waiting for him (nil: nothing to show).
+  public var care: ModuleCare?
   /// Its switches, drawn on/off in its sheet.
   public var switches: [Setting] { settings.filter(\.isSwitch) }
 
@@ -226,13 +228,14 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
               accounts: [Account] = [], multiple: Bool = false, fields: [Field] = [], steps: [String] = [], link: Link? = nil,
               needsKeys: [Connection.NeededKey] = [], source: Source? = nil, auth: [Auth] = [], on: Bool? = nil, memory: Memory? = nil,
               lastRun: Run? = nil, needsSignin: Bool = false, summary: ConnectorSummary? = nil, digest: String = "",
-              settings: [Setting] = [], restartable: Bool = false) {
+              settings: [Setting] = [], restartable: Bool = false, care: ModuleCare? = nil) {
     let names = Dictionary(needsKeys.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     self.id = id; self.title = title; self.blurb = blurb; self.reads = reads; self.kind = kind; self.state = state
     self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
     self.accounts = accounts; self.multiple = multiple; self.fields = fields; self.steps = steps; self.link = link; self.needsKeys = needsKeys
     self.source = source; self.auth = auth; self.on = on; self.memory = memory; self.lastRun = lastRun; self.needsSignin = needsSignin
     self.summary = summary; self.digest = digest; self.settings = settings; self.restartable = restartable
+    self.care = care
   }
 
   init?(_ j: J) {
@@ -253,7 +256,8 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
               source: Source(rawValue: j["source"].string), auth: j["auth"].array.compactMap(Auth.init), on: j["on"].bool,
               memory: Memory(j["memory"]), lastRun: Run(j["lastRun"]), needsSignin: j["needsSignin"].bool ?? false,
               summary: ConnectorSummary(j["summary"]), digest: j["digest"].string,
-              settings: j["settings"].array.compactMap(Setting.init), restartable: j["restartable"].bool ?? false)
+              settings: j["settings"].array.compactMap(Setting.init), restartable: j["restartable"].bool ?? false,
+              care: ModuleCare(j["care"]).flatMap { $0.isEmpty ? nil : $0 })
   }
 
   public static func parse(_ d: Data) throws -> MoreConnector {

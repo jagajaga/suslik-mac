@@ -32,7 +32,7 @@ import Testing
   @Test func builtFromTheSharedPieces() throws {
     let files = try Self.files()
     // ConnectionsExtension.swift: the one row and the one sheet every extension is drawn with (spec §7).
-    #expect(files.map(\.0).sorted() == ["ConnectionsApproval.swift", "ConnectionsExtension.swift", "ConnectionsGoogle.swift", "ConnectionsImport.swift",
+    #expect(files.map(\.0).sorted() == ["ConnectionsApproval.swift", "ConnectionsCare.swift", "ConnectionsExtension.swift", "ConnectionsGoogle.swift", "ConnectionsImport.swift",
                                          "ConnectionsMore.swift", "ConnectionsSettings.swift", "ConnectionsSetup.swift", "ConnectionsSheets.swift"])
     var own: [String] = []
     for (name, lines) in files {

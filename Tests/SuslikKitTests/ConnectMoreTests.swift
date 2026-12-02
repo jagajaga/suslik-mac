@@ -66,7 +66,7 @@ import Testing
     let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
     await m.load()
     let more = try #require(m.list?.more)
-    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather", "reading-list"], "the shipped catalogue's order")
+    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather", "reading-list", "example"], "the shipped catalogue's order")
     #expect(more["fireflies"]?.needsKeys.map(\.key) == ["FIREFLIES_API_KEY"] && more["flights"]?.state == .connected)
     #expect(await m.connectMore("slack", values: ["label": "home", "token": "nope"]) == nil)
     #expect(m.errors[ConnectionsModel.moreKey("slack")]?.contains("xoxp-") == true)
@@ -329,5 +329,66 @@ import Testing
     let off = ConnectionsModel(backend: DemoUnreachable(), fast: 60, slow: 60)
     #expect(await off.restart("reading-list") == false)
     #expect(off.errors[key]?.hasPrefix("No answer from your server") == true && off.notes[key] == nil)
+  }
+
+  /// One of his own modules' `care` (module doctor): absent, nothing new; in full, as the contract has it; garbage
+  /// (wrong types, missing names, negative or switch-valued numbers), what can be read is kept and the rest left out,
+  /// never a failure; leaking processes and memory near its limit are told. feature: connect.extensions
+  @Test func readsAModulesCare() throws {
+    func row(_ care: String) throws -> MoreConnector? {
+      let j = #"{"connections":[],"more":{"connectors":[{"id":"example","title":"Example","kind":"form","state":"connected","restartable":true"# + care + "}]}}"
+      return try Connections.parse(Data(j.utf8)).more?["example"]
+    }
+    // Absent, empty or not an object: no care.
+    #expect(try row("")?.care == nil)
+    #expect(try row(#","care":{}"#)?.care == nil)
+    #expect(try row(#","care":"lots""#)?.care == nil)
+    #expect(try row(#","care":null"#)?.care == nil)
+
+    let full = try #require(try row(#"""
+    ,"care":{"usage":[{"container":"example-mcp","pids":498,"pidsLimit":512,"pidsAtStart":12,"memMb":900.5,"memLimitMb":1024,"memMbAtStart":140,
+                       "cpuPct":3.4,"startedAt":1795000000,"at":1795021600}],
+             "history":[{"at":1795021600,"container":"example-mcp","event":"restarted","why":"it stopped answering","by":"liveness"},
+                        {"at":1794850000,"container":"example-mcp","event":"settings changed","why":"memory 512 → 1024 MB","by":"owner approved"}],
+             "pending":[{"id":"5e7f00a1","sentence":"rebuild example-mcp from its source","tier":"high","expires":1795025000}]}
+    """#)?.care)
+    #expect(full.usage == [.init(container: "example-mcp", pids: 498, pidsLimit: 512, pidsAtStart: 12, memMb: 900.5, memLimitMb: 1024, memMbAtStart: 140,
+                                 cpuPct: 3.4, startedAt: 1_795_000_000, at: 1_795_021_600)])
+    #expect(full.history.map(\.event) == ["restarted", "settings changed"] && full.history[1].by == "owner approved")
+    #expect(full.pending == [.init(id: "5e7f00a1", sentence: "rebuild example-mcp from its source", tier: "high", expires: 1_795_025_000)])
+    #expect(full.pending[0].high)
+    let u = full.usage[0]
+    #expect(u.pidsHigh && u.memHigh, "498 of 512 processes and 900 of 1024 MB are both over 80%")
+
+    let garbage = try #require(try row(#"""
+    ,"care":{"usage":[{"pids":5},{"container":"a","pids":"many","pidsLimit":true,"pidsAtStart":-3,"memMb":{"x":1},"cpuPct":"2.5"},
+                      {"container":"b","pids":40,"pidsAtStart":10,"memMb":100,"memLimitMb":0}],
+             "history":[{"why":"no event"},{"event":"rolled back","at":"yesterday","by":7},"text"],
+             "pending":[{"id":"x"},{"sentence":"no id"},{"id":"y","sentence":"restart it","expires":false}]}
+    """#)?.care)
+    #expect(garbage.usage.map(\.container) == ["a", "b"], "a container without a name is left out")
+    let a = garbage.usage[0]
+    #expect(a.pids == nil && a.pidsLimit == nil && a.pidsAtStart == nil && a.memMb == nil && a.cpuPct == 2.5)
+    #expect(!a.pidsHigh && !a.memHigh)
+    let b = garbage.usage[1]
+    #expect(b.pidsHigh, "four times as many processes as at the start, without a limit")
+    #expect(!b.memHigh, "a zero limit is no limit")
+    #expect(garbage.history == [.init(at: nil, container: "", event: "rolled back", why: "", by: "7")])
+    #expect(garbage.pending == [.init(id: "y", sentence: "restart it", tier: "low", expires: nil)])
+
+    // Twenty at most, the server's order kept (newest first).
+    let many = (0..<30).map { #"{"event":"restarted","at":\#(1_795_000_000 - $0)}"# }.joined(separator: ",")
+    let long = try #require(try row(#","care":{"history":["# + many + "]}")?.care)
+    #expect(long.history.count == 20 && long.history.first?.at == 1_795_000_000)
+  }
+
+  /// The demo has one of his own modules that leaks (the captures' module page). feature: connect.extensions
+  @Test func theDemoHasALeakingModule() async throws {
+    let m = ConnectionsModel(backend: DemoBackend(wordDelay: 0), fast: 60, slow: 60)
+    await m.load()
+    let care = try #require(m.connector("example")?.care)
+    #expect(care.usage.first?.pids == 498 && care.usage.first?.pidsHigh == true && care.usage.first?.memHigh == true)
+    #expect(care.history.map(\.by) == ["", "owner approved"])
+    #expect(care.pending.map(\.sentence) == ["rebuild example-mcp from its source"])
   }
 }

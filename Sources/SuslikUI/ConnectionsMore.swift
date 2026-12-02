@@ -499,6 +499,8 @@ public struct MoreConnectorSheet: View {
         if c.source == .custom { own(c) }
         // feature: connect.extensions
         if c.restartable { restart(c) }
+        // One of his own modules: its resources, history and the fixes waiting for him (module doctor).
+        if let care = c.care { ModuleCareSections(care: care, before: finish) }
         if working {
           HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Connecting…").foregroundStyle(SecretsBadge.quietText) }.font(.callout)
         } else if c.state == .failed, !c.restartable, !c.detail.isEmpty, sent || MoreConnectorRow.showsDetail(c) {

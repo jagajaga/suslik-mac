@@ -879,6 +879,9 @@ enum Screenshots {
     await restarted.restart("reading-list")
     await sheet("form-module-restarted", MoreConnectorSheet(id: "reading-list", model: restarted, close: {}))
     await demo.showMoreConnector("reading-list", "reset")
+    // One of his own modules that leaks processes (module doctor): its resources in the warning colour, its history and
+    // the fix the assistant asks for.
+    await sheet("form-module-care", MoreConnectorSheet(id: "example", model: await loaded(), close: {}))
     // The last list kept, the server away: polling gives up after three looks and says so (fast, for the picture).
     let away = ConnectionsModel(backend: DemoUnreachable(), fast: 0.2, slow: 0.2, seed: (await loaded()).list)
     await away.poll()
