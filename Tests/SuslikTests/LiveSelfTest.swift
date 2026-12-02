@@ -121,19 +121,29 @@ import Testing
   }
 
   /// The call channel as Live runs it: four recognizers at once (English and Russian, call and microphone, as while
-  /// the language is detected), the call's fed speech in the tap's own shape (48 kHz stereo float32 interleaved, 512
-  /// frames, through CallAudioTap.copy, about real time), the microphone fed its own silence. The call's English
-  /// recognizer must write the words down ("bar for others, but no recognition", 2026-12-01).
-  @Test func theCallChannelTranscribesTapShapedSound() async throws {
+  /// the language is detected), the call's fed speech in the aggregate's shape (512 frames, through TapSound.mono,
+  /// about real time), the microphone fed its own silence. The call's English recognizer must write the words down
+  /// ("bar for others, but no recognition", 2026-12-01). Shapes: the usual tap (48 kHz stereo float32 interleaved),
+  /// and a 16" MacBook Pro's speakers (44.1 kHz, their own 6-channel stream of noise before the tap's stereo one:
+  /// "tap format: -2", 2026-12-02).
+  @Test(arguments: [false, true]) func theCallChannelTranscribesTapShapedSound(macBookProSpeakers: Bool) async throws {
     guard let dir = Self.dir else { return }
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: dir).appendingPathComponent("en.aiff"))
-    let tapFormat = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: true))
+    let rate: Double = macBookProSpeakers ? 44_100 : 48_000
+    let tapFormat = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 2, interleaved: true))
+    let own = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 2, interleaved: true)).streamDescription.pointee
+    var six = own
+    six.mChannelsPerFrame = 6; six.mBytesPerFrame = 24; six.mBytesPerPacket = 24
+    let streams = macBookProSpeakers ? [six, own] : [own]
+    let (shape, index) = TapSound.shape(streams: streams, tap: own)
+    #expect(index == streams.count - 1)
+    print("[selftest] tap shape: \(streams.map(TapSound.describe)) → buffers \(String(describing: shape.buffers))")
     let micFormat = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false))
     // The file in the tap's shape.
     let whole = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
     try file.read(into: whole)
     let conv = try #require(AVAudioConverter(from: file.processingFormat, to: tapFormat))
-    let shaped = try #require(AVAudioPCMBuffer(pcmFormat: tapFormat, frameCapacity: AVAudioFrameCount(Double(whole.frameLength) * 48_000 / file.processingFormat.sampleRate) + 4096))
+    let shaped = try #require(AVAudioPCMBuffer(pcmFormat: tapFormat, frameCapacity: AVAudioFrameCount(Double(whole.frameLength) * rate / file.processingFormat.sampleRate) + 4096))
     var given = false
     var err: NSError?
     conv.convert(to: shaped, error: &err) { _, status in
@@ -160,7 +170,13 @@ import Testing
     let bytes = Int(tapFormat.streamDescription.pointee.mBytesPerFrame)
     var at: AVAudioFrameCount = 0
     // Two seconds of the call's silence first, then the speech, then two more seconds.
-    let pad = AVAudioFrameCount(96_000)
+    let pad = AVAudioFrameCount(2 * rate)
+    let noise = AudioBufferList.allocate(maximumBuffers: 1)
+    defer { free(noise.unsafeMutablePointer) }
+    let noiseData = UnsafeMutablePointer<Float>.allocate(capacity: 512 * 6)
+    defer { noiseData.deallocate() }
+    for i in 0..<(512 * 6) { noiseData[i] = Float.random(in: -0.5...0.5) }
+    noise[0] = AudioBuffer(mNumberChannels: 6, mDataByteSize: UInt32(512 * 24), mData: noiseData)
     while at < shaped.frameLength + 2 * pad {
       let chunk = try #require(AVAudioPCMBuffer(pcmFormat: tapFormat, frameCapacity: 512))
       chunk.frameLength = 512
@@ -170,7 +186,12 @@ import Testing
         let n = min(512, Int(shaped.frameLength - (at - pad)))
         memcpy(dst, shaped.audioBufferList.pointee.mBuffers.mData!.advanced(by: Int(at - pad) * bytes), n * bytes)
       }
-      let copied = try #require(CallAudioTap.copy(chunk.audioBufferList, from: 0, format: tapFormat))
+      // The IO proc's list: the speakers' own stream (noise) first, then the tap's.
+      let list = AudioBufferList.allocate(maximumBuffers: streams.count)
+      defer { free(list.unsafeMutablePointer) }
+      if macBookProSpeakers { list[0] = noise[0] }
+      list[streams.count - 1] = chunk.audioBufferList.pointee.mBuffers
+      let copied = try #require(TapSound.mono(UnsafePointer(list.unsafePointer), shape: shape))
       for (key, r) in recs { r.feed(key.hasPrefix("call") ? copied : silence) }
       at += 512
       try await Task.sleep(nanoseconds: 10_000_000)

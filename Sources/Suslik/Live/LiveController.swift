@@ -221,11 +221,20 @@ final class LiveController {
         micOff = true; notice = Self.message(error)
       }
     }
-    let tap = CallAudioTap()
+    var tap = CallAudioTap()
+    var pick = pick
     do { try tap.start(pick, sink: feed(.call)) } catch {
       LiveDiagnostics.shared.note("tap failed: \(error.localizedDescription)")
-      mic?.stop(); mic = nil
-      throw error
+      // An app's tap that can't start: the whole system output instead (the call is still heard).
+      let whole = CallApps.Pick.everything
+      guard !pick.ids.isEmpty else { mic?.stop(); mic = nil; throw error }
+      tap = CallAudioTap()
+      do { try tap.start(whole, sink: feed(.call)) } catch {
+        LiveDiagnostics.shared.note("whole output tap failed: \(error.localizedDescription)")
+        mic?.stop(); mic = nil
+        throw error
+      }
+      pick = whole
     }
     self.tap = tap
     source = pick.name

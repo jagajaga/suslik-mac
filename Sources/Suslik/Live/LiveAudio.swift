@@ -169,36 +169,45 @@ enum LiveAudioError: LocalizedError {
   }
 }
 
-/// The tap's format as its frames really are: read when the tap starts, read again when the device's rate or the
-/// stream's format changes, and corrected by the rate the frames arrive at (CallApps.trueRate). Read on the IO thread.
+/// The tap's format as its frames really are: which of the aggregate's buffers are the tap's and their format (read
+/// when the tap starts, read again when the device's rate or the stream's format changes), and the mono format the
+/// recognizers are given, its rate corrected by the rate the frames arrive at (CallApps.trueRate). Read on the IO thread.
 final class TapFormat: @unchecked Sendable {
   private let lock = NSLock()
+  private var shape: TapSound.Shape
   private var current: AVAudioFormat
   private var frames = 0
   private var since = Date()
   private var windows = 0
-  init(_ f: AVAudioFormat) { current = f }
+  init(_ s: TapSound.Shape) { shape = s; current = s.mono }
+  /// The mono format the recognizers are given.
   var format: AVAudioFormat { lock.withLock { current } }
+  var now: (shape: TapSound.Shape, rate: Double) { lock.withLock { (shape, current.sampleRate) } }
 
-  func set(_ f: AVAudioFormat, why: String) {
+  func set(_ s: TapSound.Shape, why: String) {
+    let f = s.mono
+    let old = lock.withLock { () -> AVAudioFormat in defer { shape = s; current = f; frames = 0; since = Date(); windows = 0 }; return current }
+    LiveDiagnostics.shared.note("tap: format \(old.sampleRate) → \(TapSound.describe(s.stream)), buffers \(s.buffers.map { "\($0)" } ?? "last") (\(why))")
+  }
+
+  private func set(rate: Double, why: String) {
+    let f = TapSound.mono(rate: rate)
     let old = lock.withLock { () -> AVAudioFormat in defer { current = f; frames = 0; since = Date(); windows = 0 }; return current }
-    if old != f { LiveDiagnostics.shared.note("tap: format \(old.sampleRate) → \(f.sampleRate) Hz, \(f.channelCount) ch (\(why))") }
+    if old != f { LiveDiagnostics.shared.note("tap: format \(old.sampleRate) → \(f.sampleRate) Hz, 1 ch (\(why))") }
   }
 
   /// Counts arriving frames; every 4 s checks their rate against the format's (the first window is skipped: the device
   /// may burst while it starts).
   func count(_ n: Int) {
-    let fix: (AVAudioFormat, Double)? = lock.withLock {
+    let fix: (Double, Double)? = lock.withLock {
       frames += n
       let s = Date().timeIntervalSince(since)
       guard s >= 4 else { return nil }
       defer { frames = 0; since = Date(); windows += 1 }
-      guard windows > 0, let rate = CallApps.trueRate(frames: frames, seconds: s, claimed: current.sampleRate),
-            let f = AVAudioFormat(commonFormat: current.commonFormat, sampleRate: rate, channels: current.channelCount, interleaved: current.isInterleaved)
-      else { return nil }
-      return (f, Double(frames) / s)
+      guard windows > 0, let rate = CallApps.trueRate(frames: frames, seconds: s, claimed: current.sampleRate) else { return nil }
+      return (rate, Double(frames) / s)
     }
-    if let (f, measured) = fix { set(f, why: String(format: "frames arrive at %.0f a second", measured)) }
+    if let (rate, measured) = fix { set(rate: rate, why: String(format: "frames arrive at %.0f a second", measured)) }
   }
 }
 
@@ -346,34 +355,34 @@ final class CallAudioTap: @unchecked Sendable {
     log.note("tap: AudioHardwareCreateAggregateDevice → \(s)")
     guard s == noErr else { stop(); throw LiveAudioError.core("aggregate device", s) }
     aggregate = agg
-    // The aggregate's input: the output device's own input streams first (a headset's microphone), then the tap's.
-    let skip = Self.inputStreams(output.id).count
+    // The aggregate's input: the output device's own input streams (a headset's microphone, a MacBook Pro speaker's
+    // 6-channel stream) and the tap's. Any of them in any format: the tap's is picked and made mono (TapSound).
     let streams = Self.inputStreams(agg)
-    var asbd: AudioStreamBasicDescription
-    if streams.count > skip, let f: AudioStreamBasicDescription = Self.read(streams[skip], kAudioStreamPropertyVirtualFormat) { asbd = f }
-    else if let f: AudioStreamBasicDescription = Self.read(tapID, kAudioTapPropertyFormat) { asbd = f }
-    else { stop(); throw LiveAudioError.core("tap format", -1) }
-    log.note("tap: aggregate input streams \(streams.count), skipped \(skip) of the output device; format \(asbd.mSampleRate) Hz, \(asbd.mChannelsPerFrame) ch, flags \(asbd.mFormatFlags)")
-    guard let first = AVAudioFormat(streamDescription: &asbd) else { stop(); throw LiveAudioError.core("tap format", -2) }
-    let format = TapFormat(first)
+    let tapASBD: AudioStreamBasicDescription? = Self.read(tapID, kAudioTapPropertyFormat)
+    log.note("tap: tap's own format: \(tapASBD.map(TapSound.describe) ?? "unreadable")")
+    let read = { () -> TapSound.Shape in
+      let formats = streams.compactMap { (s: AudioObjectID) -> AudioStreamBasicDescription? in Self.read(s, kAudioStreamPropertyVirtualFormat) }
+      let (shape, index) = TapSound.shape(streams: formats.count == streams.count ? formats : [], tap: tapASBD)
+      for (i, f) in formats.enumerated() { log.note("tap: stream \(i) (id \(streams[i])): \(TapSound.describe(f))\(i == index ? " ← the tap's" : "")") }
+      return shape
+    }
+    let shape = read()
+    let first = shape.stream
+    log.note("tap: aggregate input streams \(streams.count), output device's \(Self.inputStreams(output.id).count); the tap's buffers \(shape.buffers.map { "\($0)" } ?? "last"); format \(first.mSampleRate) Hz, \(first.mChannelsPerFrame) ch, flags \(first.mFormatFlags) → mono \(shape.mono.sampleRate) Hz")
+    let format = TapFormat(shape)
     tapFormat = format
     let queue = queue
     let meter = meter, counts = counts
-    // The device's rate or the stream's format changes while the tap runs: read the format again.
-    if streams.count > skip {
-      let stream = streams[skip]
-      let reread: AudioObjectPropertyListenerBlock = { _, _ in
-        guard var f: AudioStreamBasicDescription = Self.read(stream, kAudioStreamPropertyVirtualFormat), let next = AVAudioFormat(streamDescription: &f) else { return }
-        format.set(next, why: "the device changed it")
-      }
-      for (obj, sel) in [(stream, kAudioStreamPropertyVirtualFormat), (agg, kAudioDevicePropertyNominalSampleRate)] {
-        var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        if AudioObjectAddPropertyListenerBlock(obj, &addr, queue, reread) == noErr { listeners.append((obj, addr, reread)) }
-      }
+    // The device's rate or a stream's format changes while the tap runs: read the formats again.
+    let reread: AudioObjectPropertyListenerBlock = { _, _ in format.set(read(), why: "the device changed it") }
+    for (obj, sel) in streams.map({ ($0, kAudioStreamPropertyVirtualFormat) }) + [(agg, kAudioDevicePropertyNominalSampleRate)] {
+      var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+      if AudioObjectAddPropertyListenerBlock(obj, &addr, queue, reread) == noErr { listeners.append((obj, addr, reread)) }
     }
     s = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, nil) { _, input, _, _, _ in
-      // The IO thread's buffer is only valid now: copy it, then work on our own queue.
-      guard let copy = Self.copy(input, from: skip, format: format.format) else { return }
+      // The IO thread's buffer is only valid now: copy it (mono), then work on our own queue.
+      let now = format.now
+      guard let copy = TapSound.mono(input, shape: now.shape, rate: now.rate) else { return }
       queue.async {
         format.count(Int(copy.frameLength))
         meter.note(copy)
@@ -387,24 +396,6 @@ final class CallAudioTap: @unchecked Sendable {
     log.note("tap: AudioDeviceStart → \(s)")
     guard s == noErr else { stop(); throw LiveAudioError.core("start", s) }
     tapped = pick
-  }
-
-  /// The tap's buffers (from index `skip` of the aggregate's input) copied into a buffer of `format`.
-  static func copy(_ list: UnsafePointer<AudioBufferList>, from skip: Int, format: AVAudioFormat) -> AVAudioPCMBuffer? {
-    let all = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
-    guard all.count > skip else { return nil }
-    let abl = Array(all[skip...])
-    guard let first = abl.first, first.mDataByteSize > 0 else { return nil }
-    let bytesPerFrame = max(Int(format.streamDescription.pointee.mBytesPerFrame), 1)
-    let frames = AVAudioFrameCount(Int(first.mDataByteSize) / bytesPerFrame)
-    guard frames > 0, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
-    out.frameLength = frames
-    let dst = UnsafeMutableAudioBufferListPointer(out.mutableAudioBufferList)
-    for (i, src) in abl.enumerated() where i < dst.count {
-      guard let s = src.mData, let d = dst[i].mData else { continue }
-      memcpy(d, s, Int(min(src.mDataByteSize, dst[i].mDataByteSize)))
-    }
-    return out
   }
 
   func stop() {
