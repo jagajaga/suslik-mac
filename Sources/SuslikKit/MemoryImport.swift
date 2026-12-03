@@ -33,7 +33,7 @@ public struct MemoryImport: Equatable, Sendable {
   public var total: Int
   public var done: Int
   public var left: Int
-  /// The time left at the chosen cap; nil while it is not known (a subscription before its first hour of importing).
+  /// The time left at the chosen cap; nil while it is not known (a subscription before it has measured its rate): none shows.
   public var secondsLeft: Double?
   /// What is left costs, on an API key; nil on a subscription.
   public var usdLeft: Double?
@@ -44,8 +44,10 @@ public struct MemoryImport: Equatable, Sendable {
   public var stalledSince: Date?
   /// When the last episode any source sent went in; nil on an older server or before the first.
   public var lastEpisodeAt: Date?
-  /// The next scheduled import run.
+  /// The next import run; nil while `continuous`.
   public var nextRun: Date?
+  /// A feeder goes on round after round while it has history left: there is no next run to wait for.
+  public var continuous: Bool
   /// What the feeders send right now; nil on an older server, or while the host's minute job is not running.
   public var live: Live?
   public var updated: Date?
@@ -79,11 +81,12 @@ public struct MemoryImport: Equatable, Sendable {
   public init(state: State, ai: AI? = nil, cap: Amount? = nil, sources: [Source] = [], total: Int = 0, done: Int = 0, left: Int? = nil,
               secondsLeft: Double? = nil, usdLeft: Double? = nil, spent: Amount? = nil, pausedUntil: Date? = nil,
               pausedReason: PauseReason? = nil, stalledSince: Date? = nil, lastEpisodeAt: Date? = nil, nextRun: Date? = nil,
-              live: Live? = nil, updated: Date? = nil) {
+              continuous: Bool = false, live: Live? = nil, updated: Date? = nil) {
     self.state = state; self.ai = ai; self.cap = cap; self.sources = sources; self.total = total; self.done = done
     self.left = left ?? max(0, total - done); self.secondsLeft = secondsLeft; self.usdLeft = usdLeft; self.spent = spent
     self.pausedUntil = pausedUntil; self.pausedReason = pausedReason; self.stalledSince = stalledSince
     self.lastEpisodeAt = lastEpisodeAt; self.nextRun = nextRun; self.live = live; self.updated = updated
+    self.continuous = continuous && state != .done && state != .off
   }
 
   /// The last episode that went in, as the newest of the two answers say it.
@@ -129,7 +132,8 @@ public struct MemoryImport: Equatable, Sendable {
       pausedUntil: j["paused_until"].double.map { Date(timeIntervalSince1970: $0) },
       pausedReason: j["paused_reason"].str.flatMap(PauseReason.init(rawValue:)),
       stalledSince: state == .stalled ? time(j["stalled_since"]) : nil,
-      lastEpisodeAt: time(j["last_episode_at"]), nextRun: time(j["next_run"]), live: live(j["live"]),
+      lastEpisodeAt: time(j["last_episode_at"]), nextRun: time(j["next_run"]), continuous: j["continuous"].v as? Bool == true,
+      live: live(j["live"]),
       updated: j["updated"].double.map { Date(timeIntervalSince1970: $0) })
   }
 

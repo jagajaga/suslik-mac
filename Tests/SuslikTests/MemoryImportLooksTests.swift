@@ -41,7 +41,8 @@ import Testing
     #expect(cap.cap == "Cap: $5 a day · $5 used today")
 
     let sub = try Self.text(.subscriptionUnknownTime)
-    #expect(sub.progress == "40 of 12,000 conversation-days · time left is known after the first hour of importing")
+    // No rate yet: no time left at all, never a sentence about not knowing it (the owner, 2026-12-02).
+    #expect(sub.progress == "40 of 12,000 conversation-days")
     #expect(sub.cap == "Cap: 20% of your weekly limit · 1% used this week")
     #expect(sub.percent == "<1%")
 
@@ -71,6 +72,11 @@ import Testing
     #expect(live.lastAddedAgo == "\(1_795_620_000 % 17) s ago")
     #expect(live.rate == "52 last hour · 12.5 day average")
     #expect(Self.plain(live.nextRunAt) == "5:00 PM")
+    // A feeder going on round after round: no next run to wait for.
+    var going = MemoryImport.demo(.importingLive, now: Self.now, calendar: Self.calendar)
+    going.continuous = true
+    #expect(MemoryImportText(status: going, now: Self.now, locale: Locale(identifier: "en_US"), calendar: Self.calendar,
+                             bundle: try PluralGuardTests.lproj("en")).nextRunAt == "continuous")
     #expect(live.progress == "3,400 of 12,000 conversation-days · about 2 months left · about $172 more")
     // (The list's summary is in this Mac's own locale: "28 %" in some.)
     #expect(MemoryImportStatus.summary(MemoryImport.demo(.importingLive, now: Self.now, calendar: Self.calendar)).hasPrefix("Importing · 28"))

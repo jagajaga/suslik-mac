@@ -197,8 +197,7 @@ public struct MemoryImportText {
       if status.left > 0 {
         if !timed {}  // nothing moves: no time left, not even an unknown one
         else if let s = status.secondsLeft { parts.append(timeLeft(s)) }
-        else if status.ai == .subscription { parts.append(String(localized: "time left is known after the first hour of importing", bundle: b, locale: l)) }
-        else { parts.append(String(localized: "time left is not known yet", bundle: b, locale: l)) }
+        // no rate yet: no time left at all, never a sentence about not knowing it (the owner, 2026-12-02)
         if status.ai != .subscription, let usd = status.usdLeft, usd > 0 { parts.append(String(localized: "about \(money(usd)) more", bundle: b, locale: l)) }
       }
       return parts.joined(separator: " · ")
@@ -267,8 +266,10 @@ public struct MemoryImportText {
             String(localized: "\(avg) day average", bundle: b, locale: l)].joined(separator: " · ")
   }
 
-  /// "17:00", "Thu 17:00"; "—" when it is not known.
-  public var nextRunAt: String { status.nextRun.map(until) ?? "—" }
+  /// "continuous" while a feeder goes on round after round; "17:00", "Thu 17:00"; "—" when it is not known.
+  public var nextRunAt: String {
+    status.continuous ? String(localized: "continuous", bundle: b, locale: l) : status.nextRun.map(until) ?? "—"
+  }
 
   /// "Nov 26" from "2026-11-26", in his locale.
   func isoDay(_ iso: String) -> String? {
