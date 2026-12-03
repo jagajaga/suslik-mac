@@ -98,6 +98,11 @@ jobs:
       - name: File links
         if: matrix.size == '1180x780'
         run: LOOKS_CAPTURES=file-links scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
+      # Settings ▸ Updates (feature: updates) in each demo state at 640 and 900 points wide (Screenshots.captureUpdates):
+      # the status and the controls first, what's new last.
+      - name: Updates
+        if: ${{ !cancelled() && matrix.size == '1180x780' }}
+        run: LOOKS_CAPTURES=updates scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
       - name: Stress
         if: matrix.size == '900x640' && matrix.lang == 'en'
         run: |

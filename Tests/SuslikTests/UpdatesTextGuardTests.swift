@@ -28,4 +28,19 @@ import SuslikKit
     #expect(UpdatesSettings.updateNowLine(.init(available: true, detail: "Ready")) == nil)
     #expect(UpdatesSettings.updateNowLine(.init(available: false, detail: "Run ./update on the server.")) == "Run ./update on the server.")
   }
+
+  /// The owner's order: the server's status, this app's version and Check for Updates, then what's new (the server's,
+  /// then this app's) at the very end of the page.
+  @Test func whatsNewComesLast() throws {
+    let text = try String(contentsOf: Self.root.appendingPathComponent("Sources/SuslikUI/UpdatesSettings.swift"), encoding: .utf8)
+    let body = try #require(text.range(of: "public var body: some View {"))
+    let end = try #require(text.range(of: ".formStyle(.grouped)", range: body.upperBound..<text.endIndex))
+    let page = String(text[body.upperBound..<end.lowerBound])
+    let order = ["serverSection(server)", "appSection", "whatsNew(server)", "releases(server)", "appNotes"]
+    let at = try order.map { piece in try #require(page.range(of: piece), "\(piece) is not on the page").lowerBound }
+    #expect(at == at.sorted(), "Settings ▸ Updates must read \(order.joined(separator: " → "))")
+    // Two headers, two names: "This App" over the version, "What's New in This App" over its notes at the end.
+    #expect(text.components(separatedBy: "Text(\"This App\")").count == 2, "one \"This App\" header only")
+    #expect(text.contains("Text(\"What's New in This App\")"))
+  }
 }

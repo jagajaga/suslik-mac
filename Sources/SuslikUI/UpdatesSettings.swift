@@ -2,9 +2,10 @@ import SwiftUI
 import SuslikKit
 
 // feature: updates
-/// Settings ▸ Updates: the server's version and whether a newer one is out (GET /api/v1/updates), what each release
-/// after it brings (or, up to date, what the running one brought), and this app's version with the newer build the
-/// server offers. A server without the call says so and the app's version still shows.
+/// Settings ▸ Updates: the server's version and whether a newer one is out (GET /api/v1/updates), this app's version
+/// with the newer build the server offers, then, at the end, what's new: what each server release after the running
+/// one brings (or, up to date, what the running one brought), then this app's notes. A server without the call says
+/// so and the app's version still shows.
 ///
 /// Built from the shared pieces of Settings (ConnectorRowLayout rows, SecretsBadge states, the standard grouped Form),
 /// as Settings ▸ Connections is.
@@ -50,8 +51,6 @@ public struct UpdatesSettings: View {
       case .loaded(let info):
         if let server = info?.server {
           serverSection(server)
-          whatsNew(server)
-          releases(server)
         } else {
           Section("Server") {
             Label("This server doesn't report updates yet.", systemImage: "info.circle").foregroundStyle(SecretsBadge.quietText)
@@ -59,6 +58,12 @@ public struct UpdatesSettings: View {
         }
       }
       appSection
+      // What's new comes last, after the status and the controls: the server's, then this app's.
+      if case .loaded(let info) = phase, let server = info?.server {
+        whatsNew(server)
+        releases(server)
+      }
+      appNotes
     }
     .formStyle(.grouped)
     .task { await load() }
@@ -179,16 +184,22 @@ public struct UpdatesSettings: View {
 
   // MARK: This app
 
-  private var appSection: some View {
+  /// The newer Mac build the server offers, and the notes of that build and of the installed one.
+  private var appNotesInfo: (newer: String?, coming: [String], installed: [String]) {
     // The server offers builds of the Mac app only (the iPhone's come from the App Store).
     #if os(macOS)
     let info: UpdatesInfo? = if case .loaded(let info?) = phase { info } else { nil }
     let newer = info?.newerMac(than: appVersion, build: appBuild)
     let coming = newer == nil ? [] : info?.newerMacNotes(than: appVersion, build: appBuild) ?? []
     let installed = info?.installedMacRelease(version: appVersion, build: appBuild)?.notes ?? []
+    return (newer, coming, installed)
     #else
-    let newer: String? = nil, coming: [String] = [], installed: [String] = []
+    return (nil, [], [])
     #endif
+  }
+
+  private var appSection: some View {
+    let newer = appNotesInfo.newer
     return Section {
       ConnectorRowLayout(symbol: appSymbol, title: String(localized: "Version \(appVersion)"),
                          badge: newer.map { (String(localized: "Version \($0) is available"), SecretsBadge.Tone.busy) }, probe: "updates app") {
@@ -196,14 +207,25 @@ public struct UpdatesSettings: View {
       } below: {
         EmptyView()
       }
-      if let newer, !coming.isEmpty {
-        NotesRow(symbol: "sparkles", title: String(localized: "What's New in \(newer)"), lines: coming, probe: "updates app coming")
-      }
-      if !installed.isEmpty {
-        NotesRow(symbol: "checkmark.seal", title: String(localized: "In This Version"), lines: installed, probe: "updates app installed")
-      }
     } header: {
       Text("This App")
+    }
+  }
+
+  /// This app's notes, at the end of the page: what the newer build brings, then what the installed one brought.
+  @ViewBuilder private var appNotes: some View {
+    let (newer, coming, installed) = appNotesInfo
+    if (newer != nil && !coming.isEmpty) || !installed.isEmpty {
+      Section {
+        if let newer, !coming.isEmpty {
+          NotesRow(symbol: "sparkles", title: String(localized: "What's New in \(newer)"), lines: coming, probe: "updates app coming")
+        }
+        if !installed.isEmpty {
+          NotesRow(symbol: "checkmark.seal", title: String(localized: "In This Version"), lines: installed, probe: "updates app installed")
+        }
+      } header: {
+        Text("What's New in This App")
+      }
     }
   }
 }
