@@ -137,11 +137,12 @@ public struct HistoryImportSheet: View {
   @State private var key = SecretEntry()
   @State private var macCode = ""
 
-  /// [only]: a connection's own row, on its source (no choice to make).
-  public init(model: ConnectionsModel, only: HistorySource? = nil, polls: Bool = true, close: @escaping () -> Void) {
+  /// [only]: a connection's own row, on its source (no choice to make); [phone]: another WhatsApp phone's number (its
+  /// row's Sign In…), straight to Google's sign-in for the account it backs up to.
+  public init(model: ConnectionsModel, only: HistorySource? = nil, phone: String? = nil, polls: Bool = true, close: @escaping () -> Void) {
     let demo = model.backend is DemoBackend
     let secrets = SecretsModel(backend: model.backend, signer: demo ? DemoSigner.shared : MacKeySigner())
-    _flow = State(initialValue: HistoryImportFlow(connections: model, secrets: secrets, only: only, demoSetUpCode: demo ? DemoSecrets.code : nil))
+    _flow = State(initialValue: HistoryImportFlow(connections: model, secrets: secrets, only: only, phone: phone, demoSetUpCode: demo ? DemoSecrets.code : nil))
     self.polls = polls; self.close = close
   }
 

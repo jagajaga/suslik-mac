@@ -42,6 +42,8 @@ public struct Connection: Hashable, Sendable, Identifiable {
   public var login: ConnectLogin?
   /// telegram, whatsapp: the history import (nil for the rest, and from a server older than it).
   public var history: History?
+  /// whatsapp: each of his WhatsApp phones (nil for the rest, and from a server older than them: no Phones section).
+  public var phones: [WhatsAppPhone]?
 
   /// The history import of a Telegram or WhatsApp connection: off until he opts in by signing in; the server then
   /// starts the first import at once (`connecting`, `importing`) and new messages follow daily (`done`).
@@ -72,14 +74,15 @@ public struct Connection: Hashable, Sendable, Identifiable {
   }
 
   public init(id: String, title: String, blurb: String = "", kind: Kind, state: State, detail: String = "", needs: [String] = [],
-              needsKeys: [NeededKey]? = nil, module: Module? = nil, accounts: [Account] = [], login: ConnectLogin? = nil, history: History? = nil) {
+              needsKeys: [NeededKey]? = nil, module: Module? = nil, accounts: [Account] = [], login: ConnectLogin? = nil, history: History? = nil,
+              phones: [WhatsAppPhone]? = nil) {
     // The server's detail in words even when it names a key by its variable ("Needs WHATSAPP_DECRYPTION_KEY").
     let labelled = needsKeys ?? needs.map { NeededKey(key: $0) }
     let names = Dictionary(labelled.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     self.id = id; self.title = title; self.blurb = blurb; self.kind = kind; self.state = state
     self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
     self.needs = needs; self.needsKeys = labelled
-    self.module = module; self.accounts = accounts; self.login = login; self.history = history
+    self.module = module; self.accounts = accounts; self.login = login; self.history = history; self.phones = phones
   }
 
   init?(_ j: J) {
@@ -95,7 +98,8 @@ public struct Connection: Hashable, Sendable, Identifiable {
                 let label = a["label"].string, email = a["email"].string
                 return label.isEmpty && email.isEmpty ? nil : Account(label: label, email: email)
               },
-              login: ConnectLogin(j["login"]), history: History(j["history"]))
+              login: ConnectLogin(j["login"]), history: History(j["history"]),
+              phones: j["phones"].v is [Any] ? j["phones"].array.compactMap(WhatsAppPhone.init) : nil)
   }
 
   /// The contract's kinds, for an answer that leaves `kind` out.
@@ -109,6 +113,64 @@ public struct Connection: Hashable, Sendable, Identifiable {
 
   /// Still moving: the page polls quickly.
   public var moving: Bool { state == .switching || (login.map { !$0.finished } ?? false) }
+}
+
+// feature: connect.whatsapp
+/// One of his WhatsApp phones (`Phone`, in WHATSAPP_NUMBERS's order): the Google account its backup goes to and whether
+/// the importer is signed in to it, whether it is a WhatsApp Business number, and its backup key. The first is the main
+/// phone (the shared key and account). Shown by its last four digits only; the full number is for calls.
+public struct WhatsAppPhone: Hashable, Sendable, Identifiable {
+  /// Digits with the country code: for calls only, never shown.
+  public var number: String
+  public var last4: String
+  /// The main phone: its account and key are the connection's own.
+  public var first: Bool
+  /// The Google account it backs up to; [ownEmail]: its own, not the main phone's.
+  public var email: String
+  public var ownEmail: Bool
+  /// The importer has a token for that account.
+  public var signedIn: Bool
+  public var business: Bool
+  /// Its backup key's variable (navigation only), whether one is set for it (its own or the shared one), and whether
+  /// that is its own.
+  public var key: String
+  public var keySet: Bool
+  public var ownKey: Bool
+  public var id: String { number }
+
+  public init(number: String, first: Bool = false, email: String = "", ownEmail: Bool = false, signedIn: Bool = false, business: Bool = false,
+              key: String = "", keySet: Bool = false, ownKey: Bool = false) {
+    self.number = number; self.last4 = String(number.suffix(4)); self.first = first; self.email = email; self.ownEmail = ownEmail
+    self.signedIn = signedIn; self.business = business; self.key = key; self.keySet = keySet; self.ownKey = ownKey
+  }
+
+  init?(_ j: J) {
+    guard let n = j["number"].str, ConnectFormat.matches(n, Self.numberPattern) else { return nil }
+    let k = j["key"].string
+    self.init(number: n, first: j["first"].bool ?? false, email: j["email"].string, ownEmail: j["ownEmail"].bool ?? false,
+              signedIn: j["signedIn"].bool ?? false, business: j["business"].bool ?? false,
+              key: ConnectFormat.matches(k, Self.keyPattern) ? k : "", keySet: j["keySet"].bool ?? false, ownKey: j["ownKey"].bool ?? false)
+  }
+
+  public static let numberPattern = #"^[0-9]{7,15}$"#
+  /// The first phone's key, or another's by its number.
+  public static let keyPattern = #"^WHATSAPP_DECRYPTION_KEY(_[0-9]{7,15})?$"#
+
+  /// `POST /api/v1/connect/whatsapp/phone`: [email] its own Google account ("" = the main phone's; nil: unchanged),
+  /// [business] whether it is a WhatsApp Business number (nil: unchanged).
+  public static func settingsBody(number: String, email: String? = nil, business: Bool? = nil) -> [String: Any] {
+    var b: [String: Any] = ["number": number]
+    if let email { b["email"] = email.trimmingCharacters(in: .whitespaces) }
+    if let business { b["business"] = business }
+    return b
+  }
+
+  /// `POST /api/v1/connect/whatsapp/login` for this phone: the WhatsApp sign-in to the account it backs up to.
+  public static func signInBody(number: String, email: String? = nil) -> [String: String] {
+    var b = ["number": number]
+    if let email, !email.trimmingCharacters(in: .whitespaces).isEmpty { b["email"] = email.trimmingCharacters(in: .whitespaces) }
+    return b
+  }
 }
 
 /// A sign-in, running or just finished (`Login`).
@@ -409,6 +471,14 @@ public extension SectionsBackend {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/whatsapp/token", query: [], body: JSONBody.data(["token": token])))
   }
 
+  // feature: connect.whatsapp
+  /// A WhatsApp phone's own Google account and Business switch ([body]: WhatsAppPhone.settingsBody); answers every phone.
+  func setWhatsAppPhone(_ body: [String: Any]) async throws -> [WhatsAppPhone] {
+    let j = try J.parse(try await sectionsData("POST", "api/v1/connect/whatsapp/phone", query: [], body: JSONBody.data(body)))
+    guard j["phones"].v is [Any] else { throw GatewayError(status: 500, message: "The server's answer could not be read") }
+    return j["phones"].array.compactMap(WhatsAppPhone.init)
+  }
+
   /// The Telegram account's cloud password: the one thing its sign-in asks for, when the account has one.
   func sendTelegramPassword(_ password: String) async throws -> ConnectLogin {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/telegram/password", query: [], body: JSONBody.data(["password": password])))
@@ -653,6 +723,29 @@ public final class ConnectionsModel {
       follow(id)
     } catch {
       errors[id] = ConnectProblem(error).message
+    }
+  }
+
+  // feature: connect.whatsapp
+  /// The key of a WhatsApp phone's call in `working` and `errors`.
+  public static func phoneKey(_ number: String) -> String { "whatsapp-phone-" + number }
+
+  /// A WhatsApp phone's own Google account ([email], "" = the main phone's) or Business switch: shown at once, sent,
+  /// and put back with the server's words when it refuses.
+  public func setPhone(_ number: String, email: String? = nil, business: Bool? = nil) async {
+    let key = Self.phoneKey(number)
+    guard !working.contains(key), let w = list?.connections.firstIndex(where: { $0.id == "whatsapp" }) else { return }
+    let before = list?.connections[w].phones
+    if let business, let p = before?.firstIndex(where: { $0.number == number }) { list?.connections[w].phones?[p].business = business }
+    errors[key] = nil
+    begin(key)
+    defer { end(key) }
+    do {
+      let phones = try await backend.setWhatsAppPhone(WhatsAppPhone.settingsBody(number: number, email: email, business: business))
+      if let i = list?.connections.firstIndex(where: { $0.id == "whatsapp" }) { list?.connections[i].phones = phones }
+    } catch {
+      if let i = list?.connections.firstIndex(where: { $0.id == "whatsapp" }) { list?.connections[i].phones = before }
+      errors[key] = ConnectProblem(error).message
     }
   }
 

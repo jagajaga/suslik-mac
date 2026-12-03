@@ -28,11 +28,13 @@ struct PhoneRoot: View {
     self.store = store
     let screen = PhoneLaunch.current.screen ?? ""
     _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") ? .meetings : .chats)
-    let connections = screen == "connections" || screen == "google-setup" || screen.hasPrefix("connections-module")
+    let connections = screen == "connections" || screen == "google-setup" || screen.hasPrefix("connections-module") || screen == "connections-phones"
     // The captures' module sheets: one of his own modules that stopped answering, with Restart, and one that leaks
     // processes, with its resources, history and a fix waiting (feature: connect.extensions).
     if screen == "connections-module" { ConnectionFocus.shared.id = "reading-list" }
     if screen == "connections-module-care" { ConnectionFocus.shared.id = "example" }
+    // WhatsApp's phones (feature: connect.whatsapp): the page scrolled to them.
+    if screen == "connections-phones" { ConnectionFocus.shared.id = ConnectionsSettings.phonesAnchor }
     // The captures' Secrets (feature: settings.secrets): "secrets" its list, "secrets-<page>" a page, "secrets-key" API
     // Keys with a key's Set sheet open, as its link opens it.
     let secrets = screen.hasPrefix("secrets") ? SettingsRequest(page: screen == "secrets-key" ? "secrets-key-DEEPSEEK_API_KEY" : screen) : nil

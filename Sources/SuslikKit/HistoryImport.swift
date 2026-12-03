@@ -71,6 +71,8 @@ public final class HistoryImportFlow {
   public let secrets: SecretsModel
   /// The source opened on (a connection's own row): no choice to make.
   @ObservationIgnored public let only: HistorySource?
+  /// Another WhatsApp phone's number (its row's Sign In…): straight to Google's sign-in for the account it backs up to.
+  @ObservationIgnored public let phone: String?
   /// The demo sets its Mac up for signed changes with this code by itself (the owner's Mac is, after its one-time
   /// set-up); nil in the app.
   @ObservationIgnored let demoSetUpCode: String?
@@ -80,9 +82,10 @@ public final class HistoryImportFlow {
   /// The pasted key, only while this Mac is being set up for the change that sets it.
   @ObservationIgnored private var pendingKey: String?
 
-  public init(connections: ConnectionsModel, secrets: SecretsModel, only: HistorySource? = nil, demoSetUpCode: String? = nil) {
-    self.connections = connections; self.secrets = secrets; self.only = only; self.demoSetUpCode = demoSetUpCode
-    if let only { chosen = [only]; screens = [] }
+  public init(connections: ConnectionsModel, secrets: SecretsModel, only: HistorySource? = nil, phone: String? = nil, demoSetUpCode: String? = nil) {
+    self.connections = connections; self.secrets = secrets; self.only = phone == nil ? only : .whatsapp; self.phone = phone
+    self.demoSetUpCode = demoSetUpCode
+    if let o = self.only { chosen = [o]; screens = [] }
   }
 
   /// Reads the connections (when the host has not) and ticks the sources signed in already; opened on one source, its
@@ -92,7 +95,9 @@ public final class HistoryImportFlow {
     if !preselected {
       preselected = true
       chosen.formUnion(HistorySource.allCases.filter { signedIn($0) || (history($0)?.on ?? false) })
-      if let only {
+      if phone != nil {
+        await signInPhone()
+      } else if let only {
         queue = signedIn(only) ? [] : [only]
         advance()
       }
@@ -306,12 +311,25 @@ public final class HistoryImportFlow {
     }
   }
 
-  /// Sign In Again, after Google's sign-in failed: back to the account (its fields kept).
+  /// Sign In Again, after Google's sign-in failed: back to the account (its fields kept); another phone's starts again.
   public func retryWhatsApp() {
     guard step == .whatsappGoogle else { return }
     clicks += 1
     connections.clearLogin("whatsapp")
-    show(.whatsappAccount)
+    if phone != nil { Task { await signInPhone() } } else { show(.whatsappAccount) }
+  }
+
+  /// Another WhatsApp phone: the sign-in to the account it backs up to (the server knows which), then Google's page.
+  /// A refusal (its backup key not set) is the connections model's error, shown on this step.
+  public func signInPhone() async {
+    guard let phone, !working else { return }
+    if step != .whatsappGoogle { show(.whatsappGoogle) }
+    googlePage = nil
+    working = true
+    defer { working = false }
+    guard await connections.start("whatsapp", WhatsAppPhone.signInBody(number: phone)) != nil,
+          let l = await connections.page("whatsapp"), !l.finished else { return }
+    googlePage = l.url?.host() == "accounts.google.com" ? l.url : WhatsAppSignIn.setupURL
   }
 
   // MARK: closing

@@ -35,6 +35,8 @@ public struct ConnectionsSettings: View {
         // A Memory source's sheet asks for its sign-in's row (feature: memory.sources): scrolled to once the list is in.
         .onChange(of: model.list?.connections.map(\.id), initial: true) { _, _ in show(ConnectionFocus.shared.id, proxy) }
         .onChange(of: model.list?.more?.connectors.map(\.id)) { _, _ in show(ConnectionFocus.shared.id, proxy) }
+        // WhatsApp's phones come with the server's list (the catalog drawn first has none).
+        .onChange(of: model.list?["whatsapp"]?.phones?.count) { _, _ in show(ConnectionFocus.shared.id, proxy) }
         .onChange(of: ConnectionFocus.shared.id) { _, id in show(id, proxy) }
     }
     .task(id: model.round) { await model.poll() }
@@ -49,10 +51,14 @@ public struct ConnectionsSettings: View {
       linked = .connector(id)
       return
     }
-    guard let id, model.list?[id] != nil else { return }
+    let phones = id == Self.phonesAnchor && model.list?["whatsapp"]?.phones?.isEmpty == false
+    guard let id, model.list?[id] != nil || phones else { return }
     ConnectionFocus.shared.id = nil
-    DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+    DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: phones ? .top : .center) } }
   }
+
+  /// WhatsApp's phones, for ConnectionFocus (the captures open the page there).
+  public static let phonesAnchor = "whatsapp-phones"
 
   private var form: some View {
     Form {
@@ -77,6 +83,9 @@ public struct ConnectionsSettings: View {
           Text("Each sign-in goes straight to your server. This Mac keeps no password, code or token.")
             .font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("accounts footer")
         }
+        // feature: connect.whatsapp
+        // Each WhatsApp phone: only from a server that lists them (`phones`).
+        if let phones = list["whatsapp"]?.phones, !phones.isEmpty { WhatsAppPhonesSection(model: model, phones: phones) }
         Section {
           ForEach(switches) { c in ConnectionRow(connection: c, model: model, open: { sheet = $0 }).id(c.id) }
         } header: {
@@ -438,4 +447,139 @@ struct ConnectOfflineNote: View {
       }
     }
   }
+}
+
+// MARK: - WhatsApp phones
+
+// feature: connect.whatsapp
+/// Connections ▸ WhatsApp's phones (`phones`), one row each, named by the last four digits of its number: the Google
+/// account its backup goes to and the WhatsApp Business switch; another phone also its sign-in to that account (the
+/// WhatsApp sign-in's own sheet, for this phone) and its backup key, opened where it is set (Settings ▸ Secrets).
+struct WhatsAppPhonesSection: View {
+  let model: ConnectionsModel
+  let phones: [WhatsAppPhone]
+  @State private var signingIn: WhatsAppPhone?
+
+  var body: some View {
+    Section {
+      ForEach(Array(phones.enumerated()), id: \.element.id) { i, p in
+        WhatsAppPhoneRow(phone: p, model: model) { signingIn = p }
+          .id(i == 0 ? ConnectionsSettings.phonesAnchor : p.number)
+      }
+      .sheet(item: $signingIn) { p in
+        HistoryImportSheet(model: model, only: .whatsapp, phone: p.number, polls: false) { signingIn = nil; Task { await model.load() } }
+      }
+    } header: {
+      Text("WhatsApp Phones")
+    } footer: {
+      Text("Each phone backs up to its own Google account or to the main phone's. Changes count from the next import.")
+        .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("phones footer")
+    }
+  }
+}
+
+/// One WhatsApp phone: its last four digits, signed in or not, Sign In…, its Google account (Edit…), the Business
+/// switch and its backup key. The main phone: its account and the switch only (its sign-in and key are the WhatsApp
+/// row's).
+struct WhatsAppPhoneRow: View {
+  let phone: WhatsAppPhone
+  let model: ConnectionsModel
+  let signIn: () -> Void
+  @State private var editing = false
+  @State private var email = ""
+  @Environment(\.openSecret) private var openSecret
+
+  private var p: WhatsAppPhone { phone }
+  private var call: String { ConnectionsModel.phoneKey(p.number) }
+  private var busy: Bool { model.working.contains(call) }
+  private var signInRunning: Bool { model.login("whatsapp").map { !$0.finished } ?? false }
+
+  var body: some View {
+    ConnectorRowLayout(symbol: "iphone", title: Self.title(p), badge: p.first ? nil : Self.badge(p), probe: "phone \(p.last4)") {
+      if !p.first {
+        Button(p.signedIn ? String(localized: "Sign In Again…") : String(localized: "Sign In…")) { signIn() }
+          .disabled(!model.known || model.offline || signInRunning || busy)
+      }
+    } below: {
+      account
+      HStack(alignment: .center, spacing: 8) {
+        Text("WhatsApp Business").font(.callout).contrastProbe("phone \(p.last4) business")
+        Spacer(minLength: 8)
+        if busy { ProgressView().controlSize(.small) }
+        Toggle("WhatsApp Business", isOn: Binding(get: { p.business }, set: { on in Task { await model.setPhone(p.number, business: on) } }))
+          .labelsHidden().toggleStyle(.switch).disabled(!model.known || model.offline || busy)
+      }
+      if !p.first { backupKey }
+      if let e = model.errors[call] {
+        Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
+    }
+  }
+
+  /// The Google account its backup goes to; another phone's can be changed, or set back to the main phone's.
+  @ViewBuilder private var account: some View {
+    if editing {
+      TextField("Google account of the backup", text: $email).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+        .textContentType(.emailAddress)
+        .onSubmit { save(email) }
+      HStack(spacing: 8) {
+        Button("Save") { save(email) }.disabled(!ConnectFormat.validEmail(email) || busy)
+        Button("Same as Main Phone") { save("") }.disabled(busy || !p.ownEmail)
+        Spacer(minLength: 0)
+        Button("Cancel") { editing = false }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    } else {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Text(Self.accountWords(p)).font(.callout).foregroundStyle(SecretsBadge.quietText)
+          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("phone \(p.last4) account")
+        Spacer(minLength: 8)
+        if !p.first {
+          Button("Edit…") { email = p.ownEmail ? p.email : ""; editing = true }.disabled(!model.known || model.offline || busy)
+        }
+      }
+    }
+  }
+
+  /// Its backup key: set (its own, or the main phone's), or not; its page in Settings ▸ Secrets.
+  private var backupKey: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text("Backup key").font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("phone \(p.last4) key label")
+      SecretsBadge(text: Self.keyWords(p), tone: Self.keyTone(p), probe: "phone \(p.last4) key")
+      Spacer(minLength: 8)
+      if !p.key.isEmpty {
+        Button(p.ownKey ? String(localized: "Change…") : String(localized: "Set…")) { openSecret?(p.key) }
+          .help(String(localized: "Opens Settings ▸ Secrets ▸ API Keys"))
+      }
+    }
+  }
+
+  private func save(_ value: String) {
+    guard value.isEmpty || ConnectFormat.validEmail(value) else { return }
+    editing = false
+    Task { await model.setPhone(p.number, email: value) }
+  }
+
+  /// "Phone ending in 0456"; the main phone says so.
+  static func title(_ p: WhatsAppPhone) -> String {
+    p.first ? String(localized: "Main phone ending in \(p.last4)") : String(localized: "Phone ending in \(p.last4)")
+  }
+
+  static func badge(_ p: WhatsAppPhone) -> (text: String, tone: SecretsBadge.Tone) {
+    p.signedIn ? (String(localized: "Signed in"), .good) : (String(localized: "Not signed in"), .warn)
+  }
+
+  /// Where its backup goes: its own account, or the main phone's.
+  static func accountWords(_ p: WhatsAppPhone) -> String {
+    if !p.first && !p.ownEmail { return String(localized: "Google account: same as main phone") }
+    return p.email.isEmpty ? String(localized: "Google account: not set yet") : String(localized: "Google account: \(p.email)")
+  }
+
+  /// Its own key, or none of its own: then the main phone's is tried (as Android says it).
+  static func keyWords(_ p: WhatsAppPhone) -> String {
+    p.ownKey ? String(localized: "Its own") : String(localized: "Not set · the main phone's key is tried")
+  }
+
+  /// Its own: good; none of its own, the main phone's set: quiet; no key at all: a warning.
+  static func keyTone(_ p: WhatsAppPhone) -> SecretsBadge.Tone { p.ownKey ? .good : p.keySet ? .off : .warn }
 }

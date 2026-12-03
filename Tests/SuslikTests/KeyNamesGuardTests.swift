@@ -25,6 +25,18 @@ import Testing
       if let l = m.login(c.id) { shown.append(l.message) }
       if let h = c.history { shown += [h.message, HistoryBadge.badge(h).text] }
     }
+    // WhatsApp's phones (feature: connect.whatsapp): each row's words, and another phone's refused sign-in.
+    for p in list["whatsapp"]?.phones ?? [] {
+      shown += [WhatsAppPhoneRow.title(p), WhatsAppPhoneRow.badge(p).text, WhatsAppPhoneRow.accountWords(p), WhatsAppPhoneRow.keyWords(p)]
+    }
+    #expect(list["whatsapp"]?.phones?.count == 3)
+    // A phone without its own key says the main phone's is tried, as Android does; orange only when there is none.
+    let shared = WhatsAppPhone(number: "447700900789", keySet: true), none = WhatsAppPhone(number: "447700900789")
+    #expect(WhatsAppPhoneRow.keyWords(shared) == "Not set · the main phone's key is tried" && WhatsAppPhoneRow.keyWords(none) == WhatsAppPhoneRow.keyWords(shared))
+    #expect(WhatsAppPhoneRow.keyTone(shared) == .off && WhatsAppPhoneRow.keyTone(none) == .warn)
+    #expect(WhatsAppPhoneRow.keyWords(WhatsAppPhone(number: "447700900456", keySet: true, ownKey: true)) == "Its own")
+    _ = await m.start("whatsapp", WhatsAppPhone.signInBody(number: "447700900789"))
+    shown += m.errors.values
     await m.setModule("whatsapp", on: true)
     await m.setModule("meetings", on: true)
     _ = await m.start("whatsapp", ["email": "alex@example.com", "numbers": "447700900123"])

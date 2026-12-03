@@ -67,6 +67,14 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "TG_API_ID", description: "MODULE telegram — your own Telegram application, for the backup (my.telegram.org → API development tools).", set: false),
       Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64 digits that unlock your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ Use 64-digit key).",
           set: false, hint: "64 digits", pattern: "^[0-9]{64}$"),
+      // feature: connect.whatsapp
+      // Each further WhatsApp phone's own backup key (DemoConnections' phones), by its number's last four digits.
+      Key(key: "WHATSAPP_DECRYPTION_KEY_447700900456", label: "WhatsApp backup key (+0456)",
+          description: "MODULE whatsapp — the 64 digits that unlock the backup of your WhatsApp number ending in 0456.", set: true, last4: "3307",
+          hint: "64 digits", pattern: "^[0-9]{64}$"),
+      Key(key: "WHATSAPP_DECRYPTION_KEY_447700900789", label: "WhatsApp backup key (+0789)",
+          description: "MODULE whatsapp — the 64 digits that unlock the backup of your WhatsApp number ending in 0789.", set: false,
+          hint: "64 digits", pattern: "^[0-9]{64}$"),
       Key(key: "TEST_DUMMY_KEY", label: "Test key", description: "A throwaway key for trying changes: saving it restarts nothing.", set: false, restarts: false),
       Key(key: "GOOGLE_OAUTH_CLIENT_ID", description: "GOOGLE OAUTH — the OAuth client of your Google Cloud project.", set: true, last4: ".com",
           hint: "the OAuth client's Client ID: ends with .apps.googleusercontent.com", pattern: "^.+\\.apps\\.googleusercontent\\.com$"),

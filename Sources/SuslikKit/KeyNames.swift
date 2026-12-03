@@ -32,12 +32,14 @@ public enum KeyNames {
     return words(key)
   }
 
-  /// Google's and Slack's keys of one account or workspace.
+  /// Google's and Slack's keys of one account or workspace, and another WhatsApp phone's backup key.
   private static let perAccount: [(String, @Sendable (String) -> String)] = [
     ("GOOGLE_REFRESH_TOKEN_", { String(localized: "Google token of «\($0)»") }),
     ("SLACK_USER_TOKEN_", { String(localized: "Slack «\($0)» User OAuth Token") }),
     ("SLACK_CLIENT_ID_", { String(localized: "Slack «\($0)» Client ID") }),
     ("SLACK_CLIENT_SECRET_", { String(localized: "Slack «\($0)» Client Secret") }),
+    // Another WhatsApp phone's backup key, by its number's last four digits only (as the server labels it).
+    ("WHATSAPP_DECRYPTION_KEY_", { String(localized: "WhatsApp backup key (+\(String($0.suffix(4))))") }),
   ]
 
   /// "MODULE whatsapp — the 64-character key of your backup (WhatsApp ▸ …)." → "The 64-character key of your backup":

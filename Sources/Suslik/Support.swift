@@ -819,6 +819,16 @@ enum Screenshots {
       await capture(to: "\(dir)/\(name).png", target: sw)
       pageProbe.measure("\(dir)/\(name).png", window: sw, as: name)
     }
+    // WhatsApp's phones (feature: connect.whatsapp): the page scrolled to them, at both sizes.
+    ConnectionFocus.shared.id = ConnectionsSettings.phonesAnchor
+    for size in [CGSize(width: 640, height: 640), CGSize(width: 900, height: 900)] {
+      sw.setContentSize(size)
+      ConnectionFocus.shared.id = ConnectionsSettings.phonesAnchor
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      let name = "90-connections-phones-\(look)-\(Int(size.width))x\(Int(size.height))"
+      await capture(to: "\(dir)/\(name).png", target: sw)
+      pageProbe.measure("\(dir)/\(name).png", window: sw, as: name)
+    }
     sw.setContentSize(CGSize(width: 640, height: 640))
     // Each sheet as the page opens it, in a window of its own (a sheet's window is drawn with its parent's otherwise).
     // As a sheet looks: no title bar over it (a titled window with its bar see-through and empty, so it can be key).
@@ -850,6 +860,9 @@ enum Screenshots {
     await sheet("google", GoogleSetupSheet(connections: await loaded()) { _ in })
     // Telegram's and WhatsApp's rows open Import My History on their source (captureImport has every step).
     await sheet("whatsapp", HistoryImportSheet(model: await loaded(), only: .whatsapp, polls: false, close: {}))
+    // Another WhatsApp phone's Sign In…: straight to Google's page for the account it backs up to.
+    await sheet("whatsapp-phone", HistoryImportSheet(model: await loaded(), only: .whatsapp, phone: "447700900456", polls: false, close: {}))
+    await demo.showConnectLogin("whatsapp", "none")
     await demo.showConnectLogin("telegram", "qr")
     await sheet("telegram-qr", HistoryImportSheet(model: await loaded(), only: .telegram, polls: false, close: {}))
     await demo.showConnectLogin("telegram", "password")

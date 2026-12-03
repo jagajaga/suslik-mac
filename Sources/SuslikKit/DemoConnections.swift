@@ -37,7 +37,28 @@ public struct DemoConnections: Sendable {
     var polls = 2
     /// google: the consent page's state; whatsapp: the email; bot: the bot's name; google: the label.
     var note = ""
+    /// whatsapp: another phone's sign-in, by its number.
+    var number: String?
   }
+
+  // feature: connect.whatsapp
+  /// One of his WhatsApp phones (`phones`): the first is the main one. Numbers from the range kept for drama, never a
+  /// real one's.
+  struct Phone: Sendable {
+    var number: String
+    var email: String
+    var ownEmail = false
+    var signedIn = false
+    var business = false
+  }
+
+  /// The main phone; a second with its own Google account, signed in, a Business number with its own backup key; a third
+  /// backing up to the main phone's account, not signed in, its key not set.
+  var phones: [Phone] = [
+    Phone(number: "447700900123", email: "alex@example.com"),
+    Phone(number: "447700900456", email: "alex.shop@example.com", ownEmail: true, signedIn: true, business: true),
+    Phone(number: "447700900789", email: "alex@example.com"),
+  ]
 
   var items: [Item]
   var logins: [String: Login] = [:]
@@ -155,6 +176,8 @@ public struct DemoConnections: Sendable {
       l.state = "waiting"; l.message = "Linking your Google account…"; l.at = t; l.url = nil; l.polls = 2
       logins["google"] = l
       return json(login("google", l))
+    case ("POST", 2, "whatsapp") where rest[1] == "phone":
+      return json(try phone(b, missing))
     case ("POST", 2, "whatsapp") where rest[1] == "token":
       guard var l = logins["whatsapp"], l.state == "open_url" else { throw err(409, "wrong_state", "This sign-in is not waiting for a token") }
       guard (b["token"] as? String)?.isEmpty == false else { throw err(400, "bad_request", "No token") }
@@ -225,6 +248,41 @@ public struct DemoConnections: Sendable {
     }
   }
 
+  // MARK: WhatsApp phones
+
+  /// A phone's backup key: the first phone's is the shared one, another's is by its number.
+  static func phoneKey(_ p: Phone, first: Bool) -> String { first ? "WHATSAPP_DECRYPTION_KEY" : "WHATSAPP_DECRYPTION_KEY_" + p.number }
+
+  func phonesList(_ missing: (String) -> Bool) -> [[String: Any]] {
+    let shared = !missing("WHATSAPP_DECRYPTION_KEY")
+    return phones.enumerated().map { i, p in
+      let key = Self.phoneKey(p, first: i == 0), own = i > 0 && !missing(key)
+      let email = i == 0 || p.ownEmail ? p.email : phones[0].email
+      return ["number": p.number, "last4": String(p.number.suffix(4)), "first": i == 0, "email": email, "ownEmail": i > 0 && p.ownEmail,
+              "signedIn": p.signedIn, "business": p.business, "key": key, "keySet": own || shared, "ownKey": own]
+    }
+  }
+
+  /// `POST …/whatsapp/phone { number, email?, business? }`, checked as the server checks it.
+  mutating func phone(_ b: [String: Any], _ missing: (String) -> Bool) throws -> [String: Any] {
+    guard let n = (b["number"] as? String).map({ $0.hasPrefix("+") ? String($0.dropFirst()) : $0 }),
+          ConnectFormat.matches(n, WhatsAppPhone.numberPattern) else { throw err(400, "bad_request", "number is the phone's digits") }
+    guard let i = phones.firstIndex(where: { $0.number == n }) else { throw err(404, "unknown", "No such WhatsApp number") }
+    if let e = b["email"] {
+      guard let email = e as? String, email.isEmpty || ConnectFormat.validEmail(email) else { throw err(400, "bad_request", "That is not an email address") }
+      guard i > 0 || !email.isEmpty else { throw err(400, "bad_request", "The main phone's account is the WhatsApp sign-in's") }
+      if email.isEmpty { phones[i].ownEmail = false; phones[i].email = phones[0].email } else {
+        if email != phones[i].email { phones[i].signedIn = false }
+        phones[i].email = email; phones[i].ownEmail = i > 0
+      }
+    }
+    if let v = b["business"] {
+      guard let business = v as? Bool else { throw err(400, "bad_request", "business is true or false") }
+      phones[i].business = business
+    }
+    return ["phones": phonesList(missing)]
+  }
+
   // MARK: The list
 
   /// The keys the modules switched on need: what a set-up server marks required (with a Claude subscription, nothing
@@ -252,7 +310,7 @@ public struct DemoConnections: Sendable {
     let labels = needs.map { KeyNames.catalog[$0] ?? "key" }
     if !needs.isEmpty && state != "connected" { state = "needs_keys"; detail = "Needs the " + labels.joined(separator: " and the ") }
     else if state == "needs_keys" { state = i.module == nil || i.on ? "ready" : "off"; detail = state == "off" ? "Off" : "Ready to connect" }
-    return [
+    var out: [String: Any] = [
       "id": i.id, "title": i.title, "blurb": i.blurb, "kind": i.kind, "state": state, "detail": detail, "needs": needs,
       "needsKeys": zip(needs, labels).map { ["key": $0, "label": $1] },
       "module": i.module.map { ["name": $0, "on": i.on] as [String: Any] } as Any? ?? NSNull(),
@@ -260,6 +318,8 @@ public struct DemoConnections: Sendable {
       "login": logins[i.id].map { login(i.id, $0) } as Any? ?? NSNull(),
       "history": history(i, state) as Any? ?? NSNull(),
     ]
+    if i.id == "whatsapp" { out["phones"] = phonesList(missing) }
+    return out
   }
 
   /// As the server derives it: the import's own state once one ran, else done when connected, connecting while a
@@ -313,6 +373,20 @@ public struct DemoConnections: Sendable {
 
   mutating func start(_ id: String, _ b: [String: Any], _ missing: (String) -> Bool, _ t: TimeInterval) throws -> [String: Any] {
     guard let i = index(id) else { throw err(404, "unknown", "No such connection") }
+    // Another WhatsApp phone: its own key, or the shared one.
+    if id == "whatsapp", let n = b["number"] as? String {
+      guard let p = phones.firstIndex(where: { $0.number == n }), p > 0 else { throw err(400, "bad_request", "Not one of the other WhatsApp numbers") }
+      let key = Self.phoneKey(phones[p], first: false)
+      if missing(key) && missing("WHATSAPP_DECRYPTION_KEY") {
+        throw err(400, "needs_keys", "Set the WhatsApp backup key (+\(phones[p].number.suffix(4))) first (Settings ▸ Secrets)", ["needs": [key]])
+      }
+      if let e = b["email"] as? String, ConnectFormat.validEmail(e) { phones[p].email = e; phones[p].ownEmail = true }
+      let email = phones[p].ownEmail ? phones[p].email : phones[0].email
+      let l = Login(state: "open_url", message: "Sign in to \(email) in the window that opens.", at: t, url: WhatsAppSignIn.setupURL.absoluteString,
+                    note: email, number: n)
+      logins[id] = l
+      return login(id, l)
+    }
     let needs = needs(items[i], missing)
     if !needs.isEmpty { throw err(400, "needs_keys", "Set the \(needs.map { KeyNames.catalog[$0] ?? "key" }.joined(separator: " and the ")) first (Settings ▸ Secrets)", ["needs": needs]) }
     var l: Login
@@ -399,6 +473,11 @@ public struct DemoConnections: Sendable {
         l.message = google.testing
           ? "Connected: \(items[i].accounts.last?["email"] ?? label). Google ends this link in 7 days because your Google app is still in Testing: publish it (Audience ▸ Publish app), then link this account again."
           : "Connected: \(items[i].accounts.last?["email"] ?? label)"
+      case "whatsapp" where l.number != nil:
+        // Another phone: signed in to its account; the connection stays as it was.
+        if let p = phones.firstIndex(where: { $0.number == l.number }) { phones[p].signedIn = true }
+        l.message = "Signed in: \(l.note). This phone's chats come with the next import"
+        return
       case "whatsapp":
         items[i].accounts = [["label": "", "email": l.note]]
         items[i].detail = "Connected: \(l.note)"
