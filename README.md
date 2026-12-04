@@ -139,7 +139,8 @@ overview's `only: ["keys"]`). `--demo --captures connections` takes the pictures
 
 GPL. This repository's own code is GPL-2.0-or-later; the app links Telegram's GPL-2.0 UI kit (`Vendor/TelegramUI`), so
 the app as built is distributed under GPL-2.0-only. Full text in [LICENSE](LICENSE); vendored components and their
-licences (Sparkle: MIT) in [NOTICE](NOTICE).
+licences (Sparkle: MIT) in [NOTICE](NOTICE). Suslik's picture (`Resources/suslik-avatar.jpg` and the app icons made
+from it) is not GPL: the owner's photograph of himself, all rights reserved, used with permission (NOTICE).
 
 ## CI, publishing, signing and notarization (the author's setup)
 

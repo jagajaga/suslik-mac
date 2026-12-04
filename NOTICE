@@ -12,6 +12,19 @@ License version 2 (no "or later" grant is stated upstream). The app as built and
 covered by the GNU General Public License version 2: SPDX-License-Identifier: GPL-2.0-only. The full text
 is in LICENSE.
 
+The picture of Suslik
+---------------------
+
+Resources/suslik-avatar.jpg, and the icons made from it (Resources/AppIcon.icns,
+iOS/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png), are not covered by the GNU General Public
+License or any other licence in this repository: (C) Arseniy Seroka, all rights reserved; used with
+permission. The person shown in the photograph is the owner himself, Arseniy Seroka, the author who
+publishes this repository. He is its subject as well as its rights holder, and he publishes it here
+himself. He allows it to be used in Suslik's own pages and apps as distributed from this repository. No
+other permission is granted: to use the picture anywhere else, or in a changed or forked product under its
+own name, ask the owner first, or replace it. The same record is kept in jagajaga/suslik (REUSE.toml,
+LICENSES/LicenseRef-Suslik-photo.txt).
+
 Third-party components
 ----------------------
 
