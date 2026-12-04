@@ -1,6 +1,6 @@
 name: Build
-# Tests, the app bundle (Developer ID signed, notarized and stapled from the suslik-mac signing keychain,
-# scripts/notarize.sh), screenshots and the stress run, on the Mac builder suslik-mac. The capture runs happen in the Mac's logged-in screen
+# Tests, the app bundle (Developer ID signed, notarized and stapled from the Mac builder's signing keychain,
+# scripts/notarize.sh), screenshots and the stress run, on the Mac builder. The capture runs happen in the Mac's logged-in screen
 # session (scripts/screen-session.sh; why in looks.yml).
 on:
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
         run: scripts/ci-test.sh 3
       - name: Bundle
         run: scripts/bundle.sh
-      - name: Developer ID signature and notarization (the suslik-mac keychain, scripts/notarize.sh)
+      - name: Developer ID signature and notarization (the Mac builder's keychain, scripts/notarize.sh)
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: scripts/notarize.sh out/Suslik.app
@@ -53,7 +53,7 @@ jobs:
       - name: Crash reports
         if: always()
         run: |
-          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: suslik-mac has two runners
+          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: the Mac builder has two runners
           mkdir -p out/screenshots/crashes
           # This job's reports: newer than its start, of the app in this checkout (not the other runner's).
           for r in $(sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Suslik*' -newer "$RUNNER_TEMP/started" 2>/dev/null); do

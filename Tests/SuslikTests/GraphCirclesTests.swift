@@ -293,7 +293,7 @@ import SuslikUI
     #expect(g.circles.value?.answer.groups.first { $0.key == key }.map { ($0.label, $0.nameSource) } ?? ("", nil) == ("Film club crew (F-5)", "generated"))
     // Each rename refetched the circles. The first refetch, asked while the name was "Film crew", may land after the
     // second rename (its layout started first, or waited for a busy core): it must not put "Film crew" back, not
-    // even until the second refetch lands (it did, and a check 0.3 s later saw it when suslik-mac was busy).
+    // even until the second refetch lands (it did, and a check 0.3 s later saw it when the Mac builder was busy).
     #expect(g.refetches.count == 2)
     let label = { g.circles.value?.answer.groups.first { $0.key == key }?.label ?? "-" }
     let landed = Landed()

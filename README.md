@@ -14,7 +14,7 @@ other servers yet.
 ## The iPhone app
 
 The iPhone app is in `iOS/` and shares the Mac app's code: its logic (`Sources/SuslikKit`) and its screens
-(`Sources/SuslikUI`, SwiftUI for both). How it is built, shared, tested on suslik-mac's simulators and what it still lacks
+(`Sources/SuslikUI`, SwiftUI for both). How it is built, shared, tested on the Mac builder's simulators and what it still lacks
 next to the Android app: [iOS/README.md](iOS/README.md).
 
 ## Build and try it with `--demo`
@@ -144,8 +144,8 @@ from it) is not GPL: the owner's photograph of himself, all rights reserved, use
 
 ## CI, publishing, signing and notarization (the author's setup)
 
-CI runs only on self-hosted runners on the project's Mac builder (label `suslik-mac`), never on GitHub-hosted ones, and
-never for a fork's pull request; `ci.yml`'s job **CI verdict** is the one check a merge waits for. How `main` is
+CI runs only on self-hosted runners on the project's Mac builder (labels `suslik-light`, `suslik-pr`, `suslik-main`),
+never on GitHub-hosted ones, and never for a fork's pull request; `ci.yml`'s job **CI verdict** is the one check a merge waits for. How `main` is
 published as a Sparkle update, the signing and notarization secrets, and the runners are in
 [docs/PUBLISHING.md](docs/PUBLISHING.md). `local-setup.yml` runs [Run Suslik on This Mac](#run-suslik-on-this-mac)
 end to end, on demand only; its secrets, `E2E_AI_PROVIDER` and its Tailscale naming are in the same document.

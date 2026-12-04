@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Archives the iPhone app, signs it for the App Store and uploads it to TestFlight, from the signing setup on this Mac.
 #
-#   scripts/ios-testflight.sh [BUILD_NUMBER]        (on suslik-mac; ios-testflight.yml runs it)
+#   scripts/ios-testflight.sh [BUILD_NUMBER]        (on the Mac builder; ios-testflight.yml runs it)
 #
 # Reads, on this Mac only (mode 600, never in the repo or in GitHub):
 #   ~/.suslik-signing/asc.env (or $ASC_ENV)          ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8), APPLE_TEAM_ID

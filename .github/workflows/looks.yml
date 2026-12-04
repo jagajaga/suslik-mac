@@ -1,5 +1,5 @@
 name: Looks
-# Screenshots and the stress run on the Mac builder suslik-mac (tests: ci.yml): the app is bundled once, then one job per
+# Screenshots and the stress run on the Mac builder (tests: ci.yml): the app is bundled once, then one job per
 # look, window size and language captures its own set (scripts/looks.sh: red unless every capture was taken) and, at
 # 900x640, swaps chats and panels hundreds of times. The runner is a launchd daemon; the app runs in the Mac's logged-in
 # screen session (scripts/screen-session.sh), on a Retina display of its own (CaptureDisplay), and takes pictures of its
@@ -117,7 +117,7 @@ jobs:
       - name: Crash reports
         if: always()
         run: |
-          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: suslik-mac has two runners
+          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: the Mac builder has two runners
           mkdir -p out/screenshots/crashes
           # This job's reports: newer than its start, of the app in this checkout (not the other runner's).
           for r in $(sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Suslik*' -newer "$RUNNER_TEMP/started" 2>/dev/null); do

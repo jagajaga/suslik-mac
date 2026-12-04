@@ -27,7 +27,7 @@ named in `Sources/`, `Resources/`, `scripts/` or `.github/`.
 ## Updates
 
 Sparkle 2 (Suslik ▸ Check for Updates…, Settings ▸ General ▸ Updates). Every push to `main` is published by
-`.github/workflows/ci.yml` on the self-hosted runners on `suslik-mac`, once its tests pass: `scripts/publish.sh` zips the bundle, signs the zip
+`.github/workflows/ci.yml` on the self-hosted runners on the Mac builder, once its tests pass: `scripts/publish.sh` zips the bundle, signs the zip
 with the EdDSA key (its public half is `SUPublicEDKey` in `scripts/bundle.sh`) and uploads it to the gateway
 (`SUSLIK_PUBLISH_TOKEN` secret), which lists the newest five in `/app/mac/appcast.xml`. The build number
 (`CFBundleVersion`, what Sparkle compares) is the commit's UTC time, `YYYYMMDDhhmmss`; the version shown is one patch
@@ -51,13 +51,13 @@ app open for days never got, so an install could stay on an old build while late
 
 ## Runners
 
-Mac work runs only on the self-hosted runners on `suslik-mac`, the Mac builder (one Mac, several runners, all launchd
+Mac work runs only on the self-hosted runners on the Mac builder (one Mac, several runners, all launchd
 daemons of one account, set up by `scripts/runner/setup.sh`):
 
 | Label | Runners | What runs there |
 | --- | --- | --- |
 | `suslik-light` | two | `ci.yml`'s plan, guards, publishing and verdict: nothing that compiles, so they never wait behind a build |
-| `suslik-pr` (and `suslik-mac`) | `suslik-mac`, `suslik-pr-2` | pull requests' builds and tests, the nightly iPhone run and the manual workflows; at nice 10 |
+| `suslik-pr` (and `suslik-mac`) | two | pull requests' builds and tests, the nightly iPhone run and the manual workflows; at nice 10 |
 | `suslik-main` | two | the release builds (every pull request's, signed and notarized, and main's own when it needs one) and main's tests |
 
 Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
@@ -73,7 +73,7 @@ window on a Retina display of its own (`--capture-display`) and takes pictures o
 screen-recording permission. Nothing on that screen waits for a click.
 
 `local-setup.yml` (Actions > Local setup; on demand only: no push, pull request or schedule trigger) runs "Run Suslik
-on This Mac" end to end on `suslik-mac`: `swift run SuslikCheck --local-setup` installs the runtime and a Colima VM (profile `suslik-e2e`, under
+on This Mac" end to end on the Mac builder: `swift run SuslikCheck --local-setup` installs the runtime and a Colima VM (profile `suslik-e2e`, under
 `$RUNNER_TEMP`), sets Suslik up through the app's own `LocalSetup`, pairs as the Mac, waits for a streamed chat reply,
 checks Tailscale's TLS key for the public name is inside the VM, and removes everything (also on a cancelled run; a last
 step deletes a leftover profile). The run's input `ai_provider` (job env `E2E_AI_PROVIDER`) picks the chat provider:
@@ -130,13 +130,13 @@ Every workflow, generated from its header comment and triggers by `scripts/docs_
 <!-- generated:workflows -->
 | Workflow | Triggers | What |
 |---|---|---|
-| `build.yml` | workflow_dispatch | Tests, the app bundle (Developer ID signed, notarized and stapled from the suslik-mac signing keychain, scripts/notarize.sh), screenshots and the stress run, on the Mac builder suslik-mac. |
+| `build.yml` | workflow_dispatch | Tests, the app bundle (Developer ID signed, notarized and stapled from the Mac builder's signing keychain, scripts/notarize.sh), screenshots and the stress run, on the Mac builder. |
 | `ci.yml` | push, pull_request, workflow_dispatch | Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to wait for). |
 | `crash-hunt.yml` | workflow_dispatch | Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the person and meeting panels, quick ask, the menu bar window) many times and keeps every … |
 | `ios-nightly.yml` | schedule, workflow_dispatch | Every night on main, and on demand on any branch: the iPhone app's unit tests on a simulator and its pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark, on the demo backend … |
-| `ios-testflight.yml` | workflow_dispatch | On demand: archives the iPhone app (iOS/) on suslik-mac, signs it for the App Store and uploads it to TestFlight (scripts/ios-testflight.sh). |
-| `local-setup.yml` | workflow_dispatch | "Run Suslik on this Mac" end to end on the Mac builder suslik-mac: the app's own LocalSetup installs the runtime and a Colima VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged … |
-| `looks.yml` | workflow_dispatch | Screenshots and the stress run on the Mac builder suslik-mac (tests: ci.yml): the app is bundled once, then one job per look, window size and language captures its own set (scripts/looks.sh: red unless … |
+| `ios-testflight.yml` | workflow_dispatch | On demand: archives the iPhone app (iOS/) on the Mac builder, signs it for the App Store and uploads it to TestFlight (scripts/ios-testflight.sh). |
+| `local-setup.yml` | workflow_dispatch | "Run Suslik on this Mac" end to end on the Mac builder: the app's own LocalSetup installs the runtime and a Colima VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged ephemeral … |
+| `looks.yml` | workflow_dispatch | Screenshots and the stress run on the Mac builder (tests: ci.yml): the app is bundled once, then one job per look, window size and language captures its own set (scripts/looks.sh: red unless every … |
 <!-- /generated:workflows -->
 
 ## Signing and notarization

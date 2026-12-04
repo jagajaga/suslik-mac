@@ -1,5 +1,5 @@
 name: Local setup
-# "Run Suslik on this Mac" end to end on the Mac builder suslik-mac: the app's own LocalSetup installs the runtime and a Colima
+# "Run Suslik on this Mac" end to end on the Mac builder: the app's own LocalSetup installs the runtime and a Colima
 # VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged ephemeral Tailscale key, pairs as this Mac, gets a
 # streamed chat reply, checks the TLS key is in the VM, and removes everything (Sources/SuslikCheck/LocalSetupCheck.swift).
 # On demand only (Actions > Local setup); needs the repository secrets named in docs/PUBLISHING.md.

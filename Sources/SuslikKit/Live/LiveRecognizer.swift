@@ -5,7 +5,7 @@ import Speech
 
 // feature: live.session
 /// On-device speech recognition of one channel in one language (macOS 26 SpeechAnalyzer). English and the other
-/// languages SpeechTranscriber has use it; Russian is not among them on macOS 26.7 (checked on suslik-mac, 2026-11-20),
+/// languages SpeechTranscriber has use it; Russian is not among them on macOS 26.7 (checked on the Mac builder, 2026-11-20),
 /// so it uses DictationTranscriber, the same framework's on-device dictation model, which has ru-RU. Nothing leaves
 /// the device: the sound is converted in memory and given to the analyzer. The Mac's calls and the iPhone's in-person
 /// meetings use it alike.

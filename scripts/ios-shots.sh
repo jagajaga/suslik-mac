@@ -3,7 +3,7 @@
 # Builds the iPhone app for the simulator, runs it on the demo backend on the smallest and the largest iPhone, and
 # saves a picture of each screen in light and dark, plus the time to first content of a cold start.
 #
-#   scripts/ios-shots.sh OUT_DIR            (on a Mac with Xcode and the iOS simulator runtime; CI: suslik-mac)
+#   scripts/ios-shots.sh OUT_DIR            (on a Mac with Xcode and the iOS simulator runtime; CI: the Mac builder)
 #
 # Env: IOS_DERIVED (build directory, default $OUT_DIR/../ios-derived), IOS_SCREENS (default: the list below),
 # IOS_DEVICES ("SE:<device type id> MAX:<device type id>"). Its simulators are its own, one per size and runner

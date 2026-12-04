@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""scripts/ci-changes.py: what a pull request's files run on suslik-mac.
+"""scripts/ci-changes.py: what a pull request's files run on the Mac builder.
   python3 scripts/test_ci_changes.py"""
 import importlib.util
 import os

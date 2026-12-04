@@ -2,12 +2,11 @@ name: CI
 # Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to
 # wait for).
 #
-# Every run: the guards, on the suslik-mac runners too (no GitHub-hosted runners while the repository is private): the
+# Every run: the guards, on the Mac runners too (no GitHub-hosted runners while the repository is private): the
 # workflow guard, no default server, gitleaks on the tree and the new commits, the feature registry, the documents
 # (scripts/docs_check.py).
-# Mac work runs only on the self-hosted runners on suslik-mac (one Mac, launchd
-# daemons), never on GitHub-hosted ones, and only for the owner's own branches: a fork's pull request never reaches
-# them (scripts/check_workflows.py). Three kinds of runner there (scripts/runner/setup.sh):
+# Mac work runs only on the self-hosted runners on the Mac builder (one Mac, launchd daemons), never on GitHub-hosted
+# ones, and only for the owner's own branches: a fork's pull request never reaches them (scripts/check_workflows.py). Three kinds of runner there (scripts/runner/setup.sh):
 #   suslik-light  the plan, the guards, publishing and the verdict: no compiler, so they never wait behind a build;
 #   suslik-pr     the builds and tests of pull requests (at a lower CPU priority);
 #   suslik-main   the release builds (every run's) and main's tests: a release never queues behind pull requests' tests.
@@ -126,7 +125,7 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git . --no-banner --redact --config .gitleaks.toml --log-opts="$range"
 
   test:
-    name: swift test (suslik-mac)
+    name: swift test (Mac)
     needs: changes
     # Main's runners for main, the pull requests' for the rest (the header).
     runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "suslik-main"]') || fromJSON('["self-hosted", "suslik-pr"]') }}
@@ -171,7 +170,7 @@ jobs:
   # must be up to date to merge) and builds its own only when not. On main's runners: with the pull requests' releases
   # built, main seldom needs them, and their release builds stay warm.
   bundle:
-    name: Suslik.app (suslik-mac)
+    name: Suslik.app (Mac)
     needs: changes
     runs-on: [self-hosted, suslik-main]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
@@ -266,7 +265,7 @@ jobs:
   # on a shared Mac). Main does not build it (its pull request did, and a main run holds up the next one until it
   # ends): ios-nightly.yml builds and tests main's every night, with the pictures.
   ios:
-    name: iPhone app (suslik-mac)
+    name: iPhone app (Mac)
     needs: changes
     runs-on: [self-hosted, suslik-pr]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).

@@ -6,9 +6,9 @@
 
 Prints `key=value` lines for $GITHUB_OUTPUT:
 
-    test     true/false   `swift test` on suslik-mac
-    bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on suslik-mac
-    ios      true/false   the iPhone app and its tests built for the simulator (scripts/ios-test.sh) on suslik-mac
+    test     true/false   `swift test` on the Mac builder
+    bundle   true/false   the release build and Suslik.app (scripts/bundle.sh) on the Mac builder
+    ios      true/false   the iPhone app and its tests built for the simulator (scripts/ios-test.sh) on the Mac builder
     ios_test true/false   ... and its unit tests run on a booted simulator
     ios_flows true/false  ... and its tapped flows (scripts/ios-flows.sh: a "Set the … key" opens that key) on the
                           smallest iPhone, light
@@ -225,7 +225,7 @@ def main(argv: list[str]) -> int:
     if a.summary:
         lines = why(changed, p) + ([""] + notes if notes else [])
         with open(a.summary, "a", encoding="utf-8") as f:
-            f.write("### What runs on suslik-mac\n\n" + "\n".join(lines) + "\n")
+            f.write("### What runs on the Mac builder\n\n" + "\n".join(lines) + "\n")
     return 0
 
 

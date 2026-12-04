@@ -1,7 +1,7 @@
 import AppKit
 
 /// `--capture-display` (with `--screenshot DIR`): a Retina display of the app's own for its capture run, gone when the
-/// app quits. CI's Mac (suslik-mac) has no monitor: its screen session runs on a 1920x1080 stand-in at 1x, so pictures
+/// app quits. CI's Mac has no monitor: its screen session runs on a 1920x1080 stand-in at 1x, so pictures
 /// taken there would be half the pixels of a MacBook's. This display is 1920x1200 points at 2x, the window is put on it,
 /// and the pictures are 2x as on the owner's Mac. CoreGraphics' virtual display (CGVirtualDisplay, what display tools
 /// use) is not public API: reached through the Objective-C runtime, and when it is missing the run goes on at the main

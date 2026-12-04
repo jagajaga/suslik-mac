@@ -2,7 +2,7 @@
 # Runs the built tests (swift build --build-tests first) in SHARDS processes at once.
 #   scripts/ci-test.sh [SHARDS]     default 3; SUSLIK_SCRATCH: the build directory (default .build)
 # Most of the app's tests run on the main actor, so one process runs them one at a time however many cores the Mac
-# has, and its serialized suites mostly wait (a page given 1.2 s to settle, 48 times): about 75 s on suslik-mac in one
+# has, and its serialized suites mostly wait (a page given 1.2 s to settle, 48 times): about 75 s on the Mac builder in one
 # process, with tests waiting seconds for the main thread. Three processes are three main threads.
 # The tests are dealt out longest first, by how long each took in this build directory's last run (durations.tsv,
 # kept with the build), each to the shard with the least time so far; a test not timed yet counts as 1 s. A

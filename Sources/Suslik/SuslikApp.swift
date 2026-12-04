@@ -19,7 +19,7 @@ struct LaunchOptions {
   /// sizes in one run (a short run on the owner's Mac). feature: graphs
   var captures: String?
   /// `--capture-display` (with `--screenshot DIR`): the run's window on a Retina display of its own (CaptureDisplay),
-  /// for a Mac without a monitor (CI's suslik-mac).
+  /// for a Mac without a monitor (CI's Mac builder).
   var captureDisplay = false
 
   static let current: LaunchOptions = {

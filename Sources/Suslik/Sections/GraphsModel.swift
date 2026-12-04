@@ -100,7 +100,7 @@ final class GraphsModel {
   /// The newest request of each canvas (circles, person, intro, meetings): only its answer is shown. Two loads of the
   /// same canvas can be in flight at once (a rename refetches the circles; renaming again refetches again) and the
   /// older one can land last: its layout started first but had more to lay out, or waited for a busy core. It then
-  /// put back the name the second rename had just changed (renamingACircle, red when two test runs shared suslik-mac).
+  /// put back the name the second rename had just changed (renamingACircle, red when two test runs shared the Mac builder).
   @ObservationIgnored private var newestLoad: [AnyKeyPath: Int] = [:]
   /// The refetches renames started (a test waits for them to land).
   @ObservationIgnored var refetches: [Task<Void, Never>] = []
@@ -425,7 +425,7 @@ final class GraphsModel {
       if let laid = circles.value { circles.value = LaidOut(answer: laid.answer.renamed(n), layout: laid.layout) }
       // Every circles load in flight was asked before this name: none of them may show its answer now. The refetch
       // below takes its ticket only when its task runs, so under load the previous rename's refetch could land first
-      // and put the old name back (renamingACircle, red on a busy suslik-mac).
+      // and put the old name back (renamingACircle, red on a busy Mac builder).
       newestLoad[\GraphsModel.circles, default: 0] += 1
       // The gateway names every answer as it serves it: a fresh one says the same, and anything else that changed.
       refetches = Array(refetches.suffix(7)) + [Task { await load(.circles, force: true) }]

@@ -14,7 +14,7 @@ permissions:
   contents: read
 jobs:
   ios:
-    name: iPhone app, simulator tests and pictures (suslik-mac)
+    name: iPhone app, simulator tests and pictures (Mac)
     runs-on: [self-hosted, suslik-pr]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)

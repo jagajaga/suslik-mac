@@ -1,8 +1,8 @@
 name: iPhone TestFlight
-# On demand: archives the iPhone app (iOS/) on suslik-mac, signs it for the App Store and uploads it to TestFlight
+# On demand: archives the iPhone app (iOS/) on the Mac builder, signs it for the App Store and uploads it to TestFlight
 # (scripts/ios-testflight.sh). Needs ~/.suslik-signing/asc.env on the runner Mac (an App Store Connect API key; nothing
 # secret is in GitHub) and the app record in App Store Connect; until then it stops with "asc.env is missing".
-# Never GitHub-hosted runners: the owner's repository and branches only, on suslik-mac (scripts/check_workflows.py).
+# Never GitHub-hosted runners: the owner's repository and branches only, on the Mac builder (scripts/check_workflows.py).
 on:
   workflow_dispatch:
 permissions:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    name: archive and upload (suslik-mac)
+    name: archive and upload (Mac)
     runs-on: [self-hosted, suslik-mac]
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 45

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs a command where windows can open: scripts/screen-session.sh CMD [ARGS...]
-# In a screen session (a Mac someone is logged in at) the command just runs. CI's Mac runner (suslik-mac) is a launchd
+# In a screen session (a Mac someone is logged in at) the command just runs. CI's Mac runner is a launchd
 # daemon, outside any screen session, and there AppKit never finishes launching an app. That Mac stays logged in, so
 # the command runs in the logged-in user's screen session, still as the runner's own user (its files, its crash
 # reports), through launchctl asuser (root: the runner's passwordless sudo). Nothing there may wait for a click (no one
@@ -17,7 +17,7 @@ if [ "$(as_console defaults read com.apple.CrashReporter DialogType 2>/dev/null)
   as_console defaults write com.apple.CrashReporter DialogType -string none
   sudo -n launchctl kickstart -k "gui/$console/com.apple.ReportCrash" || true   # it reads the setting when it starts
 fi
-# One app at a time in that session: suslik-mac has two runners, and two apps there would take the focus from each other
+# One app at a time in that session: the Mac builder has two runners, and two apps there would take the focus from each other
 # (and the capture display). A run waits here for the one before it; its app starts (and makes its log) only then.
 # Not exec'd: this script's process (the runner user's, unlike sudo's) is the one to watch with kill -0.
 /usr/bin/lockf -t 7200 "${TMPDIR:-/tmp}/suslik-screen-session.lock" \

@@ -517,7 +517,7 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
 }
 
 /// Off the main actor, as the bridge runs it: seconds of CPU on the main thread here made DraftSyncTests' "within a
-/// second" fail whenever the two ran in one process at once (suslik-mac CI, 2026-11-24).
+/// second" fail whenever the two ran in one process at once (Mac CI, 2026-11-24).
 @Suite struct LocalToolsPictureTests {
   @Test func bigPicturesAreMadeSmaller() throws {
     // A noisy 3000×2000 PNG: several MB.

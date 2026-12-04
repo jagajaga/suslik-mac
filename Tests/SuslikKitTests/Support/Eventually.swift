@@ -4,7 +4,7 @@ import Testing
 // Waiting in tests: for a condition, never for the clock. One file for both test targets (Tests/SuslikTests/Support/
 // Eventually.swift is a link to this one).
 //
-// CI runs the tests on suslik-mac next to other builds; a test that gave a condition 1 s, or slept 200 ms and then looked,
+// CI runs the tests on the Mac builder next to other builds; a test that gave a condition 1 s, or slept 200 ms and then looked,
 // failed whenever the Mac was busy (a different test each run). `until` returns the moment the condition holds, so its
 // long deadline costs a passing run nothing: it only says how long a real failure takes to be reported.
 

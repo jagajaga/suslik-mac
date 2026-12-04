@@ -34,7 +34,7 @@ for pid in $pids; do
   left="$left $pid "
 done
 if [ -n "${left// /}" ]; then
-  echo "job-hook: stopping what an earlier job left running on this runner: $(ps -o comm= -p "$(echo $left | tr ' ' ',')" 2>/dev/null | xargs -n1 basename 2>/dev/null | sort | uniq -c | xargs)"
+  echo "job-hook: stopping what an earlier job left running on this runner: $(ps -o comm= -p "$(echo $left | tr ' ' ',')" 2>/dev/null | xargs -n1 basename 2>/dev/null | sed "s/.*@.*/(a login session)/" | sort | uniq -c | xargs)"
   kill -TERM $left 2>/dev/null
   for _ in 1 2 3 4 5; do sleep 1; kill -0 $left 2>/dev/null || break; done
   kill -KILL $left 2>/dev/null

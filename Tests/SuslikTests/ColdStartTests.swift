@@ -7,7 +7,7 @@ import Testing
 
 // feature: offline.cache
 /// A cold start draws what this Mac kept, offline as online: the chat list of a heavy account (300 chats, the newest 60
-/// messages of 40 of them) in the first frame, within a budget of the main thread's own work (suslik-mac's measured times,
+/// messages of 40 of them) in the first frame, within a budget of the main thread's own work (the Mac builder's measured times,
 /// see the numbers this prints, with room for a busy CI Mac); and the Inbox from its kept answer while the gateway has
 /// not answered (it never does here). The Inbox is shown after hops between the main thread and the others, where
 /// other suites' work comes first on a busy Mac (3-5 ms alone, 41 s once beside them), so it is checked by what it

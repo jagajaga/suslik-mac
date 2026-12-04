@@ -1,7 +1,7 @@
 name: Crash hunt
 # Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the
 # person and meeting panels, quick ask, the menu bar window) many times and keeps every crash report. On the Mac builder
-# suslik-mac, in its logged-in screen session (scripts/screen-session.sh; why in looks.yml).
+# the Mac builder, in its logged-in screen session (scripts/screen-session.sh; why in looks.yml).
 on:
   workflow_dispatch:
     inputs:
@@ -32,7 +32,7 @@ jobs:
             d="out/hunt/$i-$look-$size"
             mkdir -p "$d"
             scripts/screen-session.sh "$PWD/out/Suslik.app/Contents/MacOS/Suslik" --demo --appearance "$look" --size "$size" --screenshot "$PWD/$d" --stress 40 & pid=$!
-            # A round takes about 6 s on suslik-mac (150 s stopped its first runs between rounds 20 and 30): 300 s for 40.
+            # A round takes about 6 s on the Mac builder (150 s stopped its first runs between rounds 20 and 30): 300 s for 40.
             until [ -e "$d/log.txt" ] || ! kill -0 $pid 2>/dev/null; do sleep 1; done   # its turn in the screen session
             for t in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done; pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true
             echo "run $i ($look $size): $(tail -1 $d/log.txt 2>/dev/null)"
@@ -41,7 +41,7 @@ jobs:
       - name: Crash reports
         if: always()
         run: |
-          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: suslik-mac has two runners
+          pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true   # this checkout's app: the Mac builder has two runners
           mkdir -p out/hunt/crashes
           # This job's reports: newer than its start, of the app in this checkout (not the other runner's).
           for r in $(sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Suslik*' -newer "$RUNNER_TEMP/started" 2>/dev/null); do

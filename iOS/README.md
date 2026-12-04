@@ -53,8 +53,8 @@ changes queued offline with idempotency keys) lands in `Sources/SuslikKit`, and 
 (its gateway gets the account's cache; the screens draw what is kept first). Until then the iPhone app keeps what the
 Store already does: unsent messages wait in the outbox and go out when the server answers, idempotent per `clientId`.
 
-Time to first content (the chat list's rows, from the process's start), measured by `scripts/ios-shots.sh` on suslik-mac's
-simulators with the demo backend and a Debug build, with the steps on the way: about 3 s on suslik-mac (its load average
+Time to first content (the chat list's rows, from the process's start), measured by `scripts/ios-shots.sh` on the Mac builder's
+simulators with the demo backend and a Debug build, with the steps on the way: about 3 s on the Mac builder (its load average
 was in the hundreds while simulators booted), of which about 2.6 s pass before the app's own code runs (the Debug build's
 launch in the simulator) and 0.4–0.7 s from the app's start to the rows (session and store 3 ms, first frame about
 100 ms, the demo's chat list about 400 ms later). Earlier runs on a quieter Mac: 1.1–1.3 s in all. CI prints each run's
@@ -74,7 +74,7 @@ Launch options: `-demo` (the in-process demo backend), `-screen login|chats|chat
 `-appearance light|dark`. The app opens `suslik://pair?...` links and `https://<server>/pair?code=...` landing links
 (the pairing question asks first). The icon is made from the official picture by `scripts/make-ios-icon.sh`.
 
-CI (`ci.yml`, job "iPhone app (suslik-mac)"): builds the app and its tests for the simulator on the self-hosted suslik-mac
+CI (`ci.yml`, job "iPhone app (Mac)"): builds the app and its tests for the simulator on the self-hosted Mac
 runners whenever a change touches `iOS/` or the shared code (`scripts/ci-changes.py` decides), and runs its unit tests
 on a simulator when `iOS/` itself changed. It never gates the Mac app's publishing, and main does not build it again.
 Every night (`ios-nightly.yml`, or on demand from Actions) the unit tests run on a simulator and the
@@ -84,7 +84,7 @@ pictures are taken: the run's `ios-shots-…` artifact.
 
 The iPhone app is in TestFlight (App Store Connect app "Suslik Assistant", `me.jagajaga.suslik.ios`, team P7VZX463FJ),
 by invite until it has a public link. Upload a build with "iPhone TestFlight" in Actions (`.github/workflows/ios-testflight.yml`,
-on demand, on suslik-mac): `scripts/ios-testflight.sh` archives, signs and uploads it. The build number is the commit's time.
+on demand, on the Mac builder): `scripts/ios-testflight.sh` archives, signs and uploads it. The build number is the commit's time.
 
 Signing is manual, Apple Distribution from the start: `scripts/ios-signing.py` finds or makes, through the App Store
 Connect API, an Apple Distribution certificate whose key is in the signing keychain and the App Store profile
@@ -92,7 +92,7 @@ Connect API, an Apple Distribution certificate whose key is in the signing keych
 needs a registered device), and Xcode never writes a certificate into a keychain itself (it cannot from a runner). The
 script runs in the user's session and unlocks the signing keychain as `scripts/notarize.sh` does.
 
-What it needs, on suslik-mac only (mode 600; nothing secret in GitHub):
+What it needs, on the Mac builder only (mode 600; nothing secret in GitHub):
 
 - `~/.suslik-signing/asc.env`: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` (the `.p8` beside it) and `APPLE_TEAM_ID`
   for an App Store Connect API key (Users and Access ▸ Integrations ▸ Team Keys) that may manage certificates.

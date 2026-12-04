@@ -2,7 +2,7 @@ import Foundation
 import SuslikKit
 
 // feature: setup.local_mac
-// End-to-end run of "Run Suslik on this Mac" on a real Mac (.github/workflows/local-setup.yml, on suslik-mac):
+// End-to-end run of "Run Suslik on this Mac" on a real Mac (.github/workflows/local-setup.yml, on the Mac builder):
 //   E2E_AI_PROVIDER=openai SUSLIK_E2E_OPENAI_KEY=… SUSLIK_E2E_TS_AUTHKEY=… SUSLIK_FETCH_TOKEN=… \
 //     swift run SuslikCheck --local-setup
 // E2E_AI_PROVIDER picks the chat provider: `openai` (the default; `openai-key` with SUSLIK_E2E_OPENAI_KEY) or `anthropic`
