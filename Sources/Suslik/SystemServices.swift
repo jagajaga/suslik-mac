@@ -165,7 +165,14 @@ enum DiagnosticsReporter {
     (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?.split(separator: ".").last.flatMap { Int($0) }
   }
 
-  static var macModel: String {
+  /// What the demo shows for this Mac (`--demo`, so every screenshot and looks run, and "Try the Demo"): an invented
+  /// model and system, so a picture taken on any machine names no real hardware.
+  static let demoMacModel = "Mac15,12 · macOS 26.2"
+
+  static var macModel: String { macModel(demo: AppRun.demo) }
+
+  static func macModel(demo: Bool) -> String {
+    if demo { return demoMacModel }
     var size = 0
     sysctlbyname("hw.model", nil, &size, nil, 0)
     var buf = [CChar](repeating: 0, count: max(size, 1))

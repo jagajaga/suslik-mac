@@ -622,7 +622,7 @@ final class LiveController {
     return [
       "Suslik live diagnostics (no sound, no transcript)",
       "app \(DiagnosticsReporter.appVersion) (\(DiagnosticsReporter.appBuild.map(String.init) ?? "-")), \(DiagnosticsReporter.macModel)",
-      "system \(ProcessInfo.processInfo.operatingSystemVersionString)",
+      "system \(AppRun.demo ? "macOS 26.2 (demo)" : ProcessInfo.processInfo.operatingSystemVersionString)",
       "started \(ISO8601DateFormatter().string(from: Date()))",
       "microphone permission: \(mic); speech recognition: \(speech); screen recording preflight: \(CGPreflightScreenCaptureAccess())",
       "system audio recording: no system call tells; a tap that only ever has peak 0.0000 while something plays means it is not allowed",
