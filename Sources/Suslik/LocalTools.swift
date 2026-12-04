@@ -2,7 +2,7 @@ import AppKit
 import SuslikKit
 
 // feature: local_mcp.host
-/// This Mac's local tools for the bot (the design notes): the host (Settings ▸ Tools) runs from launch to quit,
+/// This Mac's local tools for the bot: the host (Settings ▸ Tools) runs from launch to quit,
 /// whether signed in or not; the bridge talks to the signed-in account's gateway over its live stream. The gateway
 /// only takes tools from the owner's devices (it says so with `mcp.hello`).
 @MainActor

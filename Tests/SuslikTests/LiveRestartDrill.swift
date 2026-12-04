@@ -5,7 +5,7 @@ import Testing
 @testable import SuslikUI
 @testable import SuslikKit
 
-/// The restart drill (the design notes § Surviving restarts): a spoken file goes through the app's own
+/// The restart drill (a call must survive a gateway restart): a spoken file goes through the app's own
 /// recognizer in real time (100 ms buffers, as the capture delivers them), the segmenter and the live client to a
 /// gateway; part way through, the gateway is restarted by a command. When the call ends, every segment the Mac made
 /// must be in the meeting the gateway saved: none lost, none twice.

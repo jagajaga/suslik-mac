@@ -113,8 +113,8 @@ struct DemoGraphs {
   // MARK: views
 
   // feature: graphs.circles.zoom
-  /// A world of his as the circles answer has it since 2026-11-19 late (the design notes §5 "Circles: worlds,
-  /// ranks, ties and names"): the model's name, the anchor place's raw title, what it is, its lasting key, the chats
+  /// A world of his as the circles answer has it since 2026-11-19 late (worlds of people,
+  /// ranked, with their ties and names): the model's name, the anchor place's raw title, what it is, its lasting key, the chats
   /// folded into it and why, its newest meeting.
   struct World { var name: String, title: String, kind: String, key: String, merged: [(title: String, reason: String, members: Int)], meeting: String? }
   static let worlds: [World] = [

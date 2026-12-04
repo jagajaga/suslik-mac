@@ -6,7 +6,7 @@ import Testing
 @Suite struct GraphsTests {
   static func data(_ s: String) -> Data { Data(s.utf8) }
 
-  // The spec's examples (the design notes §5), trimmed, with invented names and ids.
+  // The gateway's answers as the spec showed them, trimmed, with invented names and ids.
   static let network = """
   {"view":"network","title":"Your circles","nodes":[
    {"id":"p_1000000005","kind":"person","label":"K.L.M.","name":"K.L.M.","group":0,"weight":1,"subtitle":"G.H.J.","detail":"links circles 1, 2, 3, 4, 5, 6",

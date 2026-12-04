@@ -69,7 +69,7 @@ final class FileKeySigner: SecretsSigner, @unchecked Sendable {
 }
 
 // feature: local_mcp.relay
-// This Mac's local tools through the app's own host and bridge (the design notes), Firefox first:
+// This Mac's local tools through the app's own host and bridge, Firefox first:
 //   [SUSLIK_FIREFOX_APP=…/Firefox.app] [SUSLIK_FIREFOX_HEADLESS=1] swift run SuslikCheck --local-tools [--profile DIR | --separate]
 //       runs Firefox MCP here and checks it alone: tools listed, example.com opened, its title read
 //   SUSLIK_SERVER=… SUSLIK_TOKEN_FILE=… swift run SuslikCheck --local-tools --serve SECONDS [--profile DIR | --separate]

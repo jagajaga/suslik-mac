@@ -6,7 +6,7 @@ import TGUIKit
 @testable import Suslik
 @testable import SuslikKit
 
-/// Settings ▸ Tools and what the bot ran under its reply, drawn offscreen (the design notes):
+/// Settings ▸ Tools and what the bot ran under its reply, drawn offscreen:
 /// `SUSLIK_SNAPSHOTS=DIR swift test --filter LocalToolsLookTests` writes the pictures (two widths, light and dark).
 @MainActor @Suite(.serialized) struct LocalToolsLookTests {
   static let profiles = [

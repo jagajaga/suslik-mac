@@ -1,7 +1,7 @@
 import Foundation
 
 // feature: live.session
-/// A call's transcript on this Mac until the gateway has it (the design notes § Surviving restarts; 2026-11-24:
+/// A call's transcript on this Mac until the gateway has it (a call must survive a gateway restart; 2026-11-24:
 /// a gateway deploy cut the owner's call and the transcript, held only in memory, was lost). One file per call,
 /// `Application Support/Suslik/Live/<id>.jsonl`, one JSON line per entry, appended and flushed as each segment is made:
 /// the call's settings, the gateway's session id, each finished segment, and "end" once he pressed Stop. The file goes

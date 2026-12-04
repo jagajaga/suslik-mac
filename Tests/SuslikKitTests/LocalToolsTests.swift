@@ -6,7 +6,7 @@ import Testing
 @testable import SuslikKit
 
 // feature: local_mcp.host
-// Local MCP servers on the Mac (the design notes): framing, the client, the host's lifecycle with a real child
+// Local MCP servers on the Mac: framing, the client, the host's lifecycle with a real child
 // process (Fixtures/local-tools/fake_mcp.py), Claude Desktop import, Node and Firefox discovery, the kill switch, and
 // the bridge to the gateway.
 

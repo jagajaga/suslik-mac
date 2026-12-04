@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-/// Circles with semantic zoom, lines and names (2026-11-19 late; the design notes §5 "Circles: worlds, ranks,
-/// ties and names"): what is read, who shows at which zoom, which lines, where everyone goes, and the rename.
+/// Circles with semantic zoom, lines and names (2026-11-19 late; worlds of people,
+/// ranked, with their ties and names): what is read, who shows at which zoom, which lines, where everyone goes, and the rename.
 /// feature: graphs.circles.zoom, graphs.circles.lines, graphs.circles.names
 @Suite struct GraphRevealTests {
   static let circles = """

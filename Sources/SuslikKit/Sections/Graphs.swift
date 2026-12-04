@@ -1,8 +1,8 @@
 import Foundation
 
 // feature: graphs
-// The Graphs section's answers (gateway src/graphs.js, built by graph-tools; spec: the design notes
-// §5). Read leniently with `J`, as every other section: a missing field is a default, never a failure, so a newer
+// The Graphs section's answers (gateway src/graphs.js, built by graph-tools; contract: the
+// gateway's docs/API.md "Graphs"). Read leniently with `J`, as every other section: a missing field is a default, never a failure, so a newer
 // server never breaks this app.
 
 /// Where something was said: a chat, an email thread, a group, the recorded meetings.
@@ -251,7 +251,7 @@ public struct GraphGroup: Hashable, Sendable, Identifiable {
     init(_ j: J) { title = j["title"].string; kind = j["kind"].str; reason = j["reason"].str ?? ""; members = j["members"].int }
   }
 
-  // Circles (2026-11-19 late; the design notes §5 "Circles: worlds, ranks, ties and names"):
+  // Circles (2026-11-19 late; worlds of people, ranked, with their ties and names):
   /// Its lasting id (its anchor place): what a rename is keyed by. nil: an older answer (no rename).
   public var key: String?
   /// The anchor place's raw title ("year2030@riverside.example"): a subtitle under the name.

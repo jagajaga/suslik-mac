@@ -6,7 +6,7 @@ import Observation
 // feature: secrets.step_up
 // feature: secrets.apply_status
 /// Settings ▸ Secrets (owner only): everything the gateway's secrets web panel shows and changes, through
-/// the gateway's `/api/v1/secrets` (docs/API.md "Secrets", suslik the design notes). Reading is plain;
+/// the gateway's `/api/v1/secrets` (the gateway's docs/API.md "Secrets"). Reading is plain;
 /// every change is a payload `{id, op, args, ts, nonce, device}` signed on this Mac by its Secure Enclave key right after
 /// Touch ID or the Mac's password. The gateway checks it to fail fast; the host checks it again and applies it. No answer
 /// ever holds a secret value: a key is `set` and its last 4, the card its brand and last 4.

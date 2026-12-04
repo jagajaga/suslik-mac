@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 // feature: local_mcp.host
-// The Model Context Protocol as a client: one connection to one local server (the design notes).
+// The Model Context Protocol as a client: one connection to one local server.
 
 public extension JSONValue {
   /// From what JSONSerialization gives (NSNumber booleans stay booleans).
