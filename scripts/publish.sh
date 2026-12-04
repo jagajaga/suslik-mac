@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# Publishes out/Suslik.app (scripts/bundle.sh) as a Sparkle update: zips it, signs the zip with the EdDSA key, checks
-# the signature against the app's own SUPublicEDKey and that the published release can update to it
-# (scripts/update_path.py), uploads it to the gateway with its notes (scripts/changelog_notes.py) and reads the appcast
-# back.
-# Needs SUSLIK_PUBLISH_TOKEN (the gateway's keys/publish-token) and the private key, ~/.suslik-signing/sparkle-ed25519.key
-# on the publishing Mac (or SPARKLE_KEY_FILE); the gateway is SUSLIK_SERVER (scripts/defaults.sh). Run by
-# .github/workflows/ci.yml for every push to main (docs/PUBLISHING.md). SUSLIK_REQUIRE_NOTARIZED=1 refuses an app that
-# is not Developer ID signed and stapled.
+# Publishes out/Suslik.app (scripts/bundle.sh) as a Sparkle update, to this repository's GitHub releases and nowhere
+# else: zips it, signs the zip with the EdDSA key, checks the signature against the app's own SUPublicEDKey and that
+# the previous release can update to it (scripts/update_path.py), writes out/sparkle.json (what every Suslik server
+# builds its appcast from: docs/PUBLISHING.md) and uploads that very zip, the disk image and sparkle.json to the release
+# v<version> (scripts/github-release.sh).
+#   GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo scripts/publish.sh [out/Suslik.dmg]
+# Needs the private key, ~/.suslik-signing/sparkle-ed25519.key on the publishing Mac (or SPARKLE_KEY_FILE). Run by
+# .github/workflows/ci.yml for every push to main. SUSLIK_REQUIRE_NOTARIZED=1 refuses an app that is not Developer ID
+# signed and stapled.
 set -euo pipefail
+DMG="${1:-}"
 cd "$(dirname "$0")/.."
-: "${SUSLIK_PUBLISH_TOKEN:?SUSLIK_PUBLISH_TOKEN is not set}"
-. scripts/defaults.sh
-SERVER="$SUSLIK_SERVER"
+: "${GITHUB_TOKEN:?GITHUB_TOKEN is not set}" "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 KEY="${SPARKLE_KEY_FILE:-$HOME/.suslik-signing/sparkle-ed25519.key}"
 SPARKLE=2.10.1 SPARKLE_SHA256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
 APP=out/Suslik.app
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
 VERSION=$(plist CFBundleShortVersionString) BUILD=$(plist CFBundleVersion) PUBKEY=$(plist SUPublicEDKey)
+MIN_OS=$(plist LSMinimumSystemVersion)
 # A signed-and-notarized build only: the ad-hoc app must never reach users. All of codesign's output is read into a
 # variable first (grep -q would close the pipe early and make codesign die of SIGPIPE under pipefail).
 if [ "${SUSLIK_REQUIRE_NOTARIZED:-}" = 1 ]; then
@@ -36,10 +37,12 @@ if [ ! -x "$TOOLS/sign_update" ]; then
 fi
 
 codesign --verify --deep --strict "$APP"
-ZIP="out/Suslik-${VERSION}_${BUILD}.zip"
+# The zip users download and Sparkle installs: signed here and uploaded as it is, never zipped again.
+ZIP="out/Suslik-$VERSION.zip"
 rm -f "$ZIP"; ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 SIG=$("$TOOLS/sign_update" -p -f "$KEY" "$ZIP")
 LEN=$(stat -f %z "$ZIP")
+SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 # What the app will check: this signature under the public key in its Info.plist (a key mismatch would fail every update).
 V="$(mktemp -d)"
 cat > "$V/v.swift" <<'SWIFT'
@@ -52,20 +55,22 @@ print(ok ? "signature matches SUPublicEDKey" : "signature does NOT match SUPubli
 SWIFT
 swift "$V/v.swift" "$PUBKEY" "$ZIP" "$SIG"; rm -rf "$V"
 # What the release people have installed will check (scripts/update_path.py): a higher build, this signature under ITS
-# key, the same feed and minimum macOS. A build that fails this would be published and never reach anyone.
-python3 scripts/update_path.py --feed "$SERVER/app/mac/appcast.xml" --app "$APP" --zip "$ZIP" --signature "$SIG"
+# key, the same minimum macOS. A build that fails this would be published and never reach anyone.
+python3 scripts/update_path.py --app "$APP" --zip "$ZIP" --signature "$SIG"
 
-enc() { printf '%s' "$1" | sed -e 's/+/%2B/g' -e 's#/#%2F#g' -e 's/=/%3D/g'; }
 # What this build brings, in the users' words: the `Changelog:` paragraphs of the commits since the previous release
 # (scripts/changelog_notes.py), shown in the apps' Settings ▸ Updates. Never stops a publish: no notes is "[]".
 NOTES=$(python3 scripts/changelog_notes.py HEAD 2>/dev/null || echo '[]')
 echo "notes: $NOTES"
-NOTES_Q=$(printf '%s' "$NOTES" | python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))')
-# The token goes in through curl's config on stdin, not the command line.
-printf 'header = "Authorization: Bearer %s"\n' "$SUSLIK_PUBLISH_TOKEN" | curl -sSf --retry 3 -K - -X POST \
-  -H 'Content-Type: application/zip' --data-binary @"$ZIP" \
-  "$SERVER/api/v1/app/publish-mac?version=$VERSION&build=$BUILD&length=$LEN&edSignature=$(enc "$SIG")&minimumSystemVersion=26.0&notes=$NOTES_Q"
-echo
-curl -sSf "$SERVER/app/mac/appcast.xml" | grep -q "<sparkle:version>$BUILD</sparkle:version>" \
-  || { echo "the appcast does not list build $BUILD" >&2; exit 1; }
-echo "published $VERSION ($BUILD): $SERVER/app/mac/$(basename "$ZIP")"
+# sparkle.json: everything a server needs for this build's appcast item, the zip being the release's asset of that name.
+python3 - "$VERSION" "$BUILD" "$(basename "$ZIP")" "$LEN" "$SIG" "$MIN_OS" "$SHA" "$NOTES" > out/sparkle.json <<'PY'
+import json, sys
+version, build, asset, length, sig, min_os, sha, notes = sys.argv[1:]
+notes = json.loads(notes)
+assert isinstance(notes, list) and all(isinstance(n, str) for n in notes), notes
+print(json.dumps({"version": version, "build": int(build), "asset": asset, "length": int(length), "edSignature": sig,
+                  "minimumSystemVersion": min_os, "sha256": sha, "notes": notes}, ensure_ascii=False, separators=(",", ":")))
+PY
+cat out/sparkle.json
+scripts/github-release.sh "$ZIP" "$VERSION" "$DMG" out/sparkle.json
+echo "published $VERSION ($BUILD): https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"

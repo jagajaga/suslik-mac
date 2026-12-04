@@ -22,7 +22,7 @@ EN_ONE = {
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",
  "%lld days with messages": "%lld day with messages", "in %lld circles": "in %lld circle",
  "%lld people named in the same meetings or facts, not contacts": "%lld person named in the same meetings or facts, not a contact",
- "Meetings of the Last %lld Days": "Meetings of the Last %lld Day", "Last %lld days": "Last %lld day", "%lld days": "%lld day",
+ "Meetings of the Last %lld Days": "Meetings of the Last %lld Day", "Last %lld days": "Last %lld day", "%lld days": "%lld day", "%lld local changes": "%lld local change",
  "%lld circles": "%lld circle", "%lld people": "%lld person", "%lld ties": "%lld tie", "%lld topics": "%lld topic", "%lld facts": "%lld fact",
  "%lld episodes": "%lld episode", "%lld issues": "%lld issue", "%lld mutual contacts": "%lld mutual contact",
  "%lld new this week": "%lld new this week", "%lld active days in the last two weeks": "%lld active day in the last two weeks",

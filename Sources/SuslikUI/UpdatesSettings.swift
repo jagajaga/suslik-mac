@@ -2,7 +2,8 @@ import SwiftUI
 import SuslikKit
 
 // feature: updates
-/// Settings ▸ Updates: the server's version and whether a newer one is out (GET /api/v1/updates), this app's version
+/// Settings ▸ Updates: the server's version and whether a newer one is out (GET /api/v1/updates), with the install's own
+/// local changes under it (LocalChangesRows), this app's version
 /// with the newer build the server offers, then, at the end, what's new: what each server release after the running
 /// one brings (or, up to date, what the running one brought), then this app's notes. A server without the call says
 /// so and the app's version still shows.
@@ -86,6 +87,9 @@ public struct UpdatesSettings: View {
           Text(line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
             .contrastProbe("updates checked")
         }
+      }
+      if let local = s.local {
+        LocalChangesRows(local: local, backend: backend) { await load() }
       }
     } header: {
       Text("Server")
@@ -281,5 +285,140 @@ struct NotesRow: View {
         .padding(.top, 2)
       }
     }
+  }
+}
+
+// feature: updates
+/// The install's local code changes (`server.local`), as rows under the server's version: "3 local changes", which
+/// opens the list (open from the start when an update waits on one); the update a change holds back, at the list's
+/// top, with that change's two ways out; and, apart from the list, a warning when the code was changed outside it.
+/// Nothing at all from a server that sends no list. The same rows as the rest of the page (ConnectorRowLayout,
+/// SecretsBadge).
+struct LocalChangesRows: View {
+  let local: UpdatesInfo.Local
+  let backend: Backend
+  let reload: () async -> Void
+
+  @State private var open: Bool?
+  @State private var dropping: UpdatesInfo.Local.Change?
+  @State private var busy: String?
+  @State private var reworking: Set<String> = []
+  @State private var problem: String?
+
+  /// Open from the start when an update waits on one of the changes.
+  private var isOpen: Bool { open ?? (local.waiting != nil) }
+
+  var body: some View {
+    if !local.changes.isEmpty {
+      ConnectorRowLayout(symbol: "chevron.left.forwardslash.chevron.right", title: Self.countTitle(local.changes.count),
+                         badge: local.waiting.map { _ in (String(localized: "Update waiting"), SecretsBadge.Tone.warn) },
+                         probe: "updates local") {
+        Button(isOpen ? String(localized: "Hide") : String(localized: "Show")) { open = !isOpen }
+      } below: {
+        EmptyView()
+      }
+      .confirmationDialog(Text(dropping.map { Self.dropQuestion($0, local.waiting) } ?? ""),
+                          isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), presenting: dropping) { c in
+        Button("Update Without It", role: .destructive) { Task { await act(c, .drop) } }
+      } message: { _ in
+        Text("The change stays until the update and is left out after it. You can ask Suslik for it again later.")
+      }
+      .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+        Button("OK", role: .cancel) {}
+      }
+      if isOpen {
+        if let w = local.waiting {
+          ConnectorRowLayout(symbol: "clock.badge.exclamationmark", title: Self.waitingLine(w, local), probe: "updates local waiting") {
+            EmptyView()
+          } below: {
+            if let d = w.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty {
+              Text(verbatim: d).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+                .contrastProbe("updates local waiting detail")
+            }
+          }
+        }
+        ForEach(local.changes) { c in changeRow(c) }
+      }
+    }
+    if local.drift {
+      ConnectorRowLayout(symbol: "exclamationmark.octagon", title: String(localized: "Code was changed outside the list of local changes"),
+                         badge: (String(localized: "Needs a look"), .bad), probe: "updates local drift") {
+        EmptyView()
+      } below: {
+        EmptyView()
+      }
+    }
+  }
+
+  private func changeRow(_ c: UpdatesInfo.Local.Change) -> some View {
+    let (label, tone) = Self.stateBadge(c.state)
+    let canAct = c.state == .blocked && local.waiting?.patch == c.id
+    return ConnectorRowLayout(symbol: "doc.badge.gearshape", title: c.title, badge: (label, tone), probe: "updates local \(c.id)") {
+      EmptyView()
+    } below: {
+      if !c.reason.isEmpty {
+        Text(verbatim: c.reason).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("updates local \(c.id) reason")
+      }
+      if canAct {
+        if reworking.contains(c.id) {
+          Text("Suslik is reworking it for the new release and will ask you to approve it.")
+            .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+        } else {
+          // Side by side as the Mac's bordered buttons; on the iPhone, as links, one under the other (side by side they read
+          // as one sentence).
+          #if os(macOS)
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { actions(c) }
+            VStack(alignment: .leading, spacing: 6) { actions(c) }
+          }
+          .disabled(busy != nil).padding(.top, 4)
+          #else
+          VStack(alignment: .leading, spacing: 8) { actions(c) }
+            .disabled(busy != nil).padding(.top, 4)
+          #endif
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func actions(_ c: UpdatesInfo.Local.Change) -> some View {
+    Button("Update without it") { dropping = c }.fixedSize()
+    Button("Ask Suslik to rework it") { Task { await act(c, .rework) } }.fixedSize()
+  }
+
+  private func act(_ c: UpdatesInfo.Local.Change, _ action: UpdatesInfo.Local.Action) async {
+    busy = c.id
+    defer { busy = nil }
+    do {
+      try await backend.localChange(id: c.id, action: action)
+      if action == .rework { reworking.insert(c.id) }
+      await reload()
+    } catch {
+      problem = (error as? GatewayError)?.message ?? error.localizedDescription
+    }
+  }
+
+  /// "3 local changes", "1 local change" (the catalog's plural; [bundle] for the tests).
+  static func countTitle(_ n: Int, bundle: Bundle? = nil) -> String { String(localized: "\(n) local changes", bundle: bundle) }
+
+  static func stateBadge(_ s: UpdatesInfo.Local.Change.State) -> (String, SecretsBadge.Tone) {
+    switch s {
+    case .applied: (String(localized: "Applied"), .good)
+    case .retired: (String(localized: "In the release now"), .off)
+    case .blocked: (String(localized: "Blocks the update"), .warn)
+    case .dropped: (String(localized: "Left out at the next update"), .off)
+    }
+  }
+
+  /// "Update to v1.4.0 is waiting: Retry Gmail sync conflicts with it" (the change's id when the list lacks it).
+  static func waitingLine(_ w: UpdatesInfo.Local.Waiting, _ local: UpdatesInfo.Local) -> String {
+    let title = local.changes.first { $0.id == w.patch }?.title ?? w.patch
+    return String(localized: "Update to \(w.release) is waiting: \(title) conflicts with it")
+  }
+
+  static func dropQuestion(_ c: UpdatesInfo.Local.Change, _ w: UpdatesInfo.Local.Waiting?) -> String {
+    if let w { return String(localized: "Update to \(w.release) without “\(c.title)”?") }
+    return String(localized: "Update without “\(c.title)”?")
   }
 }

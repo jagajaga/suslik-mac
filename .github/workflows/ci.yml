@@ -3,7 +3,7 @@ name: CI
 # wait for).
 #
 # Every run: the guards, on the Mac runners too (no GitHub-hosted runners while the repository is private): the
-# workflow guard, no default server, gitleaks on the tree and the new commits, the feature registry, the documents
+# workflow guard, no unknown server (scripts/check_hosts.py), gitleaks on the tree and the new commits, the feature registry, the documents
 # (scripts/docs_check.py).
 # Mac work runs only on the self-hosted runners on the Mac builder (one Mac, launchd daemons), never on GitHub-hosted
 # ones, and only for the owner's own branches: a fork's pull request never reaches them (scripts/check_workflows.py). Three kinds of runner there (scripts/runner/setup.sh):
@@ -17,8 +17,8 @@ name: CI
 # any run: a pull request's merge result is main's tree once squashed) is not tested again.
 # Every run builds, signs and notarizes Suslik.app while its tests run (a pull request: the release of its merge
 # result, kept by tree). A push to main whose tree a pull request tested and built (the branch must be up to date to
-# merge, so the squashed tree is the tested one) only publishes that release (scripts/publish.sh: Sparkle); otherwise
-# it builds its own. Every job checks out the full history: the runners keep their workspaces, so
+# merge, so the squashed tree is the tested one) only publishes that release (scripts/publish.sh: Sparkle-signed, to
+# this repository's GitHub releases and nowhere else); otherwise it builds its own. Every job checks out the full history: the runners keep their workspaces, so
 # that is a fetch of the new commits, while a shallow fetch into a full clone (or back) took a minute.
 # The iPhone app's simulator tests run when a pull request touches iOS/; its tests and pictures on every simulator run
 # nightly (ios-nightly.yml). Screenshots and stress runs are on demand: looks.yml, build.yml, crash-hunt.yml.
@@ -63,7 +63,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SUSLIK_SERVER: ${{ vars.SUSLIK_SERVER }}
+          # scripts/next-version.sh reads the latest GitHub release (the repository is private).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # --passed: the folder of trees whose tests passed (written by the test job, below); --releases: the releases
         # the bundle job kept by tree, reused when one is of the next version. Neither on a clean run.
         run: |
@@ -89,8 +90,8 @@ jobs:
         run: python3 scripts/test_ci_changes.py
       - name: The TestFlight log shows no home or temporary folder (scripts/log-mask.sh)
         run: python3 scripts/test_log_mask.py
-      - name: No default server (the app asks; the publisher's comes from a repository variable)
-        run: python3 scripts/check_no_default_server.py && python3 scripts/test_check_no_default_server.py
+      - name: No unknown server (the app asks for one; releases go only to GitHub)
+        run: python3 scripts/check_hosts.py && python3 scripts/test_check_hosts.py
       - name: The installed release can update to what is published (scripts/update_path.py, run by publish.sh)
         run: python3 scripts/test_update_path.py
       - name: The notes a published build carries (scripts/changelog_notes.py, run by publish.sh)
@@ -185,8 +186,8 @@ jobs:
         run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
       - name: Bundle
         env:
-          # The gateway releases go to (scripts/defaults.sh): a repository variable, so no server is in the repo.
-          SUSLIK_SERVER: ${{ vars.SUSLIK_SERVER }}
+          # scripts/next-version.sh reads the latest GitHub release (the repository is private).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # A release is one patch above the published one, read once the build is done (scripts/bundle.sh). Main's
           # build number is its commit's time; a pull request's is that moment (later than main's last commit: the
@@ -312,7 +313,7 @@ jobs:
     # The tests passed in this run, or for this very tree in an earlier one (the plan then skips them).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() && needs.changes.result == 'success' && needs.safety.result == 'success' && (needs.bundle.result == 'success' || (needs.bundle.result == 'skipped' && needs.changes.outputs.release != '')) && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.changes.outputs.test == 'false'))
     timeout-minutes: 15
-    # The release step creates a GitHub release with the job's token; no other job gets write access.
+    # publish.sh creates the GitHub release with the job's token; no other job gets write access.
     permissions:
       contents: write
     steps:
@@ -339,18 +340,13 @@ jobs:
       # Before anything is published: the disk image must be Developer ID signed, notarized and stapled.
       - name: The disk image is notarized and stapled
         run: scripts/github-release.sh --check-dmg out/Suslik.dmg
-      - name: Publish
-        env:
-          SUSLIK_PUBLISH_TOKEN: ${{ secrets.SUSLIK_PUBLISH_TOKEN }}
-          SUSLIK_SERVER: ${{ vars.SUSLIK_SERVER }}
-          SUSLIK_REQUIRE_NOTARIZED: "1"
-        run: scripts/publish.sh
-      - name: GitHub release
+      # The Sparkle-signed zip, the disk image and sparkle.json, to the GitHub release v<version> only: every Suslik
+      # server reads the releases and serves its apps' appcast from them (docs/PUBLISHING.md).
+      - name: Publish (GitHub release)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd out && ditto -c -k --keepParent Suslik.app Suslik.zip
-          ../scripts/github-release.sh Suslik.zip "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Suslik.app/Contents/Info.plist)" Suslik.dmg
+          SUSLIK_REQUIRE_NOTARIZED: "1"
+        run: scripts/publish.sh out/Suslik.dmg
       - name: Clean up the hand-off
         if: always()
         run: rm -rf "${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff/${{ github.run_id }}"

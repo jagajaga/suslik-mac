@@ -4,7 +4,7 @@ previous release tag (or of the last 14 days when there is none), newest first, 
 
 A paragraph starts at a line `Changelog: <words>` and goes on until a blank line; its lines are joined with one space.
 `Changelog: none` (internal work) is left out, as is a line said twice. At most 40 notes of at most 300 characters
-each, as the gateway's publish-mac takes them. The words are kept as written (any language).
+each, the limits a server takes them with from sparkle.json. The words are kept as written (any language).
 
     changelog_notes.py [REV]        REV: the build's commit (default HEAD)
 """

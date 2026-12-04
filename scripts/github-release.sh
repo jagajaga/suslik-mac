@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Publishes a zip of the app, and its disk image, as a GitHub release, with the REST API (gh is not installed on the
-# runner Mac).
+# Publishes a release of the app to GitHub, with the REST API (gh is not installed on the runner Mac): the Sparkle-signed
+# zip, its disk image and its sparkle.json. Run by scripts/publish.sh, which signs the zip and writes the sparkle.json.
 #
-#   GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo scripts/github-release.sh out/Suslik.zip 1.2.3 [out/Suslik.dmg]
+#   GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo scripts/github-release.sh out/Suslik-1.2.3.zip 1.2.3 [out/Suslik.dmg] [out/sparkle.json]
 #   scripts/github-release.sh --check-dmg out/Suslik.dmg    (only the image's check)
 #
-# Creates release v<version> at $GITHUB_SHA (the built commit; Actions sets it), or reuses it when the tag already has one) and uploads the zip as Suslik-<version>.zip and
-# Suslik.zip (and the image as Suslik-<version>.dmg and Suslik.dmg), replacing assets of those names, so a re-run is
-# safe. The stable links are https://github.com/<owner>/<repo>/releases/latest/download/Suslik.zip and …/Suslik.dmg
-# (the website's download). An image that is not Developer ID signed, notarized and stapled is refused before anything
-# is uploaded. The token goes to curl through a config on
-# stdin, never on a command line. GITHUB_API_URL (set by Actions) and GITHUB_UPLOAD_URL override the endpoints; tests
-# point them at a local stub.
+# Creates release v<version> at $GITHUB_SHA (the built commit; Actions sets it), or reuses it when the tag already has
+# one, and uploads the zip, byte for byte, as Suslik-<version>.zip and Suslik.zip (and the image as Suslik-<version>.dmg
+# and Suslik.dmg), replacing assets of those names, so a re-run is safe. The sparkle.json (what every Suslik server
+# builds its appcast from: docs/PUBLISHING.md) is taken down first and uploaded last, so a release never shows one that
+# describes other bytes. The stable links are https://github.com/<owner>/<repo>/releases/latest/download/Suslik.zip and
+# …/Suslik.dmg (the website's download). An image that is not Developer ID signed, notarized and stapled is refused
+# before anything is uploaded. The token goes to curl through a config on stdin, never on a command line.
+# GITHUB_API_URL (set by Actions) and GITHUB_UPLOAD_URL override the endpoints; tests point them at a local stub.
 set -euo pipefail
 set +x
 # check_dmg IMAGE: refuses (exit 1) an image that is not Developer ID signed, notarized and stapled. Codesign's output
@@ -29,8 +30,9 @@ check_dmg() {
 if [ "${1:-}" = --check-dmg ]; then check_dmg "${2:?usage: github-release.sh --check-dmg Suslik.dmg}"; echo "${2}: signed, notarized and stapled"; exit 0; fi
 ZIP="${1:?usage: github-release.sh Suslik.zip version}" VERSION="${2:?usage: github-release.sh Suslik.zip version}"
 : "${GITHUB_TOKEN:?GITHUB_TOKEN is not set}" "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
-DMG="${3:-}"
+DMG="${3:-}" SPARKLE_JSON="${4:-}"
 [ -f "$ZIP" ] || { echo "github-release: $ZIP does not exist" >&2; exit 1; }
+[ -z "$SPARKLE_JSON" ] || [ -f "$SPARKLE_JSON" ] || { echo "github-release: $SPARKLE_JSON does not exist" >&2; exit 1; }
 [ -z "$DMG" ] || check_dmg "$DMG"
 case "$VERSION" in ''|*[!0-9A-Za-z._-]*) echo "github-release: odd version '$VERSION'" >&2; exit 1 ;; esac
 API="${GITHUB_API_URL:-https://api.github.com}"
@@ -64,16 +66,24 @@ EXISTING=$(python3 -c 'import json,sys; [print(a["id"], a["name"]) for a in json
 
 ASSETS=("Suslik-$VERSION.zip|$ZIP|application/zip" "Suslik.zip|$ZIP|application/zip")
 [ -n "$DMG" ] && ASSETS+=("Suslik-$VERSION.dmg|$DMG|application/x-apple-diskimage" "Suslik.dmg|$DMG|application/x-apple-diskimage")
+[ -n "$SPARKLE_JSON" ] && ASSETS+=("sparkle.json|$SPARKLE_JSON|application/json")
+# drop NAME: deletes the release's asset of that name, if it has one.
+drop() {
+  while read -r AID ANAME; do
+    [ "$ANAME" = "$1" ] || continue
+    code=$(api DELETE "$API/repos/$GITHUB_REPOSITORY/releases/assets/$AID")
+    [ "$code" = 204 ] || { echo "github-release: deleting old $1 failed (HTTP $code)" >&2; exit 1; }
+  done <<< "$EXISTING"
+}
+[ -z "$SPARKLE_JSON" ] || drop sparkle.json
 for A in "${ASSETS[@]}"; do
   IFS='|' read -r NAME FILE TYPE <<< "$A"
-  while read -r AID ANAME; do
-    [ "$ANAME" = "$NAME" ] || continue
-    code=$(api DELETE "$API/repos/$GITHUB_REPOSITORY/releases/assets/$AID")
-    [ "$code" = 204 ] || { echo "github-release: deleting old $NAME failed (HTTP $code)" >&2; exit 1; }
-  done <<< "$EXISTING"
+  [ "$NAME" = sparkle.json ] || drop "$NAME"
   code=$(api POST "$UPLOAD/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=$NAME" -H "Content-Type: $TYPE" --data-binary @"$FILE")
   [ "$code" = 201 ] || { echo "github-release: uploading $NAME failed (HTTP $code)" >&2; cat "$BODY" >&2; exit 1; }
-  echo "uploaded $NAME to $TAG"
+  size=$(wc -c < "$FILE" | tr -d ' ')
+  [ "$(field size)" = "$size" ] || { echo "github-release: $NAME is $(field size) bytes on GitHub, $size here" >&2; exit 1; }
+  echo "uploaded $NAME to $TAG ($size bytes)"
 done
 echo "download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Suslik.zip"
 [ -z "$DMG" ] || echo "download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Suslik.dmg"

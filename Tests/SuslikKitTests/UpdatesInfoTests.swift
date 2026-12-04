@@ -124,4 +124,44 @@ import Testing
     let c = UpdatesInfo.Demo.development(app: "2.1.4")
     #expect(c.server?.running == "untagged" && c.server?.whatsNew?.days.count == 3 && c.server?.state == .development)
   }
+
+  /// `server.local`: the install's declared code changes, the update one holds back, and drift. An older server sends
+  /// none (nil); an odd entry is dropped, not the whole page.
+  @Test func localChanges() throws {
+    let u = try Self.info("""
+    {"server":{"running":"v1.2.0","latest":"v1.4.0","newer":true,"local":{
+      "changes":[{"id":"01-gmail-retry","title":"Retry Gmail","reason":"Timeouts","state":"blocked","detail":"Conflicts","date":"2026-11-12"},
+                 {"id":"02-rooms","title":"Short room names","reason":"Too long","state":"applied","detail":null,"date":null},
+                 {"id":"03-voice","title":"","reason":"x","state":"retired"},
+                 {"id":"04-later","title":"Later","reason":"y","state":"something-new"},
+                 {"title":"no id"}],
+      "waiting":{"release":"v1.4.0","patch":"01-gmail-retry","detail":"The sync was rewritten"},
+      "drift":true}}}
+    """)
+    let l = try #require(u.server?.local)
+    #expect(l.changes.map(\.id) == ["01-gmail-retry", "02-rooms", "03-voice", "04-later"])
+    #expect(l.changes.map(\.state) == [.blocked, .applied, .retired, .applied])
+    #expect(l.changes[2].title == "03-voice" && l.changes[0].detail == "Conflicts" && l.changes[1].detail == nil)
+    #expect(l.waiting == .init(release: "v1.4.0", patch: "01-gmail-retry", detail: "The sync was rewritten"))
+    #expect(l.blocking?.id == "01-gmail-retry" && l.drift)
+    let old = try Self.info(#"{"server":{"running":"v1.2.0"}}"#)
+    #expect(old.server?.local == nil)
+    let bare = try Self.info(#"{"server":{"running":"v1.2.0","local":{"changes":[]}}}"#)
+    #expect(bare.server?.local == .init(changes: [], waiting: nil, drift: false))
+  }
+
+  /// The demo's local changes: applied, retired and one blocking v1.3.0; dropping it lets the update go, and only a
+  /// blocked change can be dropped or reworked (409), as the server answers.
+  @Test func demoLocalChanges() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let l = try #require(try await demo.updates()?.server?.local)
+    #expect(Set(l.changes.map(\.state)) == [.applied, .retired, .blocked] && l.waiting?.release == "v1.3.0")
+    await #expect(throws: GatewayError.self) { try await demo.localChange(id: "02-calendar-names", action: .drop) }
+    await #expect(throws: GatewayError.self) { try await demo.localChange(id: "nope", action: .drop) }
+    try await demo.localChange(id: "01-gmail-retry", action: .rework)
+    #expect(try await demo.updates()?.server?.local?.waiting != nil)
+    try await demo.localChange(id: "01-gmail-retry", action: .drop)
+    let after = try #require(try await demo.updates()?.server?.local)
+    #expect(after.waiting == nil && after.changes.first { $0.id == "01-gmail-retry" }?.state == .dropped)
+  }
 }

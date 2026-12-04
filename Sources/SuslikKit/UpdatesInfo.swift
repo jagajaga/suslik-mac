@@ -60,12 +60,15 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
     public var updateNow: UpdateNow
     /// What a development build has that its release has not, by day; nil from an older server.
     public var whatsNew: WhatsNew?
+    /// This install's own code changes, kept across updates as a declared list; nil from an older server.
+    public var local: Local?
 
     public init(running: String, commit: String? = nil, latest: String? = nil, newer: Bool = false, checkedAt: Double? = nil,
                 problem: String? = nil, changes: [Release] = [], current: Release? = nil, updateNow: UpdateNow = UpdateNow(),
-                whatsNew: WhatsNew? = nil) {
+                whatsNew: WhatsNew? = nil, local: Local? = nil) {
       self.running = running; self.commit = commit; self.latest = latest; self.newer = newer; self.checkedAt = checkedAt
       self.problem = problem; self.changes = changes; self.current = current; self.updateNow = updateNow; self.whatsNew = whatsNew
+      self.local = local
     }
 
     public init(from decoder: Decoder) throws {
@@ -80,6 +83,7 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
       current = try c.decodeIfPresent(Release.self, forKey: .current)
       updateNow = try c.decodeIfPresent(UpdateNow.self, forKey: .updateNow) ?? UpdateNow()
       whatsNew = try? c.decodeIfPresent(WhatsNew.self, forKey: .whatsNew)
+      local = try? c.decodeIfPresent(Local.self, forKey: .local)
     }
 
     /// Where the server stands, for its badge and the page's words.
@@ -134,6 +138,79 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
       }
 
       public var day: Date? { UpdatesInfo.day(date) }
+    }
+  }
+
+  // feature: updates
+  /// The install's local code changes (`server.local`): the declared list, in patch order, applied again on every
+  /// update; the update a change holds back (`waiting`); and whether the code was changed outside the list (`drift`).
+  public struct Local: Codable, Equatable, Sendable {
+    public var changes: [Change]
+    public var waiting: Waiting?
+    public var drift: Bool
+
+    public init(changes: [Change] = [], waiting: Waiting? = nil, drift: Bool = false) {
+      self.changes = changes; self.waiting = waiting; self.drift = drift
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      changes = (try? c.decodeIfPresent([Lenient<Change>].self, forKey: .changes))?.compactMap(\.value) ?? []
+      waiting = try? c.decodeIfPresent(Waiting.self, forKey: .waiting)
+      drift = (try? c.decodeIfPresent(Bool.self, forKey: .drift)) ?? false
+    }
+
+    /// The change named by `waiting` (the one blocking the update), if the list has it.
+    public var blocking: Change? { waiting.flatMap { w in changes.first { $0.id == w.patch } } }
+
+    public struct Change: Codable, Equatable, Sendable, Identifiable {
+      public var id: String
+      public var title: String
+      public var reason: String
+      public var state: State
+      public var detail: String?
+      /// "YYYY-MM-DD", or nil.
+      public var date: String?
+
+      public init(id: String, title: String, reason: String = "", state: State, detail: String? = nil, date: String? = nil) {
+        self.id = id; self.title = title; self.reason = reason; self.state = state; self.detail = detail; self.date = date
+      }
+
+      public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = UpdatesInfo.trimmed((try? c.decodeIfPresent(String.self, forKey: .title)) ?? "")
+        if title.isEmpty { title = id }
+        reason = UpdatesInfo.trimmed((try? c.decodeIfPresent(String.self, forKey: .reason)) ?? "")
+        state = State(rawValue: (try? c.decodeIfPresent(String.self, forKey: .state)) ?? "") ?? .applied
+        detail = (try? c.decodeIfPresent(String.self, forKey: .detail)).flatMap { $0 }.map(UpdatesInfo.trimmed).flatMap { $0.isEmpty ? nil : $0 }
+        date = try? c.decodeIfPresent(String.self, forKey: .date)
+      }
+
+      /// applied: live now; retired: the release has it now, so the patch is no longer needed; blocked: it conflicts
+      /// with the next release and holds the update back; dropped: left out at the next update (live until then).
+      /// A state this app does not know reads as applied.
+      public enum State: String, Codable, Sendable { case applied, retired, blocked, dropped }
+    }
+
+    public struct Waiting: Codable, Equatable, Sendable {
+      /// "v1.4.0": the release held back.
+      public var release: String
+      /// The id of the change that conflicts with it.
+      public var patch: String
+      public var detail: String?
+
+      public init(release: String, patch: String, detail: String? = nil) {
+        self.release = release; self.patch = patch; self.detail = detail
+      }
+    }
+
+    /// What can be done with a blocked change (POST /api/v1/updates/local/<id>).
+    public enum Action: String, Sendable {
+      /// Update without it: the change is left out at the next update (it stays live until then).
+      case drop
+      /// Ask Suslik to rework it for the new release (a self-admin proposal follows, for approval).
+      case rework
     }
   }
 
@@ -329,10 +406,24 @@ public extension UpdatesInfo {
             "Read answers aloud in the voice you choose"],
       fixed: ["Long tables in answers scroll instead of being cut off"])
 
+    // feature: updates
+    /// The demo install's own changes: one live, one the release has taken in, and one that holds v1.3.0 back.
+    public static let local = Local(
+      changes: [
+        .init(id: "01-gmail-retry", title: "Retry Gmail sync after a timeout",
+              reason: "Gmail timed out on the office network and the sync stopped until the next day",
+              state: .blocked, detail: "v1.3.0 rewrote the Gmail sync this change edits", date: "2026-11-12"),
+        .init(id: "02-calendar-names", title: "Show meeting rooms by their short names",
+              reason: "The full room names filled the whole line on the phone", state: .applied, date: "2026-11-15"),
+        .init(id: "03-voice-limit", title: "Transcribe voice messages longer than ten minutes",
+              reason: "Long voice notes from the team were cut off", state: .retired, date: "2026-11-20"),
+      ],
+      waiting: .init(release: "v1.3.0", patch: "01-gmail-retry", detail: "v1.3.0 rewrote the Gmail sync this change edits"))
+
     public static func updateAvailable(app: String, now: Date = Date()) -> UpdatesInfo {
       UpdatesInfo(
         server: Server(running: "v1.2.0", commit: "6e67cf4", latest: "v1.3.0", newer: true, checkedAt: now.timeIntervalSince1970 - 3 * 3600,
-                       changes: [v130, v121], current: v120),
+                       changes: [v130, v121], current: v120, local: local),
         apps: Apps(android: AndroidApp(version: "1.3.0"),
                    mac: MacApp(version: nextMinor(app), build: nil, releases: [
                      AppRelease(version: nextMinor(app), date: "2026-11-29",
@@ -365,7 +456,9 @@ public extension UpdatesInfo {
                          .init(date: day(3), items: ["Long answers stay readable on a small screen: tables scroll sideways instead of being cut off",
                                                      "Your Google connection reconnects by itself after you change your password",
                                                      "Faster start when you have many chats"]),
-                       ])),
+                       ]),
+                       // One change, and code changed outside the list: the singular row and the warning.
+                       local: Local(changes: [local.changes[1]], drift: true)),
         apps: Apps(android: AndroidApp(version: "1.3.0"), mac: MacApp(version: app, build: nil, releases: [installed(app)])))
     }
 

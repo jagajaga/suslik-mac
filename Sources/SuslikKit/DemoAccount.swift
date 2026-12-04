@@ -22,6 +22,8 @@ public struct DemoAccount: Sendable {
   var updatesUpToDate = false
   /// A development build with what changed day by day (the pictures' third state of Settings ▸ Updates).
   var updatesDevelopment = false
+  /// The demo's local changes, as the app changed them (feature: updates): nil until it does.
+  var localChanges: UpdatesInfo.Local?
 
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970
@@ -50,12 +52,29 @@ extension DemoBackend {
   public func updates() async throws -> UpdatesInfo? {
     let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
     if account.updatesDevelopment { return UpdatesInfo.Demo.development(app: app) }
-    return account.updatesUpToDate ? UpdatesInfo.Demo.upToDate(app: app) : UpdatesInfo.Demo.updateAvailable(app: app)
+    if account.updatesUpToDate { return UpdatesInfo.Demo.upToDate(app: app) }
+    var info = UpdatesInfo.Demo.updateAvailable(app: app)
+    if let changed = account.localChanges { info.server?.local = changed }
+    return info
+  }
+
+  /// As the server does: only a blocked change can be dropped or reworked. Dropping it lets the update go ahead.
+  public func localChange(id: String, action: UpdatesInfo.Local.Action) async throws {
+    var local = account.localChanges ?? UpdatesInfo.Demo.local
+    guard let i = local.changes.firstIndex(where: { $0.id == id }) else { throw GatewayError(status: 404, message: "No such local change") }
+    guard local.changes[i].state == .blocked else {
+      throw GatewayError(status: 409, message: String(localized: "Only a change that blocks the update can be changed"))
+    }
+    if action == .drop {
+      local.changes[i].state = .dropped
+      if local.waiting?.patch == id { local.waiting = nil }
+    }
+    account.localChanges = local
   }
 
   /// The pictures' second state of Settings ▸ Updates.
   public func demoUpdates(upToDate: Bool, development: Bool = false) {
-    account.updatesUpToDate = upToDate; account.updatesDevelopment = development
+    account.updatesUpToDate = upToDate; account.updatesDevelopment = development; account.localChanges = nil
   }
 
   public func removePasskey(id: String) async throws {

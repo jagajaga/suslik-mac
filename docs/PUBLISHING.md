@@ -9,38 +9,54 @@ This is how the author's builds are made and shipped. None of it is needed to bu
 | --- | --- | --- |
 | Gateway the app signs in to | the sign-in form | none: a fresh install asks |
 | Sparkle feed | `<server signed in to>/app/mac/appcast.xml` (`FeedSource`, `Sources/Suslik/Updates.swift`) | none until signed in |
-| Gateway releases are published to (`publish.sh`, `next-version.sh`) | `SUSLIK_SERVER`: repository variable on CI, else the environment or `scripts/local.env` (untracked) | none |
+| Where releases are published | this repository's GitHub releases (`scripts/publish.sh`, `scripts/github-release.sh`) | the only place |
 | Sparkle public key | `SU_PUBLIC_KEY`, else the one in `scripts/bundle.sh` | the author's key |
 | Sparkle private key | `SPARKLE_KEY_FILE`, else `~/.suslik-signing/sparkle-ed25519.key` on the publishing Mac | never in the repo |
-| Publish token | `SUSLIK_PUBLISH_TOKEN` (repository secret; the gateway's `keys/publish-token`) | never in the repo |
 
-No server is in the repo or the app. The sign-in form asks for one (prefilled, after signing out, with the last one),
-and Sparkle starts once there is a session: it checks the appcast of that session's server (the last one, after signing
-out). An install from before this had `SUFeedURL` in its Info.plist; its saved session (`suslik.session.meta` in the
-app's defaults, the token in the Keychain) is on the same server, so after updating it checks the same feed.
+No server is in the repo or the app, and CI uploads to none. The sign-in form asks for one (prefilled, after signing
+out, with the last one), and Sparkle starts once there is a session: it checks the appcast of that session's server (the
+last one, after signing out). An install from before this had `SUFeedURL` in its Info.plist; its saved session
+(`suslik.session.meta` in the app's defaults, the token in the Keychain) is on the same server, so after updating it
+checks the same feed.
 
-To publish: set the repository variable `SUSLIK_SERVER` (Settings ▸ Secrets and variables ▸ Actions ▸ Variables) to
-the gateway's base URL, e.g. `https://suslik.example.com`; on a Mac, put `SUSLIK_SERVER=https://suslik.example.com` in
-`scripts/local.env`. `scripts/check_no_default_server.py` (CI: `ci.yml`, job "guards") fails if the author's server is
-named in `Sources/`, `Resources/`, `scripts/` or `.github/`.
+`scripts/check_hosts.py` (CI: `ci.yml`, job "guards") fails if a URL in `Sources/`, `Resources/`, `scripts/` or
+`.github/` names a host that is not on its list (the services the app talks to, Apple, GitHub, Sparkle and the reserved
+example names), so no one's own server can come back into the repo; `scripts/test_check_hosts.py` proves it fails on an
+unknown one.
 
 ## Updates
 
 Sparkle 2 (Suslik ▸ Check for Updates…, Settings ▸ General ▸ Updates). Every push to `main` is published by
-`.github/workflows/ci.yml` on the self-hosted runners on the Mac builder, once its tests pass: `scripts/publish.sh` zips the bundle, signs the zip
-with the EdDSA key (its public half is `SUPublicEDKey` in `scripts/bundle.sh`) and uploads it to the gateway
-(`SUSLIK_PUBLISH_TOKEN` secret), which lists the newest five in `/app/mac/appcast.xml`. The build number
-(`CFBundleVersion`, what Sparkle compares) is the commit's UTC time, `YYYYMMDDhhmmss`; the version shown is one patch
-above the published one (`scripts/next-version.sh mac`).
+`.github/workflows/ci.yml` on the self-hosted runners on the Mac builder, once its tests pass, to this repository's GitHub
+releases and nowhere else: `scripts/publish.sh` zips the bundle, signs the zip with the EdDSA key (its public half is
+`SUPublicEDKey` in `scripts/bundle.sh`) and uploads that very zip to the release `v<version>`, with a `sparkle.json`
+that describes it. The build number (`CFBundleVersion`, what Sparkle compares) is the commit's UTC time,
+`YYYYMMDDhhmmss`; the version shown is one patch above the latest GitHub release (`scripts/next-version.sh mac`, which
+reads it with the job's `GITHUB_TOKEN`; a local run without one shows `VERSION`).
 
-Before uploading, `scripts/update_path.py` checks the build against the release people have installed (the newest
-other build in the appcast, its zip's `Info.plist`): the build number compares higher as Sparkle compares it, the zip's
-signature verifies with that release's `SUPublicEDKey`, the minimum macOS is not raised and that release reads this
-feed. A build that fails any of them would be published and reach no one, so `publish.sh` stops instead.
+Every Suslik server (the owner's like anyone's) reads these releases and serves its own apps' appcast from them at
+`/app/mac/appcast.xml`, the feed the app already checks; nothing in this repository knows which servers do. A release's
+`sparkle.json` is all a server needs for its appcast item:
 
-The upload carries the build's notes (`notes`, a JSON array): `scripts/changelog_notes.py` reads the `Changelog:`
+```json
+{"version":"1.2.3","build":20261204101500,"asset":"Suslik-1.2.3.zip","length":12345678,"edSignature":"<base64>","minimumSystemVersion":"26.0","sha256":"<hex>","notes":["…"]}
+```
+
+`asset` is the release's zip of that name (also uploaded as `Suslik.zip`), `length` and `sha256` its size and hash,
+`edSignature` the `sign_update` signature of exactly those bytes, `build` the `CFBundleVersion` and `minimumSystemVersion`
+the app's `LSMinimumSystemVersion`. `sparkle.json` is uploaded last and taken down first on a re-run, so a release never
+shows one that describes other bytes; a release without it (before this, or a publish cut short) is not one to serve.
+
+Before uploading, `publish.sh` checks the signature against the app's own `SUPublicEDKey`, and `scripts/update_path.py`
+checks the build against the release people have installed: the newest earlier GitHub release with a `sparkle.json`
+(else, before there was one, the latest release's `Suslik.zip`), its zip's `Info.plist`. The build number must compare
+higher as Sparkle compares it, the zip's signature must verify with that release's `SUPublicEDKey` and the minimum
+macOS must not be raised. A build that fails any of them would be published and reach no one, so `publish.sh` stops
+instead. Which feed an installed app reads is not checked: each reads the appcast of the server it signed in to.
+
+`sparkle.json` carries the build's notes (`notes`, a JSON array): `scripts/changelog_notes.py` reads the `Changelog:`
 paragraphs (a paragraph ends at a blank line; `Changelog: none` is left out) of the commits since the previous release
-tag, or of the last 14 days without one. The gateway lists them per build in `GET /api/v1/updates`, and Settings ▸
+tag, or of the last 14 days without one. A server lists them per build in `GET /api/v1/updates`, and Settings ▸
 Updates shows them as "In This Version" and "What's New in …".
 
 Updates install themselves: `SUAutomaticallyUpdate` is on in `Info.plist` (Settings ▸ General can turn it off), and a
@@ -166,13 +182,15 @@ do not take that lock, so avoid running them at the same moment.
 
 ## What a push to main publishes
 
-The publish job signs and notarizes the bundled app (`scripts/notarize.sh`), then `scripts/publish.sh` uploads the
-Sparkle update as before (same EdDSA key, same appcast). With `SUSLIK_REQUIRE_NOTARIZED=1`, which the job sets,
-`publish.sh` refuses an app without a `Developer ID Application` authority or a valid stapled ticket ("not notarized:
-refusing to publish") before it uploads anything. Last, `scripts/github-release.sh` creates the release `v<version>` and
-attaches `Suslik-<version>.zip` and `Suslik.zip`, and `Suslik-<version>.dmg` and `Suslik.dmg` (a re-run replaces them).
-The stable download links are `https://github.com/jagajaga/suslik-mac/releases/latest/download/Suslik.zip` and
-`…/Suslik.dmg`; the website links the disk image.
+The bundle job signs and notarizes the app (`scripts/notarize.sh`); the publish job then runs `scripts/publish.sh
+out/Suslik.dmg` with the job's `GITHUB_TOKEN` (the only job with `permissions: contents: write`). With
+`SUSLIK_REQUIRE_NOTARIZED=1`, which the job sets, `publish.sh` refuses an app without a `Developer ID Application`
+authority or a valid stapled ticket ("not notarized: refusing to publish") before it uploads anything. It signs the zip
+for Sparkle, runs the checks above, writes `out/sparkle.json` and has `scripts/github-release.sh` create the release
+`v<version>` and attach the signed zip as `Suslik-<version>.zip` and `Suslik.zip`, the image as `Suslik-<version>.dmg`
+and `Suslik.dmg`, and `sparkle.json` (a re-run replaces them). Nothing goes anywhere else. The stable download links are
+`https://github.com/jagajaga/suslik-mac/releases/latest/download/Suslik.zip` and `…/Suslik.dmg`; the website links the
+disk image.
 
 The disk image (`scripts/make-dmg.sh`, built by the bundle job right after the app is notarized) is what people install
 from: it opens to the app, an arrow and an Applications shortcut over a light background (`scripts/dmg-background.swift`,
@@ -180,8 +198,7 @@ from: it opens to the app, an arrow and an Applications shortcut over a light ba
 out/Suslik.dmg` signs, notarizes and staples the image itself, so Gatekeeper opens it with no warning; the publish job
 refuses to publish (`github-release.sh --check-dmg`) an image without a Developer ID signature, a stapled ticket and
 Gatekeeper's "Notarized Developer ID". Opened from anywhere but Applications, the app offers once to move itself there
-(`Sources/Suslik/MoveToApplications.swift`). Only the publish job has
-`permissions: contents: write`.
+(`Sources/Suslik/MoveToApplications.swift`).
 
 Note for the owner: the first Developer ID update changes the app's code requirement, so macOS asks once again for the
 Keychain item (choose Always Allow) and for the microphone. Sparkle accepts the change because the EdDSA key stays the

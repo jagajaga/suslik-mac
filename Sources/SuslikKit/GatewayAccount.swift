@@ -69,6 +69,13 @@ extension GatewayClient {
     try await UpdatesInfo.read { try await call(try request("api/v1/updates")) }
   }
 
+  // feature: updates
+  public func localChange(id: String, action: UpdatesInfo.Local.Action) async throws {
+    var safe = CharacterSet.urlPathAllowed; safe.remove("/")
+    let path = id.addingPercentEncoding(withAllowedCharacters: safe) ?? id
+    _ = try await call(try request("api/v1/updates/local/\(path)", method: "POST", json: ["action": action.rawValue]))
+  }
+
   // feature: memory.page
   public func memoryImport() async throws -> MemoryImport? {
     do { return try MemoryImport.parse(try await call(try request("api/v1/memory-import"))) }

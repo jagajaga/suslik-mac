@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
 """Can the release people have installed update to this build? Checked by scripts/publish.sh before it uploads.
 
-    scripts/update_path.py --feed URL --app out/Suslik.app --zip out/Suslik-X_B.zip --signature SIG
+    GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo \
+      scripts/update_path.py --app out/Suslik.app --zip out/Suslik-X.zip --signature SIG
 
-The release installed today is the newest other build in the appcast (--feed, the one every installed build checks: the
-signed-in server's /app/mac/appcast.xml, Sources/Suslik/Updates.swift). Its zip is downloaded and its Info.plist read,
-and this build must pass the checks that build's Sparkle makes before it offers and installs an update:
+The release installed today is the newest earlier GitHub release of this repository with a sparkle.json (what every
+Suslik server builds its /app/mac/appcast.xml from); a release from before sparkle.json was published is read from its
+Suslik.zip. A release of this build's own version (a re-run) is skipped. Its zip is downloaded (with GITHUB_TOKEN while
+the repository is private) and its Info.plist read, and this build must pass the checks that build's Sparkle makes
+before it offers and installs an update:
 
 - its build number (CFBundleVersion) compares higher than the installed one's, as Sparkle compares them;
 - the zip's EdDSA signature verifies with the installed build's SUPublicEDKey (not only with this build's own key:
   a new key in the repository would sign updates no installed app accepts);
-- it still has a public key, and it runs on every macOS the installed build runs on (LSMinimumSystemVersion);
-- the installed build has no SUFeedURL of its own that points away from the feed being published to.
+- it still has a public key, and it runs on every macOS the installed build runs on (LSMinimumSystemVersion).
 
-Nothing published yet: nothing to check. Exit 1 with every problem listed.
+Which feed an app reads is not checked: each app reads the appcast of the server it signed in to, and every server
+builds it from these releases. Nothing published yet: nothing to check. Exit 1 with every problem listed.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
+import json
 import io
 import os
 import plistlib
@@ -28,31 +33,9 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-import xml.etree.ElementTree as ET
 import zipfile
 
-SPARKLE_NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")  # DER prefix of a raw 32-byte Ed25519 public key
-
-
-def newest_item(appcast: bytes, besides: str | None = None) -> dict | None:
-    """The item Sparkle would compare against: the highest sparkle:version in the feed (other than `besides`: a
-    re-run of a published build compares with the release before it)."""
-    items = []
-    for it in ET.fromstring(appcast).iter("item"):
-        enc = it.find("enclosure")
-        version = it.findtext(f"{SPARKLE_NS}version")
-        if enc is None or not version or version.strip() == besides:
-            continue
-        items.append({"build": version.strip(), "url": enc.get("url"), "signature": enc.get(f"{SPARKLE_NS}edSignature"),
-                      "minimumSystemVersion": it.findtext(f"{SPARKLE_NS}minimumSystemVersion")})
-    if not items:
-        return None
-    best = items[0]
-    for it in items[1:]:
-        if compare_versions(it["build"], best["build"]) > 0:
-            best = it
-    return best
 
 
 def _chunks(v: str) -> list[str]:
@@ -127,7 +110,7 @@ def info_plist_from_zip(data: bytes) -> dict:
         return plistlib.loads(z.read(names[0]))
 
 
-def problems(installed: dict, new: dict, zip_path: str, signature: str, feed: str, verify=verify_ed25519) -> list[str]:
+def problems(installed: dict, new: dict, zip_path: str, signature: str, verify=verify_ed25519) -> list[str]:
     """What stops the installed build (its Info.plist) from updating to the new one (its Info.plist, zip, signature)."""
     out = []
     old_build, new_build = str(installed.get("CFBundleVersion", "")), str(new.get("CFBundleVersion", ""))
@@ -142,48 +125,80 @@ def problems(installed: dict, new: dict, zip_path: str, signature: str, feed: st
     if os_tuple(new.get("LSMinimumSystemVersion")) > os_tuple(installed.get("LSMinimumSystemVersion")):
         out.append(f"the new build needs macOS {new.get('LSMinimumSystemVersion')}, the installed one runs on "
                    f"{installed.get('LSMinimumSystemVersion')}: Macs in between would never be offered it")
-    own_feed = installed.get("SUFeedURL")
-    if own_feed and own_feed.rstrip("/") != feed.rstrip("/"):
-        out.append(f"the installed build reads its own feed {own_feed}, not {feed}: it would never see this build")
     return out
 
 
-def fetch(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "suslik-mac-ci update_path"})
+def previous_release(releases: list[dict], besides_tag: str) -> tuple[dict, dict | None, dict | None] | None:
+    """The release installed today, from the GitHub API's list of releases (newest first): (release, its sparkle.json
+    asset, or None and its Suslik.zip asset). The newest published release with a sparkle.json, other than `besides_tag`
+    (a re-run of this version); without one anywhere, the newest one's Suslik.zip."""
+    published = [r for r in releases if not r.get("draft") and not r.get("prerelease") and r.get("tag_name") != besides_tag]
+    assets = lambda r: {a.get("name"): a for a in r.get("assets") or []}
+    for r in published:
+        if "sparkle.json" in assets(r):
+            return r, assets(r)["sparkle.json"], None
+    for r in published:
+        if "Suslik.zip" in assets(r):
+            return r, None, assets(r)["Suslik.zip"]
+    return None
+
+
+def fetch(url: str, accept: str = "application/vnd.github+json") -> bytes:
+    """GET with GITHUB_TOKEN when set. The token is an unredirected header: an asset's download redirects to a storage
+    host, which must not get it (and refuses a request that has it)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "suslik-mac-ci update_path", "Accept": accept,
+                                               "X-GitHub-Api-Version": "2022-11-28"})
+    if os.environ.get("GITHUB_TOKEN"):
+        req.add_unredirected_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
     with urllib.request.urlopen(req, timeout=120) as r:
         return r.read()
 
 
+def asset_bytes(asset: dict) -> bytes:
+    # The API's asset URL with application/octet-stream works for a private repository too.
+    return fetch(asset["url"], accept="application/octet-stream")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--feed", required=True, help="the appcast installed builds read")
+    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), help="owner/repo (GITHUB_REPOSITORY)")
+    ap.add_argument("--api", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     ap.add_argument("--app", required=True, help="the new Suslik.app")
     ap.add_argument("--zip", required=True, help="the new zip, as it will be uploaded")
     ap.add_argument("--signature", required=True, help="the zip's EdDSA signature (sign_update)")
     a = ap.parse_args(argv)
-    try:
-        appcast = fetch(a.feed)
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            print(f"update path: nothing published at {a.feed} yet")
-            return 0
-        raise
+    if not a.repo:
+        raise SystemExit("update_path: no repository (--repo or GITHUB_REPOSITORY)")
     with open(os.path.join(a.app, "Contents", "Info.plist"), "rb") as f:
         new = plistlib.load(f)
-    item = newest_item(appcast, besides=str(new.get("CFBundleVersion")))
-    if item is None:
-        print(f"update path: {a.feed} lists no other build yet")
+    releases = json.loads(fetch(f"{a.api.rstrip('/')}/repos/{a.repo}/releases?per_page=100"))
+    found = previous_release(releases, besides_tag=f"v{new.get('CFBundleShortVersionString')}")
+    if found is None:
+        print(f"update path: {a.repo} has no earlier release yet")
         return 0
-    installed = info_plist_from_zip(fetch(item["url"]))
-    found = problems(installed, new, a.zip, a.signature, a.feed)
-    who = f"{installed.get('CFBundleShortVersionString')} ({installed.get('CFBundleVersion')})"
+    release, sparkle_asset, zip_asset = found
+    sha = None
+    if sparkle_asset is not None:
+        meta = json.loads(asset_bytes(sparkle_asset))
+        named = {x.get("name"): x for x in release.get("assets") or []}
+        if meta.get("asset") not in named:
+            raise SystemExit(f"update_path: {release['tag_name']}'s sparkle.json names {meta.get('asset')!r}, "
+                             "which the release does not have")
+        zip_asset, sha = named[meta["asset"]], meta.get("sha256")
+    data = asset_bytes(zip_asset)
+    if sha and hashlib.sha256(data).hexdigest() != sha:
+        print(f"::warning::{release['tag_name']}: {zip_asset['name']} does not match its sparkle.json's sha256",
+              file=sys.stderr)
+    installed = info_plist_from_zip(data)
+    found = problems(installed, new, a.zip, a.signature)
+    who = f"{installed.get('CFBundleShortVersionString')} ({installed.get('CFBundleVersion')}, {release['tag_name']})"
     if found:
         print(f"update path: the installed release {who} cannot update to this build:", file=sys.stderr)
         for p in found:
             print(f"  - {p}", file=sys.stderr)
         return 1
     print(f"update path: {who} -> {new.get('CFBundleShortVersionString')} ({new.get('CFBundleVersion')}): "
-          "newer build, signature verifies with the installed key, same feed, same minimum macOS")
+          "newer build, signature verifies with the installed key, same minimum macOS")
     return 0
 
 

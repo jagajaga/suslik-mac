@@ -32,9 +32,9 @@ Everything in demo mode (names, companies, emails, meetings) is made up.
 ## Point it at your own gateway
 
 The app has no default server: the sign-in form asks for it (**Server**, e.g. `https://your-gateway.example.com`),
-and the app checks that server for updates once signed in. Publishing builds to your gateway needs `SUSLIK_SERVER`
-(`scripts/defaults.sh`). Updates are signed: a fork also needs its own Sparkle key pair (`SU_PUBLIC_KEY` for
-`scripts/bundle.sh`); see [docs/PUBLISHING.md](docs/PUBLISHING.md).
+and the app checks that server for updates once signed in. CI publishes builds only to this repository's GitHub
+releases; each server reads them and serves its apps' appcast (`/app/mac/appcast.xml`). Updates are signed: a fork
+also needs its own Sparkle key pair (`SU_PUBLIC_KEY` for `scripts/bundle.sh`); see [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 ## Download
 

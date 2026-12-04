@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import hashlib
+import http.server
 import io
+import json
 import os
 import plistlib
 import sys
 import tempfile
+import threading
 import unittest
+import unittest.mock
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,8 +27,6 @@ SIG = base64.b64encode(bytes.fromhex(
     "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
     "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")).decode()
 OTHER_PUB = base64.b64encode(bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")).decode()
-
-FEED = "https://suslik.example.com/app/mac/appcast.xml"
 
 
 def info(build="20300105101500", key=PUB, min_os="26.0", **extra) -> dict:
@@ -41,8 +45,8 @@ class UpdatePathTests(unittest.TestCase):
     def tearDown(self):
         os.remove(self.zip)
 
-    def check(self, installed, new, sig=SIG, feed=FEED):
-        return up.problems(installed, new, self.zip, sig, feed)
+    def check(self, installed, new, sig=SIG):
+        return up.problems(installed, new, self.zip, sig)
 
     def test_a_newer_build_signed_with_the_installed_key_passes(self):
         self.assertEqual(self.check(info(), info(build="20300112093000")), [])
@@ -72,11 +76,10 @@ class UpdatePathTests(unittest.TestCase):
         self.assertTrue(any("needs macOS 26.1" in p for p in found))
         self.assertEqual(self.check(info(min_os="26.1"), info(build="20300112093000", min_os="26.0")), [])
 
-    def test_an_installed_build_with_its_own_other_feed_fails(self):
+    def test_an_installed_build_with_a_feed_of_its_own_is_not_checked(self):
+        # Each app reads the appcast of the server it signed in to; an old install's SUFeedURL is no reason to stop.
         other = info(SUFeedURL="https://elsewhere.example.com/app/mac/appcast.xml")
-        self.assertTrue(any("its own feed" in p for p in self.check(other, info(build="20300112093000"))))
-        same = info(SUFeedURL=FEED)
-        self.assertEqual(self.check(same, info(build="20300112093000")), [])
+        self.assertEqual(self.check(other, info(build="20300112093000")), [])
 
     def test_versions_compare_as_sparkle_compares_them(self):
         c = up.compare_versions
@@ -88,18 +91,28 @@ class UpdatePathTests(unittest.TestCase):
         self.assertEqual(c("1.0", "1.0b1"), 1)
         self.assertEqual(c("1.4.10", "1.4.9"), 1)
 
-    def test_the_newest_item_of_the_appcast_is_the_highest_build_not_the_first(self):
-        xml = b"""<?xml version="1.0"?><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
-          <item><sparkle:version>20300110140000</sparkle:version><enclosure url="https://x/a.zip" sparkle:edSignature="a"/></item>
-          <item><sparkle:version>20300112093000</sparkle:version><sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://x/b.zip" sparkle:edSignature="b"/></item>
-          <item><sparkle:version>20300108080000</sparkle:version><enclosure url="https://x/c.zip" sparkle:edSignature="c"/></item>
-        </channel></rss>"""
-        item = up.newest_item(xml)
-        self.assertEqual((item["build"], item["url"], item["signature"]), ("20300112093000", "https://x/b.zip", "b"))
-        self.assertIsNone(up.newest_item(b"<rss><channel></channel></rss>"))
-        # Publishing the same build again compares it with the release before it.
-        self.assertEqual(up.newest_item(xml, besides="20300112093000")["build"], "20300110140000")
+    def test_the_previous_release_is_the_newest_with_a_sparkle_json(self):
+        def rel(tag, *names, draft=False, prerelease=False):
+            return {"tag_name": tag, "draft": draft, "prerelease": prerelease,
+                    "assets": [{"name": n, "url": f"{tag}/{n}"} for n in names]}
+        releases = [rel("v1.4.5", "sparkle.json", "Suslik-1.4.5.zip", "Suslik.zip", draft=True),
+                    rel("v1.4.4", "sparkle.json", "Suslik-1.4.4.zip", prerelease=True),
+                    rel("v1.4.3", "Suslik-1.4.3.zip", "Suslik.zip"),   # sparkle.json never made it: skipped
+                    rel("v1.4.2", "Suslik-1.4.2.zip", "Suslik.zip", "sparkle.json"),
+                    rel("v1.4.1", "Suslik-1.4.1.zip", "Suslik.zip", "sparkle.json")]
+        r, meta, z = up.previous_release(releases, besides_tag="v1.4.6")
+        self.assertEqual((r["tag_name"], meta["url"], z), ("v1.4.2", "v1.4.2/sparkle.json", None))
+        # A re-run of 1.4.2 compares with the release before it.
+        self.assertEqual(up.previous_release(releases, besides_tag="v1.4.2")[0]["tag_name"], "v1.4.1")
+
+    def test_without_any_sparkle_json_the_latest_suslik_zip_is_read(self):
+        releases = [{"tag_name": "v1.4.3", "assets": [{"name": "Suslik.dmg"}]},
+                    {"tag_name": "v1.4.2", "assets": [{"name": "Suslik-1.4.2.zip"}, {"name": "Suslik.zip", "url": "z"}]},
+                    {"tag_name": "v1.4.1", "assets": [{"name": "Suslik.zip", "url": "older"}]}]
+        r, meta, z = up.previous_release(releases, besides_tag="v1.4.4")
+        self.assertEqual((r["tag_name"], meta, z["url"]), ("v1.4.2", None, "z"))
+        self.assertIsNone(up.previous_release([], besides_tag="v1.4.4"))
+        self.assertIsNone(up.previous_release(releases[:1], besides_tag="v1.4.4"))
 
     def test_the_installed_info_plist_is_read_from_the_published_zip(self):
         buf = io.BytesIO()
@@ -112,6 +125,109 @@ class UpdatePathTests(unittest.TestCase):
             z.writestr("README", "x")
         with self.assertRaises(ValueError):
             up.info_plist_from_zip(empty.getvalue())
+
+
+class Stub(http.server.BaseHTTPRequestHandler):
+    """The GitHub API of a private repository: the releases, and each asset by its API URL, which redirects to a
+    storage path that refuses a request carrying the token (as the real storage host does)."""
+    routes: dict = {}
+    seen: list = []
+
+    def do_GET(self):
+        auth = self.headers.get("Authorization")
+        self.seen.append((self.path, auth))
+        if self.path.startswith("/storage/"):
+            body = self.routes.get(self.path)
+            if auth:
+                return self._send(400, b"only one auth mechanism allowed")
+        else:
+            if auth != "Bearer t0ken":
+                return self._send(404, b"{}")
+            if self.path.startswith("/assets/"):
+                self.send_response(302)
+                self.send_header("Location", "/storage/" + self.path.rsplit("/", 1)[1])
+                self.end_headers()
+                return
+            body = self.routes.get(self.path)
+        self._send(200 if body is not None else 404, body or b"{}")
+
+    def _send(self, code, body):
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+class MainTests(unittest.TestCase):
+    """update_path.py end to end against a stub of the GitHub API."""
+
+    def setUp(self):
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.api = f"http://127.0.0.1:{self.srv.server_port}"
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.dir))
+        os.makedirs(os.path.join(self.dir, "Suslik.app", "Contents"))
+        self.new_zip = os.path.join(self.dir, "new.zip")
+        with open(self.new_zip, "wb") as f:
+            f.write(MSG)
+        Stub.seen = []
+
+    def publish(self, releases, assets, new=None):
+        with open(os.path.join(self.dir, "Suslik.app", "Contents", "Info.plist"), "wb") as f:
+            plistlib.dump(new or info(build="20300112093000", CFBundleShortVersionString="1.4.3"), f)
+        for r in releases:
+            for a in r["assets"]:
+                a["url"] = f"{self.api}/assets/{a['id']}"
+        Stub.routes = {"/repos/o/r/releases?per_page=100": json.dumps(releases).encode(),
+                       **{f"/storage/{k}": v for k, v in assets.items()}}
+        out, err = io.StringIO(), io.StringIO()
+        env = {"GITHUB_TOKEN": "t0ken"}
+        with unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = up.main(["--repo", "o/r", "--api", self.api, "--app", os.path.join(self.dir, "Suslik.app"),
+                            "--zip", self.new_zip, "--signature", SIG])
+        return code, out.getvalue() + err.getvalue()
+
+    @staticmethod
+    def app_zip(**kw) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("Suslik.app/Contents/Info.plist", plistlib.dumps(info(**kw)))
+        return buf.getvalue()
+
+    def test_reads_the_previous_release_through_its_sparkle_json(self):
+        old = self.app_zip()
+        meta = {"version": "1.4.2", "build": 20300105101500, "asset": "Suslik-1.4.2.zip", "length": len(old),
+                "edSignature": "x", "minimumSystemVersion": "26.0", "sha256": hashlib.sha256(old).hexdigest(), "notes": []}
+        releases = [{"tag_name": "v1.4.2", "assets": [{"id": 1, "name": "sparkle.json"}, {"id": 2, "name": "Suslik-1.4.2.zip"},
+                                                      {"id": 3, "name": "Suslik.zip"}]}]
+        code, out = self.publish(releases, {"1": json.dumps(meta).encode(), "2": old, "3": b"not a zip"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("1.4.2 (20300105101500, v1.4.2) -> 1.4.3 (20300112093000)", out)
+        # The token went to the API, never to the storage host.
+        self.assertTrue(all(a is None for p, a in Stub.seen if p.startswith("/storage/")), Stub.seen)
+        self.assertTrue(all(a == "Bearer t0ken" for p, a in Stub.seen if not p.startswith("/storage/")), Stub.seen)
+
+    def test_an_older_build_than_the_previous_release_fails(self):
+        old = self.app_zip(build="20300201000000")
+        releases = [{"tag_name": "v1.4.1", "assets": [{"id": 3, "name": "Suslik.zip"}]}]
+        code, out = self.publish(releases, {"3": old})
+        self.assertEqual(code, 1)
+        self.assertIn("does not compare higher", out)
+
+    def test_a_key_the_previous_release_does_not_trust_fails(self):
+        releases = [{"tag_name": "v1.4.1", "assets": [{"id": 3, "name": "Suslik.zip"}]}]
+        code, out = self.publish(releases, {"3": self.app_zip(key=OTHER_PUB)})
+        self.assertEqual(code, 1)
+        self.assertIn("installed build's SUPublicEDKey", out)
+
+    def test_nothing_released_yet_passes(self):
+        self.assertEqual(self.publish([], {})[0], 0)
 
 
 if __name__ == "__main__":

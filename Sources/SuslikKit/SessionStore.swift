@@ -72,8 +72,8 @@ public enum ServerAddress {
     return c.string
   }
 
-  /// The appcast the gateway lists the Mac app's updates in (publish.sh uploads them there): Sparkle checks the server
-  /// the user signed in to, so the app carries no feed of its own.
+  /// The appcast the gateway lists the Mac app's updates in (it builds it from this repository's GitHub releases):
+  /// Sparkle checks the server the user signed in to, so the app carries no feed of its own.
   public static func feedURL(server: String) -> String? {
     guard let s = normalize(server) else { return nil }
     return s + "/app/mac/appcast.xml"
