@@ -104,6 +104,23 @@ import Testing
     #expect(!c.isOpen && c.items.count == 2 && c.suggested == ["a"] && c.answer?.via == "telegram" && c.submitLabel == "Archive")
   }
 
+  /// Cards the gateway closed (jagajaga/suslik#27): done another way, or replaced by a newer card. They come with an
+  /// answer-shaped `answer`, so the app shows them frozen without knowing the new states: "✓ Sent", "✕ Replaced…".
+  static let closedDone = ##"{"id":"c_0a0b0c0d0e0f","kind":"buttons","title":"Email to Rowan","text":"Hi Rowan,\n\nThursday at 10:00 works.","danger":false,"options":[{"id":"send","label":"Send","style":"primary"},{"id":"edit","label":"Edit","style":"default"}],"state":"done","answer":{"action":"closed","closed":"done","summary":"Sent","at":1796363461,"via":"bot"}}"##
+  static let closedReplaced = ##"{"id":"c_1a1b1c1d1e1f","kind":"buttons","title":"Email to Rowan","text":"Hi Rowan,\n\nThursday at 10:00 works.","danger":false,"options":[{"id":"send","label":"Send","style":"primary"},{"id":"edit","label":"Edit","style":"default"}],"state":"replaced","answer":{"action":"cancel","closed":"replaced","summary":"Replaced by a newer card","at":1796363461,"via":"bot","replacedBy":"c_2a2b2c2d2e2f"}}"##
+
+  @Test func aCardTheGatewayClosedIsFrozenWithItsLine() throws {
+    let done = try JSONDecoder().decode(Card.self, from: Data(Self.closedDone.utf8))
+    let replaced = try JSONDecoder().decode(Card.self, from: Data(Self.closedReplaced.utf8))
+    let open = try JSONDecoder().decode(Card.self, from: Data(Self.closedDone.replacingOccurrences(of: #""state":"done""#, with: #""state":"open""#)
+      .replacing(#/,"answer":\{[^}]*\}/#, with: "").utf8))
+    #expect(open.isOpen, "the same card, open, takes a tap")
+    #expect(!done.isOpen && !replaced.isOpen)
+    let d = try #require(done.answer), r = try #require(replaced.answer)
+    #expect(!CardAnswerLine.cancelled(d) && CardAnswerLine.text(d) == "Sent")
+    #expect(CardAnswerLine.cancelled(r) && CardAnswerLine.text(r) == "Replaced by a newer card")
+  }
+
   @Test func checksRepliesLikeTheServer() {
     var list = Card(id: "c", kind: "checklist", title: "t", items: [CardItem(id: "a", label: "A"), CardItem(id: "b", label: "B")], submit: "Archive")
     list.maxSelect = 1

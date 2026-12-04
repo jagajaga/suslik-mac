@@ -178,6 +178,10 @@ import SuslikKit
     }
   }
 
+  /// Cards the gateway closed, as its cardView makes them (the same JSON as SuslikKitTests' CardTests).
+  static let closedDone = ##"{"id":"c_0a0b0c0d0e0f","kind":"buttons","title":"Email to Rowan","text":"Hi Rowan,\n\nThursday at 10:00 works.","danger":false,"options":[{"id":"send","label":"Send","style":"primary"},{"id":"edit","label":"Edit","style":"default"}],"state":"done","answer":{"action":"closed","closed":"done","summary":"Sent","at":1796363461,"via":"bot"}}"##
+  static let closedReplaced = ##"{"id":"c_1a1b1c1d1e1f","kind":"buttons","title":"Email to Rowan","text":"Hi Rowan,\n\nThursday at 10:00 works.","danger":false,"options":[{"id":"send","label":"Send","style":"primary"},{"id":"edit","label":"Edit","style":"default"}],"state":"replaced","answer":{"action":"cancel","closed":"replaced","summary":"Replaced by a newer card","at":1796363461,"via":"bot","replacedBy":"c_2a2b2c2d2e2f"}}"##
+
   static func otherCards() -> [Card] {
     let u = UUID().uuidString.prefix(6)
     return [
@@ -239,6 +243,15 @@ import SuslikKit
         h.list.benchScroll(to: h.list.benchRange.lowerBound)
         await Self.draw(h)
         try Self.render(h, to: "\(dir)/\(name)-\(w)-5-kinds.png")
+        // Cards the gateway closed (jagajaga/suslik#27): an open send card with its text, then a replaced and a done one.
+        let closed = try [Self.closedReplaced, Self.closedDone].map { try JSONDecoder().decode(Card.self, from: Data($0.utf8)) }
+        var newer = closed[1]
+        newer.id = "c_2a2b2c2d2e2f"; newer.state = "open"; newer.answer = nil
+        await h.show((closed + [newer]).enumerated().map { Self.message($1, id: Self.cardMessage + 20 + Int64($0)) },
+                     request: ScrollRequest(message: nil, animated: false))
+        h.list.benchScroll(to: h.list.benchRange.lowerBound)
+        await Self.draw(h)
+        try Self.render(h, to: "\(dir)/\(name)-\(w)-6-closed.png")
       }
     }
   }
