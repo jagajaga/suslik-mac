@@ -135,7 +135,7 @@ import Testing
 }
 
 enum LiveTestSupport {
-  @MainActor static func plain(_ s: String) -> String { LivePanelView.plainAnswer(s) }
+  @MainActor static func plain(_ s: String) -> String { LiveCitations.plain(s) }
 
   /// A call well under way, in English, with three answers (a quick action's catch-up, one with quotes, one still
   /// thinking), and the transcript open.
@@ -192,7 +192,7 @@ enum LiveTestSupport {
       ("diagnostics", { let l = LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))); l.diagnosticsNote = .init(kind: .sent, text: "Diagnostics sent to the chat “Live diagnostics”."); return l }()),
     ]
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-      for width in [344, 420] as [CGFloat] {
+      for width in Self.widths {
         for (state, live) in states {
           let view = LivePanelView(live: live, close: {})
           // On screen in the panel's own window when there is a screen session (the glass and its text colours as he
@@ -209,7 +209,9 @@ enum LiveTestSupport {
     }
   }
 
-  static let height: CGFloat = LivePanelView.listeningHeight + 2 * LivePanelView.margin
+  static let height: CGFloat = LivePanel.size.height
+  /// The panel's window at the card's narrowest and widest (320, 396).
+  static let widths = [LivePanelView.minWidth, LivePanelView.width].map { FloatingCard.window(CGSize(width: $0, height: 0)).width }
 
   /// The most saturated pixel in [rect] (points from the top left): max − min of its channels, 0…1.
   static func colour(_ rep: NSBitmapImageRep, in rect: CGRect) -> Double {
@@ -227,7 +229,7 @@ enum LiveTestSupport {
   /// feature: live.quick. All four quick actions are drawn whole at the panel's narrowest and widest, light and dark:
   /// inside the card, titles not cut, each button with ink, two to a row and aligned.
   @Test func theQuickActionsAreDrawnWhole() async throws {
-    for width in [344, 420] as [CGFloat] {
+    for width in Self.widths {
       for look in [NSAppearance.Name.aqua, .darkAqua] {
         let m = QuickMeasure()
         let view = LivePanelView(live: LiveTestSupport.sample(), close: {})
@@ -238,7 +240,7 @@ enum LiveTestSupport {
         let frames = m.frames, shown = m.shown, full = m.full
         #expect(frames.count == 4, "\(at): \(frames.count) buttons laid out")
         // The card's inside: the window margin plus the content's 16-point inset.
-        let inside = CGRect(x: LivePanelView.margin + 16, y: 0, width: width - 2 * (LivePanelView.margin + 16), height: Self.height)
+        let inside = CGRect(x: FloatingCard.space.leading + 16, y: 0, width: width - FloatingCard.space.leading - FloatingCard.space.trailing - 32, height: Self.height)
         for a in LiveQuickAction.grid {
           guard let r = frames[a], let s = shown[a], let f = full[a] else { Issue.record("\(at): \(a) not measured"); continue }
           // A tile is one or two lines tall, not stretched to fill the panel.
@@ -249,7 +251,7 @@ enum LiveTestSupport {
           #expect(s >= f - 0.5, "\(at): \(a)'s title cut: \(s) of its \(f) points")
           #expect(m.forms[a]?.count == 1, "\(at): \(a) drawn in forms \(m.forms[a] ?? [])")
           // At the panel's own width (420) every title is one line, with its detail.
-          if width == 420 {
+          if width == Self.widths[1] {
             #expect(s < 20, "\(at): \(a)'s title wraps (\(s) points)")
             #expect(m.forms[a] == [0], "\(at): \(a) without its detail")
           }
@@ -268,15 +270,16 @@ enum LiveTestSupport {
   /// What the panel says is drawn: the consent line (under the quick actions) and the answers are on it at both
   /// widths (not clipped away).
   @Test func theConsentLineAndAnswersAreDrawn() async throws {
-    for width in [344, 420] as [CGFloat] {
+    for width in Self.widths {
       let m = QuickMeasure()
       let view = LivePanelView(live: LiveTestSupport.sample(), close: {}).environment(\.liveQuickHooks, QuickActionsHooks(probe: { a, p in m.take(a, p) }))
       let rep = try #require(await Offscreen.draw(view, size: NSSize(width: width, height: Self.height)))
       let bottom = m.frames.values.map(\.maxY).max() ?? 0
       #expect(bottom > 60, "quick actions not laid out at \(width)")
       // The consent band just under the quick actions, and the answers area below the ask box.
-      #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: bottom + 8, width: width - 60, height: 20)) > 0.01, "consent line at \(width)")
-      #expect(Offscreen.ink(rep, in: CGRect(x: 30, y: bottom + 140, width: width - 60, height: 200)) > 0.02, "answers at \(width)")
+      let x = FloatingCard.space.leading + 18, w = width - FloatingCard.space.leading - FloatingCard.space.trailing - 36
+      #expect(Offscreen.ink(rep, in: CGRect(x: x, y: bottom + 8, width: w, height: 20)) > 0.01, "consent line at \(width)")
+      #expect(Offscreen.ink(rep, in: CGRect(x: x, y: bottom + 140, width: w, height: 200)) > 0.02, "answers at \(width)")
     }
   }
 }

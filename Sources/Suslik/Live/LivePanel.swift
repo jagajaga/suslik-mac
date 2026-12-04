@@ -6,6 +6,9 @@ import SuslikKit
 /// The live assistant's panel window: floats above every app and Space, takes typing without bringing Suslik
 /// forward, and is left out of screen capture and screen sharing (`sharingType = .none`), so the people on the call
 /// never see it, even when he shares his whole screen.
+///
+/// On purpose, and kept (owner, 2026-12-04): macOS has one switch for both, so the panel is also missing from his own
+/// screenshots (⌘⇧3/⌘⇧4). Keeping it out of the call's screen share matters more; LivePanelTests pins it.
 final class LivePanelWindow: NSPanel {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
@@ -34,7 +37,7 @@ final class LivePanelWindow: NSPanel {
 final class LivePanel {
   static let shared = LivePanel()
   private(set) var window: LivePanelWindow?
-  static let size = CGSize(width: LivePanelView.width + 2 * LivePanelView.margin, height: LivePanelView.listeningHeight + 2 * LivePanelView.margin)
+  static let size = FloatingCard.window(CGSize(width: LivePanelView.width, height: LivePanelView.listeningHeight))
 
   /// The panel's top edge: it keeps its place when its height follows what it shows (short before and after a call).
   private var top: CGFloat?
@@ -45,9 +48,10 @@ final class LivePanel {
       // The window takes the view's size: tall while listening, just the text before and after.
       w.contentView = NSHostingView(rootView: LivePanelView(live: LiveController.shared, close: { [weak w] in w?.orderOut(nil) })
         .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil))
+      // The card 12 points from the screen's top right corner (its window reaches past it by the shadow's space).
       if let screen = NSScreen.main?.visibleFrame {
-        top = screen.maxY - 12
-        w.setFrameOrigin(CGPoint(x: screen.maxX - w.frame.width - 12, y: screen.maxY - 12 - w.frame.height))
+        top = screen.maxY - 12 + FloatingCard.space.top
+        w.setFrameOrigin(CGPoint(x: screen.maxX - 12 + FloatingCard.space.trailing - w.frame.width, y: top! - w.frame.height))
       }
       NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { _ in
         MainActor.assumeIsolated {
@@ -89,12 +93,6 @@ struct LivePanelView: View {
   static let minWidth: CGFloat = 320
   static let width: CGFloat = 396
   static let listeningHeight: CGFloat = 580
-  static let margin: CGFloat = 12
-
-  /// The answer without its "[mm:ss]" citations (the quotes under it show those moments).
-  static func plainAnswer(_ s: String) -> String {
-    s.replacingOccurrences(of: #"\s*\[\d{1,2}:\d{2}(:\d{2})?\]"#, with: "", options: .regularExpression)
-  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -107,7 +105,6 @@ struct LivePanelView: View {
     .frame(height: tall ? Self.listeningHeight : nil, alignment: .top)
     .fixedSize(horizontal: false, vertical: !tall)
     .floatingCard()
-    .padding(Self.margin)
     .onReceive(NotificationCenter.default.publisher(for: .suslikLiveFocusAsk)) { _ in askFocused = true }
   }
 
@@ -283,13 +280,21 @@ struct LivePanelView: View {
       }
       .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 12)
       Divider().opacity(0.5)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          ForEach(live.answers) { AnswerCard(answer: $0) }
-          TranscriptSection(live: live, open: $transcriptOpen)
+      ScrollViewReader { scroll in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            ForEach(live.answers) { a in AnswerCard(answer: a, retry: { live.retry(a.id) }).id(a.id) }
+            TranscriptSection(live: live, open: $transcriptOpen)
+          }
+          .padding(16)
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // A new card goes at the top of the list: brought into view, also when he had scrolled down the transcript
+        // (2026-12-04: the answer came, above where he was looking, and read as no answer at all).
+        .onChange(of: live.answerAdded) {
+          guard let first = live.answers.first?.id else { return }
+          scroll.scrollTo(first, anchor: .top)
+        }
       }
     }
   }
@@ -629,6 +634,7 @@ extension EnvironmentValues {
 
 private struct AnswerCard: View {
   let answer: LiveAnswer
+  let retry: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -641,9 +647,20 @@ private struct AnswerCard: View {
       }
       switch answer.state {
       case "thinking": HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Thinking…").font(.callout).foregroundStyle(.secondary) }
-      case "error": Label(answer.error ?? String(localized: "No answer"), systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+      case "error":
+        // The reason, and the way to ask again: an error is never the end of a question.
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Label {
+            Text(answer.error ?? String(localized: "No answer")).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+          } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemOrange))
+          }
+          .font(.callout)
+          Spacer(minLength: 4)
+          Button("Try Again", action: retry).buttonStyle(.link).font(.callout).accessibilityIdentifier("live.answer.retry")
+        }
       default:
-        Text(LivePanelView.plainAnswer(answer.text)).font(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        Text(LiveCitations.plain(answer.text)).font(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         ForEach(Array(answer.quotes.enumerated()), id: \.offset) { _, q in QuoteRow(quote: q) }
       }
     }

@@ -213,6 +213,8 @@ class QuickAskPanel: NSPanel {
 @MainActor
 final class QuickAsk {
   static let shared = QuickAsk()
+  /// The panel: a 660-point card with the clear space of its shadow (FloatingCard.space).
+  static let size = CGSize(width: 660 + FloatingCard.space.leading + FloatingCard.space.trailing, height: 560)
   private(set) var panel: QuickAskPanel?
   private var session = UUID()
 
@@ -224,7 +226,7 @@ final class QuickAsk {
   func show(store: Store?, ask: String? = nil) {
     TextDiagnostics.shared.noteAndCheck("quick ask shown")
     guard let store else { MainWindow.show(); return }
-    let size = CGSize(width: 700, height: 560)
+    let size = Self.size
     if panel == nil {
       let p = QuickAskPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView], backing: .buffered, defer: false)
@@ -308,10 +310,9 @@ struct QuickAskView: View {
         }
       }
       .floatingCard()
-      .padding(20)
       Spacer(minLength: 0)
     }
-    .frame(width: 700, height: 560, alignment: .top)
+    .frame(width: QuickAsk.size.width, height: QuickAsk.size.height, alignment: .top)
     .onExitCommand(perform: close)
     .onAppear {
       focused = true
@@ -438,15 +439,35 @@ struct MenuChatRow: View {
 /// How much of the window's background lies over the floating panels' glass (floatingCard).
 let floatingVeil = 0.6
 
+/// The floating panels' glass card and the clear space its window keeps around it (feature: live.panel).
+enum FloatingCard {
+  static let corner: CGFloat = 26
+  /// A shadow whose tail ends inside `space`: at radius 24 it still darkened a white page by 2 levels 42 points out
+  /// (18: 1), a faint straight edge where the window ended (measured in the live panel's captures, Screenshots.logEdge).
+  static let shadowRadius: CGFloat = 16
+  static let shadowY: CGFloat = 8
+  /// The clear space between the card and its window's edges: the card's shadow fades out inside it. With less (the
+  /// live panel had 12 points) the window cut the shadow off in a straight line, a grey frame around the rounded card
+  /// on a light page behind it (owner, 2026-12-04: "frame around"). The shadow falls 8 points down, so more below.
+  static let space = EdgeInsets(top: 30, leading: 42, bottom: 56, trailing: 42)
+  /// The window around a card of this size.
+  static func window(_ card: CGSize) -> CGSize {
+    CGSize(width: card.width + space.leading + space.trailing, height: card.height + space.top + space.bottom)
+  }
+}
+
 extension View {
   /// The glass card of the app's floating panels (Ask Суслик, the ⌘K search, the live assistant): one look for all.
   /// A veil of the window's own background over the glass, so whatever is behind it (a white page under a dark panel,
   /// a black call window under a light one) cannot turn it a mid grey where its grey text is hard to read (2.9:1).
+  /// With the clear space its shadow needs (FloatingCard.space): the card is the panel's only surface, nothing of the
+  /// window shows around it.
   func floatingCard() -> some View {
-    background(Color(nsColor: .windowBackgroundColor).opacity(floatingVeil), in: .rect(cornerRadius: 26))
-      .glassEffect(.regular, in: .rect(cornerRadius: 26))
-      .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
-      .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
+    background(Color(nsColor: .windowBackgroundColor).opacity(floatingVeil), in: .rect(cornerRadius: FloatingCard.corner))
+      .glassEffect(.regular, in: .rect(cornerRadius: FloatingCard.corner))
+      .overlay(RoundedRectangle(cornerRadius: FloatingCard.corner).strokeBorder(Color.primary.opacity(0.08)))
+      .shadow(color: .black.opacity(0.2), radius: FloatingCard.shadowRadius, y: FloatingCard.shadowY)
+      .padding(FloatingCard.space)
   }
 }
 

@@ -1,5 +1,7 @@
 import Foundation
 import Testing
+import SwiftUI
+@testable import Suslik
 
 /// Several things selected in a list (chats, notifications, meetings) look the same in the detail column: one
 /// SelectionSummary. This fails when a list builds its own (a "N Things Selected" headline or a stack of icons).
@@ -49,5 +51,46 @@ import Testing
       }
     }
     #expect(own.isEmpty, "Use floatingCard() for a floating panel's card:\n\(own.joined(separator: "\n"))")
+  }
+  // feature: live.panel. The card includes the clear space its shadow needs: a panel that pads its card itself gave it
+  // less room than its shadow takes, and the window cut the shadow into a grey frame around the card (the live panel,
+  // 2026-12-04, "frame around").
+  @Test func noPanelPadsItsCardItself() throws {
+    var own: [String] = []
+    for f in SelectionSummaryGuardTests.swiftFiles() {
+      let lines = try String(contentsOf: f, encoding: .utf8).components(separatedBy: "\n")
+      for (i, l) in lines.enumerated() where l.contains(".floatingCard()") {
+        let next = lines[(i + 1)...].first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?.trimmingCharacters(in: .whitespaces) ?? ""
+        if next.hasPrefix(".padding(") { own.append("\(f.lastPathComponent):\(i + 2)") }
+      }
+    }
+    #expect(own.isEmpty, "floatingCard() keeps the clear space its shadow needs (FloatingCard.space); no padding of its own:\n\(own.joined(separator: "\n"))")
+  }
+
+  /// The space is at least the shadow's reach on every side (it falls `shadowY` points down).
+  @Test func theSpaceHoldsTheShadow() {
+    let s = FloatingCard.space, r = FloatingCard.shadowRadius, y = FloatingCard.shadowY
+    #expect(s.leading >= r && s.trailing >= r && s.top >= r - y && s.bottom >= r + y)
+  }
+
+  /// feature: live.session. Both apps' answer cards read the answer without its "[mm:ss]" marks: through
+  /// LiveCitations.plain, never the raw text (the iPhone showed "[00:04]", 2026-12-04).
+  @Test func liveAnswersAreShownWithoutTheirMarks() throws {
+    let root = SelectionSummaryGuardTests.sources.deletingLastPathComponent().deletingLastPathComponent()
+    for path in ["Sources/Suslik/Live/LivePanel.swift", "iOS/App/LiveScreen.swift"] {
+      let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+      #expect(text.contains("Text(LiveCitations.plain(answer.text))"), "\(path): show the answer through LiveCitations.plain")
+      #expect(!text.contains("Text(answer.text)"), "\(path): the answer's raw text shows its [mm:ss] marks")
+    }
+  }
+
+  /// feature: live.room. The iPhone's answer cards share one divider inset, at the card's leading edge as the
+  /// transcript's: List otherwise starts it under each card's first text (after an icon or a spinner), so the dividers
+  /// between cards stepped in and out (2026-12-04).
+  @Test func iPhoneAnswerDividersShareTheirInset() throws {
+    let root = SelectionSummaryGuardTests.sources.deletingLastPathComponent().deletingLastPathComponent()
+    let text = try String(contentsOf: root.appendingPathComponent("iOS/App/LiveScreen.swift"), encoding: .utf8)
+    let card = try #require(text.range(of: "private struct RoomAnswerCard").map { String(text[$0.lowerBound...]).components(separatedBy: "\n}\n")[0] })
+    #expect(card.contains(".alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }"), "RoomAnswerCard: pin the divider to the card's leading edge")
   }
 }

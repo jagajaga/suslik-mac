@@ -1083,7 +1083,7 @@ enum Screenshots {
     let dark = LaunchOptions.current.appearance == "dark"
     NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)   // as the system's own look
     let screen = (CaptureDisplay.screen ?? NSScreen.main)?.frame ?? NSRect(x: 0, y: 0, width: 1024, height: 768)
-    let size = CGSize(width: 420, height: LivePanel.size.height)
+    let size = LivePanel.size
     let origin = CGPoint(x: screen.minX + 80, y: screen.maxY - 80 - size.height)
     for (backName, colour) in [("on-white", NSColor.white), ("on-black", NSColor.black)] {
       let back = NSWindow(contentRect: NSRect(x: origin.x - 40, y: origin.y - 40, width: size.width + 80, height: size.height + 80),
@@ -1092,7 +1092,9 @@ enum Screenshots {
       back.isOpaque = true
       back.orderFrontRegardless()
       for (state, live) in LiveCaptureSample.states() {
-        for width in [344, 420] as [CGFloat] {
+        // The card at its narrowest and widest (320, 396), in its window with the shadow's clear space around it.
+        for card in [LivePanelView.minWidth, LivePanelView.width] {
+          let width = FloatingCard.window(CGSize(width: card, height: 0)).width
           let panel = LivePanelWindow.make(size: CGSize(width: width, height: size.height))
           panel.sharingType = .readOnly   // the app's panel is left out of every picture; this one is for the record
           let tiles = TileFrames()
@@ -1105,7 +1107,7 @@ enum Screenshots {
           panel.orderFrontRegardless()
           // Twice as long the first time: the symbols and the glass come in after the first frame.
           try? await Task.sleep(nanoseconds: 1_500_000_000)
-          let name = "live-\(state)-\(Int(width))-\(dark ? "dark" : "light")-\(backName)"
+          let name = "live-\(state)-\(Int(card))-\(dark ? "dark" : "light")-\(backName)"
           if let picture = WindowPicture.of([panel.windowNumber, back.windowNumber]),
              let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) {
             try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
@@ -1114,11 +1116,15 @@ enum Screenshots {
             // state line under the title (the status words, or the waiting text after Stop) and each quick action's
             // title (from its tile, past its symbol). The disabled tiles after Stop are not text to read.
             let scale = CGFloat(picture.width) / back.frame.width
+            // Nothing of the window shows around the card: its edge is what is behind it (the shadow faded out before).
+            Self.logEdge(name, picture, window: CGRect(x: 40 * scale, y: 40 * scale, width: width * scale, height: size.height * scale).integral, back: colour)
+            // The regions below are in the card's points from the window's top left when it had a 12-point margin.
+            let (dx, dy) = (FloatingCard.space.leading - 12, FloatingCard.space.top - 12)
             let ended = state == "saved" || state == "diagnostics"
             var regions: [(String, CGRect)] = state == "waiting"
-              ? [("waiting text", CGRect(x: 26, y: 54, width: width - 52, height: 30))]
-              : ended ? [("title", CGRect(x: 44, y: 18, width: 70, height: 22))]
-              : [("status line", CGRect(x: 44, y: 56, width: width / 2 - 44, height: 22))]
+              ? [("waiting text", CGRect(x: 26 + dx, y: 54 + dy, width: card - 28, height: 30))]
+              : ended ? [("title", CGRect(x: 44 + dx, y: 18 + dy, width: 70, height: 22))]
+              : [("status line", CGRect(x: 44 + dx, y: 56 + dy, width: (card + 24) / 2 - 44, height: 22))]
             if state != "waiting" && !ended {
               for a in LiveQuickAction.grid {
                 guard let r = tiles.frames[a] else { regions.append(("tile \(a.rawValue): no frame", .zero)); continue }
@@ -1138,6 +1144,25 @@ enum Screenshots {
       }
       back.orderOut(nil)
     }
+  }
+
+  /// The live panel's window edge in a capture (feature: live.panel): the largest difference, in 8-bit levels, between
+  /// the one-pixel ring just inside [window] (pixels of [picture]) and the [back] colour behind it. More than 2 and the
+  /// window shows as a frame around the card (its shadow cut off): the log says "shadow cut", looks.yml fails on it.
+  static func logEdge(_ name: String, _ picture: CGImage, window: CGRect, back: NSColor) {
+    let rep = NSBitmapImageRep(cgImage: picture)
+    let want = back.usingColorSpace(.sRGB) ?? back
+    var worst = 0.0
+    let (x0, y0, x1, y1) = (Int(window.minX), Int(window.minY), Int(window.maxX) - 1, Int(window.maxY) - 1)
+    var ring: [(Int, Int)] = []
+    for x in x0...x1 { ring.append((x, y0)); ring.append((x, y1)) }
+    for y in y0...y1 { ring.append((x0, y)); ring.append((x1, y)) }
+    for (x, y) in ring where x >= 0 && y >= 0 && x < rep.pixelsWide && y < rep.pixelsHigh {
+      guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+      worst = max(worst, abs(c.redComponent - want.redComponent), abs(c.greenComponent - want.greenComponent), abs(c.blueComponent - want.blueComponent))
+    }
+    let levels = worst * 255
+    log(String(format: "edge %@: %.1f levels", name, levels) + (levels > 2 ? " (shadow cut at the window's edge)" : ""))
   }
 
   /// The window of a capture run: as large as asked, also on a screen smaller than it (AppKit shrinks a window to its
@@ -1493,7 +1518,11 @@ enum LiveCaptureSample {
     saved.phase = .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))
     diagnostics.phase = saved.phase
     diagnostics.diagnosticsNote = .init(kind: .sent, text: "Diagnostics sent to the chat “Live diagnostics”.")
-    return [("listening", call()), ("reconnecting", reconnecting), ("waiting", waiting), ("saved", saved), ("diagnostics", diagnostics)]
+    // A question whose answer was lost with the connection: the card says so, with Try Again (feature: live.session).
+    let answers = call()
+    answers.answers.insert(LiveAnswer(id: "q3", question: "Who signs the contract?", voice: false, state: "error",
+                                      error: "The connection to the server was lost before the answer came.", askedAt: 748), at: 0)
+    return [("listening", call()), ("answers", answers), ("reconnecting", reconnecting), ("waiting", waiting), ("saved", saved), ("diagnostics", diagnostics)]
   }
 
   static func call() -> LiveController {

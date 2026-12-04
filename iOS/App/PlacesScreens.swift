@@ -198,12 +198,22 @@ struct MeetingsScreen: View {
     try? await Task.sleep(for: .milliseconds(300))
     liveShown = true
     guard screen != "live" else { return }
-    live.start(store: store, speed: screen == "live-listening" ? 2 : screen == "live-short" ? 1 : 8)
+    live.start(store: store, speed: screen == "live-listening" || screen == "live-answers" ? 2 : screen == "live-short" ? 1 : 8)
     switch screen {
     case "live-listening":
       for _ in 0..<60 where live.lines.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
       live.question = String(localized: "What did we agree on so far?")
       live.ask()
+    case "live-answers":
+      // The answer card's three ends side by side: answered, still thinking, and lost with Try Again.
+      for _ in 0..<60 where live.lines.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
+      live.question = String(localized: "What did we agree on so far?")
+      live.ask()
+      for _ in 0..<60 where live.answers.first?.state != "done" { try? await Task.sleep(for: .milliseconds(100)) }
+      live.answers.insert(RoomAnswer(id: "demo-thinking", question: String(localized: "Who owns the next step?"), askedAt: live.elapsed), at: 0)
+      live.answers.insert(RoomAnswer(id: "demo-lost", question: String(localized: "When is the follow-up?"), state: "error",
+                                     error: String(localized: "The connection to the server was lost before the answer came."), askedAt: live.elapsed), at: 0)
+      live.answerAdded += 1
     case "live-short":
       // The first line heard and final (a few words), then Stop.
       for _ in 0..<60 where live.partial == nil { try? await Task.sleep(for: .milliseconds(100)) }

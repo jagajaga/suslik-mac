@@ -54,7 +54,7 @@ jobs:
       - name: Screenshots
         run: scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
       # The live assistant's panel in its own window over a white and a black window, its text measured against them
-      # (Screenshots.captureLive): red below WCAG's 4.5:1.
+      # (Screenshots.captureLive): red below WCAG's 4.5:1, or when the window's edge is not what is behind it.
       - name: Live panel
         if: matrix.size == '1180x780'
         run: |
@@ -63,6 +63,9 @@ jobs:
           grep "^contrast" "$d/log.txt" | sort -t: -k2 -n | head -5
           [ "$(grep -c '^contrast' "$d/log.txt")" -ge 44 ] || { echo "::error::Too few contrast measurements in $d/log.txt"; exit 1; }
           if grep "contrast below" "$d/log.txt"; then echo "::error::Live panel text below 4.5:1 (${{ matrix.look }} ${{ matrix.lang }})"; exit 1; fi
+          # Nothing of the panel's window shows around its card (its shadow fades out inside it): no frame.
+          [ "$(grep -c '^edge' "$d/log.txt")" -ge 20 ] || { echo "::error::Too few edge measurements in $d/log.txt"; exit 1; }
+          if grep "shadow cut" "$d/log.txt"; then echo "::error::Live panel window shows around its card (${{ matrix.look }} ${{ matrix.lang }})"; exit 1; fi
       # Settings ▸ Connections, its sheets and the Secrets a set-up server shows (Screenshots.captureConnections), the
       # words measured against what is behind them (ContrastProbe): red below WCAG's 4.5:1.
       - name: Connections

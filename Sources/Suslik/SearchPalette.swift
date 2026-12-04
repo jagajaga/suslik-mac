@@ -12,6 +12,8 @@ import SuslikUI
 @MainActor
 final class SearchPalette {
   static let shared = SearchPalette()
+  /// The panel: a 680-point card with the clear space of its shadow (FloatingCard.space).
+  static let size = CGSize(width: 680 + FloatingCard.space.leading + FloatingCard.space.trailing, height: 560)
   private(set) var panel: SearchPanel?
   private var model: SearchPaletteModel?
   private weak var store: Store?
@@ -26,7 +28,7 @@ final class SearchPalette {
   func show(store: Store?, query: String? = nil) {
     TextDiagnostics.shared.noteAndCheck("search palette shown")
     guard let store else { MainWindow.show(); return }
-    let size = CGSize(width: 720, height: 560)
+    let size = Self.size
     if self.store !== store || model == nil {
       model = SearchPaletteModel(backend: store.backend)
       self.store = store
@@ -169,10 +171,9 @@ struct SearchPaletteView: View {
         footer
       }
       .floatingCard()
-      .padding(20)
       Spacer(minLength: 0)
     }
-    .frame(width: 720, height: 560, alignment: .top)
+    .frame(width: SearchPalette.size.width, height: SearchPalette.size.height, alignment: .top)
     .onAppear { focused = true }
   }
 

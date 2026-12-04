@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory notes note people person graphs graphs-pulse settings connections connections-phones connections-module connections-module-care google-setup live live-listening live-short live-saved secrets secrets-payments secrets-key updates}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory notes note people person graphs graphs-pulse settings connections connections-phones connections-module connections-module-care google-setup live live-listening live-answers live-short live-saved secrets secrets-payments secrets-key updates}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -82,7 +82,7 @@ for d in $DEVICES; do
         sleep 1.5
       fi
       # The live screens play the demo's scripted meeting: some of it heard and a question answered, or stopped and ended.
-      case "$s" in live-listening|live-saved) sleep 7;; live|live-short) sleep 3;; esac
+      case "$s" in live-listening|live-answers|live-saved) sleep 7;; live|live-short) sleep 3;; esac
       xcrun simctl io "$udid" screenshot --type=png "$OUT/$size-$look-$s.png" >/dev/null
       echo "$size $look $s"
     done

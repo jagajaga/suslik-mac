@@ -13,12 +13,17 @@ struct LiveAnswer: Identifiable, Equatable {
   var question: String
   var voice: Bool
   var text = ""
-  var state = "thinking"  // thinking | delta | done | error
+  var state = "thinking"  // thinking | delta | done | error (the card is up before the question goes out)
   var quotes: [LiveQuote] = []
   var error: String?
   var askedAt: Double
   /// A quick action's card (feature: live.quick); nil for a typed or spoken question.
   var action: LiveQuickAction?
+  /// When the gateway last said anything about it (or it was asked): the card gives up waiting `LiveController.answerTimeout`
+  /// seconds after that.
+  var heardAt = Date()
+
+  var waiting: Bool { state != "done" && state != "error" }
 }
 
 /// The live meeting assistant: capture, on-device transcription, the session with the gateway, the answers.
@@ -440,6 +445,7 @@ final class LiveController {
     if let client {
       Task { let up = await client.connected; if self.reconnecting == up { self.reconnecting = !up } }
     }
+    expireAnswers()
     guard listening else { return }
     let now = elapsed
     for c in [LiveChannel.call, .mic] { decideLanguage(c, force: false) }
@@ -496,18 +502,11 @@ final class LiveController {
 
   func ask() {
     let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard listening, !q.isEmpty, let client else { return }
+    guard listening, !q.isEmpty, client != nil else { return }
     let voice = dictating
     endDictation()
     question = ""; questionBase = ""
-    Task {
-      do {
-        let id = try await client.ask(q, voice: voice)
-        answers.insert(LiveAnswer(id: id, question: q, voice: voice, askedAt: elapsed), at: 0)
-      } catch {
-        answers.insert(LiveAnswer(id: UUID().uuidString, question: q, voice: voice, state: "error", error: Self.message(error), askedAt: elapsed), at: 0)
-      }
-    }
+    send(LiveAnswer(id: Self.askId(), question: q, voice: voice, askedAt: elapsed))
   }
 
   // feature: live.quick
@@ -515,15 +514,57 @@ final class LiveController {
   /// typed question's does. Returns the task that sends it (nil when nothing is live to ask about).
   @discardableResult
   func quick(_ action: LiveQuickAction) -> Task<Void, Never>? {
-    guard listening, let client else { return nil }
-    let label = action.question
+    guard listening, client != nil else { return nil }
+    return send(LiveAnswer(id: Self.askId(), question: action.question, voice: false, askedAt: elapsed, action: action))
+  }
+
+  /// A card's Try Again: the same question once more, in a new card in its place.
+  @discardableResult
+  func retry(_ id: String) -> Task<Void, Never>? {
+    guard listening, client != nil, let i = answers.firstIndex(where: { $0.id == id }), !answers[i].waiting else { return nil }
+    let old = answers.remove(at: i)
+    return send(LiveAnswer(id: Self.askId(), question: old.question, voice: old.voice, askedAt: elapsed, action: old.action))
+  }
+
+  /// The card goes up at once ("Thinking…"), then the question goes out: every question has a card that ends in an
+  /// answer or in an error with Try Again, never nothing (2026-12-04: a card made only once the send returned never
+  /// showed when the send did not, and one whose answer went to a lost socket waited for ever).
+  @discardableResult
+  private func send(_ card: LiveAnswer) -> Task<Void, Never>? {
+    guard let client else { return nil }
+    answers.insert(card, at: 0)
+    answerAdded += 1
+    let (id, q, voice, action) = (card.id, card.question, card.voice, card.action)
     return Task {
       do {
-        let id = try await client.ask(action, label: label)
-        answers.insert(LiveAnswer(id: id, question: label, voice: false, askedAt: elapsed, action: action), at: 0)
+        if let action { try await client.ask(action, label: q, id: id) } else { try await client.ask(q, voice: voice, id: id) }
       } catch {
-        answers.insert(LiveAnswer(id: UUID().uuidString, question: label, voice: false, state: "error", error: Self.message(error), askedAt: elapsed, action: action), at: 0)
+        fail(id, Self.message(error))
       }
+    }
+  }
+
+  /// The card's id, also the gateway's for its answer frames: unique across calls and clients.
+  static func askId() -> String { "q-" + UUID().uuidString.prefix(13).lowercased() }
+
+  /// Bumped when a card is added: the panel scrolls it into view (it goes at the top of the list, which the
+  /// transcript under it may have scrolled away).
+  var answerAdded = 0
+
+  /// How long a card waits for a word from the gateway (its "thinking" comes at once; a bot turn ends in 90 s and may
+  /// queue behind the one before it).
+  static var answerTimeout: Double = 200
+
+  private func fail(_ id: String, _ message: String) {
+    guard let i = answers.firstIndex(where: { $0.id == id }), answers[i].waiting else { return }
+    answers[i].state = "error"
+    answers[i].error = message
+  }
+
+  /// Every second while listening: a card that has heard nothing for `answerTimeout` gives up, with Try Again.
+  func expireAnswers(now: Date = Date()) {
+    for a in answers where a.waiting && now.timeIntervalSince(a.heardAt) > Self.answerTimeout {
+      fail(a.id, String(localized: "No answer came from the server."))
     }
   }
 
@@ -548,21 +589,19 @@ final class LiveController {
     case .context(_, let ev, let ppl):
       event = ev; people = ppl
     case .answer(let id, let state, let text, let quotes, let error):
-      guard let i = answers.firstIndex(where: { $0.id == id }) else {
-        // The answer outran the id (it comes back with the send): keep it for when the card appears.
-        Task { @MainActor in
-          try? await Task.sleep(for: .milliseconds(50))
-          self.handle(f)
-        }
-        return
-      }
+      // Every card is up before its question goes out: no card, a question tried again since (or none of this call).
+      guard let i = answers.firstIndex(where: { $0.id == id }) else { return }
+      // A finished card stays as it is (an answer that comes after its time-out still shows).
+      guard answers[i].waiting || state == "done" else { return }
       answers[i].state = state
+      answers[i].heardAt = Date()
       if let text { answers[i].text = text }
-      if state == "done" { answers[i].quotes = quotes }
-      answers[i].error = error
+      if state == "done" { answers[i].quotes = quotes; answers[i].error = nil }
+      if state == "error" { answers[i].error = error ?? String(localized: "No answer") }
     case .error(let id, let of, _, let message, _):
-      if of == "live.ask", let id, let i = answers.firstIndex(where: { $0.id == id }) {
-        answers[i].state = "error"; answers[i].error = message
+      if of == "live.ask" {
+        // The card is up before its question goes out: an error with its id is that card's.
+        if let id { fail(id, message) }
       } else if of != "live.segment" {
         notice = message
       }

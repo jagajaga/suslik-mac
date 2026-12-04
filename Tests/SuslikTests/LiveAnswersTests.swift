@@ -1,0 +1,228 @@
+import AppKit
+import Foundation
+import Synchronization
+import SwiftUI
+import Testing
+@testable import Suslik
+@testable import SuslikKit
+
+/// Every question he asks in the live panel ends in an answer, or in an error he can see with Try Again: never in
+/// nothing (owner, 2026-12-04: "when I ask a question, the answer never appears"). feature: live.session
+@MainActor @Suite(.serialized) struct LiveAnswersTests {
+  /// A gateway whose answers can be held, refused, lost with the socket, or answered at once.
+  final class Gw: LiveTransport, @unchecked Sendable {
+    enum Mode { case answer, hold, refuse, hangSend }
+    struct State {
+      var mode = Mode.answer
+      /// What a resume answers about the call's questions (nil: a gateway from before it said).
+      var known: [String]? = []
+      var asks: [String] = []
+      var conns = 0
+    }
+    let st = Mutex(State())
+    let conns = Mutex<[Conn]>([])
+
+    final class Conn: LiveConnection, @unchecked Sendable {
+      let gw: Gw
+      let (inbox, cont) = AsyncStream.makeStream(of: String.self)
+      let dead = Mutex(false)
+      init(_ gw: Gw) { self.gw = gw }
+      func send(_ text: String) async throws {
+        if dead.withLock({ $0 }) { throw URLError(.networkConnectionLost) }
+        let o = (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]) ?? [:]
+        let id = o["id"] as? String ?? ""
+        switch o["type"] as? String {
+        case "live.start":
+          cont.yield(#"{"type":"live.started","id":"\#(id)","session":\#(Gw.session(nil))}"#)
+        case "live.resume":
+          cont.yield(#"{"type":"live.started","id":"\#(id)","session":\#(Gw.session(gw.st.withLock { $0.known }))}"#)
+        case "live.ask":
+          let mode = gw.st.withLock { $0.asks.append(id); return $0.mode }
+          switch mode {
+          case .answer:
+            cont.yield(#"{"type":"live.answer","id":"\#(id)","state":"thinking"}"#)
+            cont.yield(#"{"type":"live.answer","id":"\#(id)","state":"done","text":"The pilot is $40k [00:05]","quotes":[]}"#)
+          case .hold:
+            cont.yield(#"{"type":"live.answer","id":"\#(id)","state":"thinking"}"#)
+          case .refuse:
+            cont.yield(#"{"type":"live.error","id":"\#(id)","of":"live.ask","status":429,"error":"Too many questions: wait a little"}"#)
+          case .hangSend:
+            try await Task.sleep(for: .seconds(3600))
+          }
+        default: break
+        }
+      }
+      func receive() async throws -> String {
+        for await s in inbox { return s }
+        throw URLError(.networkConnectionLost)
+      }
+      func close() { dead.withLock { $0 = true }; cont.finish() }
+    }
+
+    static func session(_ known: [String]?) -> String {
+      let answers = known.map { ids in #","answers":[\#(ids.map { #"{"id":"\#($0)","state":"done","text":"Answered while you were away"}"# }.joined(separator: ","))]"# } ?? ""
+      return #"{"id":"S","startedAt":"2026-12-04T17:37:36.000Z","state":"open","lang":"en","people":[],"lastSeq":0,"meeting":null\#(answers)}"#
+    }
+
+    func connect() async throws -> LiveConnection {
+      let c = Conn(self)
+      st.withLock { $0.conns += 1 }
+      conns.withLock { $0.append(c) }
+      return c
+    }
+
+    /// The socket goes (a deploy, the network), the app reconnects and resumes.
+    func dropSocket() { for c in conns.withLock({ $0 }) { c.close() } }
+  }
+
+  static func listening(_ gw: Gw) async throws -> LiveController {
+    let live = LiveController()
+    let client = LiveClient(transport: gw)
+    await client.setBackoff([0.01])
+    await client.setTimings(pingEvery: 3600, pongTimeout: 3600, ioTimeout: 0.3, resendAfter: 3600)
+    _ = try await client.start(lang: "en", app: nil, event: nil)
+    live.client = client
+    live.phase = .listening
+    live.startedAt = Date().addingTimeInterval(-60)
+    Task { @MainActor in for await f in client.frames { live.handle(f) } }
+    return live
+  }
+
+  static func ask(_ live: LiveController, _ q: String) {
+    live.question = q
+    live.ask()
+  }
+
+  /// The card is up the moment he asks, before anything has gone out; the answer fills it.
+  @Test func theCardIsUpAtOnceAndTheAnswerFillsIt() async throws {
+    let gw = Gw()
+    let live = try await Self.listening(gw)
+    Self.ask(live, "How much is the pilot?")
+    #expect(live.answers.count == 1 && live.answers[0].state == "thinking" && live.answers[0].question == "How much is the pilot?")
+    await until("the answer") { live.answers.first?.state == "done" }
+    #expect(live.answers[0].text == "The pilot is $40k [00:05]")
+    #expect(gw.st.withLock { $0.asks } == [live.answers[0].id])
+  }
+
+  /// A send that never returns (a socket dead without a word): the card says the question was not sent.
+  @Test func aSendThatHangsEndsInAnError() async throws {
+    let gw = Gw()
+    gw.st.withLock { $0.mode = .hangSend }
+    let live = try await Self.listening(gw)
+    Self.ask(live, "Who signs?")
+    #expect(live.answers.first?.waiting == true)
+    await until("the error") { live.answers.first?.state == "error" }
+    #expect(live.answers[0].error?.isEmpty == false)
+  }
+
+  /// The gateway refuses the question at once (its error can come before the send has returned): the card shows it.
+  @Test func aRefusalReachesItsCard() async throws {
+    let gw = Gw()
+    gw.st.withLock { $0.mode = .refuse }
+    let live = try await Self.listening(gw)
+    Self.ask(live, "Again?")
+    await until("the refusal on the card") { live.answers.first?.state == "error" }
+    #expect(live.answers[0].error == "Too many questions: wait a little")
+    #expect(live.notice == nil)
+  }
+
+  /// The socket goes while the bot answers (2026-12-04: the answer went to the lost socket). Back on a new socket, the
+  /// gateway says what became of the call's questions: a finished one shows its answer, an unknown one says it was
+  /// lost, with Try Again, which asks again and is answered.
+  @Test func aQuestionLostWithTheSocketIsAnsweredOrSaysSo() async throws {
+    let gw = Gw()
+    gw.st.withLock { $0.mode = .hold }
+    let live = try await Self.listening(gw)
+    Self.ask(live, "First?")
+    Self.ask(live, "Second?")
+    await until("both asked") { gw.st.withLock { $0.asks.count } == 2 }
+    let (first, second) = (live.answers[1].id, live.answers[0].id)
+    // The gateway finished the first while the socket was gone; it never had the second (it restarted).
+    gw.st.withLock { $0.known = [first]; $0.mode = .answer }
+    gw.dropSocket()
+    await until("the first answered from the resume") { live.answers.first { $0.id == first }?.state == "done" }
+    #expect(live.answers.first { $0.id == first }?.text == "Answered while you were away")
+    await until("the second says it was lost") { live.answers.first { $0.id == second }?.state == "error" }
+    // Try Again: a new card in its place, answered.
+    await live.retry(second)?.value
+    #expect(!live.answers.contains { $0.id == second })
+    #expect(live.answers.first?.question == "Second?")
+    await until("the retry answered") { live.answers.first?.state == "done" }
+  }
+
+  /// A gateway from before it said what became of the questions: one waiting when the socket went says it was lost.
+  @Test func anOlderGatewayStillEndsTheWait() async throws {
+    let gw = Gw()
+    gw.st.withLock { $0.mode = .hold; $0.known = nil }
+    let live = try await Self.listening(gw)
+    Self.ask(live, "Anything?")
+    await until("asked") { gw.st.withLock { $0.asks.count } == 1 }
+    gw.dropSocket()
+    await until("the card says it was lost") { live.answers.first?.state == "error" }
+  }
+
+  /// Nothing more from the gateway (the bot hung): the card gives up after its time with an error, not a spinner for
+  /// ever; an answer that comes later still shows.
+  @Test func aCardThatHearsNothingGivesUp() async throws {
+    let gw = Gw()
+    gw.st.withLock { $0.mode = .hold }
+    let live = try await Self.listening(gw)
+    Self.ask(live, "Still there?")
+    await until("thinking") { gw.st.withLock { $0.asks.count } == 1 }
+    live.expireAnswers(now: Date().addingTimeInterval(LiveController.answerTimeout - 5))
+    #expect(live.answers[0].waiting)
+    live.expireAnswers(now: Date().addingTimeInterval(LiveController.answerTimeout + 5))
+    #expect(live.answers[0].state == "error" && live.answers[0].error == "No answer came from the server.")
+    live.handle(.answer(id: live.answers[0].id, state: "done", text: "Late but here", quotes: [], error: nil))
+    #expect(live.answers[0].state == "done" && live.answers[0].text == "Late but here" && live.answers[0].error == nil)
+  }
+
+  /// The panel brings a new card into view: he had scrolled down the transcript, and the card goes at the top of the
+  /// list (2026-12-04: the answer was there, above where he was looking). Measured in a window, at both widths.
+  @Test func aNewCardIsScrolledIntoView() async throws {
+    _ = NSApplication.shared
+    for width in LivePanelSnapshotTests.widths {
+      let live = LiveTestSupport.sample()
+      live.answers = []
+      live.lines = (1...120).map { LiveSegment(seq: $0, speaker: $0 % 2 == 0 ? .me : .them, t0: Double($0) * 4, t1: Double($0) * 4 + 3, text: "Line \($0) of what was said on the call, long enough to wrap once.") }
+      let size = NSSize(width: width, height: LivePanelSnapshotTests.height)
+      let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      let host = NSHostingView(rootView: LivePanelView(live: live, close: {}))
+      host.frame = NSRect(origin: .zero, size: size)
+      window.contentView = host
+      window.orderFront(nil)
+      defer { window.orderOut(nil) }
+      let scroll = try #require(await Self.scrollView(in: host))
+      // Down at the newest lines, as he reads along.
+      await until("scrolled down") {
+        let doc = scroll.documentView?.frame.height ?? 0
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, doc - scroll.contentView.bounds.height)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        return scroll.contentView.bounds.minY > 400
+      }
+      live.answers.insert(LiveAnswer(id: "q-new", question: "What did Ann ask?", voice: false, askedAt: 600), at: 0)
+      live.answerAdded += 1
+      // The card's top (16 points into the list) is inside what the list shows.
+      let inView = await until("the new card in view at \(Int(width))", timeout: .seconds(10)) { scroll.contentView.bounds.minY <= 16 }
+      if !inView { Issue.record("at \(Int(width)): list shows \(scroll.contentView.bounds) of \(scroll.documentView?.frame ?? .zero), flipped \(scroll.contentView.isFlipped)") }
+    }
+  }
+
+  static func scrollView(in view: NSView) async -> NSScrollView? {
+    for _ in 0..<100 {
+      view.layoutSubtreeIfNeeded()
+      if let s = find(view) { return s }
+      try? await Task.sleep(for: .milliseconds(20))
+    }
+    return nil
+  }
+
+  /// The tallest scroll view: the answers and transcript (the ask field's is a line or four).
+  static func find(_ v: NSView) -> NSScrollView? {
+    var all: [NSScrollView] = []
+    func walk(_ v: NSView) { if let s = v as? NSScrollView { all.append(s) }; v.subviews.forEach(walk) }
+    walk(v)
+    return all.filter { ($0.documentView?.frame.height ?? 0) > 1000 }.max { $0.frame.height < $1.frame.height }
+  }
+}

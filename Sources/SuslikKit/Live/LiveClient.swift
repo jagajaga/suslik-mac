@@ -206,20 +206,64 @@ public actor LiveClient {
 
   /// Sends a question; the answer comes back as `.answer` frames with the returned id.
   public func ask(_ question: String, voice: Bool) async throws -> String {
-    guard let sid = session?.id else { throw LiveClientError(status: 0, message: "Not listening") }
-    guard let conn else { throw LiveClientError(status: 0, message: "Not connected: try again in a moment") }
     let id = nextId("q")
-    try await conn.send(LiveOutFrame.ask(id: id, session: sid, question: question, voice: voice).json())
+    try await ask(question, voice: voice, id: id)
     return id
   }
 
   /// A quick action (feature: live.quick); its answer comes back as `.answer` frames with the returned id.
   public func ask(_ action: LiveQuickAction, label: String) async throws -> String {
-    guard let sid = session?.id else { throw LiveClientError(status: 0, message: "Not listening") }
-    guard let conn else { throw LiveClientError(status: 0, message: "Not connected: try again in a moment") }
     let id = nextId("q")
-    try await conn.send(LiveOutFrame.quick(id: id, session: sid, action: action, question: label).json())
+    try await ask(action, label: label, id: id)
     return id
+  }
+
+  /// Sends a question under the app's own id (its card is up before anything goes out, so no answer, error or
+  /// timeout can arrive for a card that is not there yet).
+  public func ask(_ question: String, voice: Bool, id: String) async throws {
+    try await sendAsk(id) { sid in .ask(id: id, session: sid, question: question, voice: voice) }
+  }
+
+  public func ask(_ action: LiveQuickAction, label: String, id: String) async throws {
+    try await sendAsk(id) { sid in .quick(id: id, session: sid, action: action, question: label) }
+  }
+
+  /// Questions sent and not answered yet (their `done` or `error` has not come): what a lost socket may have taken
+  /// with it.
+  public private(set) var asking = Set<String>()
+
+  /// A question out on the socket, within `ioTimeout` (a send that hangs is a dead socket: dropped, and the card
+  /// says so instead of waiting for ever: 2026-12-04, the owner's questions got no answer and no word).
+  private func sendAsk(_ id: String, _ frame: (String) -> LiveOutFrame) async throws {
+    guard let sid = session?.id else { throw LiveClientError(status: 0, message: String(localized: "Not listening")) }
+    guard let c = conn, !reconnecting else { throw LiveClientError(status: 0, message: String(localized: "Not connected to the server: try again in a moment.")) }
+    let text = frame(sid).json()
+    asking.insert(id)
+    trace("ask \(id)")
+    do { try await within(ioTimeout) { try await c.send(text) } } catch {
+      asking.remove(id)
+      trace("ask \(id) not sent: \(error.localizedDescription)")
+      drop(c)
+      throw LiveClientError(status: 0, message: String(localized: "The question could not be sent: the connection was lost."))
+    }
+  }
+
+  /// After a resume: what the gateway knows of the questions still waiting. One it has finished comes again (its
+  /// answer went to the socket that was lost); one it does not know (it restarted) or a gateway that does not say
+  /// (`known` nil) can no longer be answered: its card says so at once, with Try Again.
+  private func settleAsks(_ known: [LiveAnswerState]?) {
+    guard !asking.isEmpty else { return }
+    let byId = Dictionary((known ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    for id in asking.sorted() {
+      if let a = byId[id] {
+        // Still being answered there: its next frames come to this socket.
+        guard a.state == "done" || a.state == "error" else { continue }
+        handle(.answer(id: id, state: a.state, text: a.text, quotes: a.quotes ?? [], error: a.error))
+      } else {
+        trace("ask \(id) lost with the connection")
+        handle(.answer(id: id, state: "error", text: nil, quotes: [], error: String(localized: "The connection to the server was lost before the answer came.")))
+      }
+    }
   }
 
   /// Ends the call: once the gateway has every segment (all acknowledged), the end goes with their count and the
@@ -396,6 +440,10 @@ public actor LiveClient {
 
   private func handle(_ f: LiveInFrame) {
     switch f {
+    case .answer(let id, let state, _, _, _) where state == "done" || state == "error":
+      asking.remove(id)
+    case .error(let id?, "live.ask", _, _, _):
+      asking.remove(id)
     case .ack(let seqs):
       let done = Set(seqs)
       unacked.removeAll { done.contains($0.seq) }
@@ -470,6 +518,7 @@ public actor LiveClient {
         guard case .started(_, let s) = reply else { throw LiveClientError(status: 0, message: "Unexpected answer") }
         session = s
         trace("resumed \(s.state), \(unacked.count) unacked")
+        settleAsks(s.answers)
         if s.state == "open" {
           if let c = conn { sentAt = [:]; await replay(c) }
         } else if !unacked.isEmpty {
@@ -501,6 +550,8 @@ public actor LiveClient {
     guard case .started(_, let s) = reply else { throw LiveClientError(status: 0, message: "Unexpected answer") }
     session = s
     journal?.setSession(s.id)
+    // The old session's questions are not answered in this one.
+    settleAsks([])
     unacked = made.values.sorted { $0.seq < $1.seq }
     sentAt = [:]
     await replay(c)

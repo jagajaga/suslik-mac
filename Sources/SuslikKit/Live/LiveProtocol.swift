@@ -60,10 +60,34 @@ public struct LiveSessionInfo: Codable, Sendable, Hashable {
   public var meeting: LiveMeetingRef?
   /// How many segments the gateway holds for the call (gateways from before 2026-11-25 leave it out).
   public var stored: Int?
+  /// In the answer to a resume: the call's questions as the gateway has them now (gateways from before 2026-12-04
+  /// leave it out), so the app can show an answer that went to the socket it lost, or say that one is gone.
+  public var answers: [LiveAnswerState]?
   public init(id: String, startedAt: String = "", state: String = "open", lang: String = "auto", app: String? = nil, event: LiveEventInfo? = nil,
               people: [LivePerson] = [], lastSeq: Int = 0, meeting: LiveMeetingRef? = nil, stored: Int? = nil) {
     self.id = id; self.startedAt = startedAt; self.state = state; self.lang = lang; self.app = app; self.event = event
     self.people = people; self.lastSeq = lastSeq; self.meeting = meeting; self.stored = stored
+  }
+}
+
+/// A question of the call as the gateway remembers it: its latest state and, once done, its answer.
+public struct LiveAnswerState: Codable, Sendable, Hashable {
+  public var id: String
+  public var state: String
+  public var text: String?
+  public var quotes: [LiveQuote]?
+  public var error: String?
+  public init(id: String, state: String, text: String? = nil, quotes: [LiveQuote]? = nil, error: String? = nil) {
+    self.id = id; self.state = state; self.text = text; self.quotes = quotes; self.error = error
+  }
+}
+
+/// The live answers' "[mm:ss]" citations (feature: live.session): the gateway's bot cites the moments it relies on, and
+/// the quotes under the answer show them, so the Mac's panel and the iPhone's card read the answer without the marks.
+public enum LiveCitations {
+  /// The answer without its "[mm:ss]" / "[h:mm:ss]" marks (and the space before each).
+  public static func plain(_ s: String) -> String {
+    s.replacingOccurrences(of: #"\s*\[\d{1,2}:\d{2}(:\d{2})?\]"#, with: "", options: .regularExpression)
   }
 }
 

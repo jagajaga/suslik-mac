@@ -37,6 +37,39 @@ import SuslikKit
     #expect(live.phase == .idle && live.lines.isEmpty)
   }
 
+  /// Every question ends in an answer or in an error with Try Again, never nothing (2026-12-04): its card is up the
+  /// moment it is asked, an error with its id lands on it, Try Again asks again in its place, and a card that hears
+  /// nothing gives up after its time.
+  @Test func everyQuestionEndsInAnAnswerOrAnErrorWithTryAgain() async throws {
+    let live = PhoneLive()
+    live.start(store: demoStore(), speed: 40)
+    await wait(live) { live.listening && live.lines.count >= 2 }
+    live.question = "What did we agree?"
+    live.ask()
+    #expect(live.answers.count == 1 && live.answers[0].state == "thinking")
+    let first = live.answers[0].id
+    await wait(live) { live.answers.first?.state == "done" }
+    #expect(live.answers.first?.state == "done")
+    // Refused by the gateway: the card says why.
+    live.question = "And the price?"
+    live.ask()
+    let refused = live.answers[0].id
+    live.handle(.error(id: refused, of: "live.ask", status: 429, message: "Too many questions: wait a little", retryAfterMs: nil))
+    #expect(live.answers[0].state == "error" && live.answers[0].error == "Too many questions: wait a little")
+    #expect(live.notice == nil)
+    // Try Again: a new card in its place, answered.
+    await live.retry(refused)?.value
+    #expect(!live.answers.contains { $0.id == refused } && live.answers[0].question == "And the price?")
+    await wait(live) { live.answers.first?.state == "done" }
+    #expect(live.answers.first?.state == "done" && live.answers.contains { $0.id == first })
+    // Nothing heard for its time: an error, not a spinner for ever.
+    live.answers.insert(RoomAnswer(id: "q-held", question: "Still there?", askedAt: 1), at: 0)
+    live.expireAnswers(now: Date().addingTimeInterval(PhoneLive.answerTimeout + 5))
+    #expect(live.answers[0].state == "error" && live.answers[0].error == "No answer came from the server.")
+    live.stop()
+    await wait(live) { if case .ended = live.phase { return true }; return false }
+  }
+
   /// Stopped after a few words: not saved, which the warning on the screen said might happen.
   @Test func aShortMeetingIsNotSaved() async throws {
     let live = PhoneLive()

@@ -23,6 +23,10 @@ struct RoomAnswer: Identifiable, Equatable {
   var error: String?
   var askedAt: Double
   var action: LiveQuickAction?
+  /// When the gateway last said anything about it (or it was asked): it gives up `PhoneLive.answerTimeout` s after.
+  var heardAt = Date()
+
+  var waiting: Bool { state != "done" && state != "error" }
 }
 
 /// The in-person meeting on this iPhone: microphone, on-device recognition, the session, the answers. One per app, so
@@ -241,6 +245,7 @@ final class PhoneLive {
   private func tick() {
     now = Date()
     if let client { Task { let up = await client.connected; if self.reconnecting == up { self.reconnecting = !up } } }
+    expireAnswers()
     guard listening else { return }
     for s in segmenter.flush(now: at) { emit(s) }
   }
@@ -252,52 +257,88 @@ final class PhoneLive {
 
   func ask() {
     let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard listening, !q.isEmpty, let client else { return }
+    guard listening, !q.isEmpty, client != nil else { return }
     question = ""
-    let at = self.at
-    Task {
+    send(RoomAnswer(id: Self.askId(), question: q, askedAt: at))
+  }
+
+  // feature: live.quick
+  @discardableResult
+  func quick(_ a: LiveQuickAction) -> Task<Void, Never>? {
+    guard listening, client != nil else { return nil }
+    return send(RoomAnswer(id: Self.askId(), question: a.roomQuestion, askedAt: at, action: a))
+  }
+
+  /// A card's Try Again: the same question once more, in a new card in its place.
+  @discardableResult
+  func retry(_ id: String) -> Task<Void, Never>? {
+    guard listening, client != nil, let i = answers.firstIndex(where: { $0.id == id }), !answers[i].waiting else { return nil }
+    let old = answers.remove(at: i)
+    return send(RoomAnswer(id: Self.askId(), question: old.question, askedAt: at, action: old.action))
+  }
+
+  /// The card goes up at once ("Thinking…"), then the question goes out: every question ends in an answer or in an
+  /// error with Try Again, never nothing (2026-12-04, the Mac's panel: a card made only once the send returned never
+  /// showed when the send did not, and one whose answer went to a lost socket waited for ever).
+  @discardableResult
+  private func send(_ card: RoomAnswer) -> Task<Void, Never>? {
+    guard let client else { return nil }
+    answers.insert(card, at: 0)
+    answerAdded += 1
+    answerChangedAt = Date()
+    let (id, q, action) = (card.id, card.question, card.action)
+    return Task {
       do {
-        let id = try await client.ask(q, voice: false)
-        answers.insert(RoomAnswer(id: id, question: q, askedAt: at), at: 0)
+        if let action { try await client.ask(action, label: q, id: id) } else { try await client.ask(q, voice: false, id: id) }
       } catch {
-        answers.insert(RoomAnswer(id: UUID().uuidString, question: q, state: "error", error: Self.message(error), askedAt: at), at: 0)
+        fail(id, Self.message(error))
       }
     }
   }
 
-  // feature: live.quick
-  func quick(_ a: LiveQuickAction) {
-    guard listening, let client else { return }
-    let label = a.roomQuestion
-    let at = self.at
-    Task {
-      do {
-        let id = try await client.ask(a, label: label)
-        answers.insert(RoomAnswer(id: id, question: label, askedAt: at, action: a), at: 0)
-      } catch {
-        answers.insert(RoomAnswer(id: UUID().uuidString, question: label, state: "error", error: Self.message(error), askedAt: at, action: a), at: 0)
-      }
+  /// The card's id, also the gateway's for its answer frames: unique across meetings and clients.
+  static func askId() -> String { "q-" + UUID().uuidString.prefix(13).lowercased() }
+
+  /// Bumped when a card is added: the screen scrolls it into view.
+  var answerAdded = 0
+  /// When a card last appeared or changed: the transcript does not pull the list down to its newest line for a while
+  /// after (it would carry the answer out of view as it arrives).
+  var answerChangedAt = Date.distantPast
+
+  /// How long a card waits for a word from the gateway (its "thinking" comes at once; a bot turn ends in 90 s and may
+  /// queue behind the one before it).
+  static var answerTimeout: Double = 200
+
+  private func fail(_ id: String, _ message: String) {
+    guard let i = answers.firstIndex(where: { $0.id == id }), answers[i].waiting else { return }
+    answers[i].state = "error"
+    answers[i].error = message
+    answerChangedAt = Date()
+  }
+
+  /// Every second: a card that has heard nothing for `answerTimeout` gives up, with Try Again.
+  func expireAnswers(now: Date = Date()) {
+    for a in answers where a.waiting && now.timeIntervalSince(a.heardAt) > Self.answerTimeout {
+      fail(a.id, String(localized: "No answer came from the server."))
     }
   }
 
   func handle(_ f: LiveInFrame) {
     switch f {
     case .answer(let id, let state, let text, let quotes, let error):
-      guard let i = answers.firstIndex(where: { $0.id == id }) else {
-        // The answer outran the id (it comes back with the send): keep it for when the card appears.
-        Task { @MainActor in
-          try? await Task.sleep(for: .milliseconds(50))
-          self.handle(f)
-        }
-        return
-      }
+      // Every card is up before its question goes out: no card, a question tried again since.
+      guard let i = answers.firstIndex(where: { $0.id == id }) else { return }
+      // A finished card stays as it is (an answer that comes after its time-out still shows).
+      guard answers[i].waiting || state == "done" else { return }
       answers[i].state = state
+      answers[i].heardAt = Date()
       if let text { answers[i].text = text }
-      if state == "done" { answers[i].quotes = quotes }
-      answers[i].error = error
+      if state == "done" { answers[i].quotes = quotes; answers[i].error = nil; answerChangedAt = Date() }
+      if state == "error" { answers[i].error = error ?? String(localized: "No answer"); answerChangedAt = Date() }
     case .error(let id, let of, _, let message, _):
-      if of == "live.ask", let id, let i = answers.firstIndex(where: { $0.id == id }) {
-        answers[i].state = "error"; answers[i].error = message
+      if of == "live.ask" {
+        // The card is up before its question goes out: an error with its id is that card's.
+        if let id { fail(id, message) }
       } else if of != "live.segment" {
         notice = message
       }
@@ -441,6 +482,8 @@ enum RoomText {
 // iOS only: the iPhone listens to meetings in the room (the Mac's live panel floats over calls and is AppKit's, Android's
 // is its own screen); opened from Meetings.
 struct LiveRoomScreen: View {
+  /// How long after an answer appears or changes the list stays put instead of following the transcript (seconds).
+  static let answerHold: Double = 45
   @Bindable var live: PhoneLive
   let store: Store
   /// Opens a saved meeting in Meetings.
@@ -565,7 +608,7 @@ struct LiveRoomScreen: View {
         }
         if !live.answers.isEmpty {
           Section("Answers") {
-            ForEach(live.answers) { RoomAnswerCard(answer: $0) }
+            ForEach(live.answers) { a in RoomAnswerCard(answer: a, retry: { live.retry(a.id) }).id(a.id) }
           }
         }
         Section {
@@ -582,7 +625,14 @@ struct LiveRoomScreen: View {
       // What scrolls under the title and the ask field is hidden, not read through the glass.
       .scrollEdgeEffectStyle(.hard, for: .all)
       .onChange(of: live.lines.count) { _, _ in
-        if !asking, let last = live.lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+        // Not while an answer has just come or changed: following the transcript would carry it out of view.
+        guard !asking, Date().timeIntervalSince(live.answerChangedAt) > Self.answerHold, let last = live.lines.last else { return }
+        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+      }
+      // A new card is brought into view (it goes at the top of the answers, above the transcript).
+      .onChange(of: live.answerAdded) { _, _ in
+        guard let first = live.answers.first?.id else { return }
+        withAnimation { proxy.scrollTo(first, anchor: .top) }
       }
     }
     .safeAreaBar(edge: .bottom) { askBar }
@@ -696,6 +746,7 @@ private struct RoomQuickGrid: View {
 // iOS only: an answer during the meeting on the iPhone (the Mac's card sits in its AppKit panel).
 private struct RoomAnswerCard: View {
   let answer: RoomAnswer
+  let retry: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -707,9 +758,18 @@ private struct RoomAnswerCard: View {
       }
       switch answer.state {
       case "thinking": HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Thinking…").foregroundStyle(.secondary) }
-      case "error": Label(answer.error ?? String(localized: "No answer"), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+      case "error":
+        // The reason, and the way to ask again: an error is never the end of a question.
+        Label {
+          Text(answer.error ?? String(localized: "No answer")).foregroundStyle(.primary)
+        } icon: {
+          Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .font(.subheadline)
+        Button("Try Again", action: retry).buttonStyle(.bordered).controlSize(.small).accessibilityIdentifier("live.answer.retry")
       default:
-        Text(answer.text).textSelection(.enabled)
+        // Without its "[mm:ss]" marks, as on the Mac: the quotes under it show those moments.
+        Text(LiveCitations.plain(answer.text)).textSelection(.enabled)
         ForEach(Array(answer.quotes.enumerated()), id: \.offset) { _, q in
           HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(PhoneLive.clock(q.t)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -721,6 +781,9 @@ private struct RoomAnswerCard: View {
       }
     }
     .padding(.vertical, 4)
+    // The divider under every card starts at the card's own leading edge, where the transcript's start (List puts it
+    // under the first text otherwise: after the error's icon on one card, after the spinner on the next).
+    .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
   }
 }
 
