@@ -104,7 +104,7 @@ enum LocalSetupCheck {
   var injected = ["SUSLIK_FETCH_TOKEN": env["SUSLIK_FETCH_TOKEN"]!]
   if let tag = env["SUSLIK_FETCH_TAG"] { injected["SUSLIK_FETCH_TAG"] = tag }
   let setup = LocalSetup(runtime: runtime, vm: vm, funnel: Funnel(vm: vm), status: { SetupStatusClient(publicName: $0, code: $1) },
-                         store: store, openURL: { _ in }, environment: injected,
+                         store: store, demo: false, openURL: { _ in }, environment: injected,
                          tailscaleAuthKey: Data(env["SUSLIK_E2E_TS_AUTHKEY"]!.trimmingCharacters(in: .whitespacesAndNewlines).utf8),
                          hostname: LocalSetupCheck.hostname(env), log: { log($0) })
 

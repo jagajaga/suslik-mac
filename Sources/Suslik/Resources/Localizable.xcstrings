@@ -4713,6 +4713,7 @@
     "Suslik stops using this account's Drive. What it already remembers stays. You can add it again anytime.": {},
     "Suslik tells your server its version, the Mac's system and whether notifications can reach this Mac, so problems can be seen from there. Nothing from your chats is sent.": {},
     "Suslik was being set up on this Mac when the app stopped. Continue where it left off; if the server needs your answers again, Suslik asks for them.": {},
+    "Suslik was started in demo mode, so it did not remove Suslik from this Mac.": {},
     "Suslik will run on this Mac, in its own small Linux system. It asks you a few questions, downloads what it needs and starts itself. Your notes, chats and files stay on this Mac, and your phone can reach it through a secure address.": {},
     "Suslik would file this": {},
     "Suslik's chat": {},

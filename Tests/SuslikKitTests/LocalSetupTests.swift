@@ -102,7 +102,7 @@ private struct Rig {
 
 @MainActor
 private func rig(runner: FakeRunner = vmRunner(), store: LocalSetupStore? = nil, vault: MemoryVault = MemoryVault(),
-                 env: [String: String] = [:], authKey: Data? = nil, sleep: (@Sendable (Double) async -> Void)? = nil,
+                 env: [String: String] = [:], authKey: Data? = nil, demo: Bool = false, sleep: (@Sendable (Double) async -> Void)? = nil,
                  clock: Clock = Clock()) -> Rig {
   let base = tempDir()
   let dl = CountingDownloader()
@@ -113,7 +113,7 @@ private func rig(runner: FakeRunner = vmRunner(), store: LocalSetupStore? = nil,
   let opened = Opened()
   let setup = LocalSetup(runtime: rt, vm: vm, funnel: Funnel(vm: vm, arch: .arm64, retryInterval: .milliseconds(1)),
                          status: { SetupStatusClient(publicName: $0, code: $1, protocols: [StubURLProtocol.self]) },
-                         store: st, openURL: { opened.add($0) }, now: { clock.now },
+                         store: st, demo: demo, openURL: { opened.add($0) }, now: { clock.now },
                          sleep: sleep ?? { s in clock.advance(s); await Task.yield() }, environment: env,
                          tailscaleAuthKey: authKey)
   return Rig(setup: setup, runner: runner, downloader: dl, store: st, vault: vault, opened: opened, clock: clock, runtimeCache: rt.colimaCache)
@@ -149,6 +149,19 @@ private final class Counter: @unchecked Sendable {
   private var n = 0
   func next() -> Int { lock.withLock { n += 1; return n } }
   var value: Int { lock.withLock { n } }
+}
+
+/// Holds a setup between two polls until `open()`, or until its own task is cancelled.
+private final class SetupGate: @unchecked Sendable {
+  private let lock = NSLock()
+  private var _entered = false, _open = false
+  var entered: Bool { lock.withLock { _entered } }
+  var isOpen: Bool { lock.withLock { _open } }
+  func open() { lock.withLock { _open = true } }
+  func wait() async {
+    lock.withLock { _entered = true }
+    while !isOpen && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+  }
 }
 
 private func gets() -> [URLRequest] { StubURLProtocol.requests.filter { $0.httpMethod == "GET" } }
@@ -314,7 +327,7 @@ extension StubbedNetworkTests {
       let vm = LocalVM(runtime: rt, runner: runner)
       let setup = LocalSetup(runtime: rt, vm: vm, funnel: Funnel(vm: vm, arch: .arm64, retryInterval: .milliseconds(1)),
                              status: { SetupStatusClient(publicName: $0, code: $1, protocols: [StubURLProtocol.self]) },
-                             store: store, openURL: { _ in }, now: { clock.now },
+                             store: store, demo: false, openURL: { _ in }, now: { clock.now },
                              sleep: { s in
                                if let p = await MainActor.run(body: { holder.setup?.phase }) {
                                  phases.add(clock.now.timeIntervalSince(clock.start), p)
@@ -431,6 +444,115 @@ extension StubbedNetworkTests {
       let r = rig()
       await r.setup.run(answers)
       #expect(try await r.setup.remove() == name)
+    }
+
+    /// A finished server in a `--demo` process: refused with the alert's words before anything changes.
+    @Test func demoRefusesToRemoveAFinishedServer() async throws {
+      StubURLProtocol.reply { _ in (200, doneStatus) }
+      let r = rig(demo: true)
+      defer { try? FileManager.default.removeItem(at: r.store.dir.deletingLastPathComponent()) }
+      await r.setup.run(answers)
+      let expected = try expectedResult()
+      #expect(r.setup.phase == .done(expected) && r.setup.installed && r.store.done)
+      // The fake runtime folder is also the VM home here.
+      let cache = try #require(r.runtimeCache)
+      let markers = [r.store.dir.appendingPathComponent("runtime"), cache, r.store.dir.appendingPathComponent("vm-share")]
+        .map { $0.appendingPathComponent("marker") }
+      for m in markers {
+        try FileManager.default.createDirectory(at: m.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: m)
+      }
+      let state = try Data(contentsOf: r.store.file)
+      let code = try #require(r.store.code())
+      let before = r.runner.calls.count
+      do {
+        try await r.setup.remove()
+        Issue.record("the finished server was removed")
+      } catch {
+        #expect((error as? LocalSetupRemoveError) == .demo)
+        #expect(error.localizedDescription == "Suslik was started in demo mode, so it did not remove Suslik from this Mac.")
+        // What both Remove screens put in their alert.
+        #expect(PlainReason.of(error) == "Suslik was started in demo mode, so it did not remove Suslik from this Mac.")
+      }
+      for m in markers { #expect((try? Data(contentsOf: m)) == Data("keep".utf8), "\(m.path) stays") }
+      #expect((try? Data(contentsOf: r.store.file)) == state)
+      #expect(r.vault.count == 2 && r.store.code() == code && r.store.result() == expected)
+      #expect(r.setup.phase == .done(expected) && r.setup.installed)
+      // The address task may still make its own calls after setup finished.
+      #expect(!r.runner.calls.dropFirst(before).contains {
+        script($0.stdin).contains("tailscale logout")
+          || $0.argv.starts(with: ["colima", "list"]) || $0.argv.starts(with: ["colima", "delete"])
+      })
+    }
+
+    /// Another copy finishes while this one's setup still runs: the saved state decides, and the setup goes on.
+    @Test func demoReadsTheSavedStateAndLeavesSetupRunning() async throws {
+      let expected = try expectedResult()  // the only call that can end the test early; nothing has started yet
+      let gate = SetupGate(), clock = Clock()
+      // One switch: opening the gate also makes every later answer "done".
+      StubURLProtocol.reply { _ in (200, gate.isOpen ? doneStatus : status()) }
+      let r = rig(demo: true, sleep: { s in await gate.wait(); clock.advance(s) }, clock: clock)
+      defer {
+        StubURLProtocol.reset()
+        try? FileManager.default.removeItem(at: r.store.dir.deletingLastPathComponent())
+      }
+      let run = Task { await r.setup.run(answers) }
+      let waiting = await until("setup is waiting") { gate.entered }
+      if waiting {
+        #expect(!r.setup.installed)
+        LocalSetupStore(dir: r.store.dir, vault: r.vault).done = true
+        let before = r.runner.calls.count
+        await #expect(throws: LocalSetupRemoveError.demo) { try await r.setup.remove() }
+        #expect(!r.runner.calls.dropFirst(before).contains {
+          script($0.stdin).contains("tailscale logout")
+            || $0.argv.starts(with: ["colima", "list"]) || $0.argv.starts(with: ["colima", "delete"])
+        })
+      }
+      // Always reached: nothing above returns or throws out of the test once `run` has started.
+      gate.open()
+      await run.value
+      #expect(r.setup.phase == .done(expected))
+    }
+
+    /// Reads the source only: making the app's own LocalSetup would read the real Keychain.
+    @Test func onlyTheLaunchFlagSetsDemo() throws {
+      let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+      let app = root.appendingPathComponent("Sources/Suslik")
+      let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+      var makers = 0
+      for case let url as URL in files where url.pathExtension == "swift" {
+        makers += try String(contentsOf: url, encoding: .utf8).components(separatedBy: "LocalSetup(").count - 1
+      }
+      #expect(makers == 1, "the app makes one LocalSetup")
+      #expect(try source("Sources/Suslik/Setup/LocalSetupView.swift")
+        .contains("store: store, demo: LaunchOptions.current.demo, openURL: { Platform.open($0) })"))
+      #expect(try source("Sources/SuslikKit/Setup/LocalSetup.swift")
+        .contains("store: LocalSetupStore, demo: Bool, openURL: @escaping (URL) -> Void"), "required, with no default")
+      for file in ["Sources/Suslik/Setup/LocalMacSettings.swift", "Sources/Suslik/Setup/LocalSetupView.swift"] {
+        #expect(try source(file).contains("catch { removeError = PlainReason.of(error) }"), "\(file)")
+      }
+    }
+
+    /// A setup that did not finish can still be removed in the demo: its failed screen may be the only way out.
+    @Test func demoStillRemovesAnUnfinishedSetup() async throws {
+      // Docker fails before the address task starts, so every call after the failure is remove()'s.
+      let r = rig(runner: vmRunner(fail: { argv, s in
+        if s.contains("docker compose version") { return CommandResult(status: 1, tail: ["no compose"]) }
+        return argv.starts(with: ["colima", "list"]) ? CommandResult(status: 0, tail: [#"{"name":"suslik","status":"Running"}"#]) : nil
+      }), demo: true)
+      await r.setup.run(answers)
+      guard case .failed(let f) = r.setup.phase else { Issue.record("not failed: \(r.setup.phase)"); return }
+      #expect(f.step == "docker")
+      #expect(!r.store.done)
+      let before = r.runner.calls.count
+      try await r.setup.remove()
+      let calls = Array(r.runner.calls.dropFirst(before))
+      let logout = try #require(calls.firstIndex { script($0.stdin).contains("tailscale logout") })
+      let list = try #require(calls.firstIndex { $0.argv.starts(with: ["colima", "list"]) })
+      let delete = try #require(calls.firstIndex { $0.argv == ["colima", "delete", "suslik", "--force"] })
+      #expect(logout < list && list < delete)
+      #expect(r.setup.phase == .idle && !r.setup.installed)
     }
 
     @Test func aResultTheKeychainRefusesIsSaid() async throws {

@@ -181,6 +181,18 @@ public enum BrowserReason: Sendable, Equatable {
   case aiSignIn(provider: String, userCode: String?)
 }
 
+/// Why `LocalSetup.remove()` refused before it changed anything.
+public enum LocalSetupRemoveError: LocalizedError, Equatable {
+  /// The process was started with `--demo`, and the saved state says setup finished on this Mac.
+  case demo
+
+  public var errorDescription: String? {
+    switch self {
+    case .demo: String(localized: "Suslik was started in demo mode, so it did not remove Suslik from this Mac.")
+    }
+  }
+}
+
 /// Drives "Run Suslik on this Mac" from start to done: the Mac's own steps (runtime, boot, docker, certificate,
 /// fetch), then the server's installer, read through its setup status endpoint until the result arrives.
 @MainActor @Observable public final class LocalSetup {
@@ -227,6 +239,8 @@ public enum BrowserReason: Sendable, Equatable {
   @ObservationIgnored private let funnel: Funnel
   @ObservationIgnored private let makeClient: (String, String) -> SetupStatusClient
   @ObservationIgnored private let store: LocalSetupStore
+  /// This process was started with `--demo`: `remove()` leaves a finished server alone.
+  @ObservationIgnored private let demo: Bool
   @ObservationIgnored private let openURL: (URL) -> Void
   @ObservationIgnored private let now: () -> Date
   @ObservationIgnored private let sleep: (Double) async -> Void
@@ -266,14 +280,14 @@ public enum BrowserReason: Sendable, Equatable {
   @ObservationIgnored private let log: (String) -> Void
 
   public init(runtime: Runtime, vm: LocalVM, funnel: Funnel, status: @escaping (String, String) -> SetupStatusClient,
-              store: LocalSetupStore, openURL: @escaping (URL) -> Void, now: @escaping () -> Date = Date.init,
+              store: LocalSetupStore, demo: Bool, openURL: @escaping (URL) -> Void, now: @escaping () -> Date = Date.init,
               sleep: @escaping (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
               environment: [String: String] = ProcessInfo.processInfo.environment, tailscaleAuthKey: Data? = nil,
               hostname: String = "suslik", log: @escaping (String) -> Void = { _ in }) {
     self.hostname = hostname; self.log = log
     self.tailscaleAuthKey = tailscaleAuthKey
     self.runtime = runtime; self.vm = vm; self.funnel = funnel; self.makeClient = status
-    self.store = store; self.openURL = openURL; self.now = now; self.sleep = sleep; self.environment = environment
+    self.store = store; self.demo = demo; self.openURL = openURL; self.now = now; self.sleep = sleep; self.environment = environment
     let done = store.doneSteps
     local = MacSteps.ids.map { SetupStep(id: $0, state: done.contains($0) ? .done : .pending) }
     installed = store.done
@@ -394,7 +408,10 @@ public enum BrowserReason: Sendable, Equatable {
 
   /// Signs the VM out of Tailscale, deletes it and forgets the runtime, the state and the Keychain items.
   /// Returns the public name the removed server had (nil when it never got one), so the app can sign out of it.
+  /// With `demo`, a server the saved state calls finished is refused before anything changes (state that cannot be
+  /// read counts as not finished).
   @discardableResult public func remove() async throws -> String? {
+    guard !(demo && store.done) else { throw LocalSetupRemoveError.demo }
     work?.cancel()
     turnOnTask?.cancel()
     await work?.value

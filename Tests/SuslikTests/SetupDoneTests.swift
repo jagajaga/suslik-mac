@@ -66,7 +66,7 @@ private struct Probe<V: View>: View {
     let rt = Runtime(root: base.appendingPathComponent("runtime"), runner: runner, downloader: URLSessionDownloader())
     let vm = LocalVM(runtime: rt, runner: runner)
     return (LocalSetup(runtime: rt, vm: vm, funnel: Funnel(vm: vm), status: { SetupStatusClient(publicName: $0, code: $1) },
-                       store: store, openURL: { _ in }), store)
+                       store: store, demo: false, openURL: { _ in }), store)
   }
 
   static func state(_ r: SetupResult = result, now: Date = expires.addingTimeInterval(-300), model: AppModel? = nil,

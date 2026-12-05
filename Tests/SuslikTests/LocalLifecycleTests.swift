@@ -72,7 +72,7 @@ final class FakePower: PowerAssertion, @unchecked Sendable {
     let rt = Runtime(root: base.appendingPathComponent("runtime"), runner: runner, downloader: URLSessionDownloader())
     let vm = LocalVM(runtime: rt, runner: runner)
     let setup = LocalSetup(runtime: rt, vm: vm, funnel: Funnel(vm: vm), status: { SetupStatusClient(publicName: $0, code: $1) },
-                           store: store, openURL: { _ in })
+                           store: store, demo: false, openURL: { _ in })
     let power = FakePower()
     let defaults = UserDefaults(suiteName: "lifecycle-\(UUID().uuidString)")!
     return Rig(lifecycle: LocalLifecycle(setup: setup, vm: vm, loginItem: login, power: power, defaults: defaults,
@@ -350,6 +350,6 @@ final class FakePower: PowerAssertion, @unchecked Sendable {
     let rt = Runtime(root: base.appendingPathComponent("runtime"), runner: runner, downloader: URLSessionDownloader())
     let vm = LocalVM(runtime: rt, runner: runner)
     return LocalSetup(runtime: rt, vm: vm, funnel: Funnel(vm: vm), status: { SetupStatusClient(publicName: $0, code: $1) },
-                      store: LocalSetupStore(dir: base, vault: LifecycleMemVault()), openURL: { _ in })
+                      store: LocalSetupStore(dir: base, vault: LifecycleMemVault()), demo: false, openURL: { _ in })
   }
 }
