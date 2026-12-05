@@ -74,6 +74,8 @@ for d in $DEVICES; do
       sleep 4
       # A sheet the screen opens by itself (the guided Google setup) is still sliding up after 4 s on the small iPhone.
       if [ "$s" = google-setup ] || [ "$s" = secrets-key ] || [ "$s" = connections-module ] || [ "$s" = connections-module-care ] || [ "$s" = connections-phones ]; then sleep 2; fi
+      # A source's page reads the demo server's sources with its graph's numbers first.
+      if [ "$s" = memory-source ]; then sleep 6; fi
       # "push-delivered": the app allowed notifications quietly by itself; a reply's push as the server sends it
       # (fixed words, the ids, no text) arrives over the chat list.
       if [ "$s" = push-delivered ]; then

@@ -137,6 +137,87 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     }
   }
 
+  /// Its memory state, the one place the apps read it (docs/API.md "Memory sources" State): whether it is switched
+  /// on, what is in memory, whether that is current, and when it runs. From an older server without `state`, built
+  /// once from the old fields (`fallback`).
+  public struct FeedState: Equatable, Sendable, Codable {
+    public enum Feed: String, Sendable, Codable { case off, waiting, running, current, behind, failed, upload, onSave = "on_save", direct }
+    public struct LastRun: Equatable, Sendable, Codable { public var at: Date; public var ok: Bool; public var reason: String? }
+    public var on: Bool?
+    public var feed: Feed
+    public var why: String?
+    public var fix: Behind.Fix?
+    public var fixLabel: String
+    public var count: Int
+    public var unit: String
+    public var newest: Date?
+    public var oldest: Date?
+    public var lastRun: LastRun?
+    public var runningSince: Date?
+    public var nextRun: Date?
+    /// Every so many seconds, or its run times over the next day.
+    public var every: TimeInterval?
+    public var daily: [Date]
+    /// From the server's `state` (false: built here from the old fields).
+    public var given: Bool
+    public init(on: Bool? = nil, feed: Feed, why: String? = nil, fix: Behind.Fix? = nil, fixLabel: String = "", count: Int = 0, unit: String = "item",
+                newest: Date? = nil, oldest: Date? = nil, lastRun: LastRun? = nil, runningSince: Date? = nil, nextRun: Date? = nil,
+                every: TimeInterval? = nil, daily: [Date] = [], given: Bool = false) {
+      self.on = on; self.feed = feed; self.why = why; self.fix = fix; self.fixLabel = fixLabel; self.count = count; self.unit = unit
+      self.newest = newest; self.oldest = oldest; self.lastRun = lastRun; self.runningSince = runningSince; self.nextRun = nextRun
+      self.every = every; self.daily = daily; self.given = given
+    }
+    init?(_ j: J) {
+      guard let f = j["feed"].str.flatMap(Feed.init(rawValue:)) else { return nil }
+      let date = { (v: J) in v.double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil } }
+      self.init(on: j["on"].bool, feed: f, why: j["why"].str.flatMap { $0.isEmpty ? nil : $0 },
+                fix: j["fix"]["action"].str.flatMap(Behind.Fix.init(rawValue:)), fixLabel: j["fix"]["label"].str ?? "",
+                count: max(0, j["count"].int ?? 0), unit: j["unit"].str ?? "item", newest: date(j["newest"]), oldest: date(j["oldest"]),
+                lastRun: date(j["lastRun"]["at"]).map { LastRun(at: $0, ok: j["lastRun"]["ok"].bool ?? true, reason: j["lastRun"]["reason"].str) },
+                runningSince: date(j["runningSince"]), nextRun: date(j["nextRun"]),
+                every: j["schedule"]["every"].double, daily: j["schedule"]["daily"].array.compactMap { date($0) }, given: true)
+    }
+
+    /// The state an older server means by its old fields (`status`, `memory`, `episodes`, `behind`): the one place
+    /// they are read for it.
+    static func fallback(_ s: MemorySource) -> FeedState {
+      var out = FeedState(on: s.memory?.on, feed: .current, count: s.episodes, unit: Self.unit(s.id),
+                          newest: SourceDay.date(s.newest), oldest: SourceDay.date(s.oldest),
+                          lastRun: s.memory?.lastRun.flatMap { r in r.at.map { LastRun(at: $0, ok: !r.failed, reason: r.failed ? r.message : nil) } },
+                          runningSince: s.memory?.lastRun?.running == true ? s.memory?.lastRun?.at : s.actions[.feedNow].flatMap { $0.state == .running ? ($0.started ?? $0.at) : nil })
+      func set(_ f: Feed, _ why: String? = nil, _ fix: Behind.Fix? = nil, _ label: String = "") { out.feed = f; out.why = why; out.fix = fix; out.fixLabel = label }
+      let b = s.behind
+      if s.kind == .other { set(.onSave) }
+      else if s.memory == nil || s.kind == .direct { set(.direct) }
+      else if s.memory?.on == nil { set(s.upload != nil ? (s.episodes == 0 ? .upload : .current) : .onSave) }
+      else if s.memory?.on == false || s.status == "off" { set(.off, b?.text, b?.fix, b?.fixLabel ?? "") }
+      else if out.runningSince != nil { set(.running) }
+      else if s.memory?.lastRun?.failed == true { set(.failed, b?.text, b?.fix, b?.fixLabel ?? "") }
+      else if s.episodes == 0 || s.status == "waiting" { set(.waiting, b?.text, b?.fix, b?.fixLabel ?? "") }
+      else if s.status == "stale" { set(.behind, b?.text, b?.fix, b?.fixLabel ?? "") }
+      return out
+    }
+
+    /// Why it is not in memory yet, behind or failed, and the one fix (reason "waiting", "behind" or "failed"); nil when
+    /// there is nothing to explain (current, read directly, added as written, or off: its switch says that).
+    public var explained: Behind? {
+      guard let why, [.waiting, .behind, .failed, .upload].contains(feed) else { return nil }
+      return Behind(reason: feed == .upload ? "waiting" : feed.rawValue, text: why, fix: fix, fixLabel: fixLabel)
+    }
+
+    /// What one counted thing of [id] is, for an older server that does not say (`state.unit`); an extension's own
+    /// unit comes only from the server.
+    static func unit(_ id: String) -> String {
+      switch id {
+      case "telegram", "whatsapp": "conversation"
+      case "gmail": "thread"
+      case "meetings": "meeting"
+      case "notes": "note"
+      default: "item"
+      }
+    }
+  }
+
   /// Its sign-in in Settings ▸ Connections.
   public struct Link: Equatable, Sendable, Codable { public var id: String; public var title: String }
 
@@ -158,19 +239,35 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     public var id: String
     public var state: State
     public var message: String
+    /// queued: when he asked; running: as `started`; done or failed: when its job ended.
     public var at: Date?
+    /// When its job really began (`since`; a server that follows the job; older ones never say).
+    public var started: Date?
+    /// What a feed put into memory (`result.count`; 0: nothing new); nil when the server does not know.
+    public var added: Int?
+    /// What one counted thing is (`result.unit`: "day" for Garmin), for its plural words.
+    public var unit: String?
+    /// The plain reason: why it failed, or why a feed added nothing.
+    public var reason: String?
+    /// The server says what a run put in (`result`, even null: it did not say how much), so `message` is not the words.
+    public var resultSaid: Bool = false
     /// other's remove: the namespaces it removes.
     public var namespaces: [String]
     public var active: Bool { state == .queued || state == .running }
-    public init(id: String, state: State, message: String = "", at: Date? = nil, namespaces: [String] = []) {
-      self.id = id; self.state = state; self.message = message; self.at = at; self.namespaces = namespaces
+    /// An older server's "done": the job was only asked to start (its message is "started"), nothing is known of its end.
+    public var onlyStarted: Bool { state == .done && message == "started" && !resultSaid && added == nil && started == nil && reason == nil }
+    public init(id: String, state: State, message: String = "", at: Date? = nil, started: Date? = nil, added: Int? = nil,
+                unit: String? = nil, reason: String? = nil, namespaces: [String] = []) {
+      self.id = id; self.state = state; self.message = message; self.at = at; self.started = started; self.added = added
+      self.unit = unit; self.reason = reason; self.namespaces = namespaces
     }
   }
 
   public var id: String
   public var label: String
   public var kind: Kind
-  /// ok | stale | manual | outside | off (off: its feeding is switched off here).
+  /// ok | stale | manual | outside | off | waiting (off: its feeding is switched off here; waiting: on, nothing in memory
+  /// yet, `behind` says why).
   public var status: String
   public var how: String
   public var episodes: Int
@@ -186,6 +283,10 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
   public var notes: [String]
   public var namespaces: [Namespace]
   public var actions: [Action: Request]
+  /// Its memory state as the server says it; nil from an older server (`feedState` then builds it).
+  public var given: FeedState?
+  /// What every screen reads of its memory state.
+  public var feedState: FeedState { given ?? FeedState.fallback(self) }
 
   public init(id: String, label: String, kind: Kind = .graph, status: String = "ok", how: String = "", episodes: Int = 0, oldest: String? = nil,
               newest: String? = nil, memory: Memory? = nil, backup: Backup? = nil, scope: [Scope] = [], behind: Behind? = nil,
@@ -217,10 +318,16 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     var actions: [Action: Request] = [:]
     for (k, v) in j["actions"].object {
       guard let a = Action(rawValue: k), let s = v["state"].str.flatMap(Request.State.init(rawValue:)) else { continue }
-      actions[a] = Request(id: v["id"].string, state: s, message: v["message"].str ?? "", at: v["at"].double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil },
-                           namespaces: v["namespaces"].array.compactMap(\.str))
+      let date = { (k: String) in v[k].double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil } }
+      let count = (v["result"]["count"].int ?? v["added"].int).flatMap { $0 >= 0 ? $0 : nil }
+      var r = Request(id: v["id"].string, state: s, message: v["message"].str ?? "", at: date("at"), started: date("since") ?? date("started"),
+                      added: count, unit: v["result"]["unit"].str, reason: v["reason"].str.flatMap { $0.isEmpty ? nil : $0 },
+                      namespaces: v["namespaces"].array.compactMap(\.str))
+      r.resultSaid = (v.v as? [String: Any])?["result"] != nil
+      actions[a] = r
     }
     self.actions = actions
+    given = FeedState(j["state"])
   }
 
   public static func parse(_ d: Data) throws -> MemorySource { MemorySource(try J.parse(d)) }

@@ -44,7 +44,7 @@ struct MemorySourceSheet: View {
 
   private var s: MemorySource { editor.source }
   /// Its name as the server's catalog says it (Everything Суслик Has names it so).
-  private var name: String { s.label }
+  private var name: String { s.id == "other" ? HealthWords.source("other") : s.label }
 
   var body: some View {
     SecretsSheet(title: name, width: width, close: close) {
@@ -86,7 +86,7 @@ struct MemorySourceSheet: View {
         Label { Text(f).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.circle") }
           .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("source failure")
       }
-      if let b = s.behind { behind(b) }
+      if let b = Self.why(s.feedState) { behind(b) }
       if s.showsMemory, let m = s.memory { memory(m) }
       if let b = s.backup { backup(b) }
       if !s.filter.isEmpty { filter }
@@ -104,7 +104,7 @@ struct MemorySourceSheet: View {
   private var header: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .firstTextBaseline, spacing: 10) {
-        let b = Self.badge(s.status)
+        let b = HealthWords.feed(s.feedState.feed)
         SecretsBadge(text: b.text, tone: b.tone, probe: "source status")
         if let span = Self.span(s) {
           Text(span).font(.callout).monospacedDigit().foregroundStyle(SecretsBadge.quietText).lineLimit(1).contrastProbe("source span")
@@ -142,34 +142,37 @@ struct MemorySourceSheet: View {
 
   /// "12,345 episodes · Jan 1, 2019 – Nov 25": what is in memory (nothing for a source Suslik reads directly).
   static func span(_ s: MemorySource) -> String? {
-    guard s.kind != .direct, s.episodes > 0 else { return nil }
-    var parts = [String(localized: "\(s.episodes) episodes")]
-    if let o = s.oldest, let n = s.newest { parts.append(o == n ? When.isoDay(o) : "\(When.isoDay(o)) – \(When.isoDay(n))") }
+    let st = s.feedState
+    guard st.feed != .direct, st.count > 0 else { return nil }
+    var parts = [String(localized: "\(HealthWords.count(st.count, st.unit)) in memory")]
+    if let o = st.oldest, let n = st.newest {
+      let a = When.day(of: o), b = When.day(of: n)
+      parts.append(a == b ? a : "\(a) – \(b)")
+    }
     return parts.joined(separator: " · ")
   }
 
+  static func why(_ st: MemorySource.FeedState) -> MemorySource.Behind? { st.explained }
+
   /// A source's state in the words and tones of the page's cards.
   static func badge(_ status: String, inGraph: Bool = true) -> (text: String, tone: SecretsBadge.Tone) {
-    switch status {
-    case "stale": (inGraph ? String(localized: "Behind") : String(localized: "Not in the graph yet"), .warn)
-    case "manual": (String(localized: "As written"), .off)
-    case "off": (String(localized: "Off"), .off)
-    case "outside": (String(localized: "Read directly"), .off)
-    default: (String(localized: "Up to date"), .good)
-    }
+    HealthWords.status(status, inGraph: inGraph)
   }
 
   // MARK: why it's behind
 
   private func behind(_ b: MemorySource.Behind) -> some View {
-    InspectorSection("Why It's Behind") {
+    InspectorSection(b.reason == "waiting" ? "Why It's Not in Memory Yet" : b.reason == "failed" ? "Why It Failed" : "Why It's Behind") {
       GraphCard(padding: 12) {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
+          // Waiting for its first feed is not a fault: said, not warned of.
           Label { Text(b.text).fixedSize(horizontal: false, vertical: true).contrastProbe("source behind") } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            b.reason == "waiting" ? Image(systemName: "info.circle.fill").foregroundStyle(.blue)
+              : Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
           }
           Spacer(minLength: 8)
-          if let f = b.fix {
+          // Feed Now is on the Memory card's own row below: one button for it, not two.
+          if let f = b.fix, !(f == .feedNow && s.showsMemory && s.memory?.on == true) {
             Button(Self.fixTitle(f, sync: s.backup?.isSync == true)) { Task { await editor.fix(f) } }
               .disabled(editor.sending || s.removing)
           }
@@ -530,7 +533,7 @@ struct MemorySourceSheet: View {
       }
       .padding(.horizontal, 12).padding(.bottom, 9)
     } else if let r = s.actions[a], r.active || s.lastAction?.action == a {
-      let b = Self.requestBadge(r.state)
+      let b = Self.requestBadge(r)
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         SecretsBadge(text: b.text, tone: b.tone, probe: "action \(a.rawValue)")
         Text(Self.requestText(r)).font(.callout).foregroundStyle(r.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
@@ -541,24 +544,8 @@ struct MemorySourceSheet: View {
     }
   }
 
-  static func requestBadge(_ st: MemorySource.Request.State) -> (text: String, tone: SecretsBadge.Tone) {
-    switch st {
-    case .queued: (String(localized: "Queued"), .off)
-    case .running: (String(localized: "Running"), .busy)
-    case .done: (String(localized: "Done"), .good)
-    case .failed: (String(localized: "Failed"), .bad)
-    }
-  }
-
-  static func requestText(_ r: MemorySource.Request) -> String {
-    switch r.state {
-    case .queued: return String(localized: "Your server starts it within a minute.")
-    case .running: return r.message.isEmpty ? String(localized: "Under way on your server.") : r.message
-    case .done, .failed:
-      let at = r.at.map { When.long($0) } ?? ""
-      return [r.message, at].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-  }
+  static func requestBadge(_ r: MemorySource.Request) -> (text: String, tone: SecretsBadge.Tone) { HealthWords.requestBadge(r) }
+  static func requestText(_ r: MemorySource.Request, now: Date = Date()) -> String { HealthWords.requestText(r, now: now) }
 
   /// "daily at 13:00" as the server says it (nothing when there is no job).
   static func scheduled(_ s: String) -> String? { s.isEmpty ? nil : s.prefix(1).uppercased() + s.dropFirst() }

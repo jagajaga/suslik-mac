@@ -105,6 +105,13 @@ public enum When {
       : d.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
   }
 
+  /// A moment as a clock says it on this device, in its own time zone: "18:25" today, else as `long` ("Mon, Nov 11 ·
+  /// 15:00"). The server sends unix times; the zone is always the device's, never the server's.
+  public static func clock(_ d: Date?, now: Date = Date()) -> String {
+    guard let d else { return "" }
+    return Calendar.current.isDate(d, inSameDayAs: now) ? d.formatted(date: .omitted, time: .shortened) : long(d)
+  }
+
   /// "Today", "Yesterday", "Mon, Nov 11".
   public static func day(_ d: Date) -> String {
     let cal = Calendar.current
@@ -126,6 +133,12 @@ public enum When {
 
   /// A day the server writes as "2026-11-06" (a dossier's last contact, the date of a fact's source), as people write
   /// it here: "Nov 6", with the year when it is another one. Anything else is shown as it came.
+  /// "Nov 11" (this year) or "Nov 11, 2025", on this device's calendar.
+  public static func day(of d: Date, now: Date = Date()) -> String {
+    Calendar.current.isDate(d, equalTo: now, toGranularity: .year) ? d.formatted(.dateTime.month(.abbreviated).day())
+      : d.formatted(.dateTime.year().month(.abbreviated).day())
+  }
+
   public static func isoDay(_ s: String) -> String {
     let parts = s.prefix(10).split(separator: "-").compactMap { Int($0) }
     guard s.count >= 10, parts.count == 3,

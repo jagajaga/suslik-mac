@@ -575,7 +575,7 @@ struct DemoGraphs {
       "warnings": ([
         ["level": "warn", "source": "telegram", "text": "Telegram chats: 8 days behind (newest data \(telegramEnd), last import \(DemoSections.day(now)))"],
         ["level": "warn", "source": "groups", "text": "Telegram groups: 8 days behind (newest data \(telegramEnd), last import \(DemoSections.day(now)))"],
-        ["level": "info", "source": "other", "text": "25 episodes in namespaces outside the known sources"],
+        ["level": "info", "source": "other", "text": "25 episodes in memory come from none of the sources above"],
       ] as [[String: Any]]).filter { !off.contains($0["source"] as? String ?? "") },
     ]
   }

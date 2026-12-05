@@ -675,8 +675,10 @@ enum Screenshots {
     // A source's setup (feature: memory.sources), as a click on its Data health card opens it: Telegram behind with its
     // fix, WhatsApp's phones with a backup running, Gmail's mail filter, the stray namespaces.
     await demo.showSourceAction("whatsapp", "backup-now", "running")
+    // Garmin fed but still empty, its Feed now's real outcome on its line ("Done 18:26 · nothing new").
+    await demo.showSourceAction("garmin", "feed-now", "done")
     await feed.refresh(backend)
-    for id in ["telegram", "whatsapp", "gmail", "other"] {
+    for id in ["telegram", "whatsapp", "gmail", "garmin", "other"] {
       await show("memory:health", wait: 1)
       windowProbe.frames = [:]
       NotificationCenter.default.post(name: .suslikShow, object: "memory-source:\(id)")

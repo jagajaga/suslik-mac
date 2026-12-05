@@ -51,6 +51,51 @@ import Testing
     #expect(o.namespaces[0].examples == ["A test note", "Another"] && o.namespaces[0].detail == "last written 2026-10-01")
   }
 
+  /// A request followed to its job's end (docs/API.md "Memory sources" Request): when the job began and what a feed
+  /// added; an older server's "done · started" is only the asking.
+  @Test func readsARequestsRealOutcome() throws {
+    let s = try MemorySource.parse(Data(#"""
+    {"id":"garmin","label":"Garmin","status":"waiting","actions":{
+     "feed-now":{"id":"a","state":"done","message":"nothing new","at":1796437560,"since":1796437500,"result":{"count":0,"unit":"day"},
+                 "reason":"Garmin has no full day yet."},
+     "backup-now":{"id":"b","state":"done","message":"started","at":1796437500},
+     "remove":{"id":"c","state":"done","message":"","at":1796437500,"result":null}},
+     "state":{"on":true,"feed":"waiting","why":"Nothing is in memory yet: the last feed added nothing.","fix":{"action":"feed-now","label":"Feed now"},
+              "count":0,"unit":"day","newest":null,"oldest":null,"lastRun":{"at":1796437560,"ok":true,"reason":null},"runningSince":null,
+              "nextRun":1796439360,"schedule":{"every":1800},"checkedAt":1796437500}}
+    """#.utf8))
+    let f = try #require(s.actions[.feedNow])
+    #expect(f.started == Date(timeIntervalSince1970: 1_796_437_500) && f.added == 0 && f.unit == "day" && f.reason == "Garmin has no full day yet." && !f.onlyStarted)
+    #expect(s.actions[.backupNow]?.onlyStarted == true && s.actions[.backupNow]?.added == nil)
+    #expect(s.actions[.remove]?.resultSaid == true && s.actions[.remove]?.added == nil && s.actions[.feedNow]?.resultSaid == true
+            && s.actions[.backupNow]?.resultSaid == false)
+    let st = s.feedState
+    #expect(st.given && st.on == true && st.feed == .waiting && st.fix == .feedNow && st.unit == "day" && st.every == 1800)
+    #expect(st.nextRun == Date(timeIntervalSince1970: 1_796_439_360) && st.lastRun?.ok == true)
+    #expect(try Self.neutral["garmin"]?.status == "waiting" && Self.neutral["garmin"]?.behind?.reason == "waiting")
+  }
+
+  /// From an older server without `state`: the one fallback builds it from the old fields.
+  @Test func anOlderServersFieldsMakeTheSameState() throws {
+    let old = try #require(try Self.neutral["garmin"])
+    #expect(old.given == nil && old.feedState.feed == .waiting && old.feedState.on == true && old.feedState.unit == "item")
+    #expect(old.feedState.why == old.behind?.text && old.feedState.fix == .feedNow)
+    #expect(try Self.neutral["calendar"]?.feedState.feed == .direct && Self.neutral["other"]?.feedState.feed == .onSave)
+    #expect(try Self.neutral["whatsapp"]?.feedState.feed == .behind && Self.neutral["telegram"]?.feedState.feed == .current)
+  }
+
+  /// The demo server answers with `state` as the server's stateOf words it: Garmin fed and empty, then a feed that
+  /// added nothing.
+  @Test func theDemoSaysEachSourcesState() async throws {
+    let d = DemoBackend(wordDelay: 0)
+    var g = try #require(try await d.memorySources()?["garmin"])
+    #expect(g.given?.feed == .waiting && g.given?.why == "Nothing is in memory yet: the runs so far found nothing to add.")
+    await d.showSourceAction("garmin", "feed-now", "done")
+    g = try #require(try await d.memorySources()?["garmin"])
+    #expect(g.given?.why == "Nothing is in memory yet: the last feed added nothing." && g.actions[.feedNow]?.added == 0)
+    #expect(g.actions[.feedNow]?.unit == "day")
+  }
+
   /// Leniently: a missing part is not offered, an unknown word is left out, never a failure.
   @Test func readsLeniently() throws {
     let s = try MemorySource.parse(Data(#"""

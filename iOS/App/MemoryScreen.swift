@@ -13,6 +13,8 @@ struct MemoryScreen: View {
   @State private var health: GraphHealth?
   @State private var healthProblem: String?
   @State private var cap: CapSheet?
+  /// Each source's memory state (feature: memory.sources); nil where the server has none or he is not the owner.
+  @State private var setup: MemorySourceList?
   /// The import reads live while the screen is open and the app is not in the background.
   @Environment(\.scenePhase) private var phase
   private var feed: MemoryImportFeed { .shared }
@@ -45,6 +47,9 @@ struct MemoryScreen: View {
             .environment(\.openConnections, openConnections)
           }
         }
+        if let list = setup, !list.sources.isEmpty {
+          part("Each source") { SourceStateLinks(sources: list.sources) }
+        }
         part("Data Health") {
           if let h = health {
             VStack(alignment: .leading, spacing: 12) {
@@ -55,7 +60,7 @@ struct MemoryScreen: View {
                   }
                 }
               }
-              ForEach(h.sources) { SourceCard(source: $0) }
+              ForEach(h.sources) { src in SourceCard(source: src, feed: setup?.source(for: src, catalog: h.catalog)?.feedState.feed) }
             }
           } else if let p = healthProblem {
             Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)
@@ -100,6 +105,7 @@ struct MemoryScreen: View {
   }
 
   private func loadHealth() async {
+    setup = (try? await store.backend.memorySources()) ?? setup
     do { health = try await store.backend.graphHealth(); healthProblem = nil }
     catch let e as GatewayError where [403, 404, 501].contains(e.status) { healthProblem = String(localized: "Data health is not on for this account.") }
     catch { if health == nil { healthProblem = (error as? GatewayError)?.message ?? error.localizedDescription } }

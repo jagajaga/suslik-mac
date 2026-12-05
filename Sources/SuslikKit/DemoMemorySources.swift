@@ -20,6 +20,9 @@ public struct DemoMemorySources: Sendable {
     var state: String
     var message = ""
     var at: TimeInterval
+    /// When its job began (running and after), and what a feed added (done), as a server that follows the job says.
+    var started: TimeInterval?
+    var added: Int?
     var namespaces: [String] = []
     /// Looks left before it moves on (queued → running → done).
     var polls = 1
@@ -40,10 +43,23 @@ public struct DemoMemorySources: Sendable {
   /// For the captures: [id]'s [action] shown in [state] at once.
   mutating func show(_ id: String, _ action: String, _ state: String, now: TimeInterval) {
     counter += 1
-    requests[id, default: [:]][action] = Request(id: "demo\(counter)", action: action, state: state,
-                                                 message: state == "failed" ? "The backup could not reach Telegram. It tries again at its next run." : "",
-                                                 at: now, polls: 99)
+    var r = Request(id: "demo\(counter)", action: action, state: state,
+                    message: state == "failed" ? "The backup could not reach Telegram. It tries again at its next run." : "",
+                    at: now, polls: 99)
+    if state == "running" { r.started = now - 60 }
+    if state == "done" {
+      r.started = now - 180; r.at = now - 120
+      if action == "feed-now" { (r.added, r.message) = Self.fed(id) }
+      ran[id, default: [:]][action == "feed-now" ? "memory" : "backup"] = r.at    // its run is the one that ended
+    }
+    requests[id, default: [:]][action] = r
   }
+
+  /// What one counted thing is, as the demo server says it (Garmin's description counts days).
+  static func unit(_ id: String) -> String { id == "garmin" ? "day" : MemorySource.FeedState.unit(id) }
+
+  /// What the demo's feed adds: nothing for a source with nothing in memory yet (Garmin), a dozen for the others.
+  static func fed(_ id: String) -> (Int, String) { id == "garmin" ? (0, "nothing new") : (12, "added 12") }
 
   // MARK: the routes
 
@@ -179,10 +195,64 @@ public struct DemoMemorySources: Sendable {
     }
     var actions: [String: Any] = ["backup-now": NSNull(), "feed-now": NSNull(), "remove": NSNull()]
     for (a, r) in requests[id] ?? [:] {
-      actions[a] = ["id": r.id, "state": r.state, "message": r.message, "at": r.at] as [String: Any]
+      var o: [String: Any] = ["id": r.id, "state": r.state, "message": r.message, "at": r.at]
+      if let v = r.started { o["since"] = v }
+      if let v = r.added { o["result"] = ["count": v, "unit": Self.unit(id)] }
+      actions[a] = o
     }
     s["actions"] = actions
+    // fed but still empty, after a feed that added nothing: said as the server says it
+    if s["status"] as? String == "waiting", let f = requests[id]?["feed-now"], f.state == "done", f.added == 0 {
+      s["behind"] = ["reason": "waiting", "text": "Nothing is in memory yet: the last feed found nothing to add.",
+                     "fix": ["action": "feed-now", "label": "Feed now"]]
+    }
+    s["state"] = Self.state(s, request: requests[id]?["feed-now"], now: now.timeIntervalSince1970)
     return s
+  }
+
+  /// Its `state` as the server's `stateOf` (src/sources.js) words it, from the shaped source.
+  static func state(_ s: [String: Any], request f: Request?, now: TimeInterval) -> [String: Any] {
+    let id = s["id"] as? String ?? ""
+    let m = s["memory"] as? [String: Any]
+    let last = m?["lastRun"] as? [String: Any]
+    let lastAt = last?["at"] as? Double
+    let lastOK = last?["ok"] as? Bool ?? true
+    let count = s["episodes"] as? Int ?? 0
+    let canFeed = m?["canFeedNow"] as? Bool == true
+    let feedFix: Any = canFeed ? ["action": "feed-now", "label": "Feed now"] : NSNull()
+    let day = { (v: Any?) -> Any in
+      (v as? String).flatMap { SourceDay.date($0, calendar: Self.utc) }.map { $0.timeIntervalSince1970 } ?? NSNull()
+    }
+    let running = last?["running"] as? Bool == true || f?.state == "running"
+    let every: Double? = (m?["schedule"] as? String).flatMap { $0.hasPrefix("every ") ? Double($0.split(separator: " ")[1]).map { $0 * 60 } : nil }
+    var out: [String: Any] = [
+      "on": (m?["on"] as? Bool).map { $0 as Any } ?? NSNull(), "feed": "current", "why": NSNull(), "fix": NSNull(),
+      "count": count, "unit": Self.unit(id), "newest": day(s["newest"]), "oldest": day(s["oldest"]),
+      "lastRun": lastAt.map { ["at": $0, "ok": lastOK, "reason": lastOK ? NSNull() : (last?["message"] ?? NSNull())] as [String: Any] } ?? NSNull(),
+      "runningSince": running ? ((f?.started ?? lastAt).map { $0 as Any } ?? NSNull()) : NSNull(),
+      "nextRun": every.flatMap { e in lastAt.map { max($0 + e, now) as Any } } ?? NSNull(),
+      "schedule": every.map { ["every": $0] as Any } ?? NSNull(), "checkedAt": now - 120,
+    ]
+    func set(_ feed: String, _ why: Any = NSNull(), _ fix: Any = NSNull()) -> [String: Any] {
+      out["feed"] = feed; out["why"] = why; out["fix"] = fix; return out
+    }
+    if id == "other" { return set("on_save") }
+    guard let m else { return set("direct") }
+    guard let on = m["on"] as? Bool else { return set(s["upload"] is [String: Any] && count == 0 ? "upload" : "on_save") }
+    if !on { return set("off", "Switched off: nothing new goes into memory.", ["action": "memory-on", "label": "Turn on"]) }
+    if running { return set("running") }
+    if lastAt != nil, !lastOK { return set("failed", "The last run failed. \(last?["message"] as? String ?? "")", feedFix) }
+    if count == 0 {
+      if f?.state == "queued" { return set("waiting", "Nothing is in memory yet: the feed you asked for starts within a minute.") }
+      if let f, f.state == "done", f.added == 0 { return set("waiting", "Nothing is in memory yet: the last feed added nothing.", feedFix) }
+      return set("waiting", lastAt != nil ? "Nothing is in memory yet: the runs so far found nothing to add."
+                 : "Nothing is in memory yet: its first run has not happened.", feedFix)
+    }
+    if s["status"] as? String == "stale" {
+      let b = s["behind"] as? [String: Any]
+      return set("behind", b?["text"] ?? "Nothing new went into memory lately.", b?["fix"] ?? NSNull())
+    }
+    return set("current")
   }
 
   // MARK: changes and actions
@@ -258,12 +328,12 @@ public struct DemoMemorySources: Sendable {
       for (a, var r) in actions where r.state == "queued" || r.state == "running" {
         guard r.polls <= 0 else { r.polls -= 1; requests[id]?[a] = r; continue }
         if r.state == "queued" {
-          r.state = "running"; r.polls = 1
+          r.state = "running"; r.polls = 1; r.started = t; r.at = t
         } else {
-          r.state = "done"
+          r.state = "done"; r.at = t
           switch a {
-          case "backup-now": ran[id, default: [:]]["backup"] = t; r.message = "Backed up."
-          case "feed-now": ran[id, default: [:]]["memory"] = t; r.message = "Fed into memory."
+          case "backup-now": ran[id, default: [:]]["backup"] = t; r.message = ""
+          case "feed-now": ran[id, default: [:]]["memory"] = t; (r.added, r.message) = Self.fed(id)
           default:
             if id == "other" { removedNamespaces.formUnion(r.namespaces) } else { removed.insert(id) }
             r.message = "Removed from memory."
@@ -286,7 +356,8 @@ public struct DemoMemorySources: Sendable {
       var e: [String: Any] = ["id": id, "label": s["label"] ?? id, "inGraph": inGraph, "graphSources": Array(Self.graphIds[id] ?? []).sorted(),
                               "episodes": episodes, "newest": s["newest"] ?? "", "oldest": s["oldest"] ?? "", "status": s["status"] ?? "ok",
                               "how": s["how"] ?? ""]
-      e["note"] = s["how"]
+      let how = s["how"] as? String ?? ""
+      e["note"] = s["status"] as? String == "waiting" ? "Not in memory yet: feeding is on. " + how : how
       if let b = s["backup"] as? [String: Any], let at = (b["lastRun"] as? [String: Any])?["at"] as? Double {
         e["export"] = ["where": "vault/\(s["label"] as? String ?? id)", "lastWrite": ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: at))]
       }
@@ -856,13 +927,28 @@ public struct DemoMemorySources: Sendable {
   {
    "id": "garmin",
    "label": "Garmin",
-   "kind": "direct",
-   "status": "outside",
-   "how": "Synced every 30 minutes for Suslik to read; not fed into the graph.",
+   "kind": "graph",
+   "status": "waiting",
+   "how": "Its data goes into memory only while Feed into memory is on.",
    "episodes": 0,
-   "oldest": "2026-06-01",
-   "newest": "2026-11-15",
-   "memory": null,
+   "oldest": "",
+   "newest": "",
+   "memory": {
+    "on": true,
+    "since": null,
+    "sinceOffered": false,
+    "priority": null,
+    "waitsFor": null,
+    "schedule": "every 30 minutes",
+    "lastRun": {
+     "at": 1795685404,
+     "message": "",
+     "ok": true,
+     "running": false
+    },
+    "canFeedNow": true,
+    "canRemove": false
+   },
    "backup": {
     "word": "sync",
     "on": true,
@@ -877,11 +963,21 @@ public struct DemoMemorySources: Sendable {
     "canRunNow": true
    },
    "scope": [],
-   "behind": null,
-   "connection": null,
+   "behind": {
+    "reason": "waiting",
+    "text": "Feeding is on; nothing is in memory yet. It is fed every 30 minutes.",
+    "fix": {
+     "action": "feed-now",
+     "label": "Feed now"
+    }
+   },
+   "connection": {
+    "id": "more:garmin",
+    "title": "Garmin"
+   },
    "upload": null,
    "notes": [
-    "Not fed into memory: Suslik reads health numbers directly, and a graph of facts does not suit them."
+    "Suslik reads your health numbers directly; memory gets one short daily summary, and only once you turn this on."
    ],
    "namespaces": [],
    "actions": {
@@ -918,7 +1014,7 @@ public struct DemoMemorySources: Sendable {
   },
   {
    "id": "other",
-   "label": "Other namespaces",
+   "label": "Other memory",
    "kind": "other",
    "status": "manual",
    "how": "",

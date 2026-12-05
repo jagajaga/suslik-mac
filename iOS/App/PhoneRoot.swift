@@ -42,7 +42,7 @@ struct PhoneRoot: View {
     // build with what changed day by day (the page is opened by the task below, once the demo is in that state).
     let updates = screen == "updates" || screen == "updates-dev"
     let place = PhonePlace(rawValue: connections || secrets != nil || updates ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
-                           : screen.hasPrefix("graphs") ? "graphs" : screen)
+                           : screen.hasPrefix("graphs") ? "graphs" : screen == "memory-source" ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
@@ -164,6 +164,11 @@ struct PhoneRoot: View {
       }
       // Continue in New Chat (feature: chats.new_thread).
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("newthread") { await demoNewThread(screen) }
+      // The captures' source page (feature: memory.sources): Garmin fed but still empty, its Feed Now just done.
+      if PhoneLaunch.current.screen == "memory-source" {
+        await (store.backend as? DemoBackend)?.showSourceAction("garmin", "feed-now", "done")
+        menuPath.append(MemorySourceRoute(id: "garmin"))
+      }
       if let screen = PhoneLaunch.current.screen, screen == "updates" || screen == "updates-dev" {
         await (store.backend as? DemoBackend)?.demoUpdates(upToDate: false, development: screen == "updates-dev")
         menuPath.append(SettingsPage.updates)
@@ -261,6 +266,10 @@ struct PhoneMenu: View {
       .navigationDestination(for: NoteTarget.self) { t in NoteScreen(store: store, target: t) { path.append($0) } }
       // feature: people.person
       .navigationDestination(for: PersonRoute.self) { r in PersonScreen(store: store, route: r) }
+      // feature: memory.sources
+      .navigationDestination(for: MemorySourceRoute.self) { r in
+        MemorySourceScreen(store: store, id: r.id) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
+      }
     }
   }
 

@@ -66,8 +66,93 @@ public enum HealthWords {
     case "assistant": String(localized: "Suslik's chat")
     case "location": String(localized: "Locations")
     case "notes": String(localized: "Notes")
-    case "other": String(localized: "Other")
+    case "other": String(localized: "Other memory")
     default: id
     }
   }
+
+  /// A source's state in plain words, and its badge's tone: one set of words for its sheet, Data health's cards and
+  /// the phone. ok / stale / off / manual / outside / waiting as the server says them (docs/API.md "Memory sources");
+  /// a word this app does not know is shown as it is, never as "Up to date".
+  public static func status(_ status: String, inGraph: Bool = true) -> (text: String, tone: SecretsBadge.Tone) {
+    switch status {
+    case "ok": (String(localized: "Up to date"), .good)
+    case "stale": inGraph ? (String(localized: "Behind"), .warn) : (String(localized: "Not in memory yet"), .warn)
+    case "waiting": (String(localized: "Not in memory yet"), .busy)
+    case "off": (String(localized: "Off"), .off)
+    case "manual": (String(localized: "Added as written"), .off)   // the graph's word for state.feed on_save
+    case "outside": (String(localized: "Read directly"), .off)
+    default: (status.isEmpty ? String(localized: "Up to date") : status.prefix(1).uppercased() + status.dropFirst(), status.isEmpty ? .good : .off)
+    }
+  }
+
+  /// A source's memory state (`state.feed`) in plain words, and its badge's tone: the words every screen uses.
+  public static func feed(_ f: MemorySource.FeedState.Feed) -> (text: String, tone: SecretsBadge.Tone) {
+    switch f {
+    case .current: (String(localized: "Up to date"), .good)
+    case .behind: (String(localized: "Behind"), .warn)
+    case .failed: (String(localized: "Failed"), .bad)
+    case .waiting: (String(localized: "Not in memory yet"), .busy)
+    case .running: (String(localized: "Feeding now"), .busy)
+    case .off: (String(localized: "Off"), .off)
+    case .upload: (String(localized: "Waiting for an export"), .off)
+    case .onSave: (String(localized: "Added as written"), .off)
+    case .direct: (String(localized: "Read directly"), .off)
+    }
+  }
+
+  /// "3 days", "1 conversation", "12,000 threads": a count in what one counted thing is (`state.unit`).
+  public static func count(_ n: Int, _ unit: String) -> String {
+    switch unit {
+    case "conversation": String(localized: "\(n) conversations")
+    case "thread": String(localized: "\(n) threads")
+    case "meeting": String(localized: "\(n) meetings")
+    case "day": String(localized: "\(n) days")
+    case "note": String(localized: "\(n) notes")
+    default: String(localized: "\(n) items")
+    }
+  }
+
+  /// What "Added as written" means, where there is room to say it (a tooltip).
+  public static let noScheduleHelp = String(localized: "Added as it is written, by you or by Suslik, so it is never behind.")
+
+  // MARK: an action's line (Feed Now, Back Up Now, Remove), on the Mac's sheet and the iPhone's page
+
+  /// The request's state, its badge: "Queued", "Running", "Done", "Failed"; an older server's "done" that only
+  /// means the job was asked to start says "Started".
+  public static func requestBadge(_ r: MemorySource.Request) -> (text: String, tone: SecretsBadge.Tone) {
+    switch r.state {
+    case .queued: (String(localized: "Queued"), .off)
+    case .running: (String(localized: "Running"), .busy)
+    case .done: r.onlyStarted ? (String(localized: "Started"), .busy) : (String(localized: "Done"), .good)
+    case .failed: (String(localized: "Failed"), .bad)
+    }
+  }
+
+  /// What follows the badge, the times in this device's own time zone: "starts within a minute"; "since 18:25";
+  /// "18:26 · added 12", "18:26 · nothing new", "18:26 · <the server's words>"; "18:26: <why it failed>".
+  public static func requestText(_ r: MemorySource.Request, now: Date = Date()) -> String {
+    let at = When.clock(r.at, now: now)
+    switch r.state {
+    case .queued: return String(localized: "Starts within a minute")
+    case .running:
+      let since = When.clock(r.started ?? r.at, now: now)
+      if !r.message.isEmpty, r.started == nil { return r.message }      // a removal's own step ("removing")
+      return since.isEmpty ? String(localized: "On your server now") : String(localized: "Since \(since)")
+    case .done:
+      if r.onlyStarted { return at }
+      let what: String = switch r.added {
+      case .some(0): r.reason.map { String(localized: "nothing new: \($0)") }
+        ?? (r.message.isEmpty || r.message == "nothing new" ? String(localized: "nothing new") : r.message)   // an older server's words
+      case .some(let n): r.unit.map { String(localized: "added \(HealthWords.count(n, $0))") } ?? String(localized: "added \(n)")
+      case nil where r.resultSaid: r.reason ?? ""      // it did not say how much: when it ended, nothing invented
+      default: r.reason ?? r.message
+      }
+      return [at, what].filter { !$0.isEmpty }.joined(separator: " · ")
+    case .failed:
+      let why = r.reason ?? r.message
+      return at.isEmpty ? why : why.isEmpty ? at : "\(at): \(why)"
+    }
+  }
+
 }

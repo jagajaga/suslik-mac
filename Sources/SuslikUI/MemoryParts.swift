@@ -5,8 +5,9 @@ import SuslikKit
 /// One source of the graph: its freshness, its newest data and last backup, its counts.
 public struct SourceCard: View {
   public let source: GraphHealth.Source
-  /// Its setup's state (feature: memory.sources): "off" while its feeding is paused there.
-  public var setup: String?
+  /// Its source's memory state (feature: memory.sources), over the graph's own word; nil when the sources list does
+  /// not have it (the phone, an older server).
+  public var feed: MemorySource.FeedState.Feed?
   /// Under the pointer, opening its setup.
   public var lit = false
 
@@ -53,15 +54,15 @@ public struct SourceCard: View {
   @ViewBuilder private var status: some View {
     // As the page's other states (SecretsBadge): the system's orange and green words read under 4.5:1 on a light card.
     // Behind by how much its backup is ("8 days behind"); off: its module is off, nothing is expected from it.
-    let (text, tone): (String, SecretsBadge.Tone) = switch setup == "off" ? "off" : source.status {
-    case "stale": (source.dataAgeDays.map { $0 >= 1 ? String(localized: "\(Int($0.rounded())) days behind") : nil }.flatMap { $0 }
-                   ?? String(localized: "Behind"), .warn)
-    case "manual": (String(localized: "As written"), .off)
-    case "off": (String(localized: "Off"), .off)
-    default: (String(localized: "Up to date"), .good)
+    let behind = (source.dataAgeDays.map { $0 >= 1 ? String(localized: "\(Int($0.rounded())) days behind") : nil }.flatMap { $0 }
+                   ?? String(localized: "Behind"), SecretsBadge.Tone.warn)
+    let (text, tone): (String, SecretsBadge.Tone) = switch feed {
+    case .behind?: behind
+    case let f?: HealthWords.feed(f)
+    case nil: source.status == "stale" ? behind : HealthWords.status(source.status)
     }
     SecretsBadge(text: text, tone: tone, probe: "health \(source.id) status")
-      .help(source.status == "manual" ? String(localized: "Written by hand or by Суслик, not by an import: never behind.") : "")
+      .help(feed == .onSave || (feed == nil && source.status == "manual") ? HealthWords.noScheduleHelp : "")
   }
 
   private var icon: String {
@@ -77,9 +78,9 @@ public struct SourceCard: View {
     }
   }
 
-  public init(source: GraphHealth.Source, setup: String? = nil, lit: Bool = false) {
+  public init(source: GraphHealth.Source, feed: MemorySource.FeedState.Feed? = nil, lit: Bool = false) {
     self.source = source
-    self.setup = setup
+    self.feed = feed
     self.lit = lit
   }
 }

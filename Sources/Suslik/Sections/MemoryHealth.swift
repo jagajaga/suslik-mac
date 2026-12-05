@@ -39,7 +39,7 @@ struct DataHealthSection: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
               ForEach(h.sources) { src in
                 let set = setup?.source(for: src, catalog: h.catalog)
-                opening(set) { lit in SourceCard(source: src, setup: set?.status, lit: lit) }
+                opening(set) { lit in SourceCard(source: src, feed: set?.feedState.feed, lit: lit) }
               }
             }
           }
@@ -50,7 +50,7 @@ struct DataHealthSection: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
               ForEach(h.catalog) { e in
                 let set = setup?[e.id]
-                opening(set) { lit in CatalogCard(entry: e, setup: set?.status, lit: lit) }
+                opening(set) { lit in CatalogCard(entry: e, feed: set?.feedState.feed, lit: lit) }
               }
             }
           }
@@ -231,8 +231,9 @@ struct DataHealthSection: View {
 /// One source the bot has: whether it is in the graph, how far back, and when its export last wrote.
 struct CatalogCard: View {
   let entry: GraphHealth.CatalogEntry
-  /// Its setup's state (feature: memory.sources: "off" while its feeding is paused), over the graph's.
-  var setup: String?
+  /// Its memory state from the sources list (feature: memory.sources), over the graph's own word: nil only for what
+  /// that list does not have.
+  var feed: MemorySource.FeedState.Feed?
   /// Under the pointer, opening its setup.
   var lit = false
 
@@ -242,7 +243,7 @@ struct CatalogCard: View {
         HStack(spacing: 8) {
           Text(entry.label).font(.headline).lineLimit(1).contrastProbe("catalog \(entry.id) name")
           Spacer(minLength: 4)
-          let b = MemorySourceSheet.badge(setup ?? entry.status, inGraph: entry.inGraph)
+          let b = feed.map(HealthWords.feed) ?? MemorySourceSheet.badge(entry.status, inGraph: entry.inGraph)
           SecretsBadge(text: b.text, tone: b.tone, probe: "catalog \(entry.id) status")
         }
         if let n = entry.note {

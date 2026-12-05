@@ -111,6 +111,7 @@
     "%@ in chat «%@»": {},
     "%@ in email «%@»": {},
     "%@ in group «%@»": {},
+    "%@ in memory": {},
     "%@ in recorded meetings": {},
     "%@ in «%@»": {},
     "%@ into %@": {},
@@ -494,6 +495,28 @@
         }
       }
     },
+    "%lld conversations": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversation"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversations"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld days": {
       "localizations": {
         "en": {
@@ -853,6 +876,28 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld issues"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items"
                 }
               }
             }
@@ -1512,6 +1557,28 @@
       }
     },
     "%lld this pass": {},
+    "%lld threads": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld thread"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld threads"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld ties": {
       "localizations": {
         "en": {
@@ -1758,6 +1825,8 @@
     "Add to memory": {},
     "Added": {},
     "Added %@": {},
+    "Added as it is written, by you or by Suslik, so it is never behind.": {},
+    "Added as written": {},
     "Added between": {},
     "Added: %@": {},
     "Added: %@.": {},
@@ -1840,7 +1909,6 @@
     "Are «%@» and «%@» different people?": {},
     "Are «%@» and «%@» the same person?": {},
     "Arguments": {},
-    "As written": {},
     "Ask (Return)": {},
     "Ask Suslik to connect another service": {},
     "Ask Suslik to rework it": {},
@@ -2594,6 +2662,7 @@
     "Favourites": {},
     "Feed Now": {},
     "Feed into memory": {},
+    "Feeding now": {},
     "Feeding stops; the backup is kept. Turning feeding back on feeds it all again, which takes time and AI budget.": {},
     "Feeding stops; what it is fed from is kept. Feeding it again takes time and AI budget.": {},
     "Fetches": {},
@@ -3366,7 +3435,7 @@
     "Not encrypted": {},
     "Not hearing the other people. Turn Suslik on in Privacy & Security ▸ Screen & System Audio Recording ▸ System Audio Recording Only.": {},
     "Not imported": {},
-    "Not in the graph yet": {},
+    "Not in memory yet": {},
     "Not in your people": {},
     "Not kept": {},
     "Not linked": {},
@@ -3480,6 +3549,7 @@
     "On the Audience page press Publish app and confirm. Until you do, Google ends every link after 7 days.": {},
     "On your Mac": {},
     "On your phone, open WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup.": {},
+    "On your server now": {},
     "On: what it fetches goes into memory.": {},
     "Once, with the 6-digit code of your authenticator app. After that every change asks for %@.": {},
     "Once, with the 6-digit code of your authenticator app. After that every change asks for Touch ID or your password.": {},
@@ -3556,6 +3626,7 @@
     "Other": {},
     "Other circles": {},
     "Other meetings": {},
+    "Other memory": {},
     "Others": {},
     "Other…": {},
     "Over the live connection": {},
@@ -4181,6 +4252,7 @@
     "Signing in…": {},
     "Similar": {},
     "Similar voices in other recordings": {},
+    "Since %@": {},
     "Site": {},
     "Size": {},
     "Skip": {},
@@ -4221,9 +4293,11 @@
     "Start Suslik's Linux system": {},
     "Start it again in Suslik.": {},
     "Start with Suslik": {},
+    "Started": {},
     "Starting the WhatsApp sign-in…": {},
     "Starting…": {},
     "Starts by hand": {},
+    "Starts within a minute": {},
     "Status": {},
     "Step %lld of %lld": {},
     "Still applying on the server; look again in a minute.": {},
@@ -4666,7 +4740,6 @@
     "Type the 6-digit code from your authenticator app (the same one the web panel asks for). This iPhone then makes its own key in its Secure Enclave; after that every change asks for %@, and your server checks it.": {},
     "Unavailable": {},
     "Undated": {},
-    "Under way on your server.": {},
     "Undo": {},
     "Undo combining?": {},
     "Undoing needs the server, and you're offline. Try again when you're back online.": {},
@@ -4796,6 +4869,7 @@
     "Voices updated": {},
     "Waiting for %@": {},
     "Waiting for You": {},
+    "Waiting for an export": {},
     "Waiting for approval": {},
     "Waiting for the server": {},
     "Waiting for the server. Suslik will try to send the transcript when it's back.": {},
@@ -4842,7 +4916,9 @@
     "Who owes what so far": {},
     "Whole dollars, from 1.": {},
     "Whose network?": {},
+    "Why It Failed": {},
     "Why It's Behind": {},
+    "Why It's Not in Memory Yet": {},
     "Why in these circles": {},
     "Why it is here": {},
     "Why, in the assistant's own words (not checked):": {},
@@ -4863,7 +4939,6 @@
     "Works": {},
     "Worth a look": {},
     "Write to Суслик about this…": {},
-    "Written by hand or by Суслик, not by an import: never behind.": {},
     "Wrong Dates": {},
     "Yes": {},
     "Yesterday": {},
@@ -4925,7 +5000,6 @@
     "Your server did not answer in time.": {},
     "Your server did not take it. Try again.": {},
     "Your server does not take MCP servers of your own yet.": {},
-    "Your server starts it within a minute.": {},
     "Your worlds and who links them": {},
     "Z to A": {},
     "Zoom In": {},
@@ -5048,6 +5122,8 @@
       }
     },
     "active %@": {},
+    "added %@": {},
+    "added %lld": {},
     "all %lld shown": {},
     "also in %@": {},
     "always allow: %@": {},
@@ -5171,6 +5247,8 @@
     "no limit": {},
     "no name, its people in no one circle": {},
     "none changed": {},
+    "nothing new": {},
+    "nothing new: %@": {},
     "now": {},
     "on %@": {},
     "one occasion": {},

@@ -24,7 +24,7 @@ EN_ONE = {
  "%lld people named in the same meetings or facts, not contacts": "%lld person named in the same meetings or facts, not a contact",
  "Meetings of the Last %lld Days": "Meetings of the Last %lld Day", "Last %lld days": "Last %lld day", "%lld days": "%lld day", "%lld local changes": "%lld local change",
  "%lld circles": "%lld circle", "%lld people": "%lld person", "%lld ties": "%lld tie", "%lld topics": "%lld topic", "%lld facts": "%lld fact",
- "%lld episodes": "%lld episode", "%lld issues": "%lld issue", "%lld mutual contacts": "%lld mutual contact",
+ "%lld episodes": "%lld episode", "%lld conversations": "%lld conversation", "%lld threads": "%lld thread", "%lld items": "%lld item", "%lld issues": "%lld issue", "%lld mutual contacts": "%lld mutual contact",
  "%lld new this week": "%lld new this week", "%lld active days in the last two weeks": "%lld active day in the last two weeks",
  "in %lld meetings": "in %lld meeting", "named together in %lld meetings": "named together in %lld meeting",
  "Links %lld circles": "Links %lld circle", "No meetings in the last %lld days": "No meetings in the last %lld day",
