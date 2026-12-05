@@ -20,14 +20,14 @@ jobs:
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh ios >> "$GITHUB_ENV"
       - name: Unit tests (a simulator of its own, kept between runs, shut down after)
         run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-test.sh
       - name: Pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark (demo backend)
         run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-shots.sh "$RUNNER_TEMP/ios-shots" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ios-shots-${{ github.run_id }}-${{ github.run_attempt }}

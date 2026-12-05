@@ -24,7 +24,7 @@ jobs:
     env:
       E2E_AI_PROVIDER: ${{ inputs.ai_provider || 'openai' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build directory (kept on this runner, scripts/ci-scratch.sh)
         run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
       - name: Set up Suslik on this Mac, use it, remove it

@@ -56,7 +56,7 @@ jobs:
       tree: ${{ steps.plan.outputs.tree }}
       release: ${{ steps.plan.outputs.release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - id: plan
         env:
@@ -82,7 +82,7 @@ jobs:
       GITLEAKS: "8.30.1"
       GITLEAKS_SHA256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5   # darwin_arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: Workflows keep forks off the self-hosted runners
         run: python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py
@@ -134,7 +134,7 @@ jobs:
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.test == 'true'
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
@@ -159,7 +159,7 @@ jobs:
           d="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/passed"; mkdir -p "$d"
           echo "$RUN" > "$d/test-$TREE"
           find "$d" -type f -mtime +14 -delete
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-logs-${{ github.run_id }}-${{ github.run_attempt }}
@@ -180,7 +180,7 @@ jobs:
     env:
       MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # the build number is the commit's time; the release number reads the tags
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
@@ -252,7 +252,7 @@ jobs:
           rm -rf "$r/$TREE"; mv "$tmp" "$r/$TREE"
           find "$r" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
           echo "kept as the release of this tree: $(cat "$r/$TREE/meta" | head -2 | tr '\n' ' ')"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Suslik-${{ github.sha }}
           path: |
@@ -273,7 +273,7 @@ jobs:
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name != 'push' && needs.changes.outputs.ios == 'true'
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh ios >> "$GITHUB_ENV"
@@ -283,7 +283,7 @@ jobs:
         env:
           MODE: ${{ needs.changes.outputs.ios_test != 'true' && '--build-only' || '' }}
         run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-test.sh $MODE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ios-test-${{ github.run_id }}-${{ github.run_attempt }}
@@ -298,7 +298,7 @@ jobs:
           IOS_DEVICES: se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation
           FLOWS_LOOKS: light
         run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-flows.sh "$RUNNER_TEMP/ios-flows"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && needs.changes.outputs.ios_flows == 'true'
         with:
           name: ios-flows-${{ github.run_id }}-${{ github.run_attempt }}
@@ -317,7 +317,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
       - name: The release (the pull request's, kept for this tree, or the one this run built; on this Mac)
         id: local
@@ -330,7 +330,7 @@ jobs:
           if [ -f "$z" ] && [ -f "$(dirname "$z")/Suslik.dmg" ]; then
             mkdir -p out && cp "$z" "$(dirname "$z")/Suslik.dmg" out/ && echo found=true >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: steps.local.outputs.found != 'true'
         with:
           name: Suslik-${{ github.sha }}

@@ -14,7 +14,7 @@ jobs:
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: Xcode
         run: |
@@ -63,7 +63,7 @@ jobs:
           if ls out/screenshots/crashes/* >/dev/null 2>&1; then ls out/screenshots/crashes; echo "::error::The app crashed (reports in the artifact)"; exit 1; fi
       - name: Zip
         run: cd out && ditto -c -k --keepParent Suslik.app Suslik.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: Suslik-${{ github.sha }}

@@ -15,7 +15,7 @@ jobs:
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: Build directory (kept on this runner, scripts/ci-scratch.sh)
         run: scripts/ci-scratch.sh debuginfo >> "$GITHUB_ENV"
@@ -54,7 +54,7 @@ jobs:
           cat out/hunt/exceptions.txt
           cp -R out/Suslik.app out/hunt/ 2>/dev/null || true
           cp -R out/Suslik.dSYM out/hunt/ 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: crash-hunt-${{ github.sha }}
