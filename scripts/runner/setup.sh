@@ -92,6 +92,7 @@ case "${1:-}" in
     mkdir -p "$BASE/hooks"
     install -m 755 "$HERE/job-hook.sh" "$BASE/hooks/job-hook.sh"
     install -m 755 "$HERE/watchdog.sh" "$BASE/hooks/watchdog.sh"
+    install -m 755 "$HERE/heavy-slot.py" "$BASE/hooks/heavy-slot.py"
     tmp="$(mktemp)"
     cat > "$tmp" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
