@@ -52,7 +52,7 @@ public struct MeetingRow: View {
           Text(When.listTime(recording)).font(.caption).foregroundStyle(.secondary)
         }
         HStack(alignment: .top) {
-          Text(line).font(.subheadline).foregroundStyle(recording.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).lineLimit(2)
+          Text(line).font(.subheadline).foregroundStyle(recording.failed ? AnyShapeStyle(SecretsBadge.badText) : AnyShapeStyle(.secondary)).lineLimit(2)
           Spacer(minLength: 4)
           Text(recording.length).font(.caption).monospacedDigit().foregroundStyle(.tertiary)
         }

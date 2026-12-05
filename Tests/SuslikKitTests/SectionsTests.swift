@@ -328,3 +328,34 @@ import Testing
     #expect(MeetingExport.safe(String(repeating: "ж", count: 200)).count == 120)
   }
 }
+
+/// A recording that failed, or waits to be tried again, says why in Meeting Sync's plain words (`reason`); its raw
+/// `error` is never shown. An older server sends no reason: "Processing failed" as before.
+@Suite struct RecordingReasonTests {
+  static func row(_ fields: String) -> Recording {
+    Recording(J(try? JSONSerialization.jsonObject(with: Data(#"{"id":"r1","filename":"call.m4a",\#(fields)}"#.utf8))))
+  }
+
+  @Test func aFailedRecordingSaysWhy() {
+    let failed = Self.row(#""status":"failed","stage":"transcribing","error":"ScribeError: scribe HTTP 401","reason":"No speech was heard in this recording.""#)
+    #expect(failed.failed && failed.statusText == "Processing failed. No speech was heard in this recording.")
+    #expect(!failed.statusText.contains("Scribe") && !failed.statusText.contains("401"))
+    let older = Self.row(#""status":"failed","error":"ScribeError: scribe HTTP 401""#)
+    #expect(older.reason == nil && older.statusText == "Processing failed")
+    let retry = Self.row(#""status":"retry","stage":"transcribing","reason":"The transcription service was busy and turned the recording away.""#)
+    #expect(retry.statusText == "Waiting to try again. The transcription service was busy and turned the recording away.")
+    // An older server's retry: by its stage, as before.
+    #expect(Self.row(#""status":"retry","stage":"transcribing""#).statusText == "Transcribing…")
+    // A reason broken across lines reads as one sentence.
+    #expect(Self.row(#""status":"failed","reason":"The audio file could not\nbe read.""#).statusText == "Processing failed. The audio file could not be read.")
+  }
+
+  @Test func theDemosFailedRecordingIsOnlyForThePictures() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let shown = try await demo.recordings()
+    #expect(!shown.contains { $0.failed })
+    await demo.demoFailedRecording(true)
+    let failed = try #require(try await demo.recordings().first { $0.failed })
+    #expect(failed.reason == "No speech was heard in this recording.")
+  }
+}

@@ -176,11 +176,17 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
     public var at: TimeInterval?
     public var ok: Bool
     public var message: String
-    public init(at: TimeInterval?, ok: Bool = true, message: String = "") { self.at = at; self.ok = ok; self.message = message }
+    /// How it ended: a newer server's `state`, `reason` and `result`; an older one's `ok` (RunEnd's one fallback).
+    public var end: RunEnd
+    public init(at: TimeInterval?, ok: Bool = true, message: String = "", end: RunEnd? = nil) {
+      self.at = at; self.ok = ok; self.message = message
+      self.end = end ?? RunEnd(state: ok ? .done : .failed, reason: ok || message.isEmpty ? nil : message)
+    }
     init?(_ j: J) {
       if let s = j.str { self.init(at: nil, message: s); return }
       guard j.v is [String: Any], j["at"].double != nil || j["message"].str != nil else { return nil }
-      self.init(at: j["at"].double, ok: j["ok"].bool ?? true, message: j["message"].string)
+      let ok = j["ok"].bool ?? true
+      self.init(at: j["at"].double, ok: ok, message: j["message"].string, end: RunEnd(j, ok: ok, reason: j["message"].str))
     }
   }
 

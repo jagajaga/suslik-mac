@@ -69,6 +69,17 @@ extension DemoBackend {
       local.changes[i].state = .dropped
       if local.waiting?.patch == id { local.waiting = nil }
     }
+    // The server keeps the rework he asked for (and since when), for every device.
+    if action == .rework, local.waiting?.patch == id { local.waiting?.rework = UpdatesInfo.Local.Waiting.Rework(state: .asked, at: Date()) }
+    account.localChanges = local
+  }
+
+  /// For the captures and tests: the waiting update's rework asked for (an hour ago) or ready, or none.
+  public func demoRework(_ state: UpdatesInfo.Local.Waiting.Rework.State?, now: Date = Date()) {
+    var local = UpdatesInfo.Demo.local
+    local.waiting?.rework = state.map { .init(state: $0, at: now.addingTimeInterval(-3600)) }
+    // As the server: once its reworked version is kept, the change no longer holds the update back.
+    if state == .ready, let i = local.changes.firstIndex(where: { $0.id == local.waiting?.patch }) { local.changes[i].state = .reworked }
     account.localChanges = local
   }
 

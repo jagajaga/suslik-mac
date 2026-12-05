@@ -255,10 +255,17 @@ public struct Extension: Hashable, Sendable, Identifiable {
     public var ok: Bool
     /// What it brought, or why it failed, in the server's words (newer servers; empty otherwise).
     public var message: String
-    public init(at: TimeInterval, ok: Bool, message: String = "") { self.at = at; self.ok = ok; self.message = message }
+    /// How it ended: a newer server's `state`, `reason` and `result`; an older one's `ok` (RunEnd's one fallback).
+    public var end: RunEnd
+    public init(at: TimeInterval, ok: Bool, message: String = "", end: RunEnd? = nil) {
+      self.at = at; self.ok = ok; self.message = message
+      self.end = end ?? RunEnd(state: ok ? .done : .failed, reason: ok || message.isEmpty ? nil : message)
+    }
     init?(_ j: J) {
       guard let at = j["at"].double else { return nil }
-      self.init(at: at, ok: j["ok"].bool ?? false, message: j["reason"].str ?? j["message"].str ?? j["result"].str ?? "")
+      let ok = j["ok"].bool ?? false
+      let message = j["reason"].str ?? j["message"].str ?? j["result"].str ?? ""
+      self.init(at: at, ok: ok, message: message, end: RunEnd(j, ok: ok, reason: message.isEmpty ? nil : message))
     }
   }
 

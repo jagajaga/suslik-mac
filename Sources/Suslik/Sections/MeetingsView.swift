@@ -190,9 +190,12 @@ struct RecordingPage: View {
           case .notes: NotesTab(notes: notes)
           }
         } else if let error, row?.done == false || fresh.problem == nil {
-          ContentUnavailableView(row?.done == false ? row?.statusText ?? "Processing…" : "Can't show this meeting",
-                                 systemImage: row?.done == false ? "hourglass" : "exclamationmark.triangle",
-                                 description: Text(row?.done == false ? "Суслик is still working on this recording." : error))
+          // A recording that failed says so and why (Meeting Sync's reason), never that it is still being worked on.
+          let failed = row?.failed == true
+          ContentUnavailableView(failed ? String(localized: "Processing failed") : row?.done == false ? row?.statusText ?? "Processing…" : "Can't show this meeting",
+                                 systemImage: row?.done == false && !failed ? "hourglass" : "exclamationmark.triangle",
+                                 description: Text(failed ? row?.reason ?? String(localized: "Your server didn't say why.")
+                                                   : row?.done == false ? String(localized: "Suslik is still working on this recording.") : error))
         } else if fresh.problem != nil {
           LoadProblemView(freshness: fresh, title: "Can't show this meeting")
         } else {

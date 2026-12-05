@@ -311,8 +311,8 @@ struct LocalChangesRows: View {
   @State private var open: Bool?
   @State private var dropping: UpdatesInfo.Local.Change?
   @State private var busy: String?
-  /// Changes he asked Suslik to rework, kept across launches (the server does not say it yet): "id release" each,
-  /// one per line, so a newer release's conflict asks again.
+  /// Changes he asked Suslik to rework, kept across launches for an older server only (a newer one says it:
+  /// `waiting.rework`, see `rework`): "id release" each, one per line, so a newer release's conflict asks again.
   @AppStorage("updates.reworkAsked") private var reworkAsked = ""
   private var reworking: Set<String> { Set(reworkAsked.split(separator: "\n").map(String.init)) }
   private func reworkKey(_ id: String) -> String { "\(id) \(local.waiting?.release ?? "")" }
@@ -321,11 +321,14 @@ struct LocalChangesRows: View {
   /// Open from the start when an update waits on one of the changes.
   private var isOpen: Bool { open ?? (local.waiting != nil) }
 
+  /// Every line of the list, from one place so they agree (Page).
+  private var page: Page { Self.page(local, askedHere: { reworking.contains(reworkKey($0)) }) }
+
   var body: some View {
+    let page = self.page
     if !local.changes.isEmpty {
-      ConnectorRowLayout(symbol: "chevron.left.forwardslash.chevron.right", title: Self.countTitle(local.changes.count),
-                         badge: local.waiting.map { _ in (String(localized: "Update waiting"), SecretsBadge.Tone.warn) },
-                         probe: "updates local") {
+      ConnectorRowLayout(symbol: "chevron.left.forwardslash.chevron.right", title: page.title,
+                         badge: page.badge, probe: "updates local") {
         Button(isOpen ? String(localized: "Hide") : String(localized: "Show")) { open = !isOpen }
       } below: {
         EmptyView()
@@ -340,17 +343,17 @@ struct LocalChangesRows: View {
         Button("OK", role: .cancel) {}
       }
       if isOpen {
-        if let w = local.waiting {
-          ConnectorRowLayout(symbol: "clock.badge.exclamationmark", title: Self.waitingLine(w, local), probe: "updates local waiting") {
+        if let line = page.waiting {
+          ConnectorRowLayout(symbol: page.goesAhead ? "checkmark.circle" : "clock.badge.exclamationmark", title: line, probe: "updates local waiting") {
             EmptyView()
           } below: {
-            if let d = w.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty {
+            if let d = page.waitingDetail {
               Text(verbatim: d).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
                 .contrastProbe("updates local waiting detail")
             }
           }
         }
-        ForEach(local.changes) { c in changeRow(c) }
+        ForEach(Array(zip(local.changes, page.rows)), id: \.0.id) { c, row in changeRow(c, row) }
       }
     }
     if local.drift {
@@ -363,34 +366,31 @@ struct LocalChangesRows: View {
     }
   }
 
-  private func changeRow(_ c: UpdatesInfo.Local.Change) -> some View {
-    let (label, tone) = Self.stateBadge(c.state)
-    let canAct = c.state == .blocked && local.waiting?.patch == c.id
-    return ConnectorRowLayout(symbol: "doc.badge.gearshape", title: c.title, badge: (label, tone), probe: "updates local \(c.id)") {
+  private func changeRow(_ c: UpdatesInfo.Local.Change, _ row: Page.Row) -> some View {
+    ConnectorRowLayout(symbol: "doc.badge.gearshape", title: c.title, badge: (row.badge, row.tone), probe: "updates local \(c.id)") {
       EmptyView()
     } below: {
       if !c.reason.isEmpty {
         Text(verbatim: PlainText.flow(c.reason)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("updates local \(c.id) reason")
       }
-      if canAct {
-        if reworking.contains(reworkKey(c.id)) {
-          Text("You asked Suslik to rework it for the new release: its chat “Rework” shows how it goes, and you approve the result.")
-            .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-        } else {
-          // Side by side as the Mac's bordered buttons; on the iPhone, as links, one under the other (side by side they read
-          // as one sentence).
-          #if os(macOS)
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { actions(c) }
-            VStack(alignment: .leading, spacing: 6) { actions(c) }
-          }
-          .disabled(busy != nil).padding(.top, 4)
-          #else
-          VStack(alignment: .leading, spacing: 8) { actions(c) }
-            .disabled(busy != nil).padding(.top, 4)
-          #endif
+      if let note = row.note {
+        // Apart from the change's reason above it, as the buttons it replaces are.
+        Text(verbatim: note).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .padding(.top, 4).contrastProbe("updates local \(c.id) rework")
+      } else if row.canAct {
+        // Side by side as the Mac's bordered buttons; on the iPhone, as links, one under the other (side by side they read
+        // as one sentence).
+        #if os(macOS)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 8) { actions(c) }
+          VStack(alignment: .leading, spacing: 6) { actions(c) }
         }
+        .disabled(busy != nil).padding(.top, 4)
+        #else
+        VStack(alignment: .leading, spacing: 8) { actions(c) }
+          .disabled(busy != nil).padding(.top, 4)
+        #endif
       }
     }
   }
@@ -420,6 +420,7 @@ struct LocalChangesRows: View {
     case .applied: (String(localized: "Applied"), .good)
     case .retired: (String(localized: "In the release now"), .off)
     case .blocked: (String(localized: "Blocks the update"), .warn)
+    case .reworked: (String(localized: "Reworked · the update can go ahead"), .good)
     case .dropped: (String(localized: "Left out at the next update"), .off)
     }
   }
@@ -428,6 +429,72 @@ struct LocalChangesRows: View {
   static func waitingLine(_ w: UpdatesInfo.Local.Waiting, _ local: UpdatesInfo.Local) -> String {
     let title = local.changes.first { $0.id == w.patch }?.title ?? String(localized: "one of your own changes")
     return String(localized: "Update to \(w.release) is waiting: \(title) conflicts with it")
+  }
+
+  /// The rework he asked for: the server's (`waiting.rework`), the same on every device. An older server keeps none;
+  /// there, and only there, this device's note that he asked stands in (asked, with no time).
+  static func rework(_ w: UpdatesInfo.Local.Waiting?, askedHere: Bool) -> UpdatesInfo.Local.Waiting.Rework? {
+    guard let w else { return nil }
+    if w.saysRework { return w.rework }
+    return askedHere ? .init(state: .asked) : nil
+  }
+
+  /// The list as it reads: the header's count and badge, the waiting update's line and each change's badge and note.
+  /// One place, so they never disagree: once the change that held the update back is reworked (the server's `reworked`
+  /// state, or an older server's `blocked` with its rework ready), nothing says it blocks or conflicts any more.
+  struct Page: Equatable {
+    struct Row: Equatable {
+      var badge: String
+      var tone: SecretsBadge.Tone
+      /// Under its reason, instead of the two ways out.
+      var note: String?
+      /// It holds the update back and nothing was asked yet: "Update without it" and "Ask Suslik to rework it".
+      var canAct: Bool
+    }
+    var title: String
+    var badge: (String, SecretsBadge.Tone)?
+    /// The waiting update's line (nil: none waits).
+    var waiting: String?
+    var waitingDetail: String?
+    /// The change that held it back is reworked: the update can go ahead.
+    var goesAhead: Bool
+    /// One per change, in the list's order.
+    var rows: [Row]
+
+    static func == (a: Page, b: Page) -> Bool {
+      a.title == b.title && a.badge?.0 == b.badge?.0 && a.badge?.1 == b.badge?.1 && a.waiting == b.waiting
+        && a.waitingDetail == b.waitingDetail && a.goesAhead == b.goesAhead && a.rows == b.rows
+    }
+  }
+
+  /// [askedHere]: this device's note that he asked for a change's rework (an older server's fallback only, see `rework`).
+  static func page(_ local: UpdatesInfo.Local, askedHere: (String) -> Bool, now: Date = Date()) -> Page {
+    let w = local.waiting
+    let rework = w.flatMap { Self.rework($0, askedHere: askedHere($0.patch)) }
+    let blocker = local.blocking
+    let goesAhead = w != nil && (blocker?.state == .reworked || (blocker?.state == .blocked && rework?.state == .ready))
+    let rows = local.changes.map { c -> Page.Row in
+      let holds = c.id == w?.patch && (c.state == .blocked || c.state == .reworked)
+      if c.state == .reworked || (holds && goesAhead) {
+        let (badge, tone) = stateBadge(.reworked)
+        return .init(badge: badge, tone: tone, note: holds ? String(localized: "The update uses the reworked version you approved.") : nil, canAct: false)
+      }
+      if holds, let r = rework, r.state == .asked {
+        let badge = r.at.map { String(localized: "Being reworked since \(When.since($0, now: now))") } ?? String(localized: "Being reworked")
+        return .init(badge: badge, tone: .warn,
+                     note: String(localized: "Suslik is reworking it for the new release in its chat “Rework”, where you approve the result."),
+                     canAct: false)
+      }
+      let (badge, tone) = stateBadge(c.state)
+      return .init(badge: badge, tone: tone, note: nil, canAct: holds)
+    }
+    let title = blocker?.title ?? String(localized: "one of your own changes")
+    return Page(
+      title: countTitle(local.changes.count),
+      badge: w.map { _ in goesAhead ? (String(localized: "Update can go ahead"), .good) : (String(localized: "Update waiting"), .warn) },
+      waiting: w.map { goesAhead ? String(localized: "Update to \($0.release) can go ahead: \(title) was reworked for it") : waitingLine($0, local) },
+      waitingDetail: goesAhead ? nil : w?.detail.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 },
+      goesAhead: goesAhead, rows: rows)
   }
 
   static func dropQuestion(_ c: UpdatesInfo.Local.Change, _ w: UpdatesInfo.Local.Waiting?) -> String {

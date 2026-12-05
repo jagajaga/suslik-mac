@@ -25,11 +25,14 @@ public struct Recording: Hashable, Sendable, Identifiable {
   public var received: Date?
   /// The picture the summary chose for it (Meeting Sync's `emoji`); nil until it has one (see MeetingLook).
   public var picture: String?
+  /// Why it failed or waits to be tried again (`status` "failed" or "retry"), in the server's plain words; nil from an
+  /// older server and for any other status. (Its `error` is the raw error, for the server's log: never read here.)
+  public var reason: String?
 
   public init(id: String, title: String?, filename: String = "", status: String = "done", stage: String? = nil, start: Date?, duration: Double?,
-              place: Place? = nil, event: String? = nil, people: [String] = []) {
+              place: Place? = nil, event: String? = nil, people: [String] = [], reason: String? = nil) {
     self.id = id; self.title = title; self.filename = filename; self.status = status; self.stage = stage; self.start = start
-    self.duration = duration; self.place = place; self.event = event; self.people = people
+    self.duration = duration; self.place = place; self.event = event; self.people = people; self.reason = reason
   }
 
   public init(id: String, title: String?, filename: String = "", status: String = "done", stage: String? = nil, start: Date?, duration: Double?,
@@ -52,6 +55,7 @@ public struct Recording: Hashable, Sendable, Identifiable {
     people = j["participants"].array.compactMap { $0["person"].str }
     received = j["received_at"].double.flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
     picture = j["emoji"].str
+    reason = j["reason"].str.map(PlainText.flow)
   }
 
   /// Where the meeting sorts and the time its row shows: its start, else (`dateOnly`) the day it reached the server,
@@ -84,9 +88,11 @@ public struct Recording: Hashable, Sendable, Identifiable {
   public var emoji: String { MeetingLook.emoji(picture, id: id) }
   public var accent: Int { MeetingLook.accent(picture, id: id) }
 
-  /// What a row says while the server still works on it, else where it was.
+  /// What a row says while the server still works on it (or why it failed, or waits to be tried again), else where it
+  /// was. An older server sends no reason: "Processing failed" alone, and a retry by its stage as before.
   public var statusText: String {
-    if failed { return String(localized: "Processing failed") }
+    if failed { return reason.map { String(localized: "Processing failed. \($0)") } ?? String(localized: "Processing failed") }
+    if status == "retry", let reason { return String(localized: "Waiting to try again. \(reason)") }
     if !done {
       switch stage {
       case "transcribing": return String(localized: "Transcribing…")

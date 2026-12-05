@@ -623,7 +623,7 @@ public struct MoreConnectorSheet: View {
       if c.source == .catalog, c.switches.isEmpty || !c.accounts.isEmpty { Button("Disconnect…") { disconnecting = true }.disabled(model.offline) }
     }
     if let r = c.lastRun {
-      Text(Self.lastRun(r)).font(.callout).foregroundStyle(r.ok ? SecretsBadge.quietText : SecretsBadge.badText)
+      Text(Self.lastRun(r)).font(.callout).foregroundStyle(r.end.words)
         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("form last run")
     }
   }
@@ -681,13 +681,21 @@ public struct MoreConnectorSheet: View {
     .disabled(changes.working || model.offline)
   }
 
-  /// "Last fetch 2 hours ago: 3 requests to api.ouraring.com".
+  /// "Last fetch 2 hours ago: 3 requests to api.ouraring.com · added 12 items"; one that did only part of its work, was
+  /// skipped or failed says so, and why (RunEnd: an older server's `ok` is done or failed).
   static func lastRun(_ r: MoreConnector.Run) -> String {
-    let when = r.at.map { When.relative($0) }
-    return switch (when, r.message.isEmpty) {
-    case (let w?, false): String(localized: "Last fetch \(w): \(r.message)")
-    case (let w?, true): String(localized: "Last fetch \(w)")
-    default: r.message
+    guard let at = r.at else { return r.message }
+    let w = When.relative(at)
+    let why = ActionStatus.reason(r.end.reason)
+    switch r.end.state {
+    case .done:
+      let what = [r.message.isEmpty ? nil : r.message, r.end.resultWords].compactMap { $0 }.joined(separator: " · ")
+      return what.isEmpty ? String(localized: "Last fetch \(w)") : String(localized: "Last fetch \(w): \(what)")
+    case .partial:
+      if let did = r.end.resultWords { return String(localized: "Last fetch \(w) did only part of its work (\(did)): \(why)") }
+      return String(localized: "Last fetch \(w) did only part of its work: \(why)")
+    case .skipped: return String(localized: "Last fetch \(w) was skipped: \(why)")
+    case .failed: return String(localized: "Last fetch \(w) failed: \(why)")
     }
   }
 

@@ -109,6 +109,50 @@ import Testing
     #expect(s.busy)
   }
 
+  /// How a run ended (RunEnd): done with what it did, partial and skipped with their reason in the warning's colour
+  /// (neither red nor a plain "Done"), failed with its reason. A connector's last fetch, a module's run line and the
+  /// run he started say it the same way; an older server's `ok` still reads as done or failed.
+  @MainActor @Test func aRunsEndIsSaidWithItsReason() throws {
+    let at = Self.t0.timeIntervalSince1970
+    let partial = RunEnd(state: .partial, reason: "2 of 5 accounts could not be read.", result: .init(count: 3, unit: "message"))
+    let skipped = RunEnd(state: .skipped, reason: "The backup is paused: resume it first.")
+    let done = RunEnd(state: .done, result: .init(count: 12, unit: "message"))
+    let failed = RunEnd(state: .failed, reason: "The token expired.")
+
+    // The run he started (ActionStatus).
+    let p = ActionStatus(partial, at: Self.t0)
+    #expect(p == .partial(at: Self.t0, result: "added 3 messages", reason: "2 of 5 accounts could not be read.") && p.badge.tone == .warn && p.settled)
+    #expect(p.text().hasPrefix("Partly done") && p.text().hasSuffix("added 3 messages: 2 of 5 accounts could not be read."))
+    let s = ActionStatus(skipped, at: Self.t0)
+    #expect(s.badge.text == "Skipped" && s.badge.tone == .warn && s.text().hasSuffix(": The backup is paused: resume it first.") && !s.isFailure)
+    #expect(ActionStatus(done, at: Self.t0) == .done(at: Self.t0, result: "added 12 messages"))
+    #expect(ActionStatus(RunEnd(state: .done, result: .init(count: 0, unit: "message")), at: Self.t0) == .done(at: Self.t0, result: "nothing new"))
+    #expect(ActionStatus(RunEnd(state: .done), at: Self.t0, message: "") == .done(at: Self.t0, result: MemorySource.Request.noCount))
+    #expect(ActionStatus(failed, at: Self.t0) == .failed(at: Self.t0, reason: "The token expired."))
+    for a in [p, s, ActionStatus(failed, at: Self.t0), ActionStatus(done, at: Self.t0)] { Self.check(a, raw: "") }
+
+    // A connector's last fetch.
+    func fetch(_ e: RunEnd, _ message: String = "") -> String {
+      MoreConnectorSheet.lastRun(.init(at: at, ok: e.state != .failed, message: message, end: e))
+    }
+    #expect(fetch(done, "3 requests to api.example.com").hasSuffix(": 3 requests to api.example.com · added 12 messages"))
+    #expect(fetch(partial).contains(" did only part of its work (added 3 messages): 2 of 5 accounts could not be read."))
+    #expect(fetch(skipped).hasSuffix(" was skipped: The backup is paused: resume it first."))
+    #expect(fetch(failed).hasSuffix(" failed: The token expired."))
+    #expect(MoreConnectorSheet.lastRun(.init(at: at, ok: false, message: "The token expired")).hasSuffix(" failed: The token expired"), "an older server")
+    #expect(partial.words == SecretsBadge.warnText && skipped.words == SecretsBadge.warnText)
+    #expect(failed.words == SecretsBadge.badText && done.words == SecretsBadge.quietText)
+
+    // A module's run line, and its reason under it.
+    func run(_ e: RunEnd) -> Extension.Run { .init(id: "sync", role: .sync, last: .init(at: at, ok: e.state != .failed, end: e)) }
+    #expect(ExtensionSheet.runLine(run(done)).hasSuffix(", added 12 messages") && ExtensionSheet.runWhy(run(done)) == nil)
+    #expect(ExtensionSheet.runLine(run(partial)).hasSuffix(", only partly done") && ExtensionSheet.runWhy(run(partial)) == partial.reason)
+    #expect(ExtensionSheet.runLine(run(skipped)).hasSuffix(", skipped") && ExtensionSheet.runWhy(run(skipped)) == skipped.reason)
+    #expect(ExtensionSheet.runLine(run(failed)).hasSuffix(", failed") && ExtensionSheet.runWhy(run(failed)) == failed.reason)
+    let ask = ExtensionSheetModel.RunAsk(run: "sync", at: at - 30)
+    #expect(ExtensionSheet.runStatus(ask, run(skipped).last) == .skipped(at: Self.t0, reason: "The backup is paused: resume it first."))
+  }
+
   /// No screen says it started, restarted or sent before it knows: those words come from ActionStatus only.
   @Test func noScreenClaimsItBeforeItKnows() throws {
     let banned = [": started.", "started.\")", "= String(localized: \"Restarted\")", "nothing was lost", "Diagnostics sent"]

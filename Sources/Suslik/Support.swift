@@ -620,6 +620,8 @@ enum Screenshots {
     // A 22 MB demo recording (six chunks), held after about two.
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("Design review 14 March.m4a")
     try? Data(count: 22 << 20).write(to: file)
+    // A recording that failed is in the list too, saying why (ui-truth: Meeting Sync's `reason`).
+    await demo.demoFailedRecording(true)
     NotificationCenter.default.post(name: .suslikShow, object: "meetings")
     try? await Task.sleep(nanoseconds: 2_000_000_000)
     NotificationCenter.default.post(name: .suslikShow, object: "demo-upload:\(file.path)")
@@ -634,7 +636,12 @@ enum Screenshots {
     }
     demo.uploadsHeld.withLock { $0 = false }
     try? await Task.sleep(nanoseconds: 4_000_000_000)
-    await capture(to: "\(dir)/98-upload-processing-\(look)-\(Int(w.frame.width))x\(Int(w.frame.height)).png")
+    // The list read again: the new one processing, and the failed recording with its reason, at each size.
+    for s in sizes.reversed() {
+      w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      await capture(to: "\(dir)/98-upload-processing-\(look)-\(Int(s.width))x\(Int(s.height)).png")
+    }
     try? FileManager.default.removeItem(at: file)
   }
 
@@ -883,6 +890,12 @@ enum Screenshots {
     // The connector framework: Oura's ways to sign in, and a connector proposed for approval (Weather).
     await demo.showMoreConnector("oura", "off")
     await sheet("form-oura", MoreConnectorSheet(id: "oura", model: await loaded(), close: {}))
+    await demo.showMoreConnector("oura", "reset")
+    // How its last fetch ended: only part of its work, then skipped, each with why (RunEnd).
+    for end in ["partial", "skipped"] {
+      await demo.showMoreConnector("oura", end)
+      await sheet("form-oura-\(end)", MoreConnectorSheet(id: "oura", model: await loaded(), close: {}))
+    }
     await demo.showMoreConnector("oura", "reset")
     await sheet("approval-weather", ConnectorApprovalSheet(id: "my-weather", model: await loaded(), close: {}))
     await demo.showMoreConnector("garmin", "waiting")
@@ -1201,8 +1214,13 @@ enum Screenshots {
     guard let demo = model.store?.backend as? DemoBackend else { log("updates: not the demo"); return }
     let scheme: ColorScheme = look == "dark" ? .dark : .light
     SettingsRouter.shared.tab = .updates
-    for (state, upToDate, development) in [("available", false, false), ("uptodate", true, false), ("development", false, true)] {
+    // Then the update held back by a local change he asked Suslik to rework: asked an hour ago, then ready (the server's
+    // `waiting.rework`).
+    let rework: [String: UpdatesInfo.Local.Waiting.Rework.State] = ["rework-asked": .asked, "rework-ready": .ready]
+    for (state, upToDate, development) in [("available", false, false), ("uptodate", true, false), ("development", false, true),
+                                           ("rework-asked", false, false), ("rework-ready", false, false)] {
       await demo.demoUpdates(upToDate: upToDate, development: development)
+      if let r = rework[state] { await demo.demoRework(r) }
       let sw = NSWindow(contentRect: NSRect(x: 160, y: 120, width: 640, height: 640), styleMask: [.titled, .closable, .resizable],
                         backing: .buffered, defer: false)
       sw.appearance = appearance

@@ -150,6 +150,39 @@ import Testing
     #expect(bare.server?.local == .init(changes: [], waiting: nil, drift: false))
   }
 
+  /// `waiting.rework` (ui-truth 2.18): the rework he asked for is the server's, asked (since when) or ready. null is
+  /// none asked; a state this app does not know is none; an older server sends no field at all (`saysRework` false).
+  @Test func theReworkIsTheServers() throws {
+    func waiting(_ rework: String?) throws -> UpdatesInfo.Local.Waiting? {
+      let field = rework.map { #","rework":\#($0)"# } ?? ""
+      return try Self.info(#"{"server":{"running":"v1.2.0","local":{"changes":[],"waiting":{"release":"v1.4.0","patch":"01-a","detail":""\#(field)}}}}"#)
+        .server?.local?.waiting
+    }
+    let asked = try #require(try waiting(#"{"state":"asked","at":1796000000}"#))
+    #expect(asked.saysRework && asked.rework == .init(state: .asked, at: Date(timeIntervalSince1970: 1_796_000_000)))
+    #expect(try waiting(#"{"state":"ready","at":null}"#)?.rework == .init(state: .ready, at: nil))
+    #expect(try waiting(#"{"state":"asked","at":"2026-12-05"}"#)?.rework == .init(state: .asked, at: nil))
+    let none = try #require(try waiting("null"))
+    #expect(none.saysRework && none.rework == nil)
+    #expect(try waiting(#"{"state":"working","at":1}"#)?.rework == nil)
+    let older = try #require(try waiting(nil))
+    #expect(!older.saysRework && older.rework == nil)
+    // Kept as it came (the offline copy): a server that said it still says it.
+    for w in [asked, none, older] {
+      #expect(try JSONDecoder().decode(UpdatesInfo.Local.Waiting.self, from: try JSONEncoder().encode(w)) == w)
+    }
+  }
+
+  /// A change whose reworked version is kept reads `reworked` (server #29), never as applied or blocked; the demo's
+  /// ready rework says it too.
+  @Test func aReworkedChangeIsReworked() async throws {
+    let u = try Self.info(#"{"server":{"running":"v1.2.0","local":{"changes":[{"id":"01-a","title":"A","reason":"r","state":"reworked"}],"waiting":{"release":"v1.4.0","patch":"01-a","detail":"","rework":{"state":"ready","at":1796000000}}}}}"#)
+    #expect(u.server?.local?.changes.first?.state == .reworked)
+    let demo = DemoBackend(wordDelay: 0)
+    await demo.demoRework(.ready)
+    #expect(try await demo.updates()?.server?.local?.blocking?.state == .reworked)
+  }
+
   /// The demo's local changes: applied, retired and one blocking v1.3.0; dropping it lets the update go, and only a
   /// blocked change can be dropped or reworked (409), as the server answers.
   @Test func demoLocalChanges() async throws {
@@ -158,8 +191,9 @@ import Testing
     #expect(Set(l.changes.map(\.state)) == [.applied, .retired, .blocked] && l.waiting?.release == "v1.3.0")
     await #expect(throws: GatewayError.self) { try await demo.localChange(id: "02-calendar-names", action: .drop) }
     await #expect(throws: GatewayError.self) { try await demo.localChange(id: "nope", action: .drop) }
+    #expect(l.waiting?.saysRework == true && l.waiting?.rework == nil)
     try await demo.localChange(id: "01-gmail-retry", action: .rework)
-    #expect(try await demo.updates()?.server?.local?.waiting != nil)
+    #expect(try await demo.updates()?.server?.local?.waiting?.rework?.state == .asked)
     try await demo.localChange(id: "01-gmail-retry", action: .drop)
     let after = try #require(try await demo.updates()?.server?.local)
     #expect(after.waiting == nil && after.changes.first { $0.id == "01-gmail-retry" }?.state == .dropped)

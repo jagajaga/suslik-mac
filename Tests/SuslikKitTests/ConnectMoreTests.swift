@@ -392,3 +392,44 @@ import Testing
     #expect(care.pending.map(\.sentence) == ["rebuild example-mcp from its source"])
   }
 }
+
+/// How a run ended (docs/API.md "Action outcomes", RunEnd), for a connector's `lastRun` and a module's `runs[].lastRun`:
+/// a newer server's `state`, `reason` and `result`; an older server's `ok` read as done or failed, in one place.
+@Suite struct RunEndTests {
+  static func j(_ s: String) -> J { J(try? JSONSerialization.jsonObject(with: Data(s.utf8))) }
+  static func connector(_ s: String) -> MoreConnector.Run? { MoreConnector.Run(j(s)) }
+  static func module(_ s: String) -> Extension.AtOk? { Extension.AtOk(j(s)) }
+
+  @Test func aNewerServersStateWithItsReasonAndResult() throws {
+    let partial = try #require(Self.connector(#"{"at":1796000000,"ok":false,"message":"Timeout","state":"partial","reason":"Timeout.","result":{"count":3,"unit":"item"}}"#))
+    #expect(partial.end == RunEnd(state: .partial, reason: "Timeout.", result: .init(count: 3, unit: "item")))
+    let skipped = try #require(Self.module(#"{"at":1796000000,"ok":true,"state":"skipped","reason":"The backup is paused: resume it first.","result":null}"#))
+    #expect(skipped.ok && skipped.end == RunEnd(state: .skipped, reason: "The backup is paused: resume it first."))
+    let done = try #require(Self.module(#"{"at":1796000000,"ok":true,"state":"done","reason":null,"result":{"count":12,"unit":"message"}}"#))
+    #expect(done.end == RunEnd(state: .done, result: .init(count: 12, unit: "message")))
+    let failed = try #require(Self.module(#"{"at":1796000000,"ok":false,"state":"failed","reason":"It took too long\nand was stopped.","result":null}"#))
+    #expect(failed.end == RunEnd(state: .failed, reason: "It took too long and was stopped."))
+    // Asked for now, did not say how many.
+    #expect(Self.module(#"{"at":1796000000,"ok":true,"state":"done","reason":null,"result":{"count":null,"unit":"day"}}"#)?.end.result == .init(count: nil, unit: "day"))
+  }
+
+  @Test func anOlderServersOkIsDoneOrFailed() {
+    #expect(Self.connector(#"{"at":1796000000,"ok":true,"message":"3 requests to api.ouraring.com"}"#)?.end == RunEnd(state: .done))
+    #expect(Self.connector(#"{"at":1796000000,"ok":false,"message":"The token expired"}"#)?.end == RunEnd(state: .failed, reason: "The token expired"))
+    #expect(Self.module(#"{"at":1796000000,"ok":false,"reason":"It did not finish"}"#)?.end == RunEnd(state: .failed, reason: "It did not finish"))
+    #expect(Self.module(#"{"at":1796000000,"ok":true}"#)?.end == RunEnd(state: .done))
+    // A state word this app does not know: read by ok, never shown.
+    #expect(Self.module(#"{"at":1796000000,"ok":true,"state":"half-way","reason":"x"}"#)?.end == RunEnd(state: .done))
+  }
+
+  /// The demo sends its connectors' runs as a newer server does, and reads them back the same.
+  @Test func theDemosConnectorRunsGoOverTheWire() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    await demo.showMoreConnector("oura", "partial")
+    var more = try #require(try await demo.connections().more)
+    #expect(more["oura"]?.lastRun?.end.state == .partial && more["oura"]?.lastRun?.end.result?.count == 3)
+    await demo.showMoreConnector("oura", "skipped")
+    more = try #require(try await demo.connections().more)
+    #expect(more["oura"]?.lastRun?.end.state == .skipped && more["oura"]?.lastRun?.end.reason?.isEmpty == false)
+  }
+}

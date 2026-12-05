@@ -188,9 +188,10 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
       }
 
       /// applied: live now; retired: the release has it now, so the patch is no longer needed; blocked: it conflicts
-      /// with the next release and holds the update back; dropped: left out at the next update (live until then).
-      /// A state this app does not know reads as applied.
-      public enum State: String, Codable, Sendable { case applied, retired, blocked, dropped }
+      /// with the next release and holds the update back; reworked: its reworked version for that release is kept, so
+      /// the update can go ahead; dropped: left out at the next update (live until then). A state this app does not
+      /// know reads as applied.
+      public enum State: String, Codable, Sendable { case applied, retired, blocked, reworked, dropped }
     }
 
     public struct Waiting: Codable, Equatable, Sendable {
@@ -199,9 +200,57 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
       /// The id of the change that conflicts with it.
       public var patch: String
       public var detail: String?
+      /// The rework he asked for, as the server keeps it for every device; nil: none asked for this release.
+      public var rework: Rework?
+      /// The server says `rework` (null included). An older server does not: the app keeps the asking itself
+      /// (LocalChangesRows' one fallback).
+      public var saysRework: Bool
 
-      public init(release: String, patch: String, detail: String? = nil) {
-        self.release = release; self.patch = patch; self.detail = detail
+      public init(release: String, patch: String, detail: String? = nil, rework: Rework? = nil, saysRework: Bool = false) {
+        self.release = release; self.patch = patch; self.detail = detail; self.rework = rework; self.saysRework = saysRework
+      }
+
+      enum CodingKeys: String, CodingKey { case release, patch, detail, rework }
+
+      public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        release = try c.decode(String.self, forKey: .release)
+        patch = try c.decode(String.self, forKey: .patch)
+        detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        saysRework = c.contains(.rework)
+        rework = (try? c.decodeIfPresent(Rework.self, forKey: .rework)).flatMap { $0 }
+      }
+
+      public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(release, forKey: .release)
+        try c.encode(patch, forKey: .patch)
+        try c.encodeIfPresent(detail, forKey: .detail)
+        if saysRework { try c.encode(rework, forKey: .rework) }
+      }
+
+      /// asked: the assistant works on it in its chat "Rework: <title>" and he approves what it proposes (`at`: when he
+      /// asked; nil when the server did not keep the time); ready: the reworked version is kept, the update can go ahead.
+      public struct Rework: Codable, Equatable, Sendable {
+        public enum State: String, Codable, Sendable { case asked, ready }
+        public var state: State
+        public var at: Date?
+
+        public init(state: State, at: Date? = nil) { self.state = state; self.at = at }
+
+        enum CodingKeys: String, CodingKey { case state, at }
+
+        public init(from decoder: Decoder) throws {
+          let c = try decoder.container(keyedBy: CodingKeys.self)
+          state = try c.decode(State.self, forKey: .state)
+          at = (try? c.decodeIfPresent(Double.self, forKey: .at)).flatMap { $0 }.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+          var c = encoder.container(keyedBy: CodingKeys.self)
+          try c.encode(state, forKey: .state)
+          try c.encode(at?.timeIntervalSince1970, forKey: .at)
+        }
       }
     }
 
@@ -418,7 +467,7 @@ public extension UpdatesInfo {
         .init(id: "03-voice-limit", title: "Transcribe voice messages longer than ten minutes",
               reason: "Long voice notes from the team were cut off", state: .retired, date: "2026-11-20"),
       ],
-      waiting: .init(release: "v1.3.0", patch: "01-gmail-retry", detail: "v1.3.0 rewrote the Gmail sync this change edits"))
+      waiting: .init(release: "v1.3.0", patch: "01-gmail-retry", detail: "v1.3.0 rewrote the Gmail sync this change edits", saysRework: true))
 
     public static func updateAvailable(app: String, now: Date = Date()) -> UpdatesInfo {
       UpdatesInfo(

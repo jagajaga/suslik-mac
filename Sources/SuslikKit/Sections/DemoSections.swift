@@ -59,6 +59,8 @@ public actor DemoSections {
     var speakers: [Int: String]  // speaker → voice id
     var summary: String, points: [String], decisions: [String]
     var lines: [(Int, String)]
+    /// Why it failed (status "failed"), as Meeting Sync says it.
+    var reason: String? = nil
   }
 
   /// Recordings uploaded from this device in the demo, newest first: processing, as a new upload is.
@@ -66,7 +68,9 @@ public actor DemoSections {
   /// The demo's tus uploads by id (the file's SHA-256). feature: meetings.upload
   private var uploads: [String: (length: Int64, offset: Int64, name: String, recording: String?)] = [:]
 
-  private var recs: [Rec] { uploaded + seeded }
+  private var recs: [Rec] { uploaded + seeded.filter { showsFailed || $0.status != "failed" } }
+  /// The captures' failed recording (`demoFailedRecording`): not in the demo otherwise.
+  private var showsFailed = false
 
   private var seeded: [Rec] {
     [
@@ -79,6 +83,10 @@ public actor DemoSections {
           lines: [(0, "Thanks for coming over. So, item 1: are you in?"), (1, "If it starts before March, yes. After that I've promised the semester."),
                   (0, "March works. Marcus wants option A."), (1, "Good. Then I'd like to own part 2: the checks, the reports."),
                   (0, "Deal. I'll send you the one-page plan tonight."), (1, "Send it to Marcus too, he'll have opinions about the order.")]),
+      // One that failed, with Meeting Sync's reason (invented; only with demoFailedRecording).
+      Rec(id: "rec_failed", title: nil, filename: "Call with Anna.m4a", start: ago(days: 1, hour: 17, minute: 40), duration: 95, place: nil,
+          status: "failed", stage: "transcribing", speakers: [:], summary: "", points: [], decisions: [], lines: [],
+          reason: "No speech was heard in this recording."),
       Rec(id: "rec_pitch", title: "Meeting 2", filename: "meeting-2.m4a", start: ago(days: 2, hour: 11), duration: 1_560,
           place: ("12 Quay Street, Manchester", 53.4801, -2.2530), speakers: [0: "v_owner", 1: "v_ravi", 2: "v_bea"],
           summary: "Ravi and Bea went through item 1 and want the numbers from the sample before the next step.",
@@ -133,6 +141,7 @@ public actor DemoSections {
     if r.status == "done", let e = DemoSections.emoji[r.id] { o["emoji"] = e }
     if let title = r.title { o["title"] = title }
     if let s = r.stage { o["stage"] = s }
+    o["reason"] = r.reason ?? NSNull()
     if let p = r.place {
       var place: [String: Any] = ["label": p.0]
       if let lat = p.1, let lng = p.2 { place["lat"] = lat; place["lng"] = lng }
@@ -394,6 +403,8 @@ public actor DemoSections {
   private var taskCount = 0
   /// Where each step ends (seconds into the run), and its total.
   static let stepEnds: [Double] = [0.8, 2.0, 6.0, 8.0]
+
+  func setShowsFailed(_ on: Bool) { showsFailed = on }
 
   func setNaming(_ clock: NamingClock, failNext: Bool) {
     namingClock = clock
@@ -797,6 +808,9 @@ public actor DemoSections {
 extension DemoBackend {
   /// The demo's naming tasks: in real time, held at a moment, or over at once; `failNext` fails the next one mid-way.
   public func demoNaming(_ clock: DemoSections.NamingClock, failNext: Bool = false) async { await sections.setNaming(clock, failNext: failNext) }
+
+  /// For the captures and tests: a recording that failed in Meetings, with Meeting Sync's reason.
+  public func demoFailedRecording(_ on: Bool) async { await sections.setShowsFailed(on) }
 
   public nonisolated func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     if path == "api/v1/secrets" || path.hasPrefix("api/v1/secrets/") { return try await secretsData(method, path, body: body) }

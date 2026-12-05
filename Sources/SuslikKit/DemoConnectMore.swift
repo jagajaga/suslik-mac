@@ -162,7 +162,7 @@ struct DemoMore: Sendable {
         return o
       },
       "needsSignin": c.needsSignin, "digest": c.digest,
-      "lastRun": c.lastRun.map { ["at": $0.at ?? 0, "ok": $0.ok, "message": $0.message] as [String: Any] } as Any? ?? NSNull(),
+      "lastRun": c.lastRun.map { (["at": $0.at ?? 0, "ok": $0.ok, "message": $0.message] as [String: Any]).merging($0.end.json) { a, _ in a } } as Any? ?? NSNull(),
       "memory": c.memory.map { ["on": $0.on, "episodes": $0.episodes, "ready": $0.ready] as [String: Any] } as Any? ?? NSNull(),
     ]
     if let on = c.on { out["on"] = on }
@@ -327,6 +327,14 @@ struct DemoMore: Sendable {
       connectors[i].state = .failed; connectors[i].detail = "Garmin did not accept that email and password."
     case ("oura", "off"):
       Self.ouraOff(&connectors[i])
+    // How its last fetch ended (invented): only part of it, and why; skipped this time, and why.
+    case ("oura", "partial"):
+      connectors[i].lastRun = .init(at: Date().timeIntervalSince1970 - 2 * 3600, ok: false, message: "Oura did not send the sleep data.",
+                                    end: RunEnd(state: .partial, reason: "Oura did not send the sleep data, so only your activity came in.",
+                                               result: RunEnd.Result(count: 3, unit: "item")))
+    case ("oura", "skipped"):
+      connectors[i].lastRun = .init(at: Date().timeIntervalSince1970 - 2 * 3600, ok: true, message: "",
+                                    end: RunEnd(state: .skipped, reason: "Your ring has not synced with Oura since the last fetch, so there was nothing to fetch."))
     case ("oura", "nokeys"):
       Self.ouraOff(&connectors[i]); clientSet = false
     case ("reading-list", "running"):

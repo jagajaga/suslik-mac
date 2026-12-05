@@ -514,8 +514,14 @@ public struct ExtensionSheet: View {
     ForEach(ExtensionLayout.runs(e)) { r in
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         Text(ExtensionLayout.runTitle(r)).font(.callout).contrastProbe("ext run")
-        Text(Self.runLine(r)).font(.callout).foregroundStyle(r.last?.ok == false ? SecretsBadge.badText : SecretsBadge.quietText)
-          .fixedSize(horizontal: false, vertical: true).contrastProbe("ext run line")
+        VStack(alignment: .leading, spacing: 2) {
+          Text(Self.runLine(r)).font(.callout).foregroundStyle(r.last?.end.words ?? SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("ext run line")
+          if let why = Self.runWhy(r) {
+            Text(verbatim: why).font(.callout).foregroundStyle(r.last?.end.words ?? SecretsBadge.quietText)
+              .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("ext run why")
+          }
+        }
         Spacer(minLength: 8)
         if e.runsNow.contains(r) {
           Button(ExtensionLayout.nowLabel(r)) { Task { await model.run(r) } }.controlSize(.small).disabled(busy)
@@ -534,18 +540,24 @@ public struct ExtensionSheet: View {
       return now.timeIntervalSince1970 - ask.at > 600 ? .failed(at: nil, reason: String(localized: "It did not report back within ten minutes."))
         : .running(since: Date(timeIntervalSince1970: ask.at))
     }
-    let at = Date(timeIntervalSince1970: last.at)
-    return last.ok ? .done(at: at, result: last.message.isEmpty ? MemorySource.Request.noCount : PlainText.flow(last.message))
-      : .failed(at: at, reason: ActionStatus.reason(last.message))
+    return ActionStatus(last.end, at: Date(timeIntervalSince1970: last.at), message: last.message)
   }
 
-  /// "Last 2 hours ago · next in 3 hours", "Not run yet".
+  /// "Last 2 hours ago, added 12 messages · next in 3 hours", "Last 2 hours ago, skipped", "Not run yet" (why a run did
+  /// only part of its work, was skipped or failed is runWhy's).
   static func runLine(_ r: Extension.Run) -> String {
     func when(_ t: TimeInterval) -> String { When.relative(t) }
-    var parts = [r.last.map { $0.ok ? String(localized: "Last \(when($0.at))") : String(localized: "Last \(when($0.at)), failed") }
+    var parts = [r.last.map { $0.end.lastLine(when($0.at)) }
                  ?? (r.next.map { $0 > 0 } == true ? String(localized: "Not run yet") : String(localized: "Not run yet, and no run is planned"))]
     if let n = r.next, n > 0 { parts.append(String(localized: "next \(when(n))")) }
     return parts.joined(separator: " · ")
+  }
+
+  /// Why its last run did only part of its work, was skipped or failed, in the server's words; nil when it was done or
+  /// the server did not say.
+  static func runWhy(_ r: Extension.Run) -> String? {
+    guard let l = r.last, l.end.state != .done else { return nil }
+    return l.end.reason
   }
 
   // MARK: 6. Memory
