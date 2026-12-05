@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One capture run of the bundled app in demo mode: scripts/looks.sh LOOK SIZE [LANG]
 #   LOOK light|dark, SIZE 1180x780, LANG en  ->  out/screenshots/LOOK-SIZE[-LANG]/*.png and log.txt
+#   LOOKS_DEMO_TIME=HH:MM: the demo clock starts today at that time (the landing page's screenshots: 11:05)
 #   LOOKS_CAPTURES=live|counts|graphs|updates|appearance|login|memory|memory-import|connections|import|google-setup|tidy|newthread: only that set (the app's --captures), in out/screenshots/LOOK-SIZE[-LANG]-SET
 # The run is red unless the app reached its last capture (it logs "captures done"): a run cut short by the time
 # limit, a hang or a crash must not pass as a quietly smaller set of pictures. LOOKS_LIMIT is the limit in seconds.
@@ -15,7 +16,7 @@ rm -rf "$d"
 # Mac has no monitor).
 mkdir -p "$d"
 scripts/screen-session.sh "$PWD/out/Suslik.app/Contents/MacOS/Suslik" --demo --appearance "$look" --size "$size" \
-  --screenshot "$PWD/$d" ${CI:+--capture-display} ${LOOKS_CAPTURES:+--captures "$LOOKS_CAPTURES"} -AppleLanguages "($lang)" -AppleLocale "$locale" &
+  --screenshot "$PWD/$d" ${CI:+--capture-display} ${LOOKS_CAPTURES:+--captures "$LOOKS_CAPTURES"} ${LOOKS_DEMO_TIME:+--demo-time "$LOOKS_DEMO_TIME"} -AppleLanguages "($lang)" -AppleLocale "$locale" &
 pid=$!
 app="$PWD/out/Suslik.app/Contents/MacOS/Suslik"   # this checkout's app only: another runner's may be running too
 # The run starts when the app does (scripts/screen-session.sh lets one app at a time into the screen session).

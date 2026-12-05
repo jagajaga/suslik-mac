@@ -21,6 +21,9 @@ struct LaunchOptions {
   /// `--capture-display` (with `--screenshot DIR`): the run's window on a Retina display of its own (CaptureDisplay),
   /// for a Mac without a monitor (CI's Mac builder).
   var captureDisplay = false
+  /// `--demo-time HH:MM` (with `--demo`): the demo's own clock starts today at that local time, so its chats read the
+  /// same whenever the pictures are taken (the landing page's screenshots are taken late in the morning).
+  var demoTime: Date?
 
   static let current: LaunchOptions = {
     let a = ProcessInfo.processInfo.arguments
@@ -29,9 +32,16 @@ struct LaunchOptions {
     if let s = value("--size")?.split(separator: "x"), s.count == 2, let w = Double(s[0]), let h = Double(s[1]) {
       size = CGSize(width: w, height: h)
     }
+    /// "HH:MM" -> today at that local time; nil for anything else.
+    func todayAt(_ hm: String) -> Date? {
+      let p = hm.split(separator: ":").compactMap { Int($0) }
+      guard p.count == 2, (0..<24).contains(p[0]), (0..<60).contains(p[1]) else { return nil }
+      return Calendar.current.date(bySettingHour: p[0], minute: p[1], second: 0, of: Date())
+    }
     return LaunchOptions(demo: a.contains("--demo"), screenshotDir: value("--screenshot"), appearance: value("--appearance"), size: size,
                          stress: value("--stress").flatMap(Int.init), benchScroll: a.contains("--bench-scroll"), benchOut: value("--bench-out"),
-                         captures: value("--captures"), captureDisplay: a.contains("--capture-display"))
+                         captures: value("--captures"), captureDisplay: a.contains("--capture-display"),
+                         demoTime: value("--demo-time").flatMap(todayAt))
   }()
 }
 
@@ -89,7 +99,7 @@ final class AppModel {
     demo = true
     AppRun.demo = true
     error = nil
-    let backend = DemoBackend(benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0, tidy: true)
+    let backend = DemoBackend(now: LaunchOptions.current.demoTime ?? Date(), benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0, tidy: true)
     open(Self.demoSession, backend: backend, persistOutbox: false)
   }
 
