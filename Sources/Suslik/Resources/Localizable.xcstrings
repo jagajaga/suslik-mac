@@ -3228,7 +3228,6 @@
     "Last %@, failed": {},
     "Last %@, only partly done": {},
     "Last %@, skipped": {},
-    "Last %@.": {},
     "Last %lld days": {
       "localizations": {
         "en": {
@@ -3258,6 +3257,7 @@
     "Last backup": {},
     "Last contact": {},
     "Last copied to your notes %@": {},
+    "Last daily check: %@.": {},
     "Last export received %@": {},
     "Last fed": {},
     "Last fetch %@": {},
@@ -3275,7 +3275,7 @@
     "Late: its last run is overdue": {},
     "Lately": {},
     "Later match (⇧⌘G)": {},
-    "Latest %@": {},
+    "Latest %@ · checked %@": {},
     "Learned from %lld samples": {
       "localizations": {
         "en": {
@@ -4409,6 +4409,7 @@
     "Separate Suslik profile": {},
     "Server": {},
     "Server URL": {},
+    "Server update check: %@": {},
     "Servers": {},
     "Services": {},
     "Set": {},
@@ -5516,11 +5517,11 @@
     "change your payment settings": {},
     "changed %@": {},
     "changed %@ from %@": {},
-    "checked %@": {},
-    "checked just now": {},
     "clear %@": {},
     "continuous": {},
     "current ····%@": {},
+    "daily, last %@": {},
+    "daily, not run yet": {},
     "delete the connector %@": {},
     "delete your payment card": {},
     "e.g. Linear": {},
@@ -5680,6 +5681,7 @@
     "write: yes": {},
     "yes": {},
     "yesterday": {},
+    "yesterday %@": {},
     "your server didn't say why": {},
     "your server has the report": {},
     "«%@»": {},

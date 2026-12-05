@@ -130,22 +130,32 @@ public struct UpdatesSettings: View {
     }
   }
 
-  /// "Latest v1.3.0 · checked 3 hr. ago"; what the server could not find out, said instead.
-  static func checkedLine(_ s: UpdatesInfo.Server, now: Date = Date()) -> String? {
-    let checked = s.checkedAt.map { t -> String in
-      let d = Date(timeIntervalSince1970: t)
-      return now.timeIntervalSince(d) < 90 ? String(localized: "checked just now")
-        : String(localized: "checked \(When.relative(d, now: now))")
-    }
+  /// The server's check for releases of itself, said as what it is: "Server update check: daily, last 08:44", "Latest
+  /// v1.3.0 · checked daily, last yesterday 08:44"; what the server could not find out, said instead. Never a bare
+  /// "Checked 9 hr. ago": This App's footer says the apps' versions are looked for every few minutes, and the two
+  /// read as a contradiction.
+  static func checkedLine(_ s: UpdatesInfo.Server, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                          locale: Locale = .autoupdatingCurrent) -> String? {
+    let last = s.checkedAt.map { lastCheck(Date(timeIntervalSince1970: $0), now: now, calendar: calendar, locale: locale) }
     switch s.state {
     case .neverChecked: return String(localized: "Your server checks for new releases of itself once a day. It hasn't checked yet.")
     case .checkFailed:
-      let last = checked.map { String(localized: "Last \($0).") } ?? ""
-      return [String(localized: "Your server couldn't reach the list of releases."), last].filter { !$0.isEmpty }.joined(separator: " ")
+      let when = last.map { String(localized: "Last daily check: \($0).") } ?? ""
+      return [String(localized: "Your server couldn't reach the list of releases."), when].filter { !$0.isEmpty }.joined(separator: " ")
     case .updateAvailable, .upToDate, .development:
-      guard let latest = s.latest else { return checked.map { $0.prefix(1).uppercased() + $0.dropFirst() } }
-      return [String(localized: "Latest \(latest)"), checked].compactMap { $0 }.joined(separator: " · ")
+      let check = last.map { String(localized: "daily, last \($0)") } ?? String(localized: "daily, not run yet")
+      guard let latest = s.latest else { return String(localized: "Server update check: \(check)") }
+      return String(localized: "Latest \(latest) · checked \(check)")
     }
+  }
+
+  /// "08:44" today, "yesterday 08:44", "3 Dec, 08:44" this year, "3 Jan 2025" before (as When.moment).
+  static func lastCheck(_ d: Date, now: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
+    let at = min(d, now)  // a server clock a little ahead: never a time still to come
+    if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(at, inSameDayAs: y) {
+      return String(localized: "yesterday \(When.time(at, calendar: calendar, locale: locale))")
+    }
+    return When.moment(at, now: now, calendar: calendar, locale: locale)
   }
 
   // MARK: What's new in this build
