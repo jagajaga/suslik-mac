@@ -32,7 +32,7 @@ final class Updates {
   @ObservationIgnored private var observation: NSKeyValueObservation?
   /// Sparkle holds its delegate weakly.
   @ObservationIgnored private let feed = FeedSource()
-  @ObservationIgnored private var started = false
+  private var started = false
 
   /// "2.1.4 (20261116190630)", from the running bundle.
   static var versionLine: String {
@@ -67,6 +67,16 @@ final class Updates {
   }
 
   func checkForUpdates() { controller?.checkForUpdates(nil) }
+
+  /// Why Settings ▸ Updates offers no button now; nil when it can check.
+  var cannotCheck: String? {
+    if !available {
+      return LaunchOptions.current.demo ? String(localized: "The demo doesn't install updates.")
+        : String(localized: "This copy of Suslik can't update itself.")
+    }
+    if !started { return String(localized: "Updates start once you're signed in.") }
+    return canCheck ? nil : String(localized: "Suslik is checking for updates now.")
+  }
 
   @ObservationIgnored private var pendingInstall: (() -> Void)?
   @ObservationIgnored private var installTimer: Timer?

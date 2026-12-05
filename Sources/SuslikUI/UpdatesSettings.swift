@@ -17,6 +17,8 @@ public struct UpdatesSettings: View {
   let appBuild: String?
   let checkForUpdates: (() -> Void)?
   let canCheck: Bool
+  /// Why the app's updater cannot check now (the demo, a copy outside Suslik.app, a check already running).
+  let cannotCheck: String?
 
   @State private var phase: Phase = .loading
 
@@ -27,11 +29,12 @@ public struct UpdatesSettings: View {
     case failed(String)
   }
 
-  /// [checkForUpdates]: the app's own updater (Sparkle on the Mac), nil where the app has none.
+  /// [checkForUpdates]: the app's own updater (Sparkle on the Mac), nil where the app has none; [cannotCheck]: why it
+  /// cannot check now, said where its button would be.
   public init(backend: Backend, appSymbol: String, appVersion: String, appBuild: String?, checkForUpdates: (() -> Void)? = nil,
-              canCheck: Bool = false) {
+              canCheck: Bool = false, cannotCheck: String? = nil) {
     self.backend = backend; self.appSymbol = appSymbol; self.appVersion = appVersion; self.appBuild = appBuild
-    self.checkForUpdates = checkForUpdates; self.canCheck = canCheck
+    self.checkForUpdates = checkForUpdates; self.canCheck = canCheck; self.cannotCheck = cannotCheck
   }
 
   public var body: some View {
@@ -217,14 +220,43 @@ public struct UpdatesSettings: View {
     #endif
   }
 
+  /// What This App's row offers, from the state it shows: a newer version is installed through the updater, else it
+  /// checks; when the updater cannot do either, no greyed button but the reason (never "Check for Updates" greyed
+  /// beside "Version 2.2.0 is available", the Mac demo of 5 Dec 2026).
+  enum AppAction: Equatable {
+    /// "Install Version 2.2.0…": the updater's window offers it.
+    case install(String)
+    case check
+    /// No button: why not.
+    case cannot(String)
+  }
+
+  static func appAction(newer: String?, canCheck: Bool, cannotCheck: String?) -> AppAction {
+    guard canCheck else {
+      let why = cannotCheck?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return .cannot(why.isEmpty ? String(localized: "This app can't look for updates right now.") : why)
+    }
+    return newer.map(AppAction.install) ?? .check
+  }
+
   private var appSection: some View {
     let newer = appNotesInfo.newer
+    let action = checkForUpdates == nil ? nil : Self.appAction(newer: newer, canCheck: canCheck, cannotCheck: cannotCheck)
     return Section {
       ConnectorRowLayout(symbol: appSymbol, title: String(localized: "Version \(appVersion)"),
                          badge: newer.map { (String(localized: "Version \($0) is available"), SecretsBadge.Tone.busy) }, probe: "updates app") {
-        if let checkForUpdates { Button("Check for Updates") { checkForUpdates(); Task { await load() } }.disabled(!canCheck) }
+        if let checkForUpdates {
+          switch action {
+          case .install(let v): Button(String(localized: "Install Version \(v)…")) { checkForUpdates(); Task { await load() } }
+          case .check: Button("Check for Updates") { checkForUpdates(); Task { await load() } }
+          default: EmptyView()
+          }
+        }
       } below: {
-        EmptyView()
+        if case .cannot(let why) = action {
+          Text(why).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("updates app cannot")
+        }
       }
     } header: {
       Text("This App")

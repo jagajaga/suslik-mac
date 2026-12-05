@@ -47,6 +47,29 @@ import SuslikKit
     #expect(line(.init(running: "untagged", checkedAt: t + 120)) == "Server update check: daily, last 11:06")
   }
 
+  /// This App's action follows what the row says: a newer version is offered for install, else a check; when the
+  /// updater cannot do either there is no greyed button but the reason (the Mac demo showed "Check for Updates" greyed
+  /// beside "Version 2.2.0 is available", 5 Dec 2026).
+  @Test func theAppActionFollowsTheState() {
+    typealias A = UpdatesSettings.AppAction
+    #expect(UpdatesSettings.appAction(newer: "2.2.0", canCheck: true, cannotCheck: nil) == A.install("2.2.0"))
+    #expect(UpdatesSettings.appAction(newer: nil, canCheck: true, cannotCheck: nil) == A.check)
+    #expect(UpdatesSettings.appAction(newer: "2.2.0", canCheck: false, cannotCheck: "The demo doesn't install updates.")
+            == A.cannot("The demo doesn't install updates."))
+    #expect(UpdatesSettings.appAction(newer: nil, canCheck: false, cannotCheck: "Suslik is checking for updates now.")
+            == A.cannot("Suslik is checking for updates now."))
+    // never a bare greyed button: a reason even when the updater gave none
+    guard case .cannot(let why) = UpdatesSettings.appAction(newer: "2.2.0", canCheck: false, cannotCheck: " ") else {
+      Issue.record("a greyed button"); return
+    }
+    #expect(!why.isEmpty)
+    // and no `.disabled(` on This App's row: a button there is always one that can be pressed
+    let text = (try? String(contentsOf: Self.root.appendingPathComponent("Sources/SuslikUI/UpdatesSettings.swift"), encoding: .utf8)) ?? ""
+    if let start = text.range(of: "private var appSection"), let end = text.range(of: "@ViewBuilder private var appNotes", range: start.upperBound..<text.endIndex) {
+      #expect(!text[start.upperBound..<end.lowerBound].contains(".disabled("), "This App's row greys a button")
+    } else { Issue.record("appSection not found") }
+  }
+
   /// The owner's order: the server's status, this app's version and Check for Updates, then what's new (the server's,
   /// then this app's) at the very end of the page.
   @Test func whatsNewComesLast() throws {

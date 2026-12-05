@@ -103,6 +103,17 @@ public enum HealthWords {
     }
   }
 
+  /// The title of a source's last-run row, the same on the Mac sheet and the iPhone screen (and Android's
+  /// MemorySources.lastRunTitle): "Last fed" for feeding memory, "Last backup" or "Last sync" for its backup.
+  public enum RunRow { case feed, backup, sync }
+  public static func lastRunTitle(_ row: RunRow) -> String {
+    switch row {
+    case .feed: String(localized: "Last fed")
+    case .backup: String(localized: "Last backup")
+    case .sync: String(localized: "Last sync")
+    }
+  }
+
   /// A source's memory state (`state.feed`) in plain words, and its badge's tone: the words every screen uses.
   public static func feed(_ f: MemorySource.FeedState.Feed) -> (text: String, tone: SecretsBadge.Tone) {
     switch f {

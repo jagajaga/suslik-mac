@@ -76,7 +76,7 @@ struct SettingsView: View {
             if let backend = model.store?.backend {
               UpdatesSettings(backend: backend, appSymbol: "macbook", appVersion: Updates.shortVersion, appBuild: Updates.build,
                               checkForUpdates: { Updates.shared.checkForUpdates() },
-                              canCheck: Updates.shared.canCheck)
+                              canCheck: Updates.shared.canCheck, cannotCheck: Updates.shared.cannotCheck)
                 .id(model.store?.session.token)
             }
             else { Form { Text("Not signed in.").foregroundStyle(.secondary) }.formStyle(.grouped) }

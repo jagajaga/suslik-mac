@@ -106,7 +106,7 @@ struct MemorySourceScreen: View {
       if m.lastRun != nil || m.canFeedNow {
         HStack {
           VStack(alignment: .leading, spacing: 2) {
-            Text("Last fed")
+            Text(HealthWords.lastRunTitle(.feed))
             Text(Self.when(m.lastRun)).font(.footnote).foregroundStyle(m.lastRun?.failed == true ? SecretsBadge.badText : SecretsBadge.quietText)
           }
           Spacer()
@@ -134,7 +134,7 @@ struct MemorySourceScreen: View {
       .disabled(e.sending)
       HStack {
         VStack(alignment: .leading, spacing: 2) {
-          Text(b.isSync ? "Last sync" : "Last backup")
+          Text(HealthWords.lastRunTitle(b.isSync ? .sync : .backup))
           Text(Self.when(b.lastRun)).font(.footnote).foregroundStyle(b.lastRun?.failed == true ? SecretsBadge.badText : SecretsBadge.quietText)
         }
         Spacer()

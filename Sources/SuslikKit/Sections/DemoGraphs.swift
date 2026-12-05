@@ -622,7 +622,7 @@ struct DemoGraphs {
                     "title": "A group has no name",
                     "detail": suggested.map { "\(EnglishCount.of(episodes, "memory", "memories")); the Telegram notes call it «\($0)»" } ?? "\(EnglishCount.of(episodes, "memory", "memories")); no title found in the Telegram notes either",
                     "subject": ["type": "group", "ns": ns, "name": NSNull(), "suggestedName": suggested as Any? ?? NSNull()],
-                    "actions": [["kind": "name", "label": "Name it", "available": false, "why": "Naming a group is not in the apps yet"],
+                    "actions": [["kind": "name", "label": "Name it", "available": false, "why": "only the web People page can name a group for now"],
                                 ask("The Telegram group \(ns) has no name in my roster. What is it?")]])
     }
     items.append(["id": "stray_namespace:default", "kind": "stray_namespace", "severity": "medium", "score": 6,

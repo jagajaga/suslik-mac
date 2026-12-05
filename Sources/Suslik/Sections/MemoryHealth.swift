@@ -284,7 +284,8 @@ struct OpensSetup<Card: View>: View {
   }
 }
 
-/// An issue: how bad, what, why, and its fixes as buttons (one that cannot be done yet is greyed with the reason).
+/// An issue: how bad, what, why, and its fixes as buttons (one that cannot be done yet is no button: its reason is a
+/// plain line).
 struct IssueRow: View {
   let issue: GraphIssue
   let busy: Bool
@@ -305,23 +306,40 @@ struct IssueRow: View {
             .contrastProbe("issue \(issue.id) pending")
         } else {
           FlowRow(spacing: 6) {
-            ForEach(issue.actions) { a in
+            // Only what can be done is a button; what cannot is the plain line below, never a greyed button.
+            ForEach(IssueRow.buttons(issue)) { a in
               Button(GraphText.action(a)) { act(a) }
-                .disabled(!a.available || busy)
-                .help(a.available ? help(a) : (a.why ?? String(localized: "Not possible yet")))
+                .disabled(busy)
+                .help(help(a))
             }
             if busy { ProgressView().controlSize(.small) }
           }
           .controlSize(.small)
         }
-        let why = issue.actions.filter { !$0.available }.compactMap(\.why)
-        if !why.isEmpty {
-          Text(why.joined(separator: " ")).font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+        if let why = IssueRow.notPossible(issue) {
+          Text(why).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("issue \(issue.id) not possible")
         }
       }
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 12).padding(.vertical, 10)
+  }
+
+  /// The fixes drawn as buttons: those this app can carry out now. An action the server marks unavailable (naming a
+  /// group, 5 Dec 2026) is not a button at all: a button that cannot be pressed reads as broken.
+  static func buttons(_ issue: GraphIssue) -> [GraphIssue.Action] { issue.actions.filter(\.available) }
+
+  /// Why the other fixes cannot be done, as whole sentences ("Only the web People page can name a group for now."); nil
+  /// when there is nothing to say.
+  static func notPossible(_ issue: GraphIssue) -> String? {
+    let lines = issue.actions.filter { !$0.available }.compactMap { a -> String? in
+      let t = PlainText.flow(a.why ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let first = t.first else { return nil }
+      let s = first.uppercased() + t.dropFirst()
+      return s.last.map { ".!?…".contains($0) } == true ? s : s + "."
+    }
+    return lines.isEmpty ? nil : lines.joined(separator: " ")
   }
 
   private var color: Color { issue.severity == "high" ? .red : issue.severity == "medium" ? .orange : .secondary }

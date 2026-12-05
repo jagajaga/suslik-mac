@@ -254,7 +254,7 @@ struct MemorySourceSheet: View {
           if m.lastRun != nil || m.canFeedNow || s.actions[.feedNow] != nil {
             Divider().padding(.leading, 12)
             let why = Self.cannotRun(.feedNow, s, offline: editor.offline)
-            SourceRow(title: String(localized: "Last fed"), detail: Self.failure(m.lastRun) ?? (m.canFeedNow || s.state.on == true ? why : nil),
+            SourceRow(title: HealthWords.lastRunTitle(.feed), detail: Self.failure(m.lastRun) ?? (m.canFeedNow || s.state.on == true ? why : nil),
                       failed: m.lastRun?.failed == true, probe: "fed") {
               HStack(spacing: 10) {
                 SourceValue(text: Self.when(m.lastRun, on: s.state.on))
@@ -295,7 +295,7 @@ struct MemorySourceSheet: View {
           }
           Divider().padding(.leading, 12)
           let why = Self.cannotRun(.backupNow, s, offline: editor.offline)
-          SourceRow(title: b.isSync ? String(localized: "Last sync") : String(localized: "Last backup"), detail: Self.failure(b.lastRun) ?? why,
+          SourceRow(title: HealthWords.lastRunTitle(b.isSync ? .sync : .backup), detail: Self.failure(b.lastRun) ?? why,
                     failed: b.lastRun?.failed == true, probe: "backed up") {
             HStack(spacing: 10) {
               SourceValue(text: Self.when(b.lastRun, on: b.on))

@@ -124,4 +124,20 @@ import Testing
   }
 
   static func broken(_ texts: [String]) -> [String] { texts.filter { $0.contains("\n") || $0.contains("\r") } }
+
+  /// One title for a source's last run, on the Mac sheet and the iPhone screen alike, from HealthWords (the same words
+  /// as Android's MemorySources.lastRunTitle): the Mac said "Last fed" where Android said "Last run" (5 Dec 2026).
+  @Test func theLastRunRowHasOneTitle() throws {
+    #expect(HealthWords.lastRunTitle(.feed) == "Last fed")
+    #expect(HealthWords.lastRunTitle(.backup) == "Last backup")
+    #expect(HealthWords.lastRunTitle(.sync) == "Last sync")
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    for f in ["Sources/Suslik/Sections/MemorySourceSheet.swift", "iOS/App/MemorySourceScreen.swift"] {
+      let text = try String(contentsOf: root.appendingPathComponent(f), encoding: .utf8)
+      for word in ["\"Last fed\"", "\"Last run\"", "\"Last backup\"", "\"Last sync\""] {
+        #expect(!text.contains(word), "\(f) writes \(word) itself: use HealthWords.lastRunTitle")
+      }
+      #expect(text.contains("HealthWords.lastRunTitle(.feed)"), "\(f) has no last-fed row from HealthWords")
+    }
+  }
 }
