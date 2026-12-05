@@ -38,6 +38,8 @@ def main():
             while alive(job):
                 time.sleep(2)
             return
+        if not os.path.exists(ready + ".waiting"):     # every slot taken: said once (job-hook.sh, the tests)
+            open(ready + ".waiting", "w").close()
         time.sleep(2)
 
 

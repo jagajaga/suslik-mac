@@ -78,11 +78,11 @@ was="" holder=""
 [ -f "$state" ] && read -r was holder < "$state"
 if [ "$was" = "$job" ]; then         # this job's completed hook: let the slot go
   [ -n "$holder" ] && kill "$holder" 2>/dev/null
-  rm -f "$state" "$state.ready"
+  rm -f "$state" "$state.ready" "$state.ready.waiting"
   exit 0
 fi
 [ -n "$holder" ] && kill "$holder" 2>/dev/null   # left by a job that ended without its completed hook
-rm -f "$state" "$state.ready"
+rm -f "$state" "$state.ready" "$state.ready.waiting"
 slots="${SUSLIK_HEAVY_SLOTS:-2}"
 (cd / && exec python3 "$hooks/heavy-slot.py" "$base/heavy" "$slots" "$job" "$state.ready" </dev/null >/dev/null 2>&1) &
 holder=$!
