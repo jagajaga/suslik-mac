@@ -70,7 +70,7 @@ final class PhoneModel: SignInModel {
     AppRun.demo = true
     error = nil
     // `-memory-import <state>` (the captures): the memory import in that demo state (MemoryImport.Demo) from the start.
-    open(Self.demoSession, backend: DemoBackend(tidy: true, memoryImport: PhoneLaunch.current.memoryImport), persist: false)
+    open(Self.demoSession, backend: DemoBackend(tidy: true, organiser: true, memoryImport: PhoneLaunch.current.memoryImport), persist: false)
   }
 
   static let demoSession = Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик")

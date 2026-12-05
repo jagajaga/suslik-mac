@@ -14,6 +14,8 @@ struct SidebarView: View {
   /// The toolbar field's search (its text is the field's). feature: search.universal
   @Bindable var finder: SearchPaletteModel
   @FocusState private var searchFocused: Bool
+  /// The chat organiser's review sheet is open. feature: chats.folders.suggestions
+  @State private var reviewingOrganiser = false
 
   private var visible: [Chat] { place == .archive ? store.archived : store.chats(inFolder: place.folderId) }
 
@@ -29,6 +31,13 @@ struct SidebarView: View {
 
   private var chats: some View {
     List(selection: $chosen) {
+      // feature: chats.folders.suggestions
+      // The chat organiser above All Chats: its preview to review, then the last run's note with Undo.
+      if place == .all, let card = store.organiserCard {
+        Section {
+          OrganiserEntry(store: store, card: card) { reviewingOrganiser = true }
+        }
+      }
       if let f = place.folderId {
         let pending = store.suggestions(about: f)
         if !pending.isEmpty {
@@ -52,7 +61,8 @@ struct SidebarView: View {
           ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.activities[chat.id]?.active == true,
                   background: store.isWorkingInBackground(chat.id),
                   draft: selection == chat.id ? nil : store.listDraft(chat.id), combining: store.combiningText(chat),
-                  pending: store.actions.pendingChats.contains(chat.id)).tag(chat.id)
+                  pending: store.actions.pendingChats.contains(chat.id),
+                  reason: place == .archive ? store.organiserReason(chat.id) : nil).tag(chat.id)
             // Drag a chat onto a folder in the first column to put it there.
             .draggable(chat.dragURL) {
               Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
@@ -62,6 +72,7 @@ struct SidebarView: View {
       }
     }
     .listStyle(.sidebar)
+    .sheet(isPresented: $reviewingOrganiser) { OrganiserReview(store: store) { reviewingOrganiser = false } }
     // Finder's rule: a right-click on a selected row acts on the whole selection, on another row on that row alone.
     .contextMenu(forSelectionType: Int64.self) { ids in
       if ids.count > 1 {
@@ -70,6 +81,12 @@ struct SidebarView: View {
         ChatActionButtons(chat: chat)
         Divider()
         ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
+        // feature: chats.folders.suggestions
+        // The organiser never archives a chat kept visible.
+        if store.organiser.enabled {
+          Toggle("Keep Visible", isOn: Binding(get: { store.isKeptVisible(chat.id) },
+                                              set: { on in Task { await store.setKeepVisible(chat.id, on) } }))
+        }
         Divider()
         Button("Chat About This and Others…") { NotificationCenter.default.post(name: .suslikMerge, object: chat.id) }
         Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }

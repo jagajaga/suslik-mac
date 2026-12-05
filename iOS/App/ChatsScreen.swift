@@ -18,6 +18,8 @@ struct ChatsScreen: View {
   @State private var folderId: Int64? = PhoneLaunch.current.folder
   /// The folder whose Tidy up sheet is open (feature: chats.folders.tidy).
   @State private var tidying: TidyFolder?
+  /// The chat organiser's review sheet is open (OrganiserViews.swift).
+  @State private var reviewingOrganiser = false
 
   private var folder: Folder? { folderId.flatMap { id in store.folders.first { $0.id == id } } }
 
@@ -50,6 +52,12 @@ struct ChatsScreen: View {
     Button { Task { await store.setArchived(chat.id, !chat.archived) } } label: {
       chat.archived ? Label("Unarchive", systemImage: "tray.and.arrow.up") : Label("Archive", systemImage: "archivebox")
     }
+    // The chat organiser never archives a chat kept visible.
+    if store.organiser.enabled {
+      Button { Task { await store.setKeepVisible(chat.id, !store.isKeptVisible(chat.id)) } } label: {
+        store.isKeptVisible(chat.id) ? Label("Stop Keeping Visible", systemImage: "eye.slash") : Label("Keep Visible", systemImage: "eye")
+      }
+    }
     Divider()
     Button(role: .destructive) { deleting = chat } label: { Label("Delete…", systemImage: "trash") }
   }
@@ -57,6 +65,12 @@ struct ChatsScreen: View {
   var body: some View {
     ScrollViewReader { proxy in
     List {
+      // The chat organiser above all the chats: its preview to review, then the last run's note with Undo.
+      if !archived, query.isEmpty, folder == nil, let card = store.organiserCard {
+        OrganiserEntry(store: store, card: card) { reviewingOrganiser = true }
+          .listRowSeparator(.hidden)
+          .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+      }
       // feature: chats.folders.tidy
       // Groups of similar chats in this folder (from the kept view: offline too), on the folder suggestions' banner; while
       // combines run (feature: chats.folders.tidy.background), what they say, above any list but the archive.
@@ -69,7 +83,7 @@ struct ChatsScreen: View {
         NavigationLink(value: chat.id) {
           ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.isThinking(chat.id),
                   background: store.isWorkingInBackground(chat.id), draft: store.drafts[chat.id].flatMap { $0.isEmpty ? nil : $0 },
-                  combining: store.combiningText(chat))
+                  combining: store.combiningText(chat), reason: archived ? store.organiserReason(chat.id) : nil)
         }
         .swipeActions(edge: .leading) {
           // feature: chats.actions
@@ -118,6 +132,7 @@ struct ChatsScreen: View {
     }
     .searchable(text: $query, prompt: Text("Search chats"))
     .navigationTitle(title)
+    .sheet(isPresented: $reviewingOrganiser) { OrganiserReview(store: store) { reviewingOrganiser = false } }
     .sheet(item: $tidying) { t in
       TidySheet(store: store, folderId: t.id, close: { tidying = nil }) { path = [$0] }
     }
@@ -169,6 +184,13 @@ struct ChatsScreen: View {
   /// The captures' Tidy up screens (`-screen tidy…`, `-folder <id>`): the sheet open, then its buttons pressed as a
   /// finger would (TidySheet's suslikTidyPress).
   private func pressForCaptures() async {
+    // The chat organiser's captures (`-screen organiser`, `organiser-note`): its review sheet open, or the note left
+    // after Archive with the week plan unticked.
+    if !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("organiser") {
+      for _ in 0..<50 where store.organiserCard == nil { try? await Task.sleep(for: .milliseconds(100)) }
+      if screen == "organiser" { reviewingOrganiser = true } else { _ = await store.approveOrganiser(exclude: [105]) }
+      return
+    }
     guard !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("tidy"), let f = PhoneLaunch.current.folder else { return }
     for _ in 0..<50 where store.tidyGroups(in: f).isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
     tidying = TidyFolder(id: f)

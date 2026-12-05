@@ -80,6 +80,16 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func dismissTidy(groupId: Int64) async throws -> TidyView
   /// Undo (POST /api/v1/tidy/combines/:id/undo): the chats come back, the new one goes unless [keepNew].
   func undoTidy(combineId: Int64, keepNew: Bool) async throws -> TidyView
+  // feature: chats.folders.suggestions
+  /// The chat organiser (Organiser.swift): its preview, the last run's note, reasons and Keep visible (GET
+  /// /api/v1/organiser). 501 when the server has none.
+  func organiser() async throws -> OrganiserView
+  /// "Archive N": the preview archived, minus [exclude] (those become Keep visible).
+  func approveOrganiser(exclude: [Int64]) async throws -> OrganiserView
+  /// Undo on the note: the run's chats come back.
+  func undoOrganiser(run: Int64) async throws -> OrganiserView
+  /// Keep Visible on or off: a chat kept visible is never archived by the organiser.
+  func keepVisible(chatId: Int64, on: Bool) async throws
   // feature: chats.tidy.hint
   /// A chat's continue hint answered: Continue there → the earlier chat (to open); Not now → the chat without it.
   func continueHint(chatId: Int64) async throws -> Chat
@@ -873,6 +883,10 @@ public extension Backend {
   func dismissTidyJob(id: Int64) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
   func dismissTidy(groupId: Int64) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
   func undoTidy(combineId: Int64, keepNew: Bool) async throws -> TidyView { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
+  func organiser() async throws -> OrganiserView { throw GatewayError(status: 501, message: "The organiser is not enabled") }
+  func approveOrganiser(exclude: [Int64]) async throws -> OrganiserView { throw GatewayError(status: 501, message: "The organiser is not enabled") }
+  func undoOrganiser(run: Int64) async throws -> OrganiserView { throw GatewayError(status: 501, message: "The organiser is not enabled") }
+  func keepVisible(chatId: Int64, on: Bool) async throws { throw GatewayError(status: 501, message: "The organiser is not enabled") }
   func continueHint(chatId: Int64) async throws -> Chat { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
   func dismissHint(chatId: Int64) async throws -> Chat { throw GatewayError(status: 501, message: "Tidy up is not enabled") }
   func continueChat(_ request: ContinueRequest) async throws -> ContinueResult {

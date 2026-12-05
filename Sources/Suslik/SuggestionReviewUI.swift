@@ -124,6 +124,10 @@ struct SuggestionListRow: View {
           }
         }
         Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        // The organiser would file this one by itself once he trusts it.
+        if item.suggestion.wouldFile {
+          Label("Suslik would file this", systemImage: "sparkles").font(.caption).foregroundStyle(.tint).labelStyle(.titleAndIcon)
+        }
       }
     }
     .padding(.vertical, 3)

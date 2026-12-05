@@ -14,6 +14,8 @@ public struct ChatRow: View {
   public var combining: String? = nil
   /// A change made offline waits for the server (a quiet clock before the time). feature: offline.cache
   public var pending: Bool = false
+  /// Why the organiser archived it (the Archive list), under its last message. feature: chats.folders.suggestions
+  public var reason: String? = nil
 
   private var unread: Bool { chat.unreadCount > 0 || chat.markedUnread }
 
@@ -50,8 +52,12 @@ public struct ChatRow: View {
             else if let draft { Text("Draft: ").foregroundStyle(.red) + Text(draft.preview).foregroundStyle(.secondary) }
             else { previewText.foregroundStyle(.secondary) }
           }
-          .font(.subheadline).lineLimit(2)
+          .font(.subheadline).lineLimit(reason == nil ? 2 : 1)
           Spacer(minLength: 0)
+        }
+        if let reason {
+          Label(reason, systemImage: "archivebox").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            .labelStyle(.titleAndIcon).help(reason)
         }
       }
     }
@@ -74,8 +80,9 @@ public struct ChatRow: View {
   }
 
   public init(chat: Chat, typing: Bool, thinking: Bool = false, background: Bool = false, draft: ChatDraft? = nil, combining: String? = nil,
-              pending: Bool = false) {
+              pending: Bool = false, reason: String? = nil) {
     self.chat = chat
+    self.reason = reason
     self.typing = typing
     self.thinking = thinking
     self.background = background

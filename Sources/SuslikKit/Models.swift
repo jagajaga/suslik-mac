@@ -237,12 +237,15 @@ public struct FolderSuggestion: Codable, Hashable, Sendable, Identifiable {
   public var text: String = ""
   /// "similar" when it came from Find Similar for a folder (POST /api/v1/folders/:id/similar); empty otherwise.
   public var source: String = ""
+  /// An "add" the organiser would file by itself once he trusts it ("Suslik would file this").
+  public var wouldFile = false
 
   public init(id: Int64, kind: Kind, title: String = "", emoji: String = "", folderId: Int64? = nil, fromId: Int64? = nil,
-              intoId: Int64? = nil, chatIds: [Int64] = [], chatTitles: [String] = [], text: String = "", source: String = "") {
+              intoId: Int64? = nil, chatIds: [Int64] = [], chatTitles: [String] = [], text: String = "", source: String = "",
+              wouldFile: Bool = false) {
     self.id = id; self.kind = kind; self.title = title; self.emoji = emoji; self.folderId = folderId
     self.fromId = fromId; self.intoId = intoId; self.chatIds = chatIds; self.chatTitles = chatTitles; self.text = text
-    self.source = source
+    self.source = source; self.wouldFile = wouldFile
   }
 
   public init(from d: Decoder) throws {
@@ -258,6 +261,7 @@ public struct FolderSuggestion: Codable, Hashable, Sendable, Identifiable {
     chatTitles = (try? c.decode([String].self, forKey: .chatTitles)) ?? []
     text = (try? c.decode(String.self, forKey: .text)) ?? ""
     source = (try? c.decode(String.self, forKey: .source)) ?? ""
+    wouldFile = (try? c.decode(Bool.self, forKey: .wouldFile)) ?? false
   }
 
   /// The folders this suggestion is about (a folder's list shows the ones about it).
@@ -355,6 +359,8 @@ public enum LiveEvent: Sendable, Equatable {
   case drafts([RemoteDraft])
   /// Tidy up's whole view, whenever it changes (feature: chats.folders.tidy).
   case tidy(TidyView)
+  /// The chat organiser's whole view, whenever it changes (Organiser.swift).
+  case organiser(OrganiserView)
   // feature: local_mcp.relay
   /// The gateway takes this Mac's local tools (owner's devices only); a call from the bot; a call it gave up on.
   case mcpHello
@@ -391,6 +397,7 @@ public enum LiveEvent: Sendable, Equatable {
     case "draft": return sub("draft", RemoteDraft.self).map { .draft($0) }
     case "drafts": return sub("drafts", [RemoteDraft].self).map { .drafts($0) }
     case "tidy": return TidyView.decode(data).map { .tidy($0) }
+    case "organiser": return OrganiserView.decode(data).map { .organiser($0) }
     case "mcp.hello": return .mcpHello
     case "mcp.call": return LocalToolCall(obj).map { .mcpCall($0) } ?? .unknown(type)
     case "mcp.cancel": return (obj["callId"] as? String).map { .mcpCancel($0) } ?? .unknown(type)

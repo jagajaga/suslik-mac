@@ -99,7 +99,8 @@ final class AppModel {
     demo = true
     AppRun.demo = true
     error = nil
-    let backend = DemoBackend(now: LaunchOptions.current.demoTime ?? Date(), benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0, tidy: true)
+    let backend = DemoBackend(now: LaunchOptions.current.demoTime ?? Date(), benchMessages: LaunchOptions.current.benchScroll ? ScrollBench.messages : 0, tidy: true,
+                              organiser: true)
     open(Self.demoSession, backend: backend, persistOutbox: false)
   }
 

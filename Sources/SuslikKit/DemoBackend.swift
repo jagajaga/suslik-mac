@@ -50,6 +50,8 @@ public actor DemoBackend: Backend {
   var backgroundList: [BackgroundWork] = []
   /// Tidy up's groups, combines and hint (DemoTidy.swift); empty unless the demo is made with `tidy`.
   var tidyDemo = DemoTidy()
+  /// The chat organiser's preview, runs, reasons and Keep visible (DemoOrganiser.swift); off unless made with `organiser`.
+  var organiserDemo = DemoOrganiser()
   /// Continue in New Chat: the automations bound to the chats, and the chats continued (DemoNewThread.swift).
   var threadDemo = DemoNewThread()
   /// Reply speed (seconds per streamed word); 0 for tests.
@@ -63,8 +65,9 @@ public actor DemoBackend: Backend {
   /// [tidy]: also Tidy up's folders, chats, groups and continue hint (DemoTidy.swift): the apps' demo launches have them;
   /// the tests that count the demo's chats and folders do not. [memoryImport]: the memory import's state from the start
   /// (the iPhone's `-memory-import` captures).
+  /// [organiser]: also the chat organiser's preview of a few of the demo's chats (DemoOrganiser.swift).
   public init(wordDelay: Double = 0.06, now: Date = Date(), benchMessages: Int = 0, keyboard: KeyboardLayouts? = nil, tidy: Bool = false,
-              memoryImport: MemoryImport.Demo? = nil) {
+              organiser: Bool = false, memoryImport: MemoryImport.Demo? = nil) {
     self.wordDelay = wordDelay
     keyboardLayouts = keyboard
     let t = now.timeIntervalSince1970
@@ -263,6 +266,11 @@ public actor DemoBackend: Backend {
     let (cl, fl) = (chatList, folderList)
     suggestionList = suggestionList.map { Self.describe($0, chats: cl, folders: fl) }
     if let memoryImport { account.memoryImport = memoryImport }
+    if organiser {
+      organiserDemo = DemoOrganiser.seed(chats: chatList, now: t)
+      // The organiser would file the two chats for Folder 2 by itself once he trusts it.
+      if let k = suggestionList.firstIndex(where: { $0.id == 4 }) { suggestionList[k].wouldFile = true }
+    }
   }
 
   public func login(username: String, password: String, totp: String, deviceName: String) async throws -> Session {

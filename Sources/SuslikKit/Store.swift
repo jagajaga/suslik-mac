@@ -39,6 +39,14 @@ public final class Store {
   /// When the tidy view was last fresh (an answer or a live event): the poll asks again only after its interval.
   @ObservationIgnored var tidyFreshAt = Date()
   @ObservationIgnored private var tidyPollTask: Task<Void, Never>?
+  // feature: chats.folders.suggestions
+  /// The chat organiser's view as the server last said (Organiser.swift): the card above All Chats, the Archive's
+  /// reasons, Keep Visible.
+  public internal(set) var organiser = OrganiserView()
+  /// "Not now" on the preview's card (until the app starts again).
+  public internal(set) var organiserPreviewHidden = false
+  /// The run whose note he closed.
+  public internal(set) var organiserNoteHidden: Int64?
   // feature: chats.new_thread
   /// Chats whose "Continue in New Chat" is with the server now (the chat shows its progress).
   public internal(set) var newThreadStarting: Set<Int64> = []
@@ -180,7 +188,7 @@ public final class Store {
     if let v = try? await CacheRead.$mode.withValue(.fallBack, operation: { try await backend.folders() }) { apply(.folders(v)) }
     // feature: chats.folders.tidy
     // Not a second wait when the server was found away just now: the kept view stays (tidy.json) until it answers.
-    if (backend as? GatewayClient)?.awayNow == nil { await loadTidy() }
+    if (backend as? GatewayClient)?.awayNow == nil { await loadTidy(); await loadOrganiser() }
   }
 
   /// The server's chat list in place of the one held (what changed here meanwhile kept).
@@ -394,6 +402,7 @@ public final class Store {
     case .draft(let d): applyRemoteDraft(d)
     case .drafts(let list): applyDraftSnapshot(list)
     case .tidy(let v): setTidy(v)
+    case .organiser(let v): setOrganiser(v)
     case .pins(let order): applyPins(order)
     case .favourite(let f): applyFavourite(f)
     case .unknown, .mcpHello, .mcpCall, .mcpCancel: break

@@ -1973,6 +1973,29 @@
     "Approving asks for Touch ID or your password, and your server checks the signature. Never give your authenticator code to the assistant.": {},
     "Approving…": {},
     "Archive": {},
+    "Archive %lld Chats": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld Chat"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld Chats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Archive Chats": {},
     "Archives": {},
     "Are «%@» and «%@» different people?": {},
     "Are «%@» and «%@» the same person?": {},
@@ -3164,6 +3187,7 @@
     "Keep Here": {},
     "Keep It Too": {},
     "Keep Suslik running": {},
+    "Keep Visible": {},
     "Keep this Mac awake and online while Suslik sets up.": {},
     "Keep this Mac awake and online.": {},
     "Keep this Mac awake while Suslik runs": {},
@@ -3210,6 +3234,7 @@
     "Last fed": {},
     "Last fetch %@": {},
     "Last fetch %@: %@": {},
+    "Last opened %@": {},
     "Last seen %@": {},
     "Last sign-in: %@": {},
     "Last sync": {},
@@ -4648,6 +4673,7 @@
     "Suslik tells your server its version, the Mac's system and whether notifications can reach this Mac, so problems can be seen from there. Nothing from your chats is sent.": {},
     "Suslik was being set up on this Mac when the app stopped. Continue where it left off; if the server needs your answers again, Suslik asks for them.": {},
     "Suslik will run on this Mac, in its own small Linux system. It asks you a few questions, downloads what it needs and starts itself. Your notes, chats and files stay on this Mac, and your phone can reach it through a secure address.": {},
+    "Suslik would file this": {},
     "Suslik's chat": {},
     "Switching off": {},
     "Switching on": {},
@@ -4827,6 +4853,7 @@
     "They belong to none of your sources, so nothing feeds them again.": {},
     "They owe you": {},
     "They stay on your server and download again when you open them.": {},
+    "They're in Archive, each with the reason.": {},
     "Thinking…": {},
     "This App": {},
     "This Mac": {},
@@ -5043,6 +5070,7 @@
     "Unpin": {},
     "Unread": {},
     "Unread and recent": {},
+    "Untick any chat you want to keep in the list: Suslik won't archive it again.": {},
     "Until %@": {},
     "Up to %lld MB": {},
     "Up to date": {},
