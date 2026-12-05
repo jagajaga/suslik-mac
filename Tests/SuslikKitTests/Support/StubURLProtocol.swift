@@ -7,6 +7,9 @@ import Testing
 final class StubURLProtocol: URLProtocol, @unchecked Sendable {
   enum Outcome: Sendable {
     case answer(Int, Data, [String: String])
+    /// A redirect with this code. The request is what URLSession is told to ask next: the test makes it, so it says
+    /// nothing of what URLSession itself keeps of the last one.
+    case redirect(Int, URLRequest)
     case fail(URLError.Code)
   }
   typealias Handler = @Sendable (URLRequest) -> Outcome
@@ -25,6 +28,8 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
   static func reply(_ handler: @escaping @Sendable (URLRequest) -> (Int, Data, [String: String])) {
     state.withLock { $0.handler = { r in let (c, d, h) = handler(r); return .answer(c, d, h) } }
   }
+  /// Every request has the outcome the test gives it.
+  static func respond(_ handler: @escaping Handler) { state.withLock { $0.handler = handler } }
   /// Every request fails with this error (no answer at all).
   static func fail(_ code: URLError.Code) { state.withLock { $0.handler = { _ in .fail(code) } } }
 
@@ -52,6 +57,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
       client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
       client?.urlProtocol(self, didLoad: data)
       client?.urlProtocolDidFinishLoading(self)
+    case .redirect(let code, let next):
+      let resp = HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: ["Location": next.url!.absoluteString])!
+      client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: resp)
     case .fail(let code):
       client?.urlProtocol(self, didFailWithError: URLError(code))
     }

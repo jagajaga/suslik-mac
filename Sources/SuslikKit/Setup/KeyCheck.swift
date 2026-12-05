@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // feature: setup.local_mac
 
@@ -29,11 +30,41 @@ public enum KeyCheck {
     if !protocols.isEmpty { config.protocolClasses = protocols }
     let session = URLSession(configuration: config)
     defer { session.finishTasksAndInvalidate() }
-    guard let (_, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { return .unreachable }
+    let redirects = KeyCheckRedirects(request.url)
+    guard let (_, response) = try? await session.data(for: request, delegate: redirects), let http = response as? HTTPURLResponse,
+          !redirects.left else { return .unreachable }
     switch http.statusCode {
     case 200..<300: return .ok
     case 401, 403: return .rejected
     default: return .unreachable
     }
+  }
+}
+
+/// Follows every redirect. Only the server asked first (its scheme, host and port) may have the key: once another one
+/// is asked, the rest are new requests that take nothing of it but the address to ask and the time limit (also back at
+/// the first one), and no answer says anything of the key.
+private final class KeyCheckRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+  private let first: URL?
+  private let hasLeft = Mutex(false)
+  var left: Bool { hasLeft.withLock { $0 } }
+
+  init(_ first: URL?) { self.first = first }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest) async -> URLRequest? {
+    guard let url = request.url else { return nil }
+    let left = hasLeft.withLock { left -> Bool in
+      if Self.server(url) != Self.server(first) { left = true }
+      return left
+    }
+    guard left else { return request }
+    return URLRequest(url: url, timeoutInterval: request.timeoutInterval)
+  }
+
+  private static func server(_ url: URL?) -> [String?] {
+    let scheme = url?.scheme?.lowercased()
+    let port = url?.port ?? (scheme == "https" ? 443 : scheme == "http" ? 80 : nil)
+    return [scheme, url?.host()?.lowercased(), port.map { String($0) }]
   }
 }
