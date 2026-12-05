@@ -390,15 +390,14 @@ public struct MemoryImportText {
 
   public func source(_ id: String) -> String { Self.name(id, bundle: b, locale: l) }
 
-  /// A source by its import id: "Telegram", "Gmail", "Meetings" (the Memory page's rows say it so too).
+  /// A source by its import id: "Telegram", "Gmail", "Recorded meetings" (its one name, HealthWords.name).
   /// An extension's is its description's title (cx-oura: Oura's).
   public static func name(_ id: String, bundle: Bundle = .main, locale: Locale = .current) -> String {
     if let title = Extensions.described(id)?.title, !title.isEmpty { return title }
     return switch id {
-    case "telegram": "Telegram"
-    case "whatsapp": "WhatsApp"
-    case "gmail": "Gmail"
-    case "meetings": String(localized: "Meetings", bundle: bundle, locale: locale)
+    // the built-in sources' one name (HealthWords.name); the import calls the Maps timeline "maps"
+    case "telegram", "whatsapp", "gmail", "meetings": HealthWords.name(id, bundle: bundle, locale: locale)
+    case "maps": HealthWords.name("location", bundle: bundle, locale: locale)
     // A connector's source (cx-oura, cx-my-weather) without its title at hand: its id, as a name.
     case let c where c.hasPrefix("cx-"):
       name(String(c.dropFirst(3).hasPrefix("my-") ? c.dropFirst(6) : c.dropFirst(3)), bundle: bundle, locale: locale)

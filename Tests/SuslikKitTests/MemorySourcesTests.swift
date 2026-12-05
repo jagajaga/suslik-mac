@@ -96,6 +96,36 @@ import Testing
     #expect(g.actions[.feedNow]?.unit == "day")
   }
 
+  /// Notes, fed by its job (notes-incremental): up to date with its switch on, whatever the graph's "manual" says, and
+  /// its seven runs a day sent as times, the next one first (the server's own words are only "on a schedule").
+  @Test func theDemoFeedsNotesOnASchedule() async throws {
+    let d = DemoBackend(wordDelay: 0)
+    let n = try #require(try await d.memorySources()?["notes"])
+    #expect(n.given?.feed == .current && n.given?.on == true && n.given?.unit == "note")
+    #expect(n.given?.daily.count == 7 && n.given?.nextRun == n.given?.daily.first && n.given?.every == nil)
+    #expect(n.memory?.canFeedNow == true && n.memory?.schedule == "on a schedule")
+    #expect(n.scope.first?.items == ["Diary", "Daily"])
+    // its last run is its latest planned one, within the hours between two runs (at most 6), never a run long gone
+    let ran = try #require(n.given?.lastRun?.at.timeIntervalSinceNow)
+    #expect(ran <= 60 && ran >= -6 * 3600, "last run \(ran) s from now")
+    // its one sentence said once: the header line; the folders card lists the folders, and no note repeats it
+    #expect(n.how == "Your diary and notes are added to memory every few hours.")
+    #expect(try n.rule(#require(n.scope.first)) == nil && n.notesShown.isEmpty)
+    // another source's notes that say something new stay
+    let tg = try #require(try await d.memorySources()?["telegram"])
+    #expect(tg.notesShown == tg.notes && !tg.notes.isEmpty)
+  }
+
+  /// A line says again what was said: the same words, or them with a tail after a comma; never a different sentence.
+  @Test func aSentenceIsSaidOnce() {
+    let how = "Your diary and notes are added to memory every few hours."
+    #expect(MemorySource.repeats(how, how))
+    #expect(MemorySource.repeats(how, "your diary and notes are added to memory every few hours, from these folders."))
+    #expect(!MemorySource.repeats(how, "Your diary is private."))
+    #expect(!MemorySource.repeats("", "Anything."))
+    #expect(!MemorySource.repeats("Backed up daily.", "Backed up daily and added to memory five times a day."))
+  }
+
   /// Leniently: a missing part is not offered, an unknown word is left out, never a failure.
   @Test func readsLeniently() throws {
     let s = try MemorySource.parse(Data(#"""
@@ -116,7 +146,7 @@ import Testing
     let l = try Self.neutral
     func s(_ id: String) throws -> MemorySource { try #require(l[id]) }
     #expect(try s("telegram").showsMemory && s("telegram").offersRemove && s("telegram").removableNamespaces.isEmpty)
-    #expect(try s("notes").showsMemory && s("notes").offersRemove)  // fed every few hours since the notes feeder (server #19)
+    #expect(try s("notes").showsMemory && s("notes").offersRemove && s("notes").backup == nil)  // fed every few hours (server #19)
     #expect(try !s("calendar").showsMemory && !s("calendar").offersRemove)
     #expect(try !s("slack").showsMemory && !s("slack").offersRemove)
     #expect(try !s("other").offersRemove && s("other").removableNamespaces.count == 2)

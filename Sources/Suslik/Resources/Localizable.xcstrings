@@ -1643,6 +1643,28 @@
         }
       }
     },
+    "%lld times a day": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld time a day"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld times a day"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld to decide": {},
     "%lld to look at": {},
     "%lld tools": {
@@ -2981,6 +3003,7 @@
     "Google Cloud keeps your Google app in a project. Sign in with your Google account, name the project anything (for example Suslik) and press Create.": {},
     "Google Contacts": {},
     "Google Drive": {},
+    "Google Maps timeline": {},
     "Google account of the backup": {},
     "Google account: %@": {},
     "Google account: not set yet": {},
@@ -3373,7 +3396,6 @@
     "Loading…": {},
     "Local tools": {},
     "Local tools are off": {},
-    "Locations": {},
     "Lock Now": {},
     "Locked": {},
     "Log": {},
@@ -3694,6 +3716,7 @@
     "Not yet": {},
     "Note": {},
     "Notes": {},
+    "Notes and diary": {},
     "Notes in the vault about this meeting show up here.": {},
     "Nothing fetched yet: waiting for its first run": {},
     "Nothing found": {},
@@ -5577,6 +5600,7 @@
       }
     },
     "next %@": {},
+    "next at %@": {},
     "no limit": {},
     "no name, its people in no one circle": {},
     "none changed": {},

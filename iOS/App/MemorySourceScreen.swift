@@ -30,7 +30,7 @@ struct MemorySourceScreen: View {
     .task { await load() }
   }
 
-  static func title(_ s: MemorySource) -> String { s.id == "other" ? HealthWords.source("other") : s.label }
+  static func title(_ s: MemorySource) -> String { HealthWords.name(s) }
 
   private func load() async {
     do {
@@ -81,8 +81,8 @@ struct MemorySourceScreen: View {
           .tint(.primary)
         }
       }
-      if !s.notes.isEmpty {
-        Section("Notes") { ForEach(s.notes, id: \.self) { Text($0).font(.callout).foregroundStyle(SecretsBadge.quietText) } }
+      if !s.notesShown.isEmpty {
+        Section("Notes") { ForEach(s.notesShown, id: \.self) { Text($0).font(.callout).foregroundStyle(SecretsBadge.quietText) } }
       }
     }
     .listStyle(.insetGrouped)

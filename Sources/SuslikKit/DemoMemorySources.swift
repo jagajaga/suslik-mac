@@ -206,8 +206,31 @@ public struct DemoMemorySources: Sendable {
       s["behind"] = ["reason": "waiting", "text": "Nothing is in memory yet: the last feed found nothing to add.",
                      "fix": ["action": "feed-now", "label": "Feed now"]]
     }
+    // a source fed on a plan (Notes): its last run is its latest planned one (a minute after it starts), or a later
+    // Feed now; never a run long gone beside "7 times a day"
+    if var m = s["memory"] as? [String: Any], var last = m["lastRun"] as? [String: Any],
+       let planned = Self.runs(m["plan"], now: now.timeIntervalSince1970).map({ $0 - 86_400 }).max() {
+      last["at"] = max(planned + 60, last["at"] as? Double ?? 0)
+      m["lastRun"] = last
+      s["memory"] = m
+    }
     s["state"] = Self.state(s, request: requests[id]?["feed-now"], now: now.timeIntervalSince1970)
+    // the host's plan is in the state now; the server's answer has no such field
+    if var m = s["memory"] as? [String: Any], m.removeValue(forKey: "plan") != nil { s["memory"] = m }
     return s
+  }
+
+  /// The host's plan of a job whose cron the server words only as "on a schedule" (Notes: seven runs a day): its clock
+  /// times in the server's zone (here UTC), as their next runs over the coming day, sorted, as the server sends them.
+  static func runs(_ plan: Any?, now: TimeInterval) -> [Double] {
+    let clock = (plan as? [String: Any])?["daily"] as? [String] ?? []
+    let midnight = (now / 86_400).rounded(.down) * 86_400
+    return clock.compactMap { t -> Double? in
+      let hm = t.split(separator: ":").compactMap { Double($0) }
+      guard hm.count == 2 else { return nil }
+      let at = midnight + hm[0] * 3600 + hm[1] * 60
+      return at <= now ? at + 86_400 : at
+    }.sorted()
   }
 
   /// Its `state` as the server's `stateOf` (src/sources.js) words it, from the shaped source.
@@ -225,13 +248,14 @@ public struct DemoMemorySources: Sendable {
     }
     let running = last?["running"] as? Bool == true || f?.state == "running"
     let every: Double? = (m?["schedule"] as? String).flatMap { $0.hasPrefix("every ") ? Double($0.split(separator: " ")[1]).map { $0 * 60 } : nil }
+    let daily = Self.runs(m?["plan"], now: now)
     var out: [String: Any] = [
       "on": (m?["on"] as? Bool).map { $0 as Any } ?? NSNull(), "feed": "current", "why": NSNull(), "fix": NSNull(),
       "count": count, "unit": Self.unit(id), "newest": day(s["newest"]), "oldest": day(s["oldest"]),
       "lastRun": lastAt.map { ["at": $0, "ok": lastOK, "reason": lastOK ? NSNull() : (last?["message"] ?? NSNull())] as [String: Any] } ?? NSNull(),
       "runningSince": running ? ((f?.started ?? lastAt).map { $0 as Any } ?? NSNull()) : NSNull(),
-      "nextRun": every.flatMap { e in lastAt.map { max($0 + e, now) as Any } } ?? NSNull(),
-      "schedule": every.map { ["every": $0] as Any } ?? NSNull(), "checkedAt": now - 120,
+      "nextRun": daily.first.map { $0 as Any } ?? every.flatMap { e in lastAt.map { max($0 + e, now) as Any } } ?? NSNull(),
+      "schedule": daily.isEmpty ? every.map { ["every": $0] as Any } ?? NSNull() : ["daily": daily], "checkedAt": now - 120,
     ]
     func set(_ feed: String, _ why: Any = NSNull(), _ fix: Any = NSNull()) -> [String: Any] {
       out["feed"] = feed; out["why"] = why; out["fix"] = fix; return out
@@ -883,19 +907,25 @@ public struct DemoMemorySources: Sendable {
    "id": "notes",
    "label": "Notes and diary",
    "kind": "graph",
-   "status": "ok",
-   "how": "Your diary and notes go into memory every few hours.",
+   "status": "manual",
+   "how": "Your diary and notes are added to memory every few hours.",
    "episodes": 5,
    "oldest": "2021-01-01",
-   "newest": "2021-01-02",
+   "newest": "2026-11-25",
    "memory": {
     "on": true,
     "since": null,
     "sinceOffered": false,
     "priority": null,
     "waitsFor": null,
-    "schedule": "every 240 minutes",
-    "lastRun": null,
+    "schedule": "on a schedule",
+    "plan": {"daily": ["00:45", "06:45", "09:45", "12:45", "15:45", "18:45", "21:45"]},
+    "lastRun": {
+     "at": 1795653960,
+     "message": "",
+     "ok": true,
+     "running": false
+    },
     "canFeedNow": true,
     "canRemove": true
    },
@@ -904,18 +934,19 @@ public struct DemoMemorySources: Sendable {
     {
      "id": "folders",
      "items": [
-      "Diary"
+      "Diary",
+      "Daily"
      ],
      "label": "Folders fed into memory",
-     "rule": "Notes from these folders go into memory every few hours.",
-     "value": "1"
+     "rule": "Your diary and notes are added to memory every few hours, from these folders.",
+     "value": "2"
     }
    ],
    "behind": null,
    "connection": null,
    "upload": null,
    "notes": [
-    "New and changed notes go into memory every few hours; Feed Now sends them at once."
+    "Your diary and notes are added to memory every few hours."
    ],
    "namespaces": [],
    "actions": {

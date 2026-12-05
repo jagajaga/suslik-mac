@@ -104,7 +104,8 @@ import Testing
     f.locale = us; f.timeZone = Self.utc.timeZone; f.dateStyle = .none; f.timeStyle = .short
     let twelve = f.string(from: Date(timeIntervalSince1970: 1_794_994_320))
     #expect(twelve.contains("AM"))
-    #expect(w(1_794_994_320, us) == twelve)
+    // as one unbreakable unit (When.unbreakable: a no-break space before AM/PM)
+    #expect(w(1_794_994_320, us) == When.unbreakable(twelve))
     let ru = w(1_794_956_340, Locale(identifier: "ru_RU"))
     #expect(ru.hasPrefix("17 ноя") && ru.hasSuffix(", 22:59"), "\(ru)")
   }

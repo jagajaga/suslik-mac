@@ -110,7 +110,7 @@ struct DataHealthSection: View {
   /// [card], opening [source]'s setup when it has one: a click anywhere on it, lit under the pointer.
   @ViewBuilder private func opening<Card: View>(_ source: MemorySource?, @ViewBuilder card: @escaping (Bool) -> Card) -> some View {
     if let source {
-      OpensSetup(name: source.label, open: { open(source) }, card: card)
+      OpensSetup(name: HealthWords.name(source), open: { open(source) }, card: card)
     } else {
       card(false)
     }
@@ -246,7 +246,7 @@ struct CatalogCard: View {
     GraphCard(padding: 12, lit: lit) {
       VStack(alignment: .leading, spacing: 6) {
         // One layout for every card: its name, then its state on a line of its own.
-        Text(entry.label).font(.headline).lineLimit(1).contrastProbe("catalog \(entry.id) name")
+        Text(HealthWords.name(entry.id, label: entry.label)).font(.headline).lineLimit(1).contrastProbe("catalog \(entry.id) name")
         let b = state.map { HealthWords.badge($0, reading: MemorySourceStates.reading(entry.id), unconnected: unconnected) }
           ?? HealthWords.status(entry.status, inGraph: entry.inGraph, id: entry.id)
         SecretsBadge(text: b.text, tone: b.tone, probe: "catalog \(entry.id) status", wraps: true).help(state.map(HealthWords.help) ?? "")

@@ -48,28 +48,41 @@ public enum HealthWords {
     return t == id ? label : t
   }
 
-  /// A source's name. An extension's is its description's title (the server's list, else the bundled catalogue:
-  /// Extensions.described); the legacy connections and the platform's own sources keep theirs here until they are
-  /// migrated.
+  /// A part of data health by its id: a memory source's one name (`name`), or a part of the graph of its own (Telegram's
+  /// groups apart from its chats, the assistant's chat). An extension's is its description's title.
   public static func source(_ id: String) -> String {
-    if let title = Extensions.described(id)?.title, !title.isEmpty { return title }
     return switch id {
     case "whatsapp": String(localized: "WhatsApp chats")
     case "wagroups": String(localized: "WhatsApp groups")
-    case "gmail": String(localized: "Gmail")
-    case "calendar": String(localized: "Google Calendar")
-    case "contacts": String(localized: "Google Contacts")
-    case "telegram": String(localized: "Telegram")
     case "groups": String(localized: "Telegram groups")
     case "email": String(localized: "Email")
-    case "meetings": String(localized: "Meetings")
     case "assistant": String(localized: "Suslik's chat")
-    case "location": String(localized: "Locations")
-    case "notes": String(localized: "Notes")
-    case "other": String(localized: "Everything else in memory")
-    default: id
+    default: name(id)
     }
   }
+
+  /// A memory source's one name, on every surface that shows it (its sheet, Data health, the import, the phone): this
+  /// table only (OneSourceGuardTests). An extension's is its description's title (the server's list, else the bundled
+  /// catalogue: Extensions.described); else the server's label, else its id. Data health said "Notes" where its sheet
+  /// said "Notes and diary" (5 Dec 2026).
+  public static func name(_ id: String, label: String = "", bundle: Bundle = .main, locale: Locale = .current) -> String {
+    if let title = Extensions.described(id)?.title, !title.isEmpty { return title }
+    return switch id {
+    case "telegram": "Telegram"
+    case "whatsapp": "WhatsApp"
+    case "gmail": "Gmail"
+    case "calendar": String(localized: "Google Calendar", bundle: bundle, locale: locale)
+    case "contacts": String(localized: "Google Contacts", bundle: bundle, locale: locale)
+    case "meetings": String(localized: "Recorded meetings", bundle: bundle, locale: locale)
+    case "location": String(localized: "Google Maps timeline", bundle: bundle, locale: locale)
+    case "notes": String(localized: "Notes and diary", bundle: bundle, locale: locale)
+    case "other": String(localized: "Everything else in memory", bundle: bundle, locale: locale)
+    default: label.isEmpty ? id : label
+    }
+  }
+
+  /// A memory source's one name.
+  public static func name(_ s: MemorySource) -> String { name(s.id, label: s.label) }
 
   /// A source's state in plain words, and its badge's tone: one set of words for its sheet, Data health's cards and
   /// the phone. ok / stale / off / manual / outside / waiting as the server says them (docs/API.md "Memory sources");

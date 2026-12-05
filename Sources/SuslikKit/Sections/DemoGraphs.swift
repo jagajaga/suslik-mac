@@ -565,7 +565,8 @@ struct DemoGraphs {
         source("email", "Email", ns: 980, ep: 4_620, newest: 0.9, write: 0.7, every: 2, w24: 4, w7: 61, status: "ok"),
         source("meetings", "Recorded meetings", ns: 1, ep: 394, newest: 1.2, write: 1.1, every: 7, w24: 0, w7: 5, status: "ok"),
         source("assistant", "Suslik's own chat", ns: 1, ep: 410, newest: 0.1, write: 0.1, every: nil, w24: 6, w7: 40, status: "manual"),
-        source("notes", "Notes", ns: 31, ep: 515, newest: 3, write: 3, every: nil, w24: 0, w7: 2, status: "manual"),
+        // fed every few hours by its job (notes-incremental); the graph still says manual (it has no cadence of its own)
+        source("notes", "Notes and diary", ns: 2, ep: 515, newest: 1, write: 0.1, every: nil, w24: 3, w7: 25, status: "manual"),
         source("other", "Other", ns: 2, ep: 25, newest: 2, write: 2, every: nil, w24: 0, w7: 6, status: "manual"),
       ],
       "dates": ["future": 34, "before1990": 61, "invalidBeforeValid": 3, "undated": 15_402],

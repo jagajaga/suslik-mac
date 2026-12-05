@@ -32,10 +32,19 @@ public enum When {
 
   // MARK: a moment
 
-  /// The time of day: "15:00" or "3:00 PM", as the system is set.
+  /// The time of day: "15:00" or "3:00 PM", as the system is set, one unbreakable unit (`unbreakable`).
   public static func time(_ d: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
-    d.formatted(style(calendar, locale).hour().minute())
+    unbreakable(d.formatted(style(calendar, locale).hour().minute()))
   }
+
+  /// A time as one unit a line never breaks inside: every space in it (a plain one, or the narrow no-break space some
+  /// locales put before AM/PM) becomes a no-break space ("1:45 / PM" split across two lines on a phone, 5 Dec 2026).
+  public static func unbreakable(_ time: String) -> String {
+    time.replacingOccurrences(of: " ", with: "\u{00A0}").replacingOccurrences(of: "\u{202F}", with: "\u{00A0}")
+  }
+
+  /// From this many run times a day a schedule says how many and the next one, not all of them (a wall of times).
+  static let listedTimes = 2
 
   /// The time of day with its seconds ("15:00:07"): a log line's.
   public static func timeWithSeconds(_ d: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
@@ -262,7 +271,8 @@ public enum When {
 
   /// A job's schedule in words: `every` seconds ("Every 30 minutes", "Every hour", "Every day"), or `daily` at the
   /// times of day of its next runs (epoch seconds, "Daily at 12:00 and 18:00", in the reader's zone and 12/24-hour
-  /// setting, earliest first); nil with neither.
+  /// setting, earliest first); more than `listedTimes` a day as how many and the next one ("7 times a day · next at
+  /// 16:45"); nil with neither.
   public static func schedule(every: Double? = nil, daily: [Double] = [], calendar: Calendar = .autoupdatingCurrent,
                               locale: Locale = .autoupdatingCurrent) -> String? {
     if let every, every > 0 {
@@ -281,6 +291,10 @@ public enum When {
       .sorted { $0.0 < $1.0 }
       .filter { seen.insert($0.0).inserted }
       .map { time($0.1, calendar: calendar, locale: locale) }
+    if times.count > listedTimes, let next = daily.min() {
+      let at = time(Date(timeIntervalSince1970: next), calendar: calendar, locale: locale)
+      return String(localized: "\(times.count) times a day") + " · " + String(localized: "next at \(at)")
+    }
     let list = times.formatted(.list(type: .and).locale(locale))
     return String(localized: "Daily at \(list)")
   }

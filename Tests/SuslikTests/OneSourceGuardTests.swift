@@ -187,4 +187,68 @@ import Testing
     let o = MemoryOverview(memoryImport: nil, connections: nil, health: nil, setup: list)
     #expect(Set(o.attention) == [.stale(source: "telegram"), .stale(source: "whatsapp")] && o.attention.count == 2)
   }
+
+  // MARK: one name
+
+  /// The memory sources by id: each has one name (HealthWords.name) on every surface that shows it.
+  static let ids = "telegram|whatsapp|gmail|meetings|calendar|contacts|location|notes|garmin|slack|maps|other"
+  /// A source's name written as its own literal ("case \"notes\": String(localized: \"Notes\")").
+  static let ownName = #"case "("# + ids + #")"(, "[a-z]+")*: *(return )?(String\(localized: )?"[A-Z]"#
+  /// A memory source's server label shown as it is, not through its one name.
+  static let rawLabel = #"\b(s|source|src|setup|set|entry)\.label\b"#
+  /// file -> why a literal there is not a source's name (HealthWords.swift is the one place).
+  static let notAName: [String: String] = [
+    "Sources/SuslikUI/HealthWords.swift": "the one place: name(), and source()'s own parts of the graph (WhatsApp chats, Telegram groups)",
+    "Sources/SuslikUI/GraphText.swift": "a place's kind and the meetings view's legend (\"meetings\"), not the source",
+  ]
+
+  static func memorySurfaces() -> [URL] {
+    let fm = FileManager.default
+    var out: [URL] = []
+    for dir in ["Sources/Suslik/Sections", "Sources/SuslikUI", "iOS/App", "Sources/SuslikKit"] {
+      let urls = fm.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+      out += urls.filter { u in
+        let n = u.lastPathComponent
+        return n.hasSuffix(".swift") && (n.hasPrefix("Memory") || ["HealthWords.swift", "GraphText.swift", "MemoryParts.swift"].contains(n))
+      }
+    }
+    return out
+  }
+
+  /// No memory surface names a source itself or shows its server label as it is: Data health said "Notes" where its
+  /// sheet said "Notes and diary" (5 Dec 2026).
+  @Test func eachSourceHasOneName() throws {
+    var found: [String] = []
+    let files = Self.memorySurfaces()
+    for f in files {
+      let rel = String(f.path.dropFirst(Self.root.path.count + 1))
+      for (n, line) in try String(contentsOf: f, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        let code = line.split(separator: "//", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        if Self.notAName[rel] == nil, code.range(of: Self.ownName, options: .regularExpression) != nil { found.append("\(rel):\(n + 1): names a source") }
+        if rel != "Sources/SuslikUI/HealthWords.swift", code.range(of: Self.rawLabel, options: .regularExpression) != nil,
+           !code.contains("HealthWords.") { found.append("\(rel):\(n + 1): shows a source's label as it is") }
+      }
+    }
+    #expect(files.count > 8, "the scan found only \(files.count) files")
+    #expect(found.isEmpty, "Call HealthWords.name (a source's one name):\n\(found.joined(separator: "\n"))")
+  }
+
+  /// And every surface says the same name: the sheet, Data health's part, the catalog card and the import.
+  @Test func theSurfacesSayOneName() async throws {
+    let all = try #require(try await DemoBackend(wordDelay: 0).memorySources())
+    for id in ["telegram", "gmail", "meetings", "calendar", "contacts", "location", "notes", "slack", "other"] {
+      let s = try #require(all[id], "\(id)")
+      #expect(HealthWords.name(s) == HealthWords.name(id, label: "the server's own label"), "\(id)")
+    }
+    for id in ["meetings", "location", "notes", "other", "gmail"] { #expect(HealthWords.source(id) == HealthWords.name(id), "\(id)") }
+    for id in ["telegram", "whatsapp", "gmail", "meetings"] { #expect(MemoryImportText.name(id) == HealthWords.name(id), "\(id)") }
+    #expect(MemoryImportText.name("maps") == HealthWords.name("location"))
+    #expect(HealthWords.source("notes") == "Notes and diary")
+  }
+
+  @Test func theNameScanSeesWhatItBans() {
+    #expect(#"case "notes": String(localized: "Notes")"#.range(of: Self.ownName, options: .regularExpression) != nil)
+    #expect(#"Text(entry.label)"#.range(of: Self.rawLabel, options: .regularExpression) != nil)
+    #expect(#"case "notes": "note""#.range(of: Self.ownName, options: .regularExpression) == nil)
+  }
 }

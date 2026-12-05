@@ -45,7 +45,7 @@ struct MemorySourceSheet: View {
 
   private var s: MemorySource { editor.source }
   /// Its name as the server's catalog says it (Everything Суслик Has names it so).
-  private var name: String { s.id == "other" ? HealthWords.source("other") : s.label }
+  private var name: String { HealthWords.name(s) }
 
   var body: some View {
     SecretsSheet(title: name, width: width, close: close) {
@@ -94,7 +94,7 @@ struct MemorySourceSheet: View {
       if !s.included.isEmpty { included }
       if let c = s.connection { signIn(c) }
       if let help = s.upload { timeline(help) }
-      if !s.notes.isEmpty { notes }
+      if !s.notesShown.isEmpty { notes }
       if s.offersRemove || !s.removableNamespaces.isEmpty { dangerZone }
     }
     .padding(.vertical, 2)
@@ -346,7 +346,7 @@ struct MemorySourceSheet: View {
                 let total = r.counts.isEmpty ? r.value : r.counts.reduce(0) { $0 + $1.threads }.formatted()
                 if !total.isEmpty { Text(total).monospacedDigit().contrastProbe("filter \(r.id) value") }
               }
-              if let rule = r.rule {
+              if let rule = s.rule(r) {
                 Text(rule).font(.callout).foregroundStyle(r.value.isEmpty ? Color.primary : SecretsBadge.quietText)
                   .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("filter \(r.id) rule")
               }
@@ -383,7 +383,7 @@ struct MemorySourceSheet: View {
                 Spacer(minLength: 8)
                 if !r.value.isEmpty { SourceValue(text: When.isoDay(r.value)) }   // a day as days are written here
               }
-              if let rule = r.rule {
+              if let rule = s.rule(r) {
                 Text(rule).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
                   .contrastProbe("scope \(r.id) rule")
               }
@@ -464,7 +464,7 @@ struct MemorySourceSheet: View {
   private var notes: some View {
     InspectorSection("Notes") {
       VStack(alignment: .leading, spacing: 6) {
-        ForEach(s.notes, id: \.self) { n in
+        ForEach(s.notesShown, id: \.self) { n in
           Text(PlainText.flow(n)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source note")
         }
       }
@@ -634,11 +634,24 @@ private struct SourceValue: View {
   }
 }
 
-/// A scope line's list (the groups left out, the folders fed), folded until asked for.
+/// A scope line's list (the groups left out, the folders fed): a short one as it is, a long one folded until asked for.
 private struct ScopeItems: View {
   let items: [String]
   @State private var open = false
+  /// Up to this many are listed as they are (Notes' two folders); more fold under "Which ones", as on Android (SCOPE_ITEMS).
+  static let listed = 4
   var body: some View {
+    if items.count <= Self.listed {
+      VStack(alignment: .leading, spacing: 3) {
+        ForEach(items, id: \.self) { Text($0).font(.callout).textSelection(.enabled).contrastProbe("scope item \($0)") }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      folded
+    }
+  }
+
+  private var folded: some View {
     DisclosureGroup(isExpanded: $open) {
       VStack(alignment: .leading, spacing: 3) {
         ForEach(items, id: \.self) { Text($0).font(.callout).textSelection(.enabled) }

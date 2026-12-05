@@ -18,7 +18,7 @@ import Testing
   static let now = Date(timeIntervalSince1970: 1_794_132_000)
 
   /// The narrow no-break space Foundation puts before AM/PM, as a plain one.
-  static func plain(_ s: String) -> String { s.replacingOccurrences(of: "\u{202F}", with: " ") }
+  static func plain(_ s: String) -> String { s.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ") }
 
   @Test func aDayStaysItsCalendarDayInEveryZone() {
     for c in [Self.tokyo, Self.losAngeles, Self.utc] {
@@ -78,6 +78,26 @@ import Testing
     #expect(When.schedule(daily: [six, noon], calendar: Self.tokyo, locale: Self.gb) == "Daily at 03:00 and 21:00")
     // Two runs at the same time of day are one.
     #expect(When.schedule(daily: [noon, noon - 86_400], calendar: Self.utc, locale: Self.gb) == "Daily at 12:00")
+  }
+
+  /// Seven runs a day (Notes: 00:45, 06:45, … 21:45 UTC) are how many and the next one, never a wall of seven times;
+  /// the next is the earliest of the next runs, in the reader's zone.
+  @Test func manyRunsADayAreCountedWithTheNext() {
+    let midnight = 1_794_132_000.0 - 10 * 3600   // a UTC midnight; the runs as sent at 11:00 UTC
+    let runs = [0, 6, 9, 12, 15, 18, 21].map { h in midnight + Double(h) * 3600 + 45 * 60 + (h < 12 ? 86_400 : 0) }
+    #expect(When.schedule(daily: runs, calendar: Self.utc, locale: Self.gb) == "7 times a day · next at 12:45")
+    #expect(Self.plain(When.schedule(daily: runs, calendar: Self.tokyo, locale: Self.us) ?? "") == "7 times a day · next at 9:45 PM")
+  }
+
+  /// Every time shown is one unit: no space a line may break at ("1:45 / PM" on a phone).
+  @Test func timesNeverBreak() {
+    let d = Date(timeIntervalSince1970: 1_794_132_000 + 15 * 3600 + 300)
+    let six = 1_794_132_000.0 + 8 * 3600, noon = 1_794_132_000.0 + 26 * 3600
+    for t in [When.time(d, calendar: Self.utc, locale: Self.us), When.wallClock("15:05", locale: Self.us),
+              When.schedule(daily: [six, noon], calendar: Self.utc, locale: Self.us) ?? ""] {
+      #expect(t.range(of: #"\d[ \x{202F}](AM|PM)"#, options: .regularExpression) == nil, "a breakable space in \(t)")
+      #expect(t.contains("\u{00A0}"), "\(t)")
+    }
   }
 
   @Test func relativeWordsAreOneSet() {

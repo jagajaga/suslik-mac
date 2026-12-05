@@ -396,6 +396,32 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
   /// The scope's lines, without the mail filter's (drawn as their own part).
   public var included: [Scope] { scope.filter { !$0.isFilter } }
   public var filter: [Scope] { scope.filter(\.isFilter) }
+
+  /// Its notes, said once on its page: a note that says again what its header line (`how`) or a scope rule said goes.
+  public var notesShown: [String] {
+    let said = [how] + scope.compactMap(\.rule)
+    return notes.filter { n in !said.contains { Self.repeats($0, n) } }
+  }
+
+  /// A scope row's rule on its page, unless it says again what its header line (`how`) said: the row then lists its items.
+  public func rule(_ r: Scope) -> String? {
+    guard let rule = r.rule else { return nil }
+    return Self.repeats(how, rule) ? nil : rule
+  }
+
+  /// Whether `line` says `said` again: the same words (case and punctuation aside), or them as its first clause with a
+  /// tail after a comma ("…every few hours, from these folders." after "…every few hours."), never a longer sentence that
+  /// only starts the same ("Backed up daily and fed weekly."). The server's how, scope rule and note may each repeat the
+  /// source's one sentence (Notes, 5 Dec 2026); the page says it once.
+  public static func repeats(_ said: String, _ line: String) -> Bool {
+    func words(_ t: Substring) -> String {
+      t.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
+    let a = words(Substring(said))
+    guard !a.isEmpty else { return false }
+    let head = line.split(maxSplits: 1, omittingEmptySubsequences: false) { ",;:.".contains($0) }.first ?? Substring(line)
+    return words(Substring(line)) == a || words(head) == a
+  }
   /// An action is queued or running: the sheet reads the source again every few seconds until it is over.
   /// Its job is running too (a run he did not start, or one that goes on after the request is over).
   public var busy: Bool {

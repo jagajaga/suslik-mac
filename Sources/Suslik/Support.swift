@@ -678,7 +678,8 @@ enum Screenshots {
     // Garmin fed but still empty, its Feed now's real outcome on its line ("Done 18:26 · nothing new").
     await demo.showSourceAction("garmin", "feed-now", "done")
     await feed.refresh(backend)
-    for id in ["telegram", "whatsapp", "gmail", "garmin", "other"] {
+    // Notes, fed every few hours by its job: its switch, its runs and the folders it feeds.
+    for id in ["telegram", "whatsapp", "gmail", "garmin", "notes", "other"] {
       await show("memory:health", wait: 1)
       windowProbe.frames = [:]
       NotificationCenter.default.post(name: .suslikShow, object: "memory-source:\(id)")
