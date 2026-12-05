@@ -1,0 +1,23 @@
+# Dependabot: version updates for the Swift package's dependencies (Package.swift / Package.resolved: Sparkle) and the
+# workflow actions. The vendored Telegram code under Vendor/ (local packages and submodules) is not resolved from a
+# registry and is updated by hand.
+version: 2
+
+updates:
+  - package-ecosystem: swift
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    commit-message: { prefix: "chore(deps)" }
+    groups:
+      swift:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    commit-message: { prefix: "ci" }
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
