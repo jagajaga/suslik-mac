@@ -198,6 +198,8 @@ struct ChatImage: View {
     let cached = ChatPictures.cached(source)
     _image = State(initialValue: cached.image)
     _own = State(initialValue: cached.own)
+    // His waiting picture, drawn from the cache: kept past it for the sent row that replaces this one.
+    if case .local = source, let img = cached.image { ChatPictures.keepOwn(source, img) }
   }
 
   /// The picture's own point size (its pixels at the screen's scale), if known yet.
@@ -239,6 +241,7 @@ struct ChatImage: View {
     switch source {
     case .local(let path):
       guard let img = await ChatPictures.load(URL(fileURLWithPath: path), key: .local(path: path)) else { failed = true; return }
+      ChatPictures.keepOwn(source, img)
       image = img; own = true
     case .server(let fileId, let sentFrom):
       // His own picture, just sent: drawn from this Mac at once, then from the server's copy (the same pixels).
@@ -249,6 +252,7 @@ struct ChatImage: View {
       }
       guard let url = try? await FileCache.shared.url(fileId: fileId, name: attachment.name, backend: backend),
             let img = await ChatPictures.load(url, key: source) else { failed = image == nil; return }
+      if sentFrom != nil { ChatPictures.keepOwn(source, img) }
       image = img; own = true
     }
   }
@@ -323,9 +327,27 @@ enum ChatPictures {
     }
   }
 
-  /// Drops every picture the cache holds, as it may do itself at any time (memory pressure, other pictures crowding it).
-  /// Tests.
-  @MainActor static func evict() { memory.removeAllObjects() }
+  /// Drops every picture the cache holds, as it may do itself at any time (memory pressure, other pictures crowding it);
+  /// with [own], his recent ones too (as a long session would push them out). Tests.
+  @MainActor static func evict(own alsoOwn: Bool = false) {
+    memory.removeAllObjects()
+    if alsoOwn { own = [] }
+  }
+
+  /// His own pictures of the last few sends: the waiting bubble's (this Mac's file) and, once sent, the server's copy,
+  /// held past the cache. The cache may drop any picture at any time, and the sent row that replaces a waiting one reads
+  /// its first frame from here: on a busy CI Mac (memory pressure beside a 12 GB VM) the waiting picture was dropped
+  /// before Send and the sent row's first frame was the grey box (theSentPictureNeverBlinks). The newest `ownLimit`.
+  @MainActor private static var own: [(key: NSString, image: NSImage)] = []
+  static let ownLimit = 8
+
+  /// [source]'s picture is one of his own just sent or waiting to be: held among the newest `ownLimit`.
+  @MainActor static func keepOwn(_ source: PictureSource, _ image: NSImage) {
+    let k = key(source)
+    own.removeAll { $0.key == k }
+    own.append((k, image))
+    if own.count > ownLimit { own.removeFirst(own.count - ownLimit) }
+  }
 
   /// The composers' pictures, by chat, held until they leave the composer (sent or taken out). The cache may drop any
   /// picture at any time (memory pressure, other pictures crowding it), and these are decoded once: one dropped before
@@ -335,7 +357,7 @@ enum ChatPictures {
   @MainActor private static var wanted: [Int64: Set<NSString>] = [:]
 
   @MainActor private static func kept(_ k: NSString) -> NSImage? {
-    memory.object(forKey: k) ?? held.values.lazy.compactMap { $0[k] }.first
+    memory.object(forKey: k) ?? held.values.lazy.compactMap { $0[k] }.first ?? own.last { $0.key == k }?.image
   }
 
   /// What is decoded already for [source]: its own picture, or else (a sent one) this Mac's file it was sent from.

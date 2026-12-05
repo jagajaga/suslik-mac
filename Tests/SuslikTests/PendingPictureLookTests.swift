@@ -111,13 +111,16 @@ import SuslikKit
         let firstLayout = try picture(h)
         // The bubble's shape is final before the picture is decoded.
         #expect(firstLayout.rect.height > 600, "\(tag): \(firstLayout.rect)")
-        await until("\(tag): the waiting picture decoded") { ChatPictures.cached(.local(path: file.path)).image != nil }
+        // Waited for on screen, not in the cache (which may drop it any moment): the waiting bubble draws the picture.
+        await until("\(tag): the waiting picture drawn") { (try? picture(h).colourful) ?? 0 > 0.5 }
         await h.settle(count: 1)
         let waiting = try picture(h)
         #expect(waiting.rect == firstLayout.rect, "\(tag): the bubble changed size when its picture came")
         #expect(waiting.colourful > 0.5, "\(tag): the waiting bubble is not drawing the picture (\(waiting.colourful))")
 
-        // The server has it: the sent row, first frame.
+        // The server has it: the sent row, first frame. The cache drops everything first, as it may at any time (memory
+        // pressure on a busy Mac did, now and then): the sent row's picture must not depend on it.
+        ChatPictures.evict()
         await h.store.flushOutbox()
         let sent = try #require(mine().first)
         #expect(sent.id > 0 && sent.attachments.first?.localPath == nil)
@@ -130,6 +133,7 @@ import SuslikKit
         // And with the server's copy in.
         let fileId = try #require(sent.attachments.first?.fileId)
         await until("\(tag): the server's copy") { ChatPictures.cached(.server(fileId: fileId, sentFrom: nil)).image != nil }
+        ChatPictures.evict()
         await h.settle(count: 1)
         let server = try picture(h)
         #expect(server.rect == waiting.rect && difference(server.pixels, waiting.pixels) < 2, "\(tag): the server's copy looks different")
@@ -176,9 +180,9 @@ import SuslikKit
     p.uploads = [file.path]
     await h.show([p.localMessage], request: ScrollRequest(message: nil, animated: false))
     #expect(try picture(h).colourful > 0.5, "the first frame has no picture")
-    // Sent, or taken out of the composer: no longer held.
+    // Sent, or taken out of the composer: no longer held by it (nor among his recent own pictures, as after many sends).
     ChatPictures.prepare([], chat: -99)
-    ChatPictures.evict()
+    ChatPictures.evict(own: true)
     #expect(ChatPictures.cached(.local(path: file.path)).image == nil, "still held after the composer let it go")
   }
 

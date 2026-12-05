@@ -76,7 +76,11 @@ extension DemoServerTests {
 
   /// [place] drawn as RootView draws it (its indicator over its foot), [settle] seconds after it appears.
   /// [place] drawn after [settle] seconds, or, with [until], as soon as that holds (at most [settle] seconds).
-  static func draw(_ place: Place, settle: Double, until done: (() -> Bool)? = nil) async -> (rep: NSBitmapImageRep?, spinners: Int) {
+  /// [place] drawn in a window once `done` holds and (with `quiet`) no spinner is left, waiting at most `settle` seconds;
+  /// what it then shows, and its spinners. A spinner is looked for until it goes, not once after a fixed time: on a busy
+  /// Mac a picture still decoding or a kept page still being read showed one 100 ms after the place held (2026-12-05,
+  /// "chat: 1 spinner(s)", "notes: 1 spinner(s)"), gone a moment later. One that stays the minute is a place loading.
+  static func draw(_ place: Place, settle: Double, quiet: Bool = true, until done: (() -> Bool)? = nil) async -> (rep: NSBitmapImageRep?, spinners: Int) {
     _ = NSApplication.shared
     let size = NSSize(width: 520, height: 640)
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -87,13 +91,18 @@ extension DemoServerTests {
     host.frame = NSRect(origin: .zero, size: size)
     window.contentView = host
     host.layoutSubtreeIfNeeded()
-    if let done {
-      let end = ContinuousClock.now + .seconds(settle)
-      while !done(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
-      // What the place shows once it holds: one more pass of its tasks and layout.
-      try? await Task.sleep(for: .milliseconds(100))
-    } else {
-      try? await Task.sleep(for: .seconds(settle))
+    let end = ContinuousClock.now + .seconds(settle)
+    func calm() -> Bool {
+      host.layoutSubtreeIfNeeded()
+      return !quiet || spinning(in: host) == 0
+    }
+    while ContinuousClock.now < end {
+      if (done?() ?? true) && calm() {
+        // What the place shows once it holds: one more pass of its tasks and layout, and still no spinner after it.
+        try? await Task.sleep(for: .milliseconds(100))
+        if (done?() ?? true) && calm() { break }
+      }
+      try? await Task.sleep(for: .milliseconds(20))
     }
     host.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
@@ -124,7 +133,7 @@ extension DemoServerTests {
     // The graphs' circles first: their place shows them, and it waits for what it shows.
     await sections.graphs.load(.circles)
     for p in places(store, sections, files, connections) {
-      _ = await draw(p, settle: 60, until: p.shows)
+      _ = await draw(p, settle: 60, quiet: false, until: p.shows)
       if !p.shows() { Issue.record("\(p.name): nothing loaded online in a minute, so nothing is kept for the offline launch") }
     }
     store.keepNow()
@@ -146,7 +155,7 @@ extension DemoServerTests {
       // Drawn once it says offline with what it kept (every request is refused at once: only a busy Mac's main thread
       // makes that take long); the chats' places say it after the refresh below.
       let chats = ["chats", "chat", "favourites"].contains(p.name)
-      let (rep, spinners) = await Self.draw(p, settle: chats ? 1.2 : 60, until: chats ? nil : {
+      let (rep, spinners) = await Self.draw(p, settle: 60, quiet: p.name != "settings-connections", until: chats ? p.shows : {
         if case .offline? = Freshness.indicator(of: p.sources) { return p.shows() } else { return false }
       })
       if chats { await store.refresh() }
@@ -184,7 +193,7 @@ extension DemoServerTests {
     for p in Self.places(store, sections, files, connections) where !["chats", "chat", "favourites"].contains(p.name) {
       // Drawn once it says "Updating…" (a load past a second) over what it kept; a minute without that is a place
       // that shows something else while it waits.
-      let (rep, spinners) = await Self.draw(p, settle: 60) { Freshness.indicator(of: p.sources) == .updating && p.shows() }
+      let (rep, spinners) = await Self.draw(p, settle: 60, quiet: p.name != "settings-connections") { Freshness.indicator(of: p.sources) == .updating && p.shows() }
       let content = rep.map { Offscreen.ink($0, in: CGRect(x: 0, y: 40, width: 520, height: 480)) } ?? 0
       let foot = p.name == "inbox" ? RootView.indicatorFooter(.section(.inbox)) : 0
       let capsule = rep.map { Offscreen.ink($0, in: CGRect(x: 160, y: 590 - foot, width: 200, height: 40)) } ?? 0

@@ -364,15 +364,27 @@ import Testing
     w.setContentSize(size)
     w.makeKeyAndOrderFront(nil)
     MentionPickerHost.lastAnswer = (nil, [])
-    try? await Task.sleep(nanoseconds: 2_000_000_000)
-    NotificationCenter.default.post(name: .suslikShow, object: "chat:104")
-    await until("chat 104's composer in the window") { Self.composerReady(host) }
+    // Asked for until it is open, not once after 2 s: on a busy Mac the window had not loaded its chats (or listened)
+    // by then, the one request went nowhere, and the composer never came (2026-12-05, 900×640). Open is its composer
+    // in the window and its history in (a composer alone may be another chat's). Showing a chat again is that chat.
+    var asked = ContinuousClock.now - .seconds(10)
+    await until("chat 104's composer in the window") {
+      if Self.composerReady(host), store.messages[104]?.isEmpty == false { return true }
+      if store.chat(104) != nil, ContinuousClock.now - asked > .seconds(2) {
+        NotificationCenter.default.post(name: .suslikShow, object: "chat:104")
+        asked = ContinuousClock.now
+      }
+      return false
+    }
     try? await Task.sleep(nanoseconds: 1_500_000_000)
     let sentBefore = store.messages[104]?.last { !$0.fromBot }?.id
     NotificationCenter.default.post(name: .suslikDemoSend, object: "Three things about the list before Friday.")
     await until("the long message sent") { store.messages[104]?.last { !$0.fromBot }.map { $0.id != sentBefore } == true }
-    // (Its answer streams in meanwhile: what reloaded the field.)
-    try? await Task.sleep(nanoseconds: 4_000_000_000)
+    // Its answer streams in meanwhile (what reloaded the field): waited for to the end, not for 4 s.
+    await until("the answer to the long message") {
+      guard let list = store.messages[104], let mine = list.lastIndex(where: { !$0.fromBot }) else { return false }
+      return list[(mine + 1)...].contains { $0.fromBot && !$0.streaming }
+    }
     NotificationCenter.default.post(name: .suslikDemoType, object: "Prep me for @fairw")
     // Typed and searched before the next key, as he would (2.2 s of sleep before; on a busy Mac the "x" came first).
     await until("the picker's answer for fairw") { MentionPickerHost.lastAnswer.query == "|fairw" && !MentionPickerHost.lastAnswer.refs.isEmpty }

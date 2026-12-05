@@ -204,7 +204,8 @@ import Testing
       live.answers.insert(LiveAnswer(id: "q-new", question: "What did Ann ask?", voice: false, askedAt: 600), at: 0)
       live.answerAdded += 1
       // The card's top (16 points into the list) is inside what the list shows.
-      let inView = await until("the new card in view at \(Int(width))", timeout: .seconds(10)) { scroll.contentView.bounds.minY <= 16 }
+      // The default wait (a minute), not 10 s: on a busy Mac the scroll's animation ran past 10 s (2026-12-05).
+      let inView = await until("the new card in view at \(Int(width))") { scroll.contentView.bounds.minY <= 16 }
       if !inView { Issue.record("at \(Int(width)): list shows \(scroll.contentView.bounds) of \(scroll.documentView?.frame ?? .zero), flipped \(scroll.contentView.isFlipped)") }
     }
   }
