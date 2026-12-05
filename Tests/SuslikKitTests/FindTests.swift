@@ -131,6 +131,22 @@ import Testing
     #expect(KeyboardLayouts(ids: ["com.apple.keylayout.US", "com.apple.keylayout.German"]).swaps("zes") == ["yes"])
   }
 
+  /// The layouts are data read once from the OS (scripts/keyboard-layouts.swift), never Text Input Sources at run
+  /// time: its session service at times never answered on the Mac builder, and the test process hung on it for good.
+  @Test func theLayoutsAreDataNotAQuestionToTheOS() throws {
+    for (id, slots) in KeyboardLayouts.data { #expect(slots.count == 256, "\(id): \(slots.count) slots") }
+    #expect(KeyboardLayouts.demo.swaps("ghbdtn") == ["привет"])
+    let here = URL(fileURLWithPath: #filePath)
+    // SuslikKit (the demo's search, everything the tests run); the app's hotkey label reads the current layout itself.
+    let kit = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/SuslikKit")
+    let files = FileManager.default.enumerator(at: kit, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+    #expect(!files.isEmpty)
+    for f in files {
+      let text = try String(contentsOf: f, encoding: .utf8)
+      #expect(!text.contains("TISCreateInputSourceList") && !text.contains("TISCopyCurrent"), "\(f.lastPathComponent) asks Text Input Sources at run time")
+    }
+  }
+
   @Test func withOneLayoutNoQueryIsReadAsTheWrongLayout() async throws {
     let us = DemoBackend(wordDelay: 0, keyboard: KeyboardLayouts(ids: ["com.apple.keylayout.US"]))
     let r = try await us.find("vfhrec")

@@ -54,10 +54,10 @@ public actor DemoBackend: Backend {
   var threadDemo = DemoNewThread()
   /// Reply speed (seconds per streamed word); 0 for tests.
   let wordDelay: Double
-  /// The keyboard layouts the demo's search reads a wrong-layout query through (DemoFind): the user's enabled ones
-  /// unless a test names its own.
+  /// The keyboard layouts the demo's search reads a wrong-layout query through (DemoFind): US and Russian unless a
+  /// test names its own.
   private let keyboardLayouts: KeyboardLayouts?
-  var keyboard: KeyboardLayouts { keyboardLayouts ?? .enabled }
+  var keyboard: KeyboardLayouts { keyboardLayouts ?? .demo }
 
   /// [benchMessages] > 0: also the scroll benchmark's chat, that long, first in the list (DemoBench.swift).
   /// [tidy]: also Tidy up's folders, chats, groups and continue hint (DemoTidy.swift): the apps' demo launches have them;
