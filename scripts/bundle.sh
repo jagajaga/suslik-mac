@@ -49,7 +49,17 @@ cp Resources/suslik-avatar.jpg "$APP/Contents/Resources/suslik-avatar.jpg"   # t
 # The UI strings: the compiled String Catalog, where Bundle.main looks for them.
 RES="$(dirname "$BIN")/Suslik_Suslik.bundle"
 [ -d "$RES/Contents/Resources" ] && RES="$RES/Contents/Resources"
-for l in "$RES"/*.lproj; do [ -d "$l" ] && cp -R "$l" "$APP/Contents/Resources/"; done
+# Only the languages the catalog lists go into the app: the build directory may be kept (SUSLIK_SCRATCH). Language
+# folder names only, not what is in them (scripts/app_languages.py). SUSLIK_NEXT_VERSION=1 (CI) needs the commit's
+# catalog; a local build may use an edited one.
+CATALOG=Sources/Suslik/Resources/Localizable.xcstrings
+if [ "${SUSLIK_NEXT_VERSION:-}" = 1 ]; then
+  git diff --quiet HEAD -- "$CATALOG" 2>/dev/null \
+    || { echo "the string catalog differs from the commit, or could not be compared with it" >&2; exit 1; }
+fi
+APP_LANGUAGES="$(python3 scripts/app_languages.py list "$CATALOG")"
+# shellcheck disable=SC2086
+python3 scripts/app_languages.py copy "$RES" "$APP/Contents/Resources" $APP_LANGUAGES
 # The owner's Mac's SwiftPM (Swift 6.4) compiles the catalog into the bundle; Xcode 26's (the hosted runners) leaves
 # no .lproj there, so the catalog is compiled here, by Xcode's own tool.
 [ -d "$APP/Contents/Resources/en.lproj" ] \
@@ -119,6 +129,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   </dict></array>
 </dict></plist>
 PLIST
+# The app's language folders have exactly the catalog's names, checked before any signing.
+# shellcheck disable=SC2086
+python3 scripts/app_languages.py check "$APP/Contents/Resources" $APP_LANGUAGES
 . scripts/sign-lib.sh
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   sign_all --options runtime --timestamp --sign "$SIGN_IDENTITY"

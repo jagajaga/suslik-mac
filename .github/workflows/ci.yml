@@ -100,6 +100,8 @@ jobs:
         run: python3 scripts/test_dmg_layout.py
       - name: The runners' job hook (never stops what is not its runner's; at most two compiling jobs at once)
         run: python3 scripts/test_job_hook.py && python3 scripts/test_heavy_slots.py
+      - name: The app has only the catalog's language folders (scripts/app_languages.py, run by bundle.sh)
+        run: python3 scripts/test_app_languages.py
       - name: The Mac and iPhone apps share their screens (Sources/SuslikUI)
         run: python3 scripts/check_shared_ui.py && python3 scripts/test_check_shared_ui.py
       - name: Plain words on screen, no line break inside a sentence (CONTRIBUTING.md "UI truth")
