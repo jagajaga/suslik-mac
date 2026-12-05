@@ -21,8 +21,11 @@ pids=""
 for pid in $(pgrep -u "$(id -u)" -f "$base/($name/_work/|cache/$name/)" 2>/dev/null); do pids="$pids $pid"; done
 # Started inside the checkout with relative paths: their current directory is under it (lsof names it resolved).
 work="$base/$name/_work/"
-real="$(cd "$work" 2>/dev/null && pwd -P)/"
-for pid in $(lsof -a -u "$(id -u)" -d cwd -Fn 2>/dev/null | awk -v w="$work" -v r="$real" '/^p/ { p = substr($0, 2) } /^n/ { n = substr($0, 2) "/"; if (index(n, w) == 1 || index(n, r) == 1) print p }'); do pids="$pids $pid"; done
+# Never let a missing workspace widen the match: an empty resolve would leave "/", which every process's
+# current directory starts with, and the loop below would stop every job on this machine.
+real="$(cd "$work" 2>/dev/null && pwd -P)" || real=""
+case "$real" in ""|/) real="" ;; *) real="$real/" ;; esac
+[ -n "$real" ] && for pid in $(lsof -a -u "$(id -u)" -d cwd -Fn 2>/dev/null | awk -v w="$work" -v r="$real" '/^p/ { p = substr($0, 2) } /^n/ { n = substr($0, 2) "/"; if (index(n, w) == 1 || index(n, r) == 1) print p }'); do pids="$pids $pid"; done
 # Not this hook's own subshells (their current directory is the workspace too), and only what still runs.
 mine() { local q=$1; while [ "${q:-0}" -gt 1 ]; do [ "$q" = $$ ] && return 0; q=$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' '); done; return 1; }
 left=""
