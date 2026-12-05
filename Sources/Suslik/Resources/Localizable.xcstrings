@@ -105,19 +105,17 @@
     "%@ data ends %@, so people you talk to there look quieter than they are.": {},
     "%@ day average": {},
     "%@ did not finish": {},
-    "%@ entities · %@ facts · %@ episodes · %@ chats and threads": {},
-    "%@ episodes · %@": {},
     "%@ files": {},
     "%@ in chat «%@»": {},
     "%@ in email «%@»": {},
     "%@ in group «%@»": {},
     "%@ in memory": {},
     "%@ in recorded meetings": {},
-    "%@ in «%@»": {},
     "%@ into %@": {},
     "%@ is installed. Suslik still uses its own small Linux system, because its server needs Linux.": {},
     "%@ is needed": {},
     "%@ is no longer in the assistant's workspace. Ask Suslik to send it again.": {},
+    "%@ memories · %@ people, places and things · %@ facts · %@ chats and threads": {},
     "%@ memory is %lld days behind": {
       "localizations": {
         "en": {
@@ -155,6 +153,7 @@
     "%@ of %@": {},
     "%@ of %@ MB": {},
     "%@ of your weekly limit": {},
+    "%@ outside any chat": {},
     "%@ stays: an account is linked for at least one of Gmail, Calendar and Contacts. Add another first.": {},
     "%@ used this month": {},
     "%@ used this week": {},
@@ -495,6 +494,28 @@
         }
       }
     },
+    "%lld conversation-days in this round": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversation-day in this round"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld conversation-days in this round"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld conversations": {
       "localizations": {
         "en": {
@@ -627,6 +648,28 @@
         }
       }
     },
+    "%lld days in memory": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld day in memory"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days in memory"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld days ready": {
       "localizations": {
         "en": {
@@ -708,50 +751,6 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld entries"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld episodes": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld episode"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld episodes"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld episodes in memory": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld episode in memory"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld episodes in memory"
                 }
               }
             }
@@ -1556,7 +1555,6 @@
         }
       }
     },
-    "%lld this pass": {},
     "%lld threads": {
       "localizations": {
         "en": {
@@ -1670,6 +1668,28 @@
       }
     },
     "%lld unread": {},
+    "%lld versions": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld version"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld versions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld voices compared": {
       "localizations": {
         "en": {
@@ -1711,6 +1731,7 @@
     "A Google token is made by signing in: use Re-login.": {},
     "A Telegram chat": {},
     "A bot, a channel, a group or junk: it leaves your people, graphs and suggestions for good. Ask Суслик to undo it.": {},
+    "A chat no longer here": {},
     "A circle's name is at most %lld characters.": {
       "localizations": {
         "en": {
@@ -1737,6 +1758,8 @@
     "A field does not look right: a User OAuth Token starts with xoxp-, a Client ID looks like 1234567890.1234567890, a Client Secret is 32 characters 0-9 a-f.": {},
     "A field has a character that cannot be used: a quote, $, backslash or a line break.": {},
     "A field is too long.": {},
+    "A group with no name": {},
+    "A group with no name is probably «%@»": {},
     "A local web address": {},
     "A message holds up to %lld files: the other %lld wait under it, to send with Resend": {
       "localizations": {
@@ -1782,6 +1805,7 @@
     "A new folder with this chat, then find chats like it": {},
     "A program on this Mac": {},
     "A separate profile: the bot only reaches what you sign in to there.": {},
+    "A setup step": {},
     "A short summary of the call so far and the decisions made": {},
     "A soft sound when a reply finishes in the chat you are looking at.": {},
     "A source waits while one of a higher priority still has history to import.": {},
@@ -1825,11 +1849,11 @@
     "Add to memory": {},
     "Added": {},
     "Added %@": {},
-    "Added as it is written, by you or by Suslik, so it is never behind.": {},
-    "Added as written": {},
+    "Added as you chat · always up to date": {},
     "Added between": {},
     "Added: %@": {},
     "Added: %@.": {},
+    "Adding to memory": {},
     "Address": {},
     "Address line 2 (optional)": {},
     "Add…": {},
@@ -1986,13 +2010,13 @@
     "Back Up Now": {},
     "Back to ⌥ Space": {},
     "Back up": {},
+    "Backed up": {},
     "Backed up %@": {},
     "Backed up with everything else": {},
+    "Backing up": {},
     "Backup": {},
     "Backup key": {},
-    "Backup last wrote %@": {},
-    "Backups Behind": {},
-    "Backups that ran but brought nothing new.": {},
+    "Backup stopped": {},
     "Backups up to date": {},
     "Banners, sounds and the lock screen are set in System Settings. Chats you muted are never notified.": {},
     "Based on": {},
@@ -2057,6 +2081,7 @@
     "Can't open the notes": {},
     "Can't open this document": {},
     "Can't open this note": {},
+    "Can't reach your server right now.": {},
     "Can't show this meeting": {},
     "Can't show this person": {},
     "Can't show this skill": {},
@@ -2073,7 +2098,9 @@
     "Change Emoji…": {},
     "Change how much the import may use": {},
     "Change in System Settings…": {},
+    "Change the setting “%@”": {},
     "Changes since %@": {},
+    "Changes to %@": {},
     "Change…": {},
     "Chat": {},
     "Chat About Chats…": {},
@@ -2220,7 +2247,6 @@
     "Connections…": {},
     "Connect…": {},
     "Contacts": {},
-    "Container runtime": {},
     "Continue": {},
     "Continue Setup": {},
     "Continue There": {},
@@ -2334,6 +2360,7 @@
     "Could not check the key now; it will be used as typed.": {},
     "Could not check; try again.": {},
     "Could not hear the call (%@: %lld).": {},
+    "Could not make the voice message: %@": {},
     "Could not mark %lld of %lld chats as read": {
       "localizations": {
         "en": {
@@ -2399,6 +2426,7 @@
         }
       }
     },
+    "Could not restart": {},
     "Could not send the diagnostics: %@": {},
     "Could not stop it": {},
     "Could not write a file in the Linux system.": {},
@@ -2529,6 +2557,7 @@
     "Delete “%@”?": {},
     "Delete…": {},
     "Deny": {},
+    "Details for support": {},
     "Details…": {},
     "Developer": {},
     "Device": {},
@@ -2594,7 +2623,6 @@
     },
     "Dismiss %lld…": {},
     "Dismiss (⌫ in the list)": {},
-    "Docker could not be prepared in the Linux system.": {},
     "Document": {},
     "Documents": {},
     "Does not look right: %@": {},
@@ -2608,6 +2636,7 @@
     "Download Suslik": {},
     "Download and Continue": {},
     "Download files automatically": {},
+    "Download the Linux system": {},
     "Downloaded files and pictures kept on this Mac. Chats and messages live on your server and are not affected.": {},
     "Downloading %lld%%": {},
     "Draft: ": {},
@@ -2615,6 +2644,7 @@
     "Each goes where Суслик suggests": {},
     "Each key is saved on its own and asks for %@. Saving restarts nothing.": {},
     "Each key is saved on its own and asks for Touch ID or your password. Saving restarts nothing.": {},
+    "Each message goes into memory as it is saved, so it is never behind.": {},
     "Each phone backs up to its own Google account or to the main phone's. Changes count from the next import.": {},
     "Each sign-in goes straight to your server. This Mac keeps no password, code or token.": {},
     "Earlier match (⌘G)": {},
@@ -2638,7 +2668,6 @@
     "Enter your name.": {},
     "Entries in your people that are bots, questions or addresses.": {},
     "Environment": {},
-    "Episodes written outside any chat, which no question about a person finds.": {},
     "Every %lld days": {
       "localizations": {
         "en": {
@@ -2736,13 +2765,13 @@
     "Every step, and the similar voices Meeting Sync found": {},
     "Every Суслик chat also appears as a topic in your Telegram chat with the bot, with your messages and the replies. You can continue a chat there.": {},
     "Everything": {},
+    "Everything else in memory": {},
+    "Everything so far is in; new days go in as they come": {},
     "Everything there is.": {},
     "Everything Суслик Has": {},
     "Exactly": {},
     "Expires in %lld h": {},
-    "Expires in %lld h · id %@": {},
     "Expires in %lld min": {},
-    "Expires in %lld min · id %@": {},
     "Export as Markdown…": {},
     "Export the chat": {},
     "Facts": {},
@@ -2901,8 +2930,6 @@
     "Graphs": {},
     "Graphs are not set up on this server": {},
     "Grew from": {},
-    "Group %@ has no name": {},
-    "Group %@ is probably «%@»": {},
     "Group chat": {},
     "Group chats Суслик knows only by their number.": {},
     "Group «%@»": {},
@@ -2990,9 +3017,10 @@
     "Import My History…": {},
     "Import Now": {},
     "Import from Claude Desktop": {},
-    "Import stopped": {},
     "Important": {},
     "Imported": {},
+    "Imported by hand once; nothing updates it on its own, so it is never behind.": {},
+    "Imported once · not updated automatically": {},
     "Importing": {},
     "Importing Your History": {},
     "Importing your history into memory": {},
@@ -3002,6 +3030,7 @@
     "In Telegram, open @BotFather, send /newbot and pick a name. It answers with your bot's token; paste it here.": {},
     "In This Version": {},
     "In a group together": {},
+    "In memory": {},
     "In the demo, Suslik signs in by itself in a moment.": {},
     "In the release now": {},
     "In this chat": {},
@@ -3107,6 +3136,8 @@
     "Last attempt: %@": {},
     "Last backup": {},
     "Last contact": {},
+    "Last copied to your notes %@": {},
+    "Last export received %@": {},
     "Last fed": {},
     "Last fetch %@": {},
     "Last fetch %@: %@": {},
@@ -3141,6 +3172,8 @@
         }
       }
     },
+    "Learned skill": {},
+    "Learned skill · archived": {},
     "Learned the voice from %lld samples": {
       "localizations": {
         "en": {
@@ -3250,6 +3283,7 @@
     "Lock Now": {},
     "Locked": {},
     "Log": {},
+    "Log in to %@": {},
     "Looking…": {},
     "Lost track of this change": {},
     "Low": {},
@@ -3298,8 +3332,15 @@
       }
     },
     "Meetings of the last": {},
+    "Memories Outside Any Chat": {},
+    "Memories from no source": {},
+    "Memories written outside any chat, so a question about a person does not find them.": {},
     "Memory": {},
     "Memory import": {},
+    "Memory is off": {},
+    "Memory is off, so nothing goes in": {},
+    "Memory is restarting": {},
+    "Memory is restarting. Try again in a few minutes.": {},
     "Mention": {},
     "Mentioned": {},
     "Mentioned in chat «%@»": {},
@@ -3370,6 +3411,7 @@
     "Network Around %@": {},
     "Network of…": {},
     "Never": {},
+    "Never: it is off": {},
     "New": {},
     "New Call": {},
     "New Chat": {},
@@ -3423,6 +3465,7 @@
     "New in Your Life": {},
     "New reply": {},
     "New value (replaces the current one)": {},
+    "New versions of the apps are published on GitHub. Your server looks for them every few minutes and passes them on.": {},
     "Newest First": {},
     "Newest data": {},
     "Newest day backed up": {},
@@ -3438,7 +3481,7 @@
     "No answer came from the server.": {},
     "No answer from your server. If you are offline, try again when you are back; otherwise it may still finish, so look here again in a minute.": {},
     "No archived chats": {},
-    "No backup yet": {},
+    "No backup from this phone yet": {},
     "No card saved.": {},
     "No chat selected": {},
     "No chat, group or meeting ties you yet.": {},
@@ -3450,6 +3493,7 @@
     "No favourites": {},
     "No files match": {},
     "No files yet": {},
+    "No internet connection.": {},
     "No local tools yet. Add Firefox to let the bot browse in your Firefox.": {},
     "No longer on the server": {},
     "No meetings in the last %lld days": {
@@ -3527,6 +3571,7 @@
     "Not encrypted": {},
     "Not hearing the other people. Turn Suslik on in Privacy & Security ▸ Screen & System Audio Recording ▸ System Audio Recording Only.": {},
     "Not imported": {},
+    "Not in memory": {},
     "Not in memory yet": {},
     "Not in your people": {},
     "Not kept": {},
@@ -3535,8 +3580,10 @@
     "Not linked yet: paste its User OAuth Token below.": {},
     "Not listening": {},
     "Not mentioned in your chats": {},
+    "Not planned yet": {},
     "Not possible yet": {},
     "Not run yet": {},
+    "Not run yet, and no run is planned": {},
     "Not saved": {},
     "Not saved: it was not confirmed. Try again.": {},
     "Not selected": {},
@@ -3553,19 +3600,21 @@
     "Note": {},
     "Notes": {},
     "Notes in the vault about this meeting show up here.": {},
-    "Nothing fetched yet": {},
+    "Nothing fetched yet: waiting for its first run": {},
     "Nothing found": {},
+    "Nothing goes in until the count is done": {},
     "Nothing has gone into memory since then; Suslik tries again at %@.": {},
     "Nothing has gone into memory since then; Suslik tries again at its next run.": {},
     "Nothing in memory yet": {},
     "Nothing is always allowed: every change asks you.": {},
-    "Nothing is going into memory right now": {},
+    "Nothing is going in right now: waiting for the next round": {},
     "Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.": {},
     "Nothing is imported, or spent, until you import it.": {},
     "Nothing is waiting for you.": {},
     "Nothing logged yet.": {},
     "Nothing new": {},
     "Nothing new to add.": {},
+    "Nothing of it in memory yet": {},
     "Nothing of it ran. Suslik can propose it again when you ask.": {},
     "Nothing of it runs until you approve it.": {},
     "Nothing on this person yet.": {},
@@ -3576,6 +3625,7 @@
     "Nothing to send yet: start listening first.": {},
     "Nothing to tidy here right now.": {},
     "Nothing was linked. You can close this tab and try again in Suslik.": {},
+    "Nothing yet": {},
     "Nothing: no sign-in and no key.": {},
     "Notifications": {},
     "Notifications allowed": {},
@@ -3647,6 +3697,7 @@
     "Once, with the 6-digit code of your authenticator app. After that every change asks for Touch ID or your password.": {},
     "One account (recommended)": {},
     "One file per meeting": {},
+    "One kind of change": {},
     "One more thing to finish linking.": {},
     "One more thing to finish signing in.": {},
     "One page turns on all three: Gmail, Google Calendar and People (your contacts). Check it shows your project, then press Enable.": {},
@@ -3716,12 +3767,13 @@
     "Order": {},
     "Organisation": {},
     "Other": {},
+    "Other Problems": {},
     "Other circles": {},
     "Other meetings": {},
-    "Other memory": {},
     "Others": {},
     "Other…": {},
-    "Over the live connection": {},
+    "Over the live connection, connected now": {},
+    "Over the live connection, not connected now: they come when it reconnects": {},
     "Overview": {},
     "PDFs": {},
     "Page": {},
@@ -3741,6 +3793,7 @@
     "Paused by your cap until %@": {},
     "Paused until %@": {},
     "Paused until %@: your Claude subscription's weekly limit is used up": {},
+    "Paused, so nothing goes in until it resumes": {},
     "Paused: the import used its %@ of this week": {},
     "Paused: the import used its %@ of this week until %@": {},
     "Paused: the import used its share of this week": {},
@@ -3761,7 +3814,7 @@
     "People": {},
     "People you meet show up here once their voices are named.": {},
     "People, chats, meetings, files, notes and more": {},
-    "People: %@ · merged %@ · %@ questions waiting": {},
+    "People: %@ · %@ joined as duplicates · %@ questions for you": {},
     "Per": {},
     "Per hour": {},
     "Per month": {},
@@ -3799,7 +3852,7 @@
     "Playback speed": {},
     "Please connect a service that is not in the catalog for me: ": {},
     "Postal code": {},
-    "Prepare Docker": {},
+    "Prepare the Linux system": {},
     "Preparing…": {},
     "Press Get started. App name: Suslik. User support email and contact email: your address. Audience: External. Agree, then Create.": {},
     "Previous": {},
@@ -3832,6 +3885,8 @@
     "Read only": {},
     "Read the full diff before you approve.": {},
     "Reading with the Mac's voice. ": {},
+    "Rebuild %@": {},
+    "Rebuilt": {},
     "Receiving a file…": {},
     "Recent": {},
     "Recent History": {},
@@ -3879,15 +3934,15 @@
     "Remove %@": {},
     "Remove %@ from %@?": {},
     "Remove %@?": {},
-    "Remove %lld episodes of %@ from memory?": {
+    "Remove %lld memories of %@?": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove %#@episodes@ of %2$@ from memory?"
+            "value": "Remove %#@memories@ of %2$@?"
           },
           "substitutions": {
-            "episodes": {
+            "memories": {
               "argNum": 1,
               "formatSpecifier": "lld",
               "variations": {
@@ -3895,13 +3950,13 @@
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg episode"
+                      "value": "%arg memory"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg episodes"
+                      "value": "%arg memories"
                     }
                   }
                 }
@@ -3946,6 +4001,7 @@
     "Resend": {},
     "Resources": {},
     "Restart": {},
+    "Restart %@": {},
     "Restart %@?": {},
     "Restart it if it stops answering.": {},
     "Restarted": {},
@@ -3958,17 +4014,16 @@
     "Retry": {},
     "Review…": {},
     "Revoke": {},
-    "Revoke “%@”?": {},
     "Revoke…": {},
     "Right-click a fact that is wrong to remove it.": {},
     "Right-click a message and choose Add to Favourites.": {},
     "Run Now": {},
     "Run Suslik on This Mac": {},
     "Run Suslik on This Mac…": {},
+    "Run “%@” now": {},
     "Running": {},
     "Running %@": {},
     "Running a development build": {},
-    "Running a development build (%@)": {},
     "Running at %@": {},
     "Running now": {},
     "Running · %lld tools": {
@@ -4336,8 +4391,8 @@
     "Sign-In": {},
     "Sign-in happens in your browser. Come back here afterwards: the list updates when Suslik is in front again.": {},
     "Signed in": {},
+    "Signed in already: its chats are being backed up.": {},
     "Signed in as": {},
-    "Signed in: its history is imported.": {},
     "Signed-in devices": {},
     "Signing a device out ends its session at once; it signs in again with your password and code.": {},
     "Signing in": {},
@@ -4364,10 +4419,13 @@
     "Something went wrong": {},
     "Something went wrong (%@).": {},
     "Something went wrong.": {},
+    "Something went wrong. Try again.": {},
     "Sort By": {},
     "Sort files": {},
     "Sounds in the open chat": {},
     "Sources": {},
+    "Sources Behind": {},
+    "Sources that brought nothing new for longer than usual.": {},
     "Sources: %@": {},
     "Speak your question…": {},
     "Speaker %lld": {},
@@ -4395,6 +4453,7 @@
     "Still applying on the server; look again in a minute.": {},
     "Still not finished after 10 minutes. Showing what Meeting Sync has now.": {},
     "Stop": {},
+    "Stop Always Allowing “%@”?": {},
     "Stop Live Assistant": {},
     "Stop Reading": {},
     "Stop Recording": {},
@@ -4413,7 +4472,6 @@
     "Stopping…": {},
     "Storage": {},
     "Stores": {},
-    "Stray Episodes": {},
     "Strongest ties": {},
     "Submit": {},
     "Subscription sign-in is not an officially supported way for other apps to use these plans. It may stop working without notice and counts against your plan's limits. API keys are the dependable choice.": {},
@@ -4441,7 +4499,7 @@
     "Suslik is not running on this Mac": {},
     "Suslik is reworking it for the new release and will ask you to approve it.": {},
     "Suslik is running on this Mac": {},
-    "Suslik needs a small Linux system to run in. It will download Colima, an open-source container runtime (about %lld MB), and a Linux image (about 300 MB) into Application Support and a hidden .suslik folder in your home folder, and use up to 4 GB of memory and up to 60 GB of disk as it grows. Nothing is installed system-wide and no administrator password is needed.": {},
+    "Suslik needs a small Linux system to run in. It will download Colima, the open-source tool that runs it (about %lld MB), and a Linux image (about 300 MB) into Application Support and a hidden .suslik folder in your home folder, and use up to 4 GB of memory and up to 60 GB of disk as it grows. Nothing is installed system-wide and no administrator password is needed.": {},
     "Suslik on This Mac": {},
     "Suslik only reads unless you tick these. It never sends mail.": {},
     "Suslik proposed a change to this connector. The version running now stays until you approve this one.": {},
@@ -4500,10 +4558,12 @@
     },
     "That is not a Google client file. Download it again from Google Cloud (Clients ▸ your client).": {},
     "That is not the key: it is 64 digits and nothing else.": {},
+    "That is too big for your server.": {},
     "That value cannot be saved (too long, or with control characters).": {},
     "The CVC is 3 or 4 digits.": {},
     "The Google account your WhatsApp backs up to, and your WhatsApp number. Google's own sign-in comes next.": {},
     "The Linux system could not be checked.": {},
+    "The Linux system could not be prepared.": {},
     "The Linux system could not be removed.": {},
     "The Linux system did not start.": {},
     "The Linux system did not stop.": {},
@@ -4525,9 +4585,9 @@
     "The chat could not be exported": {},
     "The chats and their messages are deleted on all your devices. This cannot be undone.": {},
     "The check at the end shows whether each one is on.": {},
-    "The code as written: no wrapping, scroll sideways": {},
     "The code could not be sent.": {},
     "The code could not be sent: the server did not answer. Try again.": {},
+    "The code exactly as it is: no wrapping, scroll sideways": {},
     "The code is 6 digits.": {},
     "The code was not accepted. Copy it again from the sign-in page and send it.": {},
     "The command is empty.": {},
@@ -4575,8 +4635,6 @@
       }
     },
     "The folder's emoji": {},
-    "The graph is restarting": {},
-    "The graph is restarting. Try again in a few minutes.": {},
     "The import used its %@ of this week": {},
     "The import used its %@ of this week until %@": {},
     "The import used its share of this week": {},
@@ -4584,11 +4642,9 @@
     "The installer did not start.": {},
     "The key is digits only.": {},
     "The knowledge graph is off. Suslik answers without it; see Settings ▸ Secrets.": {},
-    "The last lines of the log": {},
     "The live assistant needs your server: it is not in the demo.": {},
     "The meeting could not be saved. The transcript is kept on the server and saved on the next try.": {},
     "The meeting this chat is about": {},
-    "The memory graph is off": {},
     "The microphone is off": {},
     "The name was not saved": {},
     "The name Суслик uses for them everywhere.": {},
@@ -4600,6 +4656,7 @@
     "The program to run was not found.": {},
     "The question could not be sent: the connection was lost.": {},
     "The secure address %@ did not answer within 20 minutes. Check that Funnel is on at login.tailscale.com/admin, then Try Again.": {},
+    "The secure connection to your server failed.": {},
     "The selected suggestions are about folders, not chats": {},
     "The server answered %lld.": {},
     "The server could not be reached.": {},
@@ -4654,6 +4711,7 @@
     "This Week": {},
     "This account was linked without it: link it again with it ticked.": {},
     "This can't be done from here.": {},
+    "This changed on your server in the meantime. Try again.": {},
     "This chat is not about a meeting": {},
     "This chat is read-only": {},
     "This circle can't be renamed.": {},
@@ -4769,6 +4827,7 @@
         }
       }
     },
+    "Too many tries. Wait a little and try again.": {},
     "Tools": {},
     "Tools (%lld)": {
       "localizations": {
@@ -4812,6 +4871,7 @@
     "Try the Demo": {},
     "Trying again needs the server, and you're offline. Try again when you're back online.": {},
     "Turn %@ off?": {},
+    "Turn %@ on or off": {},
     "Turn It On": {},
     "Turn Off": {},
     "Turn Off…": {},
@@ -4821,6 +4881,7 @@
     "Turn On…": {},
     "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {},
     "Turn it on in your Google Cloud project, wait a minute, then check again.": {},
+    "Turn the skill “%@” on or off": {},
     "Turned off": {},
     "Turning on or deleting a connector of your own changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app.": {},
     "Turning them off needs no confirmation. The assistant cannot pay until you switch them on again.": {},
@@ -4961,8 +5022,8 @@
     "Voices updated": {},
     "Waiting for %@": {},
     "Waiting for You": {},
-    "Waiting for an export": {},
     "Waiting for approval": {},
+    "Waiting for its first run": {},
     "Waiting for the server": {},
     "Waiting for the server. Suslik will try to send the transcript when it's back.": {},
     "Waiting for you": {},
@@ -4970,6 +5031,7 @@
     "Waiting to be sent": {},
     "Waiting to sync: %lld. Sent when the server can be reached.": {},
     "Waiting. May be lost if Suslik quits.": {},
+    "Waits for you": {},
     "What Suslik keeps": {},
     "What This Circle Is Made Of": {},
     "What did Jan say about item 1?": {},
@@ -5047,6 +5109,7 @@
     "You will be signed out of %@.": {},
     "You're offline, or your server can't be reached. You can connect these later in Settings ▸ Connections.": {},
     "You're offline. This page hasn't been saved on this device yet.": {},
+    "You're signed out. Sign in again.": {},
     "You: ": {},
     "You: %@": {},
     "Your Cap": {},
@@ -5063,6 +5126,7 @@
     "Your WhatsApp Backup's Google Account": {},
     "Your WhatsApp backup is locked with a 64-digit key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.": {},
     "Your WhatsApp number": {},
+    "Your account can't do this.": {},
     "Your answers": {},
     "Your browser opened Tailscale's sign-in page. Sign in (it is free); Suslik continues by itself.": {},
     "Your browser opened the sign-in page. Sign in and approve Suslik.": {},
@@ -5087,11 +5151,16 @@
     "Your owner sign-in": {},
     "Your reply opens a chat about this with Суслик.": {},
     "Your server can't be reached right now. This is what it said last time.": {},
-    "Your server checks for new releases once a day. It hasn't checked yet.": {},
+    "Your server checks for new releases of itself once a day. It hasn't checked yet.": {},
     "Your server couldn't reach the list of releases.": {},
     "Your server did not answer in time.": {},
     "Your server did not take it. Try again.": {},
     "Your server does not take MCP servers of your own yet.": {},
+    "Your server doesn't have this. It may need an update.": {},
+    "Your server is restarting or busy. Try again in a minute.": {},
+    "Your server ran into a problem. Try again; if it keeps happening, send diagnostics.": {},
+    "Your server refused this. Try again.": {},
+    "Your server took too long to answer. Try again.": {},
     "Your worlds and who links them": {},
     "Z to A": {},
     "Zoom In": {},
@@ -5225,6 +5294,7 @@
     "as Icons": {},
     "as List": {},
     "at %@": {},
+    "automatically": {},
     "between you": {},
     "billing address %@": {},
     "change the payment limits": {},
@@ -5243,7 +5313,6 @@
     "expires %@": {},
     "facts": {},
     "forget the device key “%@”": {},
-    "id %@": {},
     "in %lld circles": {
       "localizations": {
         "en": {
@@ -5344,6 +5413,7 @@
     "on %@": {},
     "one occasion": {},
     "one occasion, its people in no one circle": {},
+    "one of your own changes": {},
     "one per line": {},
     "only named together": {},
     "optional": {},

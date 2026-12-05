@@ -24,10 +24,11 @@ public struct SourceCard: View {
           line(String(localized: "Newest data"), when(n, days: source.dataAgeDays))
         }
         if let w = source.lastWrite {
-          // The backup's last write into the graph: not the import into memory (the Memory import card's).
-          line(String(localized: "Last backup"), when(w, days: source.ageDays))
+          // When something of it last went into memory (the graph's own last write).
+          line(String(localized: "Last added"), when(w, days: source.ageDays))
         }
-        Text("\(source.episodes.formatted()) episodes · \(String(localized: "\(source.written7d) new this week"))")
+        Text(source.episodes > 0 ? "\(GraphText.memories(source.episodes)) · \(String(localized: "\(source.written7d) new this week"))"
+             : String(localized: "Nothing of it in memory yet"))
           .font(.caption).foregroundStyle(SecretsBadge.quietText).lineLimit(1).contrastProbe("health \(source.id) counts")
         GoogleSetupOffer(id: source.id)
       }
@@ -61,10 +62,11 @@ public struct SourceCard: View {
     let (text, tone): (String, SecretsBadge.Tone) = switch feed {
     case .behind?: behind
     case let f?: HealthWords.feed(f)
-    case nil: source.status == "stale" ? behind : HealthWords.status(source.status)
+    case nil: source.status == "stale" ? behind : HealthWords.status(source.status, id: source.id)
     }
     SecretsBadge(text: text, tone: tone, probe: "health \(source.id) status")
-      .help(feed == .onSave || (feed == nil && source.status == "manual") ? HealthWords.noScheduleHelp : "")
+      .help(feed == .onSave || (feed == nil && source.status == "manual" && source.id == "assistant") ? HealthWords.onSaveHelp
+            : feed == .upload || (feed == nil && source.status == "manual") ? HealthWords.noScheduleHelp : "")
   }
 
   private var icon: String {
@@ -242,13 +244,16 @@ public struct MemorySourceRow: View {
 
   @ViewBuilder private var badge: some View {
     if let c = source.connector, let m = memory {
-      // As Import My History says a history: imported, importing, or not (yet); signed out, as Connections says it.
+      // Signed out, as Connections says it.
+      // Its memory's words, not its backup's (HistoryBadge): in memory, being added, or not.
       let b: (text: String, tone: SecretsBadge.Tone) = c.needsSignin && !c.off ? MoreConnectorRow.badge(c)
         : !m.on && m.episodes > 0 ? (String(localized: "Paused"), .off)
-        : !m.on ? HistoryBadge.badge(Connection.History(state: .off))
+        : !m.on ? (String(localized: "Not in memory"), .off)
         : source.pause != nil ? (String(localized: "Paused"), .warn)
-        : m.ready > 0 || (source.progress.map { $0.done < $0.total } ?? false) ? HistoryBadge.badge(Connection.History(state: .importing))
-        : HistoryBadge.badge(Connection.History(state: .done))
+        : m.ready > 0 || (source.progress.map { $0.done < $0.total } ?? false) ? (String(localized: "Adding to memory"), .busy)
+        // On, and nothing fetched yet: not "In memory" beside "Nothing fetched yet".
+        : m.episodes == 0 ? (String(localized: "Waiting for its first run"), .busy)
+        : (String(localized: "In memory"), .good)
       SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
     } else if source.history != nil {
       HistoryBadge(history: source.connection?.history, probe: probe("badge"))
@@ -256,7 +261,7 @@ public struct MemorySourceRow: View {
       let b = ConnectionRow.badge(c)
       SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
     } else if source.progress != nil {
-      let b = HistoryBadge.badge(Connection.History(state: .importing))
+      let b: (text: String, tone: SecretsBadge.Tone) = (String(localized: "Adding to memory"), .busy)
       SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
     }
   }

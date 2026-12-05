@@ -33,7 +33,7 @@ struct ExtensionRow: View {
       Button(Self.action(e)) { open() }.disabled(!model.known || model.offline)
     } below: {
       if !e.blurb.isEmpty {
-        Text(e.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+        Text(PlainText.flow(e.blurb)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("\(e.id) blurb")
       }
       if let line = Self.detail(e, known: model.known) {
@@ -213,7 +213,7 @@ public struct ExtensionSheet: View {
   // MARK: 1. What it is, where it stands
 
   @ViewBuilder private func header(_ e: Extension) -> some View {
-    if !e.blurb.isEmpty { Text(e.blurb).fixedSize(horizontal: false, vertical: true).contrastProbe("ext blurb") }
+    if !e.blurb.isEmpty { Text(PlainText.flow(e.blurb)).fixedSize(horizontal: false, vertical: true).contrastProbe("ext blurb") }
     if !e.reads.isEmpty {
       Text(e.reads).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("ext reads")
     }
@@ -531,7 +531,7 @@ public struct ExtensionSheet: View {
   static func runLine(_ r: Extension.Run) -> String {
     func when(_ t: TimeInterval) -> String { When.relative(t) }
     var parts = [r.last.map { $0.ok ? String(localized: "Last \(when($0.at))") : String(localized: "Last \(when($0.at)), failed") }
-                 ?? String(localized: "Not run yet")]
+                 ?? (r.next.map { $0 > 0 } == true ? String(localized: "Not run yet") : String(localized: "Not run yet, and no run is planned"))]
     if let n = r.next, n > 0 { parts.append(String(localized: "next \(when(n))")) }
     return parts.joined(separator: " · ")
   }

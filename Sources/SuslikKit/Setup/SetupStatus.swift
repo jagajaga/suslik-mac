@@ -206,7 +206,7 @@ public struct SetupStatusClient: Sendable {
       guard let http = resp as? HTTPURLResponse else { return .failure(Failure(message: String(localized: "The server gave no answer."))) }
       return .success((http, data))
     } catch let e as URLError {
-      return .failure(Failure(message: e.localizedDescription))
+      return .failure(Failure(message: PlainReason.of(e)))
     } catch {
       return .failure(Failure(message: String(localized: "The server could not be reached.")))
     }

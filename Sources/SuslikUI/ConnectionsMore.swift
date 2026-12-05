@@ -143,7 +143,7 @@ struct MoreConnectorRow: View {
       }
     } below: {
       if !c.blurb.isEmpty {
-        Text(c.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+        Text(PlainText.flow(c.blurb)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("\(c.id) blurb")
       }
       if model.known, c.state == .connected, let m = c.memory {
@@ -151,7 +151,7 @@ struct MoreConnectorRow: View {
           .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) memory")
       }
       if Self.showsDetail(c) {
-        Text(c.detail).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
+        Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
           .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(c.id) detail")
       }
       ForEach(c.accounts) { a in
@@ -250,7 +250,7 @@ struct CustomServerRow: View {
       Text(verbatim: s.host + " · " + String(localized: "\(s.tools) tools")).font(.callout).foregroundStyle(SecretsBadge.quietText)
         .textSelection(.enabled).contrastProbe("custom \(s.id) host")
       if s.state == .failed, !s.detail.isEmpty {
-        Text(s.detail).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        Text(PlainText.flow(s.detail)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       }
       if let e = model.errors[key] {
         Text(e).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -369,7 +369,7 @@ public struct ConnectorCatalogSheet: View {
         .padding(.vertical, 4)
       }
       if let p = model.loadProblem, model.list == nil {
-        Text(p.message).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+        Text(PlainText.flow(p.message)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
       }
     }
     .sheet(item: $sheet) { s in MoreSheetContent(sheet: s, model: model, leave: close) { sheet = nil } }
@@ -458,17 +458,17 @@ public struct MoreConnectorSheet: View {
         MacSetUpStep(intro: String(localized: "Turning on or deleting a connector of your own changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app."),
                      code: $macCode, working: changes.working, problem: changes.problem.map(ConnectorApprovalSheet.words))
       } else if let c {
-        if !c.blurb.isEmpty { Text(c.blurb).fixedSize(horizontal: false, vertical: true).contrastProbe("form blurb") }
+        if !c.blurb.isEmpty { Text(PlainText.flow(c.blurb)).fixedSize(horizontal: false, vertical: true).contrastProbe("form blurb") }
         if !c.reads.isEmpty {
           Text(c.reads).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("form reads")
         }
         if c.state == .waiting {
           // What it asks for now (the code Garmin emailed), in the server's words.
-          if !c.detail.isEmpty { Text(c.detail).fixedSize(horizontal: false, vertical: true).contrastProbe("form waiting") }
+          if !c.detail.isEmpty { Text(PlainText.flow(c.detail)).fixedSize(horizontal: false, vertical: true).contrastProbe("form waiting") }
           fieldList(c.fields)
         } else if Self.signsIn(c) {
           if c.needsSignin, !c.detail.isEmpty {
-            Text(c.detail).font(.callout).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true).contrastProbe("form signed out")
+            Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true).contrastProbe("form signed out")
           }
           if c.auth.isEmpty { legacy(c) } else { ways(c) }
         } else {
@@ -504,7 +504,7 @@ public struct MoreConnectorSheet: View {
         if working {
           HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Connecting…").foregroundStyle(SecretsBadge.quietText) }.font(.callout)
         } else if c.state == .failed, !c.restartable, !c.detail.isEmpty, sent || MoreConnectorRow.showsDetail(c) {
-          Text(c.detail).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             .contrastProbe("form failed")
         }
         if let e = model.errors[ConnectionsModel.moreKey(id)] {
@@ -614,7 +614,7 @@ public struct MoreConnectorSheet: View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       SecretsBadge(text: b.text, tone: b.tone, probe: "form badge")
       if MoreConnectorRow.showsDetail(c) {
-        Text(c.detail).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("form detail")
+        Text(PlainText.flow(c.detail)).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("form detail")
       }
       Spacer(minLength: 8)
       // Each account of an older connector has its own Disconnect in Settings ▸ Connections; a framework one is one.
@@ -657,7 +657,7 @@ public struct MoreConnectorSheet: View {
         .contrastProbe("form restart error")
     } else if failed, !going, !c.detail.isEmpty {
       // The server's reason, plainly, under the badge: it gave up restarting it by itself.
-      Text(c.detail).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         .contrastProbe("form restart why")
     } else if model.notes[key] != nil, !going {
       Text("It is back within a minute; nothing was lost.").font(.callout).foregroundStyle(SecretsBadge.quietText)
@@ -815,7 +815,7 @@ public struct ConnectorMemorySwitch: View {
   /// What its memory holds, or what waits for it.
   public static func words(_ m: MoreConnector.Memory) -> String {
     if m.on {
-      return m.episodes > 0 ? String(localized: "\(m.episodes) episodes in memory") : String(localized: "On: what it fetches goes into memory.")
+      return m.episodes > 0 ? String(localized: "\(m.episodes) days in memory") : String(localized: "On: what it fetches goes into memory.")
     }
     return m.ready > 0 ? String(localized: "Off: \(m.ready) entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on.")
       : String(localized: "Off: nothing is imported, or spent, until you turn it on.")
@@ -828,7 +828,7 @@ public enum ConnectorMemoryText {
   public static func progress(_ m: MoreConnector.Memory, import p: MemoryImport.Source? = nil) -> String {
     if m.on, let p, p.total > 0 { return String(localized: "\(p.done) of \(p.total) days imported") }
     if m.on { return m.ready > 0 ? String(localized: "\(m.episodes) of \(m.episodes + m.ready) days imported")
-                : m.episodes > 0 ? String(localized: "\(m.episodes) days imported") : String(localized: "Nothing fetched yet") }
+                : m.episodes > 0 ? String(localized: "\(m.episodes) days imported") : String(localized: "Nothing fetched yet: waiting for its first run") }
     if m.ready > 0 { return String(localized: "\(m.ready) days ready") }
     return m.episodes > 0 ? String(localized: "\(m.episodes) days imported") : String(localized: "Nothing is imported, or spent, until you import it.")
   }

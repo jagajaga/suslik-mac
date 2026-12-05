@@ -621,7 +621,7 @@ final class LiveController {
       }
     }
     if let u = e as? URLError, u.code == .badServerResponse { return String(localized: "The server does not have the live assistant yet.") }
-    return e.localizedDescription
+    return PlainReason.of(e)
   }
 
   /// "12:34" (or "1:02:05") from seconds.

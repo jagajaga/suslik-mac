@@ -65,7 +65,7 @@ struct PeopleScreen: View {
 
   private func load() async {
     do { people = try await store.backend.people(); problem = nil }
-    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+    catch { problem = PlainReason.of(error) }
   }
 }
 
@@ -327,7 +327,7 @@ struct PersonScreen: View {
         guard d.status == "building" else { return }
       } catch {
         // A slow or restarting server is no dead end: the problem shows only after the last try.
-        if attempt == 29, dossier == nil { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+        if attempt == 29, dossier == nil { problem = PlainReason.of(error) }
       }
       try? await Task.sleep(for: .seconds(4))
       if Task.isCancelled { return }
@@ -360,7 +360,7 @@ struct PersonScreen: View {
       do {
         let ids = (meetings ?? card?.recordings ?? []).map(\.id)
         if let id = try await store.chatAbout(personId: pid, meetings: ids) { Platform.open(URL(string: "suslik://chat/\(id)")!) }
-      } catch { chatProblem = (error as? GatewayError)?.message ?? error.localizedDescription }
+      } catch { chatProblem = PlainReason.of(error) }
     }
   }
 

@@ -78,7 +78,7 @@ struct CodeBlock: View {
             Label("Open in Window", systemImage: "macwindow")
           }
           .buttonStyle(.borderless).font(.caption)
-          .help("The code as written: no wrapping, scroll sideways")
+          .help("The code exactly as it is: no wrapping, scroll sideways")
         }
         Button {
           Pasteboard.copy(code)

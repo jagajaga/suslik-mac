@@ -227,7 +227,7 @@ struct MeetingsScreen: View {
 
   private func load() async {
     do { recordings = try await store.backend.recordings(); problem = nil }
-    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+    catch { problem = PlainReason.of(error) }
   }
 
   /// The row's two lines: the summary's description, fetched once per processed meeting.
@@ -289,7 +289,7 @@ struct RecordingScreen: View {
     .task {
       guard recording.done else { return }
       do { detail = try await store.backend.recording(recording.id) }
-      catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+      catch { problem = PlainReason.of(error) }
     }
   }
 }
@@ -341,7 +341,7 @@ struct InboxScreen: View {
 
   private func load() async {
     do { items = try await store.backend.inbox(); problem = nil }
-    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+    catch { problem = PlainReason.of(error) }
   }
 }
 

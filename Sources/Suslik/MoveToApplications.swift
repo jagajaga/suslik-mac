@@ -135,7 +135,7 @@ enum MoveToApplications {
       let failed = NSAlert()
       failed.alertStyle = .warning
       failed.messageText = "Suslik could not be moved to Applications"
-      failed.informativeText = "macOS did not allow it (\(error.localizedDescription)). Drag Suslik onto the Applications folder in Finder instead."
+      failed.informativeText = "macOS did not allow it. Drag Suslik onto the Applications folder in Finder instead."
       failed.addButton(withTitle: "Show in Finder")
       failed.addButton(withTitle: "OK")
       if answer == nil, failed.runModal() == .alertFirstButtonReturn {

@@ -164,7 +164,7 @@ final class AppModel {
       open(s, backend: AppModel.gateway(for: s), persistOutbox: true)
       Task { await offerSources() }
     } catch {
-      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+      self.error = PlainReason.of(error)
     }
   }
 
@@ -210,7 +210,7 @@ final class AppModel {
     } catch PairError.tooManyTries(let seconds) {
       error = String(localized: "Too many tries. Wait \(max(1, seconds / 60)) minutes and try again.")
     } catch {
-      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+      self.error = PlainReason.of(error)
     }
   }
 

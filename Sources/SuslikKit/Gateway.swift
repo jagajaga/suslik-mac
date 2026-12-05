@@ -306,10 +306,10 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     }
     let http = resp as? HTTPURLResponse
     let code = http?.statusCode ?? 0
-    if [502, 503, 504].contains(code) { away.withLock { $0 = (now(), GatewayError(status: code, message: "HTTP \(code)")) } } else { answered() }
+    if [502, 503, 504].contains(code) { away.withLock { $0 = (now(), GatewayError(status: code, message: PlainReason.status(code))) } } else { answered() }
     // The gateway's proxy says it is down (a restart, a deploy): as good as no answer, for a read that may fall back.
     if mode == .fallBack, [502, 503, 504].contains(code), let kept {
-      CacheRead.log?.used(kept, because: GatewayError(status: code, message: "HTTP \(code)"))
+      CacheRead.log?.used(kept, because: GatewayError(status: code, message: PlainReason.status(code)))
       return kept.body
     }
     if code == 304, let key, let kept {
@@ -319,7 +319,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     guard (200..<300).contains(code) else {
       let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
       let retry = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-      throw GatewayError(status: code, message: msg ?? "HTTP \(code)", body: data.isEmpty ? nil : data, retryAfter: retry)
+      throw GatewayError(status: code, message: msg ?? PlainReason.status(code), body: data.isEmpty ? nil : data, retryAfter: retry)
     }
     // `no-store` (the server's secret-bearing routes): used, never kept, and what was kept for it goes.
     if let key, ResponseCache.noStore(http?.value(forHTTPHeaderField: "Cache-Control")) {
@@ -358,7 +358,7 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     } catch let e as URLError where e.code == .timedOut {
       throw GatewayError.timedOut(after: seconds)
     } catch {
-      throw GatewayError(status: 0, message: error.localizedDescription)
+      throw GatewayError(status: 0, message: PlainReason.of(error))
     }
   }
 

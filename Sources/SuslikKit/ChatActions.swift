@@ -311,7 +311,7 @@ public extension Store {
     do { try await backend.deleteChat(chatId: chatId) }
     catch {
       place(chats + archived + [before]); messages[chatId] = held
-      lastError = (error as? GatewayError)?.message ?? error.localizedDescription
+      lastError = PlainReason.of(error)
     }
   }
 
@@ -328,7 +328,7 @@ public extension Store {
     catch {
       messages[chatId] = Merge.apply(removed, to: messages[chatId] ?? [])
       refreshLastMessage(chatId)
-      lastError = (error as? GatewayError)?.message ?? error.localizedDescription
+      lastError = PlainReason.of(error)
     }
   }
 
@@ -462,7 +462,7 @@ public extension Store {
 
   /// "Could not change 2 of 5 chats: <the server's words>", or just its words when there was one chat.
   private static func batchError(_ e: Error, failed: Int, of total: Int) -> String {
-    let words = (e as? GatewayError)?.message ?? e.localizedDescription
+    let words = PlainReason.of(e)
     return total <= 1 ? words : String(localized: "Could not change \(failed) of \(total) chats: \(words)")
   }
 

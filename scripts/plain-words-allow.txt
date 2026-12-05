@@ -1,0 +1,13 @@
+# Words scripts/check_plain_words.py lets through, by file: `term | file | why`. Keep it short; each line is a
+# promise that the word means something to the person reading it there.
+the graph | Sources/Suslik/Sections/GraphsView.swift | the Graphs page draws a graph: "Fit the Graph" is the picture on screen, not the store
+MCP | Sources/SuslikUI/ConnectionsMore.swift | adding "your own MCP server" is the protocol's name, the one its makers and docs use
+MCP | Sources/Suslik/LocalToolsSettings.swift | "Firefox MCP" is the name of the browser tool he installs
+MCP | Sources/Suslik/SuslikApp.swift | the menu item for the MCP servers he added himself, by their name
+file name | Sources/Suslik/LocalToolsSettings.swift | Node.js is a product's name, not a file
+file name | Sources/SuslikKit/LocalTools/LocalToolsHost.swift | Node.js is a product's name, not a file
+localizedDescription | Sources/SuslikKit/LocalTools/LocalToolsHost.swift | an error for the assistant (a tool call's answer), not the screen
+localizedDescription | Sources/SuslikKit/LocalTools/MCPTransports.swift | an error for the assistant (a tool call's answer), not the screen
+localizedDescription | Sources/SuslikKit/OggOpus.swift | the audio library's error inside its own; it reaches the screen only through PlainReason
+localizedDescription | Sources/SuslikKit/Sections/Graphs.swift | compared, not shown: tells a cancelled request from a failed one
+the graph | Sources/Suslik/Setup/LocalMacSettings.swift | the remove warning's agreed wording (LocalLifecycleTests): it names what is deleted

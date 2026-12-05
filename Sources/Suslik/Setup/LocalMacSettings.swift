@@ -59,7 +59,7 @@ struct LocalMacSettingsSection: View {
           do {
             let gone = try await setup.remove()
             lifecycle.removed(); model?.signOut(ifOn: gone)
-          } catch { removeError = error.localizedDescription }
+          } catch { removeError = PlainReason.of(error) }
         }
       }
     } message: {

@@ -1,0 +1,42 @@
+# Contributing
+
+The build, the demo and the checks are in the [README](README.md). This page is the rules the screens keep.
+
+## UI truth
+
+The person using Suslik judges it by what the screen says. Two screens that disagree, an action that says "done"
+before it has done anything, a sentence broken in the middle and a word only the server knows all read as "it is
+broken", even when it is not. These rules keep the screens truthful; each has a check that fails when it is broken.
+
+**One source of truth.** Each fact is read from one field of one answer and shown the same everywhere: whether a
+source is on, how much of it is in memory, whether it is current, when it runs next. A screen never works a fact out
+again from other fields or keeps its own rule for it (such as "behind after three days"). When the server sends a
+newer field, read that; an older server's fields are turned into it in one fallback function, and nowhere else.
+
+**The status lifecycle.** Anything he starts (Feed Now, Back Up Now, Run Now, Restart, Send) goes through the same
+steps, said the same way: queued, then running since a local time, then done with its result ("12 new days",
+"nothing new") or failed with a plain reason. Never "done" before the result is known, never "started" as a result,
+and never a state word the app does not know shown as it came. A button that cannot be pressed says why.
+
+**Plain words.** Say what it means to him, not what the server calls it: memories, not episodes; "memories outside
+any chat", not a namespace; "Backed up", not "Imported", for a backup. No status codes, error domains, program,
+container or file names, commit hashes or ids on screen. Every error reaches the screen through `PlainReason`
+(`Sources/SuslikKit/PlainWords.swift`); text the server wrote goes through `PlainText.flow`, which keeps paragraphs
+but joins a line broken inside a sentence. An empty state says why it is empty (off, waiting for its first run, not
+counted yet), never a bare 0 or "—".
+
+**Local time.** Every time and date on screen is in his time zone and his 12/24-hour setting, through the time
+helpers. The server sends times as timestamps, never as clock text in its own zone; a day the server writes as
+"2026-11-06" stays that calendar day.
+
+**The checks.**
+
+- `scripts/check_plain_words.py` (CI, with its tests in `scripts/test_check_plain_words.py`) scans the strings
+  catalog and the apps' UI literals for banned words, for a line break inside a sentence and for an error shown
+  with `localizedDescription`. A word that is right in one place goes in `scripts/plain-words-allow.txt` as
+  `term | file | why`; keep that list short.
+- `Tests/SuslikKitTests/PlainWordsTests.swift` pins the plain reasons and the joining of broken lines.
+- The time, action and one-source checks live next to their code in `Tests/` and fail on a time formatted outside
+  the helpers, an action shown done without its result, and an old field read outside the fallback function.
+
+Run the check before you push: `python3 scripts/check_plain_words.py`.

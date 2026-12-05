@@ -123,7 +123,7 @@ extension Store {
     } catch {
       changes.done(change)
       if let now = chat(chatId), now.pinned == on { var c = now; c.pinned = before.pinned; c.pinOrder = before.pinOrder; place(others(chatId) + [c]) }
-      lastError = (error as? GatewayError)?.message ?? error.localizedDescription
+      lastError = PlainReason.of(error)
     }
   }
 
@@ -183,7 +183,7 @@ extension Store {
       changes.put(change)
     } catch {
       showStar(m.chatId, m.id, !on, entry: held ?? (on ? nil : entry))
-      lastError = (error as? GatewayError)?.message ?? error.localizedDescription
+      lastError = PlainReason.of(error)
     }
   }
 

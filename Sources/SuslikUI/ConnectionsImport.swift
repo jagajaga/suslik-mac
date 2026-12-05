@@ -16,16 +16,20 @@ public struct HistoryBadge: View {
 
   public var body: some View {
     let b = Self.badge(history)
+    // Why it stopped, where there is no room to say it under the badge.
     SecretsBadge(text: b.text, tone: b.tone, probe: probe)
+      .help(history.map { $0.message == b.text ? "" : PlainText.flow($0.message) } ?? "")
   }
 
+  /// What the server's history state is: its sign-in and its backup (the copy of his chats on his server). Whether it
+  /// is in memory is the memory source's own state, never this one's: "done" is when the backup finished.
   public static func badge(_ h: Connection.History?) -> (text: String, tone: SecretsBadge.Tone) {
     switch h?.state ?? .off {
     case .off: (String(localized: "Not imported"), .off)
     case .connecting: (String(localized: "Signing in"), .off)
-    case .importing: (String(localized: "Importing"), .busy)
-    case .done: (String(localized: "Imported"), .good)
-    case .failed: (String(localized: "Import stopped"), .bad)
+    case .importing: (String(localized: "Backing up"), .busy)
+    case .done: (String(localized: "Backed up"), .good)
+    case .failed: (String(localized: "Backup stopped"), .bad)
     }
   }
 
@@ -115,7 +119,7 @@ public struct HistorySourceRow: View {
       .padding(.leading, 2)
     }
     .choiceToggle()
-    .accessibilityHint(signedIn ? Text("Signed in: its history is imported.") : Text(""))
+    .accessibilityHint(signedIn ? Text("Signed in already: its chats are being backed up.") : Text(""))
   }
 
   public init(source: HistorySource, connection: Connection?, chosen: Bool, signedIn: Bool, toggle: @escaping () -> Void) {
@@ -243,7 +247,7 @@ public struct HistoryImportSheet: View {
       }
     }
     .padding(.vertical, 4)
-    if let p = m.loadProblem { Text(p.message).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
+    if let p = m.loadProblem { Text(PlainText.flow(p.message)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
   }
 
   // feature: connect.telegram

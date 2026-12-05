@@ -321,7 +321,7 @@ private struct FirefoxRows: View {
     working = true
     problem = nil
     Task {
-      do { try await work() } catch { problem = error.localizedDescription }
+      do { try await work() } catch { problem = PlainReason.of(error) }
       await host.checkFirefox()
       working = false
     }

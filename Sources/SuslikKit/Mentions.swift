@@ -472,7 +472,7 @@ public final class MentionPickerModel {
       } catch {
         guard let self, gen == self.generation else { return }
         self.loading = false
-        self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+        self.error = PlainReason.of(error)
       }
     }
   }

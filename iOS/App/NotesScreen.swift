@@ -67,7 +67,7 @@ struct NotesScreen: View {
       today = try? await store.backend.dailyNote()
       problem = nil
     } catch {
-      problem = (error as? GatewayError)?.message ?? error.localizedDescription
+      problem = PlainReason.of(error)
     }
     if let t = today, let n = try? await store.backend.note(path: t.path) { todayEntries = NoteMarkdown.entries(n.markdown) }
   }
@@ -107,7 +107,7 @@ struct NoteFolderScreen: View {
 
   private func load() async {
     do { listing = try await store.backend.notes(dir: folder.path); problem = nil }
-    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+    catch { problem = PlainReason.of(error) }
   }
 }
 
@@ -218,7 +218,7 @@ struct NoteScreen: View {
     } catch {
       switch NoteFailure.of(error, target: target) {
       case .fileGone(let name): problem = String(localized: "\(name) is no longer there.")
-      default: problem = (error as? GatewayError)?.message ?? error.localizedDescription
+      default: problem = PlainReason.of(error)
       }
     }
   }

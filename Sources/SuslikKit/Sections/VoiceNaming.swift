@@ -540,7 +540,7 @@ public final class NamingActivity {
       if g.status == 0 { return String(localized: "No connection to the server") }
       return g.message
     }
-    return e.localizedDescription
+    return PlainReason.of(e)
   }
 }
 

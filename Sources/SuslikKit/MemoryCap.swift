@@ -159,6 +159,6 @@ public final class MemoryCapEditor {
     saving = true
     defer { saving = false }
     do { cap = try await save(v); failure = nil; return true }
-    catch { failure = (error as? GatewayError)?.message ?? error.localizedDescription; return false }
+    catch { failure = PlainReason.of(error); return false }
   }
 }

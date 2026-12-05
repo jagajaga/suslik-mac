@@ -248,7 +248,7 @@ public final class SearchPaletteModel {
       } catch {
         guard let self, gen == self.generation else { return }
         self.loading = false
-        self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+        self.error = PlainReason.of(error)
       }
     }
     if let task {
@@ -366,7 +366,7 @@ public final class SearchPaletteModel {
       next.more = page.more; next.cursor = page.cursor
       next.total = max(next.total, page.total)
       grown[type] = next
-    } catch { self.error = (error as? GatewayError)?.message ?? error.localizedDescription }
+    } catch { self.error = PlainReason.of(error) }
   }
 
   // MARK: chips

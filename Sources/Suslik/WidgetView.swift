@@ -65,7 +65,7 @@ struct WidgetBlock: View {
   private func load() async {
     guard html == nil else { return }
     do { html = try await WidgetDocuments.shared.html(chatId: chatId, widgetId: info.id, backend: store.backend) }
-    catch { failed = "The widget did not load: " + ((error as? GatewayError)?.message ?? error.localizedDescription) }
+    catch { failed = "The widget did not load: " + (PlainReason.of(error)) }
   }
 }
 
@@ -250,7 +250,7 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
     } catch {
       let a = NSAlert()
       a.messageText = "Not sent"
-      a.informativeText = (error as? GatewayError)?.message ?? error.localizedDescription
+      a.informativeText = PlainReason.of(error)
       a.runModal()
     }
   }

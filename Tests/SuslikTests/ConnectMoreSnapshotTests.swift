@@ -79,7 +79,7 @@ import Testing
     #expect(more.touched.map(\.id) == ["slack", "flights", "oura", "my-weather", "reading-list", "example"] && more.proposals.map(\.title) == ["Air quality", "Withings"])
     #expect(MoreConnectorRow.badge(try #require(more["oura"])).text == "Connected")
     #expect(MoreConnectorRow.action(try #require(more["oura"])) == "Details…")
-    #expect(ConnectorMemorySwitch.words(.init(on: true, episodes: 412)) == "412 episodes in memory")
+    #expect(ConnectorMemorySwitch.words(.init(on: true, episodes: 412)) == "412 days in memory")
     #expect(ConnectorMemorySwitch.words(.init(on: false, ready: 1240)).hasPrefix("Off: 1") && ConnectorMemorySwitch.words(.init(on: false, ready: 1240)).contains("240 entries"))
     // On the Memory page a connector is a row like the others: a badge, a progress line, one button.
     #expect(ConnectorMemoryText.progress(.init(on: true, episodes: 412, ready: 828)) == "412 of 1\u{202F}240 days imported"

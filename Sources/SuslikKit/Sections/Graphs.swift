@@ -1016,7 +1016,7 @@ public enum GraphProblem: Hashable, Sendable {
   }
 
   public init(_ e: Error) {
-    guard let g = e as? GatewayError else { self = .other(e.localizedDescription); return }
+    guard let g = e as? GatewayError else { self = .other(PlainReason.of(e)); return }
     switch g.status {
     case 0: self = .offline(g.message)
     case 501: self = .notSetUp

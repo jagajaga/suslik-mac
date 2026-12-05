@@ -131,7 +131,7 @@ public enum RecordingUpload {
         throw CancellationError()
       } catch {
         failures += 1
-        if failures >= tries { throw UploadFailure(String(localized: "The upload stopped: \(error.localizedDescription)")) }
+        if failures >= tries { throw UploadFailure(String(localized: "The upload stopped: \(PlainReason.of(error))")) }
         await pause(min(16, Double(1 << (failures - 1))))
         if let o = try? await held(at, backend: backend, headers: base()) { offset = o; await progress(offset, size) }
       }
@@ -216,7 +216,7 @@ public final class MeetingUploads {
       } catch is CancellationError {
         me.tasks[id] = nil
       } catch {
-        let text = (error as? UploadFailure)?.message ?? (error as? GatewayError)?.message ?? error.localizedDescription
+        let text = (error as? UploadFailure)?.message ?? PlainReason.of(error)
         me.update(id) { $0.state = .failed(text) }
         me.tasks[id] = nil
       }

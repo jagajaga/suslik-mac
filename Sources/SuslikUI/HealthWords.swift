@@ -66,7 +66,7 @@ public enum HealthWords {
     case "assistant": String(localized: "Suslik's chat")
     case "location": String(localized: "Locations")
     case "notes": String(localized: "Notes")
-    case "other": String(localized: "Other memory")
+    case "other": String(localized: "Everything else in memory")
     default: id
     }
   }
@@ -74,13 +74,15 @@ public enum HealthWords {
   /// A source's state in plain words, and its badge's tone: one set of words for its sheet, Data health's cards and
   /// the phone. ok / stale / off / manual / outside / waiting as the server says them (docs/API.md "Memory sources");
   /// a word this app does not know is shown as it is, never as "Up to date".
-  public static func status(_ status: String, inGraph: Bool = true) -> (text: String, tone: SecretsBadge.Tone) {
+  public static func status(_ status: String, inGraph: Bool = true, id: String = "") -> (text: String, tone: SecretsBadge.Tone) {
     switch status {
     case "ok": (String(localized: "Up to date"), .good)
     case "stale": inGraph ? (String(localized: "Behind"), .warn) : (String(localized: "Not in memory yet"), .warn)
     case "waiting": (String(localized: "Not in memory yet"), .busy)
     case "off": (String(localized: "Off"), .off)
-    case "manual": (String(localized: "Added as written"), .off)   // the graph's word for state.feed on_save
+    // The graph's `manual`: Suslik's own chats are added as they are written; anything else was imported once by hand.
+    case "manual" where id == "assistant": (String(localized: "Added as you chat · always up to date"), .good)
+    case "manual": (String(localized: "Imported once · not updated automatically"), .off)
     case "outside": (String(localized: "Read directly"), .off)
     default: (status.isEmpty ? String(localized: "Up to date") : status.prefix(1).uppercased() + status.dropFirst(), status.isEmpty ? .good : .off)
     }
@@ -95,8 +97,9 @@ public enum HealthWords {
     case .waiting: (String(localized: "Not in memory yet"), .busy)
     case .running: (String(localized: "Feeding now"), .busy)
     case .off: (String(localized: "Off"), .off)
-    case .upload: (String(localized: "Waiting for an export"), .off)
-    case .onSave: (String(localized: "Added as written"), .off)
+    // The same words as Android's (MemorySources / GraphText).
+    case .upload: (String(localized: "Imported once · not updated automatically"), .off)
+    case .onSave: (String(localized: "Added as you chat · always up to date"), .good)
     case .direct: (String(localized: "Read directly"), .off)
     }
   }
@@ -113,8 +116,10 @@ public enum HealthWords {
     }
   }
 
-  /// What "Added as written" means, where there is room to say it (a tooltip).
-  public static let noScheduleHelp = String(localized: "Added as it is written, by you or by Suslik, so it is never behind.")
+  /// What "Imported once · not updated automatically" means, where there is room to say it (a tooltip).
+  public static let noScheduleHelp = String(localized: "Imported by hand once; nothing updates it on its own, so it is never behind.")
+  /// What "Added as you chat · always up to date" means.
+  public static let onSaveHelp = String(localized: "Each message goes into memory as it is saved, so it is never behind.")
 
   // MARK: an action's line (Feed Now, Back Up Now, Remove), on the Mac's sheet and the iPhone's page
 

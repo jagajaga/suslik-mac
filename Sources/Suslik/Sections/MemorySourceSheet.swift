@@ -111,7 +111,7 @@ struct MemorySourceSheet: View {
         }
       }
       if !s.how.isEmpty {
-        Text(s.how).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source how")
+        Text(PlainText.flow(s.how)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source how")
       }
       // Drawn from what this Mac kept: offline, or an answer that is not fresh, says when it is from.
       if let c = editor.cache, c.dated(), let at = c.savedAt {
@@ -138,7 +138,7 @@ struct MemorySourceSheet: View {
     editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : otherwise
   }
 
-  /// "12,345 episodes · Jan 1, 2019 – Nov 25": what is in memory (nothing for a source Suslik reads directly).
+  /// "12,345 memories · Jan 1, 2019 – Nov 25": what is in memory (nothing for a source Suslik reads directly).
   static func span(_ s: MemorySource) -> String? {
     let st = s.feedState
     guard st.feed != .direct, st.count > 0 else { return nil }
@@ -248,7 +248,7 @@ struct MemorySourceSheet: View {
             Divider().padding(.leading, 12)
             SourceRow(title: String(localized: "Last fed"), detail: Self.failure(m.lastRun), failed: m.lastRun?.failed == true, probe: "fed") {
               HStack(spacing: 10) {
-                SourceValue(text: Self.when(m.lastRun))
+                SourceValue(text: Self.when(m.lastRun, on: m.on))
                 if m.canFeedNow || m.on == true {
                   Button("Feed Now") { Task { await editor.act(.feedNow) } }
                     .disabled(!m.canFeedNow || editor.sending || s.actions[.feedNow]?.active == true || editor.isPending(.feedNow))
@@ -288,7 +288,7 @@ struct MemorySourceSheet: View {
           SourceRow(title: b.isSync ? String(localized: "Last sync") : String(localized: "Last backup"), detail: Self.failure(b.lastRun), failed: b.lastRun?.failed == true,
               probe: "backed up") {
             HStack(spacing: 10) {
-              SourceValue(text: Self.when(b.lastRun))
+              SourceValue(text: Self.when(b.lastRun, on: b.on))
               Button(b.isSync ? String(localized: "Sync Now") : String(localized: "Back Up Now")) { Task { await editor.act(.backupNow) } }
                 .disabled(!b.canRunNow || editor.sending || s.actions[.backupNow]?.active == true || editor.isPending(.backupNow))
             }
@@ -304,7 +304,7 @@ struct MemorySourceSheet: View {
               if p.needsKey {
                 Text("Needs its 64-digit key").font(.callout).foregroundStyle(SecretsBadge.warnText).contrastProbe("phone \(p.phone) key")
               } else {
-                SourceValue(text: p.backupDate.map { String(localized: "Backed up \(When.isoDay($0))") } ?? String(localized: "No backup yet"))
+                SourceValue(text: p.backupDate.map { String(localized: "Backed up \(When.isoDay($0))") } ?? String(localized: "No backup from this phone yet"))
               }
             }
           }
@@ -344,7 +344,7 @@ struct MemorySourceSheet: View {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                   ForEach(r.counts, id: \.reason) { c in
                     GridRow {
-                      Text(c.reason).foregroundStyle(SecretsBadge.quietText).frame(maxWidth: .infinity, alignment: .leading)
+                      Text(PlainText.flow(c.reason)).foregroundStyle(SecretsBadge.quietText).frame(maxWidth: .infinity, alignment: .leading)
                         .contrastProbe("filter \(r.id) \(c.reason)")
                       Text(c.threads.formatted()).monospacedDigit().gridColumnAlignment(.trailing)
                     }
@@ -433,7 +433,7 @@ struct MemorySourceSheet: View {
         sending = .sent(url.lastPathComponent)
         await editor.reload()
       } catch {
-        sending = .failed((error as? GatewayError)?.message ?? error.localizedDescription)
+        sending = .failed(PlainReason.of(error))
       }
     }
   }
@@ -442,7 +442,7 @@ struct MemorySourceSheet: View {
     InspectorSection("Notes") {
       VStack(alignment: .leading, spacing: 6) {
         ForEach(s.notes, id: \.self) { n in
-          Text(n).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source note")
+          Text(PlainText.flow(n)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source note")
         }
       }
     }
@@ -460,11 +460,12 @@ struct MemorySourceSheet: View {
             VStack(alignment: .leading, spacing: 0) {
               ForEach(Array(s.removableNamespaces.enumerated()), id: \.element.id) { i, n in
                 if i > 0 { Divider().padding(.leading, 12) }
-                SourceRow(title: n.ns, detail: Self.namespaceDetail(n), monospaced: true, probe: "namespace \(n.ns)") {
+                // Named by what is in it, never by its storage name.
+                SourceRow(title: Self.groupTitle(n), detail: Self.namespaceDetail(n), probe: "namespace \(n.ns)") {
                   HStack(spacing: 10) {
-                    SourceValue(text: String(localized: "\(n.episodes) episodes"))
+                    SourceValue(text: GraphText.memories(n.episodes))
                     Button("Remove…", role: .destructive) {
-                      removing = Removal(episodes: n.episodes, name: "«\(n.ns)»", namespaces: [n.ns])
+                      removing = Removal(episodes: n.episodes, name: Self.groupTitle(n), namespaces: [n.ns])
                     }
                     .disabled(editor.sending || s.removing || editor.offline)
                   }
@@ -476,7 +477,7 @@ struct MemorySourceSheet: View {
         } else {
           GraphCard(padding: 0) {
             VStack(alignment: .leading, spacing: 0) {
-              SourceRow(title: String(localized: "\(s.episodes) episodes in memory"), detail: removeDetail, probe: "remove") {
+              SourceRow(title: GraphText.memories(s.episodes), detail: removeDetail, probe: "remove") {
                 Button("Remove from Memory…", role: .destructive) { removing = Removal(episodes: s.episodes, name: name, namespaces: nil) }
                   .disabled(editor.sending || s.removing || editor.offline)
               }
@@ -494,14 +495,19 @@ struct MemorySourceSheet: View {
       : String(localized: "What it is fed from is kept.")
   }
 
+  /// A group of memories outside the sources, by its first example: «Call summary: item 1».
+  static func groupTitle(_ n: MemorySource.Namespace) -> String {
+    n.examples.first.map { "«\($0)»" } ?? String(localized: "Memories from no source")
+  }
+
   static func namespaceDetail(_ n: MemorySource.Namespace) -> String? {
-    let parts = [n.examples.prefix(2).map { "«\($0)»" }.joined(separator: ", "), n.detail].filter { !$0.isEmpty }
+    let parts = [n.examples.dropFirst().prefix(2).map { "«\($0)»" }.joined(separator: ", "), PlainText.flow(n.detail)].filter { !$0.isEmpty }
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
   }
 
   private var removeTitle: String {
     guard let r = removing else { return "" }
-    return String(localized: "Remove \(r.episodes) episodes of \(r.name) from memory?")
+    return String(localized: "Remove \(r.episodes) memories of \(r.name)?")
   }
 
   private var removeMessage: String {
@@ -548,10 +554,11 @@ struct MemorySourceSheet: View {
   /// "daily at 13:00" as the server says it (nothing when there is no job).
   static func scheduled(_ s: String) -> String? { s.isEmpty ? nil : s.prefix(1).uppercased() + s.dropFirst() }
 
-  static func when(_ r: MemorySource.Run?) -> String {
-    guard let r else { return String(localized: "Not yet") }
-    if r.running { return String(localized: "Running now") }
-    return r.at.map { When.long($0) } ?? String(localized: "Not yet")
+  /// When it last ran; with no run yet, why: it is off, or its first run has not come.
+  static func when(_ r: MemorySource.Run?, on: Bool? = nil) -> String {
+    if let r, r.running { return String(localized: "Running now") }
+    if let at = r?.at { return When.long(at) }
+    return on == false ? String(localized: "Never: it is off") : String(localized: "Waiting for its first run")
   }
 
   static func failure(_ r: MemorySource.Run?) -> String? {

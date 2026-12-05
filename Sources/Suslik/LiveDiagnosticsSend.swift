@@ -21,7 +21,7 @@ enum LiveDiagnosticsSender {
       store.send(chatId: chat.id, text: "Live diagnostics from Suslik for Mac: sound devices, audio processes and taps of the last call (no sound, no transcript). For the developer; no answer needed.", files: [url])
       return .init(kind: .sent, text: String(localized: "Diagnostics sent to the chat “Live diagnostics”."))
     } catch {
-      return .init(kind: .failed, text: String(localized: "Could not send the diagnostics: \(error.localizedDescription)"))
+      return .init(kind: .failed, text: String(localized: "Could not send the diagnostics: \(PlainReason.of(error))"))
     }
   }
 }

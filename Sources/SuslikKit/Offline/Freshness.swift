@@ -224,7 +224,7 @@ public final class Freshness {
     let g = error as? GatewayError
     if let g, g.timedOut { return .timedOut(g.message) }
     if unreachable(error) { return .offline }
-    return .server(words?(error) ?? g?.message ?? error.localizedDescription)
+    return .server(words?(error) ?? PlainReason.of(error))
   }
 }
 

@@ -66,7 +66,7 @@ public struct GoogleSetupSheet: View {
       }
       if s == nil {
         if let p = flow.loadProblem {
-          Text(p.message).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+          Text(PlainText.flow(p.message)).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
         } else {
           HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(SecretsBadge.quietText) }
         }

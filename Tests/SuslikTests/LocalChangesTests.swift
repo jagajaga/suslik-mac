@@ -26,7 +26,7 @@ import SuslikKit
     #expect(LocalChangesRows.waitingLine(w, local) == "Update to v1.3.0 is waiting: Retry Gmail sync after a timeout conflicts with it")
     // A change the list does not have: its id.
     let unknown = UpdatesInfo.Local.Waiting(release: "v1.4.0", patch: "09-gone")
-    #expect(LocalChangesRows.waitingLine(unknown, local) == "Update to v1.4.0 is waiting: 09-gone conflicts with it")
+    #expect(LocalChangesRows.waitingLine(unknown, local) == "Update to v1.4.0 is waiting: one of your own changes conflicts with it")
     #expect(LocalChangesRows.dropQuestion(local.changes[0], w) == "Update to v1.3.0 without “Retry Gmail sync after a timeout”?")
   }
 }

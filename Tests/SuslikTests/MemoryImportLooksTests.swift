@@ -68,7 +68,7 @@ import Testing
     let live = try Self.text(.importingLive)
     let pass = 41 + (1_795_620_000 / 17) % 30
     #expect(live.liveShown && live.headline == "Importing your history into memory")
-    #expect(live.sendingNow == "Sending Telegram · \(pass) this pass · on Nov 19")
+    #expect(live.sendingNow == "Sending Telegram · \(pass) conversation-days in this round · on Nov 19")
     #expect(live.lastAddedAgo == "\(1_795_620_000 % 17) s ago")
     #expect(live.rate == "52 last hour · 12.5 day average")
     #expect(Self.plain(live.nextRunAt) == "5:00 PM")
@@ -83,7 +83,7 @@ import Testing
 
     // Importing, but nothing went in for three hours: no time left.
     let idle = try Self.text(.importingIdle)
-    #expect(idle.sendingNow == "Nothing is going into memory right now" && idle.lastAddedAgo == "3 h ago")
+    #expect(idle.sendingNow == "Nothing is going in right now: waiting for the next round" && idle.lastAddedAgo == "3 h ago")
     #expect(idle.progress == "3,400 of 12,000 conversation-days · about $172 more")
     #expect(idle.stalledWhy == nil)
 

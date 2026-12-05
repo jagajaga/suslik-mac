@@ -80,7 +80,7 @@ import Testing
     let old = try #require(try Self.neutral["garmin"])
     #expect(old.given == nil && old.feedState.feed == .waiting && old.feedState.on == true && old.feedState.unit == "item")
     #expect(old.feedState.why == old.behind?.text && old.feedState.fix == .feedNow)
-    #expect(try Self.neutral["calendar"]?.feedState.feed == .direct && Self.neutral["other"]?.feedState.feed == .onSave)
+    #expect(try Self.neutral["calendar"]?.feedState.feed == .direct && Self.neutral["other"]?.feedState.feed == .upload)
     #expect(try Self.neutral["whatsapp"]?.feedState.feed == .behind && Self.neutral["telegram"]?.feedState.feed == .current)
   }
 

@@ -17,7 +17,7 @@ struct SkillView: View {
       VStack(alignment: .leading, spacing: 14) {
         if let p = page {
           VStack(alignment: .leading, spacing: 4) {
-            Text("Learned skill" + (p.archived ? " · archived" : "")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(p.archived ? String(localized: "Learned skill · archived") : String(localized: "Learned skill")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(p.heading).font(.title3.weight(.semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             Text(meta(p)).font(.caption).foregroundStyle(.secondary)
           }
@@ -58,12 +58,12 @@ struct SkillView: View {
       Text(l.text).fontWeight(l.heading ? .semibold : .regular)
         .padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 3).fill(Color.green.opacity(0.18)))
-        .accessibilityLabel("Added: \(l.text)")
+        .accessibilityLabel(String(localized: "Added: \(l.text)"))
     case .removed:
       Text(l.text).strikethrough().foregroundStyle(.secondary).fontWeight(l.heading ? .semibold : .regular)
         .padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 3).fill(Color.red.opacity(0.10)))
-        .accessibilityLabel("Removed: \(l.text)")
+        .accessibilityLabel(String(localized: "Removed: \(l.text)"))
     case .same:
       Text(l.text).fontWeight(l.heading ? .semibold : .regular).foregroundStyle(.secondary).padding(.horizontal, 4)
     }
@@ -71,10 +71,9 @@ struct SkillView: View {
 
   private func meta(_ p: SkillPage) -> String {
     var parts: [String] = []
-    if p.heading != p.name { parts.append(p.name) }
-    if p.archived { parts.append("Archived") }
-    if p.updatedAt > 0 { parts.append("Updated " + When.long(Date(timeIntervalSince1970: p.updatedAt / 1000))) }
-    if p.versions > 1 { parts.append("\(p.versions) versions") }
+    // Its file name (p.name) is the server's, not his: the heading names it.
+    if p.updatedAt > 0 { parts.append(String(localized: "Updated \(When.long(Date(timeIntervalSince1970: p.updatedAt / 1000)))")) }
+    if p.versions > 1 { parts.append(String(localized: "\(p.versions) versions")) }
     return parts.joined(separator: " · ")
   }
 
@@ -116,7 +115,7 @@ struct ChatContextBar: View {
       bar {
         Menu {
           ForEach(chat.sourceChatIds, id: \.self) { id in
-            Button(store.chat(id)?.displayTitle ?? "Chat \(id)") { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)") }
+            Button(store.chat(id)?.displayTitle ?? String(localized: "A chat no longer here")) { NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)") }
               .disabled(store.chat(id) == nil)
           }
         } label: { title(String(localized: "From \(chat.sourceChatIds.count) chats"), "bubble.left.and.bubble.right") }

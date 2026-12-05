@@ -108,6 +108,6 @@ struct MemoryScreen: View {
     setup = (try? await store.backend.memorySources()) ?? setup
     do { health = try await store.backend.graphHealth(); healthProblem = nil }
     catch let e as GatewayError where [403, 404, 501].contains(e.status) { healthProblem = String(localized: "Data health is not on for this account.") }
-    catch { if health == nil { healthProblem = (error as? GatewayError)?.message ?? error.localizedDescription } }
+    catch { if health == nil { healthProblem = PlainReason.of(error) } }
   }
 }

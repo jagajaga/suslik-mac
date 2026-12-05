@@ -310,7 +310,7 @@ enum ChatTools {
   static func fail(_ title: String, _ error: Error) {
     let a = NSAlert()
     a.messageText = title
-    a.informativeText = (error as? GatewayError)?.message ?? error.localizedDescription
+    a.informativeText = PlainReason.of(error)
     a.alertStyle = .warning
     a.runModal()
   }

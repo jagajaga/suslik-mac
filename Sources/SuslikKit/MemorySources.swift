@@ -187,9 +187,10 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
                           runningSince: s.memory?.lastRun?.running == true ? s.memory?.lastRun?.at : s.actions[.feedNow].flatMap { $0.state == .running ? ($0.started ?? $0.at) : nil })
       func set(_ f: Feed, _ why: String? = nil, _ fix: Behind.Fix? = nil, _ label: String = "") { out.feed = f; out.why = why; out.fix = fix; out.fixLabel = label }
       let b = s.behind
-      if s.kind == .other { set(.onSave) }
+      // Imported once and not updated automatically (the graph's `manual`), but Suslik's own chats, added as written.
+      if s.kind == .other { set(.upload) }
       else if s.memory == nil || s.kind == .direct { set(.direct) }
-      else if s.memory?.on == nil { set(s.upload != nil ? (s.episodes == 0 ? .upload : .current) : .onSave) }
+      else if s.memory?.on == nil { set(s.id == "assistant" ? .onSave : .upload) }
       else if s.memory?.on == false || s.status == "off" { set(.off, b?.text, b?.fix, b?.fixLabel ?? "") }
       else if out.runningSince != nil { set(.running) }
       else if s.memory?.lastRun?.failed == true { set(.failed, b?.text, b?.fix, b?.fixLabel ?? "") }
@@ -619,7 +620,7 @@ public final class MemorySourceCache {
       } catch {
         // Refused (a source that no longer offers it, an action whose switch is off): dropped, its words kept.
         drop(p)
-        refused[p.source] = (error as? GatewayError)?.message ?? error.localizedDescription
+        refused[p.source] = PlainReason.of(error)
       }
     }
   }
@@ -757,5 +758,5 @@ public final class MemorySourceEditor {
     failure = nil
   }
 
-  static func words(_ e: Error) -> String { (e as? GatewayError)?.message ?? e.localizedDescription }
+  static func words(_ e: Error) -> String { PlainReason.of(e) }
 }

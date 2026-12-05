@@ -69,7 +69,7 @@ final class SetupDoneState {
       let fresh = try await mint()
       code = fresh.code; expires = fresh.expires
     } catch {
-      mintError = (error as? GatewayError)?.message ?? error.localizedDescription
+      mintError = PlainReason.of(error)
     }
   }
 

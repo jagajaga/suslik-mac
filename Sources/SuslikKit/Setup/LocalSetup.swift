@@ -476,7 +476,7 @@ public enum BrowserReason: Sendable, Equatable {
     }) else { return false }
     guard await step("boot", { try await vm.start() }) else { return false }
     guard await step("docker", {
-      try await self.script(VMScripts.prepare, failure: String(localized: "Docker could not be prepared in the Linux system."))
+      try await self.script(VMScripts.prepare, failure: String(localized: "The Linux system could not be prepared."))
     }) else { return false }
     let authKey = tailscaleAuthKey, hostname = self.hostname
     guard await step("certificate", {
@@ -737,7 +737,7 @@ public enum BrowserReason: Sendable, Equatable {
     case RuntimeError.hashMismatch(let n): return String(localized: "The download of \(n) did not match its pinned checksum.")
     case RuntimeError.extractFailed(let n): return String(localized: "The download of \(n) could not be unpacked.")
     case RuntimeError.missing(let n): return String(localized: "The download did not contain \(n).")
-    case let u as URLError: return String(localized: "The download failed: \(u.localizedDescription)")
+    case let u as URLError: return String(localized: "The download failed: \(PlainReason.network(u))")
     default: return String(localized: "Something went wrong (\(String(describing: type(of: e)))).")
     }
   }

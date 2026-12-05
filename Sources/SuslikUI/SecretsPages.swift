@@ -344,13 +344,13 @@ struct SecretsApprovalsPage: View {
         ForEach(sa.grants) { g in
           SecretsActionRow {
             VStack(alignment: .leading, spacing: 1) {
-              Text(g.kind).font(.body.monospaced())
+              Text(SecretsApprovalsPage.grant(g.kind))
               Text(g.created.map { String(localized: "used \(g.uses)× · since \(day($0))") } ?? String(localized: "used \(g.uses)×"))
                 .font(.caption).quietWords()
             }
           } actions: {
             Button("Revoke…") {
-              confirm = SecretsConfirm(title: String(localized: "Revoke “\(g.kind)”?"),
+              confirm = SecretsConfirm(title: String(localized: "Stop Always Allowing “\(SecretsApprovalsPage.grant(g.kind))”?"),
                                        message: String(localized: "The assistant asks you again for this kind of change."),
                                        button: String(localized: "Revoke")) {
                 Task { await model.send(SecretChange("grant.revoke", ["grant": g.id], reason: String(localized: "revoke the permission \(g.kind)"))) }
@@ -453,12 +453,28 @@ private struct PendingSection: View {
 }
 
 extension SecretsApprovalsPage {
-  /// "Expires in 47 min · id 5e7f0000…"
+  /// "Expires in 47 min"; "Waits for you" when it has no end (its id is the server's, not his).
   static func expiry(_ p: SelfAdminView.Pending) -> String {
-    let id = String(p.id.prefix(12))
-    guard let e = p.expires else { return String(localized: "id \(id)") }
+    guard let e = p.expires else { return String(localized: "Waits for you") }
     let min = max(0, Int((e - Date().timeIntervalSince1970) / 60))
-    return min >= 60 ? String(localized: "Expires in \(min / 60) h · id \(id)") : String(localized: "Expires in \(min) min · id \(id)")
+    return min >= 60 ? String(localized: "Expires in \(min / 60) h") : String(localized: "Expires in \(min) min")
+  }
+
+  /// What an "always allow" covers, in words: "Restart graph tools", never "module.restart:graph-tools".
+  static func grant(_ kind: String) -> String {
+    let parts = kind.split(separator: ":", maxSplits: 1).map(String.init)
+    let verb = parts.first ?? kind
+    let thing = parts.count > 1 ? parts[1].replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ") : ""
+    return switch verb {
+    case "job.run": String(localized: "Run “\(thing)” now")
+    case "restart", "service.restart", "module.restart": String(localized: "Restart \(thing)")
+    case "module.recreate": String(localized: "Rebuild \(thing)")
+    case "module.set", "module.switch": String(localized: "Turn \(thing) on or off")
+    case "skill.set": String(localized: "Turn the skill “\(thing)” on or off")
+    case "setting.set": String(localized: "Change the setting “\(thing)”")
+    case "login": String(localized: "Log in to \(parts.count > 1 ? parts[1] : thing)")
+    default: thing.isEmpty ? String(localized: "One kind of change") : String(localized: "Changes to \(thing)")
+    }
   }
 }
 

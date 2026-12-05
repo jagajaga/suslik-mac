@@ -40,7 +40,7 @@ public struct ConnectProgress: View {
       } else if let login, login.state == .failed {
         SecretsBadge(text: String(localized: "Not connected"), tone: .bad)
         if !login.message.isEmpty {
-          Text(login.message).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          Text(PlainText.flow(login.message)).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             .contrastProbe("failure")
         }
       } else if login?.state == .cancelled {

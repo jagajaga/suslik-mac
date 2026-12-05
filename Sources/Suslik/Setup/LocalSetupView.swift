@@ -65,7 +65,7 @@ struct LocalSetupView: View {
           do {
             let gone = try await setup.remove()
             LocalLifecycle.shared.removed(); model.signOut(ifOn: gone); consented = false
-          } catch { removeError = error.localizedDescription }
+          } catch { removeError = PlainReason.of(error) }
         }
       }
     } message: {
@@ -98,16 +98,16 @@ enum SetupText {
 
   static func title(_ id: String) -> String {
     switch id {
-    case "runtime": String(localized: "Container runtime")
+    case "runtime": String(localized: "Download the Linux system")
     case "boot": String(localized: "Start Suslik's Linux system")
-    case "docker": String(localized: "Prepare Docker")
+    case "docker": String(localized: "Prepare the Linux system")
     case "certificate": String(localized: "Secure public address")
     case "fetch": String(localized: "Download Suslik")
     case "install": String(localized: "Install")
     case "database": String(localized: "Database")
     case "assistant": String(localized: "Assistant")
     case "suslik": String(localized: "Suslik server")
-    default: id
+    default: String(localized: "A setup step")
     }
   }
 }
@@ -198,7 +198,7 @@ struct SetupConsentView: View {
       Text("Before Suslik downloads anything").font(.title2.weight(.semibold))
       SetupCard {
         let mb = SetupText.downloadMB()
-        Text("Suslik needs a small Linux system to run in. It will download Colima, an open-source container runtime (about \(mb) MB), and a Linux image (about 300 MB) into Application Support and a hidden .suslik folder in your home folder, and use up to 4 GB of memory and up to 60 GB of disk as it grows. Nothing is installed system-wide and no administrator password is needed.")
+        Text("Suslik needs a small Linux system to run in. It will download Colima, the open-source tool that runs it (about \(mb) MB), and a Linux image (about 300 MB) into Application Support and a hidden .suslik folder in your home folder, and use up to 4 GB of memory and up to 60 GB of disk as it grows. Nothing is installed system-wide and no administrator password is needed.")
           .fixedSize(horizontal: false, vertical: true)
         if !check.found.isEmpty {
           let names = check.found.formatted(.list(type: .and))
@@ -309,7 +309,7 @@ struct SetupProgressView: View {
         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
     }
     if !f.logTail.isEmpty {
-      SetupCard(title: String(localized: "The last lines of the log")) {
+      SetupCard(title: String(localized: "Details for support")) {
         ScrollView {
           Text(f.logTail).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)

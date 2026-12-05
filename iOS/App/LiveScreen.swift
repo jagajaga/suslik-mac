@@ -365,7 +365,7 @@ final class PhoneLive {
       }
     }
     if let u = e as? URLError, u.code == .badServerResponse { return String(localized: "Your server has no live assistant yet.") }
-    return e.localizedDescription
+    return PlainReason.of(e)
   }
 
   /// "12:34" (or "1:02:05") from seconds.

@@ -103,7 +103,7 @@ final class PhoneModel: SignInModel {
       SessionStore.save(s)
       open(s, backend: Self.gateway(s), persist: true)
     } catch {
-      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+      self.error = PlainReason.of(error)
     }
   }
 
@@ -128,7 +128,7 @@ final class PhoneModel: SignInModel {
     } catch PairError.tooManyTries(let seconds) {
       error = String(localized: "Too many tries. Wait \(max(1, seconds / 60)) minutes and try again.")
     } catch {
-      self.error = (error as? GatewayError)?.message ?? error.localizedDescription
+      self.error = PlainReason.of(error)
     }
   }
 
@@ -197,7 +197,7 @@ final class PhoneModel: SignInModel {
         switch NoteFailure.of(error, target: target) {
         case .fileGone(let name): openProblem = String(localized: "\(name) is no longer in the assistant's workspace. Ask Suslik to send it again.")
         case .workspaceUnavailable: openProblem = String(localized: "This server can't open assistant files yet.")
-        case .other: openProblem = (error as? GatewayError)?.message ?? error.localizedDescription
+        case .other: openProblem = PlainReason.of(error)
         }
       }
     }

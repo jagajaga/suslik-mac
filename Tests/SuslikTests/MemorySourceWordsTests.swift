@@ -72,7 +72,9 @@ import Testing
     #expect(HealthWords.status("stale").text == "Behind")
     #expect(HealthWords.status("waiting").text == "Not in memory yet")
     #expect(HealthWords.status("off").text == "Off")
-    #expect(HealthWords.status("manual").text == HealthWords.feed(.onSave).text, "one word for it, whichever field says it")
+    // The graph's `manual`: imported once by hand, the same words as the state's (Android's too).
+    #expect(HealthWords.status("manual").text == "Imported once · not updated automatically")
+    #expect(HealthWords.status("manual", id: "assistant").text == HealthWords.feed(.onSave).text)
     #expect(HealthWords.status("outside").text == "Read directly")
     #expect(HealthWords.status("stale", inGraph: false).text == "Not in memory yet")
     // A word this app does not know yet is never "Up to date".
@@ -81,9 +83,13 @@ import Testing
       #expect(MemorySourceSheet.badge(s).text == HealthWords.status(s).text, "\(s)")
       #expect(!["As written", "Manual", "Not in the graph yet"].contains(HealthWords.status(s).text))
     }
-    #expect(HealthWords.source("other") == "Other memory")
+    #expect(HealthWords.source("other") == "Everything else in memory")
     // The memory state's words: never the graph's "manual", never "As written".
-    #expect(HealthWords.feed(.waiting).text == "Not in memory yet" && HealthWords.feed(.onSave).text == "Added as written")
+    #expect(HealthWords.feed(.waiting).text == "Not in memory yet" && HealthWords.feed(.onSave).text == "Added as you chat · always up to date")
+    #expect(HealthWords.feed(.upload).text == "Imported once · not updated automatically")
+    for f: MemorySource.FeedState.Feed in [.off, .waiting, .running, .current, .behind, .failed, .upload, .onSave, .direct] {
+      #expect(!["As written", "Added as written", "Manual", "No schedule"].contains(HealthWords.feed(f).text), "\(f)")
+    }
     #expect(HealthWords.count(3, "day") == "3 days" && HealthWords.count(2, "conversation") == "2 conversations")
     // The sheet's "why" for each state, and none where there is nothing to explain.
     typealias F = MemorySource.FeedState

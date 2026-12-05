@@ -496,7 +496,7 @@ struct ConnectDeviceSheet: View {
 
   private func load() async {
     error = nil
-    do { code = try await mint() } catch { self.error = (error as? GatewayError)?.message ?? error.localizedDescription }
+    do { code = try await mint() } catch { self.error = PlainReason.of(error) }
   }
 }
 
@@ -697,7 +697,9 @@ private struct AdvancedSettings: View {
       Section {
         if let report {
           LabeledContent("Notifications allowed", value: report.notificationsPermission ? String(localized: "Yes") : String(localized: "No"))
-          LabeledContent("Replies arrive", value: String(localized: "Over the live connection"))
+          // The Mac has no push: replies come over the live connection, which is up or not right now.
+          LabeledContent("Replies arrive", value: model.store?.live == true ? String(localized: "Over the live connection, connected now")
+                         : String(localized: "Over the live connection, not connected now: they come when it reconnects"))
           LabeledContent("Cache", value: ByteCountFormatter.string(fromByteCount: cacheBytes(report), countStyle: .file))
         }
         HStack {

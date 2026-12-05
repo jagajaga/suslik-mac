@@ -1016,7 +1016,7 @@ struct GraphProblemView: View {
       }
       .padding(24)
     case .restarting:
-      retry("The graph is restarting", "Try again in a few minutes.", "arrow.clockwise.circle")
+      retry("Memory is restarting", "Try again in a few minutes.", "arrow.clockwise.circle")
     case .failed(let m):
       retry("Can't draw this graph", m, "exclamationmark.triangle")
     case .offline(let m):

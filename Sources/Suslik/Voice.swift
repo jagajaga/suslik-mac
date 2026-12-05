@@ -45,7 +45,7 @@ final class VoiceRecorder: NSObject {
       timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
         MainActor.assumeIsolated { VoiceRecorder.shared.tick() }
       }
-    } catch { self.error = error.localizedDescription }
+    } catch { self.error = PlainReason.of(error) }
   }
 
   private func tick() {
@@ -78,7 +78,7 @@ final class VoiceRecorder: NSObject {
       _ = try await Task.detached { try OggOpus.encode(from: pcm, to: out) }.value
       return out
     } catch {
-      self.error = "Could not make the voice message: \(error.localizedDescription)"
+      self.error = String(localized: "Could not make the voice message: \(PlainReason.of(error))")
       return nil
     }
   }

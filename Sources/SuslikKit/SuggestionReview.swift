@@ -162,7 +162,7 @@ extension Store {
       similarSearch?.state = .found(hits.reduce(0) { $0 + $1.chatIds.count })
       return hits.map(\.id)
     } catch {
-      similarSearch?.state = .failed((error as? GatewayError)?.message ?? error.localizedDescription)
+      similarSearch?.state = .failed(PlainReason.of(error))
       return []
     }
   }

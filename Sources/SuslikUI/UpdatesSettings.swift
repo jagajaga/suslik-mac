@@ -73,7 +73,7 @@ public struct UpdatesSettings: View {
   private func load() async {
     if case .failed = phase { phase = .loading }
     do { phase = .loaded(try await backend.updates()) }
-    catch { phase = .failed((error as? GatewayError)?.message ?? error.localizedDescription) }
+    catch { phase = .failed(PlainReason.of(error)) }
   }
 
   // MARK: Server
@@ -108,7 +108,8 @@ public struct UpdatesSettings: View {
 
   private func running(_ s: UpdatesInfo.Server) -> String {
     if s.running == "untagged" {
-      return s.commit.map { String(localized: "Running a development build (\($0))") } ?? String(localized: "Running a development build")
+      // Its commit is a developer's word, not his.
+      return String(localized: "Running a development build")
     }
     return String(localized: "Running \(s.running)")
   }
@@ -131,7 +132,7 @@ public struct UpdatesSettings: View {
         : String(localized: "checked \(When.relative(d, now: now))")
     }
     switch s.state {
-    case .neverChecked: return String(localized: "Your server checks for new releases once a day. It hasn't checked yet.")
+    case .neverChecked: return String(localized: "Your server checks for new releases of itself once a day. It hasn't checked yet.")
     case .checkFailed:
       let last = checked.map { String(localized: "Last \($0).") } ?? ""
       return [String(localized: "Your server couldn't reach the list of releases."), last].filter { !$0.isEmpty }.joined(separator: " ")
@@ -211,6 +212,10 @@ public struct UpdatesSettings: View {
       }
     } header: {
       Text("This App")
+    } footer: {
+      // The truth of where builds come from (app-releases.js): GitHub, through his server, looked for every few minutes.
+      Text("New versions of the apps are published on GitHub. Your server looks for them every few minutes and passes them on.")
+        .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
     }
   }
 
@@ -355,7 +360,7 @@ struct LocalChangesRows: View {
       EmptyView()
     } below: {
       if !c.reason.isEmpty {
-        Text(verbatim: c.reason).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: PlainText.flow(c.reason)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("updates local \(c.id) reason")
       }
       if canAct {
@@ -393,7 +398,7 @@ struct LocalChangesRows: View {
       if action == .rework { reworking.insert(c.id) }
       await reload()
     } catch {
-      problem = (error as? GatewayError)?.message ?? error.localizedDescription
+      problem = PlainReason.of(error)
     }
   }
 
@@ -409,9 +414,9 @@ struct LocalChangesRows: View {
     }
   }
 
-  /// "Update to v1.4.0 is waiting: Retry Gmail sync conflicts with it" (the change's id when the list lacks it).
+  /// "Update to v1.4.0 is waiting: Retry Gmail sync conflicts with it" ("one of your own changes" when the list lacks it).
   static func waitingLine(_ w: UpdatesInfo.Local.Waiting, _ local: UpdatesInfo.Local) -> String {
-    let title = local.changes.first { $0.id == w.patch }?.title ?? w.patch
+    let title = local.changes.first { $0.id == w.patch }?.title ?? String(localized: "one of your own changes")
     return String(localized: "Update to \(w.release) is waiting: \(title) conflicts with it")
   }
 

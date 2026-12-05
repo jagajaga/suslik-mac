@@ -192,7 +192,7 @@ public struct TidySheet: View {
         done(job)
       } else {
         if !g.reason.isEmpty {
-          Text(g.reason).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Text(PlainText.flow(g.reason)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if starting || g.job?.isActive == true {
           HStack(spacing: 8) {

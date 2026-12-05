@@ -157,11 +157,11 @@ public struct ConnectionRow: View {
       actions.disabled(!model.known || model.offline)
     } below: {
       if !c.blurb.isEmpty {
-        Text(c.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+        Text(PlainText.flow(c.blurb)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("\(c.id) blurb")
       }
       if ConnectionRow.showsDetail(c) {
-        Text(c.detail).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
+        Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
           .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(c.id) detail")
       }
       // Telegram, WhatsApp: the history import's state, and the server's words about it.
@@ -172,7 +172,7 @@ public struct ConnectionRow: View {
         }
         // The server's line, unless it only repeats the badge ("Importing").
         if h.state == .failed || h.state == .importing, !h.message.isEmpty, h.message != HistoryBadge.badge(h).text {
-          Text(h.message).font(.caption).foregroundStyle(h.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
+          Text(PlainText.flow(h.message)).font(.caption).foregroundStyle(h.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
             .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) history message")
         }
       }

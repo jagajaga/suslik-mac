@@ -535,7 +535,7 @@ public enum SecretsProblem: Hashable, Sendable {
   case failed(String)
 
   public init(_ e: Error) {
-    guard let g = e as? GatewayError else { self = .failed(e.localizedDescription); return }
+    guard let g = e as? GatewayError else { self = .failed(PlainReason.of(e)); return }
     let body = g.body.flatMap { try? J.parse($0) }
     let code = body?["code"].str ?? ""
     let m = g.message

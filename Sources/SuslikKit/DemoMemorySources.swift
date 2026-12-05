@@ -1014,7 +1014,7 @@ public struct DemoMemorySources: Sendable {
   },
   {
    "id": "other",
-   "label": "Other memory",
+   "label": "Everything else in memory",
    "kind": "other",
    "status": "manual",
    "how": "",

@@ -9,7 +9,7 @@ import json, os, sys
 
 # English singulars for the plural keys ("1 message", not "1 messages").
 EN_ONE = {
- "%lld episodes in memory": "%lld episode in memory",
+ "%lld days in memory": "%lld day in memory",
  "%lld days imported": "%lld day imported", "%lld days ready": "%lld day ready",
  "%lld days are fetched and ready. Importing them uses your import cap; nothing is spent until you import.": "%lld day is fetched and ready. Importing it uses your import cap; nothing is spent until you import.",
  "Off: %lld entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on.": "Off: %lld entry is fetched and ready to import. Nothing is imported, or spent, until you turn it on.",
@@ -26,7 +26,7 @@ EN_ONE = {
  "%lld people named in the same meetings or facts, not contacts": "%lld person named in the same meetings or facts, not a contact",
  "Meetings of the Last %lld Days": "Meetings of the Last %lld Day", "Last %lld days": "Last %lld day", "%lld days": "%lld day", "%lld local changes": "%lld local change",
  "%lld circles": "%lld circle", "%lld people": "%lld person", "%lld ties": "%lld tie", "%lld topics": "%lld topic", "%lld facts": "%lld fact",
- "%lld episodes": "%lld episode", "%lld conversations": "%lld conversation", "%lld threads": "%lld thread", "%lld items": "%lld item", "%lld issues": "%lld issue", "%lld mutual contacts": "%lld mutual contact",
+ "%lld conversations": "%lld conversation", "%lld threads": "%lld thread", "%lld items": "%lld item", "%lld issues": "%lld issue", "%lld mutual contacts": "%lld mutual contact",
  "%lld new this week": "%lld new this week", "%lld active days in the last two weeks": "%lld active day in the last two weeks",
  "in %lld meetings": "in %lld meeting", "named together in %lld meetings": "named together in %lld meeting",
  "Links %lld circles": "Links %lld circle", "No meetings in the last %lld days": "No meetings in the last %lld day",
@@ -57,8 +57,8 @@ EN_ONE = {
  "Save %lld Summaries…": "Save %lld Summary…", "Share %lld Meetings": "Share %lld Meeting", "Share %lld Meetings…": "Share %lld Meeting…",
  "Through %lld people": "Through %lld person",
  "A circle's name is at most %lld characters.": "A circle's name is at most %lld character.", "At most %lld characters.": "At most %lld character.",
- "%lld steps": "%lld step", "%lld rows": "%lld row", "%lld lines": "%lld line", "%lld lines added": "%lld line added",
- "%lld conversation-days imported": "%lld conversation-day imported", "about %lld hours left": "about %lld hour left",
+ "%lld steps": "%lld step", "%lld versions": "%lld version", "%lld rows": "%lld row", "%lld lines": "%lld line", "%lld lines added": "%lld line added",
+ "%lld conversation-days imported": "%lld conversation-day imported", "%lld conversation-days in this round": "%lld conversation-day in this round", "about %lld hours left": "about %lld hour left",
  "about %lld days left": "about %lld day left", "about %lld weeks left": "about %lld week left",
  "about %lld months left": "about %lld month left", "about %lld years left": "about %lld year left",
  "Tidy up · %lld groups of similar chats": "Tidy up · %lld group of similar chats", "%lld groups": "%lld group",
@@ -70,8 +70,8 @@ def en(one, other): return {"one": one, "other": other}
 SUBS = {
  "The first %lld of %lld rows. Open in… shows them all.": {
    "en": ("The first %1$lld of %#@rows@. Open in… shows them all.", {"rows": (2, en("%arg row", "%arg rows"))})},
- "Remove %lld episodes of %@ from memory?": {
-   "en": ("Remove %#@episodes@ of %2$@ from memory?", {"episodes": (1, en("%arg episode", "%arg episodes"))})},
+ "Remove %lld memories of %@?": {
+   "en": ("Remove %#@memories@ of %2$@?", {"memories": (1, en("%arg memory", "%arg memories"))})},
  "%@ backup is %lld days behind": {
    "en": ("%1$@ backup is %#@days@", {"days": (2, en("%arg day behind", "%arg days behind"))})},
  "%@ memory is %lld days behind": {

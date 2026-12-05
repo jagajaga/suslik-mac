@@ -207,7 +207,7 @@ public final class Store {
     } catch {
       // Offline with chats to show: the indicator says so; no error on top of it.
       let g = error as? GatewayError
-      if !(g?.isNetwork ?? false) || (chats.isEmpty && archived.isEmpty) { lastError = g?.message ?? error.localizedDescription }
+      if !(g?.isNetwork ?? false) || (chats.isEmpty && archived.isEmpty) { lastError = PlainReason.of(error) }
       throw error
     }
   }
@@ -429,7 +429,7 @@ public final class Store {
           let page = try await backend.messages(chatId: chatId, before: nil, limit: 50)
           messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
           hasOlder[chatId] = page.hasMore
-        } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+        } catch { lastError = PlainReason.of(error) }
       }
       let last = messages[chatId]?.last(where: { $0.id > 0 })?.id ?? 0
       if shown < last {
@@ -450,7 +450,7 @@ public final class Store {
         let page = try await backend.messages(chatId: chatId, before: nil, limit: 50)
         messages[chatId] = Merge.apply(page.messages, to: messages[chatId] ?? [])
         hasOlder[chatId] = page.hasMore
-      } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+      } catch { lastError = PlainReason.of(error) }
     } else {
       await recheck(chatId)
     }
@@ -511,7 +511,7 @@ public final class Store {
       let w = try await backend.cancelBackground(id: id)
       merge([w])
       return nil
-    } catch { return (error as? GatewayError)?.message ?? error.localizedDescription }
+    } catch { return PlainReason.of(error) }
   }
 
   /// "Mark as Read" from a notification: read up to [messageId] (or the chat's last message) without opening it.
@@ -582,7 +582,7 @@ public final class Store {
       messages[c.id] = []
       if let folder, let i = folders.firstIndex(where: { $0.id == folder.id }), !folders[i].chatIds.contains(c.id) { folders[i].chatIds.append(c.id) }
       return c
-    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
+    } catch { lastError = PlainReason.of(error); return nil }
   }
 
   // MARK: folders (optimistic: the sidebar changes at once, and goes back to the server's state if it says no)
@@ -602,7 +602,7 @@ public final class Store {
     let before = (folders, suggestions)
     change()
     do { try await call(); return true } catch {
-      folderError = (error as? GatewayError)?.message ?? error.localizedDescription
+      folderError = PlainReason.of(error)
       if let v = try? await backend.folders() { apply(.folders(v)) } else { (folders, suggestions) = before }
       return false
     }
@@ -939,7 +939,7 @@ public final class Store {
       // Answered first somewhere else (another device, Telegram): show the card as it is now.
       await reload(chatId)
       return nil
-    } catch { return (error as? GatewayError)?.message ?? error.localizedDescription }
+    } catch { return PlainReason.of(error) }
   }
 
   /// The chat's newest page again, merged over what is held.
@@ -951,7 +951,7 @@ public final class Store {
 
   public func loadFavourites() async {
     do { favourites = withPendingStars(try await backend.favourites(limit: 200)) }
-    catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription }
+    catch { lastError = PlainReason.of(error) }
   }
 
   /// Sends a copy of a message (its text and files) to other chats, through the outbox like any send.
@@ -980,7 +980,7 @@ public final class Store {
       let c = try await backend.mergeChats(chatIds, clientKey: key)
       apply(.chat(c))
       return c
-    } catch { lastError = (error as? GatewayError)?.message ?? error.localizedDescription; return nil }
+    } catch { lastError = PlainReason.of(error); return nil }
   }
 
   // feature: chat.edit_last

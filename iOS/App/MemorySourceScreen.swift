@@ -39,7 +39,7 @@ struct MemorySourceScreen: View {
       editor = e
       await e.follow()
     } catch {
-      problem = (error as? GatewayError)?.message ?? error.localizedDescription
+      problem = PlainReason.of(error)
     }
   }
 

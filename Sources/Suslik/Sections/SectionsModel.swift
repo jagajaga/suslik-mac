@@ -102,7 +102,7 @@ final class Sections {
       if g.status == 501 || g.status == 503 { return String(localized: "This is not set up on the server.") }
       return g.message
     }
-    return e.localizedDescription
+    return PlainReason.of(e)
   }
 
   // MARK: inbox

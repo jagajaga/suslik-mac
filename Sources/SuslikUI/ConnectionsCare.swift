@@ -49,8 +49,10 @@ struct ModuleCareSections: View {
 
   @ViewBuilder private func usage(_ u: ModuleCare.Usage) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(verbatim: u.container).font(.callout.monospaced()).foregroundStyle(SecretsBadge.quietText).textSelection(.enabled)
-        .contrastProbe("care container")
+      // Its part's name only when it has several, and as words ("web", not "cx-example-web-1").
+      if care.usage.count > 1 {
+        Text(verbatim: Self.part(u.container)).font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("care container")
+      }
       Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 6) {
         if let p = u.pids {
           row(String(localized: "Processes"), Self.pids(p, u.pidsLimit), start: u.pidsAtStart.map { String(localized: "was \($0) at start") }, high: u.pidsHigh)
@@ -106,7 +108,7 @@ struct ModuleCareSections: View {
   private func event(_ e: ModuleCare.Event) -> some View {
     VStack(alignment: .leading, spacing: 1) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(verbatim: e.event).font(.callout).fixedSize(horizontal: false, vertical: true).contrastProbe("care event")
+        Text(verbatim: Self.event(e.event)).font(.callout).fixedSize(horizontal: false, vertical: true).contrastProbe("care event")
         Spacer(minLength: 8)
         if let at = e.at {
           Text(Self.when(at)).font(.caption.monospacedDigit()).foregroundStyle(SecretsBadge.quietText).lineLimit(1).contrastProbe("care event when")
@@ -123,12 +125,40 @@ struct ModuleCareSections: View {
 
   /// "memory 512 → 1024 MB (owner approved)": why, then who when the server names someone; as the server words it.
   static func detail(_ e: ModuleCare.Event) -> String {
-    switch (e.why.isEmpty, e.by.isEmpty) {
-    case (false, false): "\(e.why) (\(e.by))"
-    case (false, true): e.why
-    case (true, false): e.by
+    let why = PlainText.flow(e.why), by = Self.by(e.by)
+    return switch (why.isEmpty, by.isEmpty) {
+    case (false, false): "\(why) (\(by))"
+    case (false, true): why
+    case (true, false): by
     case (true, true): ""
     }
+  }
+
+  /// The server's short event names in words ("restarted" → "Restarted"); a sentence it wrote is kept as it is.
+  static func event(_ e: String) -> String {
+    switch e {
+    case "restarted": String(localized: "Restarted")
+    case "restart failed": String(localized: "Could not restart")
+    case "recreated": String(localized: "Rebuilt")
+    default: e.prefix(1).uppercased() + e.dropFirst()
+    }
+  }
+
+  /// Who did it: the automatic check is "automatically", never its program's name.
+  static func by(_ b: String) -> String {
+    switch b {
+    case "liveness", "modcare", "doctor": String(localized: "automatically")
+    default: b
+    }
+  }
+
+  /// A container's name as the part of the module it is: "cx-example-web-1" → "web".
+  static func part(_ container: String) -> String {
+    var words = container.split(whereSeparator: { "-_".contains($0) }).map(String.init)
+    if words.first == "cx" || words.first == "suslik" { words.removeFirst() }
+    if words.count > 1, Int(words.last ?? "") != nil { words.removeLast() }
+    if words.count > 1 { words.removeFirst() }
+    return words.joined(separator: " ")
   }
 
   static func when(_ at: TimeInterval) -> String {

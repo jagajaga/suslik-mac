@@ -165,7 +165,7 @@ public struct MemoryImportText {
     case .stalled: status.stalledSince.map { String(localized: "Stalled since \(since($0))", bundle: b, locale: l) }
       ?? String(localized: "Stalled", bundle: b, locale: l)
     case .done: String(localized: "Your history is in memory", bundle: b, locale: l)
-    case .off: String(localized: "The memory graph is off", bundle: b, locale: l)
+    case .off: String(localized: "Memory is off", bundle: b, locale: l)
     }
   }
 
@@ -235,22 +235,30 @@ public struct MemoryImportText {
     return String(localized: "Nothing has gone into memory since then; Suslik tries again at its next run.", bundle: b, locale: l)
   }
 
-  /// "Sending Telegram · 41 this pass · on Nov 26", or that nothing goes in right now.
+  /// "Sending Telegram · 41 conversation-days in this round · on Nov 26", or why nothing goes in right now.
   public var sendingNow: String {
     let sending = status.live?.sending ?? []
-    guard !sending.isEmpty else { return String(localized: "Nothing is going into memory right now", bundle: b, locale: l) }
+    guard !sending.isEmpty else {
+      return switch status.state {
+      case .off: String(localized: "Memory is off, so nothing goes in", bundle: b, locale: l)
+      case .paused: String(localized: "Paused, so nothing goes in until it resumes", bundle: b, locale: l)
+      case .done: String(localized: "Everything so far is in; new days go in as they come", bundle: b, locale: l)
+      case .waiting: String(localized: "Nothing goes in until the count is done", bundle: b, locale: l)
+      case .importing, .stalled: String(localized: "Nothing is going in right now: waiting for the next round", bundle: b, locale: l)
+      }
+    }
     var seen: [String] = []
     for s in sending where !seen.contains(s.source) { seen.append(s.source) }
     let names = seen.map(source).formatted(.list(type: .and).locale(l))
     var parts = [String(localized: "Sending \(names)", bundle: b, locale: l),
-                 String(localized: "\(sending.reduce(0) { $0 + $1.episodes }) this pass", bundle: b, locale: l)]
+                 String(localized: "\(sending.reduce(0) { $0 + $1.episodes }) conversation-days in this round", bundle: b, locale: l)]
     if let d = sending.compactMap(\.day).max(), let day = isoDay(d) { parts.append(String(localized: "on \(day)", bundle: b, locale: l)) }
     return parts.joined(separator: " · ")
   }
 
-  /// "12 s ago", "5 min ago", "3 h ago", "6 days ago"; "—" before the first.
+  /// "12 s ago", "5 min ago", "3 h ago", "6 days ago"; "Nothing yet" before the first.
   public var lastAddedAgo: String {
-    guard let at = status.lastAdded else { return "—" }
+    guard let at = status.lastAdded else { return String(localized: "Nothing yet", bundle: b, locale: l) }
     let s = max(0, Int(now.timeIntervalSince(at)))
     if s < 60 { return String(localized: "\(s) s ago", bundle: b, locale: l) }
     if s < 3600 { return String(localized: "\(s / 60) min ago", bundle: b, locale: l) }
@@ -266,9 +274,11 @@ public struct MemoryImportText {
             String(localized: "\(avg) day average", bundle: b, locale: l)].joined(separator: " · ")
   }
 
-  /// "continuous" while a feeder goes on round after round; "17:00", "Thu 17:00"; "—" when it is not known.
+  /// "continuous" while a feeder goes on round after round; "17:00", "Thu 17:00"; "Not planned yet" when the server
+  /// has none (paused, done, or not counted yet).
   public var nextRunAt: String {
-    status.continuous ? String(localized: "continuous", bundle: b, locale: l) : status.nextRun.map(until) ?? "—"
+    status.continuous ? String(localized: "continuous", bundle: b, locale: l)
+      : status.nextRun.map(until) ?? String(localized: "Not planned yet", bundle: b, locale: l)
   }
 
   /// "Nov 26" from "2026-11-26", in his locale.

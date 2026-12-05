@@ -317,24 +317,24 @@ public enum GraphText {
 
   public static func kindTitle(_ k: String) -> String {
     switch k {
-    case "stale_source": String(localized: "Backups Behind")
+    case "stale_source": String(localized: "Sources Behind")
     case "junk_person": String(localized: "Not People")
     case "duplicate": String(localized: "Likely Duplicates")
     case "unnamed_group": String(localized: "Groups Without a Name")
-    case "stray_namespace": String(localized: "Stray Episodes")
+    case "stray_namespace": String(localized: "Memories Outside Any Chat")
     case "bad_date": String(localized: "Wrong Dates")
-    default: k
+    default: String(localized: "Other Problems")
     }
   }
 
   /// What each kind means, under its heading.
   public static func kindHelp(_ k: String) -> String {
     switch k {
-    case "stale_source": String(localized: "Backups that ran but brought nothing new.")
+    case "stale_source": String(localized: "Sources that brought nothing new for longer than usual.")
     case "junk_person": String(localized: "Entries in your people that are bots, questions or addresses.")
     case "duplicate": String(localized: "Two records that may be the same person.")
     case "unnamed_group": String(localized: "Group chats Суслик knows only by their number.")
-    case "stray_namespace": String(localized: "Episodes written outside any chat, which no question about a person finds.")
+    case "stray_namespace": String(localized: "Memories written outside any chat, so a question about a person does not find them.")
     case "bad_date": String(localized: "Facts that end before they start, or are dated far ahead.")
     default: ""
     }
@@ -344,10 +344,10 @@ public enum GraphText {
     switch (i.kind, i.subject) {
     case ("junk_person", .person(let p)): return String(localized: "«\(p.name)» is listed as a person")
     case ("duplicate", .pair(let a, let b)): return String(localized: "«\(a.name)» and «\(b.name)» may be one person")
-    case ("unnamed_group", .group(let ns, _, let suggested)):
-      let number = ns.hasPrefix("tgchat_") ? String(ns.dropFirst(7)) : ns
-      return suggested.map { String(localized: "Group \(number) is probably «\($0)»") } ?? String(localized: "Group \(number) has no name")
-    case ("stray_namespace", .namespace(let ns, let n, _)): return String(localized: "\(episodes(n)) in «\(ns)»")
+    case ("unnamed_group", .group(_, _, let suggested)):
+      // Its chat number means nothing to him: a group with no name is called that until he names it.
+      return suggested.map { String(localized: "A group with no name is probably «\($0)»") } ?? String(localized: "A group with no name")
+    case ("stray_namespace", .namespace(_, let n, _)): return String(localized: "\(memories(n)) outside any chat")
     case ("stale_source", .source(let id, _, _, let newest)):
       return newest.map { String(localized: "\(source(id)): nothing newer than \(day($0))") } ?? i.title
     case ("bad_date", .fact(_, let fact, _, _, _)) where !fact.isEmpty: return fact
@@ -355,7 +355,8 @@ public enum GraphText {
     }
   }
 
-  public static func episodes(_ n: Int) -> String { String(localized: "\(n) episodes") }
+  /// What the graph stores, counted as he would say it: "3 memories".
+  public static func memories(_ n: Int) -> String { String(localized: "\(n) memories") }
 
   public static func action(_ a: GraphIssue.Action) -> String {
     switch a.kind {

@@ -648,7 +648,7 @@ public enum TidyOffline {
   public func words(_ e: Error) -> String {
     if let g = e as? GatewayError { return g.isNetwork ? message : g.message }
     if e is URLError { return message }
-    return e.localizedDescription
+    return PlainReason.of(e)
   }
 }
 extension Store {

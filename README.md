@@ -211,3 +211,8 @@ does not resolve, or a repository path named in backticks does not exist; `pytho
 regenerates the tables, and `python3 scripts/test_docs_check.py` is its self-test. Both run in CI (`ci.yml`, job
 "guards"), so **CI verdict** fails on a document that has drifted.
 
+
+## UI truth
+
+What the screens say follows the rules in [CONTRIBUTING.md](CONTRIBUTING.md#ui-truth): one source of truth for each
+fact, the same lifecycle for every action, plain words and local time, each with its check.

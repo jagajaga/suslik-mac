@@ -207,7 +207,7 @@ extension Store {
 
   /// "Could not change 2 of 5 suggestions: <the server's words>", or just its words when there was one.
   private static func batchError(_ e: Error, failed: Int, of total: Int) -> String {
-    let words = (e as? GatewayError)?.message ?? e.localizedDescription
+    let words = PlainReason.of(e)
     return total <= 1 ? words : String(localized: "Could not change \(failed) of \(total) suggestions: \(words)")
   }
 

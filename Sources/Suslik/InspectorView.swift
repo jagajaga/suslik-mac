@@ -118,7 +118,7 @@ struct PersonInspector: View {
         person = p
         guard p.status == "building", attempt < 9 else { return }
         try? await Task.sleep(nanoseconds: 3_000_000_000)  // the gateway builds it in the background
-      } catch { self.error = (error as? GatewayError)?.message ?? error.localizedDescription; return }
+      } catch { self.error = PlainReason.of(error); return }
     }
   }
 }
@@ -182,7 +182,7 @@ struct MeetingInspector: View {
     }
     .task(id: id) {
       do { meeting = try await store.backend.meeting(id: id) }
-      catch { self.error = (error as? GatewayError)?.message ?? error.localizedDescription }
+      catch { self.error = PlainReason.of(error) }
     }
   }
 

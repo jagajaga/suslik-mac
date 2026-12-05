@@ -153,7 +153,7 @@ struct SecretKeyScreen: View {
           }
         }
         if let s = model.status {
-          Section { Text(s.message).foregroundStyle(s.ok ? SecretsBadge.quietText : SecretsBadge.badText).textSelection(.enabled) }
+          Section { Text(PlainText.flow(s.message)).foregroundStyle(s.ok ? SecretsBadge.quietText : SecretsBadge.badText).textSelection(.enabled) }
         }
       } else if model.overview != nil {
         Text("Your server does not list this key.").foregroundStyle(SecretsBadge.quietText)
@@ -227,6 +227,6 @@ struct DevicesScreen: View {
 
   private func load() async {
     do { devices = try await backend.devices(); problem = nil }
-    catch { problem = (error as? GatewayError)?.message ?? error.localizedDescription }
+    catch { problem = PlainReason.of(error) }
   }
 }

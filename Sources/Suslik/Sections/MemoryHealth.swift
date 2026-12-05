@@ -135,13 +135,16 @@ struct DataHealthSection: View {
   private func totals(_ h: GraphHealth) -> String {
     var lines: [String] = []
     let t = h.totals
-    let n = { (k: String) in (t[k] ?? 0).formatted() }
-    lines.append(String(localized: "\(n("entities")) entities · \(n("facts")) facts · \(n("episodes")) episodes · \(n("namespaces")) chats and threads"))
+    // A count the server did not send is not known: "—", never a 0 that reads as "none".
+    let n = { (k: String) in t[k].map { $0.formatted() } ?? "—" }
+    lines.append(String(localized: "\(n("episodes")) memories · \(n("entities")) people, places and things · \(n("facts")) facts · \(n("namespaces")) chats and threads"))
     if let r = h.registry {
-      lines.append(String(localized: "People: \((r["active"] ?? 0).formatted()) · merged \((r["merged"] ?? 0).formatted()) · \((r["pendingQuestions"] ?? 0).formatted()) questions waiting"))
+      let m = { (k: String) in r[k].map { $0.formatted() } ?? "—" }
+      lines.append(String(localized: "People: \(m("active")) · \(m("merged")) joined as duplicates · \(m("pendingQuestions")) questions for you"))
     }
     if !h.dates.isEmpty {
-      lines.append(String(localized: "Dates: \((h.dates["invalidBeforeValid"] ?? 0).formatted()) end before they start · \((h.dates["future"] ?? 0).formatted()) in the future · \((h.dates["undated"] ?? 0).formatted()) undated"))
+      let d = { (k: String) in h.dates[k].map { $0.formatted() } ?? "—" }
+      lines.append(String(localized: "Dates: \(d("invalidBeforeValid")) end before they start · \(d("future")) in the future · \(d("undated")) undated"))
     }
     return lines.joined(separator: "\n")
   }
@@ -202,7 +205,7 @@ struct DataHealthSection: View {
   static func say(_ p: GraphProblem) -> String {
     switch p {
     case .failed(let m), .offline(let m), .other(let m), .unknownPerson(let m), .ambiguous(let m, _): m
-    case .restarting: String(localized: "The graph is restarting. Try again in a few minutes.")
+    case .restarting: String(localized: "Memory is restarting. Try again in a few minutes.")
     case .notOwner: String(localized: "Only the owner can see this.")
     case .notSetUp: String(localized: "Graphs are not set up on this server")
     }
@@ -247,11 +250,13 @@ struct CatalogCard: View {
           SecretsBadge(text: b.text, tone: b.tone, probe: "catalog \(entry.id) status")
         }
         if let n = entry.note {
-          Text(n).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          Text(PlainText.flow(n)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
             .contrastProbe("catalog \(entry.id) note")
         }
         if let w = entry.exportLastWrite {
-          Text(String(localized: "Backup last wrote \(GraphText.day(w))") + (entry.exportWhere.map { " · " + $0 } ?? ""))
+          // Its export (a copy in his notes, or the file his phone sends), never a folder path.
+          Text(entry.exportWhere?.hasPrefix("vault/") == true ? String(localized: "Last copied to your notes \(GraphText.day(w))")
+               : String(localized: "Last export received \(GraphText.day(w))"))
             .font(.caption).foregroundStyle(SecretsBadge.quietText).lineLimit(1)
         }
         GoogleSetupOffer(id: entry.id)
@@ -292,7 +297,7 @@ struct IssueRow: View {
       VStack(alignment: .leading, spacing: 6) {
         Text(GraphText.title(issue)).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         if !issue.detail.isEmpty {
-          Text(issue.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          Text(PlainText.flow(issue.detail)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
         if let pending {
           Label(pending, systemImage: "arrow.triangle.2.circlepath").font(.callout).foregroundStyle(SecretsBadge.quietText)

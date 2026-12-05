@@ -150,7 +150,7 @@ final class SystemPowerAssertion: PowerAssertion {
       try await vm.start()
       vmState = .running
     } catch {
-      let m = (error as? CommandError)?.message ?? error.localizedDescription
+      let m = (error as? CommandError)?.message ?? PlainReason.of(error)
       self.error = m
       problem = m
       if unattended { notify(m) }
@@ -168,7 +168,7 @@ final class SystemPowerAssertion: PowerAssertion {
       vmState = .stopped
       defaults.set(true, forKey: Self.userStoppedKey)
     } catch {
-      self.error = (error as? CommandError)?.message ?? error.localizedDescription
+      self.error = (error as? CommandError)?.message ?? PlainReason.of(error)
       vmState = await vm.state()
     }
     applyPower()
@@ -193,7 +193,7 @@ final class SystemPowerAssertion: PowerAssertion {
         try loginItem.set(newValue)
         error = nil
       } catch {
-        self.error = error.localizedDescription
+        self.error = PlainReason.of(error)
       }
       loginOn = loginItem.enabled
       defaults.set(true, forKey: Self.loginChosenKey)
