@@ -3,12 +3,12 @@ import SuslikKit
 
 private func when(_ t: TimeInterval?) -> String {
   guard let t else { return "" }
-  return Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened)
+  return When.dateTime(Date(timeIntervalSince1970: t))
 }
 
 private func day(_ t: TimeInterval?) -> String {
   guard let t else { return "" }
-  return Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .omitted)
+  return When.date(Date(timeIntervalSince1970: t))
 }
 
 /// Asks before a key is cleared.

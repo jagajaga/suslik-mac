@@ -203,7 +203,7 @@ struct DevicesScreen: View {
               if d.current { Text("This iPhone").font(.caption).foregroundStyle(.secondary) }
             }
             if let seen = d.lastSeenAt {
-              Text("Last seen \(Date(timeIntervalSince1970: seen).formatted(.relative(presentation: .named)))")
+              Text("Last seen \(When.relative(seen))")
                 .font(.caption).foregroundStyle(SecretsBadge.quietText)
             }
           }

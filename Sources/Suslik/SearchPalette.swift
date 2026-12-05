@@ -488,7 +488,7 @@ struct ResultRow: View {
       if let s = subtitle { Text(s).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
       Spacer(minLength: 6)
       if let hint { WhyHint(hint: hint) }
-      if let at = item.at { Text(at, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.tertiary).lineLimit(1).fixedSize() }
+      if let at = item.at { Text(When.relative(at)).font(.caption).foregroundStyle(.tertiary).lineLimit(1).fixedSize() }
     }
   }
 

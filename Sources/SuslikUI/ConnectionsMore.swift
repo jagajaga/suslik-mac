@@ -685,7 +685,7 @@ public struct MoreConnectorSheet: View {
 
   /// "Last fetch 2 hours ago: 3 requests to api.ouraring.com".
   static func lastRun(_ r: MoreConnector.Run) -> String {
-    let when = r.at.map { Date(timeIntervalSince1970: $0).formatted(.relative(presentation: .named)) }
+    let when = r.at.map { When.relative($0) }
     return switch (when, r.message.isEmpty) {
     case (let w?, false): String(localized: "Last fetch \(w): \(r.message)")
     case (let w?, true): String(localized: "Last fetch \(w)")

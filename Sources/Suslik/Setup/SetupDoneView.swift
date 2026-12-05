@@ -233,7 +233,7 @@ struct SetupDoneView: View {
 
   private var liveCode: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("This code works until \(state.expires.formatted(date: .omitted, time: .shortened)).")
+      Text("This code works until \(When.time(state.expires)).")
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if let link = state.link {
         Button { Platform.open(link.url) } label: { Text("Open in Suslik").frame(minWidth: Self.buttonWidth) }

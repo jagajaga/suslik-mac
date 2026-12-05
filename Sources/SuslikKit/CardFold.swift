@@ -90,24 +90,6 @@ public enum CardAnswerLine {
   public static func when(_ at: Double, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
                           locale: Locale = .autoupdatingCurrent) -> String {
     guard at > 0 else { return "" }
-    let d = Date(timeIntervalSince1970: seconds(at))
-    func formatter() -> DateFormatter {
-      let f = DateFormatter()
-      f.locale = locale
-      f.calendar = calendar
-      f.timeZone = calendar.timeZone
-      return f
-    }
-    let time = formatter()
-    time.dateStyle = .none
-    time.timeStyle = .short
-    if calendar.isDate(d, inSameDayAs: now) { return time.string(from: d) }
-    let day = formatter()
-    if calendar.isDate(d, equalTo: now, toGranularity: .year) {
-      day.setLocalizedDateFormatFromTemplate("dMMM")
-      return day.string(from: d) + ", " + time.string(from: d)
-    }
-    day.setLocalizedDateFormatFromTemplate("dMMMy")
-    return day.string(from: d)
+    return When.moment(Date(timeIntervalSince1970: seconds(at)), now: now, calendar: calendar, locale: locale)
   }
 }

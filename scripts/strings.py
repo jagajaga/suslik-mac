@@ -18,6 +18,8 @@ EN_ONE = {
  "Offline · updated %lld days ago": "Offline · updated %lld day ago",
  "%lld days behind": "%lld day behind",
  "%lld days ago": "%lld day ago",
+ "Every %lld minutes": "Every %lld minute", "Every %lld hours": "Every %lld hour", "Every %lld days": "Every %lld day",
+ "Every %lld seconds": "Every %lld second",
  "%lld of 64 digits.": "%lld of 64 digits.", "That is %lld digits; the key is 64. Copy all of it and paste again.": "That is %lld digit; the key is 64. Copy all of it and paste again.",
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",
  "%lld days with messages": "%lld day with messages", "in %lld circles": "in %lld circle",

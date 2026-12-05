@@ -43,9 +43,11 @@ public struct SourceCard: View {
     .font(.callout)
   }
 
-  /// "Nov 11 · 8 days ago".
+  /// "Nov 11 · 8 days ago": the reader's day of the server's time and how many of his days back it is (the server's
+  /// own age in days only when the time can't be read).
   private func when(_ iso: String, days: Double?) -> String {
     let day = HealthWords.day(iso)
+    if let ago = When.daysAgo(iso) { return "\(day) · \(ago)" }
     guard let days else { return day }
     if days < 1 { return String(localized: "\(day) · today") }
     return String(localized: "\(day) · \(Int(days.rounded())) days ago")

@@ -132,7 +132,7 @@ struct ModuleCareSections: View {
   }
 
   static func when(_ at: TimeInterval) -> String {
-    Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named))
+    When.relative(at)
   }
 
   // MARK: Waiting for you

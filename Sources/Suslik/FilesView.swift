@@ -708,14 +708,7 @@ enum FileDates {
   /// year only when it is not this one, so the column stays narrow).
   static func long(_ t: TimeInterval, now: Date = Date()) -> String {
     guard t > 0 else { return "—" }
-    let d = Date(timeIntervalSince1970: t)
-    let cal = Calendar.current
-    let time = d.formatted(date: .omitted, time: .shortened)
-    if cal.isDateInToday(d) { return String(localized: "Today, \(time)") }
-    if cal.isDateInYesterday(d) { return String(localized: "Yesterday, \(time)") }
-    let day = cal.isDate(d, equalTo: now, toGranularity: .year) ? d.formatted(.dateTime.day().month(.abbreviated))
-      : d.formatted(.dateTime.day().month(.abbreviated).year())
-    return "\(day), \(time)"
+    return When.dayAndTime(Date(timeIntervalSince1970: t), now: now)
   }
 }
 

@@ -545,7 +545,8 @@ public struct GraphThread: Hashable, Sendable, Identifiable {
     public var title: String
     /// "YYYY-MM-DD".
     public var date: String
-    /// "HH:MM" local time, when known.
+    /// "HH:MM": the meeting note's own wall-clock time (its `time:`, as it was lived; the payload has no zone or
+    /// timestamp to move it into the reader's), shown through When.wallClock.
     public var time: String?
     /// suslik://meeting/<recording id>.
     public var link: String?

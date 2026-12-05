@@ -2418,6 +2418,7 @@
     "Create the Client": {},
     "Create the Slack App in Your Browser": {},
     "Custom Range…": {},
+    "Daily at %@": {},
     "Dark": {},
     "Data Health": {},
     "Data up to: %@. An active day is a day with a message, an email or a meeting with them.": {},
@@ -2638,8 +2639,99 @@
     "Entries in your people that are bots, questions or addresses.": {},
     "Environment": {},
     "Episodes written outside any chat, which no question about a person finds.": {},
+    "Every %lld days": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld day"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Every %lld hours": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld hour"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld hours"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Every %lld minutes": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld minute"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld minutes"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Every %lld seconds": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld second"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Every %lld seconds"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Every change asks for %@, and your server checks that it was signed on this iPhone.": {},
     "Every change asks for Touch ID or your password, and your server checks that it was signed on this Mac.": {},
+    "Every day": {},
+    "Every hour": {},
+    "Every minute": {},
     "Every payment asks for your confirmation; there is no “always”.": {},
     "Every step, and the similar voices Meeting Sync found": {},
     "Every Суслик chat also appears as a topic in your Telegram chat with the bot, with your messages and the replies. You can continue a chat there.": {},
@@ -5249,7 +5341,6 @@
     "none changed": {},
     "nothing new": {},
     "nothing new: %@": {},
-    "now": {},
     "on %@": {},
     "one occasion": {},
     "one occasion, its people in no one circle": {},
@@ -5281,6 +5372,7 @@
     "the same people": {},
     "thinking…": {},
     "time left is not known yet": {},
+    "today": {},
     "translit": {},
     "turn on the connector %@": {},
     "turn payments on": {},
@@ -5300,6 +5392,7 @@
     "write: no": {},
     "write: yes": {},
     "yes": {},
+    "yesterday": {},
     "«%@»": {},
     "«%@» and «%@» may be one person": {},
     "«%@» is listed as a person": {},

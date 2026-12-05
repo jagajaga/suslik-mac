@@ -137,8 +137,7 @@ private struct LoadState: View {
 private func message(_ error: Error) -> String { Freshness.text(Freshness.problem(error)) }
 
 private func ago(_ t: TimeInterval) -> String {
-  let d = Date(timeIntervalSince1970: t)
-  return Date().timeIntervalSince(d) < 90 ? String(localized: "now") : d.formatted(.relative(presentation: .named, unitsStyle: .wide))
+  When.relative(t)
 }
 
 // MARK: Account
@@ -170,7 +169,7 @@ private struct AccountSettings: View {
               Image(systemName: "person.badge.key").foregroundStyle(.secondary).frame(width: 22)
               VStack(alignment: .leading, spacing: 1) {
                 Text(p.name.isEmpty ? String(localized: "Passkey") : p.name)
-                Text("Added \(Date(timeIntervalSince1970: p.createdAt).formatted(date: .abbreviated, time: .omitted))")
+                Text("Added \(When.date(Date(timeIntervalSince1970: p.createdAt)))")
                   .font(.caption).foregroundStyle(.secondary)
               }
               Spacer()
@@ -434,7 +433,7 @@ private struct DevicesSettings: View {
 
   private func detail(_ d: DeviceInfo) -> String {
     let seen = d.current ? String(localized: "Active now") : d.lastSeenAt.map { String(localized: "Last seen \(ago($0))") } ?? ""
-    let since = Date(timeIntervalSince1970: d.createdAt).formatted(date: .abbreviated, time: .omitted)
+    let since = When.date(Date(timeIntervalSince1970: d.createdAt))
     let how: String = switch d.method {
     case "passkey": String(localized: "signed in \(since) with a passkey")
     default: String(localized: "signed in \(since)")
@@ -476,7 +475,7 @@ struct ConnectDeviceSheet: View {
         HStack { Spacer(); PairQR(link: link, points: 230); Spacer() }
         Text(link.landingURL.absoluteString).font(.callout.monospaced()).textSelection(.enabled)
           .lineLimit(3).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-        Text("This code works for up to 5 devices, until \(code.expires.formatted(date: .omitted, time: .shortened)).")
+        Text("This code works for up to 5 devices, until \(When.time(code.expires)).")
           .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if let error {
         Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)

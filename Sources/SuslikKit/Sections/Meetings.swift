@@ -212,7 +212,7 @@ public struct PersonEntry: Hashable, Sendable, Identifiable {
   public var subtitle: String {
     var s = String(localized: "\(meetings) meetings")
     if let d = lastSeen {
-      let when = d.formatted(.dateTime.month(.abbreviated).day())
+      let when = When.monthDay(d)
       s += " · " + (meetings == 1 ? when : String(localized: "last \(when)"))
     }
     return s
@@ -248,7 +248,7 @@ public enum PeopleBook {
     var parts: [String] = []
     if let e = entry { parts.append(e.subtitle) }
     if let u = dossier?.updatedAt {
-      parts.append(String(localized: "Updated \(Date(timeIntervalSince1970: u).formatted(.relative(presentation: .named)))"))
+      parts.append(String(localized: "Updated \(When.relative(u))"))
     }
     if let n = dossier?.dossier?.sourceCount { parts.append(String(localized: "\(n) sources")) }
     if !aliases.isEmpty { parts.append(String(localized: "Also \(aliases.joined(separator: ", "))")) }

@@ -381,7 +381,7 @@ struct SecretKeyRow: View {
     var parts: [String] = []
     if s.set, let l = s.last4 { parts.append(String(localized: "current ····\(l)")) }
     if let at = s.changedAt {
-      let when = Date(timeIntervalSince1970: at).formatted(date: .abbreviated, time: .shortened)
+      let when = When.dateTime(Date(timeIntervalSince1970: at))
       parts.append(s.changedBy.map { String(localized: "changed \(when) from \($0)") } ?? String(localized: "changed \(when)"))
     }
     if !s.restartsAssistant { parts.append(String(localized: "saving restarts nothing")) }

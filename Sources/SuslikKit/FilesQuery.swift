@@ -138,8 +138,8 @@ public enum FileDateRange: Hashable, Sendable, Codable {
     case .thisMonth: return String(localized: "This Month")
     case .custom(let from, let to):
       let a = min(from, to), b = max(from, to)
-      if calendar.isDate(a, inSameDayAs: b) { return a.formatted(.dateTime.day().month(.abbreviated).year()) }
-      return "\(a.formatted(.dateTime.day().month(.abbreviated).year())) – \(b.formatted(.dateTime.day().month(.abbreviated).year()))"
+      if calendar.isDate(a, inSameDayAs: b) { return When.date(a, calendar: calendar) }
+      return "\(When.date(a, calendar: calendar)) – \(When.date(b, calendar: calendar))"
     }
   }
 }
@@ -375,12 +375,7 @@ public enum FileGroups {
     default:
       let p = bucket.split(separator: "-").compactMap { Int($0) }
       guard p.count == 2, let d = calendar.date(from: DateComponents(year: p[0], month: p[1], day: 1)) else { return bucket }
-      let f = DateFormatter()
-      f.calendar = calendar; f.locale = locale; f.timeZone = calendar.timeZone
-      // The month as a name standing alone ("November 2026", "Ноябрь 2026"), not "of November".
-      f.dateFormat = "LLLL yyyy"
-      let s = f.string(from: d)
-      return s.prefix(1).uppercased() + s.dropFirst()
+      return When.monthYear(d, calendar: calendar, locale: locale)
     }
   }
 

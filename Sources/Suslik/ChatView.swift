@@ -463,7 +463,7 @@ struct Meta: View {
   var body: some View {
     HStack(spacing: 6) {
       if message.favourite { Image(systemName: "star.fill").foregroundStyle(.yellow).help("In Favourites") }
-      Text(Date(timeIntervalSince1970: message.date).formatted(date: .omitted, time: .shortened))
+      Text(When.time(Date(timeIntervalSince1970: message.date)))
       switch message.delivery {
       case "sending": Image(systemName: "clock")
       case "waiting": Label("waiting for the bot", systemImage: "hourglass")

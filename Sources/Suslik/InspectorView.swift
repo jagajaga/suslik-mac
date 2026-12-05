@@ -62,7 +62,7 @@ struct PersonInspector: View {
                 ForEach(d.facts, id: \.self) { f in
                   VStack(alignment: .leading, spacing: 2) {
                     Text(f.text)
-                    Text(f.sources.compactMap { p.source($0).map { s in [s.title, s.date.map(When.isoDay)].compactMap { $0 }.joined(separator: ", ") } }.joined(separator: " · "))
+                    Text(f.sources.compactMap { p.source($0).map { s in [s.title, s.date.map { When.isoDay($0) }].compactMap { $0 }.joined(separator: ", ") } }.joined(separator: " · "))
                       .font(.caption).foregroundStyle(.secondary)
                   }
                 }
@@ -188,7 +188,7 @@ struct MeetingInspector: View {
 
   private func when(_ m: MeetingDetail) -> String {
     var parts: [String] = []
-    if let s = m.start { parts.append(s.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) }
+    if let s = m.start { parts.append(When.long(s)) }
     if let d = m.duration { parts.append(String(localized: "\(Int((d / 60).rounded())) min")) }
     if let p = m.place { parts.append(p) }
     return parts.joined(separator: " · ")

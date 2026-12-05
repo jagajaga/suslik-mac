@@ -529,7 +529,7 @@ public struct ExtensionSheet: View {
 
   /// "Last 2 hours ago · next in 3 hours", "Not run yet".
   static func runLine(_ r: Extension.Run) -> String {
-    func when(_ t: TimeInterval) -> String { Date(timeIntervalSince1970: t).formatted(.relative(presentation: .named)) }
+    func when(_ t: TimeInterval) -> String { When.relative(t) }
     var parts = [r.last.map { $0.ok ? String(localized: "Last \(when($0.at))") : String(localized: "Last \(when($0.at)), failed") }
                  ?? String(localized: "Not run yet")]
     if let n = r.next, n > 0 { parts.append(String(localized: "next \(when(n))")) }
@@ -564,7 +564,7 @@ public struct ExtensionSheet: View {
       .font(.callout)
       if let s = v.schedule { LabeledContent(String(localized: "Schedule"), value: s).font(.callout) }
       if let l = v.last {
-        LabeledContent(String(localized: "Last backup"), value: Date(timeIntervalSince1970: l.at).formatted(.relative(presentation: .named))
+        LabeledContent(String(localized: "Last backup"), value: When.relative(l.at)
                        + (l.ok ? "" : String(localized: ", failed"))).font(.callout)
       }
       if !v.places.isEmpty { LabeledContent(String(localized: "Goes to"), value: v.places.joined(separator: ", ")).font(.callout) }

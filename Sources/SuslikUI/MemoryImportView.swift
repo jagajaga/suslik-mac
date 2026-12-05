@@ -273,22 +273,11 @@ public struct MemoryImportText {
 
   /// "Nov 26" from "2026-11-26", in his locale.
   func isoDay(_ iso: String) -> String? {
-    var utc = Calendar(identifier: .gregorian)
-    utc.timeZone = TimeZone(identifier: "UTC")!
-    let p = iso.split(separator: "-").compactMap { Int($0) }
-    guard p.count == 3, let d = utc.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return nil }
-    var style = Date.FormatStyle(locale: l, calendar: utc, timeZone: utc.timeZone).day().month(.abbreviated)
-    if p[0] != calendar.component(.year, from: now) { style = style.year() }
-    return d.formatted(style)
+    When.localDay(iso, calendar: calendar).map { When.monthDay($0, now: now, calendar: calendar, locale: l) }
   }
 
   /// "13:00" today, "Nov 26" before (the year when it is another's).
-  func since(_ d: Date) -> String {
-    let style = Date.FormatStyle(locale: l, calendar: calendar, timeZone: calendar.timeZone, capitalizationContext: .middleOfSentence)
-    if calendar.isDate(d, inSameDayAs: now) { return d.formatted(style.hour().minute()) }
-    let sameYear = calendar.component(.year, from: d) == calendar.component(.year, from: now)
-    return d.formatted(sameYear ? style.day().month(.abbreviated) : style.day().month(.abbreviated).year())
-  }
+  func since(_ d: Date) -> String { When.since(d, now: now, calendar: calendar, locale: l) }
 
   // MARK: parts
 
@@ -350,20 +339,7 @@ public struct MemoryImportText {
   }
 
   /// "19:00" today, "Mon 19:00" within the week, "1 Dec" for a day's start or further off (in his locale and zone).
-  public func until(_ d: Date) -> String {
-    let tz = calendar.timeZone
-    let hm = calendar.dateComponents([.hour, .minute], from: d)
-    let startOfDay = hm.hour == 0 && hm.minute == 0
-    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: d)).day ?? 0
-    var style = Date.FormatStyle(locale: l, calendar: calendar, timeZone: tz, capitalizationContext: .middleOfSentence)
-    if days == 0 && !startOfDay { return d.formatted(style.hour().minute()) }
-    if days < 7 && !startOfDay {
-      return d.formatted(style.weekday(.abbreviated).hour().minute())
-    }
-    style = style.day().month(.abbreviated)
-    if calendar.component(.year, from: d) != calendar.component(.year, from: now) { style = style.year() }
-    return d.formatted(startOfDay ? style : style.hour().minute())
-  }
+  public func until(_ d: Date) -> String { When.until(d, now: now, calendar: calendar, locale: l) }
 
   /// "about 2 months left": the unit that reads best, rounded.
   public func timeLeft(_ seconds: Double) -> String {

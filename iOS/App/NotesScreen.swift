@@ -56,7 +56,7 @@ struct NotesScreen: View {
   }
 
   private var todayLine: String {
-    let d = Date().formatted(.dateTime.month(.abbreviated).day())
+    let d = When.monthDay(Date())
     guard let n = todayEntries else { return d }
     return "\(d) · " + String(localized: "\(n) entries")
   }
@@ -207,7 +207,7 @@ struct NoteScreen: View {
   private func meta(_ n: Note) -> String {
     let place = n.folder.isEmpty ? String(localized: "Notes") : n.folder.replacingOccurrences(of: "/", with: " / ")
     guard n.mtime > 0 else { return place }
-    return place + " · " + Date(timeIntervalSince1970: n.mtime).formatted(.relative(presentation: .named))
+    return place + " · " + When.relative(n.mtime)
   }
 
   private func load() async {

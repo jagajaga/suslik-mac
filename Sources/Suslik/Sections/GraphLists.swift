@@ -117,6 +117,6 @@ struct PulseRow: View {
   private func monthName(_ ym: String) -> String {
     let p = ym.split(separator: "-").compactMap { Int($0) }
     guard p.count == 2, let d = Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: 15)) else { return ym }
-    return d.formatted(.dateTime.month(.abbreviated))
+    return When.month(d)
   }
 }

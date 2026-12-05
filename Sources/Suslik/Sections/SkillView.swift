@@ -141,7 +141,7 @@ struct ChatContextBar: View {
 
   private var meetingsTitle: String {
     let recs = chat.meetingIds.compactMap { sections?.recording($0) }
-    let date = recs.compactMap(\.start).max().map { $0.formatted(.dateTime.month(.abbreviated).day()) }
+    let date = recs.compactMap(\.start).max().map { When.monthDay($0) }
     if chat.meetingIds.count == 1 {
       return ([String(localized: "Meeting"), date, recs.first?.duration.map(MeetingDetail.clock)].compactMap { $0 }).joined(separator: " · ")
     }

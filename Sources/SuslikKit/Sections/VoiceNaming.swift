@@ -119,10 +119,12 @@ public struct VoiceTask: Hashable, Sendable {
   public static func parse(_ data: Data) throws -> VoiceTask { VoiceTask(try J.parse(data)) }
   public static func parseList(_ data: Data) throws -> [VoiceTask] { try J.parse(data)["tasks"].array.map(VoiceTask.init) }
 
-  /// Seconds (or milliseconds) since 1970, or an ISO time.
+  /// Seconds (or milliseconds) since 1970, as the server sends them (the meetings service's `started_at`/`updated_at`,
+  /// voice_tasks.py; the gateway's `asked.at`, voice-tasks.js), or an ISO time with "Z" or an offset. A time without
+  /// one names no instant and is not guessed in this device's zone.
   static func date(_ j: J) -> Date? {
     if let n = j.double, !(j.v is String) { return Date(timeIntervalSince1970: n > 1e11 ? n / 1000 : n) }
-    if let s = j.str { return ISO8601DateFormatter().date(from: s) ?? MeetingDetail.time(s) }
+    if let s = j.str { return When.instant(s) }
     return nil
   }
 

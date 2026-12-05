@@ -124,9 +124,7 @@ struct MemorySourceSheet: View {
 
   /// "5 minutes ago", in his language.
   static func ago(_ d: Date, now: Date = Date()) -> String {
-    let f = RelativeDateTimeFormatter()
-    f.unitsStyle = .full
-    return now.timeIntervalSince(d) < 60 ? String(localized: "just now") : f.localizedString(for: d, relativeTo: now)
+    When.relative(d, now: now)
   }
 
   /// A change made offline, on its control's line until the server has it.

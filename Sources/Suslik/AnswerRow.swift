@@ -95,7 +95,7 @@ struct AnswerRow: View {
         .popover(isPresented: $showSources, arrowEdge: .bottom) { SourcesList(sources: sources) }
       }
       Spacer(minLength: 8)
-      Text(Date(timeIntervalSince1970: message.date).formatted(date: .omitted, time: .shortened))
+      Text(When.time(Date(timeIntervalSince1970: message.date)))
         .monospacedDigit()
       if message.favourite { Image(systemName: "star.fill").foregroundStyle(.yellow).help("In Favourites") }
     }
@@ -254,7 +254,7 @@ struct StepsList: View {
 
   init(run: FinishedRun) {
     title = run.thoughtFor
-    subtitle = [run.stepsCount, run.startedAt > 0 ? Date(timeIntervalSince1970: run.startedAt / 1000).formatted(date: .omitted, time: .shortened) : nil]
+    subtitle = [run.stepsCount, run.startedAt > 0 ? When.time(Date(timeIntervalSince1970: run.startedAt / 1000)) : nil]
       .compactMap { $0 }.joined(separator: " · ")
     steps = run.steps
   }

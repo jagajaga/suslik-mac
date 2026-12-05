@@ -243,7 +243,7 @@ struct MessageRow: View {
         if !message.text.isEmpty { PhoneMarkdown(text: message.text) }
         if !message.attachments.isEmpty { AttachmentStrip(attachments: message.attachments) }
         if let card = message.card { CardView(card: card, chatId: chatId, store: store) }
-        Text(Date(timeIntervalSince1970: message.date).formatted(date: .omitted, time: .shortened))
+        Text(When.time(Date(timeIntervalSince1970: message.date)))
           .font(.caption2).foregroundStyle(.secondary)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +298,7 @@ struct MessageRow: View {
     case "waiting"?:
       Label("Waiting for Suslik", systemImage: "hourglass").font(.caption2).foregroundStyle(.secondary)
     default:
-      Text(Date(timeIntervalSince1970: message.date).formatted(date: .omitted, time: .shortened))
+      Text(When.time(Date(timeIntervalSince1970: message.date)))
         .font(.caption2).foregroundStyle(.secondary)
     }
   }

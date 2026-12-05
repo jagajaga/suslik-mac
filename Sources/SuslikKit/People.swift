@@ -188,7 +188,7 @@ public struct MeetingDetail: Hashable, Sendable {
   /// The transcript as a text file: "[mm:ss] Speaker: text" per line (Files ▸ Transcripts).
   public var transcriptText: String {
     var out = title + "\n"
-    if let s = start { out += s.formatted(.dateTime.year().month(.abbreviated).day().hour().minute()) + "\n" }
+    if let s = start { out += When.dateTime(s) + "\n" }
     out += "\n"
     for t in turns { out += "[\(MeetingDetail.clock(t.start))] \(name(of: t.speaker)): \(t.text)\n" }
     return out
@@ -248,7 +248,11 @@ public struct MeetingDetail: Hashable, Sendable {
     return m
   }
 
-  /// Meeting Sync's local wall-clock time ("2026-10-29T15:15:00"), or with an offset. Python's isoformat adds
+  /// A meeting's start as the meetings service writes it: with its offset ("2026-10-29T15:15:00+01:00", main.py
+  /// `start_with_offset`, whenever the meeting is dated: a recording's and a meeting's `meeting_start`), so one instant
+  /// shown in the reader's zone. Without one ("2026-10-29T15:15:00": a person's `last_seen`, a voice's meeting `date`,
+  /// a meeting not dated yet) it is the meeting's own wall-clock time in a zone the payload does not name: read in
+  /// [zone], so it shows as it was lived rather than shifted by a guessed offset. Python's isoformat adds
   /// microseconds when there are any: they are dropped (as the phone does), not a reason to show no time.
   static func time(_ s: String?, zone: TimeZone = .current) -> Date? {
     guard var s, !s.isEmpty else { return nil }

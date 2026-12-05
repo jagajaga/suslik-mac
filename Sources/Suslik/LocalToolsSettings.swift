@@ -141,7 +141,7 @@ extension LocalToolsHost.Status {
     case .running: String(localized: "Running · \(tools) tools")
     case .waiting(let why): why
     case .crashed(let why, let at):
-      at.map { String(localized: "Stopped: \(why) · starting again \($0.formatted(.relative(presentation: .numeric)))") } ?? String(localized: "Stopped: \(why)")
+      at.map { String(localized: "Stopped: \(why) · starting again \(When.relative($0))") } ?? String(localized: "Stopped: \(why)")
     }
   }
 }
@@ -233,7 +233,7 @@ private struct ServerDetail: View {
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 1) {
               ForEach(rt?.log ?? []) { line in
-                Text(verbatim: "\(line.at.formatted(date: .omitted, time: .standard))  \(line.text)")
+                Text(verbatim: "\(When.timeWithSeconds(line.at))  \(line.text)")
                   .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
                   .frame(maxWidth: .infinity, alignment: .leading).id(line.id)
               }

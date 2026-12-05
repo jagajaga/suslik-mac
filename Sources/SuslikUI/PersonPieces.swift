@@ -5,7 +5,7 @@ import SuslikKit
 public extension PersonDossier {
   /// Under a fact: its sources' titles and days ("Weekly sync, Oct 22 · Mail «Offsite»"); empty without sources.
   func citation(_ item: Item) -> String {
-    item.sources.compactMap { source($0).map { s in [s.title, s.date.map(When.isoDay)].compactMap { $0 }.joined(separator: ", ") } }
+    item.sources.compactMap { source($0).map { s in [s.title, s.date.map { When.isoDay($0) }].compactMap { $0 }.joined(separator: ", ") } }
       .joined(separator: " · ")
   }
 }

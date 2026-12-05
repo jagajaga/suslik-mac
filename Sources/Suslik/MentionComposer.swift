@@ -723,7 +723,7 @@ struct MentionRow: View {
     var parts: [String] = []
     if f.type == "file", let m = f.mime { parts.append(FileKindLook.label(m)) }
     else if let s = f.subtitle, !s.isEmpty { parts.append(s) }
-    if f.type == "meeting" || f.type == "inbox", let at = f.at { parts.insert(at.formatted(date: .abbreviated, time: .omitted), at: 0) }
+    if f.type == "meeting" || f.type == "inbox", let at = f.at { parts.insert(When.date(at), at: 0) }
     if parts.isEmpty, !f.snippet.isEmpty { return Highlight.text(f.snippet, f.highlights, base: .secondary) }
     return parts.isEmpty ? nil : AttributedString(parts.joined(separator: " · "))
   }

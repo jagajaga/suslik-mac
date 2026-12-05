@@ -128,7 +128,7 @@ public struct UpdatesSettings: View {
     let checked = s.checkedAt.map { t -> String in
       let d = Date(timeIntervalSince1970: t)
       return now.timeIntervalSince(d) < 90 ? String(localized: "checked just now")
-        : String(localized: "checked \(d.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))")
+        : String(localized: "checked \(When.relative(d, now: now))")
     }
     switch s.state {
     case .neverChecked: return String(localized: "Your server checks for new releases once a day. It hasn't checked yet.")
@@ -169,9 +169,7 @@ public struct UpdatesSettings: View {
     guard let local = calendar.date(from: parts) else { return nil }
     if calendar.isDate(local, inSameDayAs: now) { return String(localized: "Today") }
     if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(local, inSameDayAs: y) { return String(localized: "Yesterday") }
-    var style = Date.FormatStyle(date: .omitted, time: .omitted).weekday(.wide).day().month(.wide)
-    if calendar.component(.year, from: local) != calendar.component(.year, from: now) { style = style.year() }
-    return local.formatted(style)
+    return When.day(local, now: now, calendar: calendar)
   }
 
   // MARK: Releases
@@ -249,7 +247,7 @@ struct ReleaseSection: View {
         Text(title)
         Spacer()
         if let day = release.day {
-          Text(day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: TimeZone(identifier: "UTC") ?? .current)))
+          Text(When.serverDay(day))
             .fontWeight(.regular).foregroundStyle(SecretsBadge.quietText)
         }
       }

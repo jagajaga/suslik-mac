@@ -72,7 +72,7 @@ struct GraphThreadAxis: View {
 
   static func month(_ iso: String) -> String {
     guard let d = PulseAnswer.day(iso) else { return iso }
-    return d.formatted(.dateTime.month(.abbreviated))
+    return When.month(d)
   }
 }
 
@@ -207,7 +207,7 @@ struct GraphThreadTimeline: View {
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 ? m.id : (hovered == m.id ? nil : hovered) }
-    .help(GraphText.day(m.date) + (m.time.map { " " + $0 } ?? "") + " · " + m.title)
+    .help(GraphText.day(m.date) + (m.time.map { " " + When.wallClock($0) } ?? "") + " · " + m.title)
     .popover(isPresented: Binding(get: { picked == m.id }, set: { if !$0, picked == m.id { picked = nil } }), arrowEdge: .bottom) {
       GraphMeetingCard(meeting: m, thread: thread, answer: answer, model: model)
     }
@@ -226,7 +226,7 @@ struct GraphMeetingCard: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(meeting.title.isEmpty ? String(localized: "Meeting") : meeting.title).font(.headline).fixedSize(horizontal: false, vertical: true)
           .textSelection(.enabled)
-        Text(GraphText.day(meeting.date) + (meeting.time.map { " · " + $0 } ?? "")).font(.callout).foregroundStyle(.secondary)
+        Text(GraphText.day(meeting.date) + (meeting.time.map { " · " + When.wallClock($0) } ?? "")).font(.callout).foregroundStyle(.secondary)
       }
       if !meeting.people.isEmpty {
         VStack(alignment: .leading, spacing: 4) {
