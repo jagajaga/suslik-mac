@@ -48,7 +48,7 @@ struct MemorySourceScreen: View {
     let st = s.feedState
     List {
       Section {
-        let b = HealthWords.feed(st.feed)
+        let b = HealthWords.badge(s)
         HStack(spacing: 10) {
           SecretsBadge(text: b.text, tone: b.tone, probe: "source status")
           Spacer(minLength: 4)
@@ -66,7 +66,7 @@ struct MemorySourceScreen: View {
               : Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
           }
           // Feed Now is in Memory below: one button for it.
-          if let f = why.fix, !(f == .feedNow && s.memory?.on == true) {
+          if let f = why.fix, !(f == .feedNow && s.state.on == true) {
             Button(Self.fixTitle(f, sync: s.backup?.isSync == true)) { Task { await e.fix(f) } }.disabled(e.sending)
           }
         }
@@ -92,11 +92,12 @@ struct MemorySourceScreen: View {
   @ViewBuilder private func memory(_ e: MemorySourceEditor, _ m: MemorySource.Memory) -> some View {
     let s = e.source
     Section("Memory") {
-      if let on = m.on {
+      if let on = s.state.on {
         Toggle(isOn: Binding(get: { on }, set: { v in Task { await e.set(.memory(v)) } })) {
           VStack(alignment: .leading, spacing: 2) {
             Text("Feed into memory")
-            Text(on ? Self.scheduled(m.schedule) ?? String(localized: "On") : String(localized: "Paused: what is in memory stays."))
+            // Its schedule from its state, in this phone's zone and clock (never the server's text).
+            Text(on ? HealthWords.schedule(s.state) ?? String(localized: "On") : String(localized: "Paused: what is in memory stays."))
               .font(.footnote).foregroundStyle(SecretsBadge.quietText)
           }
         }
@@ -126,7 +127,7 @@ struct MemorySourceScreen: View {
       Toggle(isOn: Binding(get: { b.on }, set: { v in Task { await e.set(.backup(v)) } })) {
         VStack(alignment: .leading, spacing: 2) {
           Text(b.isSync ? "Sync" : "Back up")
-          Text(b.on ? Self.scheduled(b.schedule) ?? String(localized: "On") : String(localized: "Paused: what was saved stays."))
+          Text(b.on ? HealthWords.schedule(b) ?? String(localized: "On") : String(localized: "Paused: what was saved stays."))
             .font(.footnote).foregroundStyle(SecretsBadge.quietText)
         }
       }
@@ -159,7 +160,6 @@ struct MemorySourceScreen: View {
     }
   }
 
-  static func scheduled(_ s: String) -> String? { s.isEmpty ? nil : s.prefix(1).uppercased() + s.dropFirst() }
 
   static func when(_ r: MemorySource.Run?) -> String {
     guard let r else { return String(localized: "Not yet") }
@@ -174,6 +174,8 @@ struct MemorySourceScreen: View {
 // iOS only: the Mac opens a source from its Data health cards in a sheet; the phone needs a list of links to push its page.
 struct SourceStateLinks: View {
   let sources: [MemorySource]
+  /// The memory import's sources: one still being read in says "Importing", never "Up to date".
+  var imports: [MemoryImport.Source] = []
 
   var body: some View {
     GraphCard(padding: 0) {
@@ -182,10 +184,14 @@ struct SourceStateLinks: View {
           if s.id != sources.first?.id { Divider().padding(.leading, 14) }
           NavigationLink(value: MemorySourceRoute(id: s.id)) {
             HStack(spacing: 8) {
-              Text(MemorySourceScreen.title(s)).foregroundStyle(.primary).lineLimit(1)
-              Spacer(minLength: 6)
-              let b = HealthWords.feed(s.feedState.feed)
-              SecretsBadge(text: b.text, tone: b.tone, probe: "memory source \(s.id)")
+              let p = imports.first { $0.id == s.id }
+              let b = HealthWords.badge(s.state, reading: p.flatMap { $0.total > 0 ? ($0.done, $0.total) : nil }, unconnected: MemorySourceStates.unconnected(s))
+              // Its name whole; its state beside it when both fit, under it when not.
+              CardHeader {
+                Text(MemorySourceScreen.title(s)).foregroundStyle(.primary).lineLimit(1)
+              } badge: {
+                SecretsBadge(text: b.text, tone: b.tone, probe: "memory source \(s.id)", wraps: true)
+              }
               Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 14).padding(.vertical, 11)

@@ -147,8 +147,8 @@ struct MoreConnectorRow: View {
           .contrastProbe("\(c.id) blurb")
       }
       if model.known, c.state == .connected, let m = c.memory {
-        Text(ConnectorMemorySwitch.words(m)).font(.caption).foregroundStyle(SecretsBadge.quietText)
-          .fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) memory")
+        Text(ConnectorMemorySwitch.words(m, state: ConnectorMemorySwitch.state(MemoryOverview.sourceId(connector: c.id))))
+          .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) memory")
       }
       if Self.showsDetail(c) {
         Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
@@ -489,7 +489,8 @@ public struct MoreConnectorSheet: View {
         }
         if let m = c.memory, c.state != .unavailable {
           Divider()
-          ConnectorMemorySwitch(memory: m, working: model.working.contains(ConnectionsModel.memoryKey(id)), probe: "form memory") { on in
+          ConnectorMemorySwitch(memory: m, state: ConnectorMemorySwitch.state(MemoryOverview.sourceId(connector: id)),
+                                working: model.working.contains(ConnectionsModel.memoryKey(id)), probe: "form memory") { on in
             Task { await model.setMemory(id, on: on) }
           }
           if let e = model.errors[ConnectionsModel.memoryKey(id)] {
@@ -797,21 +798,33 @@ struct ConnectorFieldRow: View {
 /// spent on, until he turns it on. (On the Memory page a connector is a row like the other sources: ConnectorMemoryText.)
 public struct ConnectorMemorySwitch: View {
   public let memory: MoreConnector.Memory
+  /// Its memory source's state (the one every screen reads), when the sources list has it.
+  public var state: SourceState?
   public var working: Bool
   public var probe: String
   public let set: (Bool) -> Void
 
-  public init(memory: MoreConnector.Memory, working: Bool = false, probe: String, set: @escaping (Bool) -> Void) {
-    self.memory = memory; self.working = working; self.probe = probe; self.set = set
+  public init(memory: MoreConnector.Memory, state: SourceState? = nil, working: Bool = false, probe: String, set: @escaping (Bool) -> Void) {
+    self.memory = memory; self.state = state; self.working = working; self.probe = probe; self.set = set
+  }
+
+  /// [source]'s state as the Memory page last read it (MemorySourceStates).
+  @MainActor public static func state(_ source: String?) -> SourceState? {
+    source.flatMap { MemorySourceStates.current?[$0]?.state }
   }
 
   public var body: some View {
-    ConnectorSwitchRow(title: String(localized: "Add to memory"), caption: Self.words(memory), isOn: memory.on, working: working, probe: probe, set: set)
+    ConnectorSwitchRow(title: String(localized: "Add to memory"), caption: Self.words(memory, state: working ? nil : state),
+                       isOn: working ? memory.on : state?.on ?? memory.on, working: working, probe: probe, set: set)
   }
 
-  /// What its memory holds, or what waits for it.
-  public static func words(_ m: MoreConnector.Memory) -> String {
-    if m.on {
+  /// What its memory holds, or what waits for it: its state's words ("Up to date · 412 days") when there is one, an
+  /// older server's connector copy otherwise.
+  public static func words(_ m: MoreConnector.Memory, state: SourceState? = nil) -> String {
+    if let st = state, st.on != false {
+      return [HealthWords.badge(st, reading: nil, unconnected: nil).text, HealthWords.count(st)].compactMap { $0 }.joined(separator: " · ")
+    }
+    if m.on, state == nil {
       return m.episodes > 0 ? String(localized: "\(m.episodes) days in memory") : String(localized: "On: what it fetches goes into memory.")
     }
     return m.ready > 0 ? String(localized: "Off: \(m.ready) entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on.")

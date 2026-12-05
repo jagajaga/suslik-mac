@@ -183,7 +183,7 @@ import WebKit
     let rows = try #require(m.list?.yourConnectors(m.list?.more))
     #expect(rows.contains { $0.id == m.list?.extensions?.extensions.first { $0.title == title }?.id })
     let e = try #require(m.list?.extensions?.extensions.first { $0.title == title })
-    #expect(ExtensionRow.memory(e).map(ConnectorMemorySwitch.words) == "42 days in memory")
+    #expect(ExtensionRow.memory(e).map { ConnectorMemorySwitch.words($0) } == "42 days in memory")
     var none = e
     none.memory = .init(source: e.id, on: false)
     #expect(ExtensionRow.memory(none) == nil, "off with memory off: no hint")

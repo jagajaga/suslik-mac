@@ -25,7 +25,7 @@ struct MemoryScreen: View {
   }
 
   private var overview: MemoryOverview {
-    MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: health)
+    MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: health, setup: setup ?? feed.sources)
   }
 
   var body: some View {
@@ -48,9 +48,14 @@ struct MemoryScreen: View {
           }
         }
         if let list = setup, !list.sources.isEmpty {
-          part("Each source") { SourceStateLinks(sources: list.sources) }
+          part("Each source") { SourceStateLinks(sources: list.sources, imports: feed.status?.sources ?? []) }
         }
         part("Data Health") {
+          // One line on what needs a look, the Mac list's words ("Paused · 4 sources behind"), never a long list.
+          if let list = setup ?? feed.sources {
+            Text(HealthWords.lookSummary(list.sources, importState: feed.status?.state))
+              .font(.callout).foregroundStyle(SecretsBadge.quietText).contrastProbe("memory health summary")
+          }
           if let h = health {
             VStack(alignment: .leading, spacing: 12) {
               ForEach(h.shownWarnings, id: \.text) { w in
@@ -60,7 +65,11 @@ struct MemoryScreen: View {
                   }
                 }
               }
-              ForEach(h.sources) { src in SourceCard(source: src, feed: setup?.source(for: src, catalog: h.catalog)?.feedState.feed) }
+              // The same words as the Mac's: each card's source state, where the sources list has it.
+              ForEach(h.sources) { src in
+                let set = (setup ?? feed.sources)?.source(for: src, catalog: h.catalog)
+                SourceCard(source: src, state: set?.state, unconnected: set.flatMap(MemorySourceStates.unconnected))
+              }
             }
           } else if let p = healthProblem {
             Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)

@@ -415,6 +415,23 @@ public struct MemoryImportText {
   }
 }
 
+/// Each source's state as the Memory page last read it (MemoryImportFeed's sources list), for the screens that show a
+/// source's memory without following the feed themselves: Connections, the Graphs pulse.
+public enum MemorySourceStates {
+  @MainActor public static var current: MemorySourceList? { MemoryImportFeed.shared.sources }
+
+  /// The service [s] comes from (its Settings ▸ Connections title), when that connection is not connected.
+  @MainActor public static func unconnected(_ s: MemorySource) -> String? {
+    guard let link = s.connection, let c = MemoryImportFeed.shared.connections?[link.id], ConnectionRow.badge(c).tone != .good else { return nil }
+    return link.title
+  }
+
+  /// [id]'s history still being read in by the memory import (done of total), when it is.
+  @MainActor public static func reading(_ id: String) -> (done: Int, total: Int)? {
+    MemoryImportFeed.shared.status?.sources.first { $0.id == id }.flatMap { $0.total > 0 && $0.done < $0.total ? ($0.done, $0.total) : nil }
+  }
+}
+
 /// The server's answer, kept fresh while the main window is open (the sidebar's Memory badge reads it): fetched at
 /// once, then every minute (it is cheap). One for the app, so the badge and the Memory page say the same thing.
 @MainActor @Observable

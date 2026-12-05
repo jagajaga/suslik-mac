@@ -91,7 +91,7 @@ struct GraphsScreen: View {
   // MARK: pulse
 
   @ViewBuilder private func pulsePage(_ p: PulseAnswer) -> some View {
-    ForEach(p.lagging(), id: \.source) { lag in
+    ForEach(p.lagging(sources: MemorySourceStates.current), id: \.source) { lag in
       GraphCard(padding: 12) {
         Label {
           Text("\(GraphText.source(lag.source)) data ends \(GraphText.day(lag.asOf)), so people you talk to there look quieter than they are.")

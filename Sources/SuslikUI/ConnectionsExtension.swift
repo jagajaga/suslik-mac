@@ -41,8 +41,8 @@ struct ExtensionRow: View {
           .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(e.id) detail")
       }
       if model.known, withMemory, let m = Self.memory(e) {
-        Text(ConnectorMemorySwitch.words(m)).font(.caption).foregroundStyle(SecretsBadge.quietText)
-          .fixedSize(horizontal: false, vertical: true).contrastProbe("\(e.id) memory")
+        Text(ConnectorMemorySwitch.words(m, state: ConnectorMemorySwitch.state(e.memory?.source)))
+          .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("\(e.id) memory")
       }
       if model.known, e.kind == .keys { NeededKeyButtons(keys: e.needs, before: before) }
     }
@@ -554,7 +554,7 @@ public struct ExtensionSheet: View {
     if let m = e.memory {
       // Where it goes while the switch is sent.
       let shown = MoreConnector.Memory(on: model.memoryGoing ?? m.on, episodes: m.episodes, ready: m.ready)
-      ConnectorMemorySwitch(memory: shown, working: model.memoryGoing != nil, probe: "ext memory") { on in
+      ConnectorMemorySwitch(memory: shown, state: ConnectorMemorySwitch.state(m.source), working: model.memoryGoing != nil, probe: "ext memory") { on in
         Task { await model.setMemory(on) }
       }
       .disabled(busy)

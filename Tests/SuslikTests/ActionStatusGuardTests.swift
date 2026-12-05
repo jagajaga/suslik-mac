@@ -78,6 +78,8 @@ import Testing
     let zero = try done(#"{"count":0,"unit":"day"}"#), null = try done(#"{"count":null,"unit":"day"}"#), some = try done(#"{"count":3,"unit":"day"}"#)
     #expect(ActionStatus(zero) == .done(at: Self.t0, result: "nothing new"))
     #expect(ActionStatus(some) == .done(at: Self.t0, result: "added 3 days"))
+    let trips = try done(#"{"count":2,"unit":"trip"}"#)
+    #expect(ActionStatus(trips) == .done(at: Self.t0, result: "added 2 trips"))
     #expect(ActionStatus(null) == .done(at: Self.t0, result: "") && !null.active)
     let t = Dates.short(Self.t0.timeIntervalSince1970)
     #expect(ActionStatus(null).text() == "Done \(t)" && ActionStatus(null).badge.text == "Done")

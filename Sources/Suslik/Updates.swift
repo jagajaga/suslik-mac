@@ -1,6 +1,7 @@
 import AppKit
 import Sparkle
 import SuslikKit
+import SuslikUI
 import SwiftUI
 
 // feature: updates
@@ -96,6 +97,14 @@ final class Updates {
 final class FeedSource: NSObject, SPUUpdaterDelegate, Sendable {
   static func feed() -> String? { SessionStore.lastServer.flatMap(ServerAddress.feedURL) }
   func feedURLString(for updater: SPUUpdater) -> String? { Self.feed() }
+
+  /// A check ended, with an update or without: the Updates page reads the server again (one fact, one list).
+  func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+    NotificationCenter.default.post(name: UpdatesSettings.appChecked, object: nil)
+  }
+  func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+    NotificationCenter.default.post(name: UpdatesSettings.appChecked, object: nil)
+  }
 
   /// Sparkle has the update downloaded and would install it on Quit: the app installs it sooner, when the Mac is idle.
   /// Quitting before then still installs it.

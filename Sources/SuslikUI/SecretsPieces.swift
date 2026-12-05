@@ -15,13 +15,27 @@ public struct SecretsBadge: View {
   public var wraps = false
 
   public var body: some View {
+    if wraps {
+      // Whole where it fits; else broken only between its parts ("Added as you chat" / "always up to date"), never
+      // inside a phrase; the last way wraps as words do.
+      ViewThatFits(in: .horizontal) {
+        label(text).lineLimit(1).fixedSize()
+        if text.contains(" · ") { label(text.replacingOccurrences(of: " · ", with: "\n")).fixedSize() }
+        label(text).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+      }
+    } else {
+      label(text).lineLimit(1).fixedSize()
+    }
+  }
+
+  private func label(_ words: String) -> some View {
     Label {
-      Text(text).foregroundStyle(tone == .bad ? SecretsBadge.badText : tone == .warn ? SecretsBadge.warnText : SecretsBadge.quietText)
+      Text(words).foregroundStyle(tone == .bad ? SecretsBadge.badText : tone == .warn ? SecretsBadge.warnText : SecretsBadge.quietText)
         .contrastProbe(probe)
     } icon: {
       Image(systemName: symbol).foregroundStyle(color)
     }
-    .font(.callout).badgeLabel().lineLimit(wraps ? 3 : 1).fixedSize(horizontal: !wraps, vertical: true)
+    .font(.callout).badgeLabel()
   }
 
   /// The words in orange and red, darker in the light look: the system orange on a light form was 2.3:1, under WCAG's

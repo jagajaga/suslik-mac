@@ -662,9 +662,16 @@ public struct PulseAnswer: Hashable, Sendable {
     stale = j["stale"].bool ?? false
   }
 
-  /// A source whose newest data is more than [days] older than today: its people look quieter than they are (the
-  /// Telegram import stalled on 2026-11-11 while the others went on).
-  public func lagging(days: Int = 3) -> [(source: String, asOf: String)] {
+  /// A source whose data ends before today's and that is behind: its people look quieter than they are (the Telegram
+  /// import stalled on 2026-11-11 while the others went on). Behind is its state's word ([sources], the one every
+  /// screen reads); only an older server with no sources list falls back to "more than [days] older than today".
+  public func lagging(days: Int = 3, sources: MemorySourceList? = nil) -> [(source: String, asOf: String)] {
+    if let sources {
+      return asOf.compactMap { k, v in
+        let s = sources[k] ?? sources[MemorySourceList.healthToSource[k] ?? k]
+        return s?.state.needsLook == true ? (k, v) : nil
+      }.sorted { $0.source < $1.source }
+    }
     guard let today, let t = PulseAnswer.day(today) else { return [] }
     return asOf.compactMap { k, v in
       guard let d = PulseAnswer.day(v), t.timeIntervalSince(d) > Double(days) * 86_400 else { return nil }

@@ -105,11 +105,16 @@ struct MemorySourceSheet: View {
   private var header: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .firstTextBaseline, spacing: 10) {
-        let b = HealthWords.feed(s.feedState.feed)
-        SecretsBadge(text: b.text, tone: b.tone, probe: "source status")
+        let b = HealthWords.badge(s)
+        SecretsBadge(text: b.text, tone: b.tone, probe: "source status", wraps: true).help(HealthWords.help(s.state))
         if let span = Self.span(s) {
           Text(span).font(.callout).monospacedDigit().foregroundStyle(SecretsBadge.quietText).lineLimit(1).contrastProbe("source span")
         }
+      }
+      // Why it is as it is (the state's own sentence), unless its "Why" part below says it.
+      if s.behind == nil, s.state.feed != .current, let why = HealthWords.why(s.state) {
+        Text(why).font(.callout).foregroundStyle(s.state.feed == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
+          .fixedSize(horizontal: false, vertical: true).contrastProbe("source why")
       }
       if !s.how.isEmpty {
         Text(PlainText.flow(s.how)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("source how")
@@ -139,7 +144,8 @@ struct MemorySourceSheet: View {
     editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : otherwise
   }
 
-  /// "12,345 memories · Jan 1, 2019 – Nov 25": what is in memory (nothing for a source Suslik reads directly).
+  /// "12,345 conversations · Jan 1, 2019 – Nov 25": what is in memory, from its state (nothing for a source Suslik
+  /// reads directly, or with nothing in memory: its badge says so).
   static func span(_ s: MemorySource) -> String? {
     let st = s.feedState
     guard st.feed != .direct, st.count > 0 else { return nil }
@@ -171,7 +177,7 @@ struct MemorySourceSheet: View {
           }
           Spacer(minLength: 8)
           // Feed Now is on the Memory card's own row below: one button for it, not two.
-          if let f = b.fix, !(f == .feedNow && s.showsMemory && s.memory?.on == true) {
+          if let f = b.fix, !(f == .feedNow && s.showsMemory && s.state.on == true) {
             Button(Self.fixTitle(f, sync: s.backup?.isSync == true)) { Task { await editor.fix(f) } }
               .disabled(editor.sending || s.removing)
           }
@@ -196,14 +202,14 @@ struct MemorySourceSheet: View {
     InspectorSection("Memory") {
       GraphCard(padding: 0) {
         VStack(alignment: .leading, spacing: 0) {
-          if let on = m.on {
-            SourceRow(title: String(localized: "Feed into memory"), detail: detail(.memory, on ? Self.scheduled(m.schedule) : String(localized: "Paused: what is in memory stays.")),
+          if let on = s.state.on {
+            SourceRow(title: String(localized: "Feed into memory"), detail: detail(.memory, on ? HealthWords.schedule(s.state) : String(localized: "Paused: what is in memory stays.")),
                 probe: "feed") {
               Toggle(String(localized: "Feed into memory"), isOn: Binding(get: { on }, set: { v in Task { await editor.set(.memory(v)) } }))
                 .toggleStyle(.switch).labelsHidden().disabled(editor.sending || s.removing)
             }
-          } else if !m.schedule.isEmpty {
-            SourceRow(title: String(localized: "Schedule"), probe: "feed schedule") { SourceValue(text: m.schedule) }
+          } else if let schedule = HealthWords.schedule(s.state) {
+            SourceRow(title: String(localized: "Schedule"), probe: "feed schedule") { SourceValue(text: schedule) }
           }
           if m.sinceOffered {
             Divider().padding(.leading, 12)
@@ -248,11 +254,11 @@ struct MemorySourceSheet: View {
           if m.lastRun != nil || m.canFeedNow || s.actions[.feedNow] != nil {
             Divider().padding(.leading, 12)
             let why = Self.cannotRun(.feedNow, s, offline: editor.offline)
-            SourceRow(title: String(localized: "Last fed"), detail: Self.failure(m.lastRun) ?? (m.canFeedNow || m.on == true ? why : nil),
+            SourceRow(title: String(localized: "Last fed"), detail: Self.failure(m.lastRun) ?? (m.canFeedNow || s.state.on == true ? why : nil),
                       failed: m.lastRun?.failed == true, probe: "fed") {
               HStack(spacing: 10) {
-                SourceValue(text: Self.when(m.lastRun, on: m.on))
-                if m.canFeedNow || m.on == true {
+                SourceValue(text: Self.when(m.lastRun, on: s.state.on))
+                if m.canFeedNow || s.state.on == true {
                   Button("Feed Now") { Task { await editor.act(.feedNow) } }
                     .disabled(why != nil || editor.sending || s.outcome(.feedNow)?.active == true || editor.isPending(.feedNow)).help(why ?? "")
                 }
@@ -282,7 +288,7 @@ struct MemorySourceSheet: View {
       GraphCard(padding: 0) {
         VStack(alignment: .leading, spacing: 0) {
           SourceRow(title: b.isSync ? String(localized: "Sync") : String(localized: "Back up"),
-              detail: detail(.backup, b.on ? Self.scheduled(b.schedule) : (b.isSync ? String(localized: "Paused: what was synced stays.") : String(localized: "Paused: what was backed up stays."))),
+              detail: detail(.backup, b.on ? HealthWords.schedule(b) : (b.isSync ? String(localized: "Paused: what was synced stays.") : String(localized: "Paused: what was backed up stays."))),
               probe: "backup") {
             Toggle(b.isSync ? String(localized: "Sync") : String(localized: "Back up"), isOn: Binding(get: { b.on }, set: { v in Task { await editor.set(.backup(v)) } }))
               .toggleStyle(.switch).labelsHidden().disabled(editor.sending)
@@ -494,8 +500,8 @@ struct MemorySourceSheet: View {
         } else {
           GraphCard(padding: 0) {
             VStack(alignment: .leading, spacing: 0) {
-              SourceRow(title: GraphText.memories(s.episodes), detail: removeDetail, probe: "remove") {
-                Button("Remove from Memory…", role: .destructive) { removing = Removal(episodes: s.episodes, name: name, namespaces: nil) }
+              SourceRow(title: HealthWords.count(s.state) ?? GraphText.memories(s.state.count), detail: removeDetail, probe: "remove") {
+                Button("Remove from Memory…", role: .destructive) { removing = Removal(episodes: s.state.count, name: name, namespaces: nil) }
                   .disabled(editor.sending || s.removing || editor.offline)
               }
               actionLine(.remove)
@@ -567,7 +573,7 @@ struct MemorySourceSheet: View {
     switch a {
     case .feedNow:
       guard let m = s.memory, !m.canFeedNow else { return nil }
-      return m.on == false ? String(localized: "Turn on feeding to feed it now.") : String(localized: "Your server has no way to feed it now.")
+      return s.state.on == false ? String(localized: "Turn on feeding to feed it now.") : String(localized: "Your server has no way to feed it now.")
     case .backupNow:
       guard let b = s.backup, !b.canRunNow else { return nil }
       return !b.on ? (b.isSync ? String(localized: "Turn on syncing to sync it now.") : String(localized: "Turn on the backup to back it up now."))
@@ -576,8 +582,10 @@ struct MemorySourceSheet: View {
     }
   }
 
-  /// "daily at 13:00" as the server says it (nothing when there is no job).
-  static func scheduled(_ s: String) -> String? { s.isEmpty ? nil : s.prefix(1).uppercased() + s.dropFirst() }
+  /// The backup's schedule as the server says it, without its clock times (those are the server's zone, not this
+  /// device's): "daily at 12:00" is "Daily". Nothing when there is no job; the feed's schedule is the state's.
+  static func scheduled(_ s: String) -> String? { HealthWords.schedule(MemorySource.Backup(schedule: s)) }
+
 
   /// When it last ran; with no run yet, why: it is off, or its first run has not come.
   static func when(_ r: MemorySource.Run?, on: Bool? = nil) -> String {

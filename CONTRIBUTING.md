@@ -36,7 +36,12 @@ helpers. The server sends times as timestamps, never as clock text in its own zo
   with `localizedDescription`. A word that is right in one place goes in `scripts/plain-words-allow.txt` as
   `term | file | why`; keep that list short.
 - `Tests/SuslikKitTests/PlainWordsTests.swift` pins the plain reasons and the joining of broken lines.
-- The time, action and one-source checks live next to their code in `Tests/` and fail on a time formatted outside
-  the helpers, an action shown done without its result, and an old field read outside the fallback function.
+- `Tests/SuslikTests/ActionStatusGuardTests.swift` runs every state and message an action can have through
+  `ActionStatus` (SuslikUI/ActionStatus.swift): never done without a result, never a state word as it came, and no
+  screen saying "started." or "Restarted" before it knows.
+- `Tests/SuslikTests/OneSourceGuardTests.swift` fails when a screen reads a source's old fields (`status`,
+  `episodes`, `memory.on`, a connector's memory copy, the catalog's status) instead of `SourceState`
+  (`Sources/SuslikKit/SourceState.swift`); only the named fallback branches may.
+- The time check fails on a date or time formatted outside the time helpers.
 
 Run the check before you push: `python3 scripts/check_plain_words.py`.

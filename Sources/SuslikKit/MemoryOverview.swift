@@ -19,6 +19,9 @@ public struct MemoryOverview: Equatable, Sendable {
     public var progress: MemoryImport.Source?
     /// Its sources in the graph (Telegram is its chats and its groups).
     public var health: [GraphHealth.Source]
+    /// Its memory state (GET /api/v1/memory/sources `state`): what every screen says of it being on, its count and
+    /// freshness. nil: the server sent no sources list (an older one, or not the owner).
+    public var state: SourceState? = nil
 
     /// Telegram's and WhatsApp's history: off until he opts in (Import My History).
     public var history: HistorySource? { HistorySource(rawValue: id) }
@@ -62,7 +65,7 @@ public struct MemoryOverview: Equatable, Sendable {
     public var stale: [GraphHealth.Source] { health.filter(\.isStale) }
 
     /// A connector's memory is off: what it fetched waits until he turns it on (nothing is spent on it until then).
-    public var memoryOff: Bool { connector?.memory?.on == false }
+    public var memoryOff: Bool { state.map { $0.on == false } ?? (connector?.memory?.on == false) }
   }
 
   /// What the badge counts: each is one thing to look at.
@@ -73,8 +76,8 @@ public struct MemoryOverview: Equatable, Sendable {
     case stalled
     /// A source he has on lacks a key.
     case missingKey(source: String, key: String)
-    /// A source of the graph he has turned on is behind (data health's `stale`): its backup, not the import into
-    /// memory. A source turned off is never one, whatever its freshness.
+    /// A source he has on is behind or its last run failed (its state's `needsLook`; an older server: data health's
+    /// `stale`, a graph source's id then). A source turned off is never one, whatever its freshness.
     case stale(source: String)
     /// A connector he has on was signed out by its service: he signs in again.
     case signIn(source: String)
@@ -124,6 +127,7 @@ public struct MemoryOverview: Equatable, Sendable {
                      progress: shown?.sources.first { $0.id == id },
                      health: health?.sources.filter { graph.contains($0.id) } ?? [])
       s.connector = id.hasPrefix("cx-") ? connectors.first { Self.sourceId(connector: $0.id) == id } : nil
+      s.state = setup?[id]?.state
       if shown?.state == .paused, s.progress != nil || s.connector?.memory?.on == true { s.pause = shown }
       if s.connection != nil || s.connector != nil || s.progress != nil || !s.health.isEmpty { sources.append(s) }
     }
@@ -138,9 +142,19 @@ public struct MemoryOverview: Equatable, Sendable {
     attention += sources.filter { $0.connector?.needsSignin == true && $0.connector?.off != true }.map { .signIn(source: $0.id) }
     // Behind counts only for what he has turned on: Telegram's backup 8 days old while its history is not imported is
     // not a problem (the Sources row says "Not imported"; owner, 2026-11-26).
-    var off = Set(sources.filter { !$0.turnedOn }.flatMap { $0.health.map(\.id) })
-    for h in health?.sources ?? [] where setup?.source(for: h, catalog: health?.catalog ?? [])?.status == "off" { off.insert(h.id) }
-    attention += (health?.sources ?? []).filter { $0.isStale && !off.contains($0.id) }.map { .stale(source: $0.id) }
+    if let setup {
+      // Each source's own state, the one every screen reads: behind or failed, and on. A failed run is each its own;
+      // while the import is paused or stalled, the sources behind because of it are one thing to look at.
+      let looks = setup.sources.filter(\.state.needsLook)
+      attention += looks.filter { $0.state.feed == .failed }.map { .stale(source: $0.id) }
+      let behind = looks.filter { $0.state.feed != .failed }
+      if shown?.state == .paused || shown?.state == .stalled, let first = behind.first { attention.append(.stale(source: first.id)) }
+      else { attention += behind.map { .stale(source: $0.id) } }
+    } else {
+      // An older server with no sources list: data health's freshness, for what he has turned on.
+      let off = Set(sources.filter { !$0.turnedOn }.flatMap { $0.health.map(\.id) })
+      attention += (health?.sources ?? []).filter { $0.isStale && !off.contains($0.id) }.map { .stale(source: $0.id) }
+    }
     self.attention = attention
   }
 }

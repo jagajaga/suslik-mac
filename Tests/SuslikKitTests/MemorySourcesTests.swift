@@ -116,7 +116,7 @@ import Testing
     let l = try Self.neutral
     func s(_ id: String) throws -> MemorySource { try #require(l[id]) }
     #expect(try s("telegram").showsMemory && s("telegram").offersRemove && s("telegram").removableNamespaces.isEmpty)
-    #expect(try !s("notes").showsMemory && s("notes").offersRemove)
+    #expect(try s("notes").showsMemory && s("notes").offersRemove)  // fed every few hours since the notes feeder (server #19)
     #expect(try !s("calendar").showsMemory && !s("calendar").offersRemove)
     #expect(try !s("slack").showsMemory && !s("slack").offersRemove)
     #expect(try !s("other").offersRemove && s("other").removableNamespaces.count == 2)
@@ -257,7 +257,9 @@ import Testing
     var l = try Self.neutral
     l = l.replacing(MemorySourceChange.memory(false).applied(to: try #require(l["telegram"])).with(status: "off"))
     let o = MemoryOverview(memoryImport: nil, connections: nil, health: health, setup: l)
-    #expect(o.attention == [.stale(source: "email")])
+    // With the sources list, its states decide (one source of truth), never data health's own "stale".
+    #expect(!o.attention.contains(.stale(source: "telegram")))
+    #expect(o.attention == l.sources.filter(\.state.needsLook).map { .stale(source: $0.id) })
   }
 }
 

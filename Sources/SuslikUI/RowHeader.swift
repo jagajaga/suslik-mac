@@ -32,6 +32,31 @@ public struct RowHeader<Title: View, Badge: View, Action: View>: View {
   }
 }
 
+/// A card's title and its state badge: side by side (the badge at the right) where both fit whole, the badge under the
+/// title where they do not, so neither is ever cut ("Imported once · not updated automatically" on a narrow card).
+public struct CardHeader<Title: View, Badge: View>: View {
+  let title: Title
+  let badge: Badge
+
+  public init(@ViewBuilder title: () -> Title, @ViewBuilder badge: () -> Badge) {
+    self.title = title(); self.badge = badge()
+  }
+
+  public var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        title.fixedSize()
+        Spacer(minLength: 4)
+        badge.fixedSize()
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        title
+        badge.fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+}
+
 /// Words and the button that goes with them (Memory's "Accounts … are in Settings ▸ Connections." and Open
 /// Connections…): side by side where both fit, the button under the words where they do not.
 public struct NoteWithAction<Note: View, Action: View>: View {

@@ -299,7 +299,7 @@ public struct DemoMemorySources: Sendable {
       guard let backup = s["backup"] as? [String: Any] else { throw err(400, "This source has no backup or sync") }
       guard backup["on"] as? Bool == true else { throw err(409, "The \(backup["word"] as? String ?? "backup") is paused: resume it first") }
     case "feed-now":
-      guard m?["on"] is Bool else { throw err(400, "This source is fed by hand") }
+      guard m?["on"] is Bool else { throw err(400, "This source has no switch: it is added as it is written") }
       guard m?["on"] as? Bool == true else { throw err(409, "Feeding into memory is off: turn it on first") }
     case "remove":
       guard m != nil else { throw err(400, "This source is not in memory") }
@@ -390,7 +390,7 @@ public struct DemoMemorySources: Sendable {
    "label": "Telegram",
    "kind": "graph",
    "status": "ok",
-   "how": "Backed up daily and fed into the graph daily.",
+   "how": "Backed up daily and added to memory five times a day.",
    "episodes": 12345,
    "oldest": "2019-01-01",
    "newest": "2026-11-25",
@@ -491,7 +491,7 @@ public struct DemoMemorySources: Sendable {
    "label": "WhatsApp",
    "kind": "graph",
    "status": "stale",
-   "how": "Backed up daily from the phone's Google Drive backup and fed into the graph daily, newest months first; groups of more than 25 people stay out.",
+   "how": "Backed up daily from the phone's Google Drive backup and added to memory daily, newest months first; large groups stay out.",
    "episodes": 2345,
    "oldest": "2019-01-01",
    "newest": "2026-11-20",
@@ -589,7 +589,7 @@ public struct DemoMemorySources: Sendable {
    "label": "Gmail",
    "kind": "graph",
    "status": "ok",
-   "how": "Imported and fed into the graph daily.",
+   "how": "Imported and added to memory five times a day.",
    "episodes": 3456,
    "oldest": "2010-01-01",
    "newest": "2026-11-25",
@@ -705,7 +705,7 @@ public struct DemoMemorySources: Sendable {
    "label": "Recorded meetings",
    "kind": "graph",
    "status": "ok",
-   "how": "Fed into the graph daily.",
+   "how": "Added to memory daily.",
    "episodes": 123,
    "oldest": "2019-01-01",
    "newest": "2026-11-20",
@@ -748,7 +748,7 @@ public struct DemoMemorySources: Sendable {
    "label": "Google Calendar",
    "kind": "direct",
    "status": "outside",
-   "how": "Exported to the vault every hour; Suslik reads it directly, it is not fed into the graph.",
+   "how": "Copied to your notes every hour; Suslik reads it there when asked, it is not stored in memory.",
    "episodes": 0,
    "oldest": "2026-06-01",
    "newest": "2026-11-15",
@@ -788,7 +788,7 @@ public struct DemoMemorySources: Sendable {
    "label": "Google Contacts",
    "kind": "direct",
    "status": "outside",
-   "how": "Synced daily into the people registry, which names people across sources; not fed into the graph.",
+   "how": "Synced daily into your people list, which names people across sources; not stored in memory.",
    "episodes": 0,
    "oldest": "2026-06-01",
    "newest": "2026-11-15",
@@ -829,7 +829,7 @@ public struct DemoMemorySources: Sendable {
    "label": "Google Maps timeline",
    "kind": "graph",
    "status": "ok",
-   "how": "Fed into the graph by itself whenever a Timeline export from the phone is sent to the assistant (Google Takeout no longer includes Timeline).",
+   "how": "Added to memory whenever you send a Timeline export from your phone (Google Takeout no longer includes Timeline).",
    "episodes": 234,
    "oldest": "2019-01-01",
    "newest": "2026-11-15",
@@ -883,20 +883,20 @@ public struct DemoMemorySources: Sendable {
    "id": "notes",
    "label": "Notes and diary",
    "kind": "graph",
-   "status": "manual",
-   "how": "Fed into the graph by hand (notes-feeder); no daily job.",
+   "status": "ok",
+   "how": "Your diary and notes go into memory every few hours.",
    "episodes": 5,
    "oldest": "2021-01-01",
    "newest": "2021-01-02",
    "memory": {
-    "on": null,
+    "on": true,
     "since": null,
     "sinceOffered": false,
     "priority": null,
     "waitsFor": null,
-    "schedule": "",
+    "schedule": "every 240 minutes",
     "lastRun": null,
-    "canFeedNow": false,
+    "canFeedNow": true,
     "canRemove": true
    },
    "backup": null,
@@ -907,7 +907,7 @@ public struct DemoMemorySources: Sendable {
       "Diary"
      ],
      "label": "Folders fed into memory",
-     "rule": "Notes go into memory by hand (notes-feeder), from these vault folders.",
+     "rule": "Notes from these folders go into memory every few hours.",
      "value": "1"
     }
    ],
@@ -915,7 +915,7 @@ public struct DemoMemorySources: Sendable {
    "connection": null,
    "upload": null,
    "notes": [
-    "Notes go into memory by hand (notes-feeder): there is no daily job to switch."
+    "New and changed notes go into memory every few hours; Feed Now sends them at once."
    ],
    "namespaces": [],
    "actions": {
@@ -991,7 +991,7 @@ public struct DemoMemorySources: Sendable {
    "label": "Slack",
    "kind": "direct",
    "status": "outside",
-   "how": "Read live by Suslik; neither backed up nor fed into the graph.",
+   "how": "Read live by Suslik when asked; never stored.",
    "episodes": 0,
    "oldest": "2026-06-01",
    "newest": "2026-11-15",
@@ -1038,7 +1038,7 @@ public struct DemoMemorySources: Sendable {
    "connection": null,
    "upload": null,
    "notes": [
-    "Merging into a source is not offered: moving episodes between namespaces would change what Suslik finds for each chat."
+    "These memories belong to no source. Moving them into one is not offered: it would change what Suslik finds for each chat."
    ],
    "namespaces": [
     {

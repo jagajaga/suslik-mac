@@ -5,21 +5,23 @@ import SuslikKit
 /// One source of the graph: its freshness, its newest data and last backup, its counts.
 public struct SourceCard: View {
   public let source: GraphHealth.Source
-  /// Its source's memory state (feature: memory.sources), over the graph's own word; nil when the sources list does
-  /// not have it (the phone, an older server).
-  public var feed: MemorySource.FeedState.Feed?
+  /// Its source's state (feature: memory.sources), the one every screen reads; nil: a source the sources list does
+  /// not have (read directly, or one only data health knows), said by data health's own status.
+  public var state: SourceState?
+  /// The service it comes from, when that is not connected: "Not connected", never "Up to date" (HealthWords.badge).
+  public var unconnected: String? = nil
   /// Under the pointer, opening its setup.
   public var lit = false
 
   public var body: some View {
     GraphCard(padding: 12, lit: lit) {
       VStack(alignment: .leading, spacing: 6) {
+        // One layout for every tile: its name, then its state on a line of its own.
         HStack(spacing: 8) {
           Image(systemName: icon).foregroundStyle(.secondary).frame(width: 18)
           Text(HealthWords.source(source.id, label: source.label)).font(.headline).lineLimit(1).contrastProbe("health \(source.id) name")
-          Spacer(minLength: 4)
-          status
         }
+        status
         if let n = source.newest {
           line(String(localized: "Newest data"), when(n, days: source.dataAgeDays))
         }
@@ -57,16 +59,19 @@ public struct SourceCard: View {
   @ViewBuilder private var status: some View {
     // As the page's other states (SecretsBadge): the system's orange and green words read under 4.5:1 on a light card.
     // Behind by how much its backup is ("8 days behind"); off: its module is off, nothing is expected from it.
-    let behind = (source.dataAgeDays.map { $0 >= 1 ? String(localized: "\(Int($0.rounded())) days behind") : nil }.flatMap { $0 }
-                   ?? String(localized: "Behind"), SecretsBadge.Tone.warn)
-    let (text, tone): (String, SecretsBadge.Tone) = switch feed {
-    case .behind?: behind
-    case let f?: HealthWords.feed(f)
-    case nil: source.status == "stale" ? behind : HealthWords.status(source.status, id: source.id)
+    let (text, tone) = state.map { HealthWords.badge($0, reading: source.catalog.flatMap(MemorySourceStates.reading) ?? MemorySourceStates.reading(source.id),
+                                                     unconnected: unconnected) } ?? healthWords
+    SecretsBadge(text: text, tone: tone, probe: "health \(source.id) status", wraps: true)
+      .help(state.map(HealthWords.help) ?? (source.status != "manual" ? "" : source.id == "assistant" ? HealthWords.onSaveHelp : HealthWords.noScheduleHelp))
+  }
+
+  /// Data health's own word, for a graph source the sources list does not have.
+  private var healthWords: (text: String, tone: SecretsBadge.Tone) {
+    switch source.status {
+    case "stale": (source.dataAgeDays.map { $0 >= 1 ? String(localized: "\(Int($0.rounded())) days behind") : nil }.flatMap { $0 }
+                   ?? String(localized: "Behind"), .warn)
+    default: HealthWords.status(source.status, id: source.id)
     }
-    SecretsBadge(text: text, tone: tone, probe: "health \(source.id) status")
-      .help(feed == .onSave || (feed == nil && source.status == "manual" && source.id == "assistant") ? HealthWords.onSaveHelp
-            : feed == .upload || (feed == nil && source.status == "manual") ? HealthWords.noScheduleHelp : "")
   }
 
   private var icon: String {
@@ -82,9 +87,10 @@ public struct SourceCard: View {
     }
   }
 
-  public init(source: GraphHealth.Source, feed: MemorySource.FeedState.Feed? = nil, lit: Bool = false) {
+  public init(source: GraphHealth.Source, state: SourceState? = nil, unconnected: String? = nil, lit: Bool = false) {
     self.source = source
-    self.feed = feed
+    self.state = state
+    self.unconnected = unconnected
     self.lit = lit
   }
 }
@@ -122,7 +128,7 @@ public struct MemorySources: View {
         }
       }
       if sources.contains(where: { $0.optIn || $0.memoryOff }) {
-        Text("Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.")
+        Text("Nothing from a source goes into your memory until you turn it on, and your cap counts a source only once it is on.")
           .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("memory opt-in note")
       }
@@ -138,7 +144,7 @@ public struct MemorySources: View {
     }
     // A switch he set holds until the server's sources say the same (MemorySourceRow shows it at once).
     .onChange(of: sources) { _, now in
-      for (id, want) in switching where now.first(where: { $0.id == id })?.connector?.memory?.on == want { switching[id] = nil }
+      for (id, want) in switching where now.first(where: { $0.id == id }).flatMap({ $0.state?.on ?? $0.connector?.memory?.on }) == want { switching[id] = nil }
     }
     .sheet(item: $open, onDismiss: { model = nil; refresh() }) { s in
       if let model { HistoryImportSheet(model: model, only: s) { open = nil } }
@@ -190,11 +196,52 @@ public struct MemorySourceRow: View {
   public var setMemory: (Bool) -> Void = { _ in }
   @State private var confirming = false
 
-  /// A connector's memory as shown: his switch at once, else the server's.
+  /// A connector's memory as shown: his switch at once, else its state's `on` (the connector's own copy only from an
+  /// older server).
   private var memory: MoreConnector.Memory? {
     guard var m = source.connector?.memory else { return nil }
-    if let on = memorySwitch { m.on = on }
+    if let on = memorySwitch ?? source.state?.on { m.on = on }
     return m
+  }
+
+  /// "Up to date · 12,000 conversations": its memory state, the words every screen says it in.
+  /// Its history still being read in (done of total): "Up to date" is never said beside it (Android's rule too).
+  private var reading: (done: Int, total: Int)? {
+    if let p = source.progress, p.total > 0, p.done < p.total { return (p.done, p.total) }
+    if let m = memory, m.on, m.ready > 0 { return (m.episodes, m.episodes + m.ready) }
+    return nil
+  }
+
+  /// Its state as shown: his switch at once while it is on its way.
+  private var shownState: SourceState? {
+    guard let st = source.state else { return nil }
+    return memorySwitch.map { on -> SourceState in var s = st; s.on = on; if !on { s.feed = .off }; return s } ?? st
+  }
+
+  /// A row's state words: its badge, and its count ("12,000 conversations"); while its history is still read in and it
+  /// would say "Up to date", "Importing" and "Importing · 500 of 1,700 conversations" instead.
+  public static func words(_ st: SourceState, reading: (done: Int, total: Int)?) -> (badge: (text: String, tone: SecretsBadge.Tone), count: String?) {
+    if st.feed == .current, let r = reading {
+      return (HealthWords.badge(st, reading: r, unconnected: nil), String(localized: "\(r.done.formatted()) of \(HealthWords.count(r.total, st.unit))"))
+    }
+    return (HealthWords.badge(st, reading: nil, unconnected: nil), HealthWords.count(st))
+  }
+
+  private var stateLine: String? {
+    guard let shown = shownState else { return nil }
+    // The badge says its feed: its line, the count, then its backup's or sign-in's own state.
+    // Its sign-in only when it is not connected, said plainly ("Fireflies not connected"), first: nothing new can come.
+    if let c = unconnected { return HealthWords.notConnected(c, shown) }
+    let other: String? = source.connector?.memory != nil ? nil
+      : source.history != nil ? HistoryBadge.badge(source.connection?.history).text : nil
+    return [Self.words(shown, reading: reading).count, other].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  /// The service it comes from, when it is not connected (a connection, not a history or a connector): nothing new can
+  /// come in, so the row never says "Up to date".
+  private var unconnected: String? {
+    guard source.connector == nil, source.history == nil, let c = source.connection, ConnectionRow.badge(c).tone != .good else { return nil }
+    return c.title
   }
 
   public var body: some View {
@@ -215,17 +262,21 @@ public struct MemorySourceRow: View {
           // feature: connect.google_setup
           else if let c = source.connection, c.id == "google", c.state != .connected { Button("Set Up Google…") { GoogleSetupRouter.shared.open() } }
         }
-        if let m = memory {
-          // A connector: what is imported of what it fetched, or what waits for him; why the import is paused.
+        if let line = stateLine {
+          Text(line).font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe(probe("state"))
+        }
+        if let m = memory, source.state == nil {
+          // An older server: what is imported of what it fetched, or what waits for him; why the import is paused.
           Text(ConnectorMemoryText.progress(m, import: source.progress)).font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
             .fixedSize(horizontal: false, vertical: true).contrastProbe(probe("progress"))
-          if m.on, let paused = source.pause, case let why = MemoryImportText.pauseReason(paused), !why.isEmpty {
-            Text(why).font(.caption).foregroundStyle(SecretsBadge.warnText)
-              .fixedSize(horizontal: false, vertical: true).contrastProbe(probe("paused"))
-          }
-        } else if let p = source.progress, p.total > 0 {
+        } else if let p = source.progress, p.total > 0, source.state == nil || reading == nil {
           Text(p.done >= p.total ? String(localized: "\(p.total) conversation-days imported") : String(localized: "\(p.done) of \(p.total) conversation-days"))
             .font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText).contrastProbe(probe("progress"))
+        }
+        if let m = memory, m.on, let paused = source.pause, case let why = MemoryImportText.pauseReason(paused), !why.isEmpty {
+          Text(why).font(.caption).foregroundStyle(SecretsBadge.warnText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe(probe("paused"))
         }
         if source.on, !source.missingKeys.isEmpty {
           Text("Needs the \(source.missingKeys.map(\.label).formatted(.list(type: .and)))")
@@ -251,25 +302,49 @@ public struct MemorySourceRow: View {
     let busy = memorySwitch != nil
     HStack(spacing: 6) {
       if busy { ProgressView().controlSize(.small) }
-      if m.on { Button("Pause") { setMemory(false) }.disabled(busy) }
-      else if m.episodes > 0 { Button("Resume") { setMemory(true) }.disabled(busy) }
-      else { Button("Import…") { confirming = true }.disabled(busy) }
+      switch Self.button(on: m.on, capPaused: source.pause != nil, inMemory: (source.state?.count ?? m.episodes) > 0) {
+      case .pause: Button("Pause") { setMemory(false) }.disabled(busy)
+      case .resume: Button("Resume") { setMemory(true) }.disabled(busy)
+      case .importIt: Button("Import…") { confirming = true }.disabled(busy)
+      case nil: EmptyView()
+      }
     }
+  }
+
+  public enum RowButton { case pause, resume, importIt }
+
+  /// A connector's one button by its state: Pause while it runs; none while the cap has paused it (its line says until
+  /// when; the cap is his to change, not this switch); Resume when he paused it; Import… before anything is in memory.
+  /// Never "Pause" beside "Paused".
+  public static func button(on: Bool, capPaused: Bool, inMemory: Bool) -> RowButton? {
+    if on { return capPaused ? nil : .pause }
+    return inMemory ? .resume : .importIt
+  }
+
+  /// A connector's badge: signed out as Connections says it; paused by the cap; else its state's feed (his switch at
+  /// once while it is on its way); an older server's connector copy only when there is no state.
+  private func connectorBadge(_ c: MoreConnector, _ m: MoreConnector.Memory) -> (text: String, tone: SecretsBadge.Tone) {
+    if c.needsSignin && !c.off { return MoreConnectorRow.badge(c) }
+    if source.pause != nil && m.on { return (String(localized: "Paused"), .warn) }
+    if let st = shownState { return HealthWords.badge(st, reading: reading, unconnected: nil) }
+    return !m.on && m.episodes > 0 ? (String(localized: "Paused"), .off)
+      : !m.on ? (String(localized: "Not in memory"), .off)
+      : m.ready > 0 || (source.progress.map { $0.done < $0.total } ?? false) ? (String(localized: "Adding to memory"), .busy)
+      // On, and nothing fetched yet: not "In memory" beside "Nothing fetched yet".
+      : m.episodes == 0 ? (String(localized: "Waiting for its first run"), .busy)
+      : (String(localized: "In memory"), .good)
   }
 
   @ViewBuilder private var badge: some View {
     if let c = source.connector, let m = memory {
       // Signed out, as Connections says it.
       // Its memory's words, not its backup's (HistoryBadge): in memory, being added, or not.
-      let b: (text: String, tone: SecretsBadge.Tone) = c.needsSignin && !c.off ? MoreConnectorRow.badge(c)
-        : !m.on && m.episodes > 0 ? (String(localized: "Paused"), .off)
-        : !m.on ? (String(localized: "Not in memory"), .off)
-        : source.pause != nil ? (String(localized: "Paused"), .warn)
-        : m.ready > 0 || (source.progress.map { $0.done < $0.total } ?? false) ? (String(localized: "Adding to memory"), .busy)
-        // On, and nothing fetched yet: not "In memory" beside "Nothing fetched yet".
-        : m.episodes == 0 ? (String(localized: "Waiting for its first run"), .busy)
-        : (String(localized: "In memory"), .good)
-      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"))
+      let b = connectorBadge(c, m)
+      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"), wraps: true)
+    } else if let st = shownState {
+      // Its memory, in the words every screen says it (its backup or sign-in is on the line below).
+      let b = HealthWords.badge(st, reading: reading, unconnected: unconnected)
+      SecretsBadge(text: b.text, tone: b.tone, probe: probe("badge"), wraps: true)
     } else if source.history != nil {
       HistoryBadge(history: source.connection?.history, probe: probe("badge"))
     } else if let c = source.connection {

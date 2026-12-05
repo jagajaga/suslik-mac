@@ -80,6 +80,9 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     public var word: String
     public var on: Bool
     public var schedule: String
+    /// Its schedule as data (`backup.plan`, the shape of `state.schedule`): shown in this device's zone; nil from an
+    /// older server, whose `schedule` text is shown without its clock times.
+    public var plan: SourceState.Schedule? = nil
     public var lastRun: Run?
     /// The newest backed-up day ("YYYY-MM-DD"), when the job knows it.
     public var newest: String?
@@ -99,6 +102,7 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
                   p["phone"].str.map { Phone(phone: $0, backupDate: p["backupDate"].str, needsKey: p["needsKey"].bool ?? false) }
                 },
                 accounts: j["accounts"].array.compactMap(\.str))
+      plan = SourceState.schedule(j["plan"])
     }
     public var isSync: Bool { word == "sync" }
   }
@@ -331,10 +335,12 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
 
   public init(id: String, label: String, kind: Kind = .graph, status: String = "ok", how: String = "", episodes: Int = 0, oldest: String? = nil,
               newest: String? = nil, memory: Memory? = nil, backup: Backup? = nil, scope: [Scope] = [], behind: Behind? = nil,
-              connection: Link? = nil, upload: String? = nil, notes: [String] = [], namespaces: [Namespace] = [], actions: [Action: Request] = [:]) {
+              connection: Link? = nil, upload: String? = nil, notes: [String] = [], namespaces: [Namespace] = [], actions: [Action: Request] = [:],
+              state: FeedState? = nil) {
     self.id = id; self.label = label; self.kind = kind; self.status = status; self.how = how; self.episodes = episodes; self.oldest = oldest
     self.newest = newest; self.memory = memory; self.backup = backup; self.scope = scope; self.behind = behind; self.connection = connection
     self.upload = upload; self.notes = notes; self.namespaces = namespaces; self.actions = actions
+    self.given = state
   }
 
   init(_ j: J) {
@@ -453,7 +459,13 @@ public enum MemorySourceChange: Equatable, Sendable {
   public func applied(to s: MemorySource) -> MemorySource {
     var s = s
     switch self {
-    case .memory(let on): s.memory?.on = on
+    case .memory(let on):
+      s.memory?.on = on
+      // The state as it will be: off at once; on, waiting for the server's next word on how it feeds.
+      var st = s.feedState
+      st.on = on
+      if !on { st.feed = .off } else if st.feed == .off { st.feed = st.count > 0 ? .current : .waiting }
+      s.given = st
     case .since(let d): s.memory?.since = d
     case .priority(let p): s.memory?.priority = p
     case .backup(let on): s.backup?.on = on
@@ -610,7 +622,7 @@ public final class MemorySourceCache {
       guard var s = l[p.source] else { continue }
       if let c = p.change {
         s = c.applied(to: s)
-        if case .memory(false) = c { s.status = "off" }
+        if case .memory(false) = c { s.status = "off"; var st = s.feedState; st.feed = .off; st.on = false; s.given = st }
       }
       l = l.replacing(s)
     }

@@ -150,6 +150,7 @@
     },
     "%@ memory is behind": {},
     "%@ needs a key": {},
+    "%@ not connected": {},
     "%@ of %@": {},
     "%@ of %@ MB": {},
     "%@ of your weekly limit": {},
@@ -1532,6 +1533,28 @@
         }
       }
     },
+    "%lld sources behind": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld source behind"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sources behind"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld steps": {
       "localizations": {
         "en": {
@@ -1659,6 +1682,28 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld topics"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld trips": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld trip"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld trips"
                 }
               }
             }
@@ -2762,13 +2807,14 @@
     "Every hour": {},
     "Every minute": {},
     "Every payment asks for your confirmation; there is no “always”.": {},
+    "Every source is up to date": {},
     "Every step, and the similar voices Meeting Sync found": {},
     "Every Суслик chat also appears as a topic in your Telegram chat with the bot, with your messages and the replies. You can continue a chat there.": {},
     "Everything": {},
+    "Everything Suslik Has": {},
     "Everything else in memory": {},
     "Everything so far is in; new days go in as they come": {},
     "Everything there is.": {},
-    "Everything Суслик Has": {},
     "Exactly": {},
     "Expires in %lld h": {},
     "Expires in %lld min": {},
@@ -3626,13 +3672,13 @@
     "Notes in the vault about this meeting show up here.": {},
     "Nothing fetched yet: waiting for its first run": {},
     "Nothing found": {},
+    "Nothing from a source goes into your memory until you turn it on, and your cap counts a source only once it is on.": {},
     "Nothing goes in until the count is done": {},
     "Nothing has gone into memory since then; Suslik tries again at %@.": {},
     "Nothing has gone into memory since then; Suslik tries again at its next run.": {},
     "Nothing in memory yet": {},
     "Nothing is always allowed: every change asks you.": {},
     "Nothing is going in right now: waiting for the next round": {},
-    "Nothing is imported from a source that is off, or spent on it. Your cap applies once you turn it on.": {},
     "Nothing is imported, or spent, until you import it.": {},
     "Nothing is waiting for you.": {},
     "Nothing logged yet.": {},
@@ -3816,6 +3862,29 @@
     "Paused by your cap until %@": {},
     "Paused until %@": {},
     "Paused until %@: your Claude subscription's weekly limit is used up": {},
+    "Paused · %@ is behind": {},
+    "Paused · %lld sources behind": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Paused · %lld source behind"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Paused · %lld sources behind"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Paused, so nothing goes in until it resumes": {},
     "Paused: the import used its %@ of this week": {},
     "Paused: the import used its %@ of this week until %@": {},
@@ -4457,6 +4526,29 @@
     "Spoken Content Settings…": {},
     "Stalled": {},
     "Stalled since %@": {},
+    "Stalled · %@ is behind": {},
+    "Stalled · %lld sources behind": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Stalled · %lld source behind"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Stalled · %lld sources behind"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Start": {},
     "Start Again": {},
     "Start Chat": {},

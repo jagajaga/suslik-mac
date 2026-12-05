@@ -82,7 +82,6 @@ import Testing
     // A word this app does not know yet is never "Up to date".
     #expect(HealthWords.status("pending").text != "Up to date")
     for s in ["ok", "stale", "waiting", "off", "manual", "outside"] {
-      #expect(MemorySourceSheet.badge(s).text == HealthWords.status(s).text, "\(s)")
       #expect(!["As written", "Manual", "Not in the graph yet"].contains(HealthWords.status(s).text))
     }
     #expect(HealthWords.source("other") == "Everything else in memory")

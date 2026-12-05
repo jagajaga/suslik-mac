@@ -279,7 +279,7 @@ struct PhoneMenu: View {
   }
 
   @ViewBuilder private func row(_ p: PhonePlace) -> some View {
-    let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil).badge : 0
+    let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge : 0
     HStack {
       Label(p.title, systemImage: p.symbol)
       Spacer()

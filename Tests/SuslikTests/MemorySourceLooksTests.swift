@@ -88,7 +88,7 @@ import Testing
     let location = try await words("location")
     #expect(location.contains("timeline help") && !location.contains("source sign-in"))
     let notes = try await words("notes")
-    #expect(!notes.contains("source feed") && notes.contains("source remove"))
+    #expect(notes.contains("source feed") && notes.contains("source remove"))
     let other = try await words("other")
     #expect(other.contains("source namespace scratch") && other.contains("action remove") && !other.contains("source remove"))
     let slack = try await words("slack")

@@ -618,16 +618,16 @@ struct DemoGraphs {
     }
     for (ns, episodes, suggested) in [("tgchat_1000000041", 41, nil as String?), ("tgchat_1000000017", 17, "Climbing Thursdays")] {
       items.append(["id": "unnamed_group:\(ns)", "kind": "unnamed_group", "severity": "medium", "score": episodes,
-                    "title": "Group \(ns.dropFirst(7)) has no name in the roster",
-                    "detail": suggested.map { "\(EnglishCount.of(episodes, "episode")); the Telegram notes call it «\($0)»" } ?? "\(EnglishCount.of(episodes, "episode")); no title found in the Telegram notes either",
+                    "title": "A group has no name",
+                    "detail": suggested.map { "\(EnglishCount.of(episodes, "memory", "memories")); the Telegram notes call it «\($0)»" } ?? "\(EnglishCount.of(episodes, "memory", "memories")); no title found in the Telegram notes either",
                     "subject": ["type": "group", "ns": ns, "name": NSNull(), "suggestedName": suggested as Any? ?? NSNull()],
-                    "actions": [["kind": "name", "label": "Name it", "available": false, "why": "only the web People panel (graph-ui) can name a group today"],
+                    "actions": [["kind": "name", "label": "Name it", "available": false, "why": "Naming a group is not in the apps yet"],
                                 ask("The Telegram group \(ns) has no name in my roster. What is it?")]])
     }
     items.append(["id": "stray_namespace:default", "kind": "stray_namespace", "severity": "medium", "score": 6,
-                  "title": "6 episodes in the namespace «default»", "detail": "last written \(DemoSections.day(now.addingTimeInterval(-2 * 86_400))): a call summary and two corrections",
+                  "title": "6 memories outside any chat", "detail": "last written \(DemoSections.day(now.addingTimeInterval(-2 * 86_400))): a call summary and two corrections",
                   "subject": ["type": "namespace", "ns": "default", "episodes": 6, "examples": ["Call summary: item 1", "Correction: Jan's surname"]],
-                  "actions": [ask("The graph has 6 episodes in the namespace «default». Where should they live?")]])
+                  "actions": [ask("Memory has 6 entries outside any chat. Where should they live?")]])
     items.append(["id": "bad_date:0c97", "kind": "bad_date", "severity": "low", "score": 0,
                   "title": "Item 1 ends before it starts", "detail": "valid from 2026-12-01, invalid from 2026-11-15; in Kick-off meeting",
                   "subject": ["type": "fact", "uuid": "0c97", "fact": "Item 1 runs until mid-November", "validAt": "2026-12-01", "invalidAt": "2026-11-15",

@@ -39,18 +39,18 @@ struct DataHealthSection: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
               ForEach(h.sources) { src in
                 let set = setup?.source(for: src, catalog: h.catalog)
-                opening(set) { lit in SourceCard(source: src, feed: set?.feedState.feed, lit: lit) }
+                opening(set) { lit in SourceCard(source: src, state: set?.state, unconnected: set.flatMap(MemorySourceStates.unconnected), lit: lit) }
               }
             }
           }
         }
         .id(MemoryPart.health)
         if !h.catalog.isEmpty {
-          InspectorSection("Everything Суслик Has") {
+          InspectorSection("Everything Suslik Has") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
               ForEach(h.catalog) { e in
                 let set = setup?[e.id]
-                opening(set) { lit in CatalogCard(entry: e, feed: set?.feedState.feed, lit: lit) }
+                opening(set) { lit in CatalogCard(entry: e, state: set?.state, unconnected: set.flatMap(MemorySourceStates.unconnected), lit: lit) }
               }
             }
           }
@@ -234,21 +234,22 @@ struct DataHealthSection: View {
 /// One source the bot has: whether it is in the graph, how far back, and when its export last wrote.
 struct CatalogCard: View {
   let entry: GraphHealth.CatalogEntry
-  /// Its memory state from the sources list (feature: memory.sources), over the graph's own word: nil only for what
-  /// that list does not have.
-  var feed: MemorySource.FeedState.Feed?
+  /// Its source's state (SourceState), the one every screen reads; nil: an entry the sources list does not have, said
+  /// by data health's own status.
+  var state: SourceState?
+  /// The service it comes from, when that is not connected (HealthWords.badge).
+  var unconnected: String? = nil
   /// Under the pointer, opening its setup.
   var lit = false
 
   var body: some View {
     GraphCard(padding: 12, lit: lit) {
       VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 8) {
-          Text(entry.label).font(.headline).lineLimit(1).contrastProbe("catalog \(entry.id) name")
-          Spacer(minLength: 4)
-          let b = feed.map(HealthWords.feed) ?? MemorySourceSheet.badge(entry.status, inGraph: entry.inGraph)
-          SecretsBadge(text: b.text, tone: b.tone, probe: "catalog \(entry.id) status")
-        }
+        // One layout for every card: its name, then its state on a line of its own.
+        Text(entry.label).font(.headline).lineLimit(1).contrastProbe("catalog \(entry.id) name")
+        let b = state.map { HealthWords.badge($0, reading: MemorySourceStates.reading(entry.id), unconnected: unconnected) }
+          ?? HealthWords.status(entry.status, inGraph: entry.inGraph, id: entry.id)
+        SecretsBadge(text: b.text, tone: b.tone, probe: "catalog \(entry.id) status", wraps: true).help(state.map(HealthWords.help) ?? "")
         if let n = entry.note {
           Text(PlainText.flow(n)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
             .contrastProbe("catalog \(entry.id) note")

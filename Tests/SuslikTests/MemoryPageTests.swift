@@ -80,8 +80,9 @@ import Testing
     // (where Telegram is not importing), and once read a badge of 0 here.
     let feed = MemoryImportFeed()
     await feed.refresh(store.backend)
-    // The demo as it starts: Telegram not imported, its backup "off": nothing to look at.
-    #expect(sections.memoryOverview(feed: feed).badge == 0)
+    // The demo as it starts: Telegram not imported, its backup "off": not counted. WhatsApp's state is behind (its
+    // phone's backup is old): one thing to look at, as its own sheet says (one source of truth).
+    #expect(sections.memoryOverview(feed: feed).attention == [.stale(source: "whatsapp")])
     // Telegram importing: its two backups are behind.
     let demo = try #require(store.backend as? DemoBackend)
     await demo.showConnectHistory("telegram", "importing")

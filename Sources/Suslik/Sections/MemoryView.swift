@@ -106,6 +106,8 @@ struct MemoryList: View {
       }
       return String(localized: "\(o.sources.filter(\.inMemory).count) of \(o.sources.count) on")
     case .health:
+      // Each source's own state (the badge counts the same): the first that needs a look, in its words.
+      if let list = feed.sources { return HealthWords.lookSummary(list.sources, importState: feed.status?.state) }
       guard let h = sections.graphs.health.value else { return String(localized: "What is off in your data") }
       // What the badge counts (a source turned on), and named as what lags: memory, when the backup has newer data
       // than memory, or the backup itself (HealthWords.memoryBehind). "Telegram is behind" read as either.

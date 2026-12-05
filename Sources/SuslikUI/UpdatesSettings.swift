@@ -68,7 +68,13 @@ public struct UpdatesSettings: View {
     }
     .formStyle(.grouped)
     .task { await load() }
+    // The app's own updater checked (Sparkle on the Mac): the page reads the server again, so "Version x is available"
+    // here and the updater's answer come from the same, fresh list.
+    .onReceive(NotificationCenter.default.publisher(for: Self.appChecked)) { _ in Task { await load() } }
   }
+
+  /// Posted when the app's own updater has checked (found an update or not).
+  public static let appChecked = Notification.Name("suslik.updates.appChecked")
 
   private func load() async {
     if case .failed = phase { phase = .loading }
@@ -206,7 +212,7 @@ public struct UpdatesSettings: View {
     return Section {
       ConnectorRowLayout(symbol: appSymbol, title: String(localized: "Version \(appVersion)"),
                          badge: newer.map { (String(localized: "Version \($0) is available"), SecretsBadge.Tone.busy) }, probe: "updates app") {
-        if let checkForUpdates { Button("Check for Updates") { checkForUpdates() }.disabled(!canCheck) }
+        if let checkForUpdates { Button("Check for Updates") { checkForUpdates(); Task { await load() } }.disabled(!canCheck) }
       } below: {
         EmptyView()
       }
