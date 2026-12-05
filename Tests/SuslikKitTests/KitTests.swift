@@ -336,6 +336,13 @@ actor RefusingFolders: Backend {
     #expect(v.folders.map(\.title) == ["Work"] && v.folders[0].chatIds == [1, 2])
     #expect(v.suggestions.map(\.kind) == [.add, .merge, .create])
     #expect(v.suggestions[0].folderIds == [5] && v.suggestions[1].folderIds == [5, 6] && v.suggestions[2].title == "Travel")
+    #expect(v.suggestions[0].why == "", "an older server gives no reason")
+    // The reason under a row: the server's one line, whatever the kind.
+    let why = #"{"type":"folders","folders":[],"suggestions":[{"id":1,"kind":"add","folderId":5,"chatIds":[3],"why":" Trip costs, like your Work chats "},{"id":2,"kind":"create","title":"T","why":"x","chatIds":[4]}]}"#
+    guard case .folders(let w) = LiveEvent.decode(Data(why.utf8)) else { Issue.record("not folders"); return }
+    #expect(w.suggestions[0].why == "Trip costs, like your Work chats")
+    #expect(SuggestionItem(suggestion: w.suggestions[0], chatId: 3, chatTitle: "").reason == "Trip costs, like your Work chats")
+    #expect(SuggestionItem(suggestion: w.suggestions[1], chatId: 4, chatTitle: "").reason == "x", "every kind shows its reason")
     // An older server's event without suggestions still carries the folders.
     guard case .folders(let old) = LiveEvent.decode(Data(#"{"type":"folders","folders":[{"id":1,"title":"A"}]}"#.utf8)) else { return }
     #expect(old.folders.count == 1 && old.suggestions.isEmpty)
@@ -401,17 +408,18 @@ actor RefusingFolders: Backend {
   }
 
   @Test func acceptingAndDismissingSuggestions() async {
-    let s = store()
+    let s = store(DemoBackend(wordDelay: 0, tidy: true))
     await s.refresh()
-    #expect(s.suggestions.map(\.kind) == [.create, .add, .merge, .add])
-    #expect(s.suggestions(about: 1).map(\.id) == [2])
-    #expect(s.suggestions[0].text == #"New folder "✈️ Travel" with 1 chat"# && s.suggestions[0].chatTitles == ["Trip to Golvik"])
-    await s.decide(s.suggestions[1], accept: true)          // add Week plan to Folder 1
-    #expect(s.folders.first { $0.id == 1 }?.chatIds == [101, 105])
-    await s.decide(s.suggestions[0], accept: true)          // a Travel folder with the trip
-    #expect(s.folders.last.map { "\($0.emoji) \($0.title) \($0.chatIds)" } == "✈️ Travel [102]")
+    #expect(s.suggestions.map(\.kind) == [.create, .add, .merge, .add, .add])
+    #expect(s.suggestions(about: 5).map(\.id) == [2])
+    #expect(s.suggestions[0].text == #"New folder "🤝 Suppliers" with 2 chats"# && s.suggestions[0].chatTitles == ["Chat B", "Supplier shortlist"])
+    await s.decide(s.suggestions[1], accept: true)          // the Golvik trip into Trips
+    #expect(s.folders.first { $0.id == 5 }?.chatIds.contains(102) == true)
+    await s.decide(s.suggestions[0], accept: true)          // a Suppliers folder with its two chats
+    #expect(s.folders.last.map { "\($0.emoji) \($0.title) \($0.chatIds)" } == "🤝 Suppliers [104, 109]")
     await s.decide(s.suggestions[0], accept: false)         // not the merge
-    #expect(s.suggestions.map(\.id) == [4] && ids(s).contains(3))
+    #expect(s.suggestions.map(\.id) == [4, 5] && ids(s).contains(1))
+    await s.decide(s.suggestions[0], accept: false)
     await s.decide(s.suggestions[0], accept: false)
     await s.refresh()
     #expect(s.suggestions.isEmpty)
@@ -421,7 +429,7 @@ actor RefusingFolders: Backend {
     let s = store()
     await s.refresh()
     await s.decide(s.suggestions.first { $0.kind == .merge }!, accept: true)
-    #expect(!ids(s).contains(3) && s.folders.first { $0.id == 4 }?.chatIds == [105, 103])
+    #expect(!ids(s).contains(1) && s.folders.first { $0.id == 2 }?.chatIds == [104, 101])
   }
 
   @Test func aRefusedChangeGoesBackToTheServersFolders() async {

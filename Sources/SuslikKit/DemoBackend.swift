@@ -214,13 +214,15 @@ public actor DemoBackend: Backend {
       Folder(id: 3, title: "Mail", emoji: "✉️", position: 2, chatIds: [103]),
       Folder(id: 4, title: "Personal", emoji: "🎲", position: 3, chatIds: [105]),
     ]
-    // The trip is in no folder yet: the AI offers one for it, one more chat for a folder, and a merge.
+    // What the gateway would suggest on these chats and folders (src/folders.js), each with its reason: a folder for the
+    // supplier chats, which no folder covers; the Golvik trip into Trips (never a new "Travel" next to it); Folder 1
+    // into Folder 2, which already holds its only chat; one folder per chat for the rest.
     suggestionList = [
-      FolderSuggestion(id: 1, kind: .create, title: "Travel", emoji: "✈️", chatIds: [102]),
-      FolderSuggestion(id: 2, kind: .add, folderId: 1, chatIds: [105]),
-      FolderSuggestion(id: 3, kind: .merge, fromId: 3, intoId: 4),
-      // Two chats for one folder: the app reviews them one chat at a time.
-      FolderSuggestion(id: 4, kind: .add, folderId: 2, chatIds: [108, 107]),
+      FolderSuggestion(id: 1, kind: .create, title: "Suppliers", emoji: "🤝", chatIds: [104, 109]),
+      FolderSuggestion(id: 2, kind: .add, folderId: DemoTidy.tripsFolder, chatIds: [102], why: "The Golvik trip, like your other Golvik chats"),
+      FolderSuggestion(id: 3, kind: .merge, fromId: 1, intoId: 2),
+      FolderSuggestion(id: 4, kind: .add, folderId: 4, chatIds: [107], why: "Your morning digest, a personal routine"),
+      FolderSuggestion(id: 5, kind: .add, folderId: 2, chatIds: [108], why: "Chat A and Chat B together, both in Folder 2"),
     ]
     // A long task the bot runs in the background (feature: chat.background_work).
     let deck: [Message] = [
@@ -263,12 +265,15 @@ public actor DemoBackend: Backend {
       // Combines take a few seconds a step in the apps' demo; in tests the steps follow one another at once.
       tidyDemo.pace = wordDelay > 0 ? 1 : 0
     }
+    // Without Tidy up's Trips folder there is nowhere sensible for the Golvik trip: no suggestion for it.
+    let folderIds = Set(folderList.map(\.id))
+    suggestionList.removeAll { s in s.kind == .add && !folderIds.contains(s.folderId ?? 0) }
     let (cl, fl) = (chatList, folderList)
     suggestionList = suggestionList.map { Self.describe($0, chats: cl, folders: fl) }
     if let memoryImport { account.memoryImport = memoryImport }
     if organiser {
       organiserDemo = DemoOrganiser.seed(chats: chatList, now: t)
-      // The organiser would file the two chats for Folder 2 by itself once he trusts it.
+      // The organiser would file the morning digest into Personal by itself once he trusts it.
       if let k = suggestionList.firstIndex(where: { $0.id == 4 }) { suggestionList[k].wouldFile = true }
     }
   }
@@ -301,7 +306,20 @@ public actor DemoBackend: Backend {
   // MARK: folders (the gateway's src/folders.js, in memory)
 
   private var folderView: FolderView {
-    FolderView(folders: folderList.sorted { $0.position < $1.position }, suggestions: suggestionList)
+    // As the gateway: a merge of folders that no longer share most of their chats is not offered.
+    let live = suggestionList.filter { $0.kind != .merge || Self.mergeWhy($0.fromId, $0.intoId, folderList) != nil }
+      .map { $0.kind == .merge ? { var m = $0; m.why = Self.mergeWhy($0.fromId, $0.intoId, folderList) ?? ""; return m }($0) : $0 }
+    return FolderView(folders: folderList.sorted { $0.position < $1.position }, suggestions: live)
+  }
+
+  /// The gateway's merge rule (src/folders.js MERGE_OVERLAP): 60% of the folder that goes is in the other already;
+  /// the reason says how much. nil: no merge.
+  static func mergeWhy(_ fromId: Int64?, _ intoId: Int64?, _ folders: [Folder]) -> String? {
+    guard let a = folders.first(where: { $0.id == fromId }), let b = folders.first(where: { $0.id == intoId }) else { return nil }
+    let shared = a.chatIds.filter { b.chatIds.contains($0) }.count
+    guard shared > 0, Double(shared) >= 0.6 * Double(a.chatIds.count) else { return nil }
+    if shared == a.chatIds.count { return a.chatIds.count == 1 ? "Its only chat is already in \(b.title)" : "All \(shared) of its chats are already in \(b.title)" }
+    return "Most of \(a.title)'s chats are already in \(b.title)"
   }
 
   func emitFolders() { emit(.folders(folderView)) }
@@ -392,6 +410,11 @@ public actor DemoBackend: Backend {
 
   /// Find Similar, the demo's way: chats sharing words with the folder's name and its chats (the gateway asks a model),
   /// else the two latest chats outside it; each a one-chat "add" suggestion, as the gateway stores them.
+  /// Tests: a suggestion as an older gateway made them (an "add" about several chats, no reason).
+  func addSuggestion(_ s: FolderSuggestion) {
+    suggestionList.append(Self.describe(s, chats: chatList, folders: folderList))
+  }
+
   public func similarChats(folderId: Int64) async throws -> [FolderSuggestion] {
     let f = folderList[try folderIndex(folderId)]
     func words(_ t: String) -> Set<String> { Set(t.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 }) }
@@ -441,8 +464,12 @@ public actor DemoBackend: Backend {
     func name(_ id: Int64?) -> String { folders.first { $0.id == id }.map { "\($0.emoji) \($0.title)" } ?? "?" }
     let n = s.chatIds.count
     switch s.kind {
-    case .create: s.text = "New folder \"\(s.emoji) \(s.title)\" with \(n) chat\(n == 1 ? "" : "s")"
-    case .add: s.text = "Add \(n) to \"\(name(s.folderId))\""
+    case .create:
+      s.text = "New folder \"\(s.emoji) \(s.title)\" with \(n) chat\(n == 1 ? "" : "s")"
+      if s.why.isEmpty { s.why = "\(n) chat\(n == 1 ? "" : "s") on this, and no folder covers it" }
+    case .add:
+      s.text = "Add \(n) to \"\(name(s.folderId))\""
+      if s.why.isEmpty { s.why = "Like the chats in \(folders.first { $0.id == s.folderId }?.title ?? "this folder")" }
     case .merge: s.text = "Merge \"\(name(s.fromId))\" into \"\(name(s.intoId))\""
     case .other: break
     }

@@ -13,6 +13,8 @@ public struct SuggestionItem: Identifiable, Hashable, Sendable {
   public var kind: FolderSuggestion.Kind { suggestion.kind }
   /// The folder the chat is suggested for ("add").
   public var folderId: Int64? { suggestion.folderId }
+  /// The line under the row, whatever its kind: the server's reason (empty from older servers).
+  public var reason: String { suggestion.why }
 }
 
 /// Find Similar for a folder: running, done with this many, or refused.

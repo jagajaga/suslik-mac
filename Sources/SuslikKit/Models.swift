@@ -239,13 +239,15 @@ public struct FolderSuggestion: Codable, Hashable, Sendable, Identifiable {
   public var source: String = ""
   /// An "add" the organiser would file by itself once he trusts it ("Suslik would file this").
   public var wouldFile = false
+  /// Why the server suggests it, one short line in plain words (empty from older servers).
+  public var why: String = ""
 
   public init(id: Int64, kind: Kind, title: String = "", emoji: String = "", folderId: Int64? = nil, fromId: Int64? = nil,
               intoId: Int64? = nil, chatIds: [Int64] = [], chatTitles: [String] = [], text: String = "", source: String = "",
-              wouldFile: Bool = false) {
+              wouldFile: Bool = false, why: String = "") {
     self.id = id; self.kind = kind; self.title = title; self.emoji = emoji; self.folderId = folderId
     self.fromId = fromId; self.intoId = intoId; self.chatIds = chatIds; self.chatTitles = chatTitles; self.text = text
-    self.source = source; self.wouldFile = wouldFile
+    self.source = source; self.wouldFile = wouldFile; self.why = why
   }
 
   public init(from d: Decoder) throws {
@@ -262,6 +264,7 @@ public struct FolderSuggestion: Codable, Hashable, Sendable, Identifiable {
     text = (try? c.decode(String.self, forKey: .text)) ?? ""
     source = (try? c.decode(String.self, forKey: .source)) ?? ""
     wouldFile = (try? c.decode(Bool.self, forKey: .wouldFile)) ?? false
+    why = ((try? c.decode(String.self, forKey: .why)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// The folders this suggestion is about (a folder's list shows the ones about it).

@@ -128,6 +128,10 @@ struct SuggestionListRow: View {
         if item.suggestion.wouldFile {
           Label("Suslik would file this", systemImage: "sparkles").font(.caption).foregroundStyle(.tint).labelStyle(.titleAndIcon)
         }
+        // Why, in the server's words, so he can judge it at a glance.
+        if !item.reason.isEmpty {
+          Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(item.reason)
+        }
       }
     }
     .padding(.vertical, 3)
