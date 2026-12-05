@@ -31,14 +31,47 @@ import SuslikUI
         Spacer()
       }
       try Offscreen.write(await Offscreen.draw(rows, size: NSSize(width: 300, height: 140), look: look), "\(dir)/organiser-wouldfile-\(name).png")
-      // Archive 2 (the week plan unticked): the note with Undo, and the Archive saying why.
-      _ = await store.approveOrganiser(exclude: [105])
+      // Archive 2 (the week plan unticked), the demo's archiving held: "Archiving 2 chats…" in the card's place.
+      let demo = try #require(store.backend as? DemoBackend)
+      await demo.holdOrganiser(true)
+      await store.approveOrganiser(exclude: [105])?.value
+      for width in [280, 400] as [CGFloat] {
+        try Offscreen.write(await Offscreen.draw(sidebar(.all), size: NSSize(width: width, height: 520), look: look, settle: 1),
+                            "\(dir)/organiser-archiving-\(Int(width))-\(name).png")
+      }
+      try await window(store, look: look, "\(dir)/window-archiving", name)
+      // Let go: both archived, then the note with Undo, and the Archive saying why.
+      await demo.holdOrganiser(false)
+      for _ in 0..<300 where store.organiser.archiving != nil {
+        try await Task.sleep(for: .milliseconds(10))
+        await store.refresh()
+      }
+      try await window(store, look: look, "\(dir)/window-note", name)
       for width in [280, 400] as [CGFloat] {
         try Offscreen.write(await Offscreen.draw(sidebar(.all), size: NSSize(width: width, height: 520), look: look, settle: 1),
                             "\(dir)/organiser-note-\(Int(width))-\(name).png")
         try Offscreen.write(await Offscreen.draw(sidebar(.archive), size: NSSize(width: width, height: 420), look: look, settle: 1),
                             "\(dir)/organiser-archive-\(Int(width))-\(name).png")
       }
+    }
+  }
+
+  /// The whole window at 1180 and 1600 wide (the sidebar's glass and the toolbar do not draw offscreen).
+  func window(_ store: Store, look: NSAppearance.Name, _ path: String, _ name: String) async throws {
+    for size in [NSSize(width: 1180, height: 780), NSSize(width: 1600, height: 900)] {
+      let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                       backing: .buffered, defer: false)
+      w.isReleasedWhenClosed = false
+      w.appearance = NSAppearance(named: look)
+      w.contentView = NSHostingView(rootView: RootView(store: store, signOut: {}).environment(\.colorScheme, look == .darkAqua ? .dark : .light))
+      w.setContentSize(size)
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      let frame = try #require(w.contentView?.superview)
+      frame.layoutSubtreeIfNeeded()
+      let rep = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+      frame.cacheDisplay(in: frame.bounds, to: rep)
+      try Offscreen.write(rep, "\(path)-\(Int(size.width))-\(name).png")
+      w.close()
     }
   }
 }

@@ -52,6 +52,11 @@ public actor DemoBackend: Backend {
   var tidyDemo = DemoTidy()
   /// The chat organiser's preview, runs, reasons and Keep visible (DemoOrganiser.swift); off unless made with `organiser`.
   var organiserDemo = DemoOrganiser()
+  /// The organiser's archiving is running here (DemoOrganiser.swift runOrganiserJob).
+  var organiserJobRunning = false
+  /// Tests: approve's answer waits while this is true; how many times approve was asked.
+  var organiserAnswerHeld = false
+  public internal(set) var organiserApproves = 0
   /// Continue in New Chat: the automations bound to the chats, and the chats continued (DemoNewThread.swift).
   var threadDemo = DemoNewThread()
   /// Reply speed (seconds per streamed word); 0 for tests.

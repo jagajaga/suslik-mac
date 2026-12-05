@@ -184,11 +184,14 @@ struct ChatsScreen: View {
   /// The captures' Tidy up screens (`-screen tidy…`, `-folder <id>`): the sheet open, then its buttons pressed as a
   /// finger would (TidySheet's suslikTidyPress).
   private func pressForCaptures() async {
-    // The chat organiser's captures (`-screen organiser`, `organiser-note`): its review sheet open, or the note left
-    // after Archive with the week plan unticked.
+    // The chat organiser's captures (`-screen organiser`, `organiser-archiving`, `organiser-note`): its review sheet
+    // open; Archive pressed with the week plan unticked and the demo's archiving held, so "Archiving 2 chats…" stays;
+    // or the note left once the demo archived both.
     if !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("organiser") {
       for _ in 0..<50 where store.organiserCard == nil { try? await Task.sleep(for: .milliseconds(100)) }
-      if screen == "organiser" { reviewingOrganiser = true } else { _ = await store.approveOrganiser(exclude: [105]) }
+      if screen == "organiser" { reviewingOrganiser = true; return }
+      if screen == "organiser-archiving" { await (store.backend as? DemoBackend)?.holdOrganiser(true) }
+      store.approveOrganiser(exclude: [105])
       return
     }
     guard !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("tidy"), let f = PhoneLaunch.current.folder else { return }

@@ -47,6 +47,8 @@ public final class Store {
   public internal(set) var organiserPreviewHidden = false
   /// The run whose note he closed.
   public internal(set) var organiserNoteHidden: Int64?
+  /// "Archive N" is with the server now (Organiser.swift approveOrganiser): a second press sends nothing.
+  public internal(set) var organiserApproving = false
   // feature: chats.new_thread
   /// Chats whose "Continue in New Chat" is with the server now (the chat shows its progress).
   public internal(set) var newThreadStarting: Set<Int64> = []

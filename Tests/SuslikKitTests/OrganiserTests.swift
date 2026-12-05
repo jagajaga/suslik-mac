@@ -13,6 +13,18 @@ import Testing
     return s
   }
 
+  /// Archive pressed and carried out: the request, then the demo server's archiving in the background until it is
+  /// done (the app hears it from live events; here it asks again).
+  func archive(_ s: Store, exclude: Set<Int64>) async {
+    await s.approveOrganiser(exclude: exclude)?.value
+    for _ in 0..<300 {
+      await s.refresh()
+      if s.organiser.archiving == nil { return }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    Issue.record("the demo's archiving never finished")
+  }
+
   @Test func decodesTheGatewaysView() throws {
     let json = """
       {"enabled": true, "approved": false,
@@ -22,6 +34,8 @@ import Testing
        "note": {"run": 41, "at": 1762200000, "count": 8, "text": "Archived Old trip, Tax 2024 + 6"},
        "today": {"archived": 8, "filed": 1, "suggests": 3},
        "reasons": {"7": "Trip is over", "x": "dropped"},
+       "archiving": {"count": 39, "done": 3, "archived": 2, "failed": true, "reason": "OpenClaw did not answer",
+                     "text": "Archived 2 of 39 chats: OpenClaw did not answer", "later": 1},
        "keepVisible": [12, 13]}
       """
     let v = try #require(OrganiserView.decode(Data(json.utf8)))
@@ -32,6 +46,9 @@ import Testing
     #expect(v.today == OrganiserToday(archived: 8, filed: 1, suggests: 3))
     #expect(v.reasons == [7: "Trip is over"])
     #expect(v.keepVisible == [12, 13])
+    #expect(v.archiving == OrganiserArchiving(count: 39, done: 3, archived: 2, failed: true, reason: "OpenClaw did not answer",
+                                              text: "Archived 2 of 39 chats: OpenClaw did not answer"))
+    #expect(OrganiserView.decode(Data(#"{"archiving": {"text": "Archiving 3 chats…"}}"#.utf8))?.archiving == OrganiserArchiving(count: 0, text: "Archiving 3 chats…"))
     // Kept and read back the same.
     #expect(OrganiserView.decode(try JSONEncoder().encode(v)) == v)
   }
@@ -64,7 +81,8 @@ import Testing
     #expect(s.organiserReason(106) == "Book chosen; nothing open")
 
     // Archive 2: the week plan unticked stays, and is kept visible from now on.
-    #expect(await s.approveOrganiser(exclude: [105]) == nil)
+    await archive(s, exclude: [105])
+    #expect(s.lastError == nil)
     #expect(Set(s.archived.map(\.id)).isSuperset(of: [102, 110]))
     #expect(s.chats.contains { $0.id == 105 } && !s.chats.contains { $0.id == 102 })
     #expect(s.isKeptVisible(105) && !s.isKeptVisible(102))
@@ -83,7 +101,7 @@ import Testing
     let s = await store()
     s.hideOrganiserPreview()
     #expect(s.organiserCard == nil)
-    _ = await s.approveOrganiser(exclude: [])
+    await archive(s, exclude: [])
     guard case .note? = s.organiserCard else { Issue.record("no note card"); return }
     s.hideOrganiserNote()
     #expect(s.organiserCard == nil)
@@ -123,12 +141,76 @@ import Testing
     }
 
     // He keeps the Golvik trip (unticks it): its Trips suggestion is offered; what was archived stays held.
-    #expect(await s.approveOrganiser(exclude: [102]) == nil)
-    await s.refresh()
+    await archive(s, exclude: [102])
     #expect(offered().contains(102))
     #expect(!offered().contains(110) && s.archived.contains { $0.id == 110 })
     // Undo: the archived chats are his list's again, and may be offered.
     #expect(await s.undoOrganiser() == nil)
     #expect(!s.archived.contains { $0.id == 110 })
+  }
+
+  // MARK: Archive answers at once (owner, 2026-12-05: "When I press archive, it must be async.")
+
+  /// The demo server answering approve only once let go (holdOrganiserAnswer).
+  func slowStore() async -> (Store, DemoBackend) {
+    let b = DemoBackend(wordDelay: 0, organiser: true)
+    await b.holdOrganiserAnswer(true)
+    let s = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: b, outbox: Outbox(url: nil))
+    await s.refresh()
+    return (s, b)
+  }
+
+  /// Pressed: the card says "Archiving 2 chats…" in the same moment, while the server has not answered yet; the
+  /// chats stay in the list until the server archives them (its chat events), and nothing on screen waits.
+  @Test func archiveShowsArchivingAtOnceWhileTheServerHasNotAnswered() async throws {
+    let (s, b) = await slowStore()
+    let task = try #require(s.approveOrganiser(exclude: [105]))
+    guard case .archiving(let a, let note)? = s.organiserCard else { Issue.record("no archiving line: \(String(describing: s.organiserCard))"); return }
+    #expect(a == OrganiserArchiving.running(2) && a.text == "Archiving 2 chats…" && !a.failed && note == nil)
+    #expect(s.organiser.preview == nil && s.isKeptVisible(105), "the preview is gone and the unticked chat kept visible at once")
+    #expect(s.chats.contains { $0.id == 102 }, "not archived by the app: the server's events take it out")
+    // A second press (or the sheet's Archive twice): nothing more is sent.
+    #expect(s.approveOrganiser(exclude: []) == nil)
+    for _ in 0..<1000 where await b.organiserApproves == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await b.organiserApproves == 1)
+    await b.holdOrganiserAnswer(false)
+    await task.value
+    #expect(s.lastError == nil)
+    #expect(s.organiser.archiving?.count == 2, "the server's answer: archiving under way")
+    #expect(s.approveOrganiser(exclude: []) == nil, "while the server archives: nothing to send")
+  }
+
+  /// The request fails: the card is the preview again, and the reason is shown.
+  @Test func aFailedRequestPutsThePreviewBack() async throws {
+    let (s, b) = await slowStore()
+    await b.setUnreachable(true)
+    let before = s.organiser
+    let task = try #require(s.approveOrganiser(exclude: [105]))
+    guard case .archiving? = s.organiserCard else { Issue.record("no archiving line"); return }
+    await b.holdOrganiserAnswer(false)
+    await task.value
+    #expect(s.organiser == before)
+    guard case .preview(let p)? = s.organiserCard else { Issue.record("the preview is not back"); return }
+    #expect(p.items.count == 3)
+    #expect(s.lastError != nil)
+    #expect(!s.organiserApproving, "it can be pressed again")
+  }
+
+  /// Stopped half way on the server ("Archived 2 of 39 chats: …"): the card says so; Archive again is Try again.
+  @Test func aStoppedArchivingIsTryAgain() async throws {
+    let (s, b) = await slowStore()
+    var v = s.organiser
+    v.preview = nil
+    v.note = OrganiserNote(run: 7, count: 2, text: "Archived Trip to Golvik, Week plan")
+    v.archiving = OrganiserArchiving(count: 39, done: 2, archived: 2, failed: true, reason: "OpenClaw did not answer", text: "Archived 2 of 39 chats: OpenClaw did not answer")
+    s.setOrganiser(v)
+    guard case .archiving(let a, let note)? = s.organiserCard else { Issue.record("no line"); return }
+    #expect(a.failed && a.text == "Archived 2 of 39 chats: OpenClaw did not answer" && note?.run == 7)
+    let task = try #require(s.approveOrganiser(exclude: []), "Try again sends")
+    #expect(s.organiser.archiving?.failed == false && s.organiser.archiving?.archived == 2)
+    await b.holdOrganiserAnswer(false)
+    await task.value
+    #expect(await b.organiserApproves == 1)
   }
 }

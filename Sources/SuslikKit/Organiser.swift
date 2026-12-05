@@ -70,6 +70,39 @@ public struct OrganiserNote: Codable, Hashable, Sendable {
   }
 }
 
+/// His approved archiving while the server carries it out in the background ("Archiving 39 chats…"), or stopped half
+/// way by a failure ("Archived 2 of 39 chats: …", failed): Archive again carries on.
+public struct OrganiserArchiving: Codable, Hashable, Sendable {
+  public var count: Int = 0
+  /// Chats gone through so far, and of them archived.
+  public var done: Int = 0
+  public var archived: Int = 0
+  public var failed = false
+  /// Why it stopped (failed only).
+  public var reason: String = ""
+  /// The server's line: "Archiving 39 chats…".
+  public var text: String = ""
+
+  public init(count: Int, done: Int = 0, archived: Int = 0, failed: Bool = false, reason: String = "", text: String) {
+    self.count = count; self.done = done; self.archived = archived; self.failed = failed; self.reason = reason; self.text = text
+  }
+
+  public init(from d: Decoder) throws {
+    let c = try d.container(keyedBy: CodingKeys.self)
+    count = (try? c.decode(Int.self, forKey: .count)) ?? 0
+    done = (try? c.decode(Int.self, forKey: .done)) ?? 0
+    archived = (try? c.decode(Int.self, forKey: .archived)) ?? 0
+    failed = (try? c.decode(Bool.self, forKey: .failed)) ?? false
+    reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+    text = (try? c.decode(String.self, forKey: .text)) ?? ""
+  }
+
+  /// The line the app shows from his tap until the server's answer, in the server's words.
+  public static func running(_ n: Int) -> OrganiserArchiving {
+    OrganiserArchiving(count: n, text: "Archiving \(EnglishCount.of(n, "chat"))…")
+  }
+}
+
 /// What the organiser did today.
 public struct OrganiserToday: Codable, Hashable, Sendable {
   public var archived: Int = 0
@@ -92,6 +125,8 @@ public struct OrganiserView: Codable, Hashable, Sendable {
   public var approved = false
   public var preview: OrganiserPreview?
   public var note: OrganiserNote?
+  /// His approval being archived in the background, or stopped by a failure; nil when there is none.
+  public var archiving: OrganiserArchiving?
   public var today = OrganiserToday()
   /// Why each archived chat was archived, by chat id.
   public var reasons: [Int64: String] = [:]
@@ -99,12 +134,13 @@ public struct OrganiserView: Codable, Hashable, Sendable {
   public var keepVisible: [Int64] = []
 
   public init(enabled: Bool = false, approved: Bool = false, preview: OrganiserPreview? = nil, note: OrganiserNote? = nil,
-              today: OrganiserToday = OrganiserToday(), reasons: [Int64: String] = [:], keepVisible: [Int64] = []) {
-    self.enabled = enabled; self.approved = approved; self.preview = preview; self.note = note; self.today = today
+              archiving: OrganiserArchiving? = nil, today: OrganiserToday = OrganiserToday(), reasons: [Int64: String] = [:],
+              keepVisible: [Int64] = []) {
+    self.enabled = enabled; self.approved = approved; self.preview = preview; self.note = note; self.archiving = archiving; self.today = today
     self.reasons = reasons; self.keepVisible = keepVisible
   }
 
-  enum CodingKeys: String, CodingKey { case enabled, approved, preview, note, today, reasons, keepVisible }
+  enum CodingKeys: String, CodingKey { case enabled, approved, preview, note, archiving, today, reasons, keepVisible }
 
   public init(from d: Decoder) throws {
     let c = try d.container(keyedBy: CodingKeys.self)
@@ -112,6 +148,7 @@ public struct OrganiserView: Codable, Hashable, Sendable {
     approved = (try? c.decode(Bool.self, forKey: .approved)) ?? false
     preview = try? c.decodeIfPresent(OrganiserPreview.self, forKey: .preview)
     note = try? c.decodeIfPresent(OrganiserNote.self, forKey: .note)
+    archiving = try? c.decodeIfPresent(OrganiserArchiving.self, forKey: .archiving)
     today = (try? c.decode(OrganiserToday.self, forKey: .today)) ?? OrganiserToday()
     // JSON object keys are strings: {"101": "Trip is over"}.
     let raw = (try? c.decode([String: String].self, forKey: .reasons)) ?? [:]
@@ -125,6 +162,7 @@ public struct OrganiserView: Codable, Hashable, Sendable {
     try c.encode(approved, forKey: .approved)
     try c.encodeIfPresent(preview, forKey: .preview)
     try c.encodeIfPresent(note, forKey: .note)
+    try c.encodeIfPresent(archiving, forKey: .archiving)
     try c.encode(today, forKey: .today)
     try c.encode(Dictionary(uniqueKeysWithValues: reasons.map { (String($0.key), $0.value) }), forKey: .reasons)
     try c.encode(keepVisible, forKey: .keepVisible)
@@ -159,6 +197,7 @@ extension Store {
   /// The card above All Chats: the preview to review, or the last run's note with Undo; nil when there is nothing to
   /// say (or he closed it).
   public var organiserCard: OrganiserCard? {
+    if let a = organiser.archiving { return .archiving(a, note: organiser.note) }
     if let p = organiser.preview, !p.items.isEmpty, !organiserPreviewHidden { return .preview(p) }
     if let n = organiser.note, n.run != organiserNoteHidden { return .note(n) }
     return nil
@@ -182,21 +221,44 @@ extension Store {
     catch {}
   }
 
-  /// "Archive N": the preview minus [exclude] archived (those become Keep visible). The chats leave the list at once.
-  /// Returns what to show when it could not be.
-  public func approveOrganiser(exclude: Set<Int64>) async -> String? {
-    guard let p = organiser.preview else { return nil }
-    do {
-      let v = try await backend.approveOrganiser(exclude: p.items.map(\.chatId).filter { exclude.contains($0) })
-      let gone = Set(p.items.map(\.chatId)).subtracting(exclude)
-      place((chats + archived).map { c in
-        guard gone.contains(c.id), !c.archived else { return c }
-        var a = c; a.archived = true; return a
-      })
-      setOrganiser(v)
-      return nil
-    } catch {
-      return Self.organiserWords(error)
+  /// "Archive N": the preview minus [exclude] (those become Keep visible). Nothing waits for the server: the card says
+  /// "Archiving N chats…" at once and the request goes in the background; the server archives the chats after its
+  /// answer, each leaving the list by its own chat event, and then sends the note with Undo. Pressed again while it
+  /// runs: nothing. After a failure ("Archived 2 of 39 chats: …") it is Try again. When the request fails, the card
+  /// is put back as it was and [lastError] says why. Returns the request's task (tests wait on it), nil when nothing
+  /// was sent.
+  @discardableResult
+  public func approveOrganiser(exclude: Set<Int64>) -> Task<Void, Never>? {
+    guard !organiserApproving else { return nil }
+    let before = organiser
+    var v = organiser
+    var excluded: [Int64] = []
+    if let a = v.archiving {
+      guard a.failed else { return nil }
+      v.archiving = OrganiserArchiving.running(a.count)
+      v.archiving?.done = a.done; v.archiving?.archived = a.archived
+    } else {
+      guard let p = v.preview, !p.items.isEmpty else { return nil }
+      excluded = p.items.map(\.chatId).filter { exclude.contains($0) }
+      v.preview = nil
+      v.note = nil
+      v.approved = true
+      for id in excluded where !v.keepVisible.contains(id) { v.keepVisible.append(id) }
+      v.archiving = OrganiserArchiving.running(p.items.count - excluded.count)
+    }
+    let guess = v
+    organiserApproving = true
+    setOrganiser(guess)
+    return Task {
+      defer { organiserApproving = false }
+      do {
+        let answer = try await backend.approveOrganiser(exclude: excluded)
+        // A live event already said more (progress, or done): it stays.
+        if organiser == guess { setOrganiser(answer) }
+      } catch {
+        if organiser == guess { setOrganiser(before) }
+        lastError = Self.organiserWords(error)
+      }
     }
   }
 
@@ -243,4 +305,6 @@ extension Store {
 public enum OrganiserCard: Equatable, Sendable {
   case preview(OrganiserPreview)
   case note(OrganiserNote)
+  /// "Archiving 39 chats…" while the server archives them; after a failure its words, with the note's run for Undo.
+  case archiving(OrganiserArchiving, note: OrganiserNote?)
 }

@@ -34,6 +34,29 @@ public struct OrganiserEntry: View {
           .buttonStyle(.bordered).disabled(undoing)
           Button("OK") { store.hideOrganiserNote() }.buttonStyle(.bordered)
         }
+      case .archiving(let a, let note):
+        if a.failed {
+          // Stopped half way: what was archived and why (the server's words); the rest are still in the list.
+          SuggestionBanner(icon: "exclamationmark.triangle", title: a.text, detail: "", busy: undoing) {
+            Button("Try Again") { store.approveOrganiser(exclude: []) }.buttonStyle(.borderedProminent)
+            if note != nil {
+              Button("Undo") {
+                undoing = true
+                Task { problem = await store.undoOrganiser(); undoing = false }
+              }
+              .buttonStyle(.bordered).disabled(undoing)
+            }
+          }
+        } else {
+          // Quiet while it runs: the chats leave the list one by one, then the note with Undo takes its place.
+          HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(a.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 0)
+          }
+          .padding(.horizontal, 10).padding(.vertical, 6)
+          .accessibilityElement(children: .combine)
+        }
       }
     }
     .contrastProbe("organiser entry")
@@ -50,8 +73,6 @@ public struct OrganiserReview: View {
   let close: () -> Void
   /// The chats he unticked.
   @State private var unticked: Set<Int64> = []
-  @State private var working = false
-  @State private var problem: String?
   @State private var height: CGFloat = 0
 
   public init(store: Store, close: @escaping () -> Void) { self.store = store; self.close = close }
@@ -63,7 +84,7 @@ public struct OrganiserReview: View {
     let n = ticked
     // A short title: the iPhone's bar cut the server's sentence ("Suslik can ar…"); the sentence leads the content.
     SecretsSheet(title: String(localized: "Archive Chats"), width: 500,
-                 action: String(localized: "Archive \(n) Chats"), canAct: n > 0 && !working, act: approve,
+                 action: String(localized: "Archive \(n) Chats"), canAct: n > 0, act: approve,
                  closeTitle: String(localized: "Not Now"), close: notNow) {
       VStack(alignment: .leading, spacing: 4) {
         if let text = store.organiser.preview?.text, !text.isEmpty {
@@ -73,9 +94,6 @@ public struct OrganiserReview: View {
           .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       list
-    }
-    .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-      Button("OK", role: .cancel) {}
     }
   }
 
@@ -111,13 +129,13 @@ public struct OrganiserReview: View {
     return String(localized: "Last opened \(day)")
   }
 
-  private func approve() {
-    working = true
-    Task {
-      let p = await store.approveOrganiser(exclude: unticked)
-      working = false
-      if let p { problem = p } else { close() }
-    }
+  /// Closes at once: the card says "Archiving N chats…" while the server archives them (a failure shows there).
+  private func approve() { Self.archive(store, unticked: unticked, close: close) }
+
+  /// The sheet's Archive: the request goes, the sheet closes in the same moment (OrganiserReviewTests).
+  static func archive(_ store: Store, unticked: Set<Int64>, close: @escaping () -> Void) {
+    store.approveOrganiser(exclude: unticked)
+    close()
   }
 
   private func notNow() {
