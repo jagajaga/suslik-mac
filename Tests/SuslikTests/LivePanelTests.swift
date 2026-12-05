@@ -189,7 +189,7 @@ enum LiveTestSupport {
       ("ending", LiveTestSupport.sample(phase: .ending)),
       ("discarded", LiveTestSupport.sample(phase: .ended(state: "discarded", meeting: nil))),
       // After ⋯ ▸ Send Live Diagnostics.
-      ("diagnostics", { let l = LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))); l.diagnosticsNote = .init(kind: .sent, text: "Diagnostics sent to the chat “Live diagnostics”."); return l }()),
+      ("diagnostics", { let l = LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))); l.diagnosticsNote = .init(kind: .sent, text: "Diagnostics are in the chat “Live diagnostics”: they go to your server with its message, and the chat shows when they have."); return l }()),
     ]
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       for width in Self.widths {

@@ -320,7 +320,7 @@ import Testing
     let going = Task { await m.restart("reading-list") }
     #expect(await going.value)
     #expect(rec.calls.filter { $0.contains("/restart") } == ["POST api/v1/connect/reading-list/restart {}"])
-    #expect(!m.working.contains(key) && m.errors[key] == nil && m.notes[key] == "Restarted")
+    #expect(!m.working.contains(key) && m.errors[key] == nil && m.notes[key] == "Restarted: it answers again")
     #expect(m.connector("reading-list")?.state == .connected, "the row is read again")
     // Nothing of that name: the server's words.
     #expect(await m.restart("slack") == false)

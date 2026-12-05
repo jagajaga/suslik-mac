@@ -19,7 +19,8 @@ enum LiveDiagnosticsSender {
       try Data(log.report().utf8).write(to: url, options: .atomic)
       let chat = try await store.backend.createChat(title: "Live diagnostics", folderId: nil)
       store.send(chatId: chat.id, text: "Live diagnostics from Suslik for Mac: sound devices, audio processes and taps of the last call (no sound, no transcript). For the developer; no answer needed.", files: [url])
-      return .init(kind: .sent, text: String(localized: "Diagnostics sent to the chat “Live diagnostics”."))
+      // In the chat now; the message itself goes through the outbox, which says in the chat when it has gone.
+      return .init(kind: .sent, text: String(localized: "Diagnostics are in the chat “Live diagnostics”: they go to your server with its message, and the chat shows when they have."))
     } catch {
       return .init(kind: .failed, text: String(localized: "Could not send the diagnostics: \(PlainReason.of(error))"))
     }

@@ -205,7 +205,6 @@
     "%@, your own MCP server and more.": {},
     "%@: %@": {},
     "%@: nothing newer than %@": {},
-    "%@: started.": {},
     "%lld": {},
     "%lld Chats Selected": {
       "localizations": {
@@ -2564,8 +2563,8 @@
     "Devices": {},
     "Devices That Can Make Changes": {},
     "Diagnostics": {},
+    "Diagnostics are in the chat “Live diagnostics”: they go to your server with its message, and the chat shows when they have.": {},
     "Diagnostics need your server: they are not sent from the demo.": {},
-    "Diagnostics sent to the chat “Live diagnostics”.": {},
     "Didn't work": {},
     "Different People": {},
     "Direct chat": {},
@@ -2632,6 +2631,7 @@
     "Don't suggest this voice for them again": {},
     "Done": {},
     "Done · %@": {},
+    "Done%@": {},
     "Download": {},
     "Download Suslik": {},
     "Download and Continue": {},
@@ -2778,6 +2778,7 @@
     "Facts that end before they start, or are dated far ahead.": {},
     "Failed": {},
     "Failed on your Mac": {},
+    "Failed%@: %@": {},
     "Failed: %@": {},
     "Fastest. Google's Personal mode makes everything on one page. Only the account that sets it up can be linked.": {},
     "Favourites": {},
@@ -3067,13 +3068,35 @@
     "Install Node.js 20.19 or newer: brew install node, or nodejs.org": {},
     "Into memory": {},
     "Issues": {},
+    "It did not answer again within %lld seconds.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "It did not answer again within %lld second."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "It did not answer again within %lld seconds."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "It did not connect.": {},
+    "It did not report back within ten minutes.": {},
     "It failed.": {},
     "It failed: %@": {},
     "It goes once your server can be reached.": {},
     "It has a higher priority and history left to import.": {},
     "It is back within a minute; nothing is lost.": {},
-    "It is back within a minute; nothing was lost.": {},
     "It is deleted from this chat on all your devices.": {},
     "It is your own app, so this is expected. Click Advanced, then \"Go to Suslik (unsafe)\" (your app's name). Then tick what Suslik may see and press Continue.": {},
     "It names the account on your server.": {},
@@ -3401,6 +3424,7 @@
     "Near its limit": {},
     "Needs": {},
     "Needs a connection to the server": {},
+    "Needs a connection to your server.": {},
     "Needs a key": {},
     "Needs a look": {},
     "Needs its 64-digit key": {},
@@ -3691,7 +3715,6 @@
     "On the Audience page press Publish app and confirm. Until you do, Google ends every link after 7 days.": {},
     "On your Mac": {},
     "On your phone, open WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup.": {},
-    "On your server now": {},
     "On: what it fetches goes into memory.": {},
     "Once, with the 6-digit code of your authenticator app. After that every change asks for %@.": {},
     "Once, with the 6-digit code of your authenticator app. After that every change asks for Touch ID or your password.": {},
@@ -3874,6 +3897,7 @@
     "QR code to sign in on your phone": {},
     "QR code to sign in to Telegram": {},
     "Queued": {},
+    "Queued, starts within a minute": {},
     "Quick Look": {},
     "Quit": {},
     "Ran on your Mac": {},
@@ -4005,6 +4029,7 @@
     "Restart %@?": {},
     "Restart it if it stops answering.": {},
     "Restarted": {},
+    "Restarted: it answers again": {},
     "Restarting…": {},
     "Restart…": {},
     "Resume": {},
@@ -4026,6 +4051,7 @@
     "Running a development build": {},
     "Running at %@": {},
     "Running now": {},
+    "Running since %@": {},
     "Running · %lld tools": {
       "localizations": {
         "en": {
@@ -4243,8 +4269,6 @@
     "Sending %@": {},
     "Sending the diagnostics…": {},
     "Sending…": {},
-    "Sent": {},
-    "Sent %@": {},
     "Sent By": {},
     "Sent once to your server, never kept on this Mac.": {},
     "Sent once, sealed on your server, never shown again and never given to the assistant.": {},
@@ -4399,7 +4423,6 @@
     "Signing in…": {},
     "Similar": {},
     "Similar voices in other recordings": {},
-    "Since %@": {},
     "Site": {},
     "Size": {},
     "Skip": {},
@@ -4443,15 +4466,35 @@
     "Start Suslik's Linux system": {},
     "Start it again in Suslik.": {},
     "Start with Suslik": {},
-    "Started": {},
     "Starting the WhatsApp sign-in…": {},
     "Starting…": {},
     "Starts by hand": {},
-    "Starts within a minute": {},
     "Status": {},
     "Step %lld of %lld": {},
     "Still applying on the server; look again in a minute.": {},
     "Still not finished after 10 minutes. Showing what Meeting Sync has now.": {},
+    "Still queued after %lld minutes: your server has not started it. Try again later.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Still queued after %lld minute: your server has not started it. Try again later."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Still queued after %lld minutes: your server has not started it. Try again later."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Stop": {},
     "Stop Always Allowing “%@”?": {},
     "Stop Live Assistant": {},
@@ -4497,7 +4540,6 @@
     "Suslik is installed on this Mac": {},
     "Suslik is linking your Google account. You can close this tab.": {},
     "Suslik is not running on this Mac": {},
-    "Suslik is reworking it for the new release and will ask you to approve it.": {},
     "Suslik is running on this Mac": {},
     "Suslik needs a small Linux system to run in. It will download Colima, the open-source tool that runs it (about %lld MB), and a Linux image (about 300 MB) into Application Support and a hidden .suslik folder in your home folder, and use up to 4 GB of memory and up to 60 GB of disk as it grows. Nothing is installed system-wide and no administrator password is needed.": {},
     "Suslik on This Mac": {},
@@ -4881,6 +4923,9 @@
     "Turn On…": {},
     "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {},
     "Turn it on in your Google Cloud project, wait a minute, then check again.": {},
+    "Turn on feeding to feed it now.": {},
+    "Turn on syncing to sync it now.": {},
+    "Turn on the backup to back it up now.": {},
     "Turn the skill “%@” on or off": {},
     "Turned off": {},
     "Turning on or deleting a connector of your own changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app.": {},
@@ -5032,6 +5077,7 @@
     "Waiting to sync: %lld. Sent when the server can be reached.": {},
     "Waiting. May be lost if Suslik quits.": {},
     "Waits for you": {},
+    "Waits until the removal is done.": {},
     "What Suslik keeps": {},
     "What This Circle Is Made Of": {},
     "What did Jan say about item 1?": {},
@@ -5100,6 +5146,7 @@
     "You": {},
     "You approve it in Settings ▸ Secrets ▸ Requests, with %@.": {},
     "You approve it in Settings ▸ Secrets ▸ Requests, with Touch ID or your password.": {},
+    "You asked Suslik to rework it for the new release: its chat “Rework” shows how it goes, and you approve the result.": {},
     "You can close this page and go back to Suslik.": {},
     "You can close this: it keeps going, and the meeting shows when it's done.": {},
     "You can go back to Suslik": {},
@@ -5157,9 +5204,13 @@
     "Your server did not take it. Try again.": {},
     "Your server does not take MCP servers of your own yet.": {},
     "Your server doesn't have this. It may need an update.": {},
+    "Your server has no way to feed it now.": {},
+    "Your server has no way to run it now.": {},
     "Your server is restarting or busy. Try again in a minute.": {},
     "Your server ran into a problem. Try again; if it keeps happening, send diagnostics.": {},
     "Your server refused this. Try again.": {},
+    "Your server took the change but does not show it yet. Look again in a minute.": {},
+    "Your server took the pause but does not show it yet. Look again in a minute.": {},
     "Your server took too long to answer. Try again.": {},
     "Your worlds and who links them": {},
     "Z to A": {},
@@ -5312,6 +5363,7 @@
     "email": {},
     "expires %@": {},
     "facts": {},
+    "finished; your server did not say what it brought": {},
     "forget the device key “%@”": {},
     "in %lld circles": {
       "localizations": {
@@ -5463,6 +5515,8 @@
     "write: yes": {},
     "yes": {},
     "yesterday": {},
+    "your server didn't say why": {},
+    "your server has the report": {},
     "«%@»": {},
     "«%@» and «%@» may be one person": {},
     "«%@» is listed as a person": {},

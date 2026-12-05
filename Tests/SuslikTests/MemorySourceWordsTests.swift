@@ -16,23 +16,26 @@ import Testing
   }
 
   static func line(_ r: R, now: Date) -> String {
-    "\(MemorySourceSheet.requestBadge(r).text) \(MemorySourceSheet.requestText(r, now: now))"
+    let a = ActionStatus(r.outcome(run: nil, now: now))
+    return a.text(now: now)
   }
 
   @Test func aFeedNowSaysWhatReallyHappens() {
     let now = Self.today(18, 30)
     let asked = Self.today(18, 24), began = Self.today(18, 25), ended = Self.today(18, 26)
     let clock = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
-    #expect(Self.line(R(id: "a", state: .queued, at: asked), now: now) == "Queued Starts within a minute")
-    #expect(Self.line(R(id: "a", state: .running, at: began, started: began), now: now) == "Running Since \(clock(began))")
+    #expect(Self.line(R(id: "a", state: .queued, at: Self.today(18, 29)), now: now) == "Queued, starts within a minute")
+    #expect(Self.line(R(id: "a", state: .queued, at: asked), now: now).hasPrefix("Still queued after 6 minutes"))
+    #expect(Self.line(R(id: "a", state: .running, at: began, started: began), now: now) == "Running since \(clock(began))")
     #expect(Self.line(R(id: "a", state: .done, message: "added 12", at: ended, started: began, added: 12), now: now) == "Done \(clock(ended)) · added 12")
     #expect(Self.line(R(id: "a", state: .done, message: "nothing new", at: ended, started: began, added: 0), now: now) == "Done \(clock(ended)) · nothing new")
     #expect(Self.line(R(id: "a", state: .done, message: "nothing added: the cap is reached", at: ended, added: 0), now: now)
             == "Done \(clock(ended)) · nothing added: the cap is reached")
-    #expect(Self.line(R(id: "a", state: .done, message: "", at: ended), now: now) == "Done \(clock(ended))")
+    // Done with nothing to say what it brought is not done yet: it is followed until its run ends (ActionStatus).
+    #expect(Self.line(R(id: "a", state: .done, message: "", at: ended), now: now) == "Running since \(clock(ended))")
     #expect(Self.line(R(id: "a", state: .failed, message: "the graph is down", at: ended), now: now) == "Failed \(clock(ended)): the graph is down")
     // An older server's "done · started" only means it was asked to start: never "Done".
-    #expect(Self.line(R(id: "a", state: .done, message: "started", at: ended), now: now) == "Started \(clock(ended))")
+    #expect(Self.line(R(id: "a", state: .done, message: "started", at: ended), now: now) == "Running since \(clock(ended))")
     // With the server's unit and reason.
     #expect(Self.line(R(id: "a", state: .done, message: "added 3", at: ended, added: 3, unit: "day"), now: now) == "Done \(clock(ended)) · added 3 days")
     #expect(Self.line(R(id: "a", state: .done, message: "nothing new", at: ended, added: 0, unit: "day", reason: "Garmin has no full day yet."), now: now)
@@ -43,8 +46,7 @@ import Testing
     var unsaid = R(id: "a", state: .done, message: "done", at: ended)
     unsaid.resultSaid = true
     #expect(Self.line(unsaid, now: now) == "Done \(clock(ended))")
-    // A removal's own steps stay its words.
-    #expect(Self.line(R(id: "a", state: .running, message: "removing", at: began), now: now) == "Running removing")
+    #expect(Self.line(R(id: "a", state: .running, message: "removing", at: began), now: now) == "Running since \(clock(began))")
   }
 
   /// The server sends unix times; the line shows them on this device's clock (its own zone), never the server's.

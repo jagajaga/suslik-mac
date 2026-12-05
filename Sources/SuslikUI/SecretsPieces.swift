@@ -10,6 +10,9 @@ public struct SecretsBadge: View {
   public let tone: Tone
   /// The name its words are measured by in `--captures` (TextContrast), when they are.
   public var probe: String?
+  /// Its words may wrap (a source's state, "Imported once · not updated automatically", on a phone's narrow card);
+  /// otherwise one line, its whole width.
+  public var wraps = false
 
   public var body: some View {
     Label {
@@ -18,7 +21,7 @@ public struct SecretsBadge: View {
     } icon: {
       Image(systemName: symbol).foregroundStyle(color)
     }
-    .font(.callout).badgeLabel().lineLimit(1).fixedSize()
+    .font(.callout).badgeLabel().lineLimit(wraps ? 3 : 1).fixedSize(horizontal: !wraps, vertical: true)
   }
 
   /// The words in orange and red, darker in the light look: the system orange on a light form was 2.3:1, under WCAG's
@@ -51,10 +54,11 @@ public struct SecretsBadge: View {
     }
   }
 
-  public init(text: String, tone: Tone, probe: String? = nil) {
+  public init(text: String, tone: Tone, probe: String? = nil, wraps: Bool = false) {
     self.text = text
     self.tone = tone
     self.probe = probe
+    self.wraps = wraps
   }
 }
 

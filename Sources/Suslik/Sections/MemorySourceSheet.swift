@@ -40,7 +40,8 @@ struct MemorySourceSheet: View {
     var namespaces: [String]?
   }
 
-  enum Upload: Equatable { case sending, sent(String), failed(String) }
+  /// A Timeline export he sent: sending, then sent at a time (followed until the import ends), or refused.
+  enum Upload: Equatable { case sending, sent(Date), failed(String) }
 
   private var s: MemorySource { editor.source }
   /// Its name as the server's catalog says it (Everything Суслик Has names it so).
@@ -246,12 +247,14 @@ struct MemorySourceSheet: View {
           }
           if m.lastRun != nil || m.canFeedNow || s.actions[.feedNow] != nil {
             Divider().padding(.leading, 12)
-            SourceRow(title: String(localized: "Last fed"), detail: Self.failure(m.lastRun), failed: m.lastRun?.failed == true, probe: "fed") {
+            let why = Self.cannotRun(.feedNow, s, offline: editor.offline)
+            SourceRow(title: String(localized: "Last fed"), detail: Self.failure(m.lastRun) ?? (m.canFeedNow || m.on == true ? why : nil),
+                      failed: m.lastRun?.failed == true, probe: "fed") {
               HStack(spacing: 10) {
                 SourceValue(text: Self.when(m.lastRun, on: m.on))
                 if m.canFeedNow || m.on == true {
                   Button("Feed Now") { Task { await editor.act(.feedNow) } }
-                    .disabled(!m.canFeedNow || editor.sending || s.actions[.feedNow]?.active == true || editor.isPending(.feedNow))
+                    .disabled(why != nil || editor.sending || s.outcome(.feedNow)?.active == true || editor.isPending(.feedNow)).help(why ?? "")
                 }
               }
             }
@@ -285,12 +288,13 @@ struct MemorySourceSheet: View {
               .toggleStyle(.switch).labelsHidden().disabled(editor.sending)
           }
           Divider().padding(.leading, 12)
-          SourceRow(title: b.isSync ? String(localized: "Last sync") : String(localized: "Last backup"), detail: Self.failure(b.lastRun), failed: b.lastRun?.failed == true,
-              probe: "backed up") {
+          let why = Self.cannotRun(.backupNow, s, offline: editor.offline)
+          SourceRow(title: b.isSync ? String(localized: "Last sync") : String(localized: "Last backup"), detail: Self.failure(b.lastRun) ?? why,
+                    failed: b.lastRun?.failed == true, probe: "backed up") {
             HStack(spacing: 10) {
               SourceValue(text: Self.when(b.lastRun, on: b.on))
               Button(b.isSync ? String(localized: "Sync Now") : String(localized: "Back Up Now")) { Task { await editor.act(.backupNow) } }
-                .disabled(!b.canRunNow || editor.sending || s.actions[.backupNow]?.active == true || editor.isPending(.backupNow))
+                .disabled(why != nil || editor.sending || s.outcome(.backupNow)?.active == true || editor.isPending(.backupNow)).help(why ?? "")
             }
           }
           actionLine(.backupNow)
@@ -408,7 +412,7 @@ struct MemorySourceSheet: View {
           HStack(alignment: .firstTextBaseline, spacing: 10) {
             switch sending {
             case .sending: SecretsBadge(text: String(localized: "Sending"), tone: .busy)
-            case .sent(let n): SecretsBadge(text: String(localized: "Sent \(n)"), tone: .good, probe: "timeline sent")
+            case .sent(let at): ActionStatusLine(Self.imported(sentAt: at, run: s.memory?.lastRun), probe: "timeline sent")
             case .failed(let e): Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
             case nil: EmptyView()
             }
@@ -430,12 +434,25 @@ struct MemorySourceSheet: View {
     Task {
       do {
         try await upload(url)
-        sending = .sent(url.lastPathComponent)
-        await editor.reload()
+        let at = Date()
+        sending = .sent(at)
+        // Followed until the import of it ends (its feed's next run), for up to ten minutes.
+        for _ in 0..<120 {
+          await editor.reload()
+          if Self.imported(sentAt: at, run: editor.source.memory?.lastRun).settled { break }
+          try? await Task.sleep(for: .seconds(5))
+        }
       } catch {
         sending = .failed(PlainReason.of(error))
       }
     }
+  }
+
+  /// A sent export: going into memory since it was sent, until its feed's run after that ends with its result.
+  static func imported(sentAt: Date, run: MemorySource.Run?) -> ActionStatus {
+    guard let run, let at = run.at, at >= sentAt.addingTimeInterval(-1), !run.running else { return .running(since: sentAt) }
+    return run.ok ? .done(at: at, result: run.message.isEmpty ? MemorySource.Request.noCount : PlainText.flow(run.message))
+      : .failed(at: at, reason: ActionStatus.reason(run.reason ?? run.message))
   }
 
   private var notes: some View {
@@ -536,20 +553,28 @@ struct MemorySourceSheet: View {
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 12).padding(.bottom, 9)
-    } else if let r = s.actions[a], r.active || s.lastAction?.action == a {
-      let b = Self.requestBadge(r)
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        SecretsBadge(text: b.text, tone: b.tone, probe: "action \(a.rawValue)")
-        Text(Self.requestText(r)).font(.callout).foregroundStyle(r.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
-          .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) text")
-        Spacer(minLength: 0)
-      }
-      .padding(.horizontal, 12).padding(.bottom, 9)
+    } else if let r = s.outcome(a), r.active || s.lastAction?.action == a {
+      // Queued, running since, done with its result or failed with its reason (ActionStatus), followed while it runs.
+      ActionStatusLine(ActionStatus(r), probe: "action \(a.rawValue)")
+        .padding(.horizontal, 12).padding(.bottom, 9)
     }
   }
 
-  static func requestBadge(_ r: MemorySource.Request) -> (text: String, tone: SecretsBadge.Tone) { HealthWords.requestBadge(r) }
-  static func requestText(_ r: MemorySource.Request, now: Date = Date()) -> String { HealthWords.requestText(r, now: now) }
+  /// Why [a]'s button cannot be pressed now (nil: it can, or it is under way and its line says so).
+  static func cannotRun(_ a: MemorySource.Action, _ s: MemorySource, offline: Bool) -> String? {
+    if offline { return String(localized: "Needs a connection to your server.") }
+    if s.removing { return String(localized: "Waits until the removal is done.") }
+    switch a {
+    case .feedNow:
+      guard let m = s.memory, !m.canFeedNow else { return nil }
+      return m.on == false ? String(localized: "Turn on feeding to feed it now.") : String(localized: "Your server has no way to feed it now.")
+    case .backupNow:
+      guard let b = s.backup, !b.canRunNow else { return nil }
+      return !b.on ? (b.isSync ? String(localized: "Turn on syncing to sync it now.") : String(localized: "Turn on the backup to back it up now."))
+        : String(localized: "Your server has no way to run it now.")
+    case .remove: return nil
+    }
+  }
 
   /// "daily at 13:00" as the server says it (nothing when there is no job).
   static func scheduled(_ s: String) -> String? { s.isEmpty ? nil : s.prefix(1).uppercased() + s.dropFirst() }

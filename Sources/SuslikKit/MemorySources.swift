@@ -19,13 +19,18 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     public var ok: Bool
     public var running: Bool
     public var message: String
-    public init(at: Date?, ok: Bool = true, running: Bool = false, message: String = "") {
-      self.at = at; self.ok = ok; self.running = running; self.message = message
+    /// Why it failed, in the server's plain words (newer servers; `message` otherwise).
+    public var reason: String?
+    /// While it runs: since when (newer servers).
+    public var since: Date?
+    public init(at: Date?, ok: Bool = true, running: Bool = false, message: String = "", reason: String? = nil, since: Date? = nil) {
+      self.at = at; self.ok = ok; self.running = running; self.message = message; self.reason = reason; self.since = since
     }
     init?(_ j: J) {
       guard j.exists else { return nil }
       self.init(at: j["at"].double.map { Date(timeIntervalSince1970: $0) }, ok: j["ok"].bool ?? true, running: j["running"].bool ?? false,
-                message: j["message"].str ?? "")
+                message: j["message"].str ?? "", reason: j["reason"].str.flatMap { $0.isEmpty ? nil : $0 },
+                since: (j["since"].double ?? j["runningSince"].double).map { Date(timeIntervalSince1970: $0) })
     }
     /// It ran and failed (not one running now).
     public var failed: Bool { !ok && !running }
@@ -254,14 +259,49 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     public var resultSaid: Bool = false
     /// other's remove: the namespaces it removes.
     public var namespaces: [String]
-    public var active: Bool { state == .queued || state == .running }
+    /// What it brought ("12 new days", "nothing new"), when the server says it in words.
+    public var result: String?
+    /// A done whose `result` object came (count may be null: not counted): followed to its end, said by its time.
+    public var finished: Bool { resultSaid }
+    /// Asked for and not over: queued, running, or reported done with no result yet (an older server's "started").
+    public var active: Bool { state == .queued || state == .running || (state == .done && !hasResult) }
+    /// It says what it brought: a result object, a count, words, or a message that is not "started".
+    public var hasResult: Bool { resultSaid || added != nil || Self.isResultText(result) || Self.isResultText(message) }
     /// An older server's "done": the job was only asked to start (its message is "started"), nothing is known of its end.
-    public var onlyStarted: Bool { state == .done && message == "started" && !resultSaid && added == nil && started == nil && reason == nil }
+    public var onlyStarted: Bool { state == .done && !hasResult && started == nil && reason == nil }
+    /// When its job began, as `since` reads it.
+    public var since: Date? { started }
     public init(id: String, state: State, message: String = "", at: Date? = nil, started: Date? = nil, added: Int? = nil,
-                unit: String? = nil, reason: String? = nil, namespaces: [String] = []) {
+                unit: String? = nil, reason: String? = nil, namespaces: [String] = [], result: String? = nil, resultSaid: Bool = false) {
       self.id = id; self.state = state; self.message = message; self.at = at; self.started = started; self.added = added
-      self.unit = unit; self.reason = reason; self.namespaces = namespaces
+      self.unit = unit; self.reason = reason; self.namespaces = namespaces; self.result = result; self.resultSaid = resultSaid
     }
+
+    /// Words that say what a run brought: not empty, and not "started" (an older server's done at the start).
+    public static func isResultText(_ s: String?) -> Bool {
+      guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !t.isEmpty else { return false }
+      return !["started", "started.", "launched", "ok", "done", "failed"].contains(t)
+    }
+
+    /// The request as he should read it: an older server's "done · started" is still under way until [run] (the job's
+    /// own last run) ends after it, and then has that run's outcome. A done with no result after 30 minutes and no
+    /// run to tell is over with its result not known.
+    public func outcome(run: Run?, now: Date = Date()) -> Request {
+      guard state == .done, !hasResult else { return self }
+      if let run, let ended = run.at, let asked = at, ended >= asked.addingTimeInterval(-1), !run.running {
+        var r = self
+        if run.ok { r.result = run.message.isEmpty ? Request.noCount : run.message }
+        else { r.state = .failed; r.reason = run.reason ?? (run.message.isEmpty ? nil : run.message) }
+        return r
+      }
+      if let run, run.running { var r = self; r.state = .running; r.started = run.since ?? at; return r }
+      if let asked = at, now.timeIntervalSince(asked) > 30 * 60 { var r = self; r.result = Request.noCount; return r }
+      var r = self; r.state = .running; r.started = at
+      return r
+    }
+
+    /// A finished run whose server did not count what it brought.
+    public static let noCount = String(localized: "finished; your server did not say what it brought")
   }
 
   public var id: String
@@ -323,7 +363,7 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
       let count = (v["result"]["count"].int ?? v["added"].int).flatMap { $0 >= 0 ? $0 : nil }
       var r = Request(id: v["id"].string, state: s, message: v["message"].str ?? "", at: date("at"), started: date("since") ?? date("started"),
                       added: count, unit: v["result"]["unit"].str, reason: v["reason"].str.flatMap { $0.isEmpty ? nil : $0 },
-                      namespaces: v["namespaces"].array.compactMap(\.str))
+                      namespaces: v["namespaces"].array.compactMap(\.str), result: v["result"].str.flatMap { $0.isEmpty ? nil : $0 })
       r.resultSaid = (v.v as? [String: Any])?["result"] != nil
       actions[a] = r
     }
@@ -332,6 +372,12 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
   }
 
   public static func parse(_ d: Data) throws -> MemorySource { MemorySource(try J.parse(d)) }
+
+  /// [a]'s request as he should read it, with its job's last run (Request.outcome).
+  public func outcome(_ a: Action, now: Date = Date()) -> Request? {
+    let run = a == .feedNow ? memory?.lastRun : a == .backupNow ? backup?.lastRun : nil
+    return actions[a]?.outcome(run: run, now: now)
+  }
 
   // MARK: what it offers
 
@@ -345,7 +391,10 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
   public var included: [Scope] { scope.filter { !$0.isFilter } }
   public var filter: [Scope] { scope.filter(\.isFilter) }
   /// An action is queued or running: the sheet reads the source again every few seconds until it is over.
-  public var busy: Bool { actions.values.contains(where: \.active) }
+  /// Its job is running too (a run he did not start, or one that goes on after the request is over).
+  public var busy: Bool {
+    Action.allCases.contains { outcome($0)?.active == true } || memory?.lastRun?.running == true || backup?.lastRun?.running == true
+  }
   /// The last action asked for (the one the sheet shows the state of).
   public var lastAction: (action: Action, request: Request)? {
     actions.max { ($0.value.at ?? .distantPast, $0.key.rawValue) < ($1.value.at ?? .distantPast, $1.key.rawValue) }.map { ($0.key, $0.value) }

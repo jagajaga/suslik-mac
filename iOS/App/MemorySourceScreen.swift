@@ -112,11 +112,11 @@ struct MemorySourceScreen: View {
           if m.on == true {
             Button("Feed Now") { Task { await e.act(.feedNow) } }
               .buttonStyle(.bordered)
-              .disabled(!m.canFeedNow || e.sending || s.actions[.feedNow]?.active == true)
+              .disabled(!m.canFeedNow || e.sending || s.outcome(.feedNow)?.active == true)
           }
         }
       }
-      if let r = s.actions[.feedNow], r.active || s.lastAction?.action == .feedNow { requestLine(r) }
+      if let r = s.outcome(.feedNow), r.active || s.lastAction?.action == .feedNow { requestLine(r) }
     }
   }
 
@@ -139,19 +139,15 @@ struct MemorySourceScreen: View {
         Spacer()
         Button(b.isSync ? String(localized: "Sync Now") : String(localized: "Back Up Now")) { Task { await e.act(.backupNow) } }
           .buttonStyle(.bordered)
-          .disabled(!b.canRunNow || e.sending || s.actions[.backupNow]?.active == true)
+          .disabled(!b.canRunNow || e.sending || s.outcome(.backupNow)?.active == true)
       }
-      if let r = s.actions[.backupNow], r.active || s.lastAction?.action == .backupNow { requestLine(r) }
+      if let r = s.outcome(.backupNow), r.active || s.lastAction?.action == .backupNow { requestLine(r) }
     }
   }
 
-  /// "Done 18:26 · nothing new": the action's real state, as the Mac's sheet says it.
+  /// "Done 18:26 · nothing new": the action's real state, the one line the Mac's sheet says too (ActionStatus).
   private func requestLine(_ r: MemorySource.Request) -> some View {
-    let b = HealthWords.requestBadge(r)
-    return HStack(alignment: .firstTextBaseline, spacing: 8) {
-      SecretsBadge(text: b.text, tone: b.tone, probe: "action line")
-      Text(HealthWords.requestText(r)).font(.callout).foregroundStyle(r.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
-    }
+    ActionStatusLine(ActionStatus(r), probe: "action line")
   }
 
   static func fixTitle(_ f: MemorySource.Behind.Fix, sync: Bool) -> String {

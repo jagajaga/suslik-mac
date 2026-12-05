@@ -201,6 +201,13 @@ enum DiagnosticsReporter {
     return collect(cacheBytes: await CacheInfo.size())
   }
 
+  /// Settings ▸ Advanced ▸ Send Now: the report now, whatever was sent before; throws what stopped it.
+  static func sendNow(_ store: Store) async throws {
+    let d = await current()
+    try await store.backend.reportDiagnostics(d)
+    gate.sent(d)
+  }
+
   static func report(_ store: Store?, force: Bool = false) {
     guard let store, !sending else { return }
     sending = true

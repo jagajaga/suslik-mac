@@ -136,6 +136,10 @@ public struct MemorySources: View {
         }
       }
     }
+    // A switch he set holds until the server's sources say the same (MemorySourceRow shows it at once).
+    .onChange(of: sources) { _, now in
+      for (id, want) in switching where now.first(where: { $0.id == id })?.connector?.memory?.on == want { switching[id] = nil }
+    }
     .sheet(item: $open, onDismiss: { model = nil; refresh() }) { s in
       if let model { HistoryImportSheet(model: model, only: s) { open = nil } }
     }
@@ -147,11 +151,22 @@ public struct MemorySources: View {
     switching[s.id] = on
     problems[s.id] = nil
     Task {
-      do { try await backend.setConnectorMemory(c.id, on: on) } catch { problems[s.id] = ConnectProblem(error).message }
-      refresh()
-      // The page's sources follow the server's answer; until then the switch shows what he chose.
-      try? await Task.sleep(for: .seconds(2))
-      switching[s.id] = nil
+      do { try await backend.setConnectorMemory(c.id, on: on) } catch {
+        problems[s.id] = ConnectProblem(error).message
+        switching[s.id] = nil
+        refresh()
+        return
+      }
+      // Followed until the page's sources say what he chose (onChange clears it), for up to 30 s.
+      for _ in 0..<15 where switching[s.id] != nil {
+        refresh()
+        try? await Task.sleep(for: .seconds(2))
+      }
+      if switching[s.id] != nil {
+        switching[s.id] = nil
+        problems[s.id] = on ? String(localized: "Your server took the change but does not show it yet. Look again in a minute.")
+          : String(localized: "Your server took the pause but does not show it yet. Look again in a minute.")
+      }
     }
   }
 

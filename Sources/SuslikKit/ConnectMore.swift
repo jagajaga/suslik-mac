@@ -594,10 +594,11 @@ public extension ConnectionsModel {
     }
   }
 
-  /// Restart one of his own modules, after his yes: "Restarting…" while it runs (`working` has `restartKey`), then
-  /// `notes[restartKey]` says it was restarted and the list is read again, or `errors[restartKey]` says why not.
+  /// Restart one of his own modules, after his yes: "Restarting…" while it runs and until it answers again
+  /// (`working` has `restartKey`; the list is read every few seconds), then `notes[restartKey]` says it is back, or
+  /// `errors[restartKey]` says why not: the server refused, or it did not answer again within [wait] seconds.
   @discardableResult
-  func restart(_ id: String) async -> Bool {
+  func restart(_ id: String, wait: Double = 90, every: Double = 5) async -> Bool {
     let key = Self.restartKey(id)
     errors[key] = nil
     notes[key] = nil
@@ -605,13 +606,21 @@ public extension ConnectionsModel {
     defer { end(key) }
     do {
       try await backend.restartModule(id)
-      notes[key] = String(localized: "Restarted")
-      await load()
-      return true
     } catch {
       errors[key] = Self.slowAnswer(error)
       return false
     }
+    // Restarted is said only once it answers again (the server's own check: connected).
+    let until = Date().addingTimeInterval(wait)
+    repeat {
+      await load()
+      if connector(id)?.state == .connected { notes[key] = String(localized: "Restarted: it answers again"); return true }
+      if Task.isCancelled { return false }
+      try? await Task.sleep(for: .seconds(every))
+    } while Date() < until
+    let why = connector(id).map { PlainText.flow($0.detail) } ?? ""
+    errors[key] = String(localized: "It did not answer again within \(Int(wait)) seconds.") + (why.isEmpty ? "" : " " + why)
+    return false
   }
 
   /// Why a Connect or an Add did not go through. No answer at all (offline, or the server took longer than the

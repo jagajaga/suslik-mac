@@ -522,9 +522,21 @@ public struct ExtensionSheet: View {
         }
       }
     }
-    if let s = model.started {
-      Text(s).font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("ext run started")
+    if let ask = model.runAsked {
+      // Running since he asked, until it has run: then done or failed with what the server said (ActionStatus).
+      ActionStatusLine(Self.runStatus(ask, model.ran(ask)), probe: "ext run started")
     }
+  }
+
+  /// A run he started: running since then until its last run is this one; after ten minutes with no run, not known.
+  static func runStatus(_ ask: ExtensionSheetModel.RunAsk, _ last: Extension.AtOk?, now: Date = Date()) -> ActionStatus {
+    guard let last else {
+      return now.timeIntervalSince1970 - ask.at > 600 ? .failed(at: nil, reason: String(localized: "It did not report back within ten minutes."))
+        : .running(since: Date(timeIntervalSince1970: ask.at))
+    }
+    let at = Date(timeIntervalSince1970: last.at)
+    return last.ok ? .done(at: at, result: last.message.isEmpty ? MemorySource.Request.noCount : PlainText.flow(last.message))
+      : .failed(at: at, reason: ActionStatus.reason(last.message))
   }
 
   /// "Last 2 hours ago · next in 3 hours", "Not run yet".

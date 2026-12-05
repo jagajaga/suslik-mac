@@ -1519,7 +1519,7 @@ enum LiveCaptureSample {
     let saved = call(), diagnostics = call()
     saved.phase = .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))
     diagnostics.phase = saved.phase
-    diagnostics.diagnosticsNote = .init(kind: .sent, text: "Diagnostics sent to the chat “Live diagnostics”.")
+    diagnostics.diagnosticsNote = .init(kind: .sent, text: "Diagnostics are in the chat “Live diagnostics”: they go to your server with its message, and the chat shows when they have.")
     // A question whose answer was lost with the connection: the card says so, with Try Again (feature: live.session).
     let answers = call()
     answers.answers.insert(LiveAnswer(id: "q3", question: "Who signs the contract?", voice: false, state: "error",

@@ -659,9 +659,6 @@ public struct MoreConnectorSheet: View {
       // The server's reason, plainly, under the badge: it gave up restarting it by itself.
       Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         .contrastProbe("form restart why")
-    } else if model.notes[key] != nil, !going {
-      Text("It is back within a minute; nothing was lost.").font(.callout).foregroundStyle(SecretsBadge.quietText)
-        .fixedSize(horizontal: false, vertical: true).contrastProbe("form restart after")
     }
   }
 

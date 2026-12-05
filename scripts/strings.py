@@ -57,7 +57,7 @@ EN_ONE = {
  "Save %lld Summaries…": "Save %lld Summary…", "Share %lld Meetings": "Share %lld Meeting", "Share %lld Meetings…": "Share %lld Meeting…",
  "Through %lld people": "Through %lld person",
  "A circle's name is at most %lld characters.": "A circle's name is at most %lld character.", "At most %lld characters.": "At most %lld character.",
- "%lld steps": "%lld step", "%lld versions": "%lld version", "%lld rows": "%lld row", "%lld lines": "%lld line", "%lld lines added": "%lld line added",
+ "%lld steps": "%lld step", "It did not answer again within %lld seconds.": "It did not answer again within %lld second.", "Still queued after %lld minutes: your server has not started it. Try again later.": "Still queued after %lld minute: your server has not started it. Try again later.", "%lld versions": "%lld version", "%lld rows": "%lld row", "%lld lines": "%lld line", "%lld lines added": "%lld line added",
  "%lld conversation-days imported": "%lld conversation-day imported", "%lld conversation-days in this round": "%lld conversation-day in this round", "about %lld hours left": "about %lld hour left",
  "about %lld days left": "about %lld day left", "about %lld weeks left": "about %lld week left",
  "about %lld months left": "about %lld month left", "about %lld years left": "about %lld year left",

@@ -305,7 +305,11 @@ struct LocalChangesRows: View {
   @State private var open: Bool?
   @State private var dropping: UpdatesInfo.Local.Change?
   @State private var busy: String?
-  @State private var reworking: Set<String> = []
+  /// Changes he asked Suslik to rework, kept across launches (the server does not say it yet): "id release" each,
+  /// one per line, so a newer release's conflict asks again.
+  @AppStorage("updates.reworkAsked") private var reworkAsked = ""
+  private var reworking: Set<String> { Set(reworkAsked.split(separator: "\n").map(String.init)) }
+  private func reworkKey(_ id: String) -> String { "\(id) \(local.waiting?.release ?? "")" }
   @State private var problem: String?
 
   /// Open from the start when an update waits on one of the changes.
@@ -364,8 +368,8 @@ struct LocalChangesRows: View {
           .contrastProbe("updates local \(c.id) reason")
       }
       if canAct {
-        if reworking.contains(c.id) {
-          Text("Suslik is reworking it for the new release and will ask you to approve it.")
+        if reworking.contains(reworkKey(c.id)) {
+          Text("You asked Suslik to rework it for the new release: its chat “Rework” shows how it goes, and you approve the result.")
             .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
         } else {
           // Side by side as the Mac's bordered buttons; on the iPhone, as links, one under the other (side by side they read
@@ -395,7 +399,7 @@ struct LocalChangesRows: View {
     defer { busy = nil }
     do {
       try await backend.localChange(id: c.id, action: action)
-      if action == .rework { reworking.insert(c.id) }
+      if action == .rework { reworkAsked = (reworking.union([reworkKey(c.id)])).sorted().joined(separator: "\n") }
       await reload()
     } catch {
       problem = PlainReason.of(error)

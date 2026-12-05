@@ -121,43 +121,4 @@ public enum HealthWords {
   /// What "Added as you chat · always up to date" means.
   public static let onSaveHelp = String(localized: "Each message goes into memory as it is saved, so it is never behind.")
 
-  // MARK: an action's line (Feed Now, Back Up Now, Remove), on the Mac's sheet and the iPhone's page
-
-  /// The request's state, its badge: "Queued", "Running", "Done", "Failed"; an older server's "done" that only
-  /// means the job was asked to start says "Started".
-  public static func requestBadge(_ r: MemorySource.Request) -> (text: String, tone: SecretsBadge.Tone) {
-    switch r.state {
-    case .queued: (String(localized: "Queued"), .off)
-    case .running: (String(localized: "Running"), .busy)
-    case .done: r.onlyStarted ? (String(localized: "Started"), .busy) : (String(localized: "Done"), .good)
-    case .failed: (String(localized: "Failed"), .bad)
-    }
-  }
-
-  /// What follows the badge, the times in this device's own time zone: "starts within a minute"; "since 18:25";
-  /// "18:26 · added 12", "18:26 · nothing new", "18:26 · <the server's words>"; "18:26: <why it failed>".
-  public static func requestText(_ r: MemorySource.Request, now: Date = Date()) -> String {
-    let at = When.clock(r.at, now: now)
-    switch r.state {
-    case .queued: return String(localized: "Starts within a minute")
-    case .running:
-      let since = When.clock(r.started ?? r.at, now: now)
-      if !r.message.isEmpty, r.started == nil { return r.message }      // a removal's own step ("removing")
-      return since.isEmpty ? String(localized: "On your server now") : String(localized: "Since \(since)")
-    case .done:
-      if r.onlyStarted { return at }
-      let what: String = switch r.added {
-      case .some(0): r.reason.map { String(localized: "nothing new: \($0)") }
-        ?? (r.message.isEmpty || r.message == "nothing new" ? String(localized: "nothing new") : r.message)   // an older server's words
-      case .some(let n): r.unit.map { String(localized: "added \(HealthWords.count(n, $0))") } ?? String(localized: "added \(n)")
-      case nil where r.resultSaid: r.reason ?? ""      // it did not say how much: when it ended, nothing invented
-      default: r.reason ?? r.message
-      }
-      return [at, what].filter { !$0.isEmpty }.joined(separator: " · ")
-    case .failed:
-      let why = r.reason ?? r.message
-      return at.isEmpty ? why : why.isEmpty ? at : "\(at): \(why)"
-    }
-  }
-
 }

@@ -244,8 +244,9 @@ public final class ExtensionSheetModel {
   public private(set) var checking: String?
   /// "Add to memory" sent and not answered yet: the switch shows where it goes.
   public private(set) var memoryGoing: Bool?
-  /// A run started now ("Copy: started.").
-  public private(set) var started: String?
+  /// The run he started with Run Now and when: its line follows the run until its last run is one after this.
+  public private(set) var runAsked: RunAsk?
+  public struct RunAsk: Equatable, Sendable { public var run: String; public var at: TimeInterval }
 
   @ObservationIgnored public let connections: ConnectionsModel
   /// The demo: no browser, no web page and no listener; the demo server finishes by itself.
@@ -365,15 +366,27 @@ public final class ExtensionSheetModel {
 
   /// "Copy Now": the run starts; the next ones follow its schedule.
   public func run(_ r: Extension.Run) async {
-    started = nil
+    runAsked = nil
     failure = nil
     do {
       try await backend.runExtension(id, run: r.id)
-      started = String(localized: "\(ExtensionLayout.runTitle(r)): started.")
-      await refresh()
+      let ask = RunAsk(run: r.id, at: Date().timeIntervalSince1970.rounded(.down))
+      runAsked = ask
+      // Followed until it has run (its last run is this one), for up to ten minutes; then the line says it is unknown.
+      for _ in 0..<200 {
+        await refresh()
+        if ran(ask) != nil || Task.isCancelled { break }
+        try? await Task.sleep(for: .seconds(3))
+      }
     } catch {
       failure = ConnectProblem(error).message
     }
+  }
+
+  /// [ask]'s run once it has run: its last run, when that began at or after he asked.
+  public func ran(_ ask: RunAsk) -> Extension.AtOk? {
+    guard let last = current?.runs.first(where: { $0.id == ask.run })?.last, last.at >= ask.at - 1 else { return nil }
+    return last
   }
 
   /// One of the owner client's setup checks; a 501 is the guided block's "not available yet".

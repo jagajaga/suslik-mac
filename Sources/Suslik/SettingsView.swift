@@ -686,7 +686,8 @@ private struct StorageSettings: View {
 private struct AdvancedSettings: View {
   @Bindable var model: AppModel
   @State private var report: Diagnostics?
-  @State private var sent = false
+  /// Send Now: sending, then sent once the server has it, or why not (ActionStatus).
+  @State private var sending: ActionStatus?
 
   var body: some View {
     Form {
@@ -703,9 +704,8 @@ private struct AdvancedSettings: View {
           LabeledContent("Cache", value: ByteCountFormatter.string(fromByteCount: cacheBytes(report), countStyle: .file))
         }
         HStack {
-          Spacer()
-          if sent { Label("Sent", systemImage: "checkmark").foregroundStyle(.secondary) }
-          Button("Send Now") { DiagnosticsReporter.report(model.store, force: true); sent = true }.disabled(model.store == nil)
+          if let sending { ActionStatusLine(sending, probe: "diagnostics send") } else { Spacer() }
+          Button("Send Now") { send() }.disabled(model.store == nil || sending?.settled == false)
         }
       } header: {
         Text("Diagnostics")
@@ -715,6 +715,19 @@ private struct AdvancedSettings: View {
       }
     }
     .task { report = await DiagnosticsReporter.current() }
+  }
+
+  private func send() {
+    guard let store = model.store else { return }
+    sending = .running(since: Date())
+    Task {
+      do {
+        try await DiagnosticsReporter.sendNow(store)
+        sending = .done(at: Date(), result: String(localized: "your server has the report"))
+      } catch {
+        sending = .failed(at: Date(), reason: PlainReason.of(error))
+      }
+    }
   }
 
   private func cacheBytes(_ d: Diagnostics) -> Int64 {
