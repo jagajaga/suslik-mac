@@ -82,6 +82,8 @@ func acceptTitle(_ item: SuggestionItem) -> String {
 struct SuggestionListRow: View {
   let store: Store
   let item: SuggestionItem
+  /// Lines a reason may take: the server's are at most ~45 characters, 3 lines in the narrowest list column.
+  static let reasonLines = 3
 
   private var title: String {
     switch item.kind {
@@ -128,9 +130,10 @@ struct SuggestionListRow: View {
         if item.suggestion.wouldFile {
           Label("Suslik would file this", systemImage: "sparkles").font(.caption).foregroundStyle(.tint).labelStyle(.titleAndIcon)
         }
-        // Why, in the server's words, so he can judge it at a glance.
+        // Why, in the server's words, so he can judge it at a glance: it wraps (up to reasonLines lines), never cut.
         if !item.reason.isEmpty {
-          Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(item.reason)
+          Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(Self.reasonLines)
+            .fixedSize(horizontal: false, vertical: true)
         }
       }
     }

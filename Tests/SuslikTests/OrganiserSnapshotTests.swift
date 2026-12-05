@@ -31,7 +31,7 @@ import SuslikUI
         Spacer()
       }
       try Offscreen.write(await Offscreen.draw(rows, size: NSSize(width: 300, height: 140), look: look), "\(dir)/organiser-wouldfile-\(name).png")
-      // Archive 3 (the week plan unticked): the note with Undo, and the Archive saying why.
+      // Archive 2 (the week plan unticked): the note with Undo, and the Archive saying why.
       _ = await store.approveOrganiser(exclude: [105])
       for width in [280, 400] as [CGFloat] {
         try Offscreen.write(await Offscreen.draw(sidebar(.all), size: NSSize(width: width, height: 520), look: look, settle: 1),

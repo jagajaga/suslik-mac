@@ -306,11 +306,28 @@ public actor DemoBackend: Backend {
   // MARK: folders (the gateway's src/folders.js, in memory)
 
   private var folderView: FolderView {
-    // As the gateway: a merge of folders that no longer share most of their chats is not offered.
-    let live = suggestionList.filter { $0.kind != .merge || Self.mergeWhy($0.fromId, $0.intoId, folderList) != nil }
-      .map { $0.kind == .merge ? { var m = $0; m.why = Self.mergeWhy($0.fromId, $0.intoId, folderList) ?? ""; return m }($0) : $0 }
+    let held = organiserHeld
+    let live = suggestionList.compactMap { s -> FolderSuggestion? in
+      // As the gateway: a merge of folders that no longer share most of their chats is not offered.
+      if s.kind == .merge {
+        guard let why = Self.mergeWhy(s.fromId, s.intoId, folderList) else { return nil }
+        var m = s
+        m.why = why
+        return m
+      }
+      // As the gateway: a chat the organiser is putting away waits here, unshown, until he keeps it.
+      guard s.chatIds.contains(where: held.contains) else { return s }
+      var v = s
+      v.chatIds.removeAll { held.contains($0) }
+      if v.chatIds.isEmpty { return nil }
+      if v.kind == .create && v.why == Self.createWhy(s.chatIds.count) { v.why = "" }
+      return Self.describe(v, chats: chatList, folders: folderList)
+    }
     return FolderView(folders: folderList.sorted { $0.position < $1.position }, suggestions: live)
   }
+
+  /// The chats the demo organiser is putting away (DemoOrganiser.held); none when it is off.
+  var organiserHeld: Set<Int64> { organiserDemo.enabled ? organiserDemo.held(chats: chatList) : [] }
 
   /// The gateway's merge rule (src/folders.js MERGE_OVERLAP): 60% of the folder that goes is in the other already;
   /// the reason says how much. nil: no merge.
@@ -421,7 +438,10 @@ public actor DemoBackend: Backend {
     let inside = chatList.filter { f.chatIds.contains($0.id) }
     let key = inside.reduce(words(f.title)) { $0.union(words($1.title)) }
     let pending = Set(suggestionList.filter { $0.kind == .add && $0.folderId == folderId }.flatMap(\.chatIds))
-    let others = chatList.filter { c in !c.archived && !f.chatIds.contains(c.id) && !declined.contains([folderId, c.id]) && !pending.contains(c.id) }
+    let held = organiserHeld
+    let others = chatList.filter { c in
+      !c.archived && !f.chatIds.contains(c.id) && !declined.contains([folderId, c.id]) && !pending.contains(c.id) && !held.contains(c.id)
+    }
     func text(_ c: Chat) -> String { ([c.title] + (msgs[c.id] ?? []).map(\.text)).joined(separator: " ") }
     var hits = others.filter { !words(text($0)).isDisjoint(with: key) }
     if hits.isEmpty { hits = Array(others.sorted { $0.updatedAt > $1.updatedAt }.prefix(2)) }
@@ -436,8 +456,11 @@ public actor DemoBackend: Backend {
   }
 
   public func decideSuggestion(id: Int64, accept: Bool) async throws -> FolderView {
-    guard let s = suggestionList.first(where: { $0.id == id }) else { throw GatewayError(status: 404, message: "Suggestion not found") }
+    guard var s = suggestionList.first(where: { $0.id == id }) else { throw GatewayError(status: 404, message: "Suggestion not found") }
     suggestionList.removeAll { $0.id == id }
+    // He decides what he was shown: a chat the organiser holds back was not on it (as the gateway).
+    let held = organiserHeld
+    s.chatIds.removeAll { held.contains($0) }
     if !accept, s.kind == .add, let f = s.folderId { for c in s.chatIds { declined.insert([f, c]) } }
     if accept {
       switch s.kind {
@@ -457,6 +480,9 @@ public actor DemoBackend: Backend {
     return folderView
   }
 
+  /// A new folder's reason when the gateway kept none (src/folders.js createWhy).
+  static func createWhy(_ n: Int) -> String { "\(n) chat\(n == 1 ? "" : "s") on this, and no folder covers it" }
+
   /// The suggestion with its chats' titles and the one-line text, worded as the gateway words it.
   private static func describe(_ s: FolderSuggestion, chats: [Chat], folders: [Folder]) -> FolderSuggestion {
     var s = s
@@ -466,7 +492,7 @@ public actor DemoBackend: Backend {
     switch s.kind {
     case .create:
       s.text = "New folder \"\(s.emoji) \(s.title)\" with \(n) chat\(n == 1 ? "" : "s")"
-      if s.why.isEmpty { s.why = "\(n) chat\(n == 1 ? "" : "s") on this, and no folder covers it" }
+      if s.why.isEmpty { s.why = createWhy(n) }
     case .add:
       s.text = "Add \(n) to \"\(name(s.folderId))\""
       if s.why.isEmpty { s.why = "Like the chats in \(folders.first { $0.id == s.folderId }?.title ?? "this folder")" }

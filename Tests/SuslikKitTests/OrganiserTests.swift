@@ -4,7 +4,7 @@ import Testing
 
 /// The chat organiser (Organiser.swift): the view as the gateway sends it, and the demo's flow the apps show: the
 /// preview's card, Archive N with some unticked (they become Keep visible), the note with Undo, the Archive's reasons.
-/// Demo preview: 102 Trip to Golvik, 105 Week plan, 110 Sample budget, 109 Supplier shortlist; 106 Book club archived.
+/// Demo preview: 102 Trip to Golvik, 105 Week plan, 110 Sample budget; 106 Book club archived.
 @MainActor @Suite struct OrganiserTests {
   func store(organiser: Bool = true) async -> Store {
     let s = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"),
@@ -57,20 +57,20 @@ import Testing
   @Test func previewApproveWithExcludeNoteAndUndo() async throws {
     let s = await store()
     guard case .preview(let p)? = s.organiserCard else { Issue.record("no preview card"); return }
-    #expect(p.items.map(\.chatId) == [102, 105, 110, 109])
-    #expect(p.text == "Suslik can archive 4 chats you haven't needed")
+    #expect(p.items.map(\.chatId) == [102, 105, 110])
+    #expect(p.text == "Suslik can archive 3 chats you haven't needed")
     #expect(p.items[0].reason == "Trip is over")
     // The Archive already says why for what the organiser put there.
     #expect(s.organiserReason(106) == "Book chosen; nothing open")
 
-    // Archive 3: the week plan unticked stays, and is kept visible from now on.
+    // Archive 2: the week plan unticked stays, and is kept visible from now on.
     #expect(await s.approveOrganiser(exclude: [105]) == nil)
-    #expect(Set(s.archived.map(\.id)).isSuperset(of: [102, 110, 109]))
+    #expect(Set(s.archived.map(\.id)).isSuperset(of: [102, 110]))
     #expect(s.chats.contains { $0.id == 105 } && !s.chats.contains { $0.id == 102 })
     #expect(s.isKeptVisible(105) && !s.isKeptVisible(102))
     #expect(s.organiserReason(102) == "Trip is over")
     guard case .note(let n)? = s.organiserCard else { Issue.record("no note card"); return }
-    #expect(n.text == "Archived Trip to Golvik, Sample budget + 1" && n.count == 3)
+    #expect(n.text == "Archived Trip to Golvik, Sample budget" && n.count == 2)
 
     // Undo: the run's chats are back in the list, without reasons, and the note goes.
     #expect(await s.undoOrganiser() == nil)
@@ -102,5 +102,33 @@ import Testing
     #expect(s.organiserCard == nil && !s.organiser.enabled)
     await s.setKeepVisible(101, true)
     #expect(!s.isKeptVisible(101) && s.lastError != nil)
+  }
+
+  /// As the gateway: a chat in the preview, or archived by Suslik, is never offered for a folder at the same time; it
+  /// is offered again once he keeps it. The demo itself has no chat in both.
+  @Test func aChatToArchiveIsNotOfferedForAFolder() async throws {
+    let s = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"),
+                  backend: DemoBackend(wordDelay: 0, tidy: true, organiser: true), outbox: Outbox(url: nil))
+    await s.refresh()
+    guard case .preview(let p)? = s.organiserCard else { Issue.record("no preview card"); return }
+    let offered = { Set(s.suggestions.flatMap(\.chatIds)) }
+    let previewed = Set(p.items.map(\.chatId))
+    #expect(offered().isDisjoint(with: previewed), "in the archive preview and offered for a folder: \(offered().intersection(previewed))")
+    #expect(!offered().contains(102), "the Golvik trip's Trips suggestion waits while the trip is in the preview")
+    #expect(s.suggestions.first { $0.kind == .create }?.chatIds == [104, 109], "the Suppliers folder keeps both its chats")
+    #expect(offered().isDisjoint(with: s.archived.map(\.id).filter { s.organiserReason($0) != nil }), "nor what Suslik archived")
+    for f in s.folders {
+      let similar = try await s.backend.similarChats(folderId: f.id)
+      #expect(Set(similar.flatMap(\.chatIds)).isDisjoint(with: previewed), "Find Similar in \(f.title) skips them too")
+    }
+
+    // He keeps the Golvik trip (unticks it): its Trips suggestion is offered; what was archived stays held.
+    #expect(await s.approveOrganiser(exclude: [102]) == nil)
+    await s.refresh()
+    #expect(offered().contains(102))
+    #expect(!offered().contains(110) && s.archived.contains { $0.id == 110 })
+    // Undo: the archived chats are his list's again, and may be offered.
+    #expect(await s.undoOrganiser() == nil)
+    #expect(!s.archived.contains { $0.id == 110 })
   }
 }
