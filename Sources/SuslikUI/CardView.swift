@@ -43,6 +43,9 @@ public struct CardView: View {
         if open, let t = card.text, !t.isEmpty {
           Text(Markdown.inline(t)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardView.space)) } action: { r in
+              if !measuring { CardView.textFrames[card.id] = r }
+            }
         }
         if let a = card.answer { answered(a).padding(.top, 2) }
       }
@@ -81,23 +84,24 @@ public struct CardView: View {
   /// The coordinate space the chat's row parts name, and where each card was last drawn in it (the layout tests).
   public static let space = "rowParts"
   public static var frames: [String: CGRect] = [:]
+  /// Where each open card's text was last drawn, in the same space (the text must lie inside its card).
+  public static var textFrames: [String: CGRect] = [:]
+  /// Where each open card's buttons were last drawn, in the same space, by `CardButton.key`.
+  public static var buttonFrames: [String: CGRect] = [:]
 
   // MARK: kinds
 
   private var openButtons: some View {
     FlowRow(spacing: 8) {
       ForEach(card.options) { o in
-        Button {
+        CardButton(look: CardButtonLook(option: o.style), key: "\(card.id)/\(o.id)") {
           if let u = o.url, let url = URL(string: u) { openURL(url) } else { send(CardReply(action: "option", option: o.id)) }
         } label: {
           HStack(spacing: 5) {
             Text(o.label)
             if o.url != nil { Image(systemName: "arrow.up.right").font(.caption) }
           }
-          .padding(.horizontal, 4)
         }
-        .modifier(OptionStyle(style: o.style))
-        .buttonBorderShape(.capsule)
         .disabled(sending && o.url == nil)
       }
     }
@@ -225,11 +229,12 @@ public struct CardView: View {
 
   @ViewBuilder private var actions: some View {
     if open {
-      HStack(spacing: 8) {
+      // A row that wraps, as the options do: long labels (a bot's button written as a sentence) wrap, never cut to "…".
+      FlowRow(spacing: 8) {
         if card.kind == "form" || card.kind == "confirm" || card.cancel != nil {
-          Button { send(CardReply(action: "cancel")) } label: { Text(card.cancelLabel).padding(.horizontal, 4) }.buttonStyle(.bordered).tint(.primary)
+          CardButton(look: .neutral, key: "\(card.id)/cancel") { send(CardReply(action: "cancel")) } label: { Text(card.cancelLabel) }
         }
-        Button {
+        CardButton(look: card.danger ? .danger : .primary, key: "\(card.id)/submit") {
           send(CardReply(action: "submit", option: card.kind == "choice" ? option : nil, selected: card.items.filter { checked.contains($0.id) }.map(\.id),
                          values: values))
         } label: {
@@ -237,14 +242,8 @@ public struct CardView: View {
             if sending { ProgressView().controlSize(.small) }
             Text(verbatim: card.kind == "checklist" ? "\(card.submitLabel) \(checked.count)" : card.submitLabel)
           }
-          .padding(.horizontal, 4)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(card.danger ? .red : .accentColor)
       }
-      // Capsules, as a card's option buttons are ("Book it"): "Archive 3" was the one square-cornered button of the
-      // cards (Looks run 43946103820, 4-checklist beside 5-buttons-photo).
-      .buttonBorderShape(.capsule)
       .disabled(sending)
     }
   }
@@ -291,20 +290,78 @@ public struct CardView: View {
   }
 }
 
-/// Primary and danger options in the accent colour or red, the rest neutral.
-private struct OptionStyle: ViewModifier {
-  public let style: String
-  public func body(content: Content) -> some View {
-    if style != "default" {
-      content.buttonStyle(.borderedProminent).tint(style == "danger" ? .red : .accentColor)
-    } else {
-      // Neutral: the app-wide accent tint would otherwise paint every option like the primary one.
-      content.buttonStyle(.bordered).tint(.primary)
+/// Primary and danger buttons in the accent colour or red, the rest neutral.
+enum CardButtonLook: Equatable {
+  case primary, danger, neutral
+
+  init(option style: String) { self = style == "default" ? .neutral : style == "danger" ? .danger : .primary }
+
+  var tint: Color { self == .danger ? .red : self == .primary ? .accentColor : .primary }
+}
+
+/// Every button of a card, all capsules ("Archive 3" was once the one square-cornered button of the cards, Looks run
+/// 43946103820). The system's bordered button while its label fits on one line; it can't wrap, so a label longer than
+/// the card is wide (a bot's option written as a sentence) would be cut to "…". Then the same capsule is drawn here,
+/// as tall as the wrapped label needs.
+struct CardButton<Label: View>: View {
+  let look: CardButtonLook
+  /// Where it was last drawn, in `CardView.buttonFrames` (the layout tests): its card's id, "/", its own.
+  let key: String
+  @Environment(\.measuringParts) private var measuring
+  let action: () -> Void
+  @ViewBuilder let label: () -> Label
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      Button(action: action) { label().lineLimit(1).fixedSize().padding(.horizontal, 4) }
+        .modifier(SystemLook(look: look))
+        .buttonBorderShape(.capsule)
+      Button(action: action) {
+        label().multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+      }
+      .buttonStyle(WrappedLook(look: look))
+    }
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardView.space)) } action: { r in
+      if !measuring { CardView.buttonFrames[key] = r }
+    }
+  }
+
+  private struct SystemLook: ViewModifier {
+    let look: CardButtonLook
+    func body(content: Content) -> some View {
+      if look == .neutral {
+        // The app-wide accent tint would otherwise paint every neutral button like the primary one.
+        content.buttonStyle(.bordered).tint(.primary)
+      } else {
+        content.buttonStyle(.borderedProminent).tint(look.tint)
+      }
+    }
+  }
+
+  /// The system's bordered capsule, measured on its renders: 24 points for one line, the label 14 points in from
+  /// each end, the neutral fill the label's colour at 7.7% (227 on the card's 246 in light, 54 on 38 in dark).
+  private struct WrappedLook: ButtonStyle {
+    let look: CardButtonLook
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label
+        .foregroundStyle(look == .neutral ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .frame(minHeight: 24)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+          .fill(look == .neutral ? AnyShapeStyle(Color.primary.opacity(0.077)) : AnyShapeStyle(look.tint)))
+        .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
   }
 }
 
-/// Buttons that wrap onto the next line when the row is full (Telegram's inline keyboard).
+/// Buttons that wrap onto the next line when the row is full (Telegram's inline keyboard). Never wider than offered: an
+/// item wider than the row (a bot's option written as a sentence) gets the row's width and wraps its own words. Placed
+/// at its own ideal width, it made the row wider than the card, SwiftUI centred the card in the narrower column, and
+/// the card's left edge, with the first letters of every line, went past the chat's edge (owner, 2026-12-02).
 public struct FlowRow: Layout {
   public var spacing: CGFloat = 8
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -315,23 +372,30 @@ public struct FlowRow: Layout {
     var y = bounds.minY
     for row in arrange(width: bounds.width, subviews) {
       var x = bounds.minX
-      for i in row.items {
-        let s = subviews[i].sizeThatFits(.unspecified)
+      for (i, s) in zip(row.items, row.sizes) {
         subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
         x += s.width + spacing
       }
       y += row.height + spacing
     }
   }
-  private func arrange(width: CGFloat, _ subviews: Subviews) -> [(items: [Int], width: CGFloat, height: CGFloat)] {
-    var rows: [(items: [Int], width: CGFloat, height: CGFloat)] = []
-    var cur: (items: [Int], width: CGFloat, height: CGFloat) = ([], 0, 0)
+  /// An item's size in a row [width] wide: its ideal size, or the row's width and the height it then needs.
+  static func size(_ v: LayoutSubview, width: CGFloat) -> CGSize {
+    let ideal = v.sizeThatFits(.unspecified)
+    guard width.isFinite, ideal.width > width else { return ideal }
+    let fitted = v.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    return CGSize(width: min(width, fitted.width), height: fitted.height)
+  }
+  private func arrange(width: CGFloat, _ subviews: Subviews) -> [(items: [Int], sizes: [CGSize], width: CGFloat, height: CGFloat)] {
+    var rows: [(items: [Int], sizes: [CGSize], width: CGFloat, height: CGFloat)] = []
+    var cur: (items: [Int], sizes: [CGSize], width: CGFloat, height: CGFloat) = ([], [], 0, 0)
     for i in subviews.indices {
-      let s = subviews[i].sizeThatFits(.unspecified)
-      if !cur.items.isEmpty && cur.width + spacing + s.width > width { rows.append(cur); cur = ([], 0, 0) }
+      let s = FlowRow.size(subviews[i], width: width)
+      if !cur.items.isEmpty && cur.width + spacing + s.width > width { rows.append(cur); cur = ([], [], 0, 0) }
       cur.width += (cur.items.isEmpty ? 0 : spacing) + s.width
       cur.height = max(cur.height, s.height)
       cur.items.append(i)
+      cur.sizes.append(s)
     }
     if !cur.items.isEmpty { rows.append(cur) }
     return rows
