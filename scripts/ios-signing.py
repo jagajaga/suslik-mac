@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Makes sure the signing keychain can sign the iPhone app for the App Store, through the App Store Connect API.
+"""Checks, read only, that the signing keychain and App Store Connect hold what the iPhone app's upload signs with.
 
-    ios-signing.py --keychain KC --keychain-password-file F [--bundle-id ID] [--profile-name NAME]
+    ios-signing.py --keychain KC --bundle-id ID [--profile-name NAME]
 
-Uses ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH and APPLE_TEAM_ID from the environment (scripts/ios-testflight.sh loads
-~/.suslik-signing/asc.env). The keychain must be unlocked and on the search list. Each step reuses what exists:
+Uses ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH from the environment (scripts/ios-testflight.sh loads
+~/.suslik-signing/asc.env). The keychain must be unlocked and on the search list, and this must run in the user's login
+session (outside it no identity counts as valid). It only reads: it asks App Store Connect with GET alone, and it
+creates, deletes, imports and writes nothing. Each check must find exactly what it expects, or it stops:
 
-1. the bundle id (registered if missing), with the Push Notifications capability (turned on if missing; the profile is
-   then made again, as Apple's old one lacks the aps-environment entitlement);
-2. an Apple Distribution certificate whose private key is in the keychain; when none is, a new key and certificate
-   (the key also kept as ~/.suslik-signing/ios-distribution-<serial>.p12, mode 600, its password next to it);
-3. Apple's WWDR G3 intermediate in the keychain, so the identity is valid;
-4. an active App Store profile for the bundle id with that certificate, installed where xcodebuild looks.
+1. App Store Connect answers every question in full (an error, or a second page of answers, stops);
+2. the app id is registered exactly once, with Push Notifications on;
+3. exactly one Apple Distribution certificate is a valid identity in the keychain (`security find-identity -v`) with
+   30 days or more left (none, or two, stops);
+4. exactly one profile has the name, and it is an active App Store profile for this app id, with that certificate and
+   30 days or more left;
+5. Xcode's profile folder (~/Library/Developer/Xcode/UserData/Provisioning Profiles) holds that profile byte for byte
+   as App Store Connect has it, any copy in ~/Library/MobileDevice/Provisioning Profiles is the same, and it grants
+   aps-environment production (Push, as the Release build asks).
 
-Prints shell assignments, nothing secret: IOS_SIGN_IDENTITY (the certificate's SHA-1), IOS_PROFILE_NAME, IOS_PROFILE_UUID.
+Setting these up (a new certificate, a new profile, installing its file) is done by hand: see iOS/README.md.
+A failed check prints one line, `ios-signing: <item>: <reason>; nothing was changed`, with no id and no text from
+Apple, and exits 3. Only when every check passes it prints two lines, nothing secret:
+IOS_SIGN_IDENTITY=<the certificate's SHA-1> and IOS_PROFILE_UUID=<the profile's uuid>.
 Only the standard library and openssl: the Mac's python3 has no cryptography package.
 """
 import argparse
@@ -23,31 +31,38 @@ import datetime
 import hashlib
 import json
 import os
-import secrets
-import shlex
+import plistlib
+import pwd
+import re
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 API = "https://api.appstoreconnect.apple.com/v1"
-WWDR_G3 = "https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer"
-SIGNING_DIR = os.path.expanduser("~/.suslik-signing")
-PROFILE_DIRS = [os.path.expanduser("~/Library/MobileDevice/Provisioning Profiles"),
-                os.path.expanduser("~/Library/Developer/Xcode/UserData/Provisioning Profiles")]
-# A certificate this close to expiring is replaced rather than used: an upload signed with it would expire in testers' hands.
-MIN_DAYS_LEFT = 30
+OPENSSL = ("/opt/homebrew/bin/openssl", "/usr/local/bin/openssl", "openssl")
+# Days a certificate or profile must still have. An early warning only: a TestFlight build does not expire with them.
+CERT_MIN_DAYS_LEFT = 30
+PROFILE_MIN_DAYS_LEFT = 30
+# Two usable Distribution certificates: stop and let a person remove one (False), or sign with the longest-lived (True).
+TAKE_LONGEST_LIVED_CERT = False
+# The folder recent Xcode reads, and the older one, relative to the account's home.
+XCODE_PROFILES = "Library/Developer/Xcode/UserData/Provisioning Profiles"
+OLD_PROFILES = "Library/MobileDevice/Provisioning Profiles"
+UUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+EXIT_STOP = 3
 
 
-def log(msg):
-    print(f"ios-signing: {msg}", file=sys.stderr)
+def stop(item, reason):
+    """One plain line on stderr and exit 3. Callers pass fixed words only: no id, path or text from Apple."""
+    print(f"ios-signing: {item}: {reason}; nothing was changed", file=sys.stderr)
+    sys.exit(EXIT_STOP)
 
 
 def openssl():
-    for p in ("/opt/homebrew/bin/openssl", "/usr/local/bin/openssl", "openssl"):
+    for p in OPENSSL:
         if p == "openssl" or os.path.exists(p):
             return p
 
@@ -85,177 +100,148 @@ class Asc:
         self._token, self._exp = f"{head}.{body}.{b64url(der_to_raw(der))}", now + 1200
         return self._token
 
-    def call(self, method, path, body=None, query=None):
+    def call(self, method, path, query=None):
+        """A GET, answered in full: anything else is refused before a request is made."""
+        if method != "GET":
+            raise ValueError("ios-signing only reads from App Store Connect")
         url = API + path + ("?" + urllib.parse.urlencode(query) if query else "")
-        req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "application/json"})
+        req = urllib.request.Request(url, method="GET", headers={"Authorization": f"Bearer {self.token()}"})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 raw = r.read()
-                return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
-            detail = e.read().decode(errors="replace")
-            try:
-                detail = "; ".join(f"{x.get('title')}: {x.get('detail')}" for x in json.loads(detail).get("errors", []))
-            except ValueError:
-                pass
-            sys.exit(f"ios-signing: {method} {path} answered {e.code}: {detail}")
+            stop("App Store Connect", f"answered {e.code}")
+        except (urllib.error.URLError, TimeoutError, OSError):
+            stop("App Store Connect", "could not be reached")
+        reply = json.loads(raw) if raw else {}
+        if (reply.get("links") or {}).get("next"):
+            stop("App Store Connect", "answered with more than one page")
+        return reply
 
 
-def keychain_identities(kc):
-    """SHA-1s of every code signing identity (certificate with its private key) in the keychain."""
-    out = subprocess.run(["security", "find-identity", "-p", "codesigning", kc], capture_output=True, text=True).stdout
-    return {line.split()[1].upper() for line in out.splitlines() if line.strip()[:1].isdigit() and ")" in line}
-
-
-def keychain_has_cert(kc, sha1):
-    out = subprocess.run(["security", "find-certificate", "-a", "-Z", kc], capture_output=True, text=True).stdout
-    return sha1.upper() in out.upper()
-
-
-def bundle_id(asc, identifier, team):
-    found = asc.call("GET", "/bundleIds", query={"filter[identifier]": identifier, "limit": "200"})["data"]
-    for b in found:
-        if b["attributes"]["identifier"] == identifier:
-            return b["id"]
-    log(f"registering the bundle id {identifier}")
-    return asc.call("POST", "/bundleIds", {"data": {"type": "bundleIds", "attributes": {
-        "identifier": identifier, "name": "Suslik iPhone", "platform": "IOS", "seedId": team}}})["data"]["id"]
-
-
-def push_capability(asc, bundle):
-    """Turns on Push Notifications for the bundle id; True when it was off (the profile must be made again)."""
-    caps = asc.call("GET", f"/bundleIds/{bundle}/bundleIdCapabilities", query={"limit": "200"})["data"]
-    if any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in caps):
-        return False
-    log("turning on Push Notifications for the bundle id")
-    asc.call("POST", "/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities",
-                                                        "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
-                                                        "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle}}}}})
-    return True
-
-
-def days_left(cert):
-    exp = datetime.datetime.fromisoformat(cert["attributes"]["expirationDate"].replace("Z", "+00:00"))
+def days_left(expiration):
+    exp = datetime.datetime.fromisoformat(expiration.replace("Z", "+00:00"))
     return (exp - datetime.datetime.now(datetime.timezone.utc)).days
 
 
-def distribution_cert(asc, kc, kc_pass):
-    have = keychain_identities(kc)
+def app_id(asc, identifier):
+    found = [b for b in asc.call("GET", "/bundleIds", query={"filter[identifier]": identifier, "limit": "200"})["data"]
+             if b["attributes"]["identifier"] == identifier]
+    if len(found) != 1:
+        stop("app id", "not registered" if not found else "registered more than once")
+    bundle = found[0]["id"]
+    caps = asc.call("GET", f"/bundleIds/{bundle}/bundleIdCapabilities", query={"limit": "200"})["data"]
+    if not any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in caps):
+        stop("app id", "Push Notifications is off")
+    return bundle
+
+
+def valid_identities(kc):
+    """SHA-1s of the keychain's valid code signing identities (certificate, private key and a trusted chain)."""
+    r = subprocess.run(["security", "find-identity", "-v", "-p", "codesigning", kc], capture_output=True, text=True)
+    if r.returncode != 0:
+        stop("certificate", "the keychain's signing identities could not be listed")
+    return {line.split()[1].upper() for line in r.stdout.splitlines() if line.strip()[:1].isdigit() and ")" in line}
+
+
+def distribution_cert(asc, kc):
+    have = valid_identities(kc)
     certs = asc.call("GET", "/certificates", query={"filter[certificateType]": "DISTRIBUTION", "limit": "200"})["data"]
-    usable = []
+    mine = []
     for c in certs:
         sha1 = hashlib.sha1(base64.b64decode(c["attributes"]["certificateContent"])).hexdigest().upper()
-        if sha1 in have and days_left(c) >= MIN_DAYS_LEFT:
-            usable.append((days_left(c), c["id"], sha1))
-    if usable:
-        _, cid, sha1 = max(usable)
-        return cid, sha1
-    log(f"no Apple Distribution certificate with its key in the keychain ({len(certs)} on the team): making one")
-    return new_distribution_cert(asc, kc, kc_pass)
+        if sha1 in have:
+            mine.append((days_left(c["attributes"]["expirationDate"]), c["id"], sha1))
+    if not mine:
+        stop("certificate", "no Apple Distribution certificate is a valid identity in the keychain "
+                            "(outside the user's login session none counts as valid)")
+    usable = [m for m in mine if m[0] >= CERT_MIN_DAYS_LEFT]
+    if not usable:
+        stop("certificate", f"expires in under {CERT_MIN_DAYS_LEFT} days")
+    if len(usable) > 1 and not TAKE_LONGEST_LIVED_CERT:
+        stop("certificate", "more than one usable Apple Distribution certificate in the keychain; remove the extra one by hand")
+    _, cid, sha1 = max(usable)
+    return cid, sha1
 
 
-def new_distribution_cert(asc, kc, kc_pass):
-    ossl = openssl()
-    with tempfile.TemporaryDirectory() as tmp:
-        key, csr = os.path.join(tmp, "key.pem"), os.path.join(tmp, "req.csr")
-        subprocess.run([ossl, "genrsa", "-out", key, "2048"], check=True, capture_output=True)
-        subprocess.run([ossl, "req", "-new", "-key", key, "-out", csr, "-subj", "/CN=Suslik iPhone Distribution/C=NL"],
-                       check=True, capture_output=True)
-        created = asc.call("POST", "/certificates", {"data": {"type": "certificates", "attributes": {
-            "certificateType": "DISTRIBUTION", "csrContent": open(csr).read()}}})["data"]
-        der = base64.b64decode(created["attributes"]["certificateContent"])
-        serial = created["attributes"].get("serialNumber", created["id"])
-        cer = os.path.join(tmp, "cert.cer")
-        open(cer, "wb").write(der)
-        # A .p12 kept beside the other signing files (mode 600), so the key survives the keychain; its password beside it.
-        p12_pass = secrets.token_urlsafe(24)
-        p12 = os.path.join(SIGNING_DIR, f"ios-distribution-{serial}.p12")
-        old = os.umask(0o077)
-        try:
-            pem = os.path.join(tmp, "cert.pem")
-            subprocess.run([ossl, "x509", "-inform", "DER", "-in", cer, "-out", pem], check=True, capture_output=True)
-            subprocess.run([ossl, "pkcs12", "-export", "-legacy", "-inkey", key, "-in", pem, "-out", p12,
-                            "-passout", "env:P12_PASS", "-name", "Suslik iPhone Distribution"],
-                           env={**os.environ, "P12_PASS": p12_pass}, check=True, capture_output=True)
-            with open(p12 + ".pass", "w") as f:
-                f.write(p12_pass)
-        finally:
-            os.umask(old)
-        os.chmod(p12, 0o600)
-        os.chmod(p12 + ".pass", 0o600)
-        subprocess.run(["security", "import", p12, "-k", kc, "-f", "pkcs12", "-P", p12_pass,
-                        "-T", "/usr/bin/codesign", "-T", "/usr/bin/security", "-T", "/usr/bin/productbuild"],
-                       check=True, capture_output=True)
-    # Lets codesign use the new key without asking (there is no one at the screen to answer).
-    subprocess.run(["security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", kc_pass, kc],
-                   check=True, capture_output=True)
-    sha1 = hashlib.sha1(der).hexdigest().upper()
-    log(f"made Apple Distribution certificate {serial}, key imported into the keychain")
-    return created["id"], sha1
+def app_store_profile(asc, name, bundle, cert_id):
+    found = [p for p in asc.call("GET", "/profiles", query={"filter[name]": name, "include": "certificates,bundleId",
+                                                             "limit": "200"})["data"]
+             if p["attributes"]["name"] == name]
+    if len(found) != 1:
+        stop("profile", "none with this name at App Store Connect" if not found else "more than one with this name")
+    p = found[0]
+    a, rel = p["attributes"], p["relationships"]
+    if a["profileType"] != "IOS_APP_STORE":
+        stop("profile", "not an App Store profile")
+    if a["profileState"] != "ACTIVE":
+        stop("profile", "not active")
+    if (rel["bundleId"].get("data") or {}).get("id") != bundle:
+        stop("profile", "made for another app id")
+    if cert_id not in {c["id"] for c in rel["certificates"].get("data") or []}:
+        stop("profile", "does not hold the keychain's certificate")
+    if days_left(a["expirationDate"]) < PROFILE_MIN_DAYS_LEFT:
+        stop("profile", f"expires in under {PROFILE_MIN_DAYS_LEFT} days")
+    if not UUID.fullmatch(a["uuid"]):
+        stop("profile", "App Store Connect gave a malformed uuid")
+    return a["uuid"], base64.b64decode(a["profileContent"])
 
 
-def wwdr_g3(kc):
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "wwdr.cer")
-        with urllib.request.urlopen(WWDR_G3, timeout=60) as r:
-            der = r.read()
-        if keychain_has_cert(kc, hashlib.sha1(der).hexdigest()):
-            return
-        open(path, "wb").write(der)
-        subprocess.run(["security", "import", path, "-k", kc], check=True, capture_output=True)
-        log("added Apple's WWDR G3 intermediate to the keychain")
+def home():
+    """The account's own home, where Xcode looks, whatever $HOME says."""
+    return pwd.getpwuid(os.getuid()).pw_dir
 
 
-def app_store_profile(asc, name, bundle, cert_id, fresh=False):
-    found = asc.call("GET", "/profiles", query={"filter[name]": name, "include": "certificates,bundleId", "limit": "200"})
-    for p in ([] if fresh else found["data"]):
-        a = p["attributes"]
-        certs = {c["id"] for c in p["relationships"]["certificates"]["data"]} if "data" in p["relationships"]["certificates"] else set()
-        if a["name"] == name and a["profileType"] == "IOS_APP_STORE" and a["profileState"] == "ACTIVE" \
-                and p["relationships"]["bundleId"].get("data", {}).get("id") == bundle and cert_id in certs:
-            return p
-    for p in found["data"]:
-        if p["attributes"]["name"] == name:
-            log(f"removing the stale profile {p['attributes']['uuid']} ({p['attributes']['profileState']})")
-            asc.call("DELETE", f"/profiles/{p['id']}")
-    log(f"making the App Store profile \"{name}\"")
-    return asc.call("POST", "/profiles", {"data": {"type": "profiles", "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
-                                                   "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle}},
-                                                                     "certificates": {"data": [{"type": "certificates", "id": cert_id}]}}}})["data"]
+def profile_paths(uuid):
+    """(Xcode's copy, the older folder's copy) of the profile."""
+    return tuple(os.path.join(home(), d, f"{uuid}.mobileprovision") for d in (XCODE_PROFILES, OLD_PROFILES))
 
 
-def install_profile(p):
-    content = base64.b64decode(p["attributes"]["profileContent"])
-    for d in PROFILE_DIRS:
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, p["attributes"]["uuid"] + ".mobileprovision"), "wb") as f:
-            f.write(content)
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def installed_profile(uuid, content):
+    xcode, old = profile_paths(uuid)
+    if not os.path.isfile(xcode):
+        stop("profile file", "not in Xcode's profile folder; install it by hand (iOS/README.md)")
+    if read(xcode) != content:
+        stop("profile file", "differs from App Store Connect's")
+    if os.path.exists(old) and read(old) != content:
+        stop("profile file", "the copy in the MobileDevice folder differs from App Store Connect's")
+    r = subprocess.run(["security", "cms", "-D", "-i", xcode], capture_output=True)
+    if r.returncode != 0:
+        stop("profile file", "could not be decoded")
+    if plistlib.loads(r.stdout).get("Entitlements", {}).get("aps-environment") != "production":
+        stop("profile file", "lacks the production Push entitlement")
+
+
+def check(args):
+    env = {k: os.environ.get(k) for k in ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_PATH")}
+    missing = [k for k, v in env.items() if not v]
+    if missing:
+        stop("setup", f"{', '.join(missing)} not set")
+    asc = Asc(env["ASC_KEY_ID"], env["ASC_ISSUER_ID"], os.path.expanduser(env["ASC_KEY_PATH"]))
+    bundle = app_id(asc, args.bundle_id)
+    cert_id, sha1 = distribution_cert(asc, args.keychain)
+    uuid, content = app_store_profile(asc, args.profile_name, bundle, cert_id)
+    installed_profile(uuid, content)
+    return sha1, uuid
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--keychain", required=True)
-    ap.add_argument("--keychain-password-file", required=True)
-    ap.add_argument("--bundle-id", default="me.jagajaga.suslik.ios")
+    ap.add_argument("--bundle-id", required=True)
     ap.add_argument("--profile-name", default="Suslik iPhone App Store")
     args = ap.parse_args()
-    env = {k: os.environ.get(k) for k in ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_PATH", "APPLE_TEAM_ID")}
-    missing = [k for k, v in env.items() if not v]
-    if missing:
-        sys.exit(f"ios-signing: {', '.join(missing)} not set")
-    asc = Asc(env["ASC_KEY_ID"], env["ASC_ISSUER_ID"], os.path.expanduser(env["ASC_KEY_PATH"]))
-    kc_pass = open(args.keychain_password_file).read().strip()
-
-    bundle = bundle_id(asc, args.bundle_id, env["APPLE_TEAM_ID"])
-    capability_added = push_capability(asc, bundle)
-    wwdr_g3(args.keychain)
-    cert_id, sha1 = distribution_cert(asc, args.keychain, kc_pass)
-    profile = app_store_profile(asc, args.profile_name, bundle, cert_id, fresh=capability_added)
-    install_profile(profile)
+    try:
+        sha1, uuid = check(args)
+    except Exception as e:  # no traceback: it would carry paths and Apple's text into the public log
+        stop("unexpected", type(e).__name__)
     print(f"IOS_SIGN_IDENTITY={sha1}")
-    print(f"IOS_PROFILE_NAME={shlex.quote(profile['attributes']['name'])}")
-    print(f"IOS_PROFILE_UUID={profile['attributes']['uuid']}")
+    print(f"IOS_PROFILE_UUID={uuid}")
 
 
 if __name__ == "__main__":

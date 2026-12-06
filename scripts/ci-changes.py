@@ -66,7 +66,8 @@ DOCS_FILES = {"LICENSE", "NOTICE"}
 LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
                "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_hosts.py",
                "scripts/test_check_hosts.py", "scripts/test_ci_changes.py", "scripts/check_shared_ui.py",
-                "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_update_path.py", "scripts/test_dmg_layout.py", ".gitignore",
+                "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_ios_signing.py", "scripts/test_ios_testflight.py",
+                "scripts/test_update_path.py", "scripts/test_dmg_layout.py", ".gitignore",
                 "scripts/test_changelog_notes.py", "scripts/check_plain_words.py", "scripts/test_check_plain_words.py",
                 "scripts/plain-words-allow.txt"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).

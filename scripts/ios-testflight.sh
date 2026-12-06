@@ -7,16 +7,20 @@
 # Reads, on this Mac only (mode 600, never in the repo or in GitHub):
 #   ~/.suslik-signing/asc.env (or $ASC_ENV)          ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8), APPLE_TEAM_ID
 #   ~/.suslik-signing/signing.env (or $SIGNING_ENV)  SIGNING_KEYCHAIN, SIGNING_KEYCHAIN_PASSWORD_FILE (as notarize.sh)
-# The key needs the App Manager role with access to certificates, or Admin. The app record (me.jagajaga.suslik.ios)
+# The key only reads certificates and profiles (App Manager with access to certificates, or Admin). The app record (BUNDLE_ID below)
 # must exist in App Store Connect: the API cannot create apps.
 #
-# Signing is manual and Apple Distribution from the start: scripts/ios-signing.py finds or makes, through the API, the
-# certificate (its key in the signing keychain) and the App Store profile, so the archive never asks for a Development
-# profile (an iPhone one needs a registered device) and Xcode never writes into a keychain itself.
-# Exit 0 only when App Store Connect accepted the upload. Nothing secret is printed.
+# Signing is manual and Apple Distribution from the start, with what is already set up: scripts/ios-signing.py checks,
+# read only, the certificate (its key in the signing keychain) and the installed App Store profile, and stops the run
+# before anything is built when one is missing, about to expire, or not the only one. It never creates, deletes or
+# installs anything (that is done by hand: iOS/README.md). So the archive never asks for a Development profile (an
+# iPhone one needs a registered device) and Xcode never writes into a keychain itself.
+# Exit: 0 accepted by App Store Connect; 3 signing check failed, nothing built; other non-zero: a setup, archive or
+# export step failed. Nothing secret is printed.
 set -euo pipefail
 set +x
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUNDLE_ID=me.jagajaga.suslik.ios   # the app id: ios-signing.py checks it and the export signs it
 BUILD="${1:-$(git -C "$ROOT" log -1 --format=%ct)}"   # the commit's time: always rising, as the Mac app's build number
 
 # A runner is a launchd daemon (and ssh a background session), outside the user's login session: there the keychain's
@@ -55,8 +59,27 @@ security set-keychain-settings -t 3600 "$KC"   # stays unlocked through a long a
 # shellcheck disable=SC2086
 security list-keychains -d user -s "$KC" $saved_list
 
-eval "$(python3 "$ROOT/scripts/ios-signing.py" --keychain "$KC" --keychain-password-file "$SIGNING_KEYCHAIN_PASSWORD_FILE")"
-echo "ios-testflight: signing with Apple Distribution ${IOS_SIGN_IDENTITY:0:8}…, profile \"$IOS_PROFILE_NAME\""
+# The helper's two lines are matched, never run as shell: whatever it prints, only a SHA-1 and a uuid get through.
+signing_failed() { echo "ios-testflight: signing check failed (${1}); nothing was built or uploaded" >&2; exit 3; }
+read_signing() {
+  # exit 3 itself on every mismatch: set -e does not act inside a function called from if, && or ||.
+  local sha1_line='^IOS_SIGN_IDENTITY=([0-9A-F]{40})$'
+  local uuid_line='^IOS_PROFILE_UUID=([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$'
+  local lines=() line
+  while IFS= read -r line; do lines+=("$line"); done <<< "$1"
+  [ "${#lines[@]}" -eq 2 ] || signing_failed "it did not print two lines"
+  [[ ${lines[0]} =~ $sha1_line ]] || signing_failed "unexpected identity line"
+  IOS_SIGN_IDENTITY=${BASH_REMATCH[1]}
+  [[ ${lines[1]} =~ $uuid_line ]] || signing_failed "unexpected profile line"
+  IOS_PROFILE_UUID=${BASH_REMATCH[1]}
+  readonly IOS_SIGN_IDENTITY IOS_PROFILE_UUID
+}
+unset IOS_SIGN_IDENTITY IOS_PROFILE_NAME IOS_PROFILE_UUID   # never values left by the env files
+if ! signing=$(python3 "$ROOT/scripts/ios-signing.py" --keychain "$KC" --bundle-id "$BUNDLE_ID"); then
+  signing_failed "reason above"
+fi
+read_signing "$signing"
+echo "ios-testflight: signing with Apple Distribution ${IOS_SIGN_IDENTITY:0:8}…, profile $IOS_PROFILE_UUID"
 
 # Apple's tools first: the export copies with /usr/bin/rsync (openrsync), which starts its other end as the first
 # `rsync` on PATH, and the runner's Nix rsync 3.4 refuses openrsync's options ("Copy failed").
@@ -83,7 +106,7 @@ cat > "$work/export.plist" <<PLIST
   <key>teamID</key><string>$APPLE_TEAM_ID</string>
   <key>signingStyle</key><string>manual</string>
   <key>signingCertificate</key><string>$IOS_SIGN_IDENTITY</string>
-  <key>provisioningProfiles</key><dict><key>me.jagajaga.suslik.ios</key><string>$IOS_PROFILE_UUID</string></dict>
+  <key>provisioningProfiles</key><dict><key>$BUNDLE_ID</key><string>$IOS_PROFILE_UUID</string></dict>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>uploadSymbols</key><true/>
 </dict></plist>

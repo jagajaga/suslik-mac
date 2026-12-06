@@ -86,19 +86,30 @@ The iPhone app is in TestFlight (App Store Connect app "Suslik Assistant", `me.j
 by invite until it has a public link. Upload a build with "iPhone TestFlight" in Actions (`.github/workflows/ios-testflight.yml`,
 on demand, on the Mac builder): `scripts/ios-testflight.sh` archives, signs and uploads it. The build number is the commit's time.
 
-Signing is manual, Apple Distribution from the start: `scripts/ios-signing.py` finds or makes, through the App Store
-Connect API, an Apple Distribution certificate whose key is in the signing keychain and the App Store profile
-"Suslik iPhone App Store", and installs the profile. So the archive never asks for a Development profile (an iPhone one
-needs a registered device), and Xcode never writes a certificate into a keychain itself (it cannot from a runner). The
-script runs in the user's session and unlocks the signing keychain as `scripts/notarize.sh` does.
+Signing is manual, Apple Distribution from the start, and the upload only uses what is already set up:
+`scripts/ios-signing.py` checks, read only (GET requests to the App Store Connect API, nothing written), that the app
+id has Push Notifications on, that exactly one Apple Distribution certificate is a valid identity in the signing
+keychain with 30 days or more left, and that the App Store profile "Suslik iPhone App Store" is active, holds that
+certificate, has 30 days or more left and is installed in Xcode's profile folder exactly as App Store Connect has it.
+When a check fails the run stops before building, with one plain line (`ios-signing: <what>: <why>; nothing was
+changed`) and exit 3; it never creates, deletes or installs a certificate or profile. So the archive never asks for a
+Development profile (an iPhone one needs a registered device), and Xcode never writes a certificate into a keychain
+itself (it cannot from a runner). The script runs in the user's session and unlocks the signing keychain as
+`scripts/notarize.sh` does.
 
 What it needs, on the Mac builder only (mode 600; nothing secret in GitHub):
 
 - `~/.suslik-signing/asc.env`: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` (the `.p8` beside it) and `APPLE_TEAM_ID`
-  for an App Store Connect API key (Users and Access ▸ Integrations ▸ Team Keys) that may manage certificates.
-- `~/.suslik-signing/signing.env`: the signing keychain and its password file (as for the Mac app). The certificate's
-  key is also kept as `~/.suslik-signing/ios-distribution-<serial>.p12`, its password in the `.pass` file beside it.
+  for an App Store Connect API key (Users and Access ▸ Integrations ▸ Team Keys) that may read certificates and profiles.
+- `~/.suslik-signing/signing.env`: the signing keychain and its password file (as for the Mac app).
 - The app record in App Store Connect (the API cannot create apps).
+
+Set up by hand, and again before the certificate or profile has under 30 days left (the margin is an early warning:
+a TestFlight build does not expire with them): one Apple Distribution certificate with its key in the signing
+keychain (remove any other usable one), and the App Store profile with Push, for that certificate, downloaded into
+`~/Library/Developer/Xcode/UserData/Provisioning Profiles/<uuid>.mobileprovision` (a different copy in
+`~/Library/MobileDevice/Provisioning Profiles` also stops the upload). Only runs from `main` carry this check: a
+branch made earlier carries the old script, which made and deleted certificates and profiles.
 
 The app answers the export compliance question in its Info.plist (`ITSAppUsesNonExemptEncryption` NO): it uses HTTPS
 through the system, signatures and hashes only, all exempt.

@@ -90,6 +90,8 @@ jobs:
         run: python3 scripts/test_ci_changes.py
       - name: The TestFlight log shows no home or temporary folder (scripts/log-mask.sh)
         run: python3 scripts/test_log_mask.py
+      - name: The TestFlight upload only checks signing, never changes it (scripts/ios-signing.py, ios-testflight.sh; all fakes)
+        run: python3 scripts/test_ios_signing.py && python3 scripts/test_ios_testflight.py
       - name: No unknown server (the app asks for one; releases go only to GitHub)
         run: python3 scripts/check_hosts.py && python3 scripts/test_check_hosts.py
       - name: The installed release can update to what is published (scripts/update_path.py, run by publish.sh)
