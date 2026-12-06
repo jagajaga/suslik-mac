@@ -39,6 +39,14 @@ public final class LocalToolsHost {
   public private(set) var off = false
   public private(set) var paths: ToolPaths?
   public private(set) var firefoxState: FirefoxRemote = .closed
+  /// The signed-in account (ToolAccount key; nil: signed out, or not known yet): Settings ▸ Tools shows its tools,
+  /// and Firefox in his own profile is this account's. Set by the bridge.
+  public private(set) var account: String?
+  /// The account old tools were claimed for, until it has seen "These tools now belong to …" once (Settings).
+  public private(set) var claimNotice: String?
+  /// ToolOwnerChoices, per host (tests try the other answers).
+  @ObservationIgnored public var claimOldTools = ToolOwnerChoices.claimOldTools
+  @ObservationIgnored public var runOtherAccountsTools = ToolOwnerChoices.runOtherAccountsTools
 
   /// The tools on offer changed (a server started, stopped or re-listed; the switch): the bridge tells the server.
   @ObservationIgnored public var onToolsChanged: (() -> Void)?
@@ -81,17 +89,30 @@ public final class LocalToolsHost {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/LocalTools")
   }
 
-  public var separateProfileDir: String { (folder ?? FileManager.default.temporaryDirectory.appendingPathComponent("Suslik-LocalTools")).appendingPathComponent("firefox-profile").path }
+  private var base: URL { folder ?? FileManager.default.temporaryDirectory.appendingPathComponent("Suslik-LocalTools") }
+
+  /// The separate Firefox profile of [config]: its own folder (FirefoxSettings.profileFolder), or "firefox-profile"
+  /// for a tool from before.
+  public func separateProfileDir(for config: LocalServerConfig) -> String {
+    base.appendingPathComponent(Self.profileFolder(config)).path
+  }
+
+  static func profileFolder(_ config: LocalServerConfig) -> String {
+    let name = config.firefox?.profileFolder ?? ""
+    // Only a plain name: never a path out of the folder.
+    return name.isEmpty || name.contains("/") || name.hasPrefix(".") ? "firefox-profile" : name
+  }
 
   // MARK: saved settings
 
-  private struct Saved: Codable { var servers: [LocalServerConfig]; var off: Bool }
+  private struct Saved: Codable { var servers: [LocalServerConfig]; var off: Bool; var claimNotice: String? }
 
   private func load() {
     guard let folder, let d = try? Data(contentsOf: folder.appendingPathComponent("servers.json")),
           let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
     servers = s.servers
     off = s.off
+    claimNotice = s.claimNotice
   }
 
   private func save() {
@@ -99,7 +120,7 @@ public final class LocalToolsHost {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let enc = JSONEncoder()
     enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-    guard let d = try? enc.encode(Saved(servers: servers, off: off)) else { return }
+    guard let d = try? enc.encode(Saved(servers: servers, off: off, claimNotice: claimNotice)) else { return }
     let url = folder.appendingPathComponent("servers.json")
     try? d.write(to: url, options: .atomic)
     // It may hold tokens (env, headers): his only.
@@ -108,29 +129,106 @@ public final class LocalToolsHost {
 
   // MARK: editing
 
-  public func add(_ config: LocalServerConfig) {
+  /// Adds a tool for [account] (the account its sheet was opened for, not whoever is signed in when it is saved).
+  /// Its id is unique on this Mac; a Firefox gets a separate profile folder of its own.
+  public func add(_ config: LocalServerConfig, account: String?) {
     var c = config
     c.id = LocalServerConfig.uniqueId(c.id.isEmpty ? c.name : c.id, taken: Set(servers.map(\.id)))
+    c.account = account
+    if c.firefox != nil { c.firefox?.profileFolder = "firefox-profile-" + UUID().uuidString.prefix(8).lowercased() }
     servers.append(c)
     save()
-    if c.enabled && !off { start(c.id) }
+    if c.enabled && !off && mayRun(c) { start(c.id) }
   }
 
-  /// Saves a changed server; a running one restarts with it.
+  /// Saves a changed server; a running one restarts with it. Whose it is and its profile folder stay.
   public func update(_ config: LocalServerConfig) {
     guard let i = servers.firstIndex(where: { $0.id == config.id }) else { return }
     let wasRunning = isActive(config.id)
-    servers[i] = config
+    var c = config
+    c.account = servers[i].account
+    if c.firefox != nil, let old = servers[i].firefox { c.firefox?.profileFolder = old.profileFolder }
+    servers[i] = c
     save()
     if wasRunning { restart(config.id) }
   }
 
+  /// Stops and forgets the tool; a separate Firefox profile's folder goes with it (its cookies are nobody's next).
   public func remove(_ id: String) {
+    let gone = config(id)
     stop(id)
     servers.removeAll { $0.id == id }
     runtime[id] = nil
     save()
+    if let gone, gone.firefox != nil, folder != nil { try? FileManager.default.removeItem(atPath: separateProfileDir(for: gone)) }
     onToolsChanged?()
+  }
+
+  // MARK: accounts
+
+  /// Whether [config] is [account]'s (nil: nobody's yet, so nobody's to use).
+  public func belongs(_ config: LocalServerConfig, to account: String?) -> Bool {
+    guard let account else { return false }
+    return config.account == account || (!claimOldTools && config.account == nil)
+  }
+
+  /// [account]'s tools, in their order.
+  public func servers(of account: String?) -> [LocalServerConfig] { servers.filter { belongs($0, to: account) } }
+
+  /// The tools on this Mac that are not [account]'s.
+  public func others(than account: String?) -> [LocalServerConfig] { servers.filter { !belongs($0, to: account) } }
+
+  /// [id] when it is [account]'s.
+  public func config(_ id: String, of account: String?) -> LocalServerConfig? { config(id).flatMap { belongs($0, to: account) ? $0 : nil } }
+
+  /// The signed-in account changed (the bridge). With ToolOwnerChoices.runOtherAccountsTools off, the others' tools
+  /// stop and this account's start.
+  public func setAccount(_ key: String?) {
+    guard key != account else { return }
+    account = key
+    guard !runOtherAccountsTools else { return }
+    for s in servers where !belongs(s, to: key) && isActive(s.id) { stop(s.id) }
+    startEnabled()
+  }
+
+  private func mayRun(_ c: LocalServerConfig) -> Bool { runOtherAccountsTools || belongs(c, to: account) }
+
+  /// Tools with no owner (saved before accounts) become [account]'s, saved at once, and he is told once. Called at
+  /// the first `mcp.hello` of a session that is not the demo (only a server's owner is said hello to).
+  @discardableResult public func claimUnowned(_ account: String) -> Bool {
+    guard claimOldTools, servers.contains(where: { $0.account == nil }) else { return false }
+    for i in servers.indices where servers[i].account == nil { servers[i].account = account }
+    claimNotice = account
+    save()
+    onToolsChanged?()
+    return true
+  }
+
+  /// "Move to This Account": [ids] become [account]'s (the server they were offered to drops them at once).
+  public func move(_ ids: [String], to account: String) {
+    var moved = false
+    for i in servers.indices where ids.contains(servers[i].id) && servers[i].account != account {
+      servers[i].account = account
+      moved = true
+    }
+    guard moved else { return }
+    save()
+    onToolsChanged?()
+  }
+
+  /// Import from Claude Desktop for [account]: "already added" is said of its own tools only (another account's are
+  /// not seen), and ids stay unique among all.
+  public func importClaude(_ data: Data, account: String) -> ClaudeDesktopImport.Outcome {
+    let o = ClaudeDesktopImport.read(data, existing: servers(of: account), taken: Set(servers.map(\.id)))
+    for c in o.added { add(c, account: account) }
+    return o
+  }
+
+  /// "These tools now belong to …" was seen.
+  public func dismissClaimNotice() {
+    guard claimNotice != nil else { return }
+    claimNotice = nil
+    save()
   }
 
   /// "Local tools off" (or on again: the servers that start with Suslik start).
@@ -148,19 +246,22 @@ public final class LocalToolsHost {
   public func refreshPaths() async { paths = await discover() }
 
   /// For pictures and previews: a host in a given state without running anything.
-  public func preview(servers: [LocalServerConfig], runtime: [String: Runtime], paths: ToolPaths?, firefox: FirefoxRemote, off: Bool = false) {
+  public func preview(servers: [LocalServerConfig], runtime: [String: Runtime], paths: ToolPaths?, firefox: FirefoxRemote, off: Bool = false,
+                      account: String? = nil, claimNotice: String? = nil) {
     self.servers = servers
     self.runtime = runtime
     self.paths = paths
     self.firefoxState = firefox
     self.off = off
+    self.account = account
+    self.claimNotice = claimNotice
   }
 
   // MARK: running
 
   public func startEnabled() {
     guard !off else { return }
-    for s in servers where s.enabled && !isActive(s.id) { start(s.id) }
+    for s in servers where s.enabled && !isActive(s.id) && mayRun(s) { start(s.id) }
   }
 
   public func isActive(_ id: String) -> Bool {
@@ -233,7 +334,8 @@ public final class LocalToolsHost {
     if !config.isHTTP {
       if paths == nil { paths = await discover() }
       guard generation[id] == gen, let paths else { return }
-      let (command, args, env) = config.resolvedCommand(separateProfileDir: separateProfileDir, firefoxApp: config.firefox?.usesOwnProfile == false ? firefoxApp() : nil)
+      let profileDir = separateProfileDir(for: config)
+      let (command, args, env) = config.resolvedCommand(separateProfileDir: profileDir, firefoxApp: config.firefox?.usesOwnProfile == false ? firefoxApp() : nil)
       let needsNode = ["npx", "node", "npm"].contains((command as NSString).lastPathComponent)
       if needsNode && !paths.nodeOK {
         let why = paths.node == nil
@@ -257,7 +359,7 @@ public final class LocalToolsHost {
       environment["PATH"] = paths.path
       for (k, v) in env { environment[k] = v }
       if let f = config.firefox, !f.usesOwnProfile {
-        try? FileManager.default.createDirectory(atPath: separateProfileDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(atPath: profileDir, withIntermediateDirectories: true)
       }
       launch = StdioTransport.Launch(executable: exe, arguments: args, environment: environment, directory: config.directory)
       log(id, "$ \(([command] + args).joined(separator: " "))")
@@ -328,11 +430,12 @@ public final class LocalToolsHost {
 
   // MARK: the bot's side
 
-  /// Running servers and their tools, for the gateway (empty while "Local tools off").
-  public var offered: [(config: LocalServerConfig, tools: [MCPTool])] {
+  /// [account]'s running servers and their tools, for its gateway (empty while "Local tools off", and for an account
+  /// not known yet).
+  public func offered(for account: String?) -> [(config: LocalServerConfig, tools: [MCPTool])] {
     guard !off else { return [] }
     return servers.compactMap { s in
-      guard let r = runtime[s.id], r.status == .running, !r.tools.isEmpty else { return nil }
+      guard belongs(s, to: account), let r = runtime[s.id], r.status == .running, !r.tools.isEmpty else { return nil }
       return (s, r.tools)
     }
   }
@@ -385,9 +488,15 @@ public final class LocalToolsHost {
 
   // MARK: Firefox in his own profile
 
+  /// The signed-in account's Firefox in his own profile. Every such tool, of any account, drives the one Firefox
+  /// that listens on its port (a stated limit).
+  private var ownProfileFirefox: FirefoxSettings? {
+    servers(of: account).first(where: { $0.firefox?.usesOwnProfile == true })?.firefox
+  }
+
   /// Where his Firefox stands now (shown in the pane, checked before each call).
   public func checkFirefox() async {
-    guard let f = servers.first(where: { $0.firefox?.usesOwnProfile == true })?.firefox else { return }
+    guard let f = ownProfileFirefox else { return }
     firefoxState = await firefoxRemote(f)
   }
 
@@ -429,7 +538,7 @@ public final class LocalToolsHost {
 
   /// "Reopen Firefox with remote control": quits it like Quit (his windows and tabs come back once), opens it again.
   public func reopenFirefox() async throws {
-    guard let f = servers.first(where: { $0.firefox?.usesOwnProfile == true })?.firefox, let control = firefoxControl, let profile = f.profilePath else { return }
+    guard let f = ownProfileFirefox, let control = firefoxControl, let profile = f.profilePath else { return }
     if await control.isRunning() {
       guard await control.quit(timeout: 30) else { throw MCPError.closed(String(localized: "Firefox did not quit (a dialog may be asking something).")) }
     }

@@ -17,11 +17,14 @@ public struct LocalServerConfig: Codable, Hashable, Sendable, Identifiable {
   /// Started with Suslik (and kept running); off = only when started by hand.
   public var enabled = true
   public var firefox: FirefoxSettings?
+  /// Whose it is (ToolAccount key): the account that added it. nil: saved before accounts (or by an older app, which
+  /// drops the field); claimed by the first account whose server asks for tools (LocalToolsHost.claimUnowned).
+  public var account: String?
 
   public init(id: String, name: String, command: String = "", args: [String] = [], env: [String: String] = [:], directory: String? = nil,
-              url: String? = nil, headers: [String: String] = [:], enabled: Bool = true, firefox: FirefoxSettings? = nil) {
+              url: String? = nil, headers: [String: String] = [:], enabled: Bool = true, firefox: FirefoxSettings? = nil, account: String? = nil) {
     self.id = id; self.name = name; self.command = command; self.args = args; self.env = env; self.directory = directory
-    self.url = url; self.headers = headers; self.enabled = enabled; self.firefox = firefox
+    self.url = url; self.headers = headers; self.enabled = enabled; self.firefox = firefox; self.account = account
   }
 
   public init(from d: Decoder) throws {
@@ -36,6 +39,7 @@ public struct LocalServerConfig: Codable, Hashable, Sendable, Identifiable {
     headers = (try? c.decode([String: String].self, forKey: .headers)) ?? [:]
     enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? true
     firefox = try? c.decodeIfPresent(FirefoxSettings.self, forKey: .firefox)
+    account = try? c.decodeIfPresent(String.self, forKey: .account)
   }
 
   public var isHTTP: Bool { !(url ?? "").isEmpty }
@@ -74,13 +78,17 @@ public struct FirefoxSettings: Codable, Hashable, Sendable {
   public var toolPreset: String
   public var headless: Bool
   public var marionettePort: Int
+  /// The separate profile's folder (a name under LocalTools/), random, given when the tool is added: a tool added
+  /// later never gets a removed one's cookies. nil: a tool from before, which keeps "firefox-profile".
+  public var profileFolder: String?
 
   public static let presets = ["slim", "basic", "developer"]
   public static let package = "@mozilla/firefox-mcp@latest"
 
-  public init(profilePath: String?, profileName: String, toolPreset: String = "basic", headless: Bool = false, marionettePort: Int = 2828) {
+  public init(profilePath: String?, profileName: String, toolPreset: String = "basic", headless: Bool = false, marionettePort: Int = 2828,
+              profileFolder: String? = nil) {
     self.profilePath = profilePath; self.profileName = profileName; self.toolPreset = toolPreset; self.headless = headless
-    self.marionettePort = marionettePort
+    self.marionettePort = marionettePort; self.profileFolder = profileFolder
   }
 
   public var usesOwnProfile: Bool { profilePath != nil }
@@ -114,10 +122,12 @@ public enum ClaudeDesktopImport {
     public var skipped: [String: String] = [:]
   }
 
-  public static func read(_ data: Data, existing: [LocalServerConfig]) -> Outcome {
+  /// [existing]: this account's tools ("already added" is said of those only); [taken]: every id on this Mac (ids
+  /// are unique across accounts).
+  public static func read(_ data: Data, existing: [LocalServerConfig], taken allIds: Set<String>? = nil) -> Outcome {
     var out = Outcome()
     guard let root = JSONValue.parse(data)?.object, let servers = root["mcpServers"]?.object else { return out }
-    var taken = Set(existing.map(\.id))
+    var taken = (allIds ?? []).union(existing.map(\.id))
     for name in servers.keys.sorted() {
       guard let s = servers[name]?.object else { out.skipped[name] = "not a server entry"; continue }
       let env = (s["env"]?.object ?? [:]).compactMapValues { v -> String? in v.string ?? v.number.map { n in n.rounded() == n ? String(Int64(n)) : String(n) } ?? v.bool.map { String($0) } }

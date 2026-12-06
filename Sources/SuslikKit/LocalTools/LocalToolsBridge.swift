@@ -49,9 +49,11 @@ public struct LocalToolRun: Codable, Hashable, Sendable {
 }
 
 // feature: local_mcp.activity
-/// Every call, one JSON line each (Application Support/Suslik/LocalTools/calls.jsonl): when, which chat, which tool,
-/// a short summary of its arguments and of the answer, how long, ok or not. Never the whole answer or a picture. Kept
-/// under 5 MB (the older half moves to calls.1.jsonl).
+/// Every call, one JSON line each, in the calling account's log (Application Support/Suslik/LocalTools/Accounts/
+/// <hash>/calls.jsonl, its folder his only): when, which chat, which tool, a short summary of its arguments and of the
+/// answer, how long, ok or not. Never the whole answer or a picture. Kept under 5 MB (the older half moves to
+/// calls.1.jsonl). The one log from before accounts (LocalTools/calls.jsonl) may mix several servers' chats: no
+/// account shows it.
 public struct CallLog: Sendable {
   public let url: URL?
   public var maxBytes = 5 << 20
@@ -76,7 +78,7 @@ public struct CallLog: Sendable {
     guard var line = try? enc.encode(e) else { return }
     line.append(0x0A)
     let fm = FileManager.default
-    try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     if let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int, size + line.count > maxBytes {
       let old = url.deletingPathExtension().appendingPathExtension("1.jsonl")
       try? fm.removeItem(at: old)
@@ -104,7 +106,8 @@ public struct CallLog: Sendable {
 /// The host and the gateway, over the app's live socket: the tools on offer are announced (on every connect and
 /// change), the bot's calls run here and their answers go back with a one-line summary for the chat card. A call, its
 /// cancel and its answer belong to the connection the call came on. Pictures are made smaller first (the socket takes
-/// 8 MB; the bot needs no 5K screenshot).
+/// 8 MB; the bot needs no 5K screenshot). A connection is one account's (ToolAccount): it is offered, and may call,
+/// only that account's tools, and its calls go to that account's log.
 @MainActor
 public final class LocalToolsBridge {
   /// The connection in use: made by the first hello or call on it, by its id, so a later hello is the same one.
@@ -113,7 +116,9 @@ public final class LocalToolsBridge {
     let id: UUID
     /// The server said it takes tools on this connection (`mcp.hello`).
     var offers = false
-    init(backend: Backend, id: UUID) { self.backend = backend; self.id = id }
+    /// Whose tools it gets: the attached account, once its key is known.
+    var account: String?
+    init(backend: Backend, id: UUID, account: String?) { self.backend = backend; self.id = id; self.account = account }
   }
 
   private struct CallKey: Hashable {
@@ -123,7 +128,13 @@ public final class LocalToolsBridge {
   }
 
   public let host: LocalToolsHost
-  public var log: CallLog
+  /// Where the call logs are (LocalTools/; nil: none are kept).
+  public let logRoot: URL?
+  /// The attached account (nil: none, or its key is not known yet).
+  public private(set) var account: String?
+  /// GET /api/v1/me answered for the attached session (at sign-in, pairing, or launch with a session saved without
+  /// it): the app keeps it with the session. Its address too.
+  public var onIdentified: ((AccountIdentity, String) -> Void)?
   /// Hears every message sent (a check prints them).
   public var onSent: (([String: Any]) -> Void)?
   /// Whose events are listened to (the app's store), its backend, and the store that calls this bridge.
@@ -132,6 +143,13 @@ public final class LocalToolsBridge {
   private weak var store: Store?
   private var link: Link?
   private var running: [CallKey: Task<Void, Never>] = [:]
+  /// The attached session's address and how to learn its account, and whether its hello may claim old tools.
+  private var address: String?
+  private var identify: (@Sendable () async throws -> AccountIdentity)?
+  private var mayClaim = false
+  private var identifying = false
+  /// Counts attaches: an answer for an earlier one is thrown away.
+  private var attachment = 0
   /// The server takes tools on the connection that is open now.
   public var connected: Bool { link.map { $0.offers && isCurrent($0) } ?? false }
   /// The connection in use, if any (it may have ended already).
@@ -144,17 +162,40 @@ public final class LocalToolsBridge {
     await Task.detached(priority: .userInitiated) { LocalToolsBridge.shrink(content, maxSide: side, limit: bytes) }.value
   }
 
-  public init(host: LocalToolsHost, log: CallLog) {
+  public init(host: LocalToolsHost, logRoot: URL?) {
     self.host = host
-    self.log = log
+    self.logRoot = logRoot
     host.onToolsChanged = { [weak self] in self?.announce() }
+  }
+
+  /// [account]'s call log.
+  public func log(for account: String) -> CallLog {
+    CallLog(url: logRoot.map { ToolAccount.folder(account, root: $0).appendingPathComponent("calls.jsonl") })
+  }
+
+  // MARK: accounts
+
+  /// An account signed out or was removed from this Mac: what ToolOwnerChoices.signOutRemoves names goes (its call
+  /// log; its tools only if so chosen).
+  public func signedOut(_ account: String, removing parts: Set<ToolOwnerChoices.SignOutPart> = ToolOwnerChoices.signOutRemoves) {
+    if parts.contains(.callLog), let logRoot { try? FileManager.default.removeItem(at: ToolAccount.folder(account, root: logRoot)) }
+    if parts.contains(.tools) { for s in host.servers where s.account == account { host.remove(s.id) } }
+  }
+
+  /// The call log from before accounts (ToolOwnerChoices.deleteSharedOldLog).
+  public func removeSharedOldLog() {
+    guard let logRoot else { return }
+    for name in ["calls.jsonl", "calls.1.jsonl"] { try? FileManager.default.removeItem(at: logRoot.appendingPathComponent(name)) }
   }
 
   // MARK: the connection
 
-  /// Listens to [store] alone from now on; the one before is let go of.
-  public func attach(_ store: Store) {
-    attach(source: store, backend: store.backend)
+  /// Listens to [store] alone from now on; the one before is let go of. Its account is the session's, else asked of
+  /// its server (GET /api/v1/me). [mayClaim]: its hello may claim tools that have no owner (never the demo).
+  public func attach(_ store: Store, mayClaim: Bool) {
+    var identify: (@Sendable () async throws -> AccountIdentity)?
+    if let b = store.backend as? IdentityBackend { identify = { try await b.me() } }
+    attach(source: store, backend: store.backend, address: store.session.server, account: store.session.toolAccount, identify: identify, mayClaim: mayClaim)
     self.store = store
     store.onLocalTools = { [weak self, weak store] ev, from, connection in
       guard let store, from === store else { return }
@@ -162,11 +203,19 @@ public final class LocalToolsBridge {
     }
   }
 
-  /// The same without a store: whoever reads [backend]'s stream hands its events to `event`.
-  public func attach(source: AnyObject, backend: Backend) {
+  /// The same without a store: whoever reads [backend]'s stream hands its events to `event`. [account]: its key when
+  /// known; else [identify] asks (now, and again at each hello until it answers).
+  public func attach(source: AnyObject, backend: Backend, address: String, account: String?,
+                     identify: (@Sendable () async throws -> AccountIdentity)? = nil, mayClaim: Bool) {
     detach()
     self.source = source
     self.backend = backend
+    self.address = address
+    self.identify = identify
+    self.mayClaim = mayClaim
+    self.account = account
+    host.setAccount(account)
+    if account == nil { identifyNow() }
   }
 
   public func detach() {
@@ -175,6 +224,44 @@ public final class LocalToolsBridge {
     source = nil
     backend = nil
     link = nil
+    attachment += 1
+    address = nil
+    identify = nil
+    identifying = false
+    mayClaim = false
+    account = nil
+    host.setAccount(nil)
+  }
+
+  /// Asks the attached session's server who it is, once at a time; nothing is offered, called or listed until then.
+  private func identifyNow() {
+    guard account == nil, !identifying, let identify, let address else { return }
+    identifying = true
+    let mine = attachment
+    Task { [weak self] in
+      let id = try? await identify()
+      guard let self, self.attachment == mine else { return }
+      self.identifying = false
+      guard let id, let key = ToolAccount.key(serverId: id.serverId, userId: id.userId, address: address) else { return }
+      self.onIdentified?(id, address)
+      self.known(key)
+    }
+  }
+
+  /// The attached account's key is known: its connection gets its tools.
+  private func known(_ key: String) {
+    account = key
+    host.setAccount(key)
+    guard let link, isCurrent(link) else { return }
+    link.account = key
+    if link.offers { offer(on: link) }
+  }
+
+  /// A server that takes tools: tools with no owner become this account's (its first hello, not the demo), and it
+  /// gets its list.
+  private func offer(on link: Link) {
+    if mayClaim, let key = link.account, host.claimUnowned(key) { return }   // the change announces it
+    announce()
   }
 
   /// A live event for the tools, from [from]'s stream on [connection] (nil: that was gone before its first event).
@@ -185,7 +272,8 @@ public final class LocalToolsBridge {
     case .mcpHello:
       guard let link = open(connection) else { return }
       link.offers = true
-      announce()
+      if link.account == nil { identifyNow(); return }
+      offer(on: link)
     case .mcpCall(let call): handle(call, from: source, on: open(connection))
     case .mcpCancel(let id):
       guard let link, link.id == connection, isCurrent(link) else { return }
@@ -200,7 +288,7 @@ public final class LocalToolsBridge {
   private func open(_ connection: UUID?) -> Link? {
     guard let connection, let backend, backend.liveConnection == connection else { return nil }
     if let link, link.id == connection { return link }
-    let new = Link(backend: backend, id: connection)
+    let new = Link(backend: backend, id: connection, account: account)
     link = new
     return new
   }
@@ -214,10 +302,11 @@ public final class LocalToolsBridge {
     if l.backend.sendLive(message, on: l.id) { onSent?(message) }
   }
 
-  /// Everything on offer now (the whole list; empty while "Local tools off"), to a server that takes tools.
+  /// The account's tools on offer now (the whole list; empty while "Local tools off"), to a server that takes tools.
+  /// Nothing before its account is known.
   public func announce() {
-    guard let link, link.offers, isCurrent(link) else { return }
-    let servers: [[String: Any]] = host.offered.map { s in
+    guard let link, link.offers, isCurrent(link), let account = link.account else { return }
+    let servers: [[String: Any]] = host.offered(for: account).map { s in
       ["id": s.config.id, "name": s.config.name, "tools": s.tools.map { $0.wire.any }]
     }
     send(["type": "mcp.tools", "servers": servers], on: link)
@@ -225,21 +314,25 @@ public final class LocalToolsBridge {
 
   // MARK: calls
 
-  /// [link] nil: the call's connection has ended, so it is only logged.
+  /// [link] nil: the call's connection has ended, so it is not run, and belongs to no account's log.
   private func handle(_ call: LocalToolCall, from source: AnyObject, on link: Link?) {
-    guard let link else {
-      record(call, .error("The call's connection had ended."), at: Date(), summary: nil)
-      return
-    }
+    guard let link else { return }
     let key = CallKey(source: ObjectIdentifier(source), connection: link.id, callId: call.callId)
     guard running[key] == nil else { return }
-    // Now, not in the task: a Stop before the task begins counts too.
+    // Now, not in the task: a Stop before the task begins counts too. The log is the connection's account's, chosen
+    // as the call comes (another account may be signed in when it ends).
     let stops = host.stopCount(call.server)
+    let account = link.account
+    let log = account.map { self.log(for: $0) }
+    // The tool is this account's: checked first, and again after every wait (Move to another account meanwhile).
+    let owned = { [host] in account.map { host.config(call.server, of: $0) != nil } ?? false }
     running[key] = Task { [weak self] in
       guard let self else { return }
       let started = Date()
-      let result = await self.host.call(server: call.server, tool: call.tool, arguments: call.arguments, stops: stops,
-                                        allowed: { !Task.isCancelled && self.isCurrent(link) })
+      let result = owned()
+        ? await self.host.call(server: call.server, tool: call.tool, arguments: call.arguments, stops: stops,
+                               allowed: { !Task.isCancelled && self.isCurrent(link) && owned() })
+        : MCPCallResult.error("No local server \(call.server) on the owner's Mac.")
       guard !Task.isCancelled else { return }
       self.running[key] = nil
       let summary = Self.summary(call, result)
@@ -254,12 +347,13 @@ public final class LocalToolsBridge {
           self.send(out, on: link)
         }
       }
-      self.record(call, result, at: started, summary: summary)
+      Self.record(call, result, at: started, summary: summary, in: log)
     }
   }
 
-  /// The call's line in the log, answered or not.
-  private func record(_ call: LocalToolCall, _ result: MCPCallResult, at started: Date, summary: String?) {
+  /// The call's line in its account's log, answered or not.
+  private static func record(_ call: LocalToolCall, _ result: MCPCallResult, at started: Date, summary: String?, in log: CallLog?) {
+    guard let log else { return }
     let ms = Int(Date().timeIntervalSince(started) * 1000)
     log.append(CallLog.Entry(at: started, chat: call.chatTitle ?? call.chatId.map { "chat \($0)" } ?? "", server: call.server, tool: call.tool,
                              arguments: Self.argumentsSummary(call.arguments), ok: !result.isError, ms: ms, result: summary ?? Self.summary(call, result)))

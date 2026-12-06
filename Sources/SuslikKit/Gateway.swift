@@ -166,7 +166,7 @@ public extension Backend {
   }
 }
 
-public final class GatewayClient: Backend, @unchecked Sendable {
+public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable {
   public let base: URL
   let token: String?
   let session: URLSession
@@ -391,6 +391,15 @@ public final class GatewayClient: Backend, @unchecked Sendable {
     let owner = (obj["owner"] as? [String: Any])?["name"] as? String ?? ""
     let bot = (obj["bot"] as? [String: Any])?["name"] as? String ?? "Суслик"
     return Session(server: base.absoluteString, token: t, ownerName: owner, botName: bot)
+  }
+
+  // feature: local_mcp.host
+  /// GET /api/v1/me: who this device is signed in as (whose this Mac's local tools are, ToolAccount).
+  public func me() async throws -> AccountIdentity {
+    guard let id = AccountIdentity.parse(try await call(try request("api/v1/me"))) else {
+      throw GatewayError(status: 500, message: String(localized: "The server didn't say who is signed in."))
+    }
+    return id
   }
 
   public func chats() async throws -> [Chat] { try decode([Chat].self, try await call(try request("api/v1/chats")), key: "chats") }

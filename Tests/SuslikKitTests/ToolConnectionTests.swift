@@ -121,6 +121,9 @@ final class ToolLine: Backend, @unchecked Sendable {
   }
   private let state = Mutex(State())
   private let demo = DemoBackend(wordDelay: 0)
+  /// Who GET /api/v1/me says this is (nil: it fails), and how often it was asked (ToolAccountTests).
+  let who = Mutex<AccountIdentity?>(nil)
+  let meAsked = Mutex(0)
 
   var sent: [Sent] { state.withLock { $0.sent } }
   var results: [Sent] { sent.filter { $0.type == "mcp.result" } }
@@ -199,6 +202,14 @@ final class ToolLine: Backend, @unchecked Sendable {
   func meeting(id: String) async throws -> MeetingDetail { try await demo.meeting(id: id) }
 }
 
+extension ToolLine: IdentityBackend {
+  func me() async throws -> AccountIdentity {
+    meAsked.withLock { $0 += 1 }
+    guard let w = who.withLock({ $0 }) else { throw GatewayError(status: 0, message: "offline") }
+    return w
+  }
+}
+
 /// The host, the bridge and the stores, wired as the app wires them (Sources/Suslik/LocalTools.swift).
 @MainActor final class ToolRig {
   let plan = ToolPlan()
@@ -209,20 +220,24 @@ final class ToolLine: Backend, @unchecked Sendable {
 
   init() {
     folder = FileManager.default.temporaryDirectory.appendingPathComponent("tool-connection-\(UUID().uuidString)", isDirectory: true)
-    log = CallLog(url: folder.appendingPathComponent("calls.jsonl"))
-    bridge = LocalToolsBridge(host: host, log: log)
+    bridge = LocalToolsBridge(host: host, logRoot: folder)
+    log = bridge.log(for: Self.account)
     host.makeTransport = { [plan] _, _, _ in PlannedTool(plan) }
     host.backoff = [600]
-    host.add(LocalServerConfig(id: "fake", name: "Fake", url: "http://127.0.0.1:1/mcp", enabled: false))
+    host.add(LocalServerConfig(id: "fake", name: "Fake", url: "http://127.0.0.1:1/mcp", enabled: false), account: Self.account)
   }
 
   deinit { try? FileManager.default.removeItem(at: folder) }
 
+  /// The stores' account (invented: server srv-tools, user 1).
+  static let account = "srv-tools/1"
+
   static func store(_ line: ToolLine) -> Store {
-    Store(session: Session(server: "https://tools.example.test", token: "t", ownerName: "A", botName: "B"), backend: line, outbox: Outbox(url: nil))
+    Store(session: Session(server: "https://tools.example.test", token: "t", ownerName: "A", botName: "B", serverId: "srv-tools", userId: 1),
+          backend: line, outbox: Outbox(url: nil))
   }
 
-  func attach(_ store: Store) { bridge.attach(store) }
+  func attach(_ store: Store) { bridge.attach(store, mayClaim: true) }
 
   func detach() { bridge.detach() }
 
@@ -437,8 +452,9 @@ final class ToolLine: Backend, @unchecked Sendable {
     #expect(rig.bridge.linked == nil)
   }
 
-  /// What an ended socket still had on its way is not taken for the open one's: its call is only logged.
-  @Test(arguments: [true, false]) func aCallFromAnEndedSocketOnlyLeavesALine(hasId: Bool) async throws {
+  /// What an ended socket still had on its way is not taken for the open one's: its call does not run, and belongs to
+  /// no account's log.
+  @Test(arguments: [true, false]) func aCallFromAnEndedSocketIsNotRun(hasId: Bool) async throws {
     let rig = ToolRig(), line = ToolLine()
     try await rig.run()
     let store = ToolRig.store(line)
@@ -449,12 +465,11 @@ final class ToolLine: Backend, @unchecked Sendable {
     let offers = line.offers
     rig.say(.mcpHello, from: store, on: hasId ? first : nil)
     rig.call("late", from: store, on: hasId ? first : nil)
-    try await rig.logged(1)
+    await never("the late call ran, was answered or logged", within: .milliseconds(300)) {
+      rig.plan.acts > 0 || !line.results.isEmpty || !rig.log.entries().isEmpty
+    }
     #expect(rig.bridge.linked == second)
     #expect(line.offers == offers)
-    #expect(line.results.isEmpty)
-    #expect(rig.plan.acts == 0)
-    #expect(rig.log.entries().map(\.ok) == [false])
   }
 
   /// Attaching lets go of the store before: its events are not asked for any more, and are refused if they come.
@@ -713,7 +728,7 @@ final class ToolLine: Backend, @unchecked Sendable {
     rig.host.firefoxListening = listening
     // Reached over its address, so no program is looked for; its profile makes the calls ask about Firefox.
     rig.host.add(LocalServerConfig(id: "firefox", name: "Firefox", url: "http://127.0.0.1:1/mcp", enabled: false,
-                                   firefox: FirefoxSettings(profilePath: "/no-such-profile", profileName: "default-release")))
+                                   firefox: FirefoxSettings(profilePath: "/no-such-profile", profileName: "default-release")), account: ToolRig.account)
     rig.host.start("firefox")
     try await untilOrStop("running") { rig.host.runtime["firefox"]?.status == .running }
     let store = ToolRig.store(line)

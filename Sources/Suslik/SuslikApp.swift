@@ -232,7 +232,10 @@ final class AppModel {
         LocalTools.shared.detach()
         old.stop()
         self.store = nil
-        if persists && !demo { AccountFiles(root: AppModel.supportDir, session: old.session).remove(); notifier.signedOut() }
+        if persists && !demo {
+          AccountFiles(root: AppModel.supportDir, session: old.session).remove(); notifier.signedOut()
+          LocalTools.shared.signedOut(old.session)
+        }
         demo = false; AppRun.demo = LaunchOptions.current.demo
       }
       if persists { SessionStore.save(s); Updates.shared.startIfSignedIn() }
@@ -269,6 +272,9 @@ final class AppModel {
         // feature: offline.cache
         // What this account kept on this Mac (its chats and pages) goes with it.
         AccountFiles(root: AppModel.supportDir, session: store.session).remove()
+        // feature: local_mcp.host
+        // Its tools stay for its next sign-in; its call log goes (ToolOwnerChoices.signOutRemoves).
+        LocalTools.shared.signedOut(store.session)
         notifier.signedOut()
         SessionStore.clear()
         // What Connections showed (account names) does not outlive the session.

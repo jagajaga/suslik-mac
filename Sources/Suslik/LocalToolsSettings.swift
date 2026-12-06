@@ -60,13 +60,13 @@ struct LocalToolsSettings: View {
       switch which {
       case .firefox:
         AddFirefoxSheet(profiles: LocalToolsSettings.profiles()) { settings in
-          host.add(LocalServerConfig(id: "firefox", name: "Firefox", firefox: settings))
+          host.add(LocalServerConfig(id: "firefox", name: "Firefox", firefox: settings), account: host.account)
           selection = host.servers.last?.id
           sheet = nil
         } cancel: { sheet = nil }
       case .server(let c):
         EditServerSheet(original: c) { saved in
-          if c == nil { host.add(saved); selection = host.servers.last?.id } else { host.update(saved) }
+          if c == nil { host.add(saved, account: host.account); selection = host.servers.last?.id } else { host.update(saved) }
           sheet = nil
         } cancel: { sheet = nil }
       }
@@ -87,8 +87,8 @@ struct LocalToolsSettings: View {
       imported = String(localized: "Claude Desktop's settings were not found on this Mac.")
       return
     }
-    let o = ClaudeDesktopImport.read(data, existing: host.servers)
-    for c in o.added { host.add(c) }
+    guard let account = host.account else { return }
+    let o = host.importClaude(data, account: account)
     var lines: [String] = []
     let added = o.added.map(\.name).joined(separator: ", ")
     lines.append(o.added.isEmpty ? String(localized: "Nothing new to add.") : String(localized: "Added: \(added)."))

@@ -1,16 +1,21 @@
 import AppKit
 import SuslikKit
+import SuslikUI
 
 // feature: local_mcp.host
 /// This Mac's local tools for the bot: the host (Settings ▸ Tools) runs from launch to quit,
 /// whether signed in or not; the bridge talks to the signed-in account's gateway over its live stream. The gateway
-/// only takes tools from the owner's devices (it says so with `mcp.hello`).
+/// only takes tools from the owner's devices (it says so with `mcp.hello`). Each tool is one account's (ToolAccount):
+/// only its server is offered it, and only it sees it in Settings ▸ Tools.
 @MainActor
 final class LocalTools {
   static let shared = LocalTools()
   let host: LocalToolsHost
   let bridge: LocalToolsBridge
-  let callLog: URL?
+  /// Where the accounts' call logs are (nil: none kept).
+  let logRoot: URL?
+  /// Accounts learned this run (a store's session is the one it opened with), by server address.
+  private var identified: [String: String] = [:]
 
   private init() {
     // The app itself (tests and bare builds keep nothing on this Mac).
@@ -18,9 +23,18 @@ final class LocalTools {
     let folder = saving ? LocalToolsHost.defaultFolder : nil
     host = LocalToolsHost(folder: folder)
     host.firefoxControl = WorkspaceFirefox()
-    callLog = folder?.appendingPathComponent("calls.jsonl")
-    bridge = LocalToolsBridge(host: host, log: CallLog(url: callLog))
+    logRoot = folder
+    bridge = LocalToolsBridge(host: host, logRoot: folder)
+    // Who a saved session is (asked once): kept with it, so the next launch knows at once.
+    bridge.onIdentified = { [weak self] id, server in
+      self?.identified[server] = ToolAccount.key(serverId: id.serverId, userId: id.userId, address: server)
+      if saving { SessionStore.saveIdentity(id, server: server) }
+    }
+    if saving && ToolOwnerChoices.deleteSharedOldLog { bridge.removeSharedOldLog() }
   }
+
+  /// The signed-in account's call log, if it has one.
+  var callLog: URL? { host.account.flatMap { bridge.log(for: $0).url } }
 
   /// At launch: the servers that start with Suslik start (not in demo runs, screenshots or tests).
   func launch() {
@@ -31,10 +45,16 @@ final class LocalTools {
     }
   }
 
-  /// A signed-in account: its live stream carries the tools (and no longer the one's before it).
-  func attach(_ store: Store) { bridge.attach(store) }
+  /// A signed-in account: its live stream carries its tools (and no longer the one's before it). The demo never
+  /// claims tools that have no owner.
+  func attach(_ store: Store) { bridge.attach(store, mayClaim: !AppRun.demo) }
 
   func detach() { bridge.detach() }
+
+  /// [session] signed out or was replaced on this Mac: what goes with it (ToolOwnerChoices.signOutRemoves).
+  func signedOut(_ session: Session) {
+    if let key = session.toolAccount ?? identified[session.server] { bridge.signedOut(key) }
+  }
 }
 
 // feature: local_mcp.firefox

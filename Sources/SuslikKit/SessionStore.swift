@@ -10,15 +10,39 @@ public enum SessionStore {
   static let lastServerKey = "suslik.session.lastServer"
 
   public static func load() -> Session? {
-    guard let meta = UserDefaults.standard.dictionary(forKey: metaKey) as? [String: String],
-          let server = meta["server"], let token = readToken() else { return nil }
-    return Session(server: server, token: token, ownerName: meta["owner"] ?? "", botName: meta["bot"] ?? "Суслик")
+    guard let meta = UserDefaults.standard.dictionary(forKey: metaKey) as? [String: String], meta["server"] != nil,
+          let token = readToken() else { return nil }
+    return session(meta: meta, token: token)
+  }
+
+  static func session(meta: [String: String], token: String) -> Session? {
+    guard let server = meta["server"] else { return nil }
+    return Session(server: server, token: token, ownerName: meta["owner"] ?? "", botName: meta["bot"] ?? "Суслик",
+                   serverId: meta["serverId"], userId: meta["userId"].flatMap { Int64($0) })
+  }
+
+  static func meta(_ s: Session) -> [String: String] {
+    var m = ["server": s.server, "owner": s.ownerName, "bot": s.botName]
+    if let id = s.serverId { m["serverId"] = id }
+    if let id = s.userId { m["userId"] = String(id) }
+    return m
   }
 
   public static func save(_ s: Session) {
-    UserDefaults.standard.set(["server": s.server, "owner": s.ownerName, "bot": s.botName], forKey: metaKey)
+    UserDefaults.standard.set(meta(s), forKey: metaKey)
     UserDefaults.standard.set(s.server, forKey: lastServerKey)
     writeToken(s.token)
+  }
+
+  /// Who the saved session is signed in as (GET /api/v1/me), kept with it; nothing when [server] is not the saved
+  /// session's (it signed out or another signed in meanwhile).
+  public static func saveIdentity(_ id: AccountIdentity, server: String) { saveIdentity(id, server: server, in: .standard) }
+
+  static func saveIdentity(_ id: AccountIdentity, server: String, in d: UserDefaults) {
+    guard var m = d.dictionary(forKey: metaKey) as? [String: String], m["server"] == server else { return }
+    m["serverId"] = id.serverId
+    m["userId"] = String(id.userId)
+    d.set(m, forKey: metaKey)
   }
 
   /// The signed-in session's server, else the one last signed in to; nil on a fresh install (the app has no default

@@ -85,12 +85,15 @@ if CommandLine.arguments.contains("--local-tools") {
   let (host, bridgeBox) = await MainActor.run { () -> (LocalToolsHost, Box) in
     let h = LocalToolsHost(folder: folder)
     h.firefoxControl = ProcessFirefox(headless: headless)
+    // The check's one tool has no owner and is every account's: the token's account in --serve, "check" before it.
+    h.claimOldTools = false
+    h.setAccount("check")
     return (h, Box())
   }
   let profile = value("--profile")
   await MainActor.run {
     host.add(LocalServerConfig(id: "firefox", name: "Firefox", firefox: FirefoxSettings(profilePath: a.contains("--separate") ? nil : profile,
-                                                                                   profileName: profile == nil ? "Separate" : "check", headless: headless)))
+                                                                                   profileName: profile == nil ? "Separate" : "check", headless: headless)), account: nil)
   }
   var running = false
   for _ in 0..<720 {
@@ -123,14 +126,18 @@ if CommandLine.arguments.contains("--local-tools") {
     }
     let api = GatewayClient(server: server, token: token)
     let seconds = Double(value("--serve") ?? "600") ?? 600
-    let log = CallLog(url: folder.appendingPathComponent("calls.jsonl"))
-    await MainActor.run {
-      let bridge = LocalToolsBridge(host: host, log: log)
+    // This token's account: the tool (every account's) is offered to it.
+    guard let me = try? await api.me(), let account = ToolAccount.key(serverId: me.serverId, userId: me.userId, address: server) else {
+      print("FAIL GET /api/v1/me did not say who this token is"); exit(1)
+    }
+    let log = await MainActor.run { () -> CallLog in
+      let bridge = LocalToolsBridge(host: host, logRoot: folder)
       bridge.onSent = { m in
         if m["type"] as? String == "mcp.result" { print("     → result \(m["callId"] ?? "") error=\(m["isError"] ?? "") \(m["summary"] ?? "")") }
       }
-      bridge.attach(source: api, backend: api)
+      bridge.attach(source: api, backend: api, address: server, account: account, mayClaim: true)
       bridgeBox.bridge = bridge
+      return bridge.log(for: account)
     }
     let serve = Task {
       while !Task.isCancelled {

@@ -136,12 +136,15 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
   }
 
   static func fake(_ id: String = "fake", env: [String: String] = [:]) -> LocalServerConfig {
-    LocalServerConfig(id: id, name: "Fake", command: python, args: [fixture], env: env)
+    LocalServerConfig(id: id, name: "Fake", command: python, args: [fixture], env: env, account: a)
   }
+
+  /// The account the tools here are (invented: server srv-a, user 1).
+  static let a = "srv-a/1"
 
   @Test func startsAServerListsItsToolsAndCallsThem() async throws {
     let h = Self.host()
-    h.add(Self.fake(env: ["FAKE_BANNER": "1"]))
+    h.add(Self.fake(env: ["FAKE_BANNER": "1"]), account: LocalToolsHostTests.a)
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     #expect(h.runtime["fake"]?.tools.map(\.name) == ["echo", "crash", "change"])
     let r = await h.call(server: "fake", tool: "echo", arguments: .object(["b": .number(2), "a": .string("x")]))
@@ -157,7 +160,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     let h = Self.host()
     var changes = 0
     h.onToolsChanged = { changes += 1 }
-    h.add(Self.fake())
+    h.add(Self.fake(), account: LocalToolsHostTests.a)
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     let before = changes
     _ = await h.call(server: "fake", tool: "change", arguments: .object([:]))
@@ -180,7 +183,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     }
     var env = ["FAKE_CHILD_PIDFILE": pidFile, "FAKE_STUBBORN_PIDFILE": stubbornFile]
     if let slowStart { env["FAKE_STUBBORN_SLOW_START"] = slowStart }
-    h.add(Self.fake(env: env))
+    h.add(Self.fake(env: env), account: LocalToolsHostTests.a)
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     // The stubborn child names itself once it ignores SIGTERM: stopped before, it would end with the SIGTERM.
     try await untilOrStop("the stubborn child ignoring SIGTERM") { FileManager.default.fileExists(atPath: stubbornFile) }
@@ -199,7 +202,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
 
   @Test func aCrashRestartsAfterTheBackoff() async throws {
     let h = Self.host()
-    h.add(Self.fake())
+    h.add(Self.fake(), account: LocalToolsHostTests.a)
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     _ = await h.call(server: "fake", tool: "crash", arguments: .object([:]))
     // Counted, not caught in the act: the restart is 0.2 s away, and a busy Mac may look only after it.
@@ -212,7 +215,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
 
   @Test func aServerThatNeverComesUpWaitsLongerEachTimeUpToTheMaximum() async throws {
     let h = Self.host(backoff: [0.1, 0.2, 0.3])
-    h.add(Self.fake(env: ["FAKE_EXIT_AT_START": "1"]))
+    h.add(Self.fake(env: ["FAKE_EXIT_AT_START": "1"]), account: LocalToolsHostTests.a)
     try await untilOrStop("four crashes") { (h.runtime["fake"]?.crashes ?? 0) >= 4 }
     guard case .crashed(let why, let at?) = h.runtime["fake"]?.status else { Issue.record("not crashed"); return }
     #expect(why.contains("exited with code 2") || why.contains("closed"), "\(why)")
@@ -227,7 +230,7 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
 
   @Test func nodeMissingIsAClearWaitNotACrashLoop() async throws {
     let h = Self.host()
-    h.add(LocalServerConfig(id: "firefox", name: "Firefox", firefox: FirefoxSettings(profilePath: nil, profileName: "Separate")))
+    h.add(LocalServerConfig(id: "firefox", name: "Firefox", firefox: FirefoxSettings(profilePath: nil, profileName: "Separate")), account: LocalToolsHostTests.a)
     try await untilOrStop("waiting") { if case .waiting = h.runtime["firefox"]?.status { true } else { false } }
     guard case .waiting(let why) = h.runtime["firefox"]?.status else { return }
     #expect(why.contains("Install Node.js 20.19 or newer"))
@@ -238,13 +241,13 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
 
   @Test func localToolsOffStopsEverythingOffersNothingAndRefusesCalls() async throws {
     let h = Self.host()
-    h.add(Self.fake())
+    h.add(Self.fake(), account: LocalToolsHostTests.a)
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
-    #expect(h.offered.count == 1)
+    #expect(h.offered(for: Self.a).count == 1)
     var told = 0
     h.onToolsChanged = { told += 1 }
     h.setOff(true)
-    #expect(h.offered.isEmpty)
+    #expect(h.offered(for: Self.a).isEmpty)
     #expect(h.runtime["fake"]?.status == .stopped)
     #expect(told >= 1, "the gateway is told at once")
     let r = await h.call(server: "fake", tool: "echo", arguments: .object([:]))
@@ -261,9 +264,9 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     r.status = .running
     r.tools = [MCPTool(name: "t")]
     h.preview(servers: [Self.fake()], runtime: ["fake": r], paths: nil, firefox: .closed, off: true)
-    #expect(h.offered.isEmpty)
+    #expect(h.offered(for: Self.a).isEmpty)
     h.preview(servers: [Self.fake()], runtime: ["fake": r], paths: nil, firefox: .closed, off: false)
-    #expect(h.offered.count == 1)
+    #expect(h.offered(for: Self.a).count == 1)
   }
 
   @Test func settingsAreSavedAndReadBack() throws {
@@ -271,8 +274,8 @@ final class MemoryTransport: MCPTransport, @unchecked Sendable {
     let a = LocalToolsHost(folder: dir)
     var c = Self.fake()
     c.enabled = false
-    a.add(c)
-    a.add(LocalServerConfig(id: "", name: "Fake", command: "x"))
+    a.add(c, account: LocalToolsHostTests.a)
+    a.add(LocalServerConfig(id: "", name: "Fake", command: "x"), account: LocalToolsHostTests.a)
     a.setOff(true)
     let b = LocalToolsHost(folder: dir)
     #expect(b.servers.map(\.id) == ["fake", "fake_2"])
@@ -461,13 +464,13 @@ final class FakeFirefox: FirefoxControl, @unchecked Sendable {
     var sent: [[String: Any]] = []
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("calls-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let logURL = dir.appendingPathComponent("calls.jsonl")
-    let b = LocalToolsBridge(host: h, log: CallLog(url: logURL))
+    let b = LocalToolsBridge(host: h, logRoot: dir)
+    let logURL = try #require(b.log(for: LocalToolsHostTests.a).url)
     b.onSent = { sent.append($0) }
     let line = ToolLine()
-    b.attach(source: line, backend: line)
+    b.attach(source: line, backend: line, address: "https://a.example", account: LocalToolsHostTests.a, mayClaim: true)
     let socket = line.connect()
-    h.add(LocalToolsHostTests.fake())
+    h.add(LocalToolsHostTests.fake(), account: LocalToolsHostTests.a)
     try await untilOrStop("running") { h.runtime["fake"]?.status == .running }
     #expect(sent.isEmpty, "nothing before the live socket is up")
     b.event(.mcpHello, from: line, on: socket)

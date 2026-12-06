@@ -334,8 +334,13 @@ public struct Session: Codable, Hashable, Sendable {
   public var token: String
   public var ownerName: String
   public var botName: String
-  public init(server: String, token: String, ownerName: String, botName: String) {
+  /// Who this device is signed in as (GET /api/v1/me `server.id`, `user.id`): nil until it has answered once, and
+  /// `serverId` nil from a server older than it. Whose this Mac's local tools are (ToolAccount).
+  public var serverId: String?
+  public var userId: Int64?
+  public init(server: String, token: String, ownerName: String, botName: String, serverId: String? = nil, userId: Int64? = nil) {
     self.server = server; self.token = token; self.ownerName = ownerName; self.botName = botName
+    self.serverId = serverId; self.userId = userId
   }
 
   /// Which sign-in this is, without its token: a hash of the server and the token, as Android's `NotifyReply.signIn`.
