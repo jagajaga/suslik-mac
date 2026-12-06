@@ -10,6 +10,7 @@ import json, os, sys
 # English singulars for the plural keys ("1 message", not "1 messages").
 EN_ONE = {
  "%lld days in memory": "%lld day in memory",
+ "%lld Memory changes weren't sent.": "%lld Memory change wasn't sent.",
  "%lld days imported": "%lld day imported", "%lld days ready": "%lld day ready",
  "%lld days are fetched and ready. Importing them uses your import cap; nothing is spent until you import.": "%lld day is fetched and ready. Importing it uses your import cap; nothing is spent until you import.",
  "Off: %lld entries are fetched and ready to import. Nothing is imported, or spent, until you turn it on.": "Off: %lld entry is fetched and ready to import. Nothing is imported, or spent, until you turn it on.",

@@ -458,17 +458,24 @@ public final class MemoryImportFeed {
   public var shown: MemoryImport? { status?.shown == true ? status : nil }
 
   /// Fetches now and every minute until the calling view's task is cancelled. [account] tells a new sign-in from the
-  /// same one: another account's status is not shown for a moment.
-  public func follow(_ backend: AccountBackend, account: String) async {
+  /// same one: another account's status is not shown for a moment. [sources]: the account's own source cache, made by
+  /// the app with its session (the Mac: in the account's folder, with its own server for life); nil (the iPhone, until
+  /// it has its own) keeps them as before, in the one shared file.
+  public func follow(_ backend: AccountBackend, account: String, sources: MemorySourceCache? = nil) async {
     // A follow cancelled before it runs (its window closed at once) changes nothing: emptied for another account
     // without reading it, the feed showed nothing until something read it again.
     guard !Task.isCancelled else { return }
-    if self.account != account {
-      self.account = account; status = nil; connections = nil; cap = nil; freshness.reset()
-      // The demo keeps nothing on disk; a server's sources are kept for its account (a tag of the token, not the token).
-      let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
-      sourceCache = MemorySourceCache(url: backend is DemoBackend ? nil : dir.appendingPathComponent("memory-sources.json"))
-      sourceCache.use(account: Self.tag(account))
+    if self.account != account || (sources != nil && sources !== sourceCache) {
+      if self.account != account { status = nil; connections = nil; cap = nil; freshness.reset() }
+      self.account = account
+      if let sources {
+        sourceCache = sources
+      } else {
+        // The demo keeps nothing on disk; a server's sources are kept for its account (a tag of the token, not the token).
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
+        sourceCache = MemorySourceCache(url: backend is DemoBackend ? nil : dir.appendingPathComponent("memory-sources.json"),
+                                        account: Self.tag(account), backend: backend as? SectionsBackend)
+      }
     }
     // Read at least once: an account started afresh is read before the follow can end.
     repeat {
@@ -507,7 +514,9 @@ public final class MemoryImportFeed {
     // No answer and nothing kept to fall back on: offline (or the page's problem); else as the reads went.
     if let unreachable, log.failure == nil { freshness.failed(unreachable) } else { freshness.answered(log) }
     // Each source's setup (feature: memory.sources): its own kept copy, refreshed after the page's reads.
-    if let sections = backend as? SectionsBackend { await sourceCache.refresh(sections) }
+    // A feed never followed (a test's, a capture's): its sources from this backend, kept in memory.
+    if !sourceCache.hasBackend, let sections = backend as? SectionsBackend { sourceCache = MemorySourceCache(url: nil, backend: sections) }
+    await sourceCache.refresh()
   }
 
   /// Reads the three; a refusal clears its part, no answer keeps the last one. The first "no answer", if any.
@@ -528,9 +537,7 @@ public final class MemoryImportFeed {
   }
 
   /// An account's tag for the kept sources: its token's hash, never the token.
-  static func tag(_ account: String) -> String {
-    SHA256.hash(data: Data(account.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-  }
+  static func tag(_ account: String) -> String { MemorySourceCache.tag(account) }
 
   /// The tests' and the captures' own status (and connections).
   public func show(_ s: MemoryImport?, connections c: Connections? = nil, cap k: MemoryCap? = nil, sources l: MemorySourceList? = nil) {

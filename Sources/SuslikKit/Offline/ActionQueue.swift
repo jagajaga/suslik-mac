@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 // feature: offline.cache
 // Changes made while the server cannot be reached (mark read, mute, archive, rename, Inbox read and dismiss): shown
@@ -73,6 +74,18 @@ public struct QueuedAction: Codable, Hashable, Sendable, Identifiable {
 /// The Idempotency-Key of the change being sent (GatewayClient puts it on the request).
 public enum Idempotency {
   @TaskLocal public static var key: String?
+  /// Where GatewayClient says how the keyed change was answered: set by whoever sends it, read after.
+  @TaskLocal public static var answer: Answer?
+
+  /// How a keyed change was answered.
+  public final class Answer: Sendable {
+    private let replay = Mutex(false)
+    public init() {}
+    /// The answer was the gateway's kept one (`Idempotent-Replayed: true`): it ran before, maybe long ago, and the
+    /// source in it may be old.
+    public var replayed: Bool { replay.withLock { $0 } }
+    public func markReplayed() { replay.withLock { $0 = true } }
+  }
 }
 
 /// The changes waiting for the server, oldest first, kept on disk when given a file.

@@ -310,7 +310,7 @@ final class Flaky: SectionsBackend, @unchecked Sendable {
     set { lock.withLock { up = newValue } }
   }
   func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
-    guard online else { throw GatewayError(status: 0, message: "The Internet connection appears to be offline.") }
+    guard online else { throw GatewayError(status: 0, message: "The Internet connection appears to be offline.", urlCode: .notConnectedToInternet) }
     if method != "GET" { lock.withLock { sent.append("\(method) \(path)") } }
     return try await demo.sectionsData(method, path, query: query, body: body)
   }
@@ -327,22 +327,19 @@ final class Flaky: SectionsBackend, @unchecked Sendable {
     defer { try? FileManager.default.removeItem(at: url) }
     let b = Flaky()
     let t0 = Date(timeIntervalSince1970: 1_795_600_000)
-    let cache = MemorySourceCache(url: url)
-    cache.use(account: "a1")
-    await cache.refresh(b, now: t0)
+    let cache = MemorySourceCache(url: url, account: "a1", backend: b)
+    await cache.refresh(now: t0)
     #expect(cache.list?.sources.count == 11 && !cache.offline && cache.savedAt == t0)
     #expect(!cache.dated(now: t0.addingTimeInterval(60)) && cache.dated(now: t0.addingTimeInterval(MemorySourceCache.fresh + 1)))
 
     // A new launch, offline: everything is there at once, said to be from then.
     b.online = false
-    let again = MemorySourceCache(url: url)
-    again.use(account: "a1")
+    let again = MemorySourceCache(url: url, account: "a1", backend: b)
     #expect(again.list == cache.list && again.savedAt == t0)
-    await again.refresh(b, now: t0.addingTimeInterval(30))
+    await again.refresh(now: t0.addingTimeInterval(30))
     #expect(again.offline && again.dated() && again.list?["gmail"] != nil && again.savedAt == t0)
     // Another account's sources are never shown.
-    let other = MemorySourceCache(url: url)
-    other.use(account: "b2")
+    let other = MemorySourceCache(url: url, account: "b2", backend: b)
     #expect(other.list == nil && other.pending.isEmpty)
   }
 
@@ -350,9 +347,8 @@ final class Flaky: SectionsBackend, @unchecked Sendable {
     let url = Self.file()
     defer { try? FileManager.default.removeItem(at: url) }
     let b = Flaky()
-    let cache = MemorySourceCache(url: url)
-    cache.use(account: "a1")
-    await cache.refresh(b)
+    let cache = MemorySourceCache(url: url, account: "a1", backend: b)
+    await cache.refresh()
     let gmail = try #require(cache.list?["gmail"])
     b.online = false
     let e = MemorySourceEditor(source: gmail, backend: b, cache: cache)
@@ -366,13 +362,12 @@ final class Flaky: SectionsBackend, @unchecked Sendable {
     #expect(cache.pending.map(\.kind) == [.priority, .memory, .feedNow] && cache.list?["gmail"]?.status == "off")
     #expect(b.sent.isEmpty)
     // Kept across a launch.
-    let relaunched = MemorySourceCache(url: url)
-    relaunched.use(account: "a1")
+    let relaunched = MemorySourceCache(url: url, account: "a1", backend: b)
     #expect(relaunched.pending == cache.pending)
 
     // Back online: sent oldest first; the server's answer replaces what was drawn.
     b.online = true
-    await cache.flush(b)
+    await cache.flush()
     #expect(cache.pending.isEmpty && !cache.offline)
     #expect(b.sent == ["PUT api/v1/memory/sources/gmail", "PUT api/v1/memory/sources/gmail", "POST api/v1/memory/sources/gmail/feed-now"])
     // Feed Now was refused (feeding was off by then): dropped, and its words kept for the sheet.
@@ -382,15 +377,14 @@ final class Flaky: SectionsBackend, @unchecked Sendable {
 
   @Test func removeNeverWaits() async throws {
     let b = Flaky()
-    let cache = MemorySourceCache(url: nil)
-    cache.use(account: "a1")
-    await cache.refresh(b)
+    let cache = MemorySourceCache(url: nil, account: "a1", backend: b)
+    await cache.refresh()
     b.online = false
     let e = MemorySourceEditor(source: try #require(cache.list?["telegram"]), backend: b, cache: cache)
     await e.act(.remove)
     #expect(e.failure == "Removing needs a connection to your server." && cache.pending.isEmpty)
     await e.act(.backupNow)
-    #expect(e.offline && e.isPending(.backupNow) && MemorySourcePending(source: "telegram", action: .remove) == nil)
+    #expect(e.offline && e.isPending(.backupNow) && !e.isPending(.remove))
     await e.act(.remove)
     #expect(e.failure == "Removing needs a connection to your server." && cache.pending.count == 1)
   }
@@ -398,9 +392,8 @@ final class Flaky: SectionsBackend, @unchecked Sendable {
   /// The sheet tries again while it is open: what waits goes as soon as the server answers.
   @Test func theSheetSendsWhatWaitsWhenTheServerIsBack() async throws {
     let b = Flaky()
-    let cache = MemorySourceCache(url: nil)
-    cache.use(account: "a1")
-    await cache.refresh(b)
+    let cache = MemorySourceCache(url: nil, account: "a1", backend: b)
+    await cache.refresh()
     b.online = false
     let e = MemorySourceEditor(source: try #require(cache.list?["telegram"]), backend: b, cache: cache)
     e.interval = .milliseconds(10)

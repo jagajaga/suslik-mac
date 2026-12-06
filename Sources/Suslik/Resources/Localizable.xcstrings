@@ -253,6 +253,28 @@
         }
       }
     },
+    "%lld Memory changes weren't sent.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Memory change wasn't sent."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Memory changes weren't sent."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld Notifications Selected": {
       "localizations": {
         "en": {
@@ -2100,6 +2122,7 @@
     "Back": {},
     "Back 15 seconds": {},
     "Back Up Now": {},
+    "Back Up Now wasn't sent: it was asked for more than a day ago.": {},
     "Back to ⌥ Space": {},
     "Back up": {},
     "Back up now": {},
@@ -2201,6 +2224,7 @@
     "Change how much the import may use": {},
     "Change in System Settings…": {},
     "Change the setting “%@”": {},
+    "Changed elsewhere to %@. Your choice, %@, wasn't sent. Choose it again to send it.": {},
     "Changes since %@": {},
     "Changes to %@": {},
     "Change…": {},
@@ -2895,6 +2919,7 @@
     "Fastest. Google's Personal mode makes everything on one page. Only the account that sets it up can be linked.": {},
     "Favourites": {},
     "Feed Now": {},
+    "Feed Now wasn't sent: it was asked for more than a day ago.": {},
     "Feed into memory": {},
     "Feeding now": {},
     "Feeding stops; the backup is kept. Turning feeding back on feeds it all again, which takes time and AI budget.": {},
@@ -3218,6 +3243,7 @@
     "It is back within a minute; nothing is lost.": {},
     "It is deleted from this chat on all your devices.": {},
     "It is your own app, so this is expected. Click Advanced, then \"Go to Suslik (unsafe)\" (your app's name). Then tick what Suslik may see and press Continue.": {},
+    "It may have started. Look at its state before you ask for it again.": {},
     "It names the account on your server.": {},
     "It stops fetching and its keys are deleted from your server. What it put into memory stays unless you choose to forget it.": {},
     "It stops, and the bot can no longer use its tools.": {},
@@ -3726,7 +3752,10 @@
     "Not changed: your server restarted before it could finish. Sign again.": {},
     "Not checked yet": {},
     "Not circles": {},
+    "Not confirmed": {},
     "Not confirmed yet": {},
+    "Not confirmed. It may have started. Look at its state before you ask for it again.": {},
+    "Not confirmed: %@. Choose it again to send it.": {},
     "Not confirmed: it was not confirmed on this device. Try again.": {},
     "Not connected": {},
     "Not connected to the server: try again in a moment.": {},
@@ -4177,6 +4206,7 @@
     "Remove this comment": {},
     "Remove this filter": {},
     "Remove this passkey?": {},
+    "Remove wasn't sent: it was asked for more than a day ago.": {},
     "Removed %@ from this voice": {},
     "Removed: %@": {},
     "Remove…": {},
@@ -4930,6 +4960,7 @@
     "The server could not be reached.": {},
     "The server did not take it (%lld).": {},
     "The server didn't answer in %lld s.": {},
+    "The server didn't say who is signed in.": {},
     "The server does not have the live assistant yet.": {},
     "The server does not take this kind of file.": {},
     "The server gave no answer.": {},
@@ -4983,6 +5014,7 @@
     "This account was linked without it: link it again with it ticked.": {},
     "This app can't look for updates right now.": {},
     "This can't be done from here.": {},
+    "This change could not be read.": {},
     "This changed on your server in the meantime. Try again.": {},
     "This chat is not about a meeting": {},
     "This chat is read-only": {},

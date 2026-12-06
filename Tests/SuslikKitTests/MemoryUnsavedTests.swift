@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-/// A change waiting for the server whose save failed: it stays as it was, in memory, and still goes while the app runs.
+/// A change waiting for the server whose save failed: it stays as it was, in memory, and is not sent until a save has
+/// it (a crash would otherwise leave the older item in the file, and it would go again under its own key).
 @MainActor @Suite struct MemoryUnsavedTests {
   /// Saves every setting it is sent, in memory.
   final class Server: SectionsBackend, @unchecked Sendable {
@@ -36,20 +37,27 @@ import Testing
     func remove() { try? FileManager.default.removeItem(at: root) }
   }
 
-  static func open(_ url: URL, _ account: String = "a1") -> MemorySourceCache {
-    let c = MemorySourceCache(url: url)
-    c.use(account: account)
+  static let list = MemorySourceList(sources: [MemorySource(id: "gmail", label: "Gmail", memory: .init(on: true, priority: .normal)),
+                                              MemorySource(id: "slack", label: "Slack", memory: .init(on: true))])
+
+  static func open(_ url: URL, _ account: String = "a1", server: SectionsBackend? = nil) -> MemorySourceCache {
+    let c = MemorySourceCache(url: url, account: account, backend: server)
+    if c.server == nil { c.show(list) }
     return c
   }
 
-  @Test func aChangeThatCouldNotBeSavedStillGoes() async throws {
+  /// Design rule 2: the save before its first try fails, so nothing is sent; once a save works it goes.
+  @Test func aChangeThatCouldNotBeSavedIsNotSentUntilItIs() async throws {
     let p = try Place(), server = Server()
     defer { p.remove() }
-    let cache = Self.open(p.file)
+    let cache = Self.open(p.file, server: server)
     try p.blocked(true)
     cache.enqueue(MemorySourcePending(source: "gmail", change: .priority(.high)))
     #expect(cache.isPending("gmail", .priority))
-    await cache.flush(server)
+    await cache.flush()
+    #expect(server.writes.isEmpty && cache.isPending("gmail", .priority) && cache.isUnsaved("gmail", .priority))
+    try p.blocked(false)
+    await cache.flush()
     #expect(cache.pending.isEmpty && server.writes == ["PUT api/v1/memory/sources/gmail"])
   }
 
@@ -88,15 +96,17 @@ import Testing
   @Test func aNewerChoiceThatIsNotSavedIsSaidToBe() async throws {
     let p = try Place(), server = Server()
     defer { p.remove() }
-    let cache = Self.open(p.file)
+    let cache = Self.open(p.file, server: server)
     cache.enqueue(MemorySourcePending(source: "gmail", change: .priority(.low)))
     try p.blocked(true)
     cache.enqueue(MemorySourcePending(source: "gmail", change: .priority(.high)))
     #expect(cache.isUnsaved("gmail", .priority) && cache.pending.map(\.text) == ["high"])
-    await cache.flush(server)
-    #expect(server.writes.count == 1 && cache.pending.isEmpty && !cache.isUnsaved("gmail", .priority))
+    await cache.flush()
+    #expect(server.writes.isEmpty && cache.isUnsaved("gmail", .priority), "not on disk: not sent")
     try p.blocked(false)
     #expect(Self.open(p.file).pending.map(\.text) == ["low"])
+    await cache.flush()
+    #expect(server.writes.count == 1 && cache.pending.isEmpty && !cache.isUnsaved("gmail", .priority))
   }
 
   /// Kept in memory only (the demo): nothing is meant to be saved. Another account starts with nothing to say.
@@ -104,26 +114,31 @@ import Testing
     let p = try Place()
     defer { p.remove() }
     let demo = MemorySourceCache(url: nil)
+    demo.show(Self.list)
     demo.enqueue(MemorySourcePending(source: "gmail", change: .priority(.high)))
     #expect(demo.isPending("gmail", .priority) && !demo.isUnsaved("gmail", .priority))
     let cache = Self.open(p.file)
     try p.blocked(true)
     cache.enqueue(MemorySourcePending(source: "gmail", change: .priority(.high)))
     #expect(cache.isUnsaved("gmail", .priority))
-    cache.use(account: "b2")
-    #expect(cache.pending.isEmpty && !cache.isUnsaved("gmail", .priority))
+    let other = Self.open(p.file, "b2")
+    #expect(other.pending.isEmpty && !other.isUnsaved("gmail", .priority))
   }
 
-  /// As before: a file that cannot be read counts as empty, and the next save replaces it.
+  /// A file that cannot be read opens empty and goes aside (never over one already aside), never read back.
   @Test(arguments: ["", "not json", #"{"account":"a1","pending":[{"source":"gmail","kind":"later","at":1000}]}"#])
-  func aFileThatCannotBeReadIsReplaced(_ text: String) throws {
+  func aFileThatCannotBeReadIsMovedAside(_ text: String) throws {
     let p = try Place()
     defer { p.remove() }
+    let aside1 = p.dir.appendingPathComponent("sources.json.unreadable-1")
+    try Data("an older one".utf8).write(to: aside1)
     try Data(text.utf8).write(to: p.file)
     let cache = Self.open(p.file)
-    #expect(cache.pending.isEmpty)
-    #expect(try JSONDecoder().decode(MemorySourceCache.Saved.self, from: Data(contentsOf: p.file)).account == "a1")
+    #expect(cache.pending.isEmpty && !FileManager.default.fileExists(atPath: p.file.path))
+    #expect(try String(contentsOf: aside1, encoding: .utf8) == "an older one")
+    #expect(try Data(contentsOf: p.dir.appendingPathComponent("sources.json.unreadable-2")) == Data(text.utf8))
     cache.enqueue(MemorySourcePending(source: "gmail", change: .priority(.high)))
     #expect(Self.open(p.file).pending == cache.pending)
+    #expect(try JSONDecoder().decode(MemorySourceCache.Saved.self, from: Data(contentsOf: p.file)).account == "a1")
   }
 }

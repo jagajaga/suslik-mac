@@ -12,6 +12,8 @@ public struct AccountFiles: Sendable {
   public var store: URL { dir.appendingPathComponent("store.json") }
   /// Changes made offline, waiting for the server (ActionQueue).
   public var actions: URL { dir.appendingPathComponent("actions.json") }
+  /// Memory source changes and actions waiting for the server, and the sources as last read (MemorySourceCache).
+  public var memorySources: URL { dir.appendingPathComponent("memory-sources.json") }
   /// Everything of this account on this device.
   public func remove() { try? FileManager.default.removeItem(at: dir) }
 }

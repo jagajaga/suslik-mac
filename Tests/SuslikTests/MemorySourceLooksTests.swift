@@ -99,8 +99,7 @@ import Testing
   /// offline are marked as not sent; Remove is off, saying it needs the server.
   @Test func offlineSheetDraws() async throws {
     let (d, list) = try await Self.demo()
-    let cache = MemorySourceCache(url: nil)
-    cache.use(account: "looks")
+    let cache = MemorySourceCache(url: nil, account: "looks")
     cache.show(list, savedAt: Date().addingTimeInterval(-2 * 3600), offline: true)
     cache.enqueue(MemorySourcePending(source: "gmail", change: .priority(.high)))
     cache.enqueue(try #require(MemorySourcePending(source: "gmail", action: .feedNow)))

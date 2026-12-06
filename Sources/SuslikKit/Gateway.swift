@@ -12,8 +12,11 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var retryAfter: Int?
   /// No answer within the request's time limit (`GatewayClient.Timeouts`): "The server didn't answer in 15 s."
   public var timedOut = false
-  public init(status: Int, message: String, body: Data? = nil, retryAfter: Int? = nil, timedOut: Bool = false) {
-    self.status = status; self.message = message; self.body = body; self.retryAfter = retryAfter; self.timedOut = timedOut
+  /// With no answer (status 0): the URLError's code, which tells "never left this Mac" (no network, no such host) from
+  /// "may have reached the server" (timed out, connection lost). nil: an answer, or a failure that was not a URLError.
+  public var urlCode: URLError.Code?
+  public init(status: Int, message: String, body: Data? = nil, retryAfter: Int? = nil, timedOut: Bool = false, urlCode: URLError.Code? = nil) {
+    self.status = status; self.message = message; self.body = body; self.retryAfter = retryAfter; self.timedOut = timedOut; self.urlCode = urlCode
   }
   public var errorDescription: String? { message }
   /// No answer at all (offline, DNS, timeout): the outbox keeps the message and retries.
@@ -21,7 +24,7 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
 
   /// The request got no answer in [seconds] (the contract's wording, both apps).
   public static func timedOut(after seconds: Double) -> GatewayError {
-    GatewayError(status: 0, message: String(localized: "The server didn't answer in \(Int(seconds.rounded())) s."), timedOut: true)
+    GatewayError(status: 0, message: String(localized: "The server didn't answer in \(Int(seconds.rounded())) s."), timedOut: true, urlCode: .timedOut)
   }
 }
 
@@ -316,6 +319,8 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     }
     let http = resp as? HTTPURLResponse
     let code = http?.statusCode ?? 0
+    // A change answered from the gateway's kept answers (idempotency.js): said to whoever sent it (Idempotency.answer).
+    if !read, Idempotency.key != nil, http?.value(forHTTPHeaderField: "Idempotent-Replayed")?.lowercased() == "true" { Idempotency.answer?.markReplayed() }
     if [502, 503, 504].contains(code) { away.withLock { $0 = (now(), GatewayError(status: code, message: PlainReason.status(code))) } } else { answered() }
     // The gateway's proxy says it is down (a restart, a deploy): as good as no answer, for a read that may fall back.
     if mode == .fallBack, [502, 503, 504].contains(code), let kept {
@@ -367,6 +372,8 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
       throw e
     } catch let e as URLError where e.code == .timedOut {
       throw GatewayError.timedOut(after: seconds)
+    } catch let e as URLError {
+      throw GatewayError(status: 0, message: PlainReason.of(e), urlCode: e.code)
     } catch {
       throw GatewayError(status: 0, message: PlainReason.of(error))
     }

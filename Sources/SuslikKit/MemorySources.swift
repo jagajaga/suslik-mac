@@ -265,6 +265,8 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     public var namespaces: [String]
     /// What it brought ("12 new days", "nothing new"), when the server says it in words.
     public var result: String?
+    /// The Idempotency-Key it was asked with (newer servers): the device that asked knows its own run by it.
+    public var key: String?
     /// A done whose `result` object came (count may be null: not counted): followed to its end, said by its time.
     public var finished: Bool { resultSaid }
     /// Asked for and not over: queued, running, or reported done with no result yet (an older server's "started").
@@ -371,6 +373,7 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
                       added: count, unit: v["result"]["unit"].str, reason: v["reason"].str.flatMap { $0.isEmpty ? nil : $0 },
                       namespaces: v["namespaces"].array.compactMap(\.str), result: v["result"].str.flatMap { $0.isEmpty ? nil : $0 })
       r.resultSaid = (v.v as? [String: Any])?["result"] != nil
+      r.key = v["key"].str
       actions[a] = r
     }
     self.actions = actions
@@ -542,219 +545,10 @@ public extension SectionsBackend {
   }
 }
 
-// MARK: offline (the owner: "all apps must be fast and work offline with cache")
-
-/// A change or an action made while the server could not be reached: sent when it can be, newest per setting.
-public struct MemorySourcePending: Codable, Equatable, Sendable {
-  public enum Kind: String, Codable, Sendable { case memory, since, priority, backup, backupNow = "backup-now", feedNow = "feed-now" }
-  public var source: String
-  public var kind: Kind
-  public var on: Bool?
-  /// since's day ("" = everything), priority's word.
-  public var text: String?
-  public var at: Date
-
-  public init(source: String, change: MemorySourceChange, at: Date = Date()) {
-    self.source = source; self.at = at
-    switch change {
-    case .memory(let v): kind = .memory; on = v
-    case .backup(let v): kind = .backup; on = v
-    case .since(let d): kind = .since; text = d ?? ""
-    case .priority(let p): kind = .priority; text = p.rawValue
-    }
-  }
-
-  /// Back Up Now or Feed Now (never Remove: it needs the server there and then).
-  public init?(source: String, action: MemorySource.Action, at: Date = Date()) {
-    switch action {
-    case .backupNow: kind = .backupNow
-    case .feedNow: kind = .feedNow
-    case .remove: return nil
-    }
-    self.source = source; self.at = at
-  }
-
-  public var key: String { "\(source):\(kind.rawValue)" }
-
-  public var change: MemorySourceChange? {
-    switch kind {
-    case .memory: on.map(MemorySourceChange.memory)
-    case .backup: on.map(MemorySourceChange.backup)
-    case .since: .since(text.flatMap { $0.isEmpty ? nil : $0 })
-    case .priority: text.flatMap(MemorySource.Priority.init(rawValue:)).map(MemorySourceChange.priority)
-    case .backupNow, .feedNow: nil
-    }
-  }
-
-  public var action: MemorySource.Action? { kind == .backupNow ? .backupNow : kind == .feedNow ? .feedNow : nil }
-}
-
-public extension GatewayError {
-  /// The server could not be reached (no network, or its proxy had no answer from it): what is asked is kept for later.
-  var unreachable: Bool { isNetwork || [502, 503, 504].contains(status) }
-}
-
-/// The sources as the server last said them, kept on this Mac (Application Support/Suslik/memory-sources.json; nil url
-/// keeps them in memory), so Data health and each sheet open at once, offline too; and the changes made while the server
-/// could not be reached, drawn as made and sent once it can be.
-@MainActor @Observable
-public final class MemorySourceCache {
-  /// The last answer, as the server gave it.
-  public private(set) var server: MemorySourceList?
-  /// When this Mac got it.
-  public private(set) var savedAt: Date?
-  /// The last try to reach the server failed.
-  public private(set) var offline = false
-  /// Waiting to be sent, oldest first.
-  public private(set) var pending: [MemorySourcePending] = []
-  /// A queued change the server refused once it got it, by source: its words.
-  public private(set) var refused: [String: String] = [:]
-  @ObservationIgnored private let url: URL?
-  @ObservationIgnored private var account: String?
-  @ObservationIgnored private var flushing = false
-  /// What waited at this cache's last save that worked (or in the file it opened). Only for what the sheet says.
-  private var saved: [MemorySourcePending] = []
-
-  /// An answer this old is said to be ("updated 2 hours ago").
-  public static let fresh: TimeInterval = 15 * 60
-
-  struct Saved: Codable {
-    var account: String
-    var savedAt: Date?
-    var list: MemorySourceList?
-    var pending: [MemorySourcePending]
-  }
-
-  public init(url: URL?) {
-    self.url = url
-    if let url, let d = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(Saved.self, from: d) {
-      account = saved.account; savedAt = saved.savedAt; server = saved.list; pending = saved.pending
-      self.saved = saved.pending
-    }
-  }
-
-  /// The account it is for (a tag, not the token): another one's sources and changes are dropped.
-  public func use(account: String) {
-    guard account != self.account else { return }
-    if self.account != nil { server = nil; savedAt = nil; pending = []; refused = [:]; offline = false }
-    self.account = account
-    save()
-  }
-
-  /// What to draw: the server's answer with the changes still on their way.
-  public var list: MemorySourceList? {
-    guard var l = server else { return nil }
-    for p in pending {
-      guard var s = l[p.source] else { continue }
-      if let c = p.change {
-        s = c.applied(to: s)
-        if case .memory(false) = c { s.status = "off"; var st = s.feedState; st.feed = .off; st.on = false; s.given = st }
-      }
-      l = l.replacing(s)
-    }
-    return l
-  }
-
-  public func pending(_ source: String) -> [MemorySourcePending] { pending.filter { $0.source == source } }
-  public func isPending(_ source: String, _ kind: MemorySourcePending.Kind) -> Bool { pending.contains { $0.source == source && $0.kind == kind } }
-  /// It waits, but the last save by this cache that worked (or the file it opened) did not have it. Only for what the
-  /// sheet says.
-  public func isUnsaved(_ source: String, _ kind: MemorySourcePending.Kind) -> Bool {
-    url != nil && pending.contains { $0.source == source && $0.kind == kind && !saved.contains($0) }
-  }
-
-  /// Offline, or the answer is older than `fresh`: the sheet says when it is from.
-  public func dated(now: Date = Date()) -> Bool {
-    offline || savedAt.map { now.timeIntervalSince($0) > Self.fresh } == true
-  }
-
-  /// Sends what waits, then reads the sources again; offline, what is kept stays.
-  public func refresh(_ backend: SectionsBackend, now: Date = Date()) async {
-    await flush(backend)
-    do {
-      server = try await backend.memorySources()
-      savedAt = now
-      offline = false
-      save()
-    } catch let e as GatewayError where e.unreachable {
-      offline = true
-    } catch let e as GatewayError where (400..<600).contains(e.status) {
-      offline = false
-      server = nil
-      save()
-    } catch {
-      offline = true
-    }
-  }
-
-  /// Sends the changes and actions made offline, oldest first; stops at the first the server cannot be reached for.
-  public func flush(_ backend: SectionsBackend) async {
-    guard !flushing, !pending.isEmpty else { return }
-    flushing = true
-    defer { flushing = false }
-    for p in pending {
-      do {
-        let s: MemorySource
-        if let c = p.change { s = try await backend.setMemorySource(p.source, c) }
-        else if let a = p.action { s = try await backend.memorySourceAction(p.source, a) }
-        else { drop(p); continue }
-        drop(p)
-        update(s)
-        offline = false
-      } catch let e as GatewayError where e.unreachable {
-        offline = true
-        return
-      } catch {
-        // Refused (a source that no longer offers it, an action whose switch is off): dropped, its words kept.
-        drop(p)
-        refused[p.source] = PlainReason.of(error)
-      }
-    }
-  }
-
-  /// Keeps [p] to send later (a newer one of the same setting replaces it).
-  public func enqueue(_ p: MemorySourcePending) {
-    pending.removeAll { $0.key == p.key }
-    pending.append(p)
-    offline = true
-    save()
-  }
-
-  /// The server's word on one source.
-  public func update(_ s: MemorySource) {
-    guard !s.id.isEmpty else { return }
-    server = server?.replacing(s)
-    offline = false
-    save()
-  }
-
-  public func forgetRefusal(_ source: String) { refused[source] = nil }
-
-  /// The tests' and the captures' own answer.
-  public func show(_ l: MemorySourceList?, savedAt: Date? = Date(), offline: Bool = false) {
-    server = l; self.savedAt = savedAt; self.offline = offline
-  }
-
-  private func drop(_ p: MemorySourcePending) {
-    pending.removeAll { $0.key == p.key && $0.at == p.at }
-    save()
-  }
-
-  private func save() {
-    guard let url, let account else { return }
-    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if let d = try? JSONEncoder().encode(Saved(account: account, savedAt: savedAt, list: server, pending: pending)) {
-      do {
-        try d.write(to: url, options: .atomic)
-        saved = pending
-      } catch {}  // the next save tries again; until then the sheet says what is not saved
-    }
-  }
-}
-
 /// One source's sheet: the source as last read, a change sent at once (drawn before the answer, put back if the server
-/// refuses it; kept and sent later when the server cannot be reached), the actions, and reading it again every few
-/// seconds while an action is queued or running.
+/// refuses it), the actions, and reading it again every few seconds while an action is queued or running. With a cache
+/// that queues, every change and action is an item of its queue (MemorySourceQueue.swift): saved, sent with its key,
+/// and kept until the server says what became of it.
 @MainActor @Observable
 public final class MemorySourceEditor {
   public private(set) var source: MemorySource
@@ -776,13 +570,21 @@ public final class MemorySourceEditor {
   public var offline: Bool { cache?.offline ?? false }
   public func isPending(_ k: MemorySourcePending.Kind) -> Bool { cache?.isPending(source.id, k) ?? false }
   public func isUnsaved(_ k: MemorySourcePending.Kind) -> Bool { cache?.isUnsaved(source.id, k) ?? false }
+  /// Held, or may have started: its line (its control stays enabled).
+  public func unconfirmed(_ k: MemorySourcePending.Kind) -> String? { cache?.line(source.id, k) }
 
   public func set(_ change: MemorySourceChange) async {
+    if let cache, cache.queues, cache.enqueue(MemorySourcePending(source: source.id, change: change)) {
+      source = change.applied(to: source)
+      await sendQueued(cache)
+      return
+    }
     let before = source
     source = change.applied(to: source)
     sending = true
     defer { sending = false }
-    do { take(try await backend.setMemorySource(source.id, change)) }
+    // No queue (the iPhone, until it has one): still a key of its own, so the gateway runs a resend of it once.
+    do { take(try await Idempotency.$key.withValue(UUID().uuidString.lowercased()) { try await backend.setMemorySource(source.id, change) }) }
     catch let e as GatewayError where e.unreachable && cache != nil {
       // Kept, drawn as made, sent once the server answers again.
       cache?.enqueue(MemorySourcePending(source: source.id, change: change))
@@ -801,18 +603,36 @@ public final class MemorySourceEditor {
   }
 
   public func act(_ a: MemorySource.Action, namespaces: [String]? = nil) async {
-    if a == .remove, offline {
+    if a == .remove, offline, !MemorySourceChoices.removeWaitsOffline {
       failure = String(localized: "Removing needs a connection to your server.")
+      return
+    }
+    let episodes = namespaces.map { ns in source.namespaces.filter { ns.contains($0.ns) }.reduce(0) { $0 + $1.episodes } } ?? source.episodes
+    if let cache, cache.queues,
+       let p = MemorySourcePending(source: source.id, action: a, episodes: a == .remove ? episodes : nil, namespaces: a == .remove ? namespaces : nil),
+       cache.enqueue(p) {
+      await sendQueued(cache)
       return
     }
     sending = true
     defer { sending = false }
-    let episodes = namespaces.map { ns in source.namespaces.filter { ns.contains($0.ns) }.reduce(0) { $0 + $1.episodes } } ?? source.episodes
-    do { take(try await backend.memorySourceAction(source.id, a, episodes: a == .remove ? episodes : nil, namespaces: namespaces)) }
+    do {
+      take(try await Idempotency.$key.withValue(UUID().uuidString.lowercased()) { try await backend.memorySourceAction(source.id, a, episodes: a == .remove ? episodes : nil, namespaces: namespaces) })
+    }
     catch let e as GatewayError where e.unreachable {
       if let cache, let p = MemorySourcePending(source: source.id, action: a) { cache.enqueue(p); failure = nil }
       else { failure = a == .remove ? String(localized: "Removing needs a connection to your server.") : Self.words(e) }
     } catch { failure = Self.words(error) }
+  }
+
+  /// Sends what the queue has (this click among it) and draws what became of it: confirmed, waiting (drawn as made),
+  /// held (the server's value, with its line) or refused (put back, with the server's words).
+  private func sendQueued(_ cache: MemorySourceCache) async {
+    sending = true
+    defer { sending = false }
+    await cache.flush()
+    if let r = cache.refused[source.id] { failure = r; cache.forgetRefusal(source.id) } else { failure = nil }
+    if let s = cache.list?[source.id] { source = s }
   }
 
   public func reload() async {
@@ -826,9 +646,9 @@ public final class MemorySourceEditor {
     while !Task.isCancelled {
       try? await Task.sleep(for: interval)
       if Task.isCancelled { return }
-      if let cache, !cache.pending(source.id).isEmpty || cache.offline {
-        await cache.flush(backend)
-        if cache.offline, cache.pending.isEmpty { await reload() }
+      if let cache, cache.pending(source.id).contains(where: \.isWaiting) || cache.offline {
+        await cache.flush()
+        if cache.offline, !cache.pending.contains(where: \.isWaiting) { await reload() }
         if let r = cache.refused[source.id] { failure = r; cache.forgetRefusal(source.id) }
         if let s = cache.list?[source.id] { source = s }
       }

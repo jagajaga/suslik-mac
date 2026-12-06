@@ -163,6 +163,8 @@ final class AppModel {
     store.useTidyCache(url: persistOutbox ? dir.appendingPathComponent("tidy.json") : nil)
     // Changes made offline (read, mute, archive, rename, Inbox), sent when the server is back.
     store.actions = ActionQueue(url: persistOutbox ? AccountFiles(root: dir, session: s).actions : nil)
+    // feature: memory.sources
+    store.memorySources = Self.memorySources(root: dir, session: s, backend: backend, keep: persistOutbox)
     // feature: notify.actions
     // Each notification says the account it is from: this one's, whichever is signed in when it is made.
     store.onBotReply = { [weak store, notifier] chat, message, shown in
@@ -185,6 +187,17 @@ final class AppModel {
     LocalTools.shared.attach(store)
     // The demo reports nothing (its answers are made up, and the report's gate is kept on disk).
     if persistOutbox { DiagnosticsReporter.report(store) }
+  }
+
+  // feature: memory.sources
+  /// The account's Memory source changes: its own file in the account's folder (gone at sign-out with the folder; the
+  /// file every account shared before moves in once, if it was this account's), sent to this session's server only.
+  /// [keep] false keeps them in memory (the demo, tests).
+  static func memorySources(root: URL, session s: Session, backend: Backend, keep: Bool) -> MemorySourceCache {
+    let account = MemorySourceCache.tag(s.token)
+    let file = AccountFiles(root: root, session: s).memorySources
+    if keep { MemorySourceCache.adopt(shared: root.appendingPathComponent("memory-sources.json"), into: file, account: account) }
+    return MemorySourceCache(url: keep ? file : nil, account: account, backend: backend as? SectionsBackend)
   }
 
   func signIn(server: String, username: String, password: String, totp: String) async {
@@ -232,6 +245,7 @@ final class AppModel {
         LocalTools.shared.detach()
         old.stop()
         self.store = nil
+        old.memorySources?.close()   // before its folder goes: a late save would bring it back
         if persists && !demo {
           AccountFiles(root: AppModel.supportDir, session: old.session).remove(); notifier.signedOut()
           LocalTools.shared.signedOut(old.session)
@@ -262,6 +276,9 @@ final class AppModel {
     guard let store, !signingOut else { return }
     if demo { leaveDemo(); return }
     signingOut = true
+    // feature: memory.sources
+    let unsent = store.memorySources?.unsent ?? 0
+    store.memorySources?.close()   // nothing more is sent or saved: its folder goes below
     Task {
       if revoke { try? await store.backend.logout() }
       LocalTools.shared.detach()
@@ -279,6 +296,7 @@ final class AppModel {
         SessionStore.clear()
         // What Connections showed (account names) does not outlive the session.
         ConnectCache(server: store.session.server).forget()
+        if MemorySourceChoices.sayUnsentAtSignOut, unsent > 0 { self.error = String(localized: "\(unsent) Memory changes weren't sent.") }
       }
     }
   }

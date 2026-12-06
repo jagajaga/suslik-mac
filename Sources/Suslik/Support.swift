@@ -93,6 +93,14 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures memory-queue` (feature: memory.sources): Gmail's sheet with a choice held (changed elsewhere) and a
+      // Feed Now that may have started, at the run's size.
+      if LaunchOptions.current.captures == "memory-queue" {
+        let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
+        await captureMemoryQueue(model: model, window: w, into: dir, look: look, size: size)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures upload` (feature: meetings.upload): a recording uploading in Meetings, held half-way, at the run's
       // size and at 900x640, in the run's look; then let go, the meeting in the list, processing.
       if LaunchOptions.current.captures == "upload" {
@@ -677,6 +685,27 @@ enum Screenshots {
       await capture(to: "\(dir)/98-upload-processing-\(look)-\(Int(s.width))x\(Int(s.height)).png")
     }
     try? FileManager.default.removeItem(at: file)
+  }
+
+  // feature: memory.sources
+  static func captureMemoryQueue(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {
+    guard let backend = model.store?.backend, backend is DemoBackend, let cache = model.store?.memorySources else { log("memory-queue: not the demo"); return }
+    let feed = MemoryImportFeed.shared
+    await feed.refresh(backend)
+    var held = MemorySourcePending(source: "gmail", change: .priority(.high))
+    held.state = .held; held.hold = .changedElsewhere; held.was = ["low"]
+    var started = MemorySourcePending(source: "gmail", action: .feedNow)
+    started?.state = .mayHaveStarted; started?.reachedAt = Date()
+    cache.keep(held)
+    if let started { cache.keep(started) }
+    NotificationCenter.default.post(name: .suslikShow, object: "memory:health")
+    try? await Task.sleep(nanoseconds: 2_000_000_000)
+    windowProbe.frames = [:]
+    NotificationCenter.default.post(name: .suslikShow, object: "memory-source:gmail")
+    try? await Task.sleep(nanoseconds: 1_500_000_000)
+    await capture(to: "\(dir)/99-memory-source-gmail-unconfirmed-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+    NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
+    try? await Task.sleep(nanoseconds: 800_000_000)
   }
 
   static func captureMemory(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {

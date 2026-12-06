@@ -140,8 +140,10 @@ struct MemorySourceSheet: View {
   /// may already have been sent.
   static let unsaved = String(localized: "Waiting. May be lost if Suslik quits.")
 
+  /// A setting's line: not saved, waiting, held (not confirmed, or changed elsewhere: MemorySourcePending.line), or its
+  /// own words.
   private func detail(_ k: MemorySourcePending.Kind, _ otherwise: String?) -> String? {
-    editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : otherwise
+    editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : editor.unconfirmed(k) ?? otherwise
   }
 
   /// "12,345 conversations · Jan 1, 2019 – Nov 25": what is in memory, from its state (nothing for a source Suslik
@@ -556,6 +558,15 @@ struct MemorySourceSheet: View {
           Text("It goes once your server can be reached.").font(.callout).foregroundStyle(SecretsBadge.quietText)
             .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) text")
         }
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 12).padding(.bottom, 9)
+    } else if let k = MemorySourcePending(source: s.id, action: a)?.kind, editor.unconfirmed(k) != nil {
+      // Sent, and the server's answer did not confirm it: it may have run. Never asked for again by itself.
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        SecretsBadge(text: String(localized: "Not confirmed"), tone: .warn, probe: "action \(a.rawValue)")
+        Text(MemorySourcePending.mayHaveStartedDetail).font(.callout).foregroundStyle(SecretsBadge.quietText)
+          .fixedSize(horizontal: false, vertical: true).contrastProbe("action \(a.rawValue) unconfirmed")
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 12).padding(.bottom, 9)

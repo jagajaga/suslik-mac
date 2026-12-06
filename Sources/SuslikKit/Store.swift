@@ -137,6 +137,9 @@ public final class Store {
   @ObservationIgnored var keepDelay: Duration = .seconds(2)
   /// Changes made offline, waiting for the server (ActionQueue.swift); the app gives it the account's file.
   @ObservationIgnored public var actions = ActionQueue(url: nil)
+  /// Memory sources as last read and the changes made to them, waiting for the server (MemorySourceQueue.swift): the
+  /// app makes it with the session, in the account's folder, talking to this store's server only. feature: memory.sources
+  @ObservationIgnored public var memorySources: MemorySourceCache?
   @ObservationIgnored var flushingActions = false
   /// A waiting change the server refused (the Inbox puts its items back).
   @ObservationIgnored public var onActionRefused: ((QueuedAction, GatewayError) -> Void)?

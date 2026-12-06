@@ -61,13 +61,11 @@ import Testing
     try Data("x".utf8).write(to: blocked)
     for look in [NSAppearance.Name.aqua, .darkAqua] {
       let shown = "\(Int(width))-\(look == .aqua ? "light" : "dark")"
-      let unsaved = MemorySourceCache(url: blocked.appendingPathComponent("sources.json"))
-      unsaved.use(account: "a1")
+      let unsaved = MemorySourceCache(url: blocked.appendingPathComponent("sources.json"), account: "a1")
       let p = try await Self.draw(unsaved, name: "unsaved-\(shown)", width: width, look: look)
       Self.check(p, line: "unsaved", not: "text", "unsaved-\(shown)")
       // Saved: the line it has always had.
-      let saved = MemorySourceCache(url: root.appendingPathComponent("saved-\(look.rawValue)/sources.json"))
-      saved.use(account: "a1")
+      let saved = MemorySourceCache(url: root.appendingPathComponent("saved-\(look.rawValue)/sources.json"), account: "a1")
       let q = try await Self.draw(saved, name: "saved-\(shown)", width: width, look: look)
       Self.check(q, line: "text", not: "unsaved", "saved-\(shown)")
     }
@@ -77,7 +75,7 @@ import Testing
   @Test func bothLinesSayIt() throws {
     let file = try #require(SelectionSummaryGuardTests.swiftFiles().first { $0.lastPathComponent == "MemorySourceSheet.swift" })
     let sheet = try String(contentsOf: file, encoding: .utf8)
-    #expect(sheet.contains("editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : otherwise"), "a setting's line")
+    #expect(sheet.contains("editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : editor.unconfirmed(k) ?? otherwise"), "a setting's line")
     #expect(sheet.contains("Text(Self.unsaved)"), "an action's line")
     #expect(sheet.contains(#"String(localized: "Waiting. May be lost if Suslik quits.")"#))
   }

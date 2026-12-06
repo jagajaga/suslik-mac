@@ -76,7 +76,7 @@ struct RootView: View {
       // Graphs' place in the sidebar, and the Memory badge's answers (feature: memory.page): the import and the
       // connections every minute, data health every five.
       .task { await sections.followMemory() }
-      .task(id: store.session.token) { await MemoryImportFeed.shared.follow(store.backend, account: store.session.token) }
+      .task(id: store.session.token) { await MemoryImportFeed.shared.follow(store.backend, account: store.session.token, sources: store.memorySources) }
       // A source turned on or off changes what data health says of its backup ("off", or behind): asked again at once.
       .onChange(of: MemoryImportFeed.shared.connections?.connections.map(\.history)) { old, _ in
         guard old != nil, sections.graphs.available == true else { return }
