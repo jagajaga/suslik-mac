@@ -12,6 +12,8 @@ struct SettingsScreen: View {
   @State private var secretsShown = false
   /// The key a Connections "Set the …" button asked for: its page opens over Connections.
   @State private var secretKey: String?
+  /// The Backups row's few words (the page's banner); nil: the server has no Backups page for this account.
+  @State private var backups: String?
 
   var body: some View {
     List {
@@ -29,6 +31,19 @@ struct SettingsScreen: View {
         NavigationLink(value: SettingsPage.connections) { Label("Connections", systemImage: "link") }
         // feature: settings.secrets
         if secretsShown { NavigationLink(value: SettingsPage.secrets) { Label("Secrets", systemImage: "lock.shield") } }
+        // feature: settings.backups
+        if let backups {
+          NavigationLink(value: SettingsPage.backups) {
+            Label {
+              VStack(alignment: .leading, spacing: 2) {
+                Text("Backups")
+                Text(backups).font(.subheadline).foregroundStyle(SecretsBadge.quietText)
+              }
+            } icon: {
+              Image(systemName: "externaldrive.badge.timemachine")
+            }
+          }
+        }
         NavigationLink(value: SettingsPage.devices) { Label("Devices", systemImage: "iphone.and.arrow.forward") }
         NavigationLink(value: SettingsPage.updates) { Label("Updates", systemImage: "arrow.down.circle") }
       }
@@ -48,6 +63,9 @@ struct SettingsScreen: View {
       do { _ = try await store.backend.secretsOverview(); secretsShown = true }
       catch { secretsShown = SecretsProblem(error) != .unavailable }
     }
+    .task(id: store.session.token) {
+      backups = (try? await store.backend.connections().extensions?.backup).map { BackupPage.banner($0).short }
+    }
     .navigationDestination(for: SettingsPage.self) { page in
       switch page {
       case .connections:
@@ -61,6 +79,8 @@ struct SettingsScreen: View {
       // feature: settings.secrets, secrets.payments
       case .secrets:
         SecretsSettings(backend: store.backend).id(store.session.token)
+      case .backups:
+        BackupsSettings(backend: store.backend).navigationTitle("Backups").navigationBarTitleDisplayMode(.inline)
       case .devices:
         DevicesScreen(backend: store.backend)
       // feature: updates
@@ -74,7 +94,7 @@ struct SettingsScreen: View {
   }
 }
 
-enum SettingsPage: Hashable { case connections, secrets, devices, updates }
+enum SettingsPage: Hashable { case connections, secrets, backups, devices, updates }
 
 /// A suslik://settings/<page> link, read as the Mac's SettingsTab(page:) reads it: the page the iPhone has, the
 /// connection to show for ext-<id>, connector-<id> and connections-<id>, and the Secrets page or key for secrets-<page>
@@ -87,6 +107,7 @@ struct SettingsRequest: Hashable {
     case let p? where p.hasPrefix("ext-") || p.hasPrefix("connector-") || p.hasPrefix("connections-"): .connections
     case let p? where p.hasPrefix("secrets") || p.hasPrefix("secure"): .secrets
     case "devices": .devices
+    case "backups": .backups
     case "updates": .updates
     default: nil
     }

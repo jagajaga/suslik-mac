@@ -203,6 +203,22 @@ public enum When {
     relative(Date(timeIntervalSince1970: t), now: now, locale: locale)
   }
 
+  /// A short age: "just now", "5 min ago", "5 h ago", "3 days ago" (a time ahead, a clock off by a little: "just now").
+  public static func ago(_ d: Date, now: Date = Date()) -> String {
+    let s = max(0, Int(now.timeIntervalSince(d)))
+    if s < 60 { return String(localized: "just now") }
+    if s < 3600 { return String(localized: "\(s / 60) min ago") }
+    if s < 86_400 { return String(localized: "\(s / 3600) h ago") }
+    return String(localized: "\(s / 86_400) days ago")
+  }
+
+  /// A moment with its age, the Backups page's (the same as the Android app's): "04:41 · 5 h ago" today,
+  /// "28 Nov, 04:41 · 7 days ago" this year, "3 Jan 2025 · 340 days ago" before (`moment`, then `ago`).
+  public static func withAge(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                             locale: Locale = .autoupdatingCurrent) -> String {
+    "\(moment(d, now: now, calendar: calendar, locale: locale)) · \(ago(d, now: now))"
+  }
+
   /// How many of the reader's days ago a day or a time the server sends was: "today", "yesterday", "8 days ago"
   /// (counted in his calendar days, not in 24-hour spans); nil when it is not one.
   public static func daysAgo(_ iso: String, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String? {

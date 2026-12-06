@@ -444,13 +444,7 @@ public struct Extensions: Hashable, Sendable {
     }
   }
 
-  /// The Backups page's summary.
-  public struct BackupSummary: Hashable, Sendable {
-    public var keyExported: Bool
-    public var offServer: Bool
-    public var last: Extension.AtOk?
-    public init(keyExported: Bool, offServer: Bool, last: Extension.AtOk?) { self.keyExported = keyExported; self.offServer = offServer; self.last = last }
-  }
+  // The Backups page's summary: Extensions.BackupSummary, in BackupSummary.swift (feature: settings.backups).
 
   public var extensions: [Extension]
   public var accounts: [Account]
@@ -485,7 +479,7 @@ public struct Extensions: Hashable, Sendable {
                              state: .of(d["state"].v as? String))
         }
       },
-      backup: b.v is [String: Any] ? BackupSummary(keyExported: b["keyExported"].bool ?? false, offServer: b["offServer"].bool ?? false, last: Extension.AtOk(b["last"])) : nil,
+      backup: BackupSummary(b),
       isBundled: bundled)
   }
 

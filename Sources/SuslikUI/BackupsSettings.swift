@@ -1,0 +1,335 @@
+import SwiftUI
+import SuslikKit
+
+// feature: settings.backups
+/// Settings ▸ Backups (the Mac's tab, the iPhone's page): the banner, the last backup and restore test, where backups
+/// go, Back up now and the backup key, all from the server's summary through BackupPage (SuslikKit), in the same words
+/// as the Android app. The key opens in KeyPanel, the one key sheet.
+///
+/// Built from the shared pieces of Settings (the standard grouped Form, SecretsBadge states), as Settings ▸ Updates is.
+public struct BackupsSettings: View {
+  @State private var model: BackupsModel
+  @State private var keyOpen = false
+  let demo: Bool
+  /// The captures: the next page opened shows the key sheet at once (the demo's invented key).
+  @MainActor public static var openKeyFirst = false
+
+  public init(backend: Backend) {
+    _model = State(initialValue: BackupsModel(backend: backend))
+    demo = backend is DemoBackend
+  }
+
+  /// For pictures and tests: a model already read.
+  init(model: BackupsModel, keyOpen: Bool = false) {
+    _model = State(initialValue: model)
+    _keyOpen = State(initialValue: keyOpen)
+    demo = model.backend is DemoBackend
+  }
+
+  public var body: some View {
+    let page = model.page
+    Form {
+      if !model.loaded {
+        Section { HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(SecretsBadge.quietText) } }
+      } else if let problem = model.loadProblem, model.summary == nil {
+        Section {
+          HStack {
+            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)
+            Spacer()
+            Button("Try Again") { Task { await model.load() } }
+          }
+        }
+      } else {
+        Section {
+          SecretsBadge(text: page.banner.text, tone: Self.tone(page.banner.tone), probe: "backups banner", wraps: true)
+            .font(.body)
+            .padding(.vertical, 2)
+        }
+        Section("Status") {
+          row(page.lastBackup)
+          if let r = page.running { row(r) }
+          row(page.restoreTest)
+          if let p = page.proven {
+            Text(p).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+        Section("Where backups go") {
+          row(page.mainCopy)
+          row(page.secondCopy)
+        }
+        if let b = page.backUpNow { backUpNow(b) }
+        if let k = page.key { key(k) }
+      }
+    }
+    .formStyle(.grouped)
+    // Read now, then again while a backup runs (its result shows when it is recorded), and now and then otherwise.
+    .task {
+      await model.load()
+      if Self.openKeyFirst && demo {
+        Self.openKeyFirst = false
+        // After the page's push has settled: a sheet asked for during it is dropped.
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        keyOpen = true
+      }
+      while !Task.isCancelled {
+        try? await Task.sleep(nanoseconds: UInt64((model.summary?.running != nil ? 10 : 60) * 1_000_000_000))
+        guard !Task.isCancelled else { return }
+        await model.load()
+      }
+    }
+    .sheet(isPresented: $keyOpen, onDismiss: { Task { await model.load() } }) {
+      KeyPanel(spec: .backup, backend: model.backend, demo: demo) { keyOpen = false }
+    }
+  }
+
+  private func row(_ l: BackupPage.Line) -> some View {
+    LabeledContent {
+      VStack(alignment: .trailing, spacing: 2) {
+        Text(l.value).foregroundStyle(Self.color(l.tone)).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+        if let d = l.detail {
+          Text(d).font(.callout).foregroundStyle(Self.color(l.tone == .good ? .quiet : l.tone)).multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    } label: {
+      Text(l.title)
+    }
+  }
+
+  @ViewBuilder private func backUpNow(_ b: BackupPage.BackUpNow) -> some View {
+    Section {
+      HStack(spacing: 10) {
+        Button("Back up now") { Task { await model.backUpNow() } }
+          .disabled(!b.enabled || model.starting)
+        if model.starting { ProgressView().controlSize(.small) }
+      }
+      if let a = model.answer {
+        Text(a.text).font(.callout).foregroundStyle(a.ok ? SecretsBadge.quietText : SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true)
+      } else if let why = b.why {
+        Text(why).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+      }
+    } footer: {
+      Text(b.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  @ViewBuilder private func key(_ k: BackupPage.Key) -> some View {
+    Section {
+      LabeledContent {
+        Text(k.status).foregroundStyle(Self.color(k.tone)).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+      } label: {
+        Text("Backup key")
+      }
+      if let p = k.problem {
+        Text(p).font(.callout).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true)
+      }
+      if let title = k.button {
+        Button(title) { keyOpen = true }
+      }
+    } header: {
+      Text("Backup key")
+    } footer: {
+      Text(BackupPage.keyNote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  static func tone(_ t: BackupPage.Tone) -> SecretsBadge.Tone {
+    switch t {
+    case .good: .good
+    case .warn: .warn
+    case .bad: .bad
+    case .quiet: .off
+    }
+  }
+
+  static func color(_ t: BackupPage.Tone) -> Color {
+    switch t {
+    case .good, .quiet: SecretsBadge.quietText
+    case .warn: SecretsBadge.warnText
+    case .bad: SecretsBadge.badText
+    }
+  }
+}
+
+/// The one key sheet (a key shown once, then confirmed): its title, its two signed changes and its words come from a
+/// KeySheetSpec, so the backup key's and, later, the vault key's are the same sheet.
+///
+/// The key is drawn in a monospaced grid of numbered groups of 8, never selectable, and protected from capture: on the
+/// Mac the sheet's own window is left out of screenshots, recordings and screen sharing (NoCaptureWindow); on the
+/// iPhone it is blanked while the screen is captured, hidden after a screenshot, and blurred in the app switcher. It
+/// lives in the flow only while shown: never in saved or restored state, never logged.
+public struct KeyPanel: View {
+  @State private var flow: KeySheetFlow
+  let close: () -> Void
+  @State private var typed: [Int: String] = [:]
+  @State private var code = ""
+  @Environment(\.scenePhase) private var phase
+  #if os(iOS)
+  @Environment(\.isSceneCaptured) private var captured
+  #endif
+
+  public init(spec: KeySheetSpec, backend: SectionsBackend, demo: Bool, close: @escaping () -> Void) {
+    let secrets = SecretsModel(backend: backend, signer: demo ? DemoSigner.shared : MacKeySigner())
+    _flow = State(initialValue: KeySheetFlow(spec: spec, secrets: secrets, demoSetUpCode: demo ? DemoSecrets.code : nil))
+    self.close = close
+  }
+
+  /// For pictures and tests: a flow already at its step.
+  init(flow: KeySheetFlow, close: @escaping () -> Void = {}) {
+    _flow = State(initialValue: flow)
+    self.close = close
+  }
+
+  public var body: some View {
+    sheet
+      #if os(macOS)
+      .background(NoCaptureWindow())
+      #else
+      .onReceive(NotificationCenter.default.publisher(for: ScreenshotNotice.name)) { _ in flow.screenshotTaken() }
+      #endif
+      .task { if flow.step == .asking && flow.key == nil && !flow.working && flow.problem == nil { await flow.start() } }
+      // Closing drops the key and what was typed.
+      .onDisappear { flow.close(); typed = [:]; code = "" }
+  }
+
+  @ViewBuilder private var sheet: some View {
+    switch flow.step {
+    case .asking:
+      SecretsSheet(title: flow.spec.title, width: 520, action: flow.problem == nil ? nil : String(localized: "Try Again"),
+                   canAct: !flow.working, act: retry, closeTitle: String(localized: "Cancel"), close: finish) {
+        if let p = flow.problem {
+          Text(p).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+        } else {
+          HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Waiting for your server…").foregroundStyle(SecretsBadge.quietText) }
+            .font(.callout)
+        }
+      }
+    case .setUp:
+      SecretsSheet(title: flow.spec.title, width: 520, action: String(localized: "Set Up"),
+                   canAct: code.filter(\.isNumber).count == 6 && !flow.working, act: setUp, close: finish) {
+        MacSetUpStep(intro: Self.setUpIntro, code: $code, working: flow.working, problem: flow.problem)
+      }
+    case .showing:
+      SecretsSheet(title: flow.spec.title, width: 520, action: String(localized: "I've saved it"), canAct: true, act: saved,
+                   close: finish, back: copyButton) {
+        Text(flow.spec.intro).fixedSize(horizontal: false, vertical: true).contrastProbe("key intro")
+        if flow.hiddenAfterScreenshot {
+          Label("Hidden because a screenshot was taken", systemImage: "eye.slash").foregroundStyle(SecretsBadge.warnText)
+            .fixedSize(horizontal: false, vertical: true)
+        } else if let k = flow.key {
+          KeyGrid(groups: k.groups, hidden: hidden)
+        }
+        if flow.copied {
+          Text("Copied. The clipboard is cleared in 1 minute.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    case .confirming:
+      SecretsSheet(title: flow.spec.title, width: 520, action: String(localized: "Confirm"), canAct: canConfirm, act: confirm, close: finish) {
+        Text(KeyText.ask(flow.asked)).fixedSize(horizontal: false, vertical: true).contrastProbe("key ask")
+        ForEach(flow.asked, id: \.self) { n in
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Group \(n)").font(.callout).foregroundStyle(SecretsBadge.quietText)
+            TextField(text: Binding(get: { typed[n] ?? "" }, set: { typed[n] = $0 }), prompt: Text(verbatim: "")) { Text("Group \(n)") }
+              .textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+              #if os(iOS)
+              .textInputAutocapitalization(.never)
+              #endif
+          }
+        }
+        if flow.working { ProgressView().controlSize(.small) }
+        if let p = flow.problem {
+          Text(p).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    case .confirmed:
+      SecretsSheet(title: flow.spec.title, width: 520, close: finish) {
+        SecretsBadge(text: String(localized: "Confirmed."), tone: .good, probe: "key confirmed")
+      }
+    }
+  }
+
+  /// The key is not drawn: the screen is being captured (iPhone), or the app is not in front (its app-switcher
+  /// picture).
+  private var hidden: Bool {
+    #if os(iOS)
+    captured || phase != .active
+    #else
+    false
+    #endif
+  }
+
+  private var canConfirm: Bool {
+    !flow.working && flow.asked.allSatisfy { !(typed[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+  }
+
+  static var setUpIntro: String {
+    #if os(macOS)
+    String(localized: "Showing the key needs a Mac you set up. Set this one up once: type the 6-digit code from your authenticator app.")
+    #else
+    String(localized: "Showing the key needs an iPhone you set up. Set this one up once: type the 6-digit code from your authenticator app.")
+    #endif
+  }
+
+  /// Copy, while the key is on screen.
+  private var copyButton: (String, () -> Void)? {
+    guard flow.key != nil else { return nil }
+    return (String(localized: "Copy"), copy)
+  }
+
+  private func retry() { Task { await flow.start() } }
+
+  private func copy() {
+    guard let k = flow.key else { return }
+    KeyGuard.copy(k.groups.joined())
+    flow.copied = true
+  }
+
+  private func saved() {
+    typed = [:]
+    flow.saved()
+  }
+
+  private func confirm() {
+    let answers = typed
+    Task { await flow.confirm(answers) }
+  }
+
+  private func setUp() {
+    let c = code.filter(\.isNumber)
+    code = ""
+    Task { await flow.setUp(code: c, name: Platform.deviceName) }
+  }
+
+  private func finish() {
+    flow.close()
+    typed = [:]
+    close()
+  }
+}
+
+/// The key in numbered groups of 8, monospaced, in as many columns as fit. Not selectable: copying is the sheet's Copy,
+/// which keeps it off other devices and clears it.
+struct KeyGrid: View {
+  let groups: [String]
+  /// Blanked (screen captured, app switcher): the groups' places stay, their characters are not drawn.
+  let hidden: Bool
+
+  var body: some View {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 10) {
+      ForEach(Array(groups.enumerated()), id: \.offset) { i, g in
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(verbatim: "\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(SecretsBadge.quietText).frame(minWidth: 14, alignment: .trailing)
+          Text(verbatim: hidden ? String(repeating: "•", count: g.count) : g).font(.system(.title3, design: .monospaced))
+            .lineLimit(1).fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.5)))
+    .blur(radius: hidden ? 8 : 0)
+    .privacySensitive()
+  }
+}

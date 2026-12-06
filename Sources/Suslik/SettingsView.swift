@@ -61,6 +61,17 @@ struct SettingsView: View {
             .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
           }
         }
+        // feature: settings.backups
+        // The owner's, on a server with the connector (as Connections); its banner is the page's first line.
+        if !connectionsHidden {
+          Tab("Backups", systemImage: "externaldrive.badge.timemachine", value: SettingsTab.backups) {
+            Group {
+              if let backend = model.store?.backend { BackupsSettings(backend: backend).id(model.store?.session.token) }
+              else { Form { Text("Not signed in.").foregroundStyle(.secondary) }.formStyle(.grouped) }
+            }
+            .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
+          }
+        }
       }
       // feature: local_mcp.host
       Tab("Tools", systemImage: "wrench.and.screwdriver", value: SettingsTab.tools) {
@@ -97,7 +108,7 @@ struct SettingsView: View {
       guard let backend = model.store?.backend else { connectionsHidden = true; return }
       do { _ = try await backend.connections(); connectionsHidden = false }
       catch { connectionsHidden = ConnectProblem(error) == .unavailable }
-      if connectionsHidden && router.tab == .connections { router.tab = .account }
+      if connectionsHidden && (router.tab == .connections || router.tab == .backups) { router.tab = .account }
     }
     // Removed while its tab was open: the tab is gone, General is shown.
     .onChange(of: localInstalled) { _, on in if !on && router.tab == .thisMac { router.tab = .general } }

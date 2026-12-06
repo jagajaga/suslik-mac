@@ -154,7 +154,8 @@ struct DemoExtensions: Sendable {
       "destinations": (cat?.destinations ?? []).map { d -> [String: Any] in
         ["id": d.id, "title": d.title, "blurb": d.blurb, "icon": Self.json(d.icon), "state": d.state.rawValue]
       },
-      "backup": ["keyExported": false, "offServer": false, "last": NSNull()] as [String: Any],
+      // Settings ▸ Backups' summary (DemoConnections' list puts the demo's own state here).
+      "backup": DemoBackups().summary(Date().timeIntervalSince1970),
     ]
   }
 

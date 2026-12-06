@@ -108,5 +108,5 @@
   "destinations": [
     {"id": "disk", "title": "This server's disk", "blurb": "A copy on the server itself.", "icon": {"sf": "internaldrive", "material": "hard_drive"}, "state": "off"}
   ],
-  "backup": {"keyExported": true, "offServer": false, "last": {"at": 1764303000, "ok": true}}
+  "backup": {"keyExported": false, "offServer": true, "last": {"at": 1764303000, "ok": true, "result": "ok"}, "verified": {"at": 1764304200, "snapshotAt": "2025-11-28T04:10:00Z"}, "problem": null, "vaultKey": {"state": "ok", "lostAt": null, "inBackup": true, "exported": false}, "restore": {"at": 1764304200, "ok": true}, "mirror": null, "running": null, "canBackUpNow": true, "backUpNowAfter": null, "canConfirmKey": true, "keyProblem": null, "keyConfirmed": false, "keyConfirmedAt": null}
 }

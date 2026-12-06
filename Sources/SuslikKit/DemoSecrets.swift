@@ -51,6 +51,8 @@ public struct DemoSecrets: @unchecked Sendable {
   var googleClient: (path: String, type: String)?
   /// A signed `connector.*` change it took, for the demo's connectors to apply (DemoMore.apply): its id, op and args.
   var connectorChange: (id: String, op: String, args: [String: Any], secret: String?)?
+  /// A backup key change just taken, for the demo's backups to apply (DemoBackups.swift): its id, op and the groups typed.
+  var keyChange: (id: String, op: String, secret: String?)?
   var moduleKeys: Set<String> = []
 
   init(now: TimeInterval = Date().timeIntervalSince1970) {
@@ -266,6 +268,9 @@ public struct DemoSecrets: @unchecked Sendable {
       let hash = args["secretHash"] as? String
       let bad = args["secret"] != nil || (secret == nil) != (hash == nil) || secret.map { s in SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() != hash } == true
       if bad { throw err(400, "bad_secret", "The token does not match the hash that was signed") }
+    } else if op == "backup.key.export" || op == "backup.key.confirm" {
+      // No arguments; the groups typed back come beside the payload (confirm only).
+      guard args.isEmpty, (op == "backup.key.confirm") == (secret != nil) else { throw err(400, "bad_request", "The backup key's changes have no arguments") }
     } else if secret != nil {
       throw err(400, "bad_secret", "Only a connector's approval carries a token")
     }
@@ -314,6 +319,10 @@ public struct DemoSecrets: @unchecked Sendable {
       guard let i = keys.firstIndex(where: { $0.key == k }) else { return done(false, "no such key") }
       keys[i].set = false; keys[i].last4 = nil; keys[i].changedAt = at; keys[i].changedBy = "app:Mac"
       return done(true, "Cleared.", apply: [k])
+    case "backup.key.export", "backup.key.confirm":
+      // Applied by the demo's backups (DemoBackups.swift), which answer with the key or the refusal.
+      keyChange = (id, op, secret)
+      return done(true, "Done.")
     case "connector.approve", "connector.on", "connector.delete":
       // Applied by the demo's connectors (DemoMore.apply), which may still refuse it (an old digest).
       connectorChange = (id, op, args, b["secret"] as? String)
@@ -457,6 +466,7 @@ extension DemoBackend {
         out = (try? JSONSerialization.data(withJSONObject: answer)) ?? out
       }
     }
+    out = applyBackupKeyChange(out)
     if let c = account.secrets.googleClient {
       account.secrets.googleClient = nil
       account.connect.google.path = c.path

@@ -18,7 +18,9 @@ public enum SecretsOps {
                                      "grant.revoke", "card.save", "card.delete", "pay.save", "pay.limits", "pay.on", "pay.off",
                                      "approval.approve", "approval.always", "approval.deny", "selfadmin.lock", "selfadmin.unlock",
                                      // His own connectors (spec §5): approve a proposal, turn one on again, delete one.
-                                     "connector.approve", "connector.on", "connector.delete"]
+                                     "connector.approve", "connector.on", "connector.delete",
+                                     // Settings ▸ Backups: the backup key shown once to this device, then confirmed by typing groups of it.
+                                     "backup.key.export", "backup.key.confirm"]
 
   public static func needsSignature(_ op: String) -> Bool { !unsigned.contains(op) }
 
@@ -593,6 +595,15 @@ public extension SectionsBackend {
     try ChangeState.parse(try await sectionsData("GET", "api/v1/secrets/changes/\(Self.hexId(id))", query: [], body: nil))
   }
 
+  /// A change whose answer may carry a key (`backup.key.export`): the answer, and its `key` apart from it, so the key
+  /// never sits in a `ChangeState` (a status, a log line). [poll]: the change's id to read again; else [body] is sent.
+  func secretsKeyAnswer(sending body: [String: Any]? = nil, poll id: String? = nil) async throws -> (ChangeState, String?) {
+    let d = if let id { try await sectionsData("GET", "api/v1/secrets/changes/\(Self.hexId(id))", query: [], body: nil) }
+            else { try await sectionsData("POST", "api/v1/secrets/changes", query: [], body: JSONBody.data(body ?? [:])) }
+    let a = try ChangeState.parse(d)
+    return (a, a.waiting || !a.ok ? nil : (try? J.parse(d))?["key"].str)
+  }
+
   /// Ids only ever go into a path as hex.
   private static func hexId(_ id: String) -> String { String(id.lowercased().unicodeScalars.filter { CharacterSet(charactersIn: "0123456789abcdef").contains($0) }.map(Character.init)) }
 }
@@ -767,13 +778,26 @@ public final class SecretsModel {
   /// changes, its apply followed. A refused confirmation (`step_up_expired`, `replayed`) is built and confirmed once
   /// more. Nothing of the change is kept: not the payload, not its arguments.
   @discardableResult
-  public func send(_ change: SecretChange) async -> Outcome {
-    guard !busy else { return .refused }
+  public func send(_ change: SecretChange) async -> Outcome { await exchange(change, keyed: false).0 }
+
+  /// `backup.key.export` (or another key's export): sent as `send` sends a change, and the key its answer carries for
+  /// this device, apart from the status (whose words are the server's sentence, never the key). Nothing here keeps it:
+  /// the caller shows it and drops it.
+  public func exportKey(_ change: SecretChange) async -> (Outcome, String?) { await exchange(change, keyed: true) }
+
+  /// The key comes back only with a change the server took.
+  private func exchange(_ change: SecretChange, keyed: Bool) async -> (Outcome, String?) {
+    let (outcome, key) = await exchangeOnce(change, keyed: keyed)
+    return (outcome, outcome == .done ? key : nil)
+  }
+
+  private func exchangeOnce(_ change: SecretChange, keyed: Bool) async -> (Outcome, String?) {
+    guard !busy else { return (.refused, nil) }
     if waitSeconds > 0 {
       status = Status(op: change.op, ok: false, message: String(localized: "Too many changes; try again in \(waitSeconds) s."), working: false)
-      return .refused
+      return (.refused, nil)
     }
-    guard let overview else { return .refused }
+    guard let overview else { return (.refused, nil) }
     busy = true
     defer { busy = false }
     let signed = change.op == "device.enroll" || !overview.unsigned.contains(change.op)
@@ -785,7 +809,7 @@ public final class SecretsModel {
       let first = String(localized: "Set up this iPhone first, with your authenticator code.")
       #endif
       status = Status(op: change.op, ok: false, message: first, working: false)
-      return .refused
+      return (.refused, nil)
     }
     status = Status(op: change.op, ok: true, message: String(localized: "Sending…"), working: true)
     for attempt in 0..<2 {
@@ -799,17 +823,24 @@ public final class SecretsModel {
         if signed {
           guard let s = try await signer.sign(payload, reason: change.reason) else {
             status = Status(op: change.op, ok: false, message: String(localized: "Not changed: it was not confirmed."), working: false)
-            return .cancelled
+            return (.cancelled, nil)
           }
           sig = s
         }
-        var answer = try await backend.secretsChange(payload: payload, key: key, sig: sig, secret: change.secret)
+        var answer: ChangeState, shown: String?
+        if keyed {
+          var body: [String: Any] = ["payload": payload, "key": key]
+          if let sig { body["sig"] = sig }
+          (answer, shown) = try await backend.secretsKeyAnswer(sending: body)
+        } else {
+          answer = try await backend.secretsChange(payload: payload, key: key, sig: sig, secret: change.secret)
+        }
         let started = now()
         while answer.waiting && now().timeIntervalSince(started) < pollFor {
           try await Task.sleep(nanoseconds: UInt64(pollEvery * 1_000_000_000))
-          answer = try await backend.secretsChangeState(id: id)
+          if keyed { (answer, shown) = try await backend.secretsKeyAnswer(poll: id) } else { answer = try await backend.secretsChangeState(id: id) }
         }
-        return await finish(change, answer)
+        return (await finish(change, answer), shown)
       } catch {
         let p = SecretsProblem(error)
         if case .confirmAgain = p, attempt == 0 { continue }
@@ -818,10 +849,10 @@ public final class SecretsModel {
         var code = ""
         if case .stale = p { code = "stale" }
         status = Status(op: change.op, ok: false, message: p.message, working: false, code: code)
-        return .refused
+        return (.refused, nil)
       }
     }
-    return .refused
+    return (.refused, nil)
   }
 
   /// A refused change's words: the ones that mean "sign again" are this app's own, the rest the server's.

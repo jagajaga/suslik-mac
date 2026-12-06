@@ -3,6 +3,7 @@ import SwiftUI
 import AppKit
 #else
 import UIKit
+import UniformTypeIdentifiers
 #endif
 
 // The few places the two apps differ under a shared screen: opening a link, the device's name, colours that follow the
@@ -336,5 +337,74 @@ struct TightLabel: LabelStyle {
   func makeBody(configuration: Configuration) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 5) { configuration.icon; configuration.title }
   }
+}
+#endif
+
+// MARK: - A key on screen (feature: settings.backups)
+
+/// What protects a key while it is on screen and on the clipboard (the Backups page's key sheet): the only place the
+/// key sheet touches AppKit or UIKit.
+public enum KeyGuard {
+  /// How long a copied key stays on the clipboard.
+  public static let clipboardSeconds: TimeInterval = 60
+
+  #if os(macOS)
+  /// The pasteboard types a copied key carries besides its text: concealed and transient (nspasteboard.org), so
+  /// clipboard managers neither show nor keep it.
+  public static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+  public static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
+  /// [text] on this Mac's pasteboard only (never Universal Clipboard), marked concealed and transient, and cleared after
+  /// a minute when nothing else was copied since.
+  @MainActor public static func copy(_ text: String, to pb: NSPasteboard = .general) {
+    pb.prepareForNewContents(with: .currentHostOnly)
+    pb.writeObjects([item(text)])
+    let ours = pb.changeCount
+    DispatchQueue.main.asyncAfter(deadline: .now() + clipboardSeconds) {
+      if pb.changeCount == ours { pb.clearContents() }
+    }
+  }
+
+  /// What goes on the pasteboard: the text, marked concealed and transient.
+  static func item(_ text: String) -> NSPasteboardItem {
+    let item = NSPasteboardItem()
+    item.setString(text, forType: .string)
+    item.setString("", forType: concealed)
+    item.setString("", forType: transient)
+    return item
+  }
+  #else
+  /// The options a copied key is put on the pasteboard with: this iPhone only (never Universal Clipboard), gone after
+  /// a minute.
+  public static func copyOptions(now: Date = Date()) -> [UIPasteboard.OptionsKey: Any] {
+    [.localOnly: true, .expirationDate: now.addingTimeInterval(clipboardSeconds)]
+  }
+
+  @MainActor public static func copy(_ text: String) {
+    UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]], options: copyOptions())
+  }
+  #endif
+}
+
+#if os(macOS)
+/// Put in a view, it keeps the window that shows it out of screenshots, screen recording and screen sharing
+/// (`sharingType = .none`): the key sheet's own window.
+public struct NoCaptureWindow: NSViewRepresentable {
+  public init() {}
+  public func makeNSView(context: Context) -> NSView { Marker() }
+  public func updateNSView(_ v: NSView, context: Context) { v.window?.sharingType = .none }
+
+  final class Marker: NSView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      window?.sharingType = .none
+    }
+  }
+}
+#else
+/// The iPhone has no way to leave a view out of a screenshot: the sheet blanks the key while the screen is captured
+/// (SwiftUI's `isSceneCaptured`) and hides it after a screenshot (this notification).
+public enum ScreenshotNotice {
+  public static let name = UIApplication.userDidTakeScreenshotNotification
 }
 #endif

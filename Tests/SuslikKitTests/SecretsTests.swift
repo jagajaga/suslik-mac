@@ -25,6 +25,8 @@ final class TestSigner: SecretsSigner, @unchecked Sendable {
 final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
   var overview: SecretsOverview
   var sent: [(payload: String, key: String, sig: String?)] = []
+  /// What each change carried beside its payload (`secret`), nil for none.
+  var secrets: [String?] = []
   var answers: [Result<Data, GatewayError>] = []
   var states: [Data] = []
   init(overview: SecretsOverview) { self.overview = overview }
@@ -35,6 +37,7 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     case ("POST", "api/v1/secrets/changes"):
       let b = try #require(try JSONSerialization.jsonObject(with: body ?? Data()) as? [String: Any])
       sent.append((b["payload"] as? String ?? "", b["key"] as? String ?? "", b["sig"] as? String))
+      secrets.append(b["secret"] as? String)
       return try (answers.isEmpty ? .success(Data(#"{"id":"x","state":"done","ok":true,"message":"Done."}"#.utf8)) : answers.removeFirst()).get()
     case ("GET", _) where path.hasPrefix("api/v1/secrets/changes/"):
       return states.isEmpty ? Data(#"{"id":"x","state":"done","ok":true,"message":"Done.","apply":{"state":"applied","keys":[],"message":"applied"}}"#.utf8) : states.removeFirst()
@@ -117,7 +120,7 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     #expect(SecretsOps.newNonce().range(of: "^[A-Za-z0-9_-]{24}$", options: .regularExpression) != nil)
     #expect(Set((0..<50).map { _ in SecretsOps.newNonce() }).count == 50)
     #expect(SecretsOps.unsigned == ["pay.off", "approval.deny", "selfadmin.lock"])
-    #expect(SecretsOps.all.count == 22)
+    #expect(SecretsOps.all.count == 24 && SecretsOps.all.suffix(2) == ["backup.key.export", "backup.key.confirm"])
   }
 }
 

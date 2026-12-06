@@ -68,6 +68,8 @@ public struct DemoConnections: Sendable {
   var ext = DemoExtensions()
   /// The guided Google setup's own state (DemoGoogleSetup).
   var google = DemoGoogleSetup()
+  /// Settings ▸ Backups (DemoBackups.swift): the summary and Back up now.
+  var backups = DemoBackups()
   /// The switch running now and when it is over.
   var busy: (id: String, message: String, at: TimeInterval, until: TimeInterval)?
 
@@ -151,6 +153,7 @@ public struct DemoConnections: Sendable {
       return json(try more.handle(method, rest, query: query, body: b, missing: missing, now: t))
     }
     if rest.count == 2, rest[0] == "google", let d = try googleSetupRoute(method, rest[1], missing, t) { return d }
+    if method == "POST", rest == ["backup", "now"] { return json(try backups.backUpNow(t)) }
     if method == "POST", rest.count == 2, rest[1] == "restart" { return json(try more.restart(rest[0])) }
     switch (method, rest.count, rest.first) {
     case ("GET", 0, _): return json(list(missing, t))
@@ -299,7 +302,10 @@ public struct DemoConnections: Sendable {
       "busy": busy.map { ["id": $0.id, "message": $0.message, "at": $0.at] as [String: Any] } as Any? ?? NSNull(),
     ]
     if more.on { out["more"] = more.list(missing) }
-    if ext.on { out.merge(ext.overview(missing)) { _, b in b } }
+    if ext.on {
+      out.merge(ext.overview(missing)) { _, b in b }
+      out["backup"] = backups.summary(t)
+    }
     return out
   }
 

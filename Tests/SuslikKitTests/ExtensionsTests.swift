@@ -76,7 +76,10 @@ import Testing
 
     #expect(x.accounts == [Extensions.Account(id: "example-cloud", title: "Example cloud", state: .connected, labels: ["work"], extensions: ["example-mail"])])
     #expect(x.destinations.count == 1 && x.destinations[0].icon?.material == "hard_drive" && x.destinations[0].state == .off)
-    #expect(x.backup == Extensions.BackupSummary(keyExported: true, offServer: false, last: .init(at: 1_764_303_000, ok: true)))
+    #expect(x.backup == Extensions.BackupSummary(offServer: true, last: .init(at: 1_764_303_000, ok: true), lastResult: .ok,
+                                                 verified: .init(at: 1_764_304_200, snapshotAt: "2025-11-28T04:10:00Z"), problem: nil,
+                                                 vaultKey: .init(state: .ok, inBackup: true), hasPage: true, restore: .init(at: 1_764_304_200, ok: true),
+                                                 canBackUpNow: true, canConfirmKey: true))
     #expect(x.moving, "a sign-in waits")
   }
 

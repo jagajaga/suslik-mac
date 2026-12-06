@@ -41,7 +41,10 @@ struct PhoneRoot: View {
     // The captures' Settings ▸ Updates (feature: updates): "updates" an update waiting, "updates-dev" a development
     // build with what changed day by day (the page is opened by the task below, once the demo is in that state).
     let updates = screen == "updates" || screen == "updates-dev"
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+    // The captures' Settings ▸ Backups (feature: settings.backups): "backups-<state>" the page in a demo state
+    // (DemoBackupState), "backups-key" with the key sheet open on the demo's invented key.
+    let backups = screen.hasPrefix("backups")
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen == "memory-source" ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
@@ -168,6 +171,12 @@ struct PhoneRoot: View {
       if PhoneLaunch.current.screen == "memory-source" {
         await (store.backend as? DemoBackend)?.showSourceAction("garmin", "feed-now", "done")
         menuPath.append(MemorySourceRoute(id: "garmin"))
+      }
+      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("backups") {
+        let state = screen == "backups-key" ? DemoBackupState.keyNotConfirmed : DemoBackupState(rawValue: String(screen.dropFirst("backups-".count))) ?? .working
+        await (store.backend as? DemoBackend)?.demoBackups(state)
+        BackupsSettings.openKeyFirst = screen == "backups-key"
+        menuPath.append(SettingsPage.backups)
       }
       if let screen = PhoneLaunch.current.screen, screen == "updates" || screen == "updates-dev" {
         await (store.backend as? DemoBackend)?.demoUpdates(upToDate: false, development: screen == "updates-dev")
