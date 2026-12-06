@@ -46,12 +46,17 @@ struct RootView: View {
   /// What the inspector shows and the chat it was opened beside (another chat gets what is its own: `carried(to:)`).
   @State private var inspectorBeside: (target: InspectorTarget, chat: Int64)?
   @Environment(\.openWindow) private var openWindow
+  /// What was asked for from outside this window, until a window takes it. feature: deeplinks
+  private let requests: ShowRequests
+  /// Whether this view's window is there (a closed one takes no request).
+  @State private var presence = WindowPresence()
 
-  init(store: Store, signOut: @escaping () -> Void) {
+  init(store: Store, requests: ShowRequests = .shared, signOut: @escaping () -> Void) {
     self.store = store
+    self.requests = requests
     self.signOut = signOut
     _files = State(initialValue: FilesModel(backend: store.backend))
-    _sections = State(initialValue: Sections(store: store))
+    _sections = State(initialValue: Sections(store: store, requests: requests))
     let finder = SearchPaletteModel(backend: store.backend, presentation: .list)
     // The chats here (and the archived ones) at once, in the list's order.
     finder.localChats = { [store] q in LocalChatFind.items(store.chats + store.archived, query: q) }
@@ -131,8 +136,9 @@ struct RootView: View {
       }
     } detail: {
       detail
-        // A change the server refused (put back): said once. feature: offline.cache
-        .overlay(alignment: .bottom) { RefusalNotice(store: store).padding(.bottom, 64).padding(.horizontal, 16) }
+        // One notice at a time: a late answer's "Chat ready · Open" in this window (feature: deeplinks), else a change
+        // the server refused (put back), said once (feature: offline.cache). Inset as the message field is.
+        .overlay(alignment: .bottom) { NoticeSlot(store: store, requests: requests, presence: presence).padding(.bottom, 64).padding(.horizontal, 20) }
         // The list column hidden (a narrow window with the inspector): the indicator at the top of the page instead.
         .freshness(columns == .detailOnly ? onScreen : [], alignment: .top)
         // The system's inspector (Notes, Pages, Xcode), on the detail column itself: it stays put while chats change
@@ -242,26 +248,33 @@ struct RootView: View {
       if let m = n.object as? Message { forwarding = Forwarding(messages: [m]) }
       else if let list = n.object as? [Message], !list.isEmpty { forwarding = Forwarding(messages: list) }
     }
-    .onReceive(NotificationCenter.default.publisher(for: .suslikShareIn)) { n in
-      guard let share = n.object as? SharedIn else { return }
-      Task { if let c = await store.shareIntoNewChat(files: share.files, text: share.text) { place = .all; finder.query = ""; selection = c.id } }
-    }
     .onReceive(NotificationCenter.default.publisher(for: .suslikMerge)) { n in merging = (n.object as? Int64).map { [$0] } ?? [] }
     .onReceive(NotificationCenter.default.publisher(for: .suslikChatFiles)) { n in
       if let id = n.object as? Int64 { showFiles(of: id) }
     }
-    .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in show(n.object as? String ?? "") }
+    // feature: deeplinks
+    // A request from outside the window: the one window it is for takes it, once. A plain post (a link or a menu item
+    // in the window) is shown as before.
+    .onReceive(requests.center.publisher(for: .suslikShow)) { n in
+      if ShowRequests.isRequest(n) { showWaiting() } else { show(n.object as? String ?? "") }
+    }
+    .background(WindowPresenceReader(presence: presence, requests: requests))
+    // Asked for while this window was opening, or before this account's window was made.
+    .onChange(of: requests.waitingNumber, initial: true) { _, _ in showWaiting() }
+    .onChange(of: presence.isThere, initial: true) { _, _ in showWaiting() }
     .onReceive(NotificationCenter.default.publisher(for: .suslikFolder)) { n in
       guard let i = n.object as? Int else { return }
       if i == 0 { place = .all } else if store.folders.indices.contains(i - 1) { place = .folder(store.folders[i - 1].id) }
     }
     .onAppear {
-      if selection == nil { selection = store.chats.first?.id }
+      // What waits for this window comes before its first chat.
+      showWaiting()
+      if selection == nil, !requests.waits(for: store) { selection = store.chats.first?.id }
       MainWindow.open = { openWindow(id: "main") }
     }
     // feature: app.badge
     .onChange(of: store.unreadChats.count, initial: true) { _, n in NSApp.dockTile.badgeLabel = n > 0 ? "\(n)" : nil }
-    .onChange(of: store.chats.first?.id) { _, first in if selection == nil { selection = first } }
+    .onChange(of: store.chats.first?.id) { _, first in if selection == nil, !requests.waits(for: store) { selection = first } }
     // Searching inside a folder (or the Archive): its chats, and their messages, first. feature: search.universal
     .onChange(of: searchScope, initial: true) { _, ids in finder.scope = ids }
     .onChange(of: finder.selected) { _, _ in
@@ -377,6 +390,17 @@ struct RootView: View {
     guard chosen.count > 1, place == .all || place == .archive || place.folderId != nil else { return nil }
     let list = store.chatsListed(in: place).filter { chosen.contains($0.id) }
     return list.count > 1 ? list : nil
+  }
+
+  /// Shows the request that waits, if it is for this window. feature: deeplinks
+  private func showWaiting() {
+    guard let r = requests.take(for: presence, of: store) else { return }
+    if let share = r.share {
+      // feature: share_in
+      Task { if let c = await store.shareIntoNewChat(files: share.files, text: share.text) { place = .all; finder.query = ""; selection = c.id } }
+    } else {
+      show(r.target)
+    }
   }
 
   /// "chat:<id>[:<messageId>]", "select:<id>,<id>…", "files", "favourites", "forward:<chatId>" (the chat's last message), "merge",

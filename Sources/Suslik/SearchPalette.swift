@@ -62,6 +62,14 @@ final class SearchPalette {
 
   func close() { panel?.orderOut(nil) }
 
+  /// Another account, or none: the palette and its search were the last one's.
+  func accountChanged() {
+    close()
+    panel?.contentView = nil
+    model = nil
+    store = nil
+  }
+
   /// Screenshot runs: "Show all" on the first group that has more.
   func showAllFirstGroup() {
     guard let model, let g = model.groups.first(where: \.more) else { return }
@@ -104,18 +112,14 @@ final class SearchPalette {
       return
     }
     guard let link else { return }
-    route(link)
+    route(link, from: store)
   }
 
   /// A link the app opens itself: Settings in its window, everything else in the main window.
-  static func route(_ link: SuslikLink) {
+  /// Held until a main window takes it (ShowRequests), in the account of [store] when it is a result's.
+  static func route(_ link: SuslikLink, from store: Store? = nil, requests: ShowRequests = .shared) {
     if case .settings(let page) = link { SettingsRouter.shared.open(page: page); return }
-    let open = MainWindow.isOpen
-    MainWindow.show()
-    let target = link.showTarget
-    // A closed main window opens first: RootView subscribes, then hears it.
-    if open { NotificationCenter.default.post(name: .suslikShow, object: target) }
-    else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NotificationCenter.default.post(name: .suslikShow, object: target) } }
+    requests.ask(link.showTarget, from: store)
   }
 }
 

@@ -144,6 +144,10 @@ public final class Store {
   /// The message shown is read (the notice's close button, or its time is up).
   public func clearError() { lastError = nil }
 
+  /// This store, as no other one ever is (an `ObjectIdentifier` can be reused once a store is freed): the main window's
+  /// identity and the account a request to open something was made in. feature: deeplinks
+  public let instance = UUID()
+
   public init(session: Session, backend: Backend, outbox: Outbox, finishedRuns: FinishedRuns = FinishedRuns(url: nil)) {
     self.session = session
     self.backend = backend

@@ -169,6 +169,14 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures open-notice` (feature: deeplinks): a late answer's notice at the foot of the open chat, in the run's
+      // look, at the run's size and 1600 wide (captureOpenNotice).
+      if LaunchOptions.current.captures == "open-notice" {
+        let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
+        await captureOpenNotice(model: model, window: w, into: dir, look: look, sizes: [size, CGSize(width: 1600, height: size.height)])
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures live`: the live assistant's panel in its own window (captureLive).
       if LaunchOptions.current.captures == "live" {
         w.orderOut(nil)
@@ -429,6 +437,32 @@ enum Screenshots {
   /// Open and Undo, the passport renewal failed with Retry); Retry under way; Undo's question; a combined chat opened
   /// with its bar; the 💶 Finance folder's sheet with Recent; a combine tried offline; and a new chat's continue hint.
   /// Named "9x-tidy-<what>-<width>x<height>.png".
+  /// `--captures open-notice`: chat 101 open, then an answer that came after he typed: another chat ("Trip to Golvik is
+  /// ready · Open"), a long name (whole on one line), a longer one (wrapped to two, then cut), and a link (Open Link).
+  static func captureOpenNotice(model: AppModel, window w: NSWindow, into dir: String, look: String, sizes: [CGSize]) async {
+    guard let store = model.store else { return }
+    let requests = ShowRequests.shared
+    NotificationCenter.default.post(name: .suslikShow, object: "chat:101")
+    for s in sizes {
+      w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      for name in ["chat", "long", "wrap", "link"] {
+        guard let click = requests.click(from: store) else { log("no click"); return }
+        requests.input()
+        switch name {
+        case "chat": requests.answer(click, "chat:102", title: store.chat(102)?.displayTitle ?? "")
+        case "long": requests.answer(click, "chat:109", title: "Supplier shortlist for the harbour office, the spring fair and the new workshop")
+        case "wrap":
+          requests.answer(click, "chat:109", title: "Supplier shortlist for the harbour office, the spring fair, the new workshop, the boat repairs, "
+                            + "the allotment waiting list and every quote we asked for in November and December")
+        default: requests.answer(click, link: "https://docs.example/harbour-plan", title: "docs.example", target: nil) {}
+        }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await capture(to: "\(dir)/90-open-notice-\(name)-\(look)-\(Int(s.width))x\(Int(s.height)).png")
+      }
+    }
+  }
+
   static func captureTidy(model: AppModel, into dir: String, size: CGSize) async {
     let tag = "\(Int(size.width))x\(Int(size.height))"
     func show(_ target: String, _ wait: Double) async {

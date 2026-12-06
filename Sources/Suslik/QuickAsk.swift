@@ -21,15 +21,29 @@ enum MainWindow {
 
   static var isOpen: Bool { !windows.isEmpty }
 
-  static func show() {
+  /// Whether [w] is a main window (the scene's, a test's "main-test", the screenshot runs' own).
+  static func isMain(_ w: NSWindow) -> Bool {
+    w === Screenshots.window || (!(w is NSPanel) && (w.identifier?.rawValue.hasPrefix("main") ?? false))
+  }
+
+  /// The main window he is in: the key one, else the frontmost (NSApp.windows is in no particular order), else a
+  /// minimised one.
+  static var front: NSWindow? {
+    let all = windows.filter { $0 !== Screenshots.window }
+    return all.first { $0.isKeyWindow } ?? NSApp.orderedWindows.first { w in all.contains { $0 === w } } ?? all.first ?? Screenshots.window
+  }
+
+  /// Brings the main window he is in forward; the one it brought, or nil when it opens one.
+  @discardableResult static func show() -> NSWindow? {
     TextDiagnostics.shared.noteAndCheck("main window shown")
     NSApp.activate()
-    if let w = windows.first(where: { $0 !== Screenshots.window }) ?? Screenshots.window {
+    if let w = front {
       if w.isMiniaturized { w.deminiaturize(nil) }
       w.makeKeyAndOrderFront(nil)
-    } else {
-      open?()
+      return w
     }
+    open?()
+    return nil
   }
 }
 
@@ -213,6 +227,9 @@ class QuickAskPanel: NSPanel {
 @MainActor
 final class QuickAsk {
   static let shared = QuickAsk()
+  /// What Open in Suslik asks the main window for (feature: deeplinks).
+  private let requests: ShowRequests
+  init(requests: ShowRequests = .shared) { self.requests = requests }
   /// The panel: a 660-point card with the clear space of its shadow (FloatingCard.space).
   static let size = CGSize(width: 660 + FloatingCard.space.leading + FloatingCard.space.trailing, height: 560)
   private(set) var panel: QuickAskPanel?
@@ -220,6 +237,13 @@ final class QuickAsk {
 
   func toggle(store: Store?) {
     if let p = panel, p.isVisible { p.orderOut(nil) } else { show(store: store) }
+  }
+
+  /// Another account, or none: the question, its answer and its chat were the last one's.
+  func accountChanged() {
+    panel?.orderOut(nil)
+    panel?.contentView = nil
+    panel = nil
   }
 
   /// `ask` (screenshot runs) types and sends a question at once.
@@ -242,7 +266,7 @@ final class QuickAsk {
     }
     guard let p = panel else { return }
     session = UUID()
-    p.contentView = NSHostingView(rootView: QuickAskView(store: store, initial: ask, close: { [weak p] in p?.orderOut(nil) })
+    p.contentView = NSHostingView(rootView: QuickAskView(store: store, requests: requests, initial: ask, close: { [weak p] in p?.orderOut(nil) })
       .id(session)
       .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil))
     if let screen = NSScreen.main?.visibleFrame {
@@ -254,6 +278,7 @@ final class QuickAsk {
 
 struct QuickAskView: View {
   let store: Store
+  var requests: ShowRequests = .shared
   let initial: String?
   let close: () -> Void
   @State private var text = ""
@@ -337,8 +362,8 @@ struct QuickAskView: View {
   private func open() {
     guard let chatId else { return }
     close()
-    MainWindow.show()
-    NotificationCenter.default.post(name: .suslikShow, object: "chat:\(chatId)")
+    // This panel may have outlived its account: then it opens nothing.
+    requests.ask("chat:\(chatId)", from: store)
   }
 }
 
@@ -400,8 +425,7 @@ struct MenuBarContent: View {
 
   private func show(_ target: String?) {
     MainWindow.open = { openWindow(id: "main") }
-    MainWindow.show()
-    if let target { NotificationCenter.default.post(name: .suslikShow, object: target) }
+    if let target { model.requests.ask(target, from: model.store) } else { MainWindow.show() }
   }
 }
 

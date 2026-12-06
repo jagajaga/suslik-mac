@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 import UserNotifications
 import SuslikKit
 @testable import Suslik
@@ -64,5 +66,49 @@ import SuslikKit
     #expect((store.messages[chat.id] ?? []).contains { $0.text == "on my way" })
     #expect((store.messages[chat.id] ?? []).filter { $0.text.trimmingCharacters(in: .whitespaces).isEmpty && $0.role == "user" }.isEmpty)
     #expect(m.chatRequest == nil, "a button does not open the app's chat")
+  }
+
+  // feature: deeplinks
+  /// A change of account drops every place the last one asked to open: pairing from acorn to birch with a chat, a
+  /// note, a person and a Settings page waiting opens none of them in birch (invented servers).
+  @Test func pairingDropsWhatTheLastAccountAskedFor() async throws {
+    let m = PhoneModel()
+    m.persists = false
+    m.backendFor = { _ in DemoBackend(wordDelay: 0) }
+    m.pairer = { link, _ in Session(server: link.server, token: "birch-token", ownerName: "Owner", botName: "Bot") }
+    m.open(Session(server: "https://a.example", token: "acorn-token", ownerName: "Owner", botName: "Bot"), backend: DemoBackend(wordDelay: 0), persist: false)
+    let old = try #require(m.store)
+    m.chatRequest = 104
+    m.noteRequest = NoteRequest(target: .vault("Plans/Trip.md"))
+    m.personRequest = PersonRoute(id: "p_101")
+    m.settingsRequest = SettingsRequest(page: "devices")
+    m.pendingPair = PairLink(string: "suslik://pair?server=https%3A%2F%2Fb.example&code=K7M2QX9P")!
+    await m.confirmPair()
+    let new = try #require(m.store)
+    #expect(new !== old && new.session.server == "https://b.example")
+    #expect(m.chatRequest == nil && m.noteRequest == nil && m.personRequest == nil && m.settingsRequest == nil)
+    // The same account's store kept: what it asked for stays.
+    m.chatRequest = 102
+    m.store = new
+    #expect(m.chatRequest == 102)
+    old.stop(); new.stop()
+  }
+
+  /// A tap made before the app's root exists (it started the app): the root opens its chat when it appears.
+  @Test func aTapBeforeTheRootExistsOpensItsChat() async throws {
+    let m = PhoneModel()
+    m.openDemo()
+    let store = try #require(m.store)
+    defer { store.stop() }
+    for _ in 0..<50 where store.chats.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+    let chat = try #require(store.chats.first)
+    PhonePush.shared.respond(PushInfo(kind: "message", chatId: chat.id, messageId: nil), action: UNNotificationDefaultActionIdentifier, typed: nil)
+    #expect(m.chatRequest == chat.id)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    window.rootViewController = UIHostingController(rootView: PhoneRoot(model: m, store: store).environment(\.backend, store.backend))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    for _ in 0..<50 where m.chatRequest != nil { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(m.chatRequest == nil, "the root never took the tap made before it")
   }
 }

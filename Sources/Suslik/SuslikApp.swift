@@ -49,7 +49,18 @@ struct LaunchOptions {
 final class AppModel {
   /// The one model (the hot key, notifications and the menu bar reach the store through it).
   static weak var shared: AppModel?
-  var store: Store?
+  /// The account signed in. Whatever changes it (sign-in, sign-out, pairing, the demo), all that was the last one's
+  /// goes with it here: what it asked the window to open, the notifications' account, the Ask panel and the search.
+  var store: Store? {
+    didSet {
+      requests.account(is: store)
+      notifier.store = store
+      if store?.instance != oldValue?.instance {
+        quickAsk.accountChanged()
+        SearchPalette.shared.accountChanged()
+      }
+    }
+  }
   var signingIn = false
   var error: String?
   /// A pairing link waiting for the user's yes; every route (suslik:// link, pasted link) ends here and nowhere else. feature: auth.pair
@@ -73,19 +84,39 @@ final class AppModel {
   }
   /// False in tests: nothing reaches the Keychain, the disk or the updater.
   var persists = true
+  /// What the main window is asked to open, the notifications and the Ask panel (tests: their own). feature: deeplinks
+  @ObservationIgnored let requests: ShowRequests
+  @ObservationIgnored let notifier: Notifier
+  @ObservationIgnored let quickAsk: QuickAsk
 
   init() {
+    requests = .shared
+    notifier = .shared
+    quickAsk = .shared
     defer { AppModel.shared = self }
     AppRun.demo = LaunchOptions.current.demo
     if LaunchOptions.current.demo {
       openDemo()
-    } else if let s = SessionStore.load() {
-      open(s, backend: AppModel.gateway(for: s), persistOutbox: true)
+      requests.account(is: store)
+    } else {
+      launch(with: SessionStore.load())
     }
   }
 
+  /// The session this Mac kept, opened as the app starts: what a link or a notification that started the app asked
+  /// for still opens in it. With none, it is signed out, and what is asked for before he signs in is for nobody.
+  func launch(with s: Session?) {
+    if let s { open(s, backend: backendFor(s), persistOutbox: persists) }
+    requests.account(is: store)
+  }
+
   /// Test-only: no session loaded, no demo, no keychain.
-  init(testing: Void) { persists = false }
+  init(testing: Void, requests: ShowRequests = ShowRequests(showWindow: { nil }), notifier: Notifier? = nil, quickAsk: QuickAsk? = nil) {
+    self.requests = requests
+    self.notifier = notifier ?? Notifier(requests: requests)
+    self.quickAsk = quickAsk ?? QuickAsk(requests: requests)
+    persists = false
+  }
 
   // feature: auth.sign_in
   /// The in-process demo is on screen (the sign-in's "Try the Demo", or `--demo`): nothing of it is kept, it signs in
@@ -112,7 +143,6 @@ final class AppModel {
     LocalTools.shared.detach()
     store.stop()
     self.store = nil
-    Notifier.shared.store = nil
     demo = false
     AppRun.demo = LaunchOptions.current.demo
   }
@@ -133,15 +163,18 @@ final class AppModel {
     store.useTidyCache(url: persistOutbox ? dir.appendingPathComponent("tidy.json") : nil)
     // Changes made offline (read, mute, archive, rename, Inbox), sent when the server is back.
     store.actions = ActionQueue(url: persistOutbox ? AccountFiles(root: dir, session: s).actions : nil)
-    store.onBotReply = { chat, message, shown in Notifier.shared.botReplied(chat: chat, message: message, shown: shown) }
-    store.onChatRead = { Notifier.shared.chatRead($0) }
-    store.onInboxNotify = { Notifier.shared.inboxArrived($0) }
+    // feature: notify.actions
+    // Each notification says the account it is from: this one's, whichever is signed in when it is made.
+    store.onBotReply = { [weak store, notifier] chat, message, shown in
+      if let store { notifier.botReplied(chat: chat, message: message, shown: shown, in: store) }
+    }
+    store.onChatRead = { [notifier] in notifier.chatRead($0) }
+    store.onInboxNotify = { [weak store, notifier] id in if let store { notifier.inboxArrived(id, in: store) } }
     store.start()
     // feature: chat.attach
     // Composer copies nothing refers to any more (demo runs keep no outbox or drafts, so they leave them alone).
     if persistOutbox { store.sweepComposerFiles() }
     self.store = store
-    Notifier.shared.store = store
     // feature: live.session
     // Live calls an earlier run could not hand over (the gateway was away at Stop, the app quit mid-call): finished now.
     if persistOutbox {
@@ -199,7 +232,7 @@ final class AppModel {
         LocalTools.shared.detach()
         old.stop()
         self.store = nil
-        if persists && !demo { AccountFiles(root: AppModel.supportDir, session: old.session).remove(); Notifier.shared.store = nil; Notifier.shared.signedOut() }
+        if persists && !demo { AccountFiles(root: AppModel.supportDir, session: old.session).remove(); notifier.signedOut() }
         demo = false; AppRun.demo = LaunchOptions.current.demo
       }
       if persists { SessionStore.save(s); Updates.shared.startIfSignedIn() }
@@ -236,8 +269,7 @@ final class AppModel {
         // feature: offline.cache
         // What this account kept on this Mac (its chats and pages) goes with it.
         AccountFiles(root: AppModel.supportDir, session: store.session).remove()
-        Notifier.shared.store = nil
-        Notifier.shared.signedOut()
+        notifier.signedOut()
         SessionStore.clear()
         // What Connections showed (account names) does not outlive the session.
         ConnectCache(server: store.session.server).forget()
@@ -290,6 +322,33 @@ private struct RunOnThisMacButton: View {
   var body: some View { Button("Run Suslik on This Mac…") { openWindow(id: "setup") } }
 }
 
+/// What the main window shows: the account's window, or the sign-in form.
+struct MainContent: View {
+  @Bindable var model: AppModel
+
+  /// The account's window's identity: its store's own (an ObjectIdentifier comes back once a store is freed).
+  static func identity(of store: Store) -> AnyHashable { store.instance }
+
+  var body: some View {
+    if let store = model.store {
+      RootView(store: store, requests: model.requests, signOut: model.signOut)
+        // feature: deeplinks
+        // Another account starts with a window of its own: its place, its chats and its models, nothing of the last one.
+        .id(Self.identity(of: store))
+        // feature: connect.list
+        .sheet(item: $model.sourcesStep) { step in
+          ConnectSourcesSheet(backend: store.backend, server: step.server, seed: step.seed) { model.sourcesStep = nil }
+            // A key opens in Settings ▸ Secrets, the MCP servers on this Mac in Settings ▸ Tools.
+            .environment(\.openSecret) { SettingsRouter.shared.openSecret($0); SettingsRouter.shared.open(page: nil) }
+            .environment(\.openLocalTools) { SettingsRouter.shared.open(page: "tools") }
+            .environment(\.askSuslik) { SharedIn.post(files: [], text: $0) }
+        }
+    } else {
+      LoginView(model: model) { RunOnThisMacLink() }
+    }
+  }
+}
+
 @main
 struct SuslikApp: App {
   @State private var model = AppModel()
@@ -297,21 +356,7 @@ struct SuslikApp: App {
 
   var body: some Scene {
     WindowGroup("Suslik", id: "main") {
-      Group {
-        if let store = model.store {
-          RootView(store: store, signOut: model.signOut)
-            // feature: connect.list
-            .sheet(item: $model.sourcesStep) { step in
-              ConnectSourcesSheet(backend: store.backend, server: step.server, seed: step.seed) { model.sourcesStep = nil }
-                // A key opens in Settings ▸ Secrets, the MCP servers on this Mac in Settings ▸ Tools.
-                .environment(\.openSecret) { SettingsRouter.shared.openSecret($0); SettingsRouter.shared.open(page: nil) }
-                .environment(\.openLocalTools) { SettingsRouter.shared.open(page: "tools") }
-                .environment(\.askSuslik) { SharedIn.post(files: [], text: $0) }
-            }
-        } else {
-          LoginView(model: model) { RunOnThisMacLink() }
-        }
-      }
+      MainContent(model: model)
       .frame(minWidth: 720, minHeight: 480)
       .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) { PairConfirmSheet(model: model) }
       .modifier(CatchOpenSettings())
@@ -422,14 +467,17 @@ extension Notification.Name {
   static let suslikForward = Notification.Name("suslik.forward")
   static let suslikMerge = Notification.Name("suslik.merge")
   static let suslikChatFiles = Notification.Name("suslik.chatFiles")
-  /// Files or text shared in from outside (Dock, Open With, Services): a SharedIn.
-  static let suslikShareIn = Notification.Name("suslik.shareIn")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The app's own links, wherever they are clicked or opened, go to DeepLinks (feature: deeplinks).
   @MainActor func applicationWillFinishLaunching(_ notification: Notification) {
     Platform.openOwnLink = { DeepLinks.open($0) }
+    // feature: deeplinks, notify.actions
+    // Before anything can end the launch early (the offer to move to Applications): a notification click that
+    // started the app reaches it, and his typing and clicks in the window count from the first.
+    if !LaunchOptions.current.demo { Notifier.shared.becomeDelegate() }
+    ShowRequests.shared.watchInput()
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -485,12 +533,9 @@ struct SharedIn {
   let files: [URL]
   let text: String
 
-  @MainActor static func post(files: [URL], text: String) {
+  /// Held until a main window takes it (ShowRequests), in the account signed in now.
+  @MainActor static func post(files: [URL], text: String, requests: ShowRequests = .shared) {
     guard !files.isEmpty || !text.isEmpty else { return }
-    MainWindow.show()
-    // The window may be opening: let RootView subscribe first.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-      NotificationCenter.default.post(name: .suslikShareIn, object: SharedIn(files: files, text: text))
-    }
+    requests.share(SharedIn(files: files, text: text))
   }
 }

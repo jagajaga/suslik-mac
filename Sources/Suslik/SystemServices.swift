@@ -12,11 +12,11 @@ import SuslikUI
 @MainActor
 enum DeepLinks {
   /// A suslik:// link, or an https:// one (opened in the browser).
-  static func open(_ s: String) {
-    if let u = URL(string: s) { open(u) }
+  static func open(_ s: String, requests: ShowRequests = .shared) {
+    if let u = URL(string: s) { open(u, requests: requests) }
   }
 
-  static func open(_ url: URL) {
+  static func open(_ url: URL, requests: ShowRequests = .shared) {
     guard Platform.isOwnLink(url) else {
       if url.scheme == "https" || url.scheme == "http" { Platform.openInSystem(url) }
       return
@@ -24,9 +24,9 @@ enum DeepLinks {
     let s = url.absoluteString
     // A setup link always asks first, in the main window: feature: auth.pair
     if let pair = PairLink(string: s) { MainWindow.show(); AppModel.shared?.receive(pair) }
-    else if let link = DeepLink(string: s) { route(link) }
+    else if let link = DeepLink(string: s) { route(link, requests: requests) }
     // Links only the search hands out (suslik://file, folder, chat/new ...): feature: search.universal
-    else if let link = SuslikLink(string: s) { SearchPalette.route(link) }
+    else if let link = SuslikLink(string: s) { SearchPalette.route(link, requests: requests) }
     // One this version does not know (a newer bot's): the window, as it is.
     else { MainWindow.show() }
   }
@@ -38,15 +38,19 @@ enum DeepLinks {
     return .handled
   }
 
-  static func route(_ link: DeepLink) {
+  /// Held until a main window takes it (ShowRequests): no window misses it while it opens.
+  static func route(_ link: DeepLink, requests: ShowRequests = .shared) {
     if case .settings(let page) = link { SettingsRouter.shared.open(page: page); return }
-    let open = MainWindow.isOpen
-    MainWindow.show()
-    // A closed main window opens first: RootView subscribes, then hears it.
-    if open { NotificationCenter.default.post(name: .suslikShow, object: link.showTarget) }
-    else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NotificationCenter.default.post(name: .suslikShow, object: link.showTarget) }
-    }
+    requests.ask(link.showTarget)
+  }
+
+  /// The `.suslikShow` target of an own link that opens in the main window, as `open` would show it; nil for one that
+  /// opens elsewhere (the browser, Settings, a pairing).
+  static func inAppTarget(_ s: String) -> String? {
+    guard let url = URL(string: s), Platform.isOwnLink(url), PairLink(string: s) == nil else { return nil }
+    if let link = DeepLink(string: s) { if case .settings = link { return nil }; return link.showTarget }
+    if let link = SuslikLink(string: s) { if case .settings = link { return nil }; return link.showTarget }
+    return nil
   }
 }
 

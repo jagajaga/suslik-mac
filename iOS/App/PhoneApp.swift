@@ -31,7 +31,14 @@ struct PhoneLaunch {
 // tools); the steps themselves are SuslikKit's and the screens SuslikUI's.
 @MainActor @Observable
 final class PhoneModel: SignInModel {
-  var store: Store?
+  /// The account signed in. Another one (sign-in, sign-out, pairing, the demo) drops what the last one asked to open.
+  /// feature: deeplinks
+  var store: Store? {
+    didSet {
+      guard store?.instance != oldValue?.instance else { return }
+      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil
+    }
+  }
   var signingIn = false
   var error: String?
   var pendingPair: PairLink?
@@ -110,19 +117,28 @@ final class PhoneModel: SignInModel {
   // feature: auth.pair
   func receive(_ link: PairLink) { error = nil; pendingPair = link }
 
+  /// Pairs with a server: link and device name in, session out. Tests swap it, with `backendFor`.
+  var pairer: @Sendable (PairLink, String) async throws -> Session = { link, device in
+    try await GatewayClient(server: link.server, token: nil).pair(code: link.code, deviceName: device, deviceID: DeviceID.current())
+  }
+  var backendFor: (Session) -> Backend = { PhoneModel.gateway($0) }
+  /// False in tests: nothing reaches the Keychain.
+  var persists = true
+
   func confirmPair() async {
     guard let link = pendingPair, !signingIn else { return }
     signingIn = true; error = nil
     defer { signingIn = false }
     do {
-      let s = try await GatewayClient(server: link.server, token: nil).pair(code: link.code, deviceName: Platform.deviceName, deviceID: DeviceID.current())
+      let s = try await pairer(link, Platform.deviceName)
       if let old = store {
         Task { try? await old.backend.logout() }
         old.stop(); store = nil
       }
-      SessionStore.save(s)
+      // The last account's notifications and push token go before the new one registers its own.
+      if persists { PhonePush.shared.signedOut(); SessionStore.save(s) }
       pendingPair = nil
-      open(s, backend: Self.gateway(s), persist: true)
+      open(s, backend: backendFor(s), persist: persists)
     } catch PairError.invalid {
       error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a device that is signed in (Settings ▸ Devices ▸ Connect a Device).")
     } catch PairError.tooManyTries(let seconds) {
@@ -216,6 +232,8 @@ struct SuslikPhoneApp: App {
       Group {
         if let store = model.store {
           PhoneRoot(model: model, store: store).environment(\.backend, store.backend)
+            // Another account starts with a root of its own: nothing of the last one's places. feature: deeplinks
+            .id(store.instance)
         } else {
           LoginView(model: model)
         }

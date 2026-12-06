@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The gateway's JSON shapes (suslik-gateway docs/API.md), decoded leniently: unknown keys are ignored and
@@ -335,6 +336,12 @@ public struct Session: Codable, Hashable, Sendable {
   public var botName: String
   public init(server: String, token: String, ownerName: String, botName: String) {
     self.server = server; self.token = token; self.ownerName = ownerName; self.botName = botName
+  }
+
+  /// Which sign-in this is, without its token: a hash of the server and the token, as Android's `NotifyReply.signIn`.
+  /// A notification carries it, and a click acts only in the same sign-in. feature: notify.actions
+  public var signInId: String {
+    SHA256.hash(data: Data((server + "\n" + token).utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
   }
 }
 

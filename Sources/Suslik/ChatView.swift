@@ -6,6 +6,8 @@ import SuslikUI
 /// One chat: messages (bot replies full width, the owner's in bubbles of the system accent colour), the bot's thinking steps while it
 /// works, and the composer (text, files by drag & drop / paste / the + button, reply bar).
 struct ChatView: View {
+  /// The widest the message field gets (inset 20 on each side within 900): what sits over it (NoticeSlot) is no wider.
+  static let composerWidth: CGFloat = 860
   let store: Store
   let chat: Chat
   /// A message to bring into view and briefly highlight (from Favourites, Files or a search).
@@ -319,7 +321,7 @@ struct ChatView: View {
                      release: { store.releaseComposerFile($0) }, send: send,
                      editLast: { store.takeBackLastWithMentions(chat.id) }, sendVoice: sendVoice)
               .padding(.horizontal, 20).padding(.bottom, 14)
-              .frame(maxWidth: 900)
+              .frame(maxWidth: Self.composerWidth + 40)
           }
         }
         .padding(.top, 8)

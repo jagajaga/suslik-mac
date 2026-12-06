@@ -75,8 +75,12 @@ final class Sections {
     }
   }
 
-  init(store: Store) {
+  /// Where an Inbox answer opens its chat (feature: deeplinks).
+  @ObservationIgnored let requests: ShowRequests
+
+  init(store: Store, requests: ShowRequests = .shared) {
     self.store = store
+    self.requests = requests
     // feature: offline.cache
     for f in [inboxFresh, meetingsFresh, peopleFresh, notesFresh, recordingFresh, personFresh, noteFresh] { f.keeps = store.backend.keepsAnswers }
     naming = NamingActivity(backend: store.backend, defaults: LaunchOptions.current.demo ? nil : .standard)
@@ -207,39 +211,61 @@ final class Sections {
     for id in ids { Task { if !(await store.perform(.inboxDismiss(id: id))) { await loadInbox() } } }
   }
 
-  /// Opens what an item leads to: its link (in the app, or the browser), or the chat it starts.
+  /// Opens what an item leads to: its link (in the app, or the browser), or the chat it starts. Its answer comes
+  /// later: if he typed or clicked in the window meanwhile, it is offered, not opened (feature: deeplinks).
   func open(_ item: InboxItem) async {
+    let click = requests.click(from: store, inWindow: true)
     markRead(item.id)
     do {
       switch try await backend.inboxOpen(item.id) {
-      case .target(let t): Sections.follow(t)
-      case .chat(let id): await showChat(id)
+      case .target(let t):
+        guard let click else { return }
+        requests.answer(click, link: t, title: Sections.linkTitle(t, item.title), target: Sections.inAppTarget(t)) { Sections.follow(t) }
+      case .chat(let id): await showChat(id, click: click)
       }
     } catch { inboxError = Sections.message(error); NSSound.beep() }
   }
 
-  /// A chat the server just made: waits for it to be in the list, then opens it.
-  func showChat(_ id: Int64, message: Int64? = nil) async {
+  /// A chat the server just made: waits for it to be in the list, then opens it. [click]: the click that asked for it,
+  /// whose answer this is (ShowRequests.answer); nil: shown in the window at once, as asked.
+  func showChat(_ id: Int64, message: Int64? = nil, click: ShowRequests.Ticket? = nil) async {
     if store.chat(id) == nil { await store.refresh() }
     for _ in 0..<15 where store.chat(id) == nil { try? await Task.sleep(nanoseconds: 200_000_000) }
-    NotificationCenter.default.post(name: .suslikShow, object: "chat:\(id)" + (message.map { ":\($0)" } ?? ""))
+    let target = "chat:\(id)" + (message.map { ":\($0)" } ?? "")
+    if let click { requests.answer(click, target, title: store.chat(id)?.displayTitle ?? "") }
+    else { NotificationCenter.default.post(name: .suslikShow, object: target) }
   }
 
   func reply(_ item: InboxItem, text: String) async -> Bool {
+    let click = requests.click(from: store, inWindow: true)
     do {
       let m = try await backend.inboxReply(item.id, text: text)
       markRead(item.id)
-      await showChat(m.chatId)
+      if let click { await showChat(m.chatId, click: click) }
       return true
     } catch { inboxError = Sections.message(error); return false }
   }
 
   func act(_ item: InboxItem, _ action: InboxItem.Action) async {
+    let click = requests.click(from: store, inWindow: true)
     do {
       let m = try await backend.inboxAction(item.id, action: action.id)
       markRead(item.id)
-      await showChat(m.chatId)
+      if let click { await showChat(m.chatId, click: click) }
     } catch { inboxError = Sections.message(error); NSSound.beep() }
+  }
+
+  /// The `.suslikShow` target of an Inbox answer's link that opens in the main window (`follow`); nil for the browser.
+  static func inAppTarget(_ link: String) -> String? {
+    guard let url = URL(string: link), let l = SuslikLink(url) else { return nil }
+    if case .inbox = l { return nil }
+    return l.showTarget
+  }
+
+  /// What a late link's notice names: the item, or the site it leads to.
+  static func linkTitle(_ link: String, _ item: String) -> String {
+    guard let url = URL(string: link), url.scheme == "https" || url.scheme == "http" else { return item }
+    return url.host() ?? item
   }
 
   /// A link from anywhere: suslik:// opens in the app, anything else in the browser.

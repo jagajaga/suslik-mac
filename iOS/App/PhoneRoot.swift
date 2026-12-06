@@ -102,7 +102,7 @@ struct PhoneRoot: View {
     .sheet(item: Binding(get: { menu ? nil : model.noteRequest }, set: { model.noteRequest = $0 })) { r in
       NoteSheet(store: store, request: r)
     }
-    .onChange(of: model.settingsRequest) { _, r in
+    .onChange(of: model.settingsRequest, initial: true) { _, r in
       guard let r else { return }
       model.settingsRequest = nil
       if let id = r.connection { ConnectionFocus.shared.id = id }
@@ -112,7 +112,7 @@ struct PhoneRoot: View {
       menuPath = p; menu = true
     }
     // suslik://person/<id> (feature: people.person, deeplinks): their page in People.
-    .onChange(of: model.personRequest) { _, r in
+    .onChange(of: model.personRequest, initial: true) { _, r in
       guard let r else { return }
       model.personRequest = nil
       var p = NavigationPath()
@@ -120,7 +120,7 @@ struct PhoneRoot: View {
       p.append(r)
       menuPath = p; menu = true
     }
-    .onChange(of: model.chatRequest) { _, id in
+    .onChange(of: model.chatRequest, initial: true) { _, id in
       guard let id else { return }
       model.chatRequest = nil; menu = false; tab = .chats; chatPath = [id]
     }
