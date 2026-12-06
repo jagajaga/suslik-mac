@@ -1456,7 +1456,7 @@ extension Notification.Name {
 extension ContrastProbe {
 
   /// Logs "contrast <picture> <piece>: <ratio>" for each recorded piece inside [path]'s picture of [window] (the
-  /// ones scrolled out of it are left out), "(contrast below 4.5)" under WCAG's 4.5:1; looks.yml fails on that.
+  /// ones scrolled out of it, or out of their scroll view's sight, are left out), "(contrast below 4.5)" under WCAG's 4.5:1; looks.yml fails on that.
   func measure(_ path: String, window: NSWindow, as name: String) {
     guard let picture = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
           let content = window.contentView else { Screenshots.log("contrast \(name): no picture"); return }
@@ -1467,7 +1467,7 @@ extension ContrastProbe {
     // The bar over a content view that is not under it, or the toolbar over one that is (the main window's full-size
     // content: words scrolled under its glass are not words to read).
     let below = max(window.frame.height - content.frame.height, window.frame.height - window.contentLayoutRect.maxY)
-    for (what, r) in frames.sorted(by: { $0.key < $1.key }) {
+    for (what, r) in visibleFrames.sorted(by: { $0.key < $1.key }) {
       let px = CGRect(x: r.minX * scale, y: r.minY * scale, width: r.width * scale, height: r.height * scale).integral
       // Words scrolled under the toolbar or out of the window are not measured.
       guard bounds.contains(px), r.minY >= below, r.maxY <= window.frame.height else { continue }

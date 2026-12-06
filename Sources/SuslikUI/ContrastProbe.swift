@@ -12,6 +12,11 @@ private struct ContrastProbeFrame: ViewModifier {
           // Gone from the window (another tab, a state that no longer shows it): not measured where it was.
           .onDisappear { probe.frames[name] = nil }
       })
+      // Scrolled out of its scroll view (a long list's last row under a sheet's buttons): inside the window, but not
+      // drawn there, so what is at its frame is not its words. Measured again once it is scrolled into view.
+      .onScrollVisibilityChange(threshold: 0.5) { visible in
+        if visible { probe.scrolledOut.remove(name) } else { probe.scrolledOut.insert(name) }
+      }
     } else {
       content
     }
@@ -22,7 +27,12 @@ private struct ContrastProbeFrame: ViewModifier {
 /// in its window's content, from the top left. Nothing is recorded outside the captures (no probe in the environment).
 @MainActor public final class ContrastProbe {
   public var frames: [String: CGRect] = [:]
+  /// Pieces their scroll view keeps out of sight: not measured (`frames` still holds where they would be).
+  public var scrolledOut: Set<String> = []
   public init() {}
+
+  /// The pieces to measure: laid out, and not scrolled out of sight.
+  public var visibleFrames: [String: CGRect] { frames.filter { !scrolledOut.contains($0.key) } }
 }
 
 extension EnvironmentValues {
