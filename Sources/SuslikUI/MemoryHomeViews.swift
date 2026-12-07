@@ -209,6 +209,7 @@ public struct MemoryNumbers: View {
     case "facts": "brain"
     case "active", "people": "person"
     case "merged": "person.2"
+    case "ended", "pastPlans": "clock.arrow.circlepath"
     default: "chart.bar"
     }
   }

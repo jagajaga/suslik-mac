@@ -101,7 +101,7 @@ import Testing
     let needs = MemoryHome.needs(o, setup: feed.sources, issues: sections.graphs.issues.value)
     let parts = MemoryList.parts(needs)
     #expect(parts == [.overview, .review("duplicate"), .review("junk_person"), .review("bad_date"), .details])
-    #expect(parts.map { MemoryList.count($0, needs) } == [2, 2, 2, 3, 0])
+    #expect(parts.map { MemoryList.count($0, needs) } == [2, 2, 2, 2, 0])
   }
 
   /// suslik://memory, the page's parts, and Data Health's old place in Graphs all open Memory.

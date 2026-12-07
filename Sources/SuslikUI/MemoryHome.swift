@@ -237,6 +237,12 @@ public enum MemoryHome {
         c(h.registry, "merged", "duplicate joined", "duplicates joined",
           String(localized: "Contacts found to be the same person and made one")),
       ]),
+      (String(localized: "History"), [
+        c(h.history, "ended", "fact that has ended", "facts that have ended",
+          String(localized: "No longer true, like an old address or a cancelled plan. Kept as history, never treated as current")),
+        c(h.history, "pastPlans", "plan whose day has passed", "plans whose day has passed",
+          String(localized: "Meetings, trips and deadlines that are over. Suslik will file them as history; nothing for you to do")),
+      ]),
       (String(localized: "Who Knows Whom"), [
         c(h.network, "people", "person in your circles", "people in your circles",
           String(localized: "People who show up with you in chats and meetings")),

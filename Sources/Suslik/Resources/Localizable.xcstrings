@@ -59,7 +59,6 @@
         }
       }
     },
-    "%@ (%lld)": {},
     "%@ (Return in the list)": {},
     "%@ (default)": {},
     "%@ (optional)": {},
@@ -120,7 +119,6 @@
     "%@ is needed": {},
     "%@ is no longer in the assistant's workspace. Ask Suslik to send it again.": {},
     "%@ is ready": {},
-    "%@ memories · %@ people, places and things · %@ facts · %@ chats and threads": {},
     "%@ memory is %lld days behind": {
       "localizations": {
         "en": {
@@ -206,9 +204,7 @@
     },
     "%@ · Likely %@": {},
     "%@ · Name this voice": {},
-    "%@ · sending": {},
     "%@ · today": {},
-    "%@ · waiting to sync, sent when the server can be reached": {},
     "%@ “same person?” questions": {},
     "%@ •••• %@": {},
     "%@%@": {},
@@ -1348,7 +1344,6 @@
         }
       }
     },
-    "%lld of %lld on": {},
     "%lld of %lld people": {
       "localizations": {
         "en": {
@@ -1398,28 +1393,6 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld of 64 characters."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld of 64 digits.": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld of 64 digits."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld of 64 digits."
                 }
               }
             }
@@ -1851,13 +1824,11 @@
     "3 to 63 lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit.": {},
     "3–5 sharp questions to ask next, from the call so far and what Suslik knows about the people on it": {},
     "64 characters: Continue saves the key.": {},
-    "64 digits: Continue saves the key.": {},
     "99+": {},
     "A Google token is made by signing in: use Re-login.": {},
     "A Telegram chat": {},
     "A backup is running now.": {},
     "A backup was started less than an hour ago. Try again after %@.": {},
-    "A bot, a channel, a group or junk: it leaves your people, graphs and suggestions for good. Ask Суслик to undo it.": {},
     "A chat no longer here": {},
     "A circle's name is at most %lld characters.": {
       "localizations": {
@@ -1925,7 +1896,6 @@
     "A new chat that has read the chats you pick (up to 10).": {},
     "A new chat that has read these chats": {},
     "A new chat that has read these meetings.": {},
-    "A new chat with the question written for you: read it and send it yourself.": {},
     "A new chat with Суслик that has read this meeting": {},
     "A new code comes by itself every half minute. The import starts as soon as Telegram lets Suslik in.": {},
     "A new folder with the selected chats, then find chats like them": {},
@@ -2185,7 +2155,6 @@
     "Backups": {},
     "Backups are working.": {},
     "Backups aren't set up on this server.": {},
-    "Backups up to date": {},
     "Bangalore": {},
     "Banners, sounds and the lock screen are set in System Settings. Chats you muted are never notified.": {},
     "Based on": {},
@@ -2476,7 +2445,6 @@
     "Copy as Text (Tab-Separated)": {},
     "Copy as tab-separated text, for Numbers or Excel": {},
     "Copy chats to Telegram": {},
-    "Copy the 64 digits, or write them down, and finish. Then tap Back Up, so the backup in Google Drive uses this key.": {},
     "Copy the client ID and secret into the fields below, or choose the JSON file Google offers to download. Google shows the secret only once.": {},
     "Copy the code": {},
     "Copy the key, or write it down, and finish. Then tap Back Up, so the backup in Google Drive uses this key.": {},
@@ -2640,13 +2608,11 @@
     "Custom Range…": {},
     "Daily at %@": {},
     "Dark": {},
-    "Data Health": {},
     "Data up to: %@. An active day is a day with a message, an email or a meeting with them.": {},
     "Database": {},
     "Date Added": {},
     "Date fixed": {},
     "Dates That Look Wrong": {},
-    "Dates: %@ end before they start · %@ in the future · %@ undated": {},
     "Days before it stay out of memory.": {},
     "Decisions": {},
     "Delete": {},
@@ -2967,7 +2933,6 @@
     "Every step, and the similar voices Meeting Sync found": {},
     "Every Суслик chat also appears as a topic in your Telegram chat with the bot, with your messages and the replies. You can continue a chat there.": {},
     "Everything": {},
-    "Everything Suslik Has": {},
     "Everything else in memory": {},
     "Everything so far is in; new days go in as they come": {},
     "Everything there is.": {},
@@ -3291,7 +3256,6 @@
     "Install Node.js 20.19 or newer: brew install node, or nodejs.org": {},
     "Install Version %@…": {},
     "Into memory": {},
-    "Issues": {},
     "It did not answer again within %lld seconds.": {
       "localizations": {
         "en": {
@@ -3601,15 +3565,14 @@
       }
     },
     "Meetings of the last": {},
+    "Meetings, trips and deadlines that are over. Suslik will file them as history; nothing for you to do": {},
     "Memories Outside Any Chat": {},
     "Memories from no source": {},
     "Memories written outside any chat, so a question about a person does not find them.": {},
     "Memory": {},
-    "Memory import": {},
     "Memory is off": {},
     "Memory is off, so nothing goes in": {},
     "Memory is restarting": {},
-    "Memory is restarting. Try again in a few minutes.": {},
     "Mention": {},
     "Mentioned": {},
     "Mentioned in chat «%@»": {},
@@ -3622,7 +3585,6 @@
     "Message": {},
     "Messages": {},
     "Microphone is off: only the other side is transcribed.": {},
-    "Minor": {},
     "Missing": {},
     "More": {},
     "More services": {},
@@ -3675,7 +3637,6 @@
     "Needs a key": {},
     "Needs a look": {},
     "Needs its 64-character key": {},
-    "Needs its 64-digit key": {},
     "Needs no sign-in.": {},
     "Needs the %@": {},
     "Needs: %@": {},
@@ -3774,6 +3735,7 @@
     "No internet connection.": {},
     "No local tools yet. Add Firefox to let the bot browse in your Firefox.": {},
     "No longer on the server": {},
+    "No longer true, like an old address or a cancelled plan. Kept as history, never treated as current": {},
     "No meetings in the last %lld days": {
       "localizations": {
         "en": {
@@ -3914,7 +3876,6 @@
     "Nothing on this person yet.": {},
     "Nothing said yet.": {},
     "Nothing ties you yet.": {},
-    "Nothing to fix": {},
     "Nothing to mention by that name": {},
     "Nothing to send yet: start listening first.": {},
     "Nothing to tidy here right now.": {},
@@ -4043,7 +4004,6 @@
     "Open in Window": {},
     "Open in a Window": {},
     "Open in…": {},
-    "Open it in Suslik": {},
     "Open the Hetzner Console": {},
     "Open the Meeting": {},
     "Open the Page": {},
@@ -4063,7 +4023,6 @@
     "Optional: for linking from a terminal.": {},
     "Or %@": {},
     "Or open this link on that device:": {},
-    "Or type the 64 digits": {},
     "Or type the 64-character key": {},
     "Order": {},
     "Organisation": {},
@@ -4145,7 +4104,6 @@
     "People you meet show up here once their voices are named.": {},
     "People, chats, meetings, files, notes and more": {},
     "People, places, companies and things it has seen named": {},
-    "People: %@ · %@ joined as duplicates · %@ questions for you": {},
     "Per": {},
     "Per hour": {},
     "Per month": {},
@@ -4216,7 +4174,6 @@
     "Re-login…": {},
     "Read": {},
     "Read Aloud": {},
-    "Read directly": {},
     "Read only": {},
     "Read the full diff before you approve.": {},
     "Reading in your history · %@": {},
@@ -4980,31 +4937,8 @@
         }
       }
     },
-    "That is %lld digits; the key is 64. Copy all of it and paste again.": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "That is %lld digit; the key is 64. Copy all of it and paste again."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "That is %lld digits; the key is 64. Copy all of it and paste again."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "That is not a Google client file. Download it again from Google Cloud (Clients ▸ your client).": {},
     "That is not the key: it is 64 characters, 0-9 and a-f.": {},
-    "That is not the key: it is 64 digits and nothing else.": {},
     "That is too big for your server.": {},
     "That value cannot be saved (too long, or with control characters).": {},
     "The AI limit you set is reached.": {},
@@ -5090,7 +5024,6 @@
     "The import used its share of this week until %@": {},
     "The installer did not start.": {},
     "The key is 0-9 and a-f only.": {},
-    "The key is digits only.": {},
     "The key unlocks your backups. Keep it off this server, in a password manager or on paper: without it, nobody can restore them, you included.": {},
     "The knowledge graph is off. Suslik answers without it; see Settings ▸ Secrets.": {},
     "The last backup failed.": {},
@@ -5101,7 +5034,6 @@
     "The meeting this chat is about": {},
     "The microphone is off": {},
     "The name was not saved": {},
-    "The name Суслик uses for them everywhere.": {},
     "The new server answered %lld instead of its setup status.": {},
     "The new server answered, but not with its setup status. %@": {},
     "The new server did not start the step again (%lld).": {},
@@ -5143,10 +5075,8 @@
     "Their Network": {},
     "Their network and how you know them, in Graphs": {},
     "Their note": {},
-    "Their records become one: names, contacts and history together.": {},
     "Them": {},
     "There is no backup key on this server yet.": {},
-    "There was nothing to paste. Copy the 64 digits first.": {},
     "There was nothing to paste. Copy the 64-character key first.": {},
     "These could not be kept on this Mac; save them now.": {},
     "These facts have dates that can't be right. Fix the date, remove the fact, or keep it as it is.": {},
@@ -5330,7 +5260,6 @@
     "Top Hit": {},
     "Topics": {},
     "Toronto": {},
-    "Totals": {},
     "Touch ID or your password": {},
     "Transcribes your calls on this Mac and answers your questions during them. Only the transcript is kept, never the sound.": {},
     "Transcribing…": {},
@@ -5355,7 +5284,6 @@
     "Turn On Feeding": {},
     "Turn On Gmail, Calendar and Contacts": {},
     "Turn On…": {},
-    "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {},
     "Turn it on and tap “Use 64-digit encryption key instead” (WhatsApp’s name for the 64-character key). On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {},
     "Turn it on in your Google Cloud project, wait a minute, then check again.": {},
     "Turn on a source below": {},
@@ -5531,7 +5459,6 @@
     "What did Jan say about item 1?": {},
     "What do you know about %@? Say where each thing comes from.": {},
     "What each one can read is in its sheet.": {},
-    "What is off in your data": {},
     "What is said about them": {},
     "What is said about you two": {},
     "What it does": {},
@@ -5592,7 +5519,6 @@
     "Working · %@": {},
     "Working…": {},
     "Works": {},
-    "Worth a look": {},
     "Write to Суслик about this…": {},
     "Wrong Dates": {},
     "Yes": {},
@@ -5628,7 +5554,6 @@
     "Your WhatsApp Backup Key": {},
     "Your WhatsApp Backup's Google Account": {},
     "Your WhatsApp backup is locked with a 64-character key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.": {},
-    "Your WhatsApp backup is locked with a 64-digit key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.": {},
     "Your WhatsApp number": {},
     "Your account can't do this.": {},
     "Your answers": {},
@@ -5994,7 +5919,6 @@
     "Суслик": {},
     "Суслик has nothing to ask about your folders right now.": {},
     "Суслик puts your chats into folders as they change, and a chat can be in several. When it is not sure, it asks here first.\n\nYour own changes always win: folders you make, rename or reorder, and chats you add or take out stay as you left them.": {},
-    "Суслик stops asking whether they are one person.": {},
     "Суслик stops this task and its helpers. What it has not saved yet is lost.": {},
     "Суслик will not suggest these again.": {},
     "—": {},
