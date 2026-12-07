@@ -54,7 +54,8 @@ public extension Extensions {
       /// [host] a bare host name, [bucket] a bucket's name, both as the server sends them.
       case s3(provider: Provider, host: String, bucket: String)
       case disk
-      case remote
+      /// [label] what the server can tell of the place (e.g. "Dropbox"), trimmed; nil when it sends none or only blanks.
+      case remote(label: String?)
       /// A Hetzner Storage Box the setup page made by itself; [host] its bare host name.
       case storageBox(host: String)
 
@@ -63,7 +64,9 @@ public extension Extensions {
         switch d["kind"].string {
         case "s3": self = .s3(provider: Provider(rawValue: d["provider"].string) ?? .other, host: d["host"].string, bucket: d["bucket"].string)
         case "disk": self = .disk
-        case "remote": self = .remote
+        case "remote":
+          let label = d["label"].string.trimmingCharacters(in: .whitespacesAndNewlines)
+          self = .remote(label: label.isEmpty ? nil : label)
         case "storagebox": self = .storageBox(host: d["host"].string)
         default: return nil
         }

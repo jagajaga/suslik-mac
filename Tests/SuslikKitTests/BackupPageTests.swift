@@ -109,6 +109,46 @@ import Testing
     #expect(second(.init(state: .unchecked)).value == "Couldn't check it; it tries again tonight")
   }
 
+  /// A place made by hand on the server's command line reads as the name the server gives it (trimmed), and as the
+  /// fixed sentence when it gives none or only blanks.
+  @Test func aPlaceMadeByHandShowsTheServersName() throws {
+    func place(_ d: [String: Any]) throws -> BackupPage.Line? {
+      var j = DemoBackups(state: .working).summary(Self.now.timeIntervalSince1970)
+      j["destination"] = d
+      return Self.page(try #require(S(J(j)))).destination
+    }
+    let fallback = "A place set up on the server's command line"
+    #expect(try place(["kind": "remote", "label": "Dropbox"])?.value == "Dropbox")
+    #expect(try place(["kind": "remote", "label": "  An SFTP server (backup.example.net)\n"])?.value == "An SFTP server (backup.example.net)")
+    #expect(try place(["kind": "remote", "label": " \n "])?.value == fallback)
+    #expect(try place(["kind": "remote", "label": ""])?.value == fallback)
+    #expect(try place(["kind": "remote"])?.value == fallback)
+    #expect(try place(["kind": "remote", "label": "Google Drive"])?.detail == nil)
+    // The server's shape: the label is optional text of at most 80 characters, and nothing else rides along.
+    let shape = ExtensionShape.def("backupOverview")
+    func problems(_ d: [String: Any]) -> [String] {
+      var j = DemoBackups(state: .working).summary(Self.now.timeIntervalSince1970)
+      j["destination"] = d
+      return ExtensionShape.problems(j, shape, "$")
+    }
+    #expect(problems(["kind": "remote"]) == [])
+    #expect(problems(["kind": "remote", "label": String(repeating: "é", count: 80)]) == [])
+    #expect(problems(["kind": "remote", "label": String(repeating: "a", count: 81)]) != [])
+    #expect(problems(["kind": "remote", "label": 7]) != [])
+    #expect(problems(["kind": "remote", "label": "Dropbox", "host": "x.example.net"]) != [])
+  }
+
+  @Test func theDemoNamesAPlaceMadeByHand() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let m = BackupsModel(backend: demo)
+    await demo.demoBackups(.commandLineNamed)
+    await m.load()
+    #expect(m.page.destination?.value == "Dropbox")
+    await demo.demoBackups(.commandLine)
+    await m.load()
+    #expect(m.page.destination?.value == "A place set up on the server's command line")
+  }
+
   /// The second copy's words are this app's fixed sentences for every state the server can send, whatever else came.
   @Test func mirrorWordsNeverCarryServerText() throws {
     let fixed: Set<String> = ["Not set up", "Not checked yet", "In sync", "Making the first copy",
