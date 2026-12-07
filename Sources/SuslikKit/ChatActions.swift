@@ -267,7 +267,7 @@ public extension Store {
   func rename(_ chatId: Int64, to title: String) async { await update(chatId, ChatPatch(title: title)) }
 
   // feature: chats.auto_rename
-  /// Space in the chat list (owner, 2026-11-17): a name of only spaces, or several chats at once, means "name it
+  /// Space in the chat list (owner): a name of only spaces, or several chats at once, means "name it
   /// yourself from the conversation". His own name is dropped (so the server's namer may name it again) and the namer
   /// runs now; the chat event brings the new title. Several chats go together; a refusal is reported once.
   public func autoRename(_ ids: [Int64]) async {

@@ -41,7 +41,7 @@ import Testing
     #expect(cap.cap == "Cap: $5 a day · $5 used today")
 
     let sub = try Self.text(.subscriptionUnknownTime)
-    // No rate yet: no time left at all, never a sentence about not knowing it (the owner, 2026-12-02).
+    // No rate yet: no time left at all, never a sentence about not knowing it (the owner).
     #expect(sub.progress == "40 of 12,000 conversation-days")
     #expect(sub.cap == "Cap: 20% of your weekly limit · 1% used this week")
     #expect(sub.percent == "<1%")

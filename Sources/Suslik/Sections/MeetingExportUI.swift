@@ -3,7 +3,7 @@ import SwiftUI
 import SuslikKit
 
 // feature: meetings.export
-/// Saving or sharing meetings as Markdown files (owner, 2026-11-18: "let me mass share transcript+summary files").
+/// Saving or sharing meetings as Markdown files (owner: "let me mass share transcript+summary files").
 /// A small sheet asks what goes in (summary and transcript, summary only, transcript only) and, for several meetings,
 /// a file each or all in one; then the details load ("Loading 2 of 5…") and the files go to a Save panel (one file),
 /// a folder (several), or the system's share menu. Meetings that cannot be loaded are left out and named.

@@ -6,7 +6,7 @@ import SuslikKit
 @testable import Suslik
 @testable import SuslikUI
 
-/// Bot cards in the chat list, as the phone shows them (owner, 2026-11-18: "this must be extended in the chat, not a
+/// Bot cards in the chat list, as the phone shows them (owner: "this must be extended in the chat, not a
 /// popup"): whole in the message column at every width, nothing cut; "Show all 24" unfolds the list inside the card
 /// and the card's top stays where it was, even at the end of the chat; "Show less" folds it with the fold row staying
 /// under the pointer. Offscreen windows at the widths the owner uses. feature: chat.cards

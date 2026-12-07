@@ -249,7 +249,7 @@ import SuslikKit
 /// The activity card under the last message ("Thinking…", "Wait for merge completion") sits in the message column.
 @MainActor
 @Suite(.serialized) struct ActivityCardPlacementTests {
-  /// The row is set while it is still narrow, then gets its real width (owner, 2026-11-16, "bug of elements": the card
+  /// The row is set while it is still narrow, then gets its real width (owner, "bug of elements": the card
   /// stayed at the narrow row's place, left of the column). At each width the card is where the column is.
   @Test func theCardFollowsTheRowsWidth() async throws {
     let h = ChatListTests.Harness(width: 567, height: 700)
@@ -334,7 +334,7 @@ import SuslikKit
   }
 }
 
-/// ⌘V of a picture attaches it (owner, 2026-11-17: "I still can't paste images in chat"): a screenshot, a browser's
+/// ⌘V of a picture attaches it (owner: "I still can't paste images in chat"): a screenshot, a browser's
 /// "Copy Image" (picture plus its address), a Finder file; real text stays text. (Clipboard contents are given
 /// directly: the Mac's ssh session where tests run has no pasteboard.)
 @MainActor
@@ -390,7 +390,7 @@ import SuslikKit
   }
 }
 
-/// ⌫ on a selected chat archives it, as in Mail (owner, 2026-11-17); several selected: all of them; in Archive: nothing.
+/// ⌫ on a selected chat archives it, as in Mail (owner); several selected: all of them; in Archive: nothing.
 @MainActor
 @Suite struct BackspaceArchivesTests {
   @Test func backspaceArchivesTheSelection() {
@@ -401,7 +401,7 @@ import SuslikKit
   }
 }
 
-/// Everything in a message can be selected, tables included (owner, 2026-11-17: "I must be able to select anything.
+/// Everything in a message can be selected, tables included (owner: "I must be able to select anything.
 /// Now I can't select things in the table").
 ///
 /// The tables were at the bottom of a long reply, and the bottom of a long reply could not be pressed: TGUIKit's rows do
@@ -600,7 +600,7 @@ import SuslikKit
   }
 }
 
-/// A card's text is copied as it reads: Markdown marks dropped (owner, 2026-11-19: "let me copy what is in the reply field").
+/// A card's text is copied as it reads: Markdown marks dropped (owner: "let me copy what is in the reply field").
 @MainActor
 @Suite struct CardCopyTests {
   @Test func copiesPlainText() {

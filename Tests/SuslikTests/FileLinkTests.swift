@@ -6,7 +6,7 @@ import SuslikKit
 @testable import SuslikUI
 
 // feature: deeplinks, notes
-/// A link in a reply never makes a second main window (owner, 2026-11-27: a click on "supplier-calls.csv" in a reply
+/// A link in a reply never makes a second main window (owner: a click on "supplier-calls.csv" in a reply
 /// "just opened one more suslik window with list of chats"). The link was suslik://workspace/<path>; the app handed its
 /// own link to the system, the system gave it back as a URL to open, and SwiftUI answered with a new window.
 ///

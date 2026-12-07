@@ -292,7 +292,7 @@ struct RootView: View {
   @ViewBuilder private var detail: some View {
     switch place {
     case .suggestions:
-      // The selected suggestion's chat with the decision bar above it (owner, 2026-11-16: "when I press on a suggestion
+      // The selected suggestion's chat with the decision bar above it (owner: "when I press on a suggestion
       // I want to see that chat").
       SuggestionReview(store: store, inspector: $inspector)
     case .section(let s):
@@ -308,7 +308,7 @@ struct RootView: View {
         ContentUnavailableView("Favourites", systemImage: "star", description: Text("Pick a starred message to see it in its chat."))
       }
     default:
-      // Only a chat of the list beside it (owner, 2026-11-16: Archive was empty but the last chat still showed).
+      // Only a chat of the list beside it (owner: Archive was empty but the last chat still showed).
       if let item = found {
         FindPreview(item: item, store: store, model: finder, inspector: $inspector)
       } else if let several = chosenChats {
@@ -354,7 +354,7 @@ struct RootView: View {
   private var placeSubtitle: String {
     // feature: connection.status
     // The connection, where Mail and Messages say it: the list's subtitle, in the system's quiet text (an orange
-    // capsule in the toolbar looked like a button, owner 2026-11-16: "bad design").
+    // capsule in the toolbar looked like a button, owner: "bad design").
     if let status = ConnectionStatus.text(live: store.live, bot: store.botConnected) { return status }
     switch place {
     case .favourites: let n = store.favourites.count; return String(localized: "\(n) messages")

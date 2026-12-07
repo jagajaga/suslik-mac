@@ -70,8 +70,8 @@ public struct OrganiserNote: Codable, Hashable, Sendable {
   }
 }
 
-/// His approved archiving while the server carries it out in the background ("Archiving 39 chats…"), or stopped half
-/// way by a failure ("Archived 2 of 39 chats: …", failed): Archive again carries on.
+/// His approved archiving while the server carries it out in the background ("Archiving 12 chats…"), or stopped half
+/// way by a failure ("Archived 2 of 12 chats: …", failed): Archive again carries on.
 public struct OrganiserArchiving: Codable, Hashable, Sendable {
   public var count: Int = 0
   /// Chats gone through so far, and of them archived.
@@ -80,7 +80,7 @@ public struct OrganiserArchiving: Codable, Hashable, Sendable {
   public var failed = false
   /// Why it stopped (failed only).
   public var reason: String = ""
-  /// The server's line: "Archiving 39 chats…".
+  /// The server's line: "Archiving 12 chats…".
   public var text: String = ""
 
   public init(count: Int, done: Int = 0, archived: Int = 0, failed: Bool = false, reason: String = "", text: String) {
@@ -224,7 +224,7 @@ extension Store {
   /// "Archive N": the preview minus [exclude] (those become Keep visible). Nothing waits for the server: the card says
   /// "Archiving N chats…" at once and the request goes in the background; the server archives the chats after its
   /// answer, each leaving the list by its own chat event, and then sends the note with Undo. Pressed again while it
-  /// runs: nothing. After a failure ("Archived 2 of 39 chats: …") it is Try again. When the request fails, the card
+  /// runs: nothing. After a failure ("Archived 2 of 12 chats: …") it is Try again. When the request fails, the card
   /// is put back as it was and [lastError] says why. Returns the request's task (tests wait on it), nil when nothing
   /// was sent.
   @discardableResult
@@ -305,6 +305,6 @@ extension Store {
 public enum OrganiserCard: Equatable, Sendable {
   case preview(OrganiserPreview)
   case note(OrganiserNote)
-  /// "Archiving 39 chats…" while the server archives them; after a failure its words, with the note's run for Undo.
+  /// "Archiving 12 chats…" while the server archives them; after a failure its words, with the note's run for Undo.
   case archiving(OrganiserArchiving, note: OrganiserNote?)
 }

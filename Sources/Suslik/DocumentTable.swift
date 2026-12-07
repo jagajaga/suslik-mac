@@ -79,7 +79,7 @@ enum DocumentLinks {
   }
 }
 
-/// A Markdown table inside a MessageDocument (owner, 2026-11-11: "fix monospace things, they always поехавшие"): real
+/// A Markdown table inside a MessageDocument (owner: "fix monospace things, they always поехавшие"): real
 /// columns (an NSTextTable, so a selection runs through it with the rest of the message) when they fit the width;
 /// otherwise each row stacked ("Header: value") with Open Table for the whole of it.
 enum DocumentTable {

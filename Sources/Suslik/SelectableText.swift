@@ -23,7 +23,7 @@ extension EnvironmentValues {
 // feature: chat.selection.text
 /// Message text drawn by AppKit's text view, as in Mail and Notes: real selection (drag, double-click a word, ⌘A in the
 /// block), the system's menu for it (Copy, Look Up, Translate, Share, Services) and Suslik's own Comment… and Reply with
-/// Quote (owner, 2026-11-16: "I don't see all the possibilities when I select the text, so I can comment parts").
+/// Quote (owner: "I don't see all the possibilities when I select the text, so I can comment parts").
 struct SelectableText: NSViewRepresentable {
   let text: AttributedString
   var font: NSFont = .preferredFont(forTextStyle: .body)
@@ -87,7 +87,7 @@ struct SelectableText: NSViewRepresentable {
     guard let storage = v.textStorage else { return nil }
     let width = proposal.width.map { $0.isFinite ? $0 : 10_000 } ?? 10_000
     // Measured on a copy: SwiftUI asks at several trial widths, and resizing the visible text for each left it wrapped
-    // at whichever came last (lines past the bubble's edge, a bubble far too tall: owner, 2026-11-16). The view wraps
+    // at whichever came last (lines past the bubble's edge, a bubble far too tall: owner). The view wraps
     // at its real width in MessageTextView.setFrameSize.
     let used = SelectableText.measure(storage, width: width)
     return CGSize(width: min(width, ceil(used.width) + 1), height: ceil(used.height))
@@ -154,7 +154,7 @@ final class MessageTextView: NSTextView {
   /// Quick Look belongs to the file that was clicked, never to the message text. NSTextView offers to control the
   /// shared Quick Look panel with the link it has selected; a message's text view sits in the responder chain, so
   /// clicking a PDF under the bot's reply showed the reply's "suslik://meeting/…" link instead of the PDF
-  /// (owner, 2026-11-17).
+  /// (owner).
   override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { false }
 
   /// A click on a mention in his own message opens what it names (MentionLook.link).
@@ -223,7 +223,7 @@ final class MessageTextView: NSTextView {
   /// Shows [layout]'s text system: its container becomes this view's (nothing is laid out again), the one shown before
   /// is let go for whichever row shows it next.
   ///
-  /// The blank chat (owner, 2026-11-16, "still bug!!!"): a text view is born with a text system of its own (TextKit 2).
+  /// The blank chat (owner, "still bug!!!"): a text view is born with a text system of its own (TextKit 2).
   /// When its container was swapped for the layout's, that original container was released through the autorelease
   /// pool, and `-[NSTextContainer dealloc]` then cleared the *text view's* container, which by then was the adopted
   /// one. The view drew nothing; every later adopt of the same layout returned early ("already adopted"), so it stayed

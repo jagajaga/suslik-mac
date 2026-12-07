@@ -141,7 +141,7 @@ public struct MemoryOverview: Equatable, Sendable {
     }
     attention += sources.filter { $0.connector?.needsSignin == true && $0.connector?.off != true }.map { .signIn(source: $0.id) }
     // Behind counts only for what he has turned on: Telegram's backup 8 days old while its history is not imported is
-    // not a problem (the Sources row says "Not imported"; owner, 2026-11-26).
+    // not a problem (the Sources row says "Not imported"; owner).
     if let setup {
       // Each source's own state, the one every screen reads: behind or failed, and on. A failed run is each its own;
       // while the import is paused or stalled, the sources behind because of it are one thing to look at.

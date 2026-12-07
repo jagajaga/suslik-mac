@@ -82,7 +82,7 @@ enum GraphCover: Equatable {
 /// click for its details, double-click a person to centre the graph on them. The dots keep their size at any zoom
 /// (as a map's pins do); only the distances scale.
 ///
-/// Circles (feature: graphs.circles.zoom, graphs.circles.lines; owner, 2026-11-19: "show lines, make it more
+/// Circles (feature: graphs.circles.zoom, graphs.circles.lines; owner: "show lines, make it more
 /// interactive and if I zoom in show more people"): semantic zoom (GraphReveal). The fitted picture shows about 30 of
 /// his people (each circle's two leads among them); zooming in (pinch, ⌘-scroll, the buttons, a double-click on empty
 /// space) reveals more by rank, with their names where they fit and their strongest lines; zooming out hides them.

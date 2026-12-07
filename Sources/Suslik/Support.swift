@@ -1347,7 +1347,7 @@ enum Screenshots {
   /// `--captures file-links`: at each size, the demo's reply with a workspace CSV link (80), a press on the link's
   /// letters as AppKit delivers a click (81: just after), the file's page (82: its card and table); then the same link
   /// opened from outside, as the Dock or a browser sends it (an Apple event to this app; 83). Every step logs the windows;
-  /// more than one main window, or no table, fails the run (no "captures done"). The owner, 2026-11-27: the click
+  /// more than one main window, or no table, fails the run (no "captures done"). The owner: the click
   /// "just opened one more suslik window with list of chats".
   static func captureFileLinks(into dir: String, window w: NSWindow, sizes: [CGSize]) async -> Bool {
     func mainWindows() -> [NSWindow] { NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.frame.width > 300 } }

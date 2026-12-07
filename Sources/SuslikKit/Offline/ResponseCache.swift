@@ -4,7 +4,7 @@ import Synchronization
 
 // feature: offline.cache
 // The gateway's answers kept on this device, one folder per account, so every place opens at once from what it showed
-// last time and still opens with the network gone (owner, 2026-11-26: "all apps must be fast and work offline with
+// last time and still opens with the network gone (owner: "all apps must be fast and work offline with
 // cache"). GatewayClient puts each GET's answer here with its ETag, asks again with If-None-Match (a 304 keeps the body
 // and only moves "saved at" on), and models read it before the network answers (`CacheRead.only`). A gateway without
 // ETags just sends whole answers. Shared by the Mac and the iPhone app (no AppKit, no UIKit).

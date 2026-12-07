@@ -1,7 +1,7 @@
 import Foundation
 
 // feature: chats.sync.drafts
-// What is typed but not sent is the server's, the same on every device (owner, 2026-11-18: "make unsent message also
+// What is typed but not sent is the server's, the same on every device (owner: "make unsent message also
 // shared between devices"; gateway docs/API.md "Drafts"). A chat's draft is the composer's text with its @-mentions, the
 // message it replies to (with the quoted part) and the pending comments on selected text. Files picked here stay here:
 // the server gets no files, and the composer keeps its own when another device's draft comes in.

@@ -6,7 +6,7 @@ import Testing
 @testable import Suslik
 @testable import SuslikKit
 
-/// The live panel's quick actions (owner, 2026-11-24, after Fireflies' Live Assist): four buttons at the top of the
+/// The live panel's quick actions (owner, after Fireflies' Live Assist): four buttons at the top of the
 /// call, each one click to a predefined ask on the call's session. feature: live.quick
 @MainActor @Suite(.serialized) struct LiveQuickActionsTests {
   /// A gateway that starts the session, records what it is sent and answers every ask at once.

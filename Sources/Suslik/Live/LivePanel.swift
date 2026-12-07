@@ -7,7 +7,7 @@ import SuslikKit
 /// forward, and is left out of screen capture and screen sharing (`sharingType = .none`), so the people on the call
 /// never see it, even when he shares his whole screen.
 ///
-/// On purpose, and kept (owner, 2026-12-04): macOS has one switch for both, so the panel is also missing from his own
+/// On purpose, and kept (owner): macOS has one switch for both, so the panel is also missing from his own
 /// screenshots (⌘⇧3/⌘⇧4). Keeping it out of the call's screen share matters more; LivePanelTests pins it.
 final class LivePanelWindow: NSPanel {
   override var canBecomeKey: Bool { true }

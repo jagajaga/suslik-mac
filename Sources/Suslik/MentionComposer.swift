@@ -85,7 +85,7 @@ final class ComposerTextView: NSTextView {
   var clipboard: () -> PasteContent = { PasteContent.read(.general) }
 
   /// Paste is offered for pictures and files too (a plain-text view only reads text, so Edit ▸ Paste and ⌘V were off
-  /// for a screenshot on the clipboard: owner, 2026-11-17, "I still can't paste images in chat").
+  /// for a screenshot on the clipboard: owner, "I still can't paste images in chat").
   override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
     super.readablePasteboardTypes + [.png, .tiff, .fileURL, NSPasteboard.PasteboardType("public.jpeg"), NSPasteboard.PasteboardType("public.heic")]
   }

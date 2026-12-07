@@ -34,8 +34,8 @@ import Testing
        "note": {"run": 41, "at": 1762200000, "count": 8, "text": "Archived Old trip, Tax 2024 + 6"},
        "today": {"archived": 8, "filed": 1, "suggests": 3},
        "reasons": {"7": "Trip is over", "x": "dropped"},
-       "archiving": {"count": 39, "done": 3, "archived": 2, "failed": true, "reason": "OpenClaw did not answer",
-                     "text": "Archived 2 of 39 chats: OpenClaw did not answer", "later": 1},
+       "archiving": {"count": 12, "done": 3, "archived": 2, "failed": true, "reason": "OpenClaw did not answer",
+                     "text": "Archived 2 of 12 chats: OpenClaw did not answer", "later": 1},
        "keepVisible": [12, 13]}
       """
     let v = try #require(OrganiserView.decode(Data(json.utf8)))
@@ -46,8 +46,8 @@ import Testing
     #expect(v.today == OrganiserToday(archived: 8, filed: 1, suggests: 3))
     #expect(v.reasons == [7: "Trip is over"])
     #expect(v.keepVisible == [12, 13])
-    #expect(v.archiving == OrganiserArchiving(count: 39, done: 3, archived: 2, failed: true, reason: "OpenClaw did not answer",
-                                              text: "Archived 2 of 39 chats: OpenClaw did not answer"))
+    #expect(v.archiving == OrganiserArchiving(count: 12, done: 3, archived: 2, failed: true, reason: "OpenClaw did not answer",
+                                              text: "Archived 2 of 12 chats: OpenClaw did not answer"))
     #expect(OrganiserView.decode(Data(#"{"archiving": {"text": "Archiving 3 chats…"}}"#.utf8))?.archiving == OrganiserArchiving(count: 0, text: "Archiving 3 chats…"))
     // Kept and read back the same.
     #expect(OrganiserView.decode(try JSONEncoder().encode(v)) == v)
@@ -149,7 +149,7 @@ import Testing
     #expect(!s.archived.contains { $0.id == 110 })
   }
 
-  // MARK: Archive answers at once (owner, 2026-12-05: "When I press archive, it must be async.")
+  // MARK: Archive answers at once (owner: "When I press archive, it must be async.")
 
   /// The demo server answering approve only once let go (holdOrganiserAnswer).
   func slowStore() async -> (Store, DemoBackend) {
@@ -197,16 +197,16 @@ import Testing
     #expect(!s.organiserApproving, "it can be pressed again")
   }
 
-  /// Stopped half way on the server ("Archived 2 of 39 chats: …"): the card says so; Archive again is Try again.
+  /// Stopped half way on the server ("Archived 2 of 12 chats: …"): the card says so; Archive again is Try again.
   @Test func aStoppedArchivingIsTryAgain() async throws {
     let (s, b) = await slowStore()
     var v = s.organiser
     v.preview = nil
     v.note = OrganiserNote(run: 7, count: 2, text: "Archived Trip to Golvik, Week plan")
-    v.archiving = OrganiserArchiving(count: 39, done: 2, archived: 2, failed: true, reason: "OpenClaw did not answer", text: "Archived 2 of 39 chats: OpenClaw did not answer")
+    v.archiving = OrganiserArchiving(count: 12, done: 2, archived: 2, failed: true, reason: "OpenClaw did not answer", text: "Archived 2 of 12 chats: OpenClaw did not answer")
     s.setOrganiser(v)
     guard case .archiving(let a, let note)? = s.organiserCard else { Issue.record("no line"); return }
-    #expect(a.failed && a.text == "Archived 2 of 39 chats: OpenClaw did not answer" && note?.run == 7)
+    #expect(a.failed && a.text == "Archived 2 of 12 chats: OpenClaw did not answer" && note?.run == 7)
     let task = try #require(s.approveOrganiser(exclude: []), "Try again sends")
     #expect(s.organiser.archiving?.failed == false && s.organiser.archiving?.archived == 2)
     await b.holdOrganiserAnswer(false)

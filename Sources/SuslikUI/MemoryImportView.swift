@@ -197,7 +197,7 @@ public struct MemoryImportText {
       if status.left > 0 {
         if !timed {}  // nothing moves: no time left, not even an unknown one
         else if let s = status.secondsLeft { parts.append(timeLeft(s)) }
-        // no rate yet: no time left at all, never a sentence about not knowing it (the owner, 2026-12-02)
+        // no rate yet: no time left at all, never a sentence about not knowing it (the owner)
         if status.ai != .subscription, let usd = status.usdLeft, usd > 0 { parts.append(String(localized: "about \(money(usd)) more", bundle: b, locale: l)) }
       }
       return parts.joined(separator: " · ")

@@ -172,7 +172,7 @@ struct AttachmentsView: View {
 }
 
 // feature: chat.images
-/// A picture in the chat, whole (owner, 2026-11-16: "Images must not be cut in the chat"): the image file itself at
+/// A picture in the chat, whole (owner: "Images must not be cut in the chat"): the image file itself at
 /// its own proportions, scaled to fit, never cropped and never a blurry thumbnail. Its shape is known from its pixel size
 /// (the attachment's, or the file's once read); until it is decoded, a placeholder of that shape, or 4:3.
 /// One he is sending is drawn from the file on this Mac (PictureSource.local), and once sent from that same file until

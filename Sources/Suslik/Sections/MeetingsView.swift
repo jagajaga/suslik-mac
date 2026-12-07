@@ -619,7 +619,7 @@ struct NamingSheet: View {
   }
 
   /// The sheet closes at once: the row shows the name and Meeting Sync's progress while it works (it used to close
-  /// before anything was relabelled, and the old name stayed: owner, 2026-11-17). feature: meetings.voice_naming_progress
+  /// before anything was relabelled, and the old name stayed: owner). feature: meetings.voice_naming_progress
   private func name(_ name: String, personId: String?) {
     let shownAs = name == "me" ? String(localized: "You") : name
     if let r = target.recording, let s = target.speaker {

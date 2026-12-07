@@ -3,7 +3,7 @@ import Testing
 @testable import SuslikKit
 @testable import SuslikUI
 
-/// The review sheet's Archive closes the sheet in the same moment, whatever the server does (owner, 2026-12-05: "When
+/// The review sheet's Archive closes the sheet in the same moment, whatever the server does (owner: "When
 /// I press archive, it must be async."): here the server never answers. feature: chats.folders.suggestions
 @MainActor @Suite struct OrganiserReviewTests {
   @Test func archiveClosesTheSheetWithoutWaitingForTheServer() async throws {
