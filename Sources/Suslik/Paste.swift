@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// ⌘V in the composer of something that is not text (Android SusPaste): files copied in Finder are attached as they are,
 /// a picture (a screenshot taken with ⌃⇧⌘4, an image copied from Preview, Photos or a web page) is written to a PNG and
 /// attached. Text, and pictures that come with real text (a cell from Numbers), paste as text, as usual.
-/// The composer itself does it (ComposerTextView.paste), so Edit ▸ Paste and ⌘V both work (owner, 2026-11-17:
+/// The composer itself does it (ComposerTextView.paste), so Edit ▸ Paste and ⌘V both work (owner:
 /// "I still can't paste images in chat": the plain-text field did not even offer Paste for a picture).
 struct PasteContent: Equatable {
   var files: [URL] = []

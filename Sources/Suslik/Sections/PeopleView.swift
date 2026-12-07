@@ -410,7 +410,7 @@ struct PersonPage: View {
         dossier = d
         guard d.status == "building" else { return }
       } catch {
-        // A slow or restarting server is not a dead end (owner, 2026-11-16: "The request timed out" and the page
+        // A slow or restarting server is not a dead end (owner: "The request timed out" and the page
         // stayed empty): keep asking; the error shows only after the last try, beside what is already on the page.
         if attempt == 29, dossier == nil { self.error = Sections.message(error) }
       }

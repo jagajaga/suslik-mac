@@ -7,7 +7,7 @@ import Testing
 @testable import SuslikKit
 
 /// Every question he asks in the live panel ends in an answer, or in an error he can see with Try Again: never in
-/// nothing (owner, 2026-12-04: "when I ask a question, the answer never appears"). feature: live.session
+/// nothing (owner: "when I ask a question, the answer never appears"). feature: live.session
 @MainActor @Suite(.serialized) struct LiveAnswersTests {
   /// A gateway whose answers can be held, refused, lost with the socket, or answered at once.
   final class Gw: LiveTransport, @unchecked Sendable {

@@ -5,7 +5,7 @@ import TGUIKit
 import SuslikKit
 @testable import Suslik
 
-/// The blank chat (owner, 2026-11-16, "still bug!!!"): every message's text invisible, bubbles drawn empty. A row's
+/// The blank chat (owner, "still bug!!!"): every message's text invisible, bubbles drawn empty. A row's
 /// text view adopts a layout made off the main thread; it must keep drawing it whatever AppKit does to its text system.
 @MainActor
 @Suite(.serialized) struct BlankTextTests {

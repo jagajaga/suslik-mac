@@ -31,7 +31,7 @@ public struct CardView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Text(card.title).font(.headline).fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 4)
-          // The card's text (a draft reply, a summary) can be copied whole, open or answered (owner, 2026-11-19:
+          // The card's text (a draft reply, a summary) can be copied whole, open or answered (owner:
           // "let me copy what is in the reply field").
           if let t = card.text, !t.isEmpty {
             Button { CardView.copy(t) } label: { Image(systemName: "doc.on.doc") }
@@ -361,7 +361,7 @@ struct CardButton<Label: View>: View {
 /// Buttons that wrap onto the next line when the row is full (Telegram's inline keyboard). Never wider than offered: an
 /// item wider than the row (a bot's option written as a sentence) gets the row's width and wraps its own words. Placed
 /// at its own ideal width, it made the row wider than the card, SwiftUI centred the card in the narrower column, and
-/// the card's left edge, with the first letters of every line, went past the chat's edge (owner, 2026-12-02).
+/// the card's left edge, with the first letters of every line, went past the chat's edge (owner).
 public struct FlowRow: Layout {
   public var spacing: CGFloat = 8
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

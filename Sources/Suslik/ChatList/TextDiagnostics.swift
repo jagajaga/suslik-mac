@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// The chat's text drawn or not: a self-check of the rows on screen, and a log of what happened before one was found
-/// without its text (owner, 2026-11-16: a whole chat's text invisible, "still bug!!!", the trigger unknown).
+/// without its text (owner: a whole chat's text invisible, "still bug!!!", the trigger unknown).
 ///
 /// Every finding is repaired at once (the row adopts its layout again) and written as one JSON line to
 /// /Users/Shared/Suslik/diagnostics/text-draw.log (readable by any user on the Mac: the build account reads it), with

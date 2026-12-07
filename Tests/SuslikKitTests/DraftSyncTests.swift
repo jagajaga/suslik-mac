@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-/// Unsent drafts: the server's, on every device at once (owner, 2026-11-18: "make unsent message also shared between
+/// Unsent drafts: the server's, on every device at once (owner: "make unsent message also shared between
 /// devices"). Two stores on one demo server stand for the Mac and the phone.
 @MainActor @Suite(.serialized) struct DraftSyncTests {
   func device(_ backend: DemoBackend, drafts: Drafts = Drafts(url: nil), clock: DraftClock = DraftClock(url: nil)) -> Store {

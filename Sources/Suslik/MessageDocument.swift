@@ -4,7 +4,7 @@ import SuslikKit
 import SuslikUI
 
 // feature: chat.selection.document
-/// A whole message as ONE text document (owner, 2026-11-16: "I can select only one paragraph, I must be able to select
+/// A whole message as ONE text document (owner: "I can select only one paragraph, I must be able to select
 /// anything, also with images"): its pictures, then every Markdown block — headings, paragraphs, lists with hanging
 /// indents, quotes, code — in a single AppKit text view, as Mail and Notes draw a message. A selection runs across
 /// paragraphs and pictures; Copy keeps the pictures (rich text); the selection menu has Comment… and Reply with Quote.

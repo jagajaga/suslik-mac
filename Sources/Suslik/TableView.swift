@@ -3,7 +3,7 @@ import SwiftUI
 import SuslikKit
 
 // feature: chat.tables
-/// A Markdown table in a reply (owner, 2026-11-11: "fix monospace things, they always поехавшие"): real columns, aligned
+/// A Markdown table in a reply (owner: "fix monospace things, they always поехавшие"): real columns, aligned
 /// as the bot asked, when the table fits the reply's width; otherwise each row stacked ("Header: value") so nothing is
 /// cut or squeezed, with Open Table for the whole table in a window of its own.
 struct MarkdownTableView: View {

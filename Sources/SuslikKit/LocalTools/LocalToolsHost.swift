@@ -4,7 +4,7 @@ import Observation
 // feature: local_mcp.host
 /// The Mac's MCP host: the local servers he added (Settings ▸ Tools), each started with the app (or by hand), kept
 /// running (a crash restarts it after 1, 2, 4 … 60 s), its tools listed and called for the bot. One switch,
-/// "Local tools off", stops them all and offers the bot nothing. No approvals (owner, 2026-11-24: local tools run like
+/// "Local tools off", stops them all and offers the bot nothing. No approvals (owner: local tools run like
 /// any other bot tool); every call is shown in the chat and written to the local log (LocalToolsBridge, CallLog).
 @MainActor @Observable
 public final class LocalToolsHost {

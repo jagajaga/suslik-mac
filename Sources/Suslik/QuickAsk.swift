@@ -472,7 +472,7 @@ enum FloatingCard {
   static let shadowY: CGFloat = 8
   /// The clear space between the card and its window's edges: the card's shadow fades out inside it. With less (the
   /// live panel had 12 points) the window cut the shadow off in a straight line, a grey frame around the rounded card
-  /// on a light page behind it (owner, 2026-12-04: "frame around"). The shadow falls 8 points down, so more below.
+  /// on a light page behind it (owner: "frame around"). The shadow falls 8 points down, so more below.
   static let space = EdgeInsets(top: 30, leading: 42, bottom: 56, trailing: 42)
   /// The window around a card of this size.
   static func window(_ card: CGSize) -> CGSize {

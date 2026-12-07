@@ -1,7 +1,7 @@
 import Foundation
 
 // feature: graphs.circles.zoom
-/// Semantic zoom of the circles (owner, 2026-11-19: "show lines, make it more interactive and if I zoom in show more
+/// Semantic zoom of the circles (owner: "show lines, make it more interactive and if I zoom in show more
 /// people"; Android `sus/GraphReveal.java`). The server sends every
 /// member of his circles with a reveal rank. The fitted picture shows the first [base] of them (each circle's two leads
 /// among them); zooming in by z shows about base × z² people, so person number k (0-based, in reveal order) appears at

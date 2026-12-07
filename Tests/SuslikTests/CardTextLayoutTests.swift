@@ -7,7 +7,7 @@ import SuslikKit
 @testable import SuslikUI
 
 /// A card carrying a draft (a reply the bot wrote, to copy or send): its text wraps inside the card, with the card's
-/// padding on every side, at every width; nothing of it runs past the card's left or right edge (owner, 2026-12-02:
+/// padding on every side, at every width; nothing of it runs past the card's left or right edge (owner:
 /// the first letters of every line of a long draft were cut off at the card's left edge). feature: chat.cards
 @MainActor
 @Suite(.serialized) struct CardTextLayoutTests {

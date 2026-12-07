@@ -1,7 +1,7 @@
 import Foundation
 
 // feature: meetings.export
-/// A meeting written out as a Markdown file (owner, 2026-11-16: "for meetings, let me download summaries"; 2026-11-18:
+/// A meeting written out as a Markdown file (owner: "for meetings, let me download summaries"; 2026-11-18:
 /// "let me mass share transcript+summary files"): title, when, how long, where, who, then the summary (description,
 /// key points, decisions, action items) and the transcript with times and speakers, or only one of the two; several
 /// meetings as a file each or all in one.

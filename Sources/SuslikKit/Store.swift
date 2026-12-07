@@ -351,7 +351,7 @@ public final class Store {
         onChatRead?(chat.id)
       }
       // The chat on screen while he uses the app: an unread count from the server is a reply he is reading now (its
-      // "read" may still be on its way): read, and the server is told (owner, 2026-11-16: the menu bar kept "1").
+      // "read" may still be on its way): read, and the server is told (owner: the menu bar kept "1").
       if chat.id == visibleChatId, appActive, chat.unreadCount > 0, let last = chat.lastMessage?.id, last > 0 {
         chat.unreadCount = 0
         Task { await perform(.markRead(chatId: chat.id, messageId: last)) }
@@ -380,7 +380,7 @@ public final class Store {
         // while its messages were not loaded).
         if m.fromBot, !m.streaming, wasStreaming, m.id > c.lastReadId {
           // Read only when he can see it: the chat on screen in the app he is using. Then the server is told too, or
-          // its unread count comes back with the next refresh (owner, 2026-11-16: the menu bar kept "1").
+          // its unread count comes back with the next refresh (owner: the menu bar kept "1").
           let shown = visibleChatId == m.chatId && appActive
           if shown { Task { await perform(.markRead(chatId: m.chatId, messageId: m.id)) } } else { c.unreadCount += 1 }
           onBotReply?(c, m, shown)
@@ -559,7 +559,7 @@ public final class Store {
   }
 
   /// Files (and text) shared into Suslik from elsewhere (the Dock icon, Open With, Services), waiting in the composer of
-  /// the chat they opened, unsent: the owner adds his words and sends (owner, 2026-11-16: share files into a new chat).
+  /// the chat they opened, unsent: the owner adds his words and sends (owner: share files into a new chat).
   public var incoming: [Int64: (files: [URL], text: String)] = [:]
 
   // feature: share_in

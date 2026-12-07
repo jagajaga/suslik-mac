@@ -120,7 +120,7 @@ final class BottomItem: TableRowItem {
 
   /// The cards' height after new steps or cards arrive: the measured (closed) height, but never below what the cards on
   /// screen last reported. Taking the measured one alone shrank an opened step list back to the closed card's height on
-  /// every new step, and the list was cut off at its top inside a hard-edged box (owner, 2026-11-17, "bug").
+  /// every new step, and the list was cut off at its top inside a hard-edged box (owner, "bug").
   static func cardsHeight(measured: CGFloat, reported: CGFloat?) -> CGFloat { max(measured, reported ?? 0) }
   override var height: CGFloat {
     let pad = 16 - ListMetrics.gapBelow
@@ -179,7 +179,7 @@ class ChatRowView: TableRowView {
   /// The content is as large as the row, always. TGUIKit's rows do not resize their subviews (TableRowView sets
   /// autoresizesSubviews to false), so the content kept the size of the first message its row was made for: a row
   /// reused for a longer message, or a window made wider, drew the text past the content's edge, where no press reached
-  /// it. The lower part of a long reply (its tables) could not be selected (owner, 2026-11-17: "I must be able to
+  /// it. The lower part of a long reply (its tables) could not be selected (owner: "I must be able to
   /// select anything").
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
@@ -464,7 +464,7 @@ final class BottomRowView: ChatRowView {
 
   /// Where the activity card goes: the message column of the row as wide as it is now. Asked again on every layout:
   /// the row is set before it has its final width, and the card stayed at the narrow row's left edge, outside the
-  /// column (owner, 2026-11-16, "bug of elements").
+  /// column (owner, "bug of elements").
   private func cardFrame(_ b: BottomItem) -> NSRect {
     let m = ListMetrics(rowWidth: bounds.width, selecting: false)
     return NSRect(x: m.contentX, y: ListMetrics.entrySpacing - ListMetrics.gapBelow, width: m.contentWidth, height: b.thinkingHeight)

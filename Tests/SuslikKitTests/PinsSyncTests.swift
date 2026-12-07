@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-/// Pins (in their order) and favourites: the server's, on every device at once (owner, 2026-11-17: "pins and favourites
+/// Pins (in their order) and favourites: the server's, on every device at once (owner: "pins and favourites
 /// must be synced between devices"). Two stores on one demo server stand for the Mac and the phone.
 @MainActor @Suite struct PinsSyncTests {
   func device(_ backend: DemoBackend, changes: PendingChanges = PendingChanges(url: nil)) -> Store {

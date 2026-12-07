@@ -42,7 +42,7 @@ enum FileActions {
     try SafeFilePath.folder(titled: suggested, or: "Suslik files", in: temporary.appendingPathComponent(UUID().uuidString))
   }
 
-  /// "Show in Finder" for a chat's file (owner, 2026-11-16: "show file in folder or save as"): the cached copy lives in
+  /// "Show in Finder" for a chat's file (owner: "show file in folder or save as"): the cached copy lives in
   /// ~/Library/Caches, which is no place to show him, so the file goes to Downloads first (as Telegram and Messages
   /// do) and the Finder shows it there. A file already saved there unchanged is shown again rather than copied twice.
   @MainActor static func showInFinder(_ urls: [URL]) {

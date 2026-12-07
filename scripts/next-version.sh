@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prints the version of the next Mac release ("2.1.5"): one patch above this repository's latest GitHub release
-# (v<version>, scripts/github-release.sh), and never below the VERSION file (owner, 2026-11-16: "normal numbers for
+# (v<version>, scripts/github-release.sh), and never below the VERSION file (owner: "normal numbers for
 # versions"; raise the major or minor by editing VERSION).
 #   [GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo] next-version.sh mac
 # CI sets both (the token reads the releases while the repository is private); a local run without them prints VERSION

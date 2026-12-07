@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-/// The Suggestions page as a list to go through (owner, 2026-11-16: "when I press on a suggestion I want to see that
+/// The Suggestions page as a list to go through (owner: "when I press on a suggestion I want to see that
 /// chat, to see the suggested folder, choose a different one or the same, something 'new folder and find similar'").
 /// Demo: folders 1 📁 Folder 1 [101], 2 🗂️ Folder 2 [104, 101], 3 ✉️ Mail [103], 4 🎲 Personal [105], 5 🧳 Trips,
 /// 6 💶 Finance; suggestions as the gateway would make them, each with its reason: 1 create 🤝 Suppliers [104, 109],

@@ -25,7 +25,7 @@ struct ChatListConfig {
   var bottomInset: CGFloat = 0
 }
 
-/// The chat's messages in TGUIKit's TableView, Telegram for macOS's list (owner, 2026-11-16: "scroll is laggy as fuck,
+/// The chat's messages in TGUIKit's TableView, Telegram for macOS's list (owner: "scroll is laggy as fuck,
 /// it's not macOS experience"). As Telegram does it: each message is a row item whose height comes from a layout made
 /// off the main thread and kept for its width; row views are reused, and a row scrolling into view only adopts its
 /// laid-out text and places its parts. The rest of the app stays SwiftUI.

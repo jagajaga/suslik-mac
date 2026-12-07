@@ -22,7 +22,7 @@ public enum Platform {
   ///
   /// An own link is never handed to the system. The system gives it straight back to this app as a URL to open, and
   /// SwiftUI answered that with one more main window: a click on a workspace file in a reply ("supplier-calls.csv",
-  /// owner, 2026-11-27) opened a second window with the chat list instead of the file.
+  /// owner) opened a second window with the chat list instead of the file.
   @MainActor public static func open(_ url: URL) {
     if isOwnLink(url) { openOwnLink?(url); return }
     openInSystem(url)

@@ -391,7 +391,7 @@ struct SuslikApp: App {
     }
     // feature: deeplinks
     // No URL makes a window: without this SwiftUI answers every URL opened from outside (and every own link the app
-    // handed to the system) with one more main window (the "supplier-calls.csv" link, owner, 2026-11-27). The
+    // handed to the system) with one more main window (the "supplier-calls.csv" link, owner). The
     // AppDelegate routes them all to the one window (DeepLinks).
     .handlesExternalEvents(matching: [])
     .defaultSize(LaunchOptions.current.size ?? CGSize(width: 1180, height: 780))

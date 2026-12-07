@@ -110,7 +110,7 @@ public extension SectionsBackend {
   func voiceTasks() async throws -> [VoiceTask] { try await get("api/v1/meetings/v1/voices/tasks")["tasks"].array.map(VoiceTask.init) }
 
   /// A task followed until Meeting Sync is done with it. Its ids are "vt-…": this once waited only for ids starting
-  /// with "t", so it never waited at all and the page reloaded before anything was relabelled (owner, 2026-11-17).
+  /// with "t", so it never waited at all and the page reloaded before anything was relabelled (owner).
   private func finish(_ started: VoiceTask) async throws {
     var task = started
     let begun = Date()
