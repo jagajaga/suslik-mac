@@ -74,7 +74,8 @@ LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/ios-nightly.yml", "scripts/ios-shots.sh",
                 "scripts/runner/setup.sh", "scripts/runner/job-hook.sh", "scripts/runner/watchdog.sh", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
                 ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh", "scripts/ios-signing.py", "scripts/log-mask.sh",
-                "scripts/looks.sh", "scripts/screen-session.sh"}
+                "scripts/looks.sh", "scripts/screen-session.sh",
+                ".github/workflows/cancel-closed.yml"}   # runs nothing: it only cancels a closed pull request's runs
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
 IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swift", "Package.resolved",
                 "Sources/Suslik/Resources/Localizable.xcstrings", "Resources/suslik-avatar.jpg",
