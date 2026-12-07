@@ -1099,41 +1099,10 @@
           ]
         },
         "destination": {
-          "description": "Where backups go; null: no place is set, backups are off. host is a bare host name, bucket a bucket name.",
+          "description": "Where backups go (scripts/backup_dest.py describe): null when nowhere (backups are off), disk: a folder on the server's own disk, remote: a place set up on the command line, storagebox: a Hetzner Storage Box the setup page made (sftp), s3: a bucket (host is a bare host name).",
           "anyOf": [
             {
               "type": "null"
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "kind",
-                "provider",
-                "host",
-                "bucket"
-              ],
-              "properties": {
-                "kind": {
-                  "enum": [
-                    "s3"
-                  ]
-                },
-                "provider": {
-                  "enum": [
-                    "hetzner",
-                    "digitalocean",
-                    "aws",
-                    "other"
-                  ]
-                },
-                "host": {
-                  "type": "string"
-                },
-                "bucket": {
-                  "type": "string"
-                }
-              }
             },
             {
               "type": "object",
@@ -1161,7 +1130,8 @@
                 },
                 "label": {
                   "type": "string",
-                  "maxLength": 80
+                  "maxLength": 80,
+                  "description": "What the server can tell of a place made by hand, e.g. Dropbox or An SFTP server (host); absent when nothing."
                 }
               }
             },
@@ -1174,13 +1144,42 @@
               ],
               "properties": {
                 "kind": {
+                  "const": "storagebox"
+                },
+                "host": {
+                  "type": "string",
+                  "pattern": "^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "provider",
+                "host",
+                "bucket"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "s3"
+                },
+                "provider": {
                   "enum": [
-                    "storagebox"
+                    "hetzner",
+                    "digitalocean",
+                    "aws",
+                    "other"
                   ]
                 },
                 "host": {
                   "type": "string",
-                  "pattern": "^[a-z0-9.-]{3,253}$"
+                  "pattern": "^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+                },
+                "bucket": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
                 }
               }
             }
@@ -1188,7 +1187,39 @@
         },
         "canChangeDestination": {
           "type": "boolean",
-          "description": "The server takes the signed change backup.destination."
+          "description": "The server takes the signed change backup.destination (Change where backups go)."
+        },
+        "copies": {
+          "description": "The copies of the backup, his own add-ons; absent from an older server or the old layout",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/copy"
+          }
+        },
+        "canAddCopy": {
+          "type": "boolean"
+        },
+        "copyKinds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "title"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "dropbox",
+                  "drive"
+                ]
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
@@ -1376,6 +1407,282 @@
             "partial",
             "failed"
           ]
+        }
+      }
+    },
+    "copy": {
+      "description": "A copy of the backup: the owner's own add-on (scripts/copies_page.py). Its sign-in is rclone's own OAuth, finished by the device (copyLogin).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "label",
+        "place",
+        "account",
+        "madeBy",
+        "state",
+        "detail",
+        "lastRun",
+        "lastOk",
+        "running",
+        "copyNowAfter",
+        "signin",
+        "head",
+        "grant",
+        "actions",
+        "signed"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^my-copy-[a-z]+(-[2-9])?$"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "\"Second copy: Dropbox\": its place in the list"
+        },
+        "place": {
+          "type": "string",
+          "description": "Where it goes, in words; never a token or a remote's name"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The account it signed in to, in full (it is shown to the owner only)"
+        },
+        "madeBy": {
+          "enum": [
+            "assistant",
+            "app",
+            "adopted"
+          ]
+        },
+        "state": {
+          "enum": [
+            "needs_signin",
+            "signing_in",
+            "checking",
+            "ready",
+            "refused",
+            "on",
+            "failed",
+            "paused"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "lastRun": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "ok"
+              ],
+              "properties": {
+                "at": {
+                  "type": "integer"
+                },
+                "ok": {
+                  "type": "boolean"
+                }
+              }
+            }
+          ]
+        },
+        "lastOk": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "running": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "since"
+              ],
+              "properties": {
+                "since": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "copyNowAfter": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signin": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "login"
+              ],
+              "properties": {
+                "login": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/copyLogin"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "head": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ready: what the signed backup.copy.on names"
+        },
+        "grant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What rclone gets at the place, said before he signs in"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "signin",
+              "on",
+              "now",
+              "pause",
+              "resume",
+              "remove"
+            ]
+          }
+        },
+        "signed": {
+          "type": "array",
+          "description": "The actions that are signed changes (backup.copy.on, .pause, .delete)",
+          "items": {
+            "enum": [
+              "on",
+              "pause",
+              "remove"
+            ]
+          }
+        }
+      }
+    },
+    "copyLogin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "state",
+        "detail",
+        "url",
+        "catch",
+        "input"
+      ],
+      "properties": {
+        "kind": {
+          "const": "oauth2"
+        },
+        "state": {
+          "const": "open_url"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "The provider's consent page (https)"
+        },
+        "catch": {
+          "type": "array",
+          "description": "rclone's redirect addresses: the device listens there (loopback) while the sheet waits and sends what arrives to …/signin/input",
+          "items": {
+            "enum": [
+              "http://localhost:53682/",
+              "http://127.0.0.1:53682/"
+            ]
+          }
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "label",
+            "secret"
+          ],
+          "properties": {
+            "name": {
+              "const": "redirect"
+            },
+            "label": {
+              "type": "string"
+            },
+            "secret": {
+              "const": true
+            }
+          }
         }
       }
     }

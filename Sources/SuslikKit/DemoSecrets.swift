@@ -332,7 +332,7 @@ public struct DemoSecrets: @unchecked Sendable {
       destinationChange = (id, args, secret ?? "")
       changes[id] = ["id": id, "state": "waiting"]
       return ["id": id, "state": "waiting"]
-    case "connector.approve", "connector.on", "connector.delete", "addon.rollback":
+    case "connector.approve", "connector.on", "connector.delete", "addon.rollback", "backup.copy.on", "backup.copy.pause":
       // Applied by the demo's connectors (DemoMore.apply), which may still refuse it (an old digest).
       connectorChange = (id, op, args, b["secret"] as? String)
       return done(true, "Done.")
@@ -462,7 +462,18 @@ extension DemoBackend {
     var out = try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
     if let c = account.secrets.connectorChange {
       account.secrets.connectorChange = nil
-      let r = account.connect.more.apply(c.op, c.args, secret: c.secret, now: Date().timeIntervalSince1970)
+      let t = Date().timeIntervalSince1970
+      let r: (ok: Bool, message: String, code: String)
+      // A copy of the backup's own changes go to its copy; approving or removing a copy's add-on makes or drops its record.
+      if c.op.hasPrefix("backup.copy.") {
+        r = account.connect.copies.apply(c.op, c.args, now: t)
+      } else {
+        let made = c.op == "connector.approve" ? account.connect.more.proposals.first { $0.id == c.args["id"] as? String } : nil
+        r = account.connect.more.apply(c.op, c.args, secret: c.secret, now: t)
+        if r.ok, let p = made, let kind = p.copyKind, let cid = p.connectorId { account.connect.copies.make(cid, kind: kind) }
+        if r.ok, c.op == "connector.delete", let id = c.args["id"] as? String { account.connect.copies.remove(id) }
+      }
+      account.connect.more.sync(account.connect.copies)
       // Within the first seconds a change the connector refuses as changed since he read it is a 409 stale.
       if r.code == "stale" {
         account.secrets.changes[c.id] = nil

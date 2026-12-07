@@ -104,6 +104,11 @@ public extension Extensions {
     public var destination: Destination?
     /// The server takes the signed change `backup.destination`.
     public var canChangeDestination: Bool
+    /// The copies of the backup, his own add-ons (BackupCopies.swift); nil from an older server (no Copies section).
+    public var copies: [BackupCopy]?
+    /// "Add a copy" is offered (fewer than four), with these places.
+    public var canAddCopy: Bool
+    public var copyKinds: [CopyKind]
 
     public struct Running: Hashable, Sendable {
       public var since: TimeInterval?
@@ -114,12 +119,14 @@ public extension Extensions {
                 problem: Problem? = .unknown, vaultKey: VaultKey? = nil, hasPage: Bool = false, restore: Restore? = nil, mirror: Mirror? = nil,
                 running: Running? = nil, canBackUpNow: Bool = false, backUpNowAfter: TimeInterval? = nil, canConfirmKey: Bool = false,
                 keyProblem: KeyProblem? = nil, keyConfirmed: Bool = false, keyConfirmedAt: TimeInterval? = nil,
-                sendsDestination: Bool = false, destination: Destination? = nil, canChangeDestination: Bool = false) {
+                sendsDestination: Bool = false, destination: Destination? = nil, canChangeDestination: Bool = false, copies: [BackupCopy]? = nil,
+                canAddCopy: Bool = false, copyKinds: [CopyKind] = []) {
       self.keyExported = keyExported; self.offServer = offServer; self.last = last; self.lastResult = lastResult; self.verified = verified
       self.problem = problem; self.vaultKey = vaultKey; self.hasPage = hasPage; self.restore = restore; self.mirror = mirror; self.running = running
       self.canBackUpNow = canBackUpNow; self.backUpNowAfter = backUpNowAfter; self.canConfirmKey = canConfirmKey; self.keyProblem = keyProblem
       self.keyConfirmed = keyConfirmed; self.keyConfirmedAt = keyConfirmedAt
       self.sendsDestination = sendsDestination; self.destination = destination; self.canChangeDestination = sendsDestination && canChangeDestination
+      self.copies = copies; self.canAddCopy = canAddCopy; self.copyKinds = copyKinds
     }
 
     /// GET /api/v1/connect's `backup`; nil when it is not an object.
@@ -132,6 +139,7 @@ public extension Extensions {
       // Sent as null (no place yet) or as a kind this app knows; a kind it does not know reads as not sent.
       let place = Destination(d)
       let sendsDestination = o.keys.contains("destination") && (!d.exists || place != nil)
+      let copies = Self.copies(b)
       self.init(keyExported: b["keyExported"].bool ?? false, offServer: b["offServer"].bool ?? false,
                 last: l["at"].double.map { Extension.AtOk(at: $0, ok: l["ok"].bool ?? false) },
                 lastResult: l["at"].exists ? LastResult(rawValue: l["result"].string) : nil,
@@ -147,7 +155,8 @@ public extension Extensions {
                 canBackUpNow: b["canBackUpNow"].bool ?? false, backUpNowAfter: b["backUpNowAfter"].double,
                 canConfirmKey: b["canConfirmKey"].bool ?? false, keyProblem: KeyProblem(rawValue: b["keyProblem"].string),
                 keyConfirmed: b["keyConfirmed"].bool ?? false, keyConfirmedAt: b["keyConfirmedAt"].double,
-                sendsDestination: sendsDestination, destination: place, canChangeDestination: b["canChangeDestination"].bool ?? false)
+                sendsDestination: sendsDestination, destination: place, canChangeDestination: b["canChangeDestination"].bool ?? false,
+                copies: copies.copies, canAddCopy: copies.canAdd, copyKinds: copies.kinds)
     }
   }
 }

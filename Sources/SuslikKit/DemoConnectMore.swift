@@ -251,6 +251,8 @@ struct DemoMore: Sendable {
       }
       guard let on = b["on"] as? Bool else { throw err(400, "bad_request", "Send {on: false} or {memory: true|false}") }
       guard !on else { throw err(400, "signed_required", "Turning a connector on is a signed change: connector.on") }
+      // A copy of the backup: pausing it lowers protection, so it is the signed backup.copy.pause.
+      if connectors[i].isBackupCopy { throw err(400, "signed_required", "Pausing a copy of your backup is confirmed on your device: use Pause on the copy's page.") }
       connectors[i].on = false; connectors[i].detail = "Off"
       // An add-on: paused, nothing runs until he resumes it.
       if connectors[i].addon != nil { connectors[i].state = .off; connectors[i].detail = "Paused."; connectors[i].addon?.nextRun = nil }
@@ -268,6 +270,8 @@ struct DemoMore: Sendable {
       guard let i = index(rest[1]), connectors[i].auth.contains(where: { $0.kind == .token }) else { throw err(404, "unknown", "No such connector") }
       try connect(i, ["token": b["token"] as? String ?? ""])
       return json(connectors[i], missing)
+    case ("POST", "proposals", 1):
+      return try propose(b, now: t)
     case ("GET", "proposals", 2):
       guard let i = proposals.firstIndex(where: { $0.id == rest[1] }) else { throw err(404, "unknown", "This proposal was answered or has expired") }
       // An add-on being checked: its tests pass after a few reads (`show(id, "checking")`).
@@ -424,8 +428,9 @@ struct DemoMore: Sendable {
         // An add-on with code of its own: only once its check passed.
         guard a.approvable else { return (false, "Suslik has not finished checking \(p.title) yet.", "not_proven") }
         proposals.removeAll { $0.id == id }
-        connectors.removeAll { $0.id == id }
-        connectors.append(MoreConnector(id: p.id, title: p.title, kind: .form, state: .connected, detail: "Waiting for its first run.", source: .custom,
+        let cid = p.connectorId ?? p.id
+        connectors.removeAll { $0.id == cid }
+        connectors.append(MoreConnector(id: cid, title: p.title, kind: .form, state: .connected, detail: "Waiting for its first run.", source: .custom,
                                         auth: [.init(kind: .none, label: "No sign-in")], on: true, digest: p.digest,
                                         addon: Addon(schedule: a.when, reads: a.reads, writes: a.writes, reach: a.reach, gets: a.gets, recipe: a.recipe,
                                                      nextRun: t + 86_400, tests: a.proof?.passed)))
@@ -495,6 +500,10 @@ struct DemoProposal: Sendable {
   var definition: String
   /// An add-on's part of the approval sheet; nil for a connector.
   var addon: AddonReview?
+  /// The add-on's own id (its description's), when it is not the proposal's: his own proposal of a copy.
+  var connectorId: String? = nil
+  /// A copy of the backup: its kind (approving it makes the copy's record).
+  var copyKind: String? = nil
 
   /// What it asks him for (token labels): the summary's `needs`.
   var needs: [String] { summary.needs }

@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory notes note people person graphs graphs-pulse settings connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal google-setup live live-listening live-answers live-short live-saved secrets secrets-payments secrets-key updates}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory notes note people person graphs graphs-pulse settings connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved secrets secrets-payments secrets-key updates backups-copies}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -80,7 +80,7 @@ for d in $DEVICES; do
       case "$s" in memory|memory-details|memory-review-*) sleep 4;; esac
       # The Backups key sheet opens once the page has read the demo and its push has settled, then signs (no prompt in the demo).
       # So does Change where backups go ("backups-dest-<picture>"), sent first for the checking and refused pictures.
-      case "$s" in backups-key|backups-dest-*) sleep 3;; esac
+      case "$s" in backups-key|backups-dest-*|backups-copies) sleep 3;; esac
       # "push-delivered": the app allowed notifications quietly by itself; a reply's push as the server sends it
       # (fixed words, the ids, no text) arrives over the chat list.
       if [ "$s" = push-delivered ]; then
