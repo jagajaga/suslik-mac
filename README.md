@@ -95,7 +95,7 @@ section of the server's API document in jagajaga/suslik) connects what a server 
 - **Gmail and Calendar**: a nickname, then Google's consent page in the system browser. The app listens on
   `http://127.0.0.1:<random port>/` for Google's redirect, answers it with a "You can go back to Suslik" page, checks
   that its `state` is this sign-in's and sends the code to the server, which keeps the token.
-- **WhatsApp**: the backup's 64-digit key (Paste; set through the signed Secrets change), the backup's Google account
+- **WhatsApp**: the backup's 64-character key (Paste; set through the signed Secrets change), the backup's Google account
   (filled in from a linked one) and the WhatsApp number, then Google's Android sign-in (EmbeddedSetup) in a web view with
   a cookie store in memory only; Google's `oauth_token` cookie goes to the server and the store is wiped.
 - **Telegram account**: the QR code (Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device), or its login link opened in

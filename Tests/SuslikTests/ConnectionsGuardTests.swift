@@ -149,4 +149,17 @@ import Testing
     // Both open the guided Google setup through it: the page's row with the router, the step in a sheet of its own.
     #expect(page.contains("ConnectionRow.connectGoogle(c)") && step.contains("ConnectionRow.connectGoogle(c) { sheet = .google($0) }"))
   }
+
+  /// A WhatsApp backup key pasted into Settings ▸ Secrets as WhatsApp shows it (groups, line breaks) is checked as it is
+  /// sent: its hex characters, without the separators (ConnectFormat.secretValue), on the Mac and the iPhone; and Set on a
+  /// phone the server's list lacks still opens its sheet (SecretsOverview.settable). feature: connect.whatsapp
+  @Test func aGroupedWhatsAppKeyIsCheckedAsItIsSent() throws {
+    for path in ["Sources/SuslikUI/SecretsSettings.swift", "iOS/App/SettingsScreen.swift"] {
+      let s = try String(contentsOf: Self.root.appendingPathComponent(path), encoding: .utf8)
+      let checks = s.components(separatedBy: "\n").filter { $0.contains("SecretFormat.check(") && $0.contains("secret.pattern") }
+      #expect(!checks.isEmpty, "\(path): its key check")
+      for line in checks { #expect(line.contains("SecretFormat.check(ConnectFormat.secretValue(key: secret.key, entry.value)"), "\(path): \(line)") }
+      #expect(!s.contains("o.key(k)") && !s.contains("overview?.key(key)"), "\(path): Set opens what settable gives")
+    }
+  }
 }

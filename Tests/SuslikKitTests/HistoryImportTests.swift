@@ -30,10 +30,11 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
   static let whatsAppClicks = 5
   static let whatsAppScreens: [HistoryImportFlow.Step] = [.choose, .whatsappKey, .whatsappAccount, .whatsappGoogle, .importing]
 
-  static let key = String(repeating: "0123456789", count: 6) + "0123"
-  /// As WhatsApp shows it: groups of four, a line each sixteen digits.
+  /// An invented key: 64 hex characters, as the server saves it (lower-case).
+  static let key = String(repeating: "0123456789abcdef", count: 4)
+  /// As WhatsApp shows it: groups of four, a line each sixteen characters; its letters in upper case.
   static var pastedKey: String {
-    let groups = stride(from: 0, to: 64, by: 4).map { String(Array(key)[$0..<$0 + 4]) }
+    let groups = stride(from: 0, to: 64, by: 4).map { String(Array(key.uppercased())[$0..<$0 + 4]) }
     return stride(from: 0, to: 16, by: 4).map { groups[$0..<$0 + 4].joined(separator: " ") }.joined(separator: "\n")
   }
 
@@ -83,7 +84,7 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
     #expect(f.step == .importing && f.history(.whatsapp)?.state == .importing)
     #expect(f.clicks == Self.whatsAppClicks, "clicks: \(f.clicks)")
     #expect(f.screens == Self.whatsAppScreens, "screens: \(f.screens)")
-    // The key went through the signed Secrets change, as its 64 digits; the sign-in took the email and number only.
+    // The key went through the signed Secrets change, as its 64 lower-case hex characters; the sign-in took the email and number only.
     // (The demo's Mac is set up first, with its authenticator code: device.enroll.)
     let change = try #require(rec.calls.first { $0.hasPrefix("POST api/v1/secrets/changes") && $0.contains("secret.set") })
     #expect(change.contains("WHATSAPP_DECRYPTION_KEY") && change.contains(Self.key) && change.contains("\"sig\""))
@@ -152,7 +153,7 @@ final class RecordingBackend: SectionsBackend, @unchecked Sendable {
     let (f, _, rec) = await Self.flow(only: .whatsapp)
     #expect(f.step == .whatsappKey)
     await f.pasteKey(String(Self.key.dropLast()))
-    #expect(f.problem == .digits(63) && f.step == .whatsappKey)
+    #expect(f.problem == .characters(63) && f.step == .whatsappKey)
     await f.pasteKey("my key is " + Self.key)
     #expect(f.problem == .notAKey)
     await f.pasteKey(nil)

@@ -287,13 +287,13 @@ public struct HistoryImportSheet: View {
   /// Where the key is, in WhatsApp's own words, one step a line.
   public static let keySteps: [String] = [
     String(localized: "On your phone, open WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup."),
-    String(localized: "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read."),
-    String(localized: "Copy the 64 digits, or write them down, and finish. Then tap Back Up, so the backup in Google Drive uses this key."),
+    String(localized: "Turn it on and choose to use a 64-character encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read."),
+    String(localized: "Copy the key, or write it down, and finish. Then tap Back Up, so the backup in Google Drive uses this key."),
     String(localized: "Paste the key here. Spaces, dashes and line breaks are fine."),
   ]
 
   @ViewBuilder private var whatsAppKey: some View {
-    Text("Your WhatsApp backup is locked with a 64-digit key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.")
+    Text("Your WhatsApp backup is locked with a 64-character key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.")
       .fixedSize(horizontal: false, vertical: true).contrastProbe("key intro")
     ConnectSteps(steps: Self.keySteps, probe: "key step")
     HStack(spacing: 8) {
@@ -301,7 +301,7 @@ public struct HistoryImportSheet: View {
         Task { @MainActor in await flow.pasteKey(strings.first) }
       }
       .disabled(flow.working)
-      SecureField("Or type the 64 digits", text: $key.value).textFieldStyle(.roundedBorder).textContentType(nil).autocorrectionDisabled()
+      SecureField("Or type the 64-character key", text: $key.value).textFieldStyle(.roundedBorder).textContentType(nil).autocorrectionDisabled()
         .onSubmit { if ConnectFormat.WhatsAppKey(key.value).value != nil { Task { await flow.typeKey(key) } } }
     }
     keyStatus
@@ -318,9 +318,9 @@ public struct HistoryImportSheet: View {
       let typed = ConnectFormat.WhatsAppKey(key.value)
       Group {
         switch typed {
-        case .digits(let n): Text("\(n) of 64 digits.").foregroundStyle(SecretsBadge.quietText)
-        case .notAKey: Text("The key is digits only.").foregroundStyle(SecretsBadge.warnText)
-        case .key: Text("64 digits: Continue saves the key.").foregroundStyle(SecretsBadge.quietText)
+        case .characters(let n): Text("\(n) of 64 characters.").foregroundStyle(SecretsBadge.quietText)
+        case .notAKey: Text("The key is 0-9 and a-f only.").foregroundStyle(SecretsBadge.warnText)
+        case .key: Text("64 characters: Continue saves the key.").foregroundStyle(SecretsBadge.quietText)
         case .empty: Text("Paste saves the key at once. Saving asks for Touch ID or your password.").foregroundStyle(SecretsBadge.quietText)
         }
       }
@@ -330,9 +330,9 @@ public struct HistoryImportSheet: View {
 
   public static func words(_ p: HistoryImportFlow.Problem) -> String {
     switch p {
-    case .nothingPasted: String(localized: "There was nothing to paste. Copy the 64 digits first.")
-    case .digits(let n): String(localized: "That is \(n) digits; the key is 64. Copy all of it and paste again.")
-    case .notAKey: String(localized: "That is not the key: it is 64 digits and nothing else.")
+    case .nothingPasted: String(localized: "There was nothing to paste. Copy the 64-character key first.")
+    case .characters(let n): String(localized: "That is \(n) characters; the key is 64. Copy all of it and paste again.")
+    case .notAKey: String(localized: "That is not the key: it is 64 characters, 0-9 and a-f.")
     case .notConfirmed: String(localized: "Not saved: it was not confirmed. Try again.")
     case .refused(let m): m.isEmpty ? String(localized: "Your server did not take it. Try again.") : KeyNames.words(in: m)
     }

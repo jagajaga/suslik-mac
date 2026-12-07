@@ -21,7 +21,7 @@ EN_ONE = {
  "%lld days ago": "%lld day ago",
  "Every %lld minutes": "Every %lld minute", "Every %lld hours": "Every %lld hour", "Every %lld days": "Every %lld day",
  "Every %lld seconds": "Every %lld second", "%lld times a day": "%lld time a day",
- "%lld of 64 digits.": "%lld of 64 digits.", "That is %lld digits; the key is 64. Copy all of it and paste again.": "That is %lld digit; the key is 64. Copy all of it and paste again.",
+ "%lld of 64 characters.": "%lld of 64 characters.", "That is %lld characters; the key is 64. Copy all of it and paste again.": "That is %lld character; the key is 64. Copy all of it and paste again.",
  "%lld chats left out, and why": "%lld chat left out, and why", "%lld ties here": "%lld tie here",
  "%lld days with messages": "%lld day with messages", "in %lld circles": "in %lld circle",
  "%lld people named in the same meetings or facts, not contacts": "%lld person named in the same meetings or facts, not a contact",
