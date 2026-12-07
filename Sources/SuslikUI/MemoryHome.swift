@@ -187,7 +187,7 @@ public enum MemoryHome {
     switch kind {
     case "duplicate": String(localized: "Suslik isn't sure whether two contacts are one person")
     case "junk_person": String(localized: "Bots, channels or services listed as people")
-    case "bad_date": String(localized: "Fix the date, remove the fact or keep it as is")
+    case "bad_date": String(localized: "Fix, remove or keep each one")
     default: nil
     }
   }
