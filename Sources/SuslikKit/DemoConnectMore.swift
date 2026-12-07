@@ -41,7 +41,7 @@ struct DemoMore: Sendable {
       }
       return c
     }
-    proposals = [DemoProposal.airQuality(now - 20 * 60), DemoProposal.withings(now - 5 * 60)]
+    proposals = [DemoProposal.airQuality(now - 20 * 60), DemoProposal.withings(now - 5 * 60), DemoProposal.garminWeek(now - 2 * 60)]
     // Weather: approved earlier; its memory is off and its fetched days wait.
     let weather = DemoProposal.weather(now - 3 * 86_400)
     connectors.append(MoreConnector(id: weather.id, title: weather.title, blurb: weather.blurb, reads: weather.reads, kind: .form, state: .connected,
@@ -51,6 +51,9 @@ struct DemoMore: Sendable {
                                     digest: weather.digest))
     connectors.append(Self.readingList(broken: true))
     connectors.append(Self.example(now))
+    // His add-ons (ConnectAddons.swift): one that ran last night, one whose last run failed.
+    connectors.append(Self.slackBackup(now))
+    connectors.append(Self.bankMail(now))
     custom = [CustomServer(id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", host: "mcp.linear.app", header: "Authorization",
                            state: .connected, detail: "Connected: " + EnglishCount.of(23, "tool"), tools: 23, at: now)]
   }
@@ -80,6 +83,42 @@ struct DemoMore: Sendable {
                               .init(at: now - 2 * 86_400, container: "example-mcp", event: "Settings changed", why: "memory limit 512 → 1024 MB",
                                     by: "owner approved")],
                     pending: [.init(id: "5e7f00a1c2d3e4f5", sentence: "rebuild example-mcp from its source", tier: "low", expires: now + 47 * 60)]))
+  }
+
+  /// An add-on the assistant wrote in a chat (invented): it saves his Slack texts as notes every night; it ran at 03:00
+  /// today, and was updated once (so it can be rolled back).
+  static func slackBackup(_ now: TimeInterval) -> MoreConnector {
+    let today3 = Self.today(at: 3, now)
+    let last = today3 <= now ? today3 : today3 - 86_400
+    return MoreConnector(
+      id: "my-slack-backup", title: "Slack text backup", kind: .form, state: .connected, detail: "Saved 1,240 Slack messages from 14 channels.",
+      source: .custom, auth: [.init(kind: .none, label: "No sign-in")], on: true, digest: String(repeating: "b", count: 64),
+      addon: Addon(schedule: "Every day at 03:00",
+                   reads: ["Your Slack messages in demo (workspace): every channel and conversation you're in, read only. The add-on never gets your Slack sign-in."],
+                   writes: ["Notes in your vault folder Add-ons/Slack/. Nothing you edited is replaced and nothing is deleted."],
+                   reach: ["Nothing on the internet."], gets: ["No keys or passwords."],
+                   lastRun: .init(at: last, ok: true, did: "Saved 1,240 Slack messages from 14 channels."), lastOk: last, nextRun: last + 86_400,
+                   previous: String(repeating: "a", count: 64), folder: "Add-ons/Slack", tests: 5))
+  }
+
+  /// An add-on whose last run failed (invented): the folder it reads is over what an add-on may read.
+  static func bankMail(_ now: TimeInterval) -> MoreConnector {
+    let why = "Your vault's Gmail folder is larger than an add-on may read (2000 notes, 50 MB)."
+    return MoreConnector(
+      id: "my-bank-mail", title: "Bank mail", kind: .form, state: .failed, detail: why,
+      source: .custom, auth: [.init(kind: .none, label: "No sign-in")], on: true, digest: String(repeating: "c", count: 64),
+      addon: Addon(schedule: "Every 6 hours", reads: ["A copy of your vault folder Gmail/, read only."],
+                   writes: ["Notes in your vault folder Add-ons/Bank/. Nothing you edited is replaced and nothing is deleted."],
+                   reach: ["Nothing on the internet."], gets: ["No keys or passwords."],
+                   lastRun: .init(at: now - 2 * 3600, ok: false, why: why), lastOk: now - 3 * 86_400, nextRun: now + 4 * 3600,
+                   folder: "Add-ons/Bank", tests: 3))
+  }
+
+  /// Today at [hour]:00, local time.
+  static func today(at hour: Int, _ now: TimeInterval) -> TimeInterval {
+    let cal = Calendar.current
+    let d = cal.date(bySettingHour: hour, minute: 0, second: 0, of: Date(timeIntervalSince1970: now)) ?? Date(timeIntervalSince1970: now)
+    return d.timeIntervalSince1970
   }
 
   /// Restart, as the server: only one of his own modules that is on.
@@ -126,7 +165,9 @@ struct DemoMore: Sendable {
       "custom": custom.map(json),
       "customAvailable": customAvailable,
       "customWhy": customAvailable ? "" : Self.customWhy,
-      "proposals": proposals.map { ["id": $0.id, "title": $0.title, "state": $0.state, "at": $0.at] as [String: Any] },
+      "proposals": proposals.map { p in
+        (["id": p.id, "title": p.title, "state": p.state, "at": p.at] as [String: Any]).merging(p.addon == nil ? [:] : ["kind": "addon"]) { a, _ in a }
+      },
     ]
   }
 
@@ -171,6 +212,7 @@ struct DemoMore: Sendable {
     if c.auth.contains(where: { $0.kind == .oauth2 }), c.state != .connected, !clientSet {
       out["needsKeys"] = (oauthKeys[c.id] ?? []).map { ["key": $0.key, "label": $0.label] }
     }
+    if let a = c.addon { out["addon"] = a.demoJSON }
     if let s = c.summary {
       out["summary"] = ["fetches": s.fetches, "domains": s.domains, "every": s.every, "stores": s.stores,
                         "needs": s.needs.map { ["kind": "token", "label": $0] },
@@ -210,6 +252,8 @@ struct DemoMore: Sendable {
       guard let on = b["on"] as? Bool else { throw err(400, "bad_request", "Send {on: false} or {memory: true|false}") }
       guard !on else { throw err(400, "signed_required", "Turning a connector on is a signed change: connector.on") }
       connectors[i].on = false; connectors[i].detail = "Off"
+      // An add-on: paused, nothing runs until he resumes it.
+      if connectors[i].addon != nil { connectors[i].state = .off; connectors[i].detail = "Paused."; connectors[i].addon?.nextRun = nil }
       return json(connectors[i], missing)
     case ("PUT", "ext", 2):
       guard let i = index(rest[1]) else { throw err(404, "unknown", "No such extension") }
@@ -225,8 +269,12 @@ struct DemoMore: Sendable {
       try connect(i, ["token": b["token"] as? String ?? ""])
       return json(connectors[i], missing)
     case ("GET", "proposals", 2):
-      guard let p = proposals.first(where: { $0.id == rest[1] }) else { throw err(404, "unknown", "This proposal was answered or has expired") }
-      return p.full
+      guard let i = proposals.firstIndex(where: { $0.id == rest[1] }) else { throw err(404, "unknown", "This proposal was answered or has expired") }
+      // An add-on being checked: its tests pass after a few reads (`show(id, "checking")`).
+      if proposals[i].addon?.proof?.state == .checking {
+        if checkingReads > 0 { checkingReads -= 1 } else { proposals[i].addon?.proof?.state = .passed }
+      }
+      return proposals[i].full
     case ("DELETE", "proposals", 2):
       guard proposals.contains(where: { $0.id == rest[1] }) else { throw err(404, "unknown", "This proposal was answered or has expired") }
       proposals.removeAll { $0.id == rest[1] }
@@ -314,9 +362,23 @@ struct DemoMore: Sendable {
     }
   }
 
-  /// For the captures: [id] in [state] (garmin "waiting" or "failed", any "off"), or as the demo starts ("reset").
+  /// Reads of a proposal still being checked before its check passes.
+  var checkingReads = 0
+
+  /// For the captures: [id] in [state] (garmin "waiting" or "failed", any "off"; an add-on's proposal "checking" or
+  /// "failed"), or as the demo starts ("reset").
   mutating func show(_ id: String, _ state: String) {
     if state == "reset" { self = DemoMore(); return }
+    if let p = proposals.firstIndex(where: { $0.id == id && $0.addon != nil }) {
+      switch state {
+      case "checking": proposals[p].addon?.proof?.state = .checking; checkingReads = 2
+      case "failed":
+        proposals[p].addon?.proof = .init(state: .failed, passed: 3, failed: 1,
+                                           failure: "test_week: expected 3 runs, got 2 (the note of Dec 5 has no distance).")
+      default: break
+      }
+      return
+    }
     guard let i = index(id) else { return }
     switch (id, state) {
     case ("garmin", "waiting"):
@@ -358,6 +420,17 @@ struct DemoMore: Sendable {
       guard let p = proposals.first(where: { $0.id == id }) else { return (false, "This proposal was answered or has expired.", "unknown") }
       guard args["digest"] as? String == p.digest else { return (false, "This proposal changed after you read it: open it again.", "stale") }
       if p.needs.isEmpty == false, secret == nil { return (false, "\(p.title) needs its token to be approved.", "bad_value") }
+      if let a = p.addon {
+        // An add-on with code of its own: only once its check passed.
+        guard a.approvable else { return (false, "Suslik has not finished checking \(p.title) yet.", "not_proven") }
+        proposals.removeAll { $0.id == id }
+        connectors.removeAll { $0.id == id }
+        connectors.append(MoreConnector(id: p.id, title: p.title, kind: .form, state: .connected, detail: "Waiting for its first run.", source: .custom,
+                                        auth: [.init(kind: .none, label: "No sign-in")], on: true, digest: p.digest,
+                                        addon: Addon(schedule: a.when, reads: a.reads, writes: a.writes, reach: a.reach, gets: a.gets, recipe: a.recipe,
+                                                     nextRun: t + 86_400, tests: a.proof?.passed)))
+        return (true, "\(p.title) is approved.", "")
+      }
       proposals.removeAll { $0.id == id }
       let host = p.summary.domains.first ?? "its server"
       var c = MoreConnector(id: p.id, title: p.title, blurb: p.blurb, reads: p.reads, kind: .form, state: .connected, detail: "Connected",
@@ -371,7 +444,20 @@ struct DemoMore: Sendable {
       guard let i = index(id), connectors[i].source == .custom else { return (false, "No such connector.", "unknown") }
       guard args["digest"] as? String == connectors[i].digest else { return (false, "This connector changed: open it again.", "stale") }
       connectors[i].on = true; connectors[i].detail = "Connected"
+      if connectors[i].addon != nil {
+        // Resumed: it runs at its next time again.
+        connectors[i].state = .connected
+        connectors[i].detail = connectors[i].addon?.lastRun.map { $0.ok ? $0.did : $0.why } ?? "Waiting for its first run."
+        connectors[i].addon?.nextRun = t + 6 * 3600
+        return (true, "\(connectors[i].title) is running again.", "")
+      }
       return (true, "\(connectors[i].title) is on.", "")
+    case "addon.rollback":
+      guard let i = index(id), let prev = connectors[i].addon?.previous else { return (false, "There is no earlier version to go back to.", "no_previous") }
+      guard args["digest"] as? String == prev else { return (false, "This add-on changed: open it again.", "stale") }
+      connectors[i].digest = prev
+      connectors[i].addon?.previous = nil
+      return (true, "\(connectors[i].title) is back to the version before its last change.", "")
     case "connector.delete":
       guard let i = index(id), connectors[i].source == .custom else { return (false, "No such connector.", "unknown") }
       let title = connectors[i].title
@@ -407,6 +493,8 @@ struct DemoProposal: Sendable {
   var summary: ConnectorSummary
   /// The definition's JSON text.
   var definition: String
+  /// An add-on's part of the approval sheet; nil for a connector.
+  var addon: AddonReview?
 
   /// What it asks him for (token labels): the summary's `needs`.
   var needs: [String] { summary.needs }
@@ -419,8 +507,60 @@ struct DemoProposal: Sendable {
                   "script": NSNull()] as [String: Any],
       "definition": (try? JSONSerialization.jsonObject(with: Data(definition.utf8))) ?? definition,
       "transform": NSNull(),
-    ]
+    ].merging(addon.map { ["addon": $0.demoJSON] } ?? [:]) { a, _ in a }
   }
+
+  /// An add-on the assistant wrote in a chat (invented): on Mondays it sends him a line on last week's runs, from his
+  /// vault's Garmin notes. Its check passed.
+  static func garminWeek(_ at: TimeInterval) -> DemoProposal {
+    DemoProposal(
+      id: "p00000000000000a1", title: "Garmin week", at: at, digest: "4e1a7c3b9d2f6e0a8c5b1d7f3a9e2c6b0d4f8a1e5c9b3d7f2a6e0c4b8d1f5a9e",
+      blurb: "A line on Mondays about your last week of runs.", reads: "Reads a copy of your vault folder Garmin/.",
+      summary: ConnectorSummary(lines: ["Every Monday at 08:00, a short message about your last week of runs."]),
+      definition: #"{"id":"p00000000000000a1","version":1,"title":"Garmin week","addon":{"entry":"addon.py"}}"#,
+      addon: AddonReview(
+        when: "Mondays at 08:00", reads: ["A copy of your vault folder Garmin/, read only."],
+        writes: ["Short messages to you, in your Inbox (at most 3 a run)."], reach: ["Nothing on the internet."], gets: ["No keys or passwords."],
+        cant: "It runs sealed off: it can't see your other data, your other add-ons, the server's keys, or anyone else's data.",
+        proof: .init(state: .passed, passed: 4, trial: .init(ok: true, did: "Would send: You ran 21.4 km in 3 runs this week.", messages: 1,
+                                                              message: "You ran 21.4 km in 3 runs this week; your longest was 10.2 km on Saturday.")),
+        code: Self.garminCode, tests: Self.garminTests,
+        samples: [.init(name: "vault.json", text: #"{"Garmin/2026-11-30 Run.md": "Distance: 5.1 km", "Garmin/2026-12-02 Run.md": "Distance: 6.1 km", "Garmin/2026-12-05 Run.md": "Distance: 10.2 km"}"#)]))
+  }
+
+  static let garminCode = #"""
+  """Garmin week: a short message on Mondays about last week's runs."""
+  import re
+  from datetime import date, timedelta
+
+  KM = re.compile(r"Distance:\s*([0-9.]+)\s*km")
+
+
+  def run(ctx):
+      since = date.today() - timedelta(days=7)
+      runs = []
+      for note in ctx.vault.list("Garmin/"):
+          day = date.fromisoformat(note.name[:10])
+          m = KM.search(note.text)
+          if day >= since and m:
+              runs.append((day, float(m.group(1))))
+      if not runs:
+          return ctx.done("No runs last week.")
+      total = sum(km for _, km in runs)
+      longest = max(runs, key=lambda r: r[1])
+      ctx.message(f"You ran {total:.1f} km in {len(runs)} runs this week; "
+                  f"your longest was {longest[1]:.1f} km on {longest[0]:%A}.")
+      return ctx.done(f"Sent: {len(runs)} runs")
+  """#
+
+  static let garminTests = #"""
+  from addon import run
+
+
+  def test_week(sample_ctx):
+      run(sample_ctx)
+      assert sample_ctx.messages == ["You ran 21.4 km in 3 runs this week; your longest was 10.2 km on Saturday."]
+  """#
 
   /// Air quality from Open-Meteo's air-quality API (keyless).
   static func airQuality(_ at: TimeInterval) -> DemoProposal {
@@ -486,5 +626,38 @@ public struct DemoUnreachable: SectionsBackend {
   public init() {}
   public func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     throw GatewayError(status: 0, message: "The Internet connection appears to be offline.")
+  }
+}
+
+// MARK: - Add-ons as the server sends them
+
+extension Addon {
+  /// `addon` of a connector, as the server shapes it.
+  var demoJSON: [String: Any] {
+    var o: [String: Any] = [
+      "schedule": schedule, "reads": reads, "writes": writes, "reach": reach, "gets": gets, "recipe": recipe as Any? ?? NSNull(),
+      "lastRun": lastRun.map { ["at": $0.at ?? 0, "ok": $0.ok, "did": $0.did, "why": $0.why] as [String: Any] } as Any? ?? NSNull(),
+      "lastOk": lastOk as Any? ?? NSNull(), "nextRun": nextRun as Any? ?? NSNull(),
+      "previous": previous.map { ["digest": $0] } as Any? ?? NSNull(), "folder": folder as Any? ?? NSNull(), "tests": tests as Any? ?? NSNull(),
+    ]
+    if let setup { o["setup"] = setup }
+    return o
+  }
+}
+
+extension AddonReview {
+  /// `addon` of a proposal's approval sheet, as the server shapes it.
+  var demoJSON: [String: Any] {
+    [
+      "when": when, "reads": reads, "writes": writes, "reach": reach, "gets": gets, "cant": cant, "params": params, "changes": changes,
+      "recipe": recipe as Any? ?? NSNull(),
+      "proof": proof.map { p -> [String: Any] in
+        ["state": p.state.rawValue, "tests": ["passed": p.passed, "failed": p.failed, "failure": p.failure],
+         "dryRun": ["ok": p.trial.ok, "did": p.trial.did, "files": p.trial.files, "count": p.trial.count, "messages": p.trial.messages,
+                    "why": p.trial.why, "sample": "", "message": p.trial.message] as [String: Any]]
+      } as Any? ?? NSNull(),
+      "code": code as Any? ?? NSNull(), "tests": tests as Any? ?? NSNull(), "previousCode": previousCode as Any? ?? NSNull(),
+      "samples": Dictionary(samples.map { ($0.name, $0.text) }, uniquingKeysWith: { a, _ in a }),
+    ]
   }
 }

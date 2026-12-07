@@ -76,7 +76,7 @@ import Testing
     let demo = DemoBackend(wordDelay: 0)
     let m = await Self.model(demo)
     let more = try #require(m.list?.more)
-    #expect(more.touched.map(\.id) == ["slack", "flights", "oura", "my-weather", "reading-list", "example"] && more.proposals.map(\.title) == ["Air quality", "Withings"])
+    #expect(more.touched.map(\.id) == ["slack", "flights", "oura", "my-weather", "reading-list", "example"] && more.proposals.map(\.title) == ["Air quality", "Withings", "Garmin week"])
     #expect(MoreConnectorRow.badge(try #require(more["oura"])).text == "Connected")
     #expect(MoreConnectorRow.action(try #require(more["oura"])) == "Details…")
     #expect(ConnectorMemorySwitch.words(.init(on: true, episodes: 412)) == "412 days in memory")
@@ -204,4 +204,71 @@ import Testing
       try await shot("connections-offline-640", ConnectionsSettings(model: away), NSSize(width: 640, height: 700), settle: 0.4)
     }
   }
+
+  // MARK: His add-ons
+
+  static func approval(_ demo: DemoBackend, _ m: ConnectionsModel) async -> ConnectorApproval {
+    let a = ConnectorApproval(id: "p00000000000000a1", connections: m,
+                              changes: ConnectorChanges(secrets: SecretsModel(backend: demo, signer: PictureSigner()), demoSetUpCode: DemoSecrets.code))
+    await a.load()
+    return a
+  }
+
+  /// The row's badge and words, the sheet's run lines, and each part drawn: "Your Add-ons" on the page, an add-on's
+  /// sheet (one that ran, one that failed), the approval sheet (passed, checking, failed). feature: connect.list
+  @Test func addonsDraw() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let m = await Self.model(demo)
+    let more = try #require(m.list?.more)
+    let slack = try #require(more["my-slack-backup"]), bank = try #require(more["my-bank-mail"])
+    #expect(AddonRow.badge(slack) == (String(localized: "On"), .good) && AddonRow.badge(bank) == (String(localized: "Failed"), .bad))
+    var paused = slack
+    paused.on = false; paused.state = .off; paused.detail = "Paused."
+    #expect(AddonRow.badge(paused).text == String(localized: "Paused") && AddonRow.sameAsBadge(paused))
+    // The last run's words are its line, not said twice.
+    let slackAddon = try #require(slack.addon), bankAddon = try #require(bank.addon)
+    #expect(!AddonDetails.showsDetail(slack, slackAddon) && !AddonDetails.showsDetail(bank, bankAddon))
+    let runs = AddonDetails.runs(bank, try #require(bank.addon))
+    #expect(runs.map(\.0) == ["Last run", "Next run"] && runs[0].1.first?.hasSuffix("(2000 notes, 50 MB).") == true)
+    #expect(AddonDetails.runs(paused, try #require(paused.addon))[1].1 == [String(localized: "Paused: it runs again once you resume it.")])
+    #expect(AddonDetails.changeStarter("Slack text backup") == "Change my add-on \"Slack text backup\": ")
+    for (name, v, w) in [("slack", AnyView(Self.top(MoreConnectorSheet(id: "my-slack-backup", model: m, close: {}).environment(\.askSuslik) { _ in })), 480.0),
+                         ("bank", AnyView(Self.top(MoreConnectorSheet(id: "my-bank-mail", model: m, close: {}))), 480.0),
+                         ("approval", AnyView(Self.top(ConnectorApprovalSheet(flow: await Self.approval(demo, m)))), 540.0)] as [(String, AnyView, Double)] {
+      let r = try #require(await Offscreen.draw(v, size: NSSize(width: w, height: 760), settle: 0.6))
+      #expect(Offscreen.ink(r, in: CGRect(x: 20, y: 16, width: 300, height: 24)) > 0.02, "\(name): its title")
+      #expect(Offscreen.ink(r, in: CGRect(x: 20, y: 60, width: w - 40, height: 400)) > 0.01, "\(name): its words")
+    }
+    let page = try #require(await Offscreen.draw(ConnectionsSettings(model: m), size: NSSize(width: 640, height: 2200), settle: 0.8))
+    #expect(Offscreen.ink(page, in: CGRect(x: 30, y: 900, width: 580, height: 600)) > 0.01, "Your Add-ons")
+  }
+
+  @Test func addonPictures() async throws {
+    guard let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] else { return }
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+      func sheet(_ file: String, _ v: some View, _ width: CGFloat, settle: Double = 0.8) async throws {
+        let size = await Self.fitting(v, width: width, look: look, settle: settle)
+        try Offscreen.write(await Offscreen.draw(v, size: size, look: look, settle: settle), "\(dir)/\(file)-\(name).png")
+      }
+      let demo = DemoBackend(wordDelay: 0)
+      let m = await Self.model(demo)
+      for width in [1180, 1600] as [CGFloat] {
+        try Offscreen.write(await Offscreen.draw(ConnectionsSettings(model: m), size: NSSize(width: width, height: 2400), look: look, settle: 1),
+                            "\(dir)/addons-page-\(Int(width))-\(name).png")
+      }
+      try await sheet("addon-slack", Self.top(MoreConnectorSheet(id: "my-slack-backup", model: m, close: {}).environment(\.askSuslik) { _ in }), 480)
+      try await sheet("addon-bank", Self.top(MoreConnectorSheet(id: "my-bank-mail", model: m, close: {}).environment(\.askSuslik) { _ in }), 480)
+      let a = await Self.approval(demo, m)
+      try await sheet("addon-approval", Self.top(ConnectorApprovalSheet(flow: a)), 540)
+      try await sheet("addon-approval-code", Self.top(ConnectorApprovalSheet(flow: a, shown: .code)), 540)
+      await demo.showMoreConnector("p00000000000000a1", "failed")
+      await a.load()
+      try await sheet("addon-approval-failed", Self.top(ConnectorApprovalSheet(flow: a)), 540)
+      await demo.showMoreConnector("p00000000000000a1", "checking")
+      await a.load()
+      try await sheet("addon-approval-checking", Self.top(ConnectorApprovalSheet(flow: a)), 540, settle: 0.3)
+    }
+  }
 }
+

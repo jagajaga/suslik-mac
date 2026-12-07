@@ -3,7 +3,7 @@ import SuslikKit
 import SuslikUI
 
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
-/// <chats|chat|memory|settings|connections|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
+/// <chats|chat|memory|settings|connections|connections-addons|connections-addon|connections-addon-failed|connections-addon-proposal|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
 /// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import

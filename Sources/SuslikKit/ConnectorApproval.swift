@@ -58,10 +58,14 @@ public struct ConnectorProposal: Hashable, Sendable, Identifiable {
     public var title: String
     public var state: State
     public var at: TimeInterval?
-    public init(id: String, title: String, state: State = .new, at: TimeInterval? = nil) { self.id = id; self.title = title; self.state = state; self.at = at }
+    /// An add-on's proposal (`kind: "addon"`), listed with his add-ons.
+    public var addon: Bool
+    public init(id: String, title: String, state: State = .new, at: TimeInterval? = nil, addon: Bool = false) {
+      self.id = id; self.title = title; self.state = state; self.at = at; self.addon = addon
+    }
     init?(_ j: J) {
       guard let id = j["id"].str else { return nil }
-      self.init(id: id, title: j["title"].str ?? id, state: State(rawValue: j["state"].string) ?? .new, at: j["at"].double)
+      self.init(id: id, title: j["title"].str ?? id, state: State(rawValue: j["state"].string) ?? .new, at: j["at"].double, addon: j["kind"].string == "addon")
     }
   }
 
@@ -77,11 +81,13 @@ public struct ConnectorProposal: Hashable, Sendable, Identifiable {
   public var transform: String?
   /// The token field its sign-in needs (its definition's `token` auth), typed here and sent inside the signed change.
   public var tokenField: MoreConnector.Field?
+  /// An add-on's part of the sheet (ConnectAddons.swift); nil for a connector, and from an older server.
+  public var addon: AddonReview?
 
   public init(id: String, digest: String, title: String, summary: ConnectorSummary = ConnectorSummary(), definition: String = "",
-              transform: String? = nil, tokenField: MoreConnector.Field? = nil) {
+              transform: String? = nil, tokenField: MoreConnector.Field? = nil, addon: AddonReview? = nil) {
     self.id = id; self.digest = digest; self.title = title; self.summary = summary; self.definition = definition; self.transform = transform
-    self.tokenField = tokenField
+    self.tokenField = tokenField; self.addon = addon
   }
 
   public static func parse(_ d: Data) throws -> ConnectorProposal {
@@ -103,7 +109,7 @@ public struct ConnectorProposal: Hashable, Sendable, Identifiable {
     }
     return ConnectorProposal(id: id, digest: digest, title: j["title"].str ?? defJ["title"].str ?? id,
                              summary: ConnectorSummary(j["summary"]) ?? ConnectorSummary(), definition: text,
-                             transform: j["transform"].str, tokenField: token)
+                             transform: j["transform"].str, tokenField: token, addon: AddonReview(j["addon"]))
   }
 }
 
@@ -244,6 +250,8 @@ public final class ConnectorApproval {
   /// Ready to approve: read, nothing under way, and the token typed when it needs one.
   public func canApprove(token: String) -> Bool {
     guard let p = proposal, !changes.working, !rejecting else { return false }
+    // An add-on: only once the server's check passed (or a recipe of Suslik's runs it).
+    if let a = p.addon, !a.approvable { return false }
     guard let f = p.tokenField else { return true }
     return f.check(token) == .ok
   }

@@ -102,7 +102,8 @@ struct MoreConnectorsSection: View {
         case .old(let c): MoreConnectorRow(connector: c, model: model, open: { sheet = .connector(c.id) })
         }
       }
-      ForEach(more.proposals) { p in ConnectorProposalRow(proposal: p, model: model, open: { sheet = .proposal(p.id) }) }
+      // An add-on's proposal waits with his add-ons (AddonsSection).
+      ForEach(more.proposals.filter { !$0.addon }) { p in ConnectorProposalRow(proposal: p, model: model, open: { sheet = .proposal(p.id) }) }
       ForEach(more.custom) { s in CustomServerRow(server: s, model: model) }
       NoteWithAction {
         Text(Self.blurb).font(.callout).foregroundStyle(SecretsBadge.quietText)
@@ -448,15 +449,22 @@ public struct MoreConnectorSheet: View {
     let fields = c.map { c in way.map { c.fields(for: $0) } ?? [] } ?? []
     let working = model.working.contains(ConnectionsModel.moreKey(id))
     let setUp = changes.step == .setUpMac
-    // One of his own modules has nothing to connect: its sheet is titled by its name, failed or not.
-    let connected = c.map { !Self.signsIn($0) || ($0.state == .connected && !$0.needsSignin) || $0.restartable } ?? false
+    // One of his own modules, and an add-on, has nothing to connect: its sheet is titled by its name, failed or not.
+    let addon = c?.addon
+    let connected = c.map { !Self.signsIn($0) || ($0.state == .connected && !$0.needsSignin) || $0.restartable || $0.addon != nil } ?? false
     SecretsSheet(title: setUp ? String(localized: "Set Up This Mac") : connected && c?.multiple != true ? (c?.title ?? id) : String(localized: "Connect \(c?.title ?? id)"),
-                 width: 480, action: setUp ? String(localized: "Set Up") : way == nil ? nil : String(localized: "Connect"),
+                 width: 480, action: setUp ? String(localized: "Set Up") : way == nil || addon != nil ? nil : String(localized: "Connect"),
                  canAct: setUp ? macCode.filter(\.isNumber).count == 6 && !changes.working : (fields.isEmpty || entry.ready(fields)) && !working && !model.offline,
                  act: { setUp ? setUpMac() : send(fields) }, closeTitle: setUp ? String(localized: "Cancel") : nil, close: finish) {
       if setUp {
-        MacSetUpStep(intro: String(localized: "Turning on or deleting a connector of your own changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app."),
+        MacSetUpStep(intro: addon != nil
+                       ? String(localized: "Resuming, rolling back or removing an add-on changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app.")
+                       : String(localized: "Turning on or deleting a connector of your own changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app."),
                      code: $macCode, working: changes.working, problem: changes.problem.map(ConnectorApprovalSheet.words))
+      } else if let c, let addon {
+        // feature: connect.list
+        // One of his add-ons: its own part (ConnectionsAddons.swift).
+        AddonDetails(connector: c, addon: addon, model: model, changes: changes, finish: finish)
       } else if let c {
         if !c.blurb.isEmpty { Text(PlainText.flow(c.blurb)).fixedSize(horizontal: false, vertical: true).contrastProbe("form blurb") }
         if !c.reads.isEmpty {

@@ -32,7 +32,7 @@ import Testing
   @Test func builtFromTheSharedPieces() throws {
     let files = try Self.files()
     // ConnectionsExtension.swift: the one row and the one sheet every extension is drawn with (spec §7).
-    #expect(files.map(\.0).sorted() == ["ConnectionsApproval.swift", "ConnectionsCare.swift", "ConnectionsExtension.swift", "ConnectionsGoogle.swift", "ConnectionsImport.swift",
+    #expect(files.map(\.0).sorted() == ["ConnectionsAddons.swift", "ConnectionsApproval.swift", "ConnectionsCare.swift", "ConnectionsExtension.swift", "ConnectionsGoogle.swift", "ConnectionsImport.swift",
                                          "ConnectionsMore.swift", "ConnectionsSettings.swift", "ConnectionsSetup.swift", "ConnectionsSheets.swift"])
     var own: [String] = []
     for (name, lines) in files {
@@ -57,8 +57,8 @@ import Testing
     // (ConnectorRowLayout), as Connections' own are, and so is every extension's (ExtensionRow).
     let rows = all.filter { $0.hasPrefix("MoreConnectorRow: View") || $0.hasPrefix("CustomServerRow: View") || $0.hasPrefix("ConnectSources: View")
       || $0.hasPrefix("ConnectionRow: View") || $0.hasPrefix("ConnectorCatalogSheet: View") || $0.hasPrefix("ConnectorProposalRow: View")
-      || $0.hasPrefix("ExtensionRow: View") }
-    #expect(rows.count == 7)
+      || $0.hasPrefix("ExtensionRow: View") || $0.hasPrefix("AddonRow: View") }
+    #expect(rows.count == 8)
     for r in rows { #expect(r.contains("ConnectorRowLayout("), "\(r.prefix(30)) uses ConnectorRowLayout") }
     #expect(sheets.contains { $0.hasPrefix("HistoryImportSheet") && $0.contains("PairQR(matrix:") })
   }
@@ -161,5 +161,21 @@ import Testing
       for line in checks { #expect(line.contains("SecretFormat.check(ConnectFormat.secretValue(key: secret.key, entry.value)"), "\(path): \(line)") }
       #expect(!s.contains("o.key(k)") && !s.contains("overview?.key(key)"), "\(path): Set opens what settable gives")
     }
+  }
+
+  /// His add-ons are drawn with the connectors' pieces: their rows are the shared row, their sheet the connector's
+  /// (MoreConnectorSheet) and the approval sheet, never a sheet of their own; Remove keeps the notes (no memory choice),
+  /// and Roll Back is offered only with an earlier version. feature: connect.list
+  @Test func addonsUseTheConnectorsPieces() throws {
+    let files = try Self.files()
+    let addons = try #require(files.first { $0.0 == "ConnectionsAddons.swift" }?.1).joined(separator: "\n")
+    #expect(!addons.contains("SecretsSheet(") && addons.range(of: #"struct \w+Sheet\b"#, options: .regularExpression) == nil, "no sheet of its own")
+    #expect(addons.contains("ConnectorRowLayout(") && addons.contains("ConnectorProposalRow(") && addons.contains("MoreSheetContent("))
+    #expect(addons.contains("ConnectorChanges.remove(c)") && !addons.contains("forget"))
+    #expect(addons.contains("if addon.previous != nil { Button(\"Roll Back…\")"))
+    let more = try #require(files.first { $0.0 == "ConnectionsMore.swift" }?.1).joined(separator: "\n")
+    #expect(more.contains("AddonDetails(connector: c, addon: addon"))
+    let approval = try #require(files.first { $0.0 == "ConnectionsApproval.swift" }?.1).joined(separator: "\n")
+    #expect(approval.contains("addonPart(p, a)") && approval.contains("AddonCheck(review: a)"))
   }
 }

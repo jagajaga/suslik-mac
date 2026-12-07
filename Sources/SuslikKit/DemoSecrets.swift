@@ -332,7 +332,7 @@ public struct DemoSecrets: @unchecked Sendable {
       destinationChange = (id, args, secret ?? "")
       changes[id] = ["id": id, "state": "waiting"]
       return ["id": id, "state": "waiting"]
-    case "connector.approve", "connector.on", "connector.delete":
+    case "connector.approve", "connector.on", "connector.delete", "addon.rollback":
       // Applied by the demo's connectors (DemoMore.apply), which may still refuse it (an old digest).
       connectorChange = (id, op, args, b["secret"] as? String)
       return done(true, "Done.")

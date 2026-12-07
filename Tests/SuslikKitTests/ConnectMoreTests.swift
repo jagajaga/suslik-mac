@@ -66,7 +66,7 @@ import Testing
     let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
     await m.load()
     let more = try #require(m.list?.more)
-    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather", "reading-list", "example"], "the shipped catalogue's order")
+    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather", "reading-list", "example", "my-slack-backup", "my-bank-mail"], "the shipped catalogue's order")
     #expect(more["fireflies"]?.needsKeys.map(\.key) == ["FIREFLIES_API_KEY"] && more["flights"]?.state == .connected)
     #expect(await m.connectMore("slack", values: ["label": "home", "token": "nope"]) == nil)
     #expect(m.errors[ConnectionsModel.moreKey("slack")]?.contains("xoxp-") == true)
@@ -193,7 +193,7 @@ import Testing
     await m.load()
     #expect(m.connector("oura")?.state == .connected && m.connector("oura")?.memory?.on == true)
     // Weather is approved and connected (memory off, its days ready), so it waits for nothing; two others do.
-    #expect(m.list?.more?.proposals.map(\.id) == ["air-quality", "my-withings"])
+    #expect(m.list?.more?.proposals.map(\.id) == ["air-quality", "my-withings", "p00000000000000a1"])
     #expect(m.connector("my-weather")?.state == .connected && m.connector("my-weather")?.memory == .init(on: false, episodes: 0, ready: 1240))
     // Signed out: the token way.
     await demo.showMoreConnector("oura", "off")
@@ -236,7 +236,7 @@ import Testing
     #expect(changes.problem == .stale("This proposal changed after you read it: open it again."))
     #expect(await a.approve(token: ""))
     let w = try #require(m.connector("air-quality"))
-    #expect(w.source == .custom && w.state == .connected && w.memory?.on == false && m.list?.more?.proposals.map(\.id) == ["my-withings"])
+    #expect(w.source == .custom && w.state == .connected && w.memory?.on == false && m.list?.more?.proposals.map(\.id) == ["my-withings", "p00000000000000a1"])
     #expect(MoreConnections(connectors: [w]).touched.map(\.id) == ["air-quality"])
     // Off (unsigned), on (signed), deleted keeping its memory.
     await m.switchOff("air-quality")
@@ -262,13 +262,13 @@ import Testing
     #expect(await !changes.send(wrong))
     #expect(await !changes.send(SecretChange("connector.approve", ["id": wp.id, "digest": wp.digest], reason: "x", secret: "abcdefgh")), "a token without its hash")
     #expect(await t.approve(token: String(repeating: "w", count: 24)))
-    #expect(m.connector("my-withings")?.state == .connected && m.list?.more?.proposals.map(\.id) == ["air-quality"])
+    #expect(m.connector("my-withings")?.state == .connected && m.list?.more?.proposals.map(\.id) == ["air-quality", "p00000000000000a1"])
     // Rejected: gone, nothing ran.
     await demo.showMoreConnector("", "reset")
     await m.load()
     let r = ConnectorApproval(id: "air-quality", connections: m, changes: changes)
     await r.load()
-    #expect(await r.reject() && m.list?.more?.proposals.map(\.id) == ["my-withings"] && m.connector("air-quality") == nil)
+    #expect(await r.reject() && m.list?.more?.proposals.map(\.id) == ["my-withings", "p00000000000000a1"] && m.connector("air-quality") == nil)
   }
 
   /// A lost or mismatched change says "sign again"; a stale one says read it again.
