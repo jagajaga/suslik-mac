@@ -147,6 +147,7 @@ Every workflow, generated from its header comment and triggers by `scripts/docs_
 | Workflow | Triggers | What |
 |---|---|---|
 | `build.yml` | workflow_dispatch | Tests, the app bundle (Developer ID signed, notarized and stapled from the Mac builder's signing keychain, scripts/notarize.sh), screenshots and the stress run, on the Mac builder. |
+| `cancel-closed.yml` | pull_request | A pull request that is merged or closed stops its CI at once. |
 | `ci.yml` | push, pull_request, workflow_dispatch | Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to wait for). |
 | `crash-hunt.yml` | workflow_dispatch | Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the person and meeting panels, quick ask, the menu bar window) many times and keeps every … |
 | `ios-nightly.yml` | schedule, workflow_dispatch | Every night on main, and on demand on any branch: the iPhone app's unit tests on a simulator and its pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark, on the demo backend … |
