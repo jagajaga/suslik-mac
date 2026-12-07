@@ -292,6 +292,13 @@ public struct SecretsOverview: Hashable, Sendable {
   /// The plain API keys (the web page's list before the Google and Slack cards).
   public var apiKeys: [SecretKey] { secrets.filter { $0.kind == "secret" } }
   public func key(_ name: String) -> SecretKey? { secrets.first { $0.key == name } }
+  /// The key Set opens for [name]: a listed one, or a WhatsApp phone's backup key this list does not have yet (a phone
+  /// added since the server last listed its keys; the server takes it), checked as the server checks it.
+  public func settable(_ name: String) -> SecretKey? {
+    if let k = key(name) { return k }
+    guard ConnectFormat.isWhatsAppKey(name) else { return nil }
+    return SecretKey(key: name, restartsAssistant: true, hint: ConnectFormat.whatsAppKeyHint, pattern: ConnectFormat.whatsAppKeyPattern)
+  }
   /// What the owner reads for [key] (KeyNames), listed here or not.
   public func name(of key: String) -> String { self.key(key)?.name ?? KeyNames.name(key: key) }
   /// Google tokens that no account lists (cleared with `secret.clear`).
@@ -917,7 +924,8 @@ public final class SecretsModel {
   /// Sets [key] to what was typed into [entry], and empties the entry once the value was sent (or refused): it is
   /// kept only while he has not confirmed yet, so a cancelled prompt does not make him type it again.
   public func setSecret(_ key: String, from entry: SecretEntry, reason: String) async -> Outcome {
-    let outcome = await send(.setSecret(key, value: entry.value, reason: reason))
+    // A WhatsApp backup key goes as its 64 lower-case hex characters, without the separators of WhatsApp's groups.
+    let outcome = await send(.setSecret(key, value: ConnectFormat.secretValue(key: key, entry.value), reason: reason))
     if outcome != .cancelled { entry.clear() }
     return outcome
   }

@@ -143,7 +143,7 @@ struct SecretKeyScreen: View {
   }
 
   var body: some View {
-    let secret = model.overview?.key(key)
+    let secret = model.overview?.settable(key)
     List {
       if let secret {
         Section {
@@ -158,7 +158,7 @@ struct SecretKeyScreen: View {
           SecureField(secret.set ? String(localized: "New value (replaces the current one)") : String(localized: "Value"), text: $entry.value)
             .textContentType(nil).autocorrectionDisabled().textInputAutocapitalization(.never)
           Button("Save") { save(secret) }
-            .disabled(SecretFormat.check(entry.value, pattern: secret.pattern) != .ok || model.busy)
+            .disabled(SecretFormat.check(ConnectFormat.secretValue(key: secret.key, entry.value), pattern: secret.pattern) != .ok || model.busy)
         } footer: {
           Text(secret.hint.isEmpty ? String(localized: "Sent once, signed on this iPhone, and never shown again.")
                : secret.hint + " " + String(localized: "Sent once, signed on this iPhone, and never shown again."))

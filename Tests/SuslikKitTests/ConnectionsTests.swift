@@ -163,23 +163,57 @@ import Testing
   }
 
   // feature: connect.whatsapp
-  /// The WhatsApp key as it is pasted: its 64 digits kept from groups with spaces, dashes and line breaks; anything
-  /// else is not the key.
+  /// The WhatsApp key as it is pasted: its 64 hex characters (in either case) kept from groups with spaces, dashes and
+  /// line breaks, and given back lower-case; anything else is not the key. (An invented key, not anyone's.)
   @Test func whatsAppKeyFromWhatIsPasted() {
-    let digits = String(repeating: "0123456789", count: 6) + "0123"
-    #expect(ConnectFormat.WhatsAppKey(digits) == .key(digits))
-    let grouped = stride(from: 0, to: 64, by: 4).map { String(Array(digits)[$0..<$0 + 4]) }
-    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: " ")).value == digits, "WhatsApp's groups of four")
-    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: "-")).value == digits, "dashes")
-    #expect(ConnectFormat.WhatsAppKey(" " + grouped.joined(separator: "\n") + "\n").value == digits, "line breaks, and round it")
-    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: " \u{2013} ")).value == digits, "a typographic dash")
-    #expect(ConnectFormat.WhatsAppKey(String(digits.dropLast())) == .digits(63))
-    #expect(ConnectFormat.WhatsAppKey(digits + "5") == .digits(65))
+    let key = String(repeating: "0123456789abcdef", count: 4)
+    let mixed = String(repeating: "0123456789AbCdEf", count: 4)
+    #expect(ConnectFormat.WhatsAppKey(key) == .key(key))
+    #expect(ConnectFormat.WhatsAppKey(mixed) == .key(key), "upper-case letters kept, as lower-case")
+    #expect(ConnectFormat.WhatsAppKey(key.uppercased()).value == key)
+    let grouped = stride(from: 0, to: 64, by: 4).map { String(Array(mixed)[$0..<$0 + 4]) }
+    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: " ")).value == key, "WhatsApp's groups of four")
+    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: "-")).value == key, "dashes")
+    #expect(ConnectFormat.WhatsAppKey(" " + grouped.joined(separator: "\n") + "\n").value == key, "line breaks, and round it")
+    #expect(ConnectFormat.WhatsAppKey(grouped.joined(separator: " \u{2013} ")).value == key, "a typographic dash")
+    let all = grouped.enumerated().map { i, g in g + [" ", "-", "\n", " - ", "\r\n"][i % 5] }.joined()
+    #expect(ConnectFormat.WhatsAppKey(all).value == key, "spaces, dashes and line breaks together")
+    #expect(ConnectFormat.WhatsAppKey(String(key.dropLast())) == .characters(63))
+    #expect(ConnectFormat.WhatsAppKey(String(grouped.joined(separator: " ").dropLast())) == .characters(63), "63, grouped")
+    #expect(ConnectFormat.WhatsAppKey(key + "5") == .characters(65))
     #expect(ConnectFormat.WhatsAppKey("") == .empty && ConnectFormat.WhatsAppKey(" \n ") == .empty)
-    for bad in ["Key: " + digits, String(repeating: "ab", count: 32), digits.replacingOccurrences(of: "5", with: "٥")] {
+    for bad in ["Key: " + key, String(key.dropLast()) + "g", String(key.dropLast()) + "G", String(repeating: "xy", count: 32),
+                key.replacingOccurrences(of: "5", with: "٥")] {
       #expect(ConnectFormat.WhatsAppKey(bad) == .notAKey, "\(bad)")
     }
-    #expect(ConnectFormat.matches(digits, ConnectFormat.whatsAppKeyPattern) && !ConnectFormat.matches(digits + "1", ConnectFormat.whatsAppKeyPattern))
+    // The server's pattern for the apps: hex in either case, with separators; 63 or a non-hex letter is not it.
+    let p = ConnectFormat.whatsAppKeyPattern
+    #expect(ConnectFormat.matches(key, p) && ConnectFormat.matches(mixed, p) && ConnectFormat.matches(grouped.joined(separator: "\n"), p))
+    #expect(!ConnectFormat.matches(String(key.dropLast()), p) && !ConnectFormat.matches(key + "1", p))
+    #expect(!ConnectFormat.matches(String(key.dropLast()) + "g", p))
+  }
+
+  /// Settings ▸ Secrets checks and sends a WhatsApp backup key (the first phone's and each further phone's) as its hex
+  /// characters, lower-case and without separators: a grouped key with line breaks is not refused as control
+  /// characters; a short one reads as not matching; any other key's value is left as it is.
+  @Test func whatsAppKeyInSecretsIsNormalised() {
+    let key = String(repeating: "0123456789abcdef", count: 4)
+    let pasted = stride(from: 0, to: 64, by: 4).map { String(Array(key.uppercased())[$0..<$0 + 4]) }.joined(separator: " - ")
+      .replacingOccurrences(of: "CDEF - 0123", with: "CDEF\n0123")
+    for k in ["WHATSAPP_DECRYPTION_KEY", "WHATSAPP_DECRYPTION_KEY_447700900456", "WHATSAPP_DECRYPTION_KEY_1234567"] {
+      #expect(ConnectFormat.isWhatsAppKey(k), "\(k)")
+      #expect(ConnectFormat.secretValue(key: k, pasted) == key, "\(k)")
+      #expect(SecretFormat.check(ConnectFormat.secretValue(key: k, pasted), pattern: ConnectFormat.whatsAppKeyPattern) == .ok)
+      #expect(SecretFormat.check(ConnectFormat.secretValue(key: k, pasted), pattern: #"^[0-9a-fA-F]{64}$"#) == .ok, "the server's own check")
+      let short = String(pasted.dropLast())
+      #expect(SecretFormat.check(ConnectFormat.secretValue(key: k, short), pattern: ConnectFormat.whatsAppKeyPattern) == .mismatch, "63: \(k)")
+      let g = String(pasted.dropLast()) + "g"
+      #expect(SecretFormat.check(ConnectFormat.secretValue(key: k, g), pattern: ConnectFormat.whatsAppKeyPattern) != .ok, "not hex: \(k)")
+    }
+    #expect(SecretFormat.check(pasted, pattern: ConnectFormat.whatsAppKeyPattern) == .unusable, "unnormalised, the line break is refused")
+    for k in ["WHATSAPP_DECRYPTION_KEY_123", "WHATSAPP_DECRYPTION_KEY_X", "OPENAI_API_KEY", "TEST_DUMMY_KEY"] {
+      #expect(!ConnectFormat.isWhatsAppKey(k) && ConnectFormat.secretValue(key: k, pasted) == pasted, "\(k)")
+    }
   }
 
   @Test func botTokens() {

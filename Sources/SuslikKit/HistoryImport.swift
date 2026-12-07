@@ -8,7 +8,7 @@ import Observation
 /// import" step here (docs/API.md "Connections", `history`).
 ///
 /// The flow asks only what the server needs: Telegram is its QR code (or its login link opened in Telegram on this Mac)
-/// and the cloud password when the account has one; WhatsApp is the backup's 64-digit key (pasted; set through the
+/// and the cloud password when the account has one; WhatsApp is the backup's 64-character key (pasted; set through the
 /// signed Secrets change), the Google account the backup goes to and his number, then Google's own sign-in (the one an
 /// Android phone uses: the backup is readable no other way). Its clicks and screens are counted, and the tests pin
 /// them (HistoryImportTests), so the way to "importing" cannot quietly grow.
@@ -26,7 +26,7 @@ public final class HistoryImportFlow {
     case choose
     /// Telegram's QR code and login link, then its cloud password when it asks.
     case telegram
-    /// WhatsApp's 64-digit key: where to find it, Paste.
+    /// WhatsApp's 64-character key: where to find it, Paste.
     case whatsappKey
     /// Once per Mac: its key for signed changes, with the authenticator code (a Mac set up already never sees it).
     case setUpMac
@@ -42,9 +42,9 @@ public final class HistoryImportFlow {
   public enum Problem: Equatable, Sendable {
     /// Paste found nothing to paste.
     case nothingPasted
-    /// Digits, but not 64 of them.
-    case digits(Int)
-    /// Not digits and separators.
+    /// Hex characters, but not 64 of them.
+    case characters(Int)
+    /// Not hex characters and separators.
     case notAKey
     /// The confirmation (Touch ID, the password) was cancelled: nothing was sent.
     case notConfirmed
@@ -202,7 +202,7 @@ public final class HistoryImportFlow {
 
   // MARK: WhatsApp
 
-  /// Paste: what the pasteboard had, as WhatsApp shows the key (groups of digits with spaces, dashes or line breaks).
+  /// Paste: what the pasteboard had, as WhatsApp shows the key (groups of hex characters with spaces, dashes or line breaks).
   public func pasteKey(_ text: String?) async {
     guard step == .whatsappKey, !working else { return }
     clicks += 1
@@ -221,23 +221,23 @@ public final class HistoryImportFlow {
   private func take(_ k: ConnectFormat.WhatsAppKey) async {
     switch k {
     case .empty: problem = .nothingPasted
-    case .digits(let n): problem = .digits(n)
+    case .characters(let n): problem = .characters(n)
     case .notAKey: problem = .notAKey
-    case .key(let digits): await setKey(digits)
+    case .key(let key): await setKey(key)
     }
   }
 
   /// The key through the signed Secrets change (this Mac's key, after Touch ID or the password); a Mac not set up
   /// for changes is set up first.
-  private func setKey(_ digits: String) async {
+  private func setKey(_ key: String) async {
     problem = nil
     working = true
     defer { working = false }
     if secrets.overview == nil { await secrets.load() }
     if !secrets.enrolled, let code = demoSetUpCode { _ = await secrets.enroll(code: code, name: "Mac · demo", reason: "") }
-    guard secrets.enrolled else { pendingKey = digits; show(.setUpMac); return }
+    guard secrets.enrolled else { pendingKey = key; show(.setUpMac); return }
     let name = KeyNames.name(key: "WHATSAPP_DECRYPTION_KEY", label: secrets.overview?.key("WHATSAPP_DECRYPTION_KEY")?.label ?? "")
-    switch await secrets.send(.setSecret("WHATSAPP_DECRYPTION_KEY", value: digits, reason: String(localized: "set \(name)"))) {
+    switch await secrets.send(.setSecret("WHATSAPP_DECRYPTION_KEY", value: key, reason: String(localized: "set \(name)"))) {
     case .done:
       pendingKey = nil
       await connections.load()
@@ -248,7 +248,7 @@ public final class HistoryImportFlow {
     case .refused:
       if secrets.wantsEnrollment {
         secrets.wantsEnrollment = false
-        pendingKey = digits
+        pendingKey = key
         show(.setUpMac)
       } else {
         problem = .refused(secrets.status?.message ?? "")

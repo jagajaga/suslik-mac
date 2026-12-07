@@ -143,14 +143,14 @@ struct SecretsPageScreen: View {
   private func openRequestedKey() {
     guard page == .keys, let k = focus.key, let o = model.overview, sheet == nil else { return }
     focus.key = nil
-    if let s = o.key(k), s.kind == "secret" { sheet = .setKey(s) }
+    if let s = o.settable(k), s.kind == "secret" { sheet = .setKey(s) }
   }
 }
 #endif
 
 extension SecretsSettings {
   /// Opens what a link or a connection asked for, once the keys are read: a page, or a key on the API Keys page with its
-  /// Set sheet (when this server lists it; otherwise the page alone).
+  /// Set sheet (when this server lists it, or it is a WhatsApp phone's key it does not list yet; otherwise the page alone).
   private func openRequested() {
     guard let o = model.overview, sheet == nil else { return }
     if let p = focus.page {
@@ -160,7 +160,7 @@ extension SecretsSettings {
     guard let k = focus.key else { return }
     focus.key = nil
     page = .keys
-    if let s = o.key(k), s.kind == "secret" { sheet = .setKey(s) }
+    if let s = o.settable(k), s.kind == "secret" { sheet = .setKey(s) }
   }
 }
 
@@ -541,7 +541,7 @@ struct SetKeySheet: View {
   @State private var entry = SecretEntry()
 
   var body: some View {
-    let verdict = SecretFormat.check(entry.value, pattern: secret.pattern)
+    let verdict = SecretFormat.check(ConnectFormat.secretValue(key: secret.key, entry.value), pattern: secret.pattern)
     SecretsSheet(title: secret.name, action: String(localized: "Save"), canAct: verdict == .ok && !model.busy,
                  act: save, close: { entry.clear(); close() }) {
       if !secret.shownDescription.isEmpty {

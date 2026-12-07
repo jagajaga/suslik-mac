@@ -80,7 +80,7 @@ public struct DemoConnections: Sendable {
            keys: ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"], module: "gmail", on: true,
            accounts: [["label": "personal", "email": "alex@example.com"]]),
       Item(id: "whatsapp", title: "WhatsApp", blurb: Self.whatsAppBlurb,
-           kind: "signin", state: "needs_keys", detail: "Needs your backup's 64-digit key",
+           kind: "signin", state: "needs_keys", detail: "Needs your backup's 64-character key",
            keys: ["WHATSAPP_DECRYPTION_KEY"], module: "whatsapp", on: false),
       Item(id: "telegram", title: "Telegram account", blurb: Self.telegramBlurb,
            kind: "signin", state: "ready", detail: "On; not signed in yet",
@@ -99,7 +99,7 @@ public struct DemoConnections: Sendable {
 
   /// The owner's opt-in sentences, as the server sends them (docs/API.md "Connections").
   public static let telegramBlurb = "Import your Telegram chats into Suslik's memory. Suslik signs in as one more device on your account; you can remove it anytime in Telegram ▸ Settings ▸ Devices."
-  public static let whatsAppBlurb = "Import your WhatsApp chats from your Google Drive backup into Suslik's memory. Needs your backup's 64-digit key and a Google sign-in; nothing is sent to WhatsApp."
+  public static let whatsAppBlurb = "Import your WhatsApp chats from your Google Drive backup into Suslik's memory. Needs your backup's 64-character key and a Google sign-in; nothing is sent to WhatsApp."
   /// The server's words for each step (scripts/connector.py).
   static let qrMessage = "Open the link in Telegram and confirm the new device, or scan the code from another device: Telegram ▸ Settings ▸ Devices ▸ Link Desktop Device"
   static let passwordMessage = "Your Telegram account has a cloud password. Enter it here to finish signing in."
@@ -242,7 +242,7 @@ public struct DemoConnections: Sendable {
     if state == "off" {
       if id == "whatsapp" { items[i].state = "needs_keys"; items[i].on = false } else { items[i].state = "ready" }
       items[i].accounts = []
-      items[i].detail = id == "whatsapp" ? "Needs your backup's 64-digit key" : "On; not signed in yet"
+      items[i].detail = id == "whatsapp" ? "Needs your backup's 64-character key" : "On; not signed in yet"
       logins[id] = nil
     } else if state != "connecting" {
       items[i].state = "connected"; items[i].on = true

@@ -358,31 +358,51 @@ public enum ConnectFormat {
   }
 
   // feature: connect.whatsapp
-  /// The WhatsApp backup's key as he pastes or types it: its 64 digits, in groups with spaces, dashes or line breaks
-  /// between them as WhatsApp shows and a copy brings them. Anything else in it (letters, other signs) is not a key.
+  /// The WhatsApp backup's key as he pastes or types it: its 64 characters (hex: 0-9 and a-f, in either case), in
+  /// groups with spaces, dashes or line breaks between them as WhatsApp shows and a copy brings them. Anything else in
+  /// it (other letters, other signs) is not a key.
   public enum WhatsAppKey: Equatable, Sendable {
     case empty
-    /// Exactly 64 digits: the key.
+    /// Exactly 64 hex characters: the key, lower-case and without the separators (as the server saves it).
     case key(String)
-    /// Only digits and separators, but not 64 of them.
-    case digits(Int)
-    /// Something else than digits and separators.
+    /// Only hex characters and separators, but not 64 of them.
+    case characters(Int)
+    /// Something else than hex characters and separators.
     case notAKey
 
     public init(_ s: String) {
       guard !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self = .empty; return }
       let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}"))
-      guard s.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) || separators.contains($0) }) else { self = .notAKey; return }
-      let digits = String(s.unicodeScalars.filter { ("0"..."9").contains($0) }.map(Character.init))
-      self = digits.count == 64 ? .key(digits) : .digits(digits.count)
+      let hex = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
+      guard s.unicodeScalars.allSatisfy({ hex.contains($0) || separators.contains($0) }) else { self = .notAKey; return }
+      let key = String(s.unicodeScalars.filter { hex.contains($0) }.map(Character.init)).lowercased()
+      self = key.count == 64 ? .key(key) : .characters(key.count)
     }
 
-    /// The 64 digits, when it is the key.
+    /// The 64 characters, lower-case, when it is the key.
     public var value: String? { if case .key(let k) = self { k } else { nil } }
   }
 
-  /// The pattern the server checks the key against (`^[0-9]{64}$`).
-  public static let whatsAppKeyPattern = #"^[0-9]{64}$"#
+  /// The pattern the server gives the apps for the key: 64 hex characters, with spaces, dashes or line breaks.
+  public static let whatsAppKeyPattern = #"^[\s-]*(?:[0-9A-Fa-f][\s-]*){64}$"#
+  /// The server's hint beside that pattern.
+  public static let whatsAppKeyHint = "64 characters, 0-9 and a-f"
+
+  /// A WhatsApp backup key's variable: the first phone's, or a further phone's by its number.
+  public static func isWhatsAppKey(_ key: String) -> Bool {
+    key == "WHATSAPP_DECRYPTION_KEY" || matches(key, #"^WHATSAPP_DECRYPTION_KEY_[0-9]{7,15}$"#)
+  }
+
+  /// A value as it is checked and sent: a WhatsApp backup key's hex characters, lower-case, without the separators of
+  /// WhatsApp's groups (which Settings ▸ Secrets would otherwise refuse as line breaks), so a short one reads as not
+  /// 64; anything else as it is.
+  public static func secretValue(key: String, _ value: String) -> String {
+    guard isWhatsAppKey(key) else { return value }
+    switch WhatsAppKey(value) {
+    case .key, .characters: return String(value.unicodeScalars.filter { $0.properties.isASCIIHexDigit }.map(Character.init)).lowercased()
+    case .empty, .notAKey: return value
+    }
+  }
 
   public static func validEmail(_ s: String) -> Bool {
     matches(s.trimmingCharacters(in: .whitespaces), #"^[^@\s]+@[^@\s]+\.[^@\s]+$"#)

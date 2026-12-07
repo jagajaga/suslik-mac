@@ -1372,7 +1372,7 @@
     },
     "%lld of %lld selected": {},
     "%lld of %lld shown — zoom in for more": {},
-    "%lld of 64 digits.": {
+    "%lld of 64 characters.": {
       "localizations": {
         "en": {
           "variations": {
@@ -1380,13 +1380,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld of 64 digits."
+                  "value": "%lld of 64 characters."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld of 64 digits."
+                  "value": "%lld of 64 characters."
                 }
               }
             }
@@ -1815,7 +1815,7 @@
     "1 message selected": {},
     "1 source": {},
     "3–5 sharp questions to ask next, from the call so far and what Suslik knows about the people on it": {},
-    "64 digits: Continue saves the key.": {},
+    "64 characters: Continue saves the key.": {},
     "99+": {},
     "A Google token is made by signing in: use Re-login.": {},
     "A Telegram chat": {},
@@ -2419,9 +2419,9 @@
     "Copy as Text (Tab-Separated)": {},
     "Copy as tab-separated text, for Numbers or Excel": {},
     "Copy chats to Telegram": {},
-    "Copy the 64 digits, or write them down, and finish. Then tap Back Up, so the backup in Google Drive uses this key.": {},
     "Copy the client ID and secret into the fields below, or choose the JSON file Google offers to download. Google shows the secret only once.": {},
     "Copy the code": {},
+    "Copy the key, or write it down, and finish. Then tap Back Up, so the backup in Google Drive uses this key.": {},
     "Copy the table as Markdown": {},
     "Copying %@…": {},
     "Could not change %lld of %lld chats: %@": {
@@ -3585,7 +3585,7 @@
     "Needs a connection to your server.": {},
     "Needs a key": {},
     "Needs a look": {},
-    "Needs its 64-digit key": {},
+    "Needs its 64-character key": {},
     "Needs no sign-in.": {},
     "Needs the %@": {},
     "Needs: %@": {},
@@ -3957,7 +3957,7 @@
     "Optional: for linking from a terminal.": {},
     "Or %@": {},
     "Or open this link on that device:": {},
-    "Or type the 64 digits": {},
+    "Or type the 64-character key": {},
     "Order": {},
     "Organisation": {},
     "Other": {},
@@ -4825,7 +4825,7 @@
     "That answer came from another sign-in. Start again.": {},
     "That answer was for another sign-in. Try again.": {},
     "That device can no longer change your secrets until it is set up again with your authenticator code.": {},
-    "That is %lld digits; the key is 64. Copy all of it and paste again.": {
+    "That is %lld characters; the key is 64. Copy all of it and paste again.": {
       "localizations": {
         "en": {
           "variations": {
@@ -4833,13 +4833,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "That is %lld digit; the key is 64. Copy all of it and paste again."
+                  "value": "That is %lld character; the key is 64. Copy all of it and paste again."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "That is %lld digits; the key is 64. Copy all of it and paste again."
+                  "value": "That is %lld characters; the key is 64. Copy all of it and paste again."
                 }
               }
             }
@@ -4848,7 +4848,7 @@
       }
     },
     "That is not a Google client file. Download it again from Google Cloud (Clients ▸ your client).": {},
-    "That is not the key: it is 64 digits and nothing else.": {},
+    "That is not the key: it is 64 characters, 0-9 and a-f.": {},
     "That is too big for your server.": {},
     "That value cannot be saved (too long, or with control characters).": {},
     "The CVC is 3 or 4 digits.": {},
@@ -4932,7 +4932,7 @@
     "The import used its share of this week": {},
     "The import used its share of this week until %@": {},
     "The installer did not start.": {},
-    "The key is digits only.": {},
+    "The key is 0-9 and a-f only.": {},
     "The key unlocks your backups. Keep it off this server, in a password manager or on paper: without it, nobody can restore them, you included.": {},
     "The knowledge graph is off. Suslik answers without it; see Settings ▸ Secrets.": {},
     "The last backup failed.": {},
@@ -4988,7 +4988,7 @@
     "Their records become one: names, contacts and history together.": {},
     "Them": {},
     "There is no backup key on this server yet.": {},
-    "There was nothing to paste. Copy the 64 digits first.": {},
+    "There was nothing to paste. Copy the 64-character key first.": {},
     "These could not be kept on this Mac; save them now.": {},
     "They are deleted from this chat on all your devices.": {},
     "They belong to none of your sources, so nothing feeds them again.": {},
@@ -5187,7 +5187,7 @@
     "Turn On Feeding": {},
     "Turn On Gmail, Calendar and Contacts": {},
     "Turn On…": {},
-    "Turn it on and choose Use 64-digit encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {},
+    "Turn it on and choose to use a 64-character encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {},
     "Turn it on in your Google Cloud project, wait a minute, then check again.": {},
     "Turn on feeding to feed it now.": {},
     "Turn on syncing to sync it now.": {},
@@ -5448,7 +5448,7 @@
     "Your Telegram and WhatsApp chats, in Suslik's memory. Signing in is all it takes: the import starts by itself, and the inbox tells you when it is done.": {},
     "Your WhatsApp Backup Key": {},
     "Your WhatsApp Backup's Google Account": {},
-    "Your WhatsApp backup is locked with a 64-digit key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.": {},
+    "Your WhatsApp backup is locked with a 64-character key. Suslik needs it to read the backup; it goes to your server only, signed on this Mac.": {},
     "Your WhatsApp number": {},
     "Your account can't do this.": {},
     "Your answers": {},

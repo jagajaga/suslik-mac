@@ -314,7 +314,7 @@ struct MemorySourceSheet: View {
             Divider().padding(.leading, 12)
             SourceRow(title: String(localized: "Phone \(p.phone)"), probe: "phone \(p.phone)") {
               if p.needsKey {
-                Text("Needs its 64-digit key").font(.callout).foregroundStyle(SecretsBadge.warnText).contrastProbe("phone \(p.phone) key")
+                Text("Needs its 64-character key").font(.callout).foregroundStyle(SecretsBadge.warnText).contrastProbe("phone \(p.phone) key")
               } else {
                 SourceValue(text: p.backupDate.map { String(localized: "Backed up \(When.isoDay($0))") } ?? String(localized: "No backup from this phone yet"))
               }

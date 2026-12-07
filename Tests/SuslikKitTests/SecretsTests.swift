@@ -164,6 +164,19 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     #expect(SecretsLabel.normalize(" Work-Mail ") == "work_mail" && SecretsLabel.valid("work_mail") && !SecretsLabel.valid("1work"))
   }
 
+  // feature: connect.whatsapp
+  /// Set on a WhatsApp phone the server's list does not have yet opens its sheet anyway (the server takes the key),
+  /// named by the number's last four digits and checked as the server checks it; any other unlisted key does not.
+  @Test func anUnlistedWhatsAppPhoneKeyCanBeSet() throws {
+    let o = SecretsOverview(deviceId: 31, secrets: [SecretKey(key: "TEST_DUMMY_KEY", hint: "listed")])
+    #expect(o.settable("TEST_DUMMY_KEY")?.hint == "listed", "a listed key as it is listed")
+    let k = try #require(o.settable("WHATSAPP_DECRYPTION_KEY_447700900456"))
+    #expect(k.kind == "secret" && !k.set && k.name == "WhatsApp backup key (+0456)" && !k.name.contains("900456"))
+    #expect(k.pattern == ConnectFormat.whatsAppKeyPattern && k.hint == "64 characters, 0-9 and a-f")
+    #expect(o.settable("WHATSAPP_DECRYPTION_KEY") != nil, "the first phone's too, when the list lacks it")
+    for other in ["OPENAI_API_KEY", "WHATSAPP_DECRYPTION_KEY_12", "SLACK_USER_TOKEN_WORK"] { #expect(o.settable(other) == nil, "\(other)") }
+  }
+
   @Test func errorCodes() {
     func p(_ status: Int, _ code: String, _ extra: [String: Any] = [:]) -> SecretsProblem {
       guard case .failure(let e) = ScriptedSecrets.error(status, code, "the server's own words", extra) else { fatalError() }
@@ -223,6 +236,22 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     #expect(!held.contains(where: { $0.contains(Self.value) }), "the model keeps no copy (no payload, no args)")
     let message = model.status?.message ?? ""
     #expect(!message.contains(Self.value), "status: \(message)")
+  }
+
+  // feature: connect.whatsapp
+  /// A WhatsApp backup key pasted as WhatsApp shows it (groups, upper-case letters, a line break) goes as its 64
+  /// lower-case hex characters, as the server saves it. (An invented key.)
+  @Test func aWhatsAppKeyIsSentNormalised() async throws {
+    let signer = TestSigner(), backend = enrolled(signer)
+    let model = SecretsModel(backend: backend, signer: signer)
+    await model.load()
+    let key = String(repeating: "0123456789abcdef", count: 4)
+    let entry = SecretEntry()
+    entry.value = stride(from: 0, to: 64, by: 16).map { i in
+      stride(from: i, to: i + 16, by: 4).map { String(Array(key.uppercased())[$0..<$0 + 4]) }.joined(separator: " ")
+    }.joined(separator: "-\n")
+    #expect(await model.setSecret("WHATSAPP_DECRYPTION_KEY_447700900456", from: entry, reason: "r") == .done)
+    #expect(backend.sent.count == 1 && backend.sent[0].payload.contains("\"value\":\"\(key)\""), "\(backend.sent.first?.payload ?? "")")
   }
 
   @Test func aCancelledPromptSendsNothingAndKeepsTheField() async throws {
