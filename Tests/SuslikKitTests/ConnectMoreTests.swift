@@ -66,7 +66,7 @@ import Testing
     let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
     await m.load()
     let more = try #require(m.list?.more)
-    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather", "reading-list", "example", "my-slack-backup", "my-bank-mail"], "the shipped catalogue's order")
+    #expect(more.connectors.map(\.id) == ["slack", "garmin", "fireflies", "flights", "oura", "my-weather", "reading-list", "example", "my-slack-backup", "my-bank-mail", "my-copy-dropbox", "my-copy-drive"], "the shipped catalogue's order, then his add-ons (the two backup copies last)")
     #expect(more["fireflies"]?.needsKeys.map(\.key) == ["FIREFLIES_API_KEY"] && more["flights"]?.state == .connected)
     #expect(await m.connectMore("slack", values: ["label": "home", "token": "nope"]) == nil)
     #expect(m.errors[ConnectionsModel.moreKey("slack")]?.contains("xoxp-") == true)
