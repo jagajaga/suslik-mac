@@ -288,7 +288,14 @@ public actor DemoBackend: Backend {
     return Session(server: "demo", token: "demo", ownerName: "Alex", botName: "Суслик")
   }
 
-  public func chats() async throws -> [Chat] { chatList }
+  public func chats() async throws -> [Chat] {
+    if chatsUnreachable { throw GatewayError(status: 0, message: "The server cannot be reached") }
+    return chatList
+  }
+  /// Only the chat list gets no answer (a connection that died while the Mac slept, the rest answering): tests of the
+  /// offline indicator. feature: offline.cache
+  public private(set) var chatsUnreachable = false
+  public func setChatsUnreachable(_ on: Bool) { chatsUnreachable = on }
 
   public func backgroundWork() async throws -> [BackgroundWork] { backgroundList }
   public func backgroundWork(chatId: Int64) async throws -> [BackgroundWork] { backgroundList.filter { $0.chatId == chatId } }

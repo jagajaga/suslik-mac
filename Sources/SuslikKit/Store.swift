@@ -157,6 +157,9 @@ public final class Store {
     self.outbox = outbox
     self.finishedRuns = finishedRuns
     hookDrafts()
+    // feature: offline.cache
+    // "Offline" only when the server is not answering this app: not while the live stream is up or requests succeed.
+    chatsFreshness.serverAnswers = { [weak self] in self.map { $0.live || $0.backend.answeredLately } ?? false }
   }
 
   /// The steps the bot went through for a reply, if this Mac saw them.
@@ -181,10 +184,11 @@ public final class Store {
     outboxTask = Task { await runOutbox() }
     // feature: chats.folders.tidy.background
     tidyPollTask = Task { await runTidyPoll() }
+    reviveTask = Task { await runRevive() }
   }
 
   public func stop() {
-    eventsTask?.cancel(); outboxTask?.cancel(); tidyPollTask?.cancel(); started = false
+    eventsTask?.cancel(); outboxTask?.cancel(); tidyPollTask?.cancel(); reviveTask?.cancel(); started = false
     keepTask?.cancel(); keepTask = nil
     keepNow()
   }
@@ -256,6 +260,26 @@ public final class Store {
   @ObservationIgnored var localNew: Set<Int64> = []
 
   // feature: chat.stream
+  // feature: offline.cache
+  @ObservationIgnored private var reviveTask: Task<Void, Never>?
+
+  /// The chat list said offline (or not updated) while the server answers again: asked for again at once, then less
+  /// often while it still fails (ChatsRevive). Before, only the live stream's next hello or Retry asked again: the
+  /// owner's Mac woke with the list's request on a connection that had died in its sleep, the list failed, the live
+  /// stream came straight back, and "Offline · updated 54 min ago" stayed while every other request succeeded
+  /// (2026-12-07).
+  func runRevive() async {
+    var revive = ChatsRevive()
+    while !Task.isCancelled {
+      try? await Task.sleep(for: .seconds(1))
+      let f = chatsFreshness
+      let stuck = (f.state == .offline || f.state == .failed) && !f.loading && f.hasData
+      guard revive.due(stuck: stuck, serverAnswers: live || backend.answeredLately, now: Date()) else { continue }
+      await refresh()
+      revive.tried(fresh: chatsFreshness.state == .fresh, now: Date())
+    }
+  }
+
   /// The live stream, reconnecting with backoff; every (re)connect catches up the chats it holds.
   private func runEvents() async {
     var delay: UInt64 = 1
@@ -1195,4 +1219,27 @@ public enum Mime {
     default: "application/octet-stream"
     }
   }
+}
+
+// feature: offline.cache
+/// When the chat list that could not update is asked for again: at once once the server answers, then after 5, 10, 20,
+/// 40 and at most 60 s while it still fails (a server that answers everything but the list is not asked every second).
+struct ChatsRevive: Equatable {
+  private(set) var attempts = 0
+  private(set) var next: Date = .distantPast
+
+  /// Whether to ask now. [stuck]: the list says offline or not updated; [serverAnswers]: the server answers this app.
+  mutating func due(stuck: Bool, serverAnswers: Bool, now: Date) -> Bool {
+    guard stuck else { attempts = 0; next = .distantPast; return false }
+    return serverAnswers && now >= next
+  }
+
+  /// An attempt ended: [fresh] when the list came.
+  mutating func tried(fresh: Bool, now: Date) {
+    if fresh { attempts = 0; next = .distantPast; return }
+    attempts += 1
+    next = now.addingTimeInterval(Self.wait(after: attempts))
+  }
+
+  static func wait(after attempts: Int) -> TimeInterval { min(60, 5 * pow(2, Double(max(0, attempts - 1)))) }
 }
