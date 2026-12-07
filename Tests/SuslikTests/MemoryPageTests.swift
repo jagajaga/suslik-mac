@@ -17,7 +17,9 @@ import Testing
     // rather than starting it afresh.
     let feed = MemoryImportFeed.shared
     let follow = Task { await feed.follow(store.backend, account: store.session.token) }
-    await until("the import status and connections") { feed.status != nil && feed.connections != nil }
+    // The demo's own answer, not one left by another suite's demo (another importing state) under the same account:
+    // the feed is shared, and its first fresh read replaces what it had a moment after the follow starts.
+    await until("the import status and connections") { feed.status?.state == .importing && feed.connections != nil }
     follow.cancel()
     await sections.graphs.checkAvailable()
     await sections.graphs.loadHealth()
