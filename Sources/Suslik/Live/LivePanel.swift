@@ -108,7 +108,9 @@ struct LivePanelView: View {
     .onReceive(NotificationCenter.default.publisher(for: .suslikLiveFocusAsk)) { _ in askFocused = true }
   }
 
-  private var tall: Bool { live.phase == .listening || live.phase == .ending }
+  /// A call going on or finishing, and a finished call with questions: its answers stay on the card (2026-12-07: the
+  /// answers went when the call ended).
+  private var tall: Bool { live.phase == .listening || live.phase == .ending || live.finished && !live.answers.isEmpty }
 
   // MARK: header
 
@@ -165,6 +167,9 @@ struct LivePanelView: View {
       } else if live.phase == .ending, live.reconnecting {
         Text("Waiting for the server. Suslik will try to send the transcript when it's back.")
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      } else if live.phase == .ending, let step = live.endingStep {
+        // What Stop is doing now: never a bare "Finishing the call…".
+        Text(step).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if case .preparing(let what) = live.phase {
         Text(what).font(.caption).foregroundStyle(.secondary).lineLimit(2)
       }
@@ -187,7 +192,13 @@ struct LivePanelView: View {
     case .preparing: String(localized: "Starting…")
     case .listening: String(localized: "Listening")
     case .ending: String(localized: "Finishing the call…")
-    case .ended(let state, _): state == "saved" ? String(localized: "Saved") : state == "discarded" ? String(localized: "Not kept") : String(localized: "Not saved")
+    case .ended(let state, _):
+      switch state {
+      case "saved": String(localized: "Saved")
+      case "discarded": String(localized: "Not kept")
+      case "pending": String(localized: "Still saving")
+      default: String(localized: "Not saved")
+      }
     }
   }
 
@@ -196,10 +207,25 @@ struct LivePanelView: View {
   @ViewBuilder private var content: some View {
     switch live.phase {
     case .idle: idle
-    case .failed(let message): failed(message)
+    case .failed(let message): failed(message); finishedAnswers
     case .preparing: VStack { ProgressView().controlSize(.small) }.frame(maxWidth: .infinity, minHeight: 80)
     case .listening, .ending: listening
-    case .ended(let state, let meeting): ended(state, meeting)
+    case .ended(let state, let meeting): ended(state, meeting); finishedAnswers
+    }
+  }
+
+  /// A finished call's questions and their answers, under its card (nothing when he asked none).
+  @ViewBuilder private var finishedAnswers: some View {
+    if !live.answers.isEmpty {
+      Divider().opacity(0.5)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          ForEach(live.answers) { a in AnswerCard(answer: a, retry: nil).id(a.id) }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .accessibilityIdentifier("live.answers.finished")
     }
   }
 
@@ -245,6 +271,10 @@ struct LivePanelView: View {
           newCall(prominent: false)
           Spacer(minLength: 0)
         }
+      } else if state == "pending" {
+        Text("The server is still making the meeting. It will be in Meetings when it's done, and Suslik keeps the transcript on this Mac until the server has it.").font(.callout).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        HStack { newCall(prominent: true); Spacer(minLength: 0) }
       } else if state == "discarded" {
         Text("Too few words were written down to make a meeting.").font(.callout).foregroundStyle(.secondary)
         HStack { newCall(prominent: true); Spacer(minLength: 0) }
@@ -283,7 +313,7 @@ struct LivePanelView: View {
       ScrollViewReader { scroll in
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
-            ForEach(live.answers) { a in AnswerCard(answer: a, retry: { live.retry(a.id) }).id(a.id) }
+            ForEach(live.answers) { a in AnswerCard(answer: a, retry: live.listening ? { live.retry(a.id) } : nil).id(a.id) }
             TranscriptSection(live: live, open: $transcriptOpen)
           }
           .padding(16)
@@ -403,6 +433,7 @@ private struct StatusDot: View {
     let color: Color = switch phase {
     case .listening: .red
     case .preparing, .ending: .orange
+    case .ended("pending", _): .orange
     case .ended(let s, _): s == "saved" ? .green : .secondary
     default: .secondary
     }
@@ -454,23 +485,31 @@ private struct AskField: View {
   var body: some View {
     HStack(alignment: .center, spacing: 8) {
       Image(systemName: "sparkle").foregroundStyle(Color.accentColor)
-      TextField(live.dictating ? "Speak your question…" : "Ask about the call…", text: $live.question, axis: .vertical)
+      // Once Stop is pressed the call takes no more questions (the server is saving it): the box says so instead of
+      // taking one that would go nowhere.
+      TextField(placeholder, text: $live.question, axis: .vertical)
         .textFieldStyle(.plain).lineLimit(1...4)
         .focused(focused)
+        .disabled(!live.listening)
         .onSubmit { live.ask() }
       Button { live.toggleDictation() } label: {
         Image(systemName: live.dictating ? "mic.fill" : "mic").foregroundStyle(live.dictating ? Color.red : .secondary)
       }
-      .buttonStyle(.borderless).disabled(live.micOff)
+      .buttonStyle(.borderless).disabled(live.micOff || !live.listening)
       .help(live.dictating ? "Stop dictating: your words go back to the transcript" : "Say the question instead of typing it")
       Button { live.ask() } label: { Image(systemName: "arrow.up.circle.fill").font(.title3) }
         .buttonStyle(.borderless)
-        .disabled(live.question.trimmingCharacters(in: .whitespaces).isEmpty)
+        .disabled(!live.listening || live.question.trimmingCharacters(in: .whitespaces).isEmpty)
         .help("Ask (Return)")
     }
     .padding(.horizontal, 12).padding(.vertical, 9)
     .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.06)))
     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(live.dictating ? Color.red.opacity(0.6) : .clear))
+  }
+
+  private var placeholder: LocalizedStringKey {
+    if !live.listening { return "No more questions" }
+    return live.dictating ? "Speak your question…" : "Ask about the call…"
   }
 }
 
@@ -628,13 +667,22 @@ final class QuickActionsHooks: Sendable {
   }
 }
 
+/// Test hook: each answer card's frame in the window as laid out (nil in the app).
+final class LiveAnswerProbe: Sendable {
+  let frame: @MainActor @Sendable (String, CGRect) -> Void
+  init(frame: @escaping @MainActor @Sendable (String, CGRect) -> Void) { self.frame = frame }
+}
+
 extension EnvironmentValues {
   @Entry var liveQuickHooks: QuickActionsHooks? = nil
+  @Entry var liveAnswerProbe: LiveAnswerProbe? = nil
 }
 
 private struct AnswerCard: View {
   let answer: LiveAnswer
-  let retry: () -> Void
+  /// Try Again, while the call goes on (nil after it: there is nothing left to ask).
+  let retry: (() -> Void)?
+  @Environment(\.liveAnswerProbe) private var probe
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -657,7 +705,7 @@ private struct AnswerCard: View {
           }
           .font(.callout)
           Spacer(minLength: 4)
-          Button("Try Again", action: retry).buttonStyle(.link).font(.callout).accessibilityIdentifier("live.answer.retry")
+          if let retry { Button("Try Again", action: retry).buttonStyle(.link).font(.callout).accessibilityIdentifier("live.answer.retry") }
         }
       default:
         Text(LiveCitations.plain(answer.text)).font(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -667,6 +715,7 @@ private struct AnswerCard: View {
     .padding(12)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { r in probe?.frame(answer.id, r) }
   }
 
 }

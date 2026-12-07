@@ -86,7 +86,7 @@ import Testing
     ("ending title", "case .ending: String(localized: \"\(ending)\")"),
     ("ending offline", "} else if live.phase == .ending, live.reconnecting {\n        Text(\"\(offline)\")"),
     ("discarded", "} else if state == \"discarded\" {\n        Text(\"\(discarded)\")"),
-    ("discarded title", "state == \"discarded\" ? String(localized: \"Not kept\")"),
+    ("discarded title", "case \"discarded\": String(localized: \"Not kept\")"),
   ]
 
   static func problems(_ source: String) -> [String] {
@@ -186,7 +186,8 @@ enum LiveTestSupport {
       // The gateway out of reach mid-call, and after Stop.
       ("reconnecting", { let l = LiveTestSupport.sample(); l.reconnecting = true; return l }()),
       ("waiting", { let l = LiveTestSupport.sample(phase: .ending); l.reconnecting = true; return l }()),
-      ("ending", LiveTestSupport.sample(phase: .ending)),
+      ("ending", { let l = LiveTestSupport.sample(phase: .ending); l.endingStep = "Saving the meeting on the server…"; return l }()),
+      ("pending", LiveTestSupport.sample(phase: .ended(state: "pending", meeting: nil))),
       ("discarded", LiveTestSupport.sample(phase: .ended(state: "discarded", meeting: nil))),
       // After ⋯ ▸ Send Live Diagnostics.
       ("diagnostics", { let l = LiveTestSupport.sample(phase: .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))); l.diagnosticsNote = .init(kind: .sent, text: "Diagnostics are in the chat “Live diagnostics”: they go to your server with its message, and the chat shows when they have."); return l }()),
