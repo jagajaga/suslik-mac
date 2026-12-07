@@ -107,6 +107,14 @@ public enum When {
       : d.formatted(s.year().month(.abbreviated).day().hour().minute())
   }
 
+  /// When something runs next: "03:00" when it is within a day, else "Mon 08:00".
+  public static func upcoming(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                              locale: Locale = .autoupdatingCurrent) -> String {
+    let t = time(d, calendar: calendar, locale: locale)
+    if d.timeIntervalSince(now) < 86_400 { return t }
+    return "\(d.formatted(style(calendar, locale).weekday(.abbreviated))) \(t)"
+  }
+
   /// "Today, 14:05", "Yesterday, 09:12", "12 Nov, 18:40", "3 Mar 2025, 18:40" (the year only when it is another one).
   public static func dayAndTime(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
                                 locale: Locale = .autoupdatingCurrent) -> String {

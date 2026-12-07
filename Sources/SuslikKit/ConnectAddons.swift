@@ -75,11 +75,9 @@ public struct Addon: Hashable, Sendable {
 
   /// "03:00" within a day of [now], else "Mon 08:00", in his locale's way of writing the time.
   public static func when(_ at: TimeInterval, now: Date = Date(), locale: Locale = .autoupdatingCurrent, zone: TimeZone = .autoupdatingCurrent) -> String {
-    let f = DateFormatter()
-    f.locale = locale
-    f.timeZone = zone
-    f.setLocalizedDateFormatFromTemplate(at - now.timeIntervalSince1970 < 86_400 ? "jjmm" : "EEEjjmm")
-    return f.string(from: Date(timeIntervalSince1970: at))
+    var calendar = Calendar.autoupdatingCurrent
+    calendar.timeZone = zone
+    return When.upcoming(Date(timeIntervalSince1970: at), now: now, calendar: calendar, locale: locale)
   }
 }
 
