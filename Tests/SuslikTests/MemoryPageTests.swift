@@ -36,10 +36,17 @@ import Testing
         let page = MemoryPage(sections: sections).environment(sections)
         let rep = try #require(await Offscreen.draw(page, size: NSSize(width: width, height: 1400), look: look, settle: 1.2))
         if let dir { try Offscreen.write(rep, "\(dir)/memory-page-\(Int(width))-\(name).png") }
-        // The import's card at the top, the sources' card under it, data health further down.
-        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 20, width: width - 48, height: 120)) > 0.01, "\(name) \(width): the import")
-        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 200, width: width - 48, height: 200)) > 0.01, "\(name) \(width): the sources")
-        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 560, width: width - 48, height: 400)) > 0.01, "\(name) \(width): data health")
+        // The three questions' card at the top, what needs him under it, the sources further down.
+        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 20, width: width - 48, height: 120)) > 0.01, "\(name) \(width): the top")
+        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 260, width: width - 48, height: 200)) > 0.01, "\(name) \(width): needs you")
+        #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 560, width: width - 48, height: 300)) > 0.01, "\(name) \(width): the sources")
+        for part in [MemoryPart.details, .review("bad_date")] {
+          sections.memoryPart = part
+          let other = try #require(await Offscreen.draw(MemoryPage(sections: sections).environment(sections), size: NSSize(width: width, height: 1400), look: look, settle: 1.5))
+          if let dir { try Offscreen.write(other, "\(dir)/memory-\(part.rawValue)-\(Int(width))-\(name).png") }
+          #expect(Offscreen.ink(other, in: CGRect(x: 24, y: 20, width: width - 48, height: 200)) > 0.01, "\(name) \(width): \(part.rawValue)")
+        }
+        sections.memoryPart = nil
       }
       let list = try #require(await Offscreen.draw(MemoryList(sections: sections).environment(sections), size: NSSize(width: 300, height: 400), look: look, settle: 0.8))
       if let dir { try Offscreen.write(list, "\(dir)/memory-list-\(name).png") }
@@ -90,18 +97,21 @@ import Testing
     await sections.graphs.loadHealth(force: true)
     let o = sections.memoryOverview(feed: feed)
     #expect(o.badge == 2)
-    let parts = MemoryList.parts(o, health: true)
-    #expect(parts == [.importing, .sources, .health])
-    #expect(parts.map { MemoryList.count($0, o) } == [0, 0, 2])
-    #expect(parts.map { MemoryList.count($0, o) }.reduce(0, +) == o.badge)
+    // The list: the page, a part for each kind of problem to answer (its count), Details.
+    let needs = MemoryHome.needs(o, setup: feed.sources, issues: sections.graphs.issues.value)
+    let parts = MemoryList.parts(needs)
+    #expect(parts == [.overview, .review("duplicate"), .review("junk_person"), .review("bad_date"), .details])
+    #expect(parts.map { MemoryList.count($0, needs) } == [2, 2, 2, 3, 0])
   }
 
   /// suslik://memory, the page's parts, and Data Health's old place in Graphs all open Memory.
   @Test func linksLandOnMemory() async throws {
     let (_, sections) = await Self.demo()
     #expect(sections.show(try #require(DeepLink(string: "suslik://memory")).showTarget) == .memory)
-    #expect(sections.show("memory:sources") == .memory && sections.memoryPart == .sources)
-    #expect(sections.show("graphs:health") == .memory && sections.memoryPart == .health)
+    #expect(sections.show("memory:sources") == .memory && sections.memoryPart == .overview)
+    #expect(sections.show("memory:details") == .memory && sections.memoryPart == .details)
+    #expect(sections.show("memory:review-bad_date") == .memory && sections.memoryPart == .review("bad_date"))
+    #expect(sections.show("graphs:health") == .memory && sections.memoryPart == .overview)
     #expect(sections.show("graphs:pulse") == .graphs && sections.graphs.tab == .pulse)
     #expect(!GraphTab.allCases.map(\.rawValue).contains("health"), "Data Health is Memory's, not a second copy in Graphs")
   }

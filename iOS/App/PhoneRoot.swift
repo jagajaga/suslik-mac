@@ -45,7 +45,7 @@ struct PhoneRoot: View {
     // (DemoBackupState), "backups-key" with the key sheet open on the demo's invented key.
     let backups = screen.hasPrefix("backups")
     let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
-                           : screen.hasPrefix("graphs") ? "graphs" : screen == "memory-source" ? "memory" : screen)
+                           : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
@@ -55,6 +55,9 @@ struct PhoneRoot: View {
     if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }
     // The captures' person page (feature: people.person).
     if screen == "person" { path.append(PersonRoute.demo) }
+    // The captures' Memory ▸ Details and a review (feature: memory.page): "memory-details", "memory-review-<kind>".
+    if screen == "memory-details" { path.append(MemoryRoute.details) }
+    if screen.hasPrefix("memory-review-") { path.append(MemoryRoute.review(String(screen.dropFirst("memory-review-".count)))) }
     _menuPath = State(initialValue: path)
   }
 
@@ -279,6 +282,13 @@ struct PhoneMenu: View {
       .navigationDestination(for: MemorySourceRoute.self) { r in
         MemorySourceScreen(store: store, id: r.id) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
       }
+      // feature: memory.page
+      .navigationDestination(for: MemoryRoute.self) { r in
+        switch r {
+        case .details: MemoryDetailsScreen(store: store)
+        case .review(let k): MemoryReviewScreen(store: store, kind: k) { id in model.chatRequest = id }
+        }
+      }
     }
   }
 
@@ -298,7 +308,13 @@ struct PhoneMenu: View {
 
   @ViewBuilder private func destination(_ p: PhonePlace) -> some View {
     switch p {
-    case .memory: MemoryScreen(store: store) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
+    case .memory:
+      MemoryScreen(store: store, open: { r in
+        switch r {
+        case .memory(let m): path.append(m)
+        case .source(let s): path.append(s)
+        }
+      }, openChat: { id in model.chatRequest = id }) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
     case .inbox: InboxScreen(store: store)
     case .favourites: FavouritesScreen(store: store)
     case .settings: SettingsScreen(model: model, store: store)

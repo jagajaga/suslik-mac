@@ -106,6 +106,8 @@ public struct MemorySources: View {
   public var connections: Bool = true
   /// After Import My History closed: read the state again.
   public var refresh: () -> Void = {}
+  /// A source's own page (its setup: feeding, backup, what it includes); nil where there is none to open.
+  public var openSource: ((String) -> Void)? = nil
   @State private var open: HistorySource?
   @State private var model: ConnectionsModel?
   /// A connector's memory switch, sent and not answered yet (shown at once), and the server's words when it refused.
@@ -123,7 +125,7 @@ public struct MemorySources: View {
               guard let h = s.history else { return }
               model = ConnectionsModel(backend: backend)
               open = h
-            }, memorySwitch: switching[s.id], problem: problems[s.id]) { on in setMemory(s, on) }
+            }, memorySwitch: switching[s.id], problem: problems[s.id], open: openSource.map { o in { o(s.id) } }) { on in setMemory(s, on) }
           }
         }
       }
@@ -176,11 +178,13 @@ public struct MemorySources: View {
     }
   }
 
-  public init(sources: [MemoryOverview.Source], backend: SectionsBackend, connections: Bool = true, refresh: @escaping () -> Void = {}) {
+  public init(sources: [MemoryOverview.Source], backend: SectionsBackend, connections: Bool = true, refresh: @escaping () -> Void = {},
+              openSource: ((String) -> Void)? = nil) {
     self.sources = sources
     self.backend = backend
     self.connections = connections
     self.refresh = refresh
+    self.openSource = openSource
   }
 }
 
@@ -194,6 +198,8 @@ public struct MemorySourceRow: View {
   /// Why the server refused his switch.
   public var problem: String?
   public var setMemory: (Bool) -> Void = { _ in }
+  /// Its own page, a click on the chevron at the row's end; nil: none.
+  public var open: (() -> Void)? = nil
   @State private var confirming = false
 
   /// A connector's memory as shown: his switch at once, else its state's `on` (the connector's own copy only from an
@@ -286,6 +292,14 @@ public struct MemorySourceRow: View {
           Text(problem).font(.caption).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).contrastProbe(probe("problem"))
         }
       }
+      if let open {
+        Button(action: open) {
+          Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            .frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Open \(source.connector?.title ?? MemoryImportText.name(source.id))"))
+      }
     }
     .padding(.horizontal, 12).padding(.vertical, 9)
     .confirmationDialog(String(localized: "Import \(source.connector?.title ?? "") into memory?"), isPresented: $confirming) {
@@ -360,11 +374,12 @@ public struct MemorySourceRow: View {
   private func probe(_ what: String) -> String { "memory \(source.id) \(what)" }
 
   public init(source: MemoryOverview.Source, importHistory: @escaping () -> Void, memorySwitch: Bool? = nil, problem: String? = nil,
-              setMemory: @escaping (Bool) -> Void = { _ in }) {
+              open: (() -> Void)? = nil, setMemory: @escaping (Bool) -> Void = { _ in }) {
     self.source = source
     self.importHistory = importHistory
     self.memorySwitch = memorySwitch
     self.problem = problem
+    self.open = open
     self.setMemory = setMemory
   }
 }

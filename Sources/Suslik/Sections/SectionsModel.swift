@@ -497,7 +497,7 @@ final class Sections {
       return .memory
     // feature: graphs
     case "graphs":
-      if rest == "health" { memoryPart = .health; return .memory }
+      if rest == "health" { memoryPart = .overview; return .memory }
       if let rest, let t = GraphTab(rawValue: rest) { graphs.tab = t }
       return .graphs
     case "graph-person":

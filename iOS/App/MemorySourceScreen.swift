@@ -169,37 +169,3 @@ struct MemorySourceScreen: View {
     return r.message.isEmpty ? String(localized: "Failed \(at)") : String(localized: "Failed \(at): \(r.message)")
   }
 }
-
-/// The Memory screen's list of sources, each with its state in the shared words; a tap opens its page.
-// iOS only: the Mac opens a source from its Data health cards in a sheet; the phone needs a list of links to push its page.
-struct SourceStateLinks: View {
-  let sources: [MemorySource]
-  /// The memory import's sources: one still being read in says "Importing", never "Up to date".
-  var imports: [MemoryImport.Source] = []
-
-  var body: some View {
-    GraphCard(padding: 0) {
-      VStack(alignment: .leading, spacing: 0) {
-        ForEach(sources) { s in
-          if s.id != sources.first?.id { Divider().padding(.leading, 14) }
-          NavigationLink(value: MemorySourceRoute(id: s.id)) {
-            HStack(spacing: 8) {
-              let p = imports.first { $0.id == s.id }
-              let b = HealthWords.badge(s.state, reading: p.flatMap { $0.total > 0 ? ($0.done, $0.total) : nil }, unconnected: MemorySourceStates.unconnected(s))
-              // Its name whole; its state beside it when both fit, under it when not.
-              CardHeader {
-                Text(MemorySourceScreen.title(s)).foregroundStyle(.primary).lineLimit(1)
-              } badge: {
-                SecretsBadge(text: b.text, tone: b.tone, probe: "memory source \(s.id)", wraps: true)
-              }
-              Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 11)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-        }
-      }
-    }
-  }
-}

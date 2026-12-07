@@ -3,24 +3,46 @@ import SuslikKit
 import SuslikUI
 
 // feature: memory.page
-/// The Memory page's parts, in its list column: picking one scrolls the page to it.
-enum MemoryPart: String, CaseIterable, Identifiable, Hashable {
-  case importing = "import", sources, health
+/// The Memory page's parts, in its list column: the page itself, each kind of problem to review, and Details.
+enum MemoryPart: Hashable, Identifiable {
+  case overview, details
+  case review(String)
+
   var id: String { rawValue }
+
+  /// "overview", "details", "review-<kind>": a link's part (memory:<part>). The old parts (import, sources, health)
+  /// are the page itself now.
+  init?(rawValue: String) {
+    switch rawValue {
+    case "overview", "import", "sources", "health": self = .overview
+    case "details": self = .details
+    default:
+      guard rawValue.hasPrefix("review-"), case let k = String(rawValue.dropFirst(7)), MemoryHome.reviewKinds.contains(k) else { return nil }
+      self = .review(k)
+    }
+  }
+
+  var rawValue: String {
+    switch self {
+    case .overview: "overview"
+    case .details: "details"
+    case .review(let k): "review-\(k)"
+    }
+  }
 
   var title: String {
     switch self {
-    case .importing: String(localized: "Memory import")
-    case .sources: String(localized: "Sources")
-    case .health: String(localized: "Data Health")
+    case .overview: String(localized: "Memory")
+    case .details: MemoryHome.detailsTitle
+    case .review(let k): MemoryHome.reviewTitle(k)
     }
   }
 
   var icon: String {
     switch self {
-    case .importing: "square.and.arrow.down.on.square"
-    case .sources: "tray.2"
-    case .health: "stethoscope"
+    case .overview: "brain"
+    case .details: "chart.bar"
+    case .review(let k): MemoryRow.needSymbol(k)
     }
   }
 }
@@ -36,99 +58,83 @@ extension Sections {
                    health: graphs.available == true ? graphs.health.value : nil, setup: feed.sources)
   }
 
-  /// Keeps data health fresh for the badge while the window is open: at once, then every five minutes (the gateway
+  /// What needs him (MemoryHome.needs): the sources' problems and the kinds of problem to review.
+  var memoryNeeds: [MemoryHome.Need] {
+    MemoryHome.needs(memoryOverview, setup: MemoryImportFeed.shared.sources, issues: graphs.available == true ? graphs.issues.value : nil)
+  }
+
+  /// Keeps data health and its problems fresh while the window is open: at once, then every five minutes (the gateway
   /// keeps its answer that long). The import and the connections follow on their own (MemoryImportFeed.follow).
   func followMemory() async {
     await graphs.checkAvailable()
     var round = 0
     while !Task.isCancelled {
-      if graphs.available == true { await graphs.loadHealth(force: round > 0, issues: false) }
+      if graphs.available == true { await graphs.loadHealth(force: round > 0, issues: true) }
       round += 1
       try? await Task.sleep(for: .seconds(300))
     }
   }
 }
 
-/// Memory's list column: its parts, each with what it says now and a count where something needs a look (the counts
-/// add up to the sidebar's badge), and the way to Settings ▸ Connections at its foot.
+/// Memory's list column: the page, a row for each kind of problem he has to answer (with its count), and Details.
 struct MemoryList: View {
   @Bindable var sections: Sections
   private var feed: MemoryImportFeed { .shared }
 
   var body: some View {
-    let o = sections.memoryOverview
-    let parts = MemoryList.parts(o, health: sections.graphs.available == true)
-    List(selection: Binding<MemoryPart?>(get: { sections.memoryPart ?? parts.first }, set: { if let p = $0 { sections.memoryPart = p } })) {
+    let needs = sections.memoryNeeds
+    let parts = MemoryList.parts(needs)
+    List(selection: Binding<MemoryPart?>(get: { sections.memoryPart ?? .overview }, set: { if let p = $0 { sections.memoryPart = p } })) {
       Section {
         ForEach(parts) { p in
-          SectionListRow(title: p.title, summary: summary(p, o), icon: p.icon, count: MemoryList.count(p, o), probe: "memory list \(p.rawValue)")
+          SectionListRow(title: p.title, summary: summary(p, needs), icon: p.icon, count: MemoryList.count(p, needs), probe: "memory list \(p.rawValue)")
             .tag(p)
         }
       }
     }
     .listStyle(.sidebar)
-    .overlay { if parts.isEmpty { ContentUnavailableView("Nothing in memory yet", systemImage: "brain") } }
     .columnFooter(feed.connections == nil ? nil : ColumnFooterButton(
       title: String(localized: "Connections…"), icon: "link",
       help: String(localized: "Settings ▸ Connections: the accounts Suslik signs in to")) { MemoryPage.openConnections() })
   }
 
-  static func parts(_ o: MemoryOverview, health: Bool) -> [MemoryPart] {
-    MemoryPart.allCases.filter {
-      switch $0 {
-      case .importing: o.memoryImport != nil
-      case .sources: !o.sources.isEmpty
-      case .health: health
-      }
+  static func parts(_ needs: [MemoryHome.Need]) -> [MemoryPart] {
+    [.overview] + needs.filter(\.isReview).map { .review($0.kind) } + [.details]
+  }
+
+  /// A review part's count of problems; the page's own, the sources that need him.
+  static func count(_ p: MemoryPart, _ needs: [MemoryHome.Need]) -> Int {
+    switch p {
+    case .overview: needs.filter { !$0.isReview }.count
+    case .review(let k): needs.first { $0.kind == k }?.count ?? 0
+    case .details: 0
     }
   }
 
-  /// The part's share of the badge.
-  static func count(_ p: MemoryPart, _ o: MemoryOverview) -> Int {
-    o.attention.filter {
-      switch ($0, p) {
-      case (.paused, .importing), (.stalled, .importing), (.missingKey, .sources), (.signIn, .sources), (.stale, .health): true
-      default: false
-      }
-    }.count
-  }
-
-  private func summary(_ p: MemoryPart, _ o: MemoryOverview) -> String {
+  private func summary(_ p: MemoryPart, _ needs: [MemoryHome.Need]) -> String {
     switch p {
-    case .importing:
-      return o.memoryImport.map(MemoryImportStatus.summary) ?? ""
-    case .sources:
-      if let s = o.sources.first(where: { $0.on && !$0.missingKeys.isEmpty }) {
-        return String(localized: "\(s.connector?.title ?? MemoryImportText.name(s.id)) needs a key")
-      }
-      if let s = o.sources.first(where: { $0.connector?.needsSignin == true && $0.connector?.off != true }), let c = s.connector {
-        return String(localized: "Sign in to \(c.title) again")
-      }
-      return String(localized: "\(o.sources.filter(\.inMemory).count) of \(o.sources.count) on")
-    case .health:
-      // Each source's own state (the badge counts the same): the first that needs a look, in its words.
-      if let list = feed.sources { return HealthWords.lookSummary(list.sources, importState: feed.status?.state) }
-      guard let h = sections.graphs.health.value else { return String(localized: "What is off in your data") }
-      // What the badge counts (a source turned on), and named as what lags: memory, when the backup has newer data
-      // than memory, or the backup itself (HealthWords.memoryBehind). "Telegram is behind" read as either.
-      let first = o.attention.lazy.compactMap { a -> GraphHealth.Source? in
-        if case .stale(let id) = a { return h.sources.first { $0.id == id } } else { return nil }
-      }.first
-      guard let s = first else { return String(localized: "Backups up to date") }
-      return GraphText.behind(s, setup: feed.sources?.source(for: s, catalog: h.catalog))
+    case .overview: MemoryHome.status(feed.status, setup: feed.sources).title
+    case .review(let k): needs.first { $0.kind == k }?.title ?? ""
+    case .details: MemoryHome.detailsHint
     }
   }
 }
 
-/// The Memory page: the import's progress, backlog, cap and pauses (MemoryImportStatus), each source with its opt-in,
-/// data health per source, and the way to Settings ▸ Connections, where the sign-ins stay.
+/// The Memory page: the part picked in its list. The page itself answers three questions at its top (is memory working,
+/// what does it know, does anything need me), then lists each source once and offers Details; a review part is one kind
+/// of problem with its answers; Details is how memory is filled, the AI limit and the few numbers worth knowing.
 struct MemoryPage: View {
   static let spacing: CGFloat = 18
   @Bindable var sections: Sections
   /// Your Cap…'s sheet, while it is open.
   @State private var capEditor: MemoryCapEditor?
-  /// The page's height: a source's sheet fits in the window (feature: memory.sources).
+  /// A source's setup sheet (feature: memory.sources), while it is open.
+  @State private var sheet: SourceSheetID?
+  @State private var asking = false
+  /// The page's height: a source's sheet fits in the window.
   @State private var viewport: CGFloat = 700
+  /// The review part on screen (one kind of problem), made when it is picked.
+  @State private var review: MemoryReviewModel?
   /// The import reads live while the page is open and the app is not in the background.
   @Environment(\.scenePhase) private var phase
   private var feed: MemoryImportFeed { .shared }
@@ -139,70 +145,49 @@ struct MemoryPage: View {
   }
 
   var body: some View {
-    let o = sections.memoryOverview
-    ScrollViewReader { proxy in
-      DetailScroll {
-        VStack(alignment: .leading, spacing: Self.spacing) {
-          if let m = o.memoryImport {
-            InspectorSection("Memory import") {
-              GraphCard(padding: 12) {
-                // The cap, changed on its own line where its effect shows (feature: memory.page); read-only where the
-                // server cannot write it (501) or for another account.
-                MemoryImportStatus(status: m, changeCap: feed.cap.map { cap in { capEditor = Self.editor(cap, backend: sections.backend) } })
-              }
-            }
-              .id(MemoryPart.importing)
-          }
-          if !o.sources.isEmpty {
-            InspectorSection("Sources") {
-              MemorySources(sources: o.sources, backend: sections.backend, connections: feed.connections != nil) {
-                Task { await feed.refresh(sections.backend) }
-              }
-              .environment(\.openConnections) { MemoryPage.openConnections() }
-            }
-            .id(MemoryPart.sources)
-          }
-          if graphs.available == true { DataHealthSection(sections: sections, setup: feed.sources, cache: feed.sourceCache,
-                                                               sheetHeight: min(640, max(240, viewport - 110))) }
+    let part = sections.memoryPart ?? .overview
+    DetailScroll {
+      VStack(alignment: .leading, spacing: Self.spacing) {
+        switch part {
+        case .overview: overview
+        case .details: details
+        case .review:
+          if let review { MemoryReviewView(model: review, ask: { p in Task { await graphs.ask(p) } }, follow: { Sections.follow($0) }) }
+          else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
         }
-        .padding([.horizontal, .bottom], 20)
-        .frame(maxWidth: 980, alignment: .leading)
-        .frame(maxWidth: .infinity)
       }
-      // The top padding as a content margin: a part picked in the list lands as the page's top sits at rest, below the
-      // toolbar band's fade, not in it ("DATA HEALTH" came out faint, scrolled to the band's edge).
-      .contentMargins(.top, 20, for: .scrollContent)
-      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
-      .onChange(of: sections.memoryPart, initial: true) { _, p in
-        guard let p else { return }
-        // After this frame: a part the deep link names may only now be laid out.
-        DispatchQueue.main.async { withAnimation { proxy.scrollTo(p, anchor: .top) } }
-      }
-      .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in
-        // "memory-issues:<kind>" (the demo captures): that kind of data problem at the top, as he would scroll to it.
-        guard let t = n.object as? String, t.hasPrefix("memory-issues:") else { return }
-        withAnimation { proxy.scrollTo("issues:" + t.dropFirst(14), anchor: .top) }
-      }
+      .padding([.horizontal, .bottom], 20)
+      .frame(maxWidth: 820, alignment: .leading)
+      .frame(maxWidth: .infinity)
     }
-    .overlay {
-      if o.memoryImport == nil && o.sources.isEmpty && graphs.available != true {
-        ContentUnavailableView {
-          Label("Nothing in memory yet", systemImage: "brain")
-        } description: {
-          Text("Connect your accounts: what Suslik imports from them, and how fresh it is, shows here.")
-        } actions: {
-          if feed.connections != nil { Button("Open Connections…") { Self.openConnections() } }
-        }
-      }
+    .contentMargins(.top, 20, for: .scrollContent)
+    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+    .task(id: part) {
+      guard case .review(let k) = part, review?.kind != k else { return }
+      let m = MemoryReviewModel(kind: k, backend: sections.backend)
+      review = m
+      await m.load()
+    }
+    .onChange(of: review?.pending.count) { _, _ in
+      // an answer the server took: the page's counts follow
+      Task { await graphs.loadHealth(force: true, issues: true) }
     }
     .sheet(item: Binding(get: { capEditor.map(CapSheetID.init) }, set: { if $0 == nil { capEditor = nil } })) { id in
       MemoryCapSheet(editor: id.editor, saved: { Task { await feed.refresh(sections.backend) } }) { capEditor = nil }
     }
+    .sheet(item: $sheet) { item in
+      MemorySourceSheet(editor: item.editor, upload: upload, maxHeight: min(640, max(240, viewport - 110))) { sheet = nil }
+    }
+    .sheet(isPresented: $asking) {
+      MemoryAskSheet(send: { prompt in asking = false; Task { await graphs.ask(prompt) } }, cancel: { asking = false })
+    }
     .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in
-      // "memory-cap[:share:<0.35>|:usd:<40>:<day|month>]" (the demo captures): Your Cap… as a click opens it, and the
-      // value picked as he would pick it.
+      // The demo captures: "memory-cap[:share:<0.35>|:usd:<40>:<day|month>]" (Your Cap… as a click opens it, and the
+      // value picked as he would pick it), "memory-source:<id>" (a source's sheet), "memory-ask", "dismiss".
       guard let t = n.object as? String else { return }
-      if t == "dismiss" { capEditor = nil }
+      if t == "dismiss" { capEditor = nil; sheet = nil; asking = false }
+      if t == "memory-ask" { asking = true }
+      if t.hasPrefix("memory-source:"), let s = feed.sources?[String(t.dropFirst("memory-source:".count))] { open(s) }
       guard t.hasPrefix("memory-cap"), let cap = feed.cap else { return }
       let e = Self.editor(cap, backend: sections.backend)
       let p = t.split(separator: ":").map(String.init)
@@ -218,13 +203,84 @@ struct MemoryPage: View {
       // Both at once: data health does not wait for the import's status (offline it waited out its time limit first).
       // feature: offline.cache
       async let status: Void = feed.refresh(sections.backend)
-      if graphs.available == true { await graphs.loadHealth() }
+      if graphs.available == true { await graphs.loadHealth(issues: true) }
       await status
     }
     .task(id: phase == .background) {
       guard phase != .background else { return }
       await feed.watch(sections.backend)
     }
+  }
+
+  // MARK: the page
+
+  @ViewBuilder private var overview: some View {
+    let o = sections.memoryOverview
+    let status = MemoryHome.status(feed.status, setup: feed.sources)
+    if o.memoryImport == nil && o.sources.isEmpty && graphs.available != true && feed.status == nil {
+      ContentUnavailableView {
+        Label("Nothing in memory yet", systemImage: "brain")
+      } description: {
+        Text("Connect your accounts: what Suslik imports from them, and how fresh it is, shows here.")
+      } actions: {
+        if feed.connections != nil { Button("Open Connections…") { Self.openConnections() } }
+      }
+    } else {
+      MemoryHomeTop(status: status, knows: MemoryHome.knows(graphs.health.value, setup: feed.sources), openStatus: {
+        if status.opens == .cap, let cap = feed.cap { capEditor = Self.editor(cap, backend: sections.backend) }
+        else { sections.memoryPart = .details }
+      }, ask: { asking = true })
+      VStack(alignment: .leading, spacing: 10) {
+        MemoryHeading(MemoryHome.needsHeader)
+        MemoryNeeds(sections.memoryNeeds) { n in
+          if n.isReview { sections.memoryPart = .review(n.kind) }
+          else if let id = n.source, let s = feed.sources?[id] { open(s) }
+          else { Self.openConnections() }
+        }
+      }
+      if !o.sources.isEmpty {
+        VStack(alignment: .leading, spacing: 10) {
+          MemoryHeading(MemoryHome.sourcesHeader)
+          MemorySources(sources: o.sources, backend: sections.backend, connections: feed.connections != nil, refresh: {
+            Task { await feed.refresh(sections.backend) }
+          }, openSource: feed.sources == nil ? nil : { id in if let s = feed.sources?[id] { open(s) } })
+          .environment(\.openConnections) { MemoryPage.openConnections() }
+        }
+      }
+      MemoryDetailsRow { sections.memoryPart = .details }
+    }
+  }
+
+  // MARK: Details
+
+  @ViewBuilder private var details: some View {
+    if let m = feed.shown {
+      VStack(alignment: .leading, spacing: 10) {
+        MemoryHeading(MemoryHome.howTitle)
+        GraphCard(padding: 12) {
+          // The cap, changed on its own line where its effect shows; read-only where the server cannot write it.
+          MemoryImportStatus(status: m, changeCap: feed.cap.map { cap in { capEditor = Self.editor(cap, backend: sections.backend) } })
+        }
+      }
+    }
+    MemoryNumbers(MemoryHome.details(graphs.health.value))
+    ForEach(graphs.health.value?.shownWarnings ?? [], id: \.text) { w in
+      Label { Text(w.text).fixedSize(horizontal: false, vertical: true) } icon: {
+        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+      }
+      .font(.callout)
+    }
+  }
+
+  // MARK: helpers
+
+  private func open(_ s: MemorySource) {
+    sheet = SourceSheetID(editor: MemorySourceEditor(source: s, backend: sections.backend, cache: feed.sourceCache))
+  }
+
+  private var upload: (URL) async throws -> Void {
+    let backend = sections.backend
+    return { url in _ = try await backend.upload(fileURL: url, mimeType: "application/json") }
   }
 
   /// Settings ▸ Connections: the accounts' sign-ins live there, not here.
