@@ -21,6 +21,10 @@ public enum DemoBackupState: String, CaseIterable, Sendable {
   case noRestore, restoreFailedNoTime
   /// A server without the page's fields: status only.
   case oldServer
+  /// Backups on the server's own disk; to a place made by hand on its command line.
+  case onDisk, commandLine
+  /// Backups to a Hetzner Storage Box the setup page made.
+  case storageBox
 }
 
 /// The demo's backups (GET /api/v1/connect's `backup`, POST /api/v1/connect/backup/now) and its backup key's two
@@ -36,6 +40,16 @@ struct DemoBackups: Sendable {
   var started: TimeInterval?
   /// When the key was confirmed here (the demo's confirm).
   var confirmedAt: TimeInterval?
+  /// Where backups go (`destination`: S3-compatible storage's provider, host and bucket), once changed here; nil: the
+  /// state's own.
+  var destination: [String: String]?
+  /// How long the demo's check of a new place takes (it writes, reads and deletes a test file); tests make it 0.
+  var checkSeconds: TimeInterval = 3
+  /// A change of the place being checked: its id, its answer and when the answer is ready.
+  var checking: (id: String, ok: Bool, code: String, message: String, at: TimeInterval)?
+
+  /// The demo's place: Hetzner in Falkenstein, in a bucket Suslik made.
+  static let place: [String: String] = ["kind": "s3", "provider": "hetzner", "host": "fsn1.your-objectstorage.com", "bucket": "suslik-backup-k3j9x2m7qa"]
 
   /// BackupSummary now.
   func summary(_ t: TimeInterval) -> [String: Any] {
@@ -51,6 +65,7 @@ struct DemoBackups: Sendable {
     var keyProblem: Any = NSNull()
     var confirmed = state != .keyNotConfirmed
     var confirmedWhen: Any = Int(self.confirmedAt ?? t - 9 * 86_400)
+    var place: Any = (destination ?? Self.place) as [String: Any]
     if let s = started {
       if t - s < Self.runs { running = ["since": Int(s)] } else { last = ["at": Int(s + Self.runs), "ok": true, "result": "ok"] as [String: Any] }
       if t - s < 3600 { after = Int(s + 3600) }
@@ -59,7 +74,7 @@ struct DemoBackups: Sendable {
     switch state {
     case .working, .keyNotConfirmed: break
     case .notSetUp:
-      last = NSNull(); verified = NSNull(); problem = "not_set_up"; restore = NSNull(); mirror = NSNull(); canNow = false
+      last = NSNull(); verified = NSNull(); problem = "not_set_up"; restore = NSNull(); mirror = NSNull(); canNow = false; place = NSNull()
     case .failed: last = ["at": Int(night), "ok": false, "result": "failed"] as [String: Any]; problem = "failed"
     case .restoreFailed: restore = ["at": Int(night + 1200), "ok": false] as [String: Any]; problem = "restore_failed"
     case .notVerified: verified = NSNull(); restore = NSNull(); problem = "not_verified"
@@ -82,6 +97,9 @@ struct DemoBackups: Sendable {
     case .keyNotText: canKey = false; keyProblem = "not_text"; confirmed = false
     case .noRestore: restore = NSNull()
     case .restoreFailedNoTime: restore = ["at": NSNull(), "ok": false] as [String: Any]; problem = "restore_failed"
+    case .onDisk: if destination == nil { place = ["kind": "disk"]; mirror = NSNull() }
+    case .commandLine: if destination == nil { place = ["kind": "remote"] }
+    case .storageBox: if destination == nil { place = ["kind": "storagebox", "host": "u123456.your-storagebox.de"] }
     case .oldServer:
       // As the server before the Backups page: #74's fields only.
       return ["keyExported": false, "offServer": true, "last": last, "verified": verified, "problem": problem,
@@ -89,10 +107,11 @@ struct DemoBackups: Sendable {
     }
     if !confirmed { confirmedWhen = NSNull() }
     return [
-      "keyExported": false, "offServer": state != .notSetUp, "last": last, "verified": verified, "problem": problem,
+      "keyExported": false, "offServer": state != .notSetUp && (state != .onDisk || destination != nil), "last": last, "verified": verified, "problem": problem,
       "vaultKey": ["state": "ok", "lostAt": NSNull(), "inBackup": true, "exported": false] as [String: Any],
       "restore": restore, "mirror": mirror, "running": running, "canBackUpNow": canNow, "backUpNowAfter": after,
       "canConfirmKey": canKey, "keyProblem": keyProblem, "keyConfirmed": confirmed, "keyConfirmedAt": confirmedWhen,
+      "destination": place, "canChangeDestination": true,
     ]
   }
 
@@ -135,6 +154,29 @@ struct DemoBackups: Sendable {
     return (true, "", "Backup key confirmed.")
   }
 
+  /// `backup.destination` checked as the server checks it: the fields' shapes, a backup running, keys the storage
+  /// refuses (the demo's: the access key "wrong"); then the place changes and the first backup there starts.
+  mutating func changeDestination(_ args: [String: Any], secret: String, _ t: TimeInterval) -> (ok: Bool, code: String, message: String) {
+    let endpoint = args["endpoint"] as? String ?? "", bucket = args["bucket"] as? String ?? "", access = args["accessKey"] as? String ?? ""
+    guard BackupStorage.endpoint(endpoint) == endpoint else { return (false, "bad_endpoint", "That is not a storage host Suslik can use.") }
+    guard BackupStorage.isBucket(bucket) else { return (false, "bad_bucket", "That is not a bucket name storage allows.") }
+    guard BackupStorage.isAccessKey(access), BackupStorage.isSecretKey(secret) else { return (false, "bad_keys", "Those keys don't have the shape storage keys have.") }
+    if state == .running || started.map({ t - $0 < Self.runs }) == true { return (false, "running", "A backup is running now. Try again when it has finished.") }
+    if access == "wrong" {
+      return (false, "refused", "The storage refused these keys. Check that you copied both keys, and that they may write to the bucket.")
+    }
+    let provider = endpoint.hasSuffix(".your-objectstorage.com") ? "hetzner" : endpoint.hasSuffix(".digitaloceanspaces.com") ? "digitalocean"
+      : endpoint.hasSuffix(".amazonaws.com") ? "aws" : "other"
+    let made = bucket.isEmpty ? "suslik-backup-" + String((0..<10).map { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement()! }) : bucket
+    destination = ["kind": "s3", "provider": provider, "host": endpoint, "bucket": made]
+    let name = ["hetzner": "Hetzner Object Storage", "digitalocean": "DigitalOcean Spaces", "aws": "Amazon S3"][provider] ?? endpoint
+    if [.notSetUp, .onDisk, .commandLine, .storageBox, .tooSoon].contains(state) { state = .working }
+    started = t
+    // The server's sentence, which the app shows as given: the server knows the run started (it started it).
+    let first = "The first backup there has started."
+    return (true, "", "Backups now go to \(name), bucket \(made). \(first)")
+  }
+
   static func err(_ status: Int, _ code: String, _ message: String, _ extra: [String: Any] = [:]) -> GatewayError {
     var b: [String: Any] = ["error": message, "code": code]
     b.merge(extra) { $1 }
@@ -167,8 +209,33 @@ extension DemoBackend {
     return (try? JSONSerialization.data(withJSONObject: answer)) ?? out
   }
 
+  /// A change of where backups go just taken (DemoSecrets.destinationChange): checked now, its answer ready after the
+  /// check's few seconds (polls read "waiting" until then) or at once when the check takes none.
+  func checkBackupDestination(_ out: Data, now t: TimeInterval) -> Data {
+    guard let c = account.secrets.destinationChange else { return out }
+    account.secrets.destinationChange = nil
+    let r = account.connect.backups.changeDestination(c.args, secret: c.secret, t)
+    account.connect.backups.checking = (c.id, r.ok, r.code, r.message, t + account.connect.backups.checkSeconds)
+    settleBackupDestination(now: t)
+    return account.secrets.changes[c.id].flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? out
+  }
+
+  /// The check's answer, once its time has come.
+  func settleBackupDestination(now t: TimeInterval) {
+    guard let c = account.connect.backups.checking, t >= c.at else { return }
+    account.connect.backups.checking = nil
+    var answer: [String: Any] = ["id": c.id, "state": "done", "ok": c.ok, "message": c.message, "at": c.at]
+    if !c.ok { answer["code"] = c.code }
+    account.secrets.changes[c.id] = answer
+  }
+
+  /// For tests: how long the demo's check of a new place takes.
+  public func demoBackupCheck(seconds: TimeInterval) { account.connect.backups.checkSeconds = seconds }
+
   /// For the captures and tests: Settings ▸ Backups in [state] (any Back up now or confirmation made is forgotten).
   public func demoBackups(_ state: DemoBackupState) {
+    let check = account.connect.backups.checkSeconds
     account.connect.backups = DemoBackups(state: state)
+    account.connect.backups.checkSeconds = check
   }
 }

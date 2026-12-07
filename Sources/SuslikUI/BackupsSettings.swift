@@ -10,9 +10,14 @@ import SuslikKit
 public struct BackupsSettings: View {
   @State private var model: BackupsModel
   @State private var keyOpen = false
+  /// Change where backups go, while open; a capture's form comes filled in.
+  @State private var destination: DestinationOpen?
   let demo: Bool
   /// The captures: the next page opened shows the key sheet at once (the demo's invented key).
   @MainActor public static var openKeyFirst = false
+  /// The captures: the next page opened shows Change where backups go at once, filled in for this picture
+  /// (BackupDestinationFlow.pictures; the demo's invented keys).
+  @MainActor public static var openDestinationFirst: String?
 
   public init(backend: Backend) {
     _model = State(initialValue: BackupsModel(backend: backend))
@@ -54,8 +59,12 @@ public struct BackupsSettings: View {
           }
         }
         Section("Where backups go") {
+          if let d = page.destination { place(d) }
           row(page.mainCopy)
           row(page.secondCopy)
+          if let change = page.changeDestination {
+            Button(change) { destination = DestinationOpen() }
+          }
         }
         if let b = page.backUpNow { backUpNow(b) }
         if let k = page.key { key(k) }
@@ -71,6 +80,13 @@ public struct BackupsSettings: View {
         try? await Task.sleep(nanoseconds: 800_000_000)
         keyOpen = true
       }
+      if let name = Self.openDestinationFirst, demo {
+        Self.openDestinationFirst = nil
+        // The checking picture: the demo's check lasts long enough to be seen.
+        await (model.backend as? DemoBackend)?.demoBackupCheck(seconds: name == "checking" ? 120 : 0)
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        destination = DestinationOpen(picture: Self.pictureFlow(name, backend: model.backend, first: model.summary?.destination == nil))
+      }
       while !Task.isCancelled {
         try? await Task.sleep(nanoseconds: UInt64((model.summary?.running != nil ? 10 : 60) * 1_000_000_000))
         guard !Task.isCancelled else { return }
@@ -80,12 +96,41 @@ public struct BackupsSettings: View {
     .sheet(isPresented: $keyOpen, onDismiss: { Task { await model.load() } }) {
       KeyPanel(spec: .backup, backend: model.backend, demo: demo) { keyOpen = false }
     }
+    .sheet(item: $destination, onDismiss: { Task { await model.load() } }) { open in
+      if let picture = open.picture {
+        BackupDestinationPanel(flow: picture) { destination = nil }
+      } else {
+        BackupDestinationPanel(backend: model.backend, demo: demo, first: model.summary?.destination == nil) { destination = nil }
+      }
+    }
+  }
+
+  /// The captures' form: filled in for [picture], and sent when the picture is of it sent (checking, refused).
+  static func pictureFlow(_ picture: String, backend: SectionsBackend, first: Bool) -> BackupDestinationFlow {
+    let flow = BackupDestinationFlow(first: first, changes: ConnectorChanges(secrets: SecretsModel(backend: backend, signer: DemoSigner.shared),
+                                                                           demoSetUpCode: DemoSecrets.code))
+    if flow.fillForPicture(picture) { Task { await flow.send() } }
+    return flow
+  }
+
+  /// Where backups go: the place, and under it its host or what it means, as the section's first row.
+  private func place(_ l: BackupPage.Line) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      // A bucket's name is never broken at its hyphens ("suslik-" / "backup-…" on the iPhone SE).
+      Text(verbatim: l.value.replacingOccurrences(of: "-", with: "\u{2011}")).foregroundStyle(l.tone == .quiet || l.tone == .good ? Color.primary : Self.color(l.tone)).fixedSize(horizontal: false, vertical: true)
+        .contrastProbe("backups place")
+      if let d = l.detail {
+        Text(d).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .accessibilityElement(children: .combine)
   }
 
   private func row(_ l: BackupPage.Line) -> some View {
     LabeledContent {
       VStack(alignment: .trailing, spacing: 2) {
-        Text(l.value).foregroundStyle(Self.color(l.tone)).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+        // A bucket's name is never broken at its hyphens ("suslik-" / "backup-…" on the iPhone SE).
+      Text(verbatim: l.value.replacingOccurrences(of: "-", with: "\u{2011}")).foregroundStyle(Self.color(l.tone)).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
         if let d = l.detail {
           Text(d).font(.callout).foregroundStyle(Self.color(l.tone == .good ? .quiet : l.tone)).multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
@@ -140,6 +185,12 @@ public struct BackupsSettings: View {
     case .bad: .bad
     case .quiet: .off
     }
+  }
+
+  /// Change where backups go, open (its own value each time, so the sheet always shows the form it was opened with).
+  struct DestinationOpen: Identifiable {
+    let id = UUID()
+    var picture: BackupDestinationFlow?
   }
 
   static func color(_ t: BackupPage.Tone) -> Color {

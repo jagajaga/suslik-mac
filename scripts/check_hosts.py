@@ -24,6 +24,8 @@ HOSTS = {
     # Services the app links to or connects for the user.
     "anthropic.com", "openai.com", "google.com", "googleapis.com", "slack.com", "linear.app", "fireflies.ai",
     "withings.net", "ouraring.com", "open-meteo.com", "t.me", "firefox.com",
+    # Where the keys for backups are made (Settings ▸ Backups ▸ Change where backups go).
+    "hetzner.com", "digitalocean.com",
 }
 # The host of a URL (a regex's escaped dots count as dots); one without a dot ("https://x", "https://\(host)") is a
 # placeholder, not a server.

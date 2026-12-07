@@ -94,6 +94,9 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
   /// A step-by-step sheet's way back (its title and what it does): left of the buttons on the Mac, in the bottom bar on
   /// the iPhone.
   public var back: (String, () -> Void)?
+  /// The iPhone: the action under the content, leaving the top bar to Cancel and the title (a long title next to a
+  /// long action was cut to "Where…" on the iPhone SE). The Mac's buttons are at the bottom anyway.
+  public var actionBelow = false
   @ViewBuilder public var content: Content
   public var pinned: Pinned?
 
@@ -103,7 +106,14 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
     // screen's width (`width` is the Mac's).
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: 12) { content }
+        VStack(alignment: .leading, spacing: 12) {
+          content
+          // Under the content, at the end of what it asks: a bottom bar would float over the last lines.
+          if actionBelow, let action {
+            Button(action: act) { Text(action).frame(maxWidth: .infinity) }
+              .buttonStyle(.borderedProminent).controlSize(.large).disabled(!canAct).padding(.top, 4)
+          }
+        }
           .padding(20)
           // Under a pinned bar the bar's own margin is most of the gap.
           .padding(.top, pinned == nil ? 0 : -8)
@@ -122,7 +132,9 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
         if let back { ToolbarItem(placement: .bottomBar) { Button(back.0, action: back.1) } }
         if let action {
           ToolbarItem(placement: .cancellationAction) { Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close) }
-          ToolbarItem(placement: .confirmationAction) { Button(action, action: act).disabled(!canAct) }
+          if !actionBelow {
+            ToolbarItem(placement: .confirmationAction) { Button(action, action: act).disabled(!canAct) }
+          }
         } else if let closeTitle {
           ToolbarItem(placement: .cancellationAction) { Button(closeTitle, role: .cancel, action: close) }
         } else {
@@ -153,7 +165,7 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
     #endif
   }
 
-  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, pinned: Pinned?, @ViewBuilder content: () -> Content) {
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, actionBelow: Bool = false, pinned: Pinned?, @ViewBuilder content: () -> Content) {
     self.title = title
     self.monospacedTitle = monospacedTitle
     self.width = width
@@ -163,14 +175,15 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
     self.closeTitle = closeTitle
     self.close = close
     self.back = back
+    self.actionBelow = actionBelow
     self.content = content()
     self.pinned = pinned
   }
 }
 
 extension SecretsSheet where Pinned == EmptyView {
-  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, @ViewBuilder content: () -> Content) {
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, actionBelow: Bool = false, @ViewBuilder content: () -> Content) {
     self.init(title: title, monospacedTitle: monospacedTitle, width: width, action: action, canAct: canAct, act: act, closeTitle: closeTitle,
-              close: close, back: back, pinned: nil, content: content)
+              close: close, back: back, actionBelow: actionBelow, pinned: nil, content: content)
   }
 }

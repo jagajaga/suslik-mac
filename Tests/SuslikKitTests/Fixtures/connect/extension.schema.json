@@ -1096,6 +1096,96 @@
               "type": "null"
             }
           ]
+        },
+        "destination": {
+          "description": "Where backups go; null: no place is set, backups are off. host is a bare host name, bucket a bucket name.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "provider",
+                "host",
+                "bucket"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "s3"
+                  ]
+                },
+                "provider": {
+                  "enum": [
+                    "hetzner",
+                    "digitalocean",
+                    "aws",
+                    "other"
+                  ]
+                },
+                "host": {
+                  "type": "string"
+                },
+                "bucket": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "disk"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "remote"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "host"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "storagebox"
+                  ]
+                },
+                "host": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9.-]{3,253}$"
+                }
+              }
+            }
+          ]
+        },
+        "canChangeDestination": {
+          "type": "boolean",
+          "description": "The server takes the signed change backup.destination."
         }
       }
     },

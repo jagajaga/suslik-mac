@@ -76,6 +76,13 @@ private struct Probe<V: View>: View {
     return (SetupDoneState(result: r, model: m, setup: s, now: { now }, mint: mint), store)
   }
 
+  /// Every step the server's setup reports has its own title, the first backup too (never "A setup step").
+  @Test func everySetupStepHasItsTitle() {
+    let steps = ["runtime", "boot", "docker", "certificate", "fetch", "install", "database", "assistant", "backups", "suslik"]
+    #expect(SetupText.title("backups") == "First backup")
+    #expect(Set(steps.map(SetupText.title)).count == steps.count && !steps.map(SetupText.title).contains("A setup step"))
+  }
+
   @Test func theQRSaysExactlyTheLandingLink() throws {
     let link = try #require(PairLink(server: "https://suslik.tail1.ts.net", code: "K7M2QX9P"))
     let image = PairQR.image(link.landingURL.absoluteString, points: 230)

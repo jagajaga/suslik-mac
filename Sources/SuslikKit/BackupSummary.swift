@@ -47,6 +47,28 @@ public extension Extensions {
       public init(state: MirrorState?, lastOk: TimeInterval? = nil, lastFailed: Bool = false) { self.state = state; self.lastOk = lastOk; self.lastFailed = lastFailed }
     }
     public enum KeyProblem: String, Sendable, CaseIterable { case noKey = "no_key", unreadable, notText = "not_text" }
+    /// Where the backups go (`destination`): S3-compatible storage, a folder on the server's own disk, or a place made by
+    /// hand on the server's command line.
+    public enum Destination: Hashable, Sendable {
+      public enum Provider: String, Sendable, CaseIterable { case hetzner, digitalocean, aws, other }
+      /// [host] a bare host name, [bucket] a bucket's name, both as the server sends them.
+      case s3(provider: Provider, host: String, bucket: String)
+      case disk
+      case remote
+      /// A Hetzner Storage Box the setup page made by itself; [host] its bare host name.
+      case storageBox(host: String)
+
+      /// `destination`'s value; nil for null and for a kind this app does not know.
+      init?(_ d: J) {
+        switch d["kind"].string {
+        case "s3": self = .s3(provider: Provider(rawValue: d["provider"].string) ?? .other, host: d["host"].string, bucket: d["bucket"].string)
+        case "disk": self = .disk
+        case "remote": self = .remote
+        case "storagebox": self = .storageBox(host: d["host"].string)
+        default: return nil
+        }
+      }
+    }
 
     /// Always false from the server now (older apps read it); `keyConfirmed` is the one that counts.
     public var keyExported: Bool
@@ -72,6 +94,13 @@ public extension Extensions {
     public var keyProblem: KeyProblem?
     public var keyConfirmed: Bool
     public var keyConfirmedAt: TimeInterval?
+    /// Whether the server says where backups go (an older one does not, nor does a kind this app does not know: then
+    /// neither the place nor its change is shown).
+    public var sendsDestination: Bool
+    /// nil while `sendsDestination`: no place is set, backups are off.
+    public var destination: Destination?
+    /// The server takes the signed change `backup.destination`.
+    public var canChangeDestination: Bool
 
     public struct Running: Hashable, Sendable {
       public var since: TimeInterval?
@@ -81,11 +110,13 @@ public extension Extensions {
     public init(keyExported: Bool = false, offServer: Bool, last: Extension.AtOk?, lastResult: LastResult? = nil, verified: Verified? = nil,
                 problem: Problem? = .unknown, vaultKey: VaultKey? = nil, hasPage: Bool = false, restore: Restore? = nil, mirror: Mirror? = nil,
                 running: Running? = nil, canBackUpNow: Bool = false, backUpNowAfter: TimeInterval? = nil, canConfirmKey: Bool = false,
-                keyProblem: KeyProblem? = nil, keyConfirmed: Bool = false, keyConfirmedAt: TimeInterval? = nil) {
+                keyProblem: KeyProblem? = nil, keyConfirmed: Bool = false, keyConfirmedAt: TimeInterval? = nil,
+                sendsDestination: Bool = false, destination: Destination? = nil, canChangeDestination: Bool = false) {
       self.keyExported = keyExported; self.offServer = offServer; self.last = last; self.lastResult = lastResult; self.verified = verified
       self.problem = problem; self.vaultKey = vaultKey; self.hasPage = hasPage; self.restore = restore; self.mirror = mirror; self.running = running
       self.canBackUpNow = canBackUpNow; self.backUpNowAfter = backUpNowAfter; self.canConfirmKey = canConfirmKey; self.keyProblem = keyProblem
       self.keyConfirmed = keyConfirmed; self.keyConfirmedAt = keyConfirmedAt
+      self.sendsDestination = sendsDestination; self.destination = destination; self.canChangeDestination = sendsDestination && canChangeDestination
     }
 
     /// GET /api/v1/connect's `backup`; nil when it is not an object.
@@ -94,7 +125,10 @@ public extension Extensions {
       let l = b["last"]
       // `problem` missing (a server before the backup proof) or not one this app knows: unknown, never fine.
       let problem: Problem? = !o.keys.contains("problem") ? .unknown : b["problem"].exists ? Problem(rawValue: b["problem"].string) ?? .unknown : nil
-      let v = b["verified"], k = b["vaultKey"], r = b["restore"], m = b["mirror"]
+      let v = b["verified"], k = b["vaultKey"], r = b["restore"], m = b["mirror"], d = b["destination"]
+      // Sent as null (no place yet) or as a kind this app knows; a kind it does not know reads as not sent.
+      let place = Destination(d)
+      let sendsDestination = o.keys.contains("destination") && (!d.exists || place != nil)
       self.init(keyExported: b["keyExported"].bool ?? false, offServer: b["offServer"].bool ?? false,
                 last: l["at"].double.map { Extension.AtOk(at: $0, ok: l["ok"].bool ?? false) },
                 lastResult: l["at"].exists ? LastResult(rawValue: l["result"].string) : nil,
@@ -109,7 +143,8 @@ public extension Extensions {
                 running: b["running"].v is [String: Any] ? Running(since: b["running"]["since"].double) : nil,
                 canBackUpNow: b["canBackUpNow"].bool ?? false, backUpNowAfter: b["backUpNowAfter"].double,
                 canConfirmKey: b["canConfirmKey"].bool ?? false, keyProblem: KeyProblem(rawValue: b["keyProblem"].string),
-                keyConfirmed: b["keyConfirmed"].bool ?? false, keyConfirmedAt: b["keyConfirmedAt"].double)
+                keyConfirmed: b["keyConfirmed"].bool ?? false, keyConfirmedAt: b["keyConfirmedAt"].double,
+                sendsDestination: sendsDestination, destination: place, canChangeDestination: b["canChangeDestination"].bool ?? false)
     }
   }
 }

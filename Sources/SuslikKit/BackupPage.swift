@@ -58,6 +58,10 @@ public struct BackupPage: Equatable, Sendable {
   public var restoreTest: Line
   /// "Proven restorable: the backup of …" when a restore test proved one.
   public var proven: String?
+  /// The "Where backups go" row: the place itself (its title is the section's). nil: the server does not say (older).
+  public var destination: Line?
+  /// "Change where backups go", or "Set up backups" when there is no place yet; nil: the server can't change it.
+  public var changeDestination: String?
   public var mainCopy: Line
   public var secondCopy: Line
   /// nil: not offered (an older server, the old layout, or no place to back up to).
@@ -88,6 +92,9 @@ public struct BackupPage: Equatable, Sendable {
     mainCopy = Line(title: String(localized: "Main copy"), value: s.offServer ? String(localized: "Off this server") : String(localized: "Not set up"),
                     tone: s.offServer ? .good : .warn)
     secondCopy = Self.second(s.mirror, at: at)
+    destination = s.sendsDestination ? Self.place(s.destination) : nil
+    changeDestination = s.canChangeDestination
+      ? (s.destination == nil ? String(localized: "Set up backups") : String(localized: "Change where backups go")) : nil
 
     backUpNow = s.hasPage && s.canBackUpNow ? Self.backUpNow(s, now: now, calendar: calendar, locale: locale) : nil
     key = Self.key(s, calendar: calendar, locale: locale)
@@ -155,6 +162,25 @@ public struct BackupPage: Equatable, Sendable {
     case .new?: return Line(title: title, value: String(localized: "Making the first copy"))
     case .refused?: return Line(title: title, value: String(localized: "Refused: that place holds other files or another backup, so nothing was copied"), tone: .bad)
     case .unchecked?: return Line(title: title, value: String(localized: "Couldn't check it; it tries again tonight"), tone: .warn)
+    }
+  }
+
+  /// Where backups go, in fixed words: the storage's name and bucket with its host under them, or what the other kinds
+  /// mean for him.
+  static func place(_ d: Extensions.BackupSummary.Destination?) -> Line {
+    let title = String(localized: "Where backups go")
+    switch d {
+    case nil: return Line(title: title, value: String(localized: "Nowhere yet: backups are off."), tone: .warn)
+    case .disk?: return Line(title: title, value: String(localized: "This server's own disk"),
+                             detail: String(localized: "Protects against mistakes, not against losing the server."))
+    case .remote?: return Line(title: title, value: String(localized: "A place set up on the server's command line"))
+    case let .storageBox(host)?:
+      return Line(title: title, value: String(localized: "Hetzner Storage Box"), detail: BackupStorage.isHost(host) ? host : nil)
+    case let .s3(provider, host, bucket)?:
+      // Only a bare host is shown: never something that could carry a login.
+      let shownHost = BackupStorage.isHost(host) ? host : nil
+      let name = BackupStorage.name(provider, host: shownHost)
+      return Line(title: title, value: bucket.isEmpty ? name : String(localized: "\(name), bucket \(bucket)"), detail: shownHost)
     }
   }
 
