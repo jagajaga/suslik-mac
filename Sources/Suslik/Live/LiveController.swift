@@ -36,6 +36,7 @@ final class LiveController {
     /// Getting ready: permissions, the speech model, the session.
     case preparing(String)
     case listening
+    /// Stop was pressed: the rest of the transcript goes, then the gateway makes the meeting (`endingStep` says which).
     case ending
     /// The call is over: saved as a meeting (with its link), discarded, or saving failed.
     case ended(state: String, meeting: LiveMeetingRef?)
@@ -87,6 +88,12 @@ final class LiveController {
   var reconnecting = false
 
   var listening: Bool { phase == .listening }
+  /// What Stop is doing now, shown under "Finishing the call…" (nil otherwise).
+  var endingStep: String?
+  /// How long the panel waits on Stop for the gateway's word before it ends in a clear card ("still saving"): the
+  /// gateway goes on saving by itself, and what it has not got stays on this Mac for LiveRecovery (2026-12-07: the
+  /// panel said "Finishing the call…" with nothing more).
+  static var endPatience: Double = 150
   var active: Bool { if case .preparing = phase { return true }; return phase == .listening || phase == .ending }
 
   /// The session's link (internal: tests give the controller one on a scripted gateway).
@@ -172,7 +179,7 @@ final class LiveController {
     callLevel = 0; micLevel = 0; widened = false; heardCount = [:]; lineCount = [:]
     event = nil; people = []; notice = nil; diagnosticsNote = nil; language = nil; source = nil; startedAt = nil
     held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); pickers = [:]; channelLocale = [:]
-    dictation = []; outgoing = []; sender = nil; questionBase = ""
+    dictation = []; outgoing = []; sender = nil; questionBase = ""; endingStep = nil
   }
 
   private func begin(server: String, token: String) async {
@@ -194,6 +201,7 @@ final class LiveController {
       }
       phase = .preparing(String(localized: "Connecting…"))
       let transport = GatewayLiveTransport(server: server, token: token)
+      lastTransport = transport
       // An earlier call still on this Mac goes first: this start would end it on the gateway if it were still open there.
       await LiveRecovery.shared.run(transport: transport, mayStartSession: Self.noCallLive)
       await LiveRecovery.shared.settle(timeout: 10)
@@ -283,6 +291,7 @@ final class LiveController {
     guard listening else { if case .preparing = phase { Task { await teardown(); phase = .idle } }; return }
     phase = .ending
     LiveDiagnostics.shared.note("stop\(discard ? " (discard)" : "")")
+    endingStep = String(localized: "Sending the rest of the transcript…")
     Task {
       mic?.stop(); tap?.stop()
       for r in recognizers.values { if discard { await r.cancel() } else { await r.finish() } }
@@ -292,17 +301,42 @@ final class LiveController {
       if !discard { for c in [LiveChannel.call, .mic] { decideLanguage(c, force: true) } }
       if !discard { for s in segmenter.flush(now: .infinity, force: true) { emit(s) } }
       await drained()
+      endingStep = discard ? nil : String(localized: "Saving the meeting on the server…")
       let next: Phase
-      do {
-        let s = try await client?.end(discard: discard)
+      switch await Self.first(Self.endPatience, { [client] in try await client?.end(discard: discard) }) {
+      case .done(let s):
         next = .ended(state: s?.state ?? (discard ? "discarded" : "failed"), meeting: s?.meeting)
-      } catch {
+      case .failed(let error):
         next = .failed(Self.message(error))
+      case .late:
+        // The gateway has not said yet: the card says so, and the call is finished without the panel (the gateway saves
+        // what it has; the rest stays in its journal on this Mac and LiveRecovery hands it over).
+        LiveDiagnostics.shared.note("end: no word from the server in \(Int(Self.endPatience)) s")
+        next = .ended(state: discard ? "discarded" : "pending", meeting: nil)
       }
+      let transport = lastTransport
       // Torn down before the card shows: a New Call pressed on it must not have this call's teardown close the new
       // call's link and recognizers.
       await teardown()
+      endingStep = nil
       phase = next
+      if case .ended("pending", _) = next, let transport {
+        await LiveRecovery.shared.run(transport: transport, mayStartSession: Self.noCallLive)
+      }
+    }
+  }
+
+  /// The transport of the last call (a pending end is handed to LiveRecovery on it).
+  var lastTransport: LiveTransport?
+
+  enum Outcome<T: Sendable>: Sendable { case done(T), failed(any Error), late }
+
+  /// `op`'s result, or `.late` after `seconds` (`op` goes on; its result is then dropped).
+  static func first<T: Sendable>(_ seconds: Double, _ op: @escaping @Sendable () async throws -> T) async -> Outcome<T> {
+    await withCheckedContinuation { (c: CheckedContinuation<Outcome<T>, Never>) in
+      let once = ResumeOnce(c)
+      Task { do { once.resume(.done(try await op())) } catch { once.resume(.failed(error)) } }
+      Task { try? await Task.sleep(for: .seconds(seconds)); once.resume(.late) }
     }
   }
 
@@ -318,6 +352,8 @@ final class LiveController {
     await client?.close()
     client = nil
     dictating = false
+    // A question still waiting can no longer be answered: its card says so, never "Thinking…" for ever.
+    for a in answers where a.waiting { fail(a.id, String(localized: "The call ended before the answer came.")) }
   }
 
   // MARK: - transcript
@@ -677,4 +713,12 @@ final class LiveController {
   static func openMicrophoneSettings() {
     if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { Platform.open(u) }
   }
+}
+
+/// Resumes a continuation once, whoever comes first.
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var c: CheckedContinuation<T, Never>?
+  init(_ c: CheckedContinuation<T, Never>) { self.c = c }
+  func resume(_ v: T) { lock.withLock { () -> CheckedContinuation<T, Never>? in let x = c; c = nil; return x }?.resume(returning: v) }
 }

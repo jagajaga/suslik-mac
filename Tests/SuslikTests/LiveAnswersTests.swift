@@ -14,6 +14,8 @@ import Testing
     enum Mode { case answer, hold, refuse, hangSend }
     struct State {
       var mode = Mode.answer
+      /// Whether a live.end is answered (saved) or met with silence (a save that never finishes).
+      var endSilent = false
       /// What a resume answers about the call's questions (nil: a gateway from before it said).
       var known: [String]? = []
       var asks: [String] = []
@@ -48,6 +50,10 @@ import Testing
             cont.yield(#"{"type":"live.error","id":"\#(id)","of":"live.ask","status":429,"error":"Too many questions: wait a little"}"#)
           case .hangSend:
             try await Task.sleep(for: .seconds(3600))
+          }
+        case "live.end":
+          if !gw.st.withLock({ $0.endSilent }) {
+            cont.yield(#"{"type":"live.ended","id":"\#(id)","state":"saved","session":\#(Gw.session(nil).replacingOccurrences(of: #""state":"open""#, with: #""state":"saved""#))}"#)
           }
         default: break
         }
@@ -210,6 +216,77 @@ import Testing
     }
   }
 
+  /// Every question he asked shows its answer right under it in every state of the panel: during the call, while it
+  /// finishes, and on the finished call's card (2026-12-07: "Finishing the call…" and the transcript, no answer;
+  /// the finished card had none at all). Measured as laid out, at both widths.
+  @Test func theAnswersShowInEveryState() async throws {
+    _ = NSApplication.shared
+    let phases: [(String, LiveController.Phase)] = [
+      ("listening", .listening), ("ending", .ending),
+      ("saved", .ended(state: "saved", meeting: LiveMeetingRef(id: "M1", title: "Northwind pilot pricing", link: "suslik://meeting/M1"))),
+      ("still saving", .ended(state: "pending", meeting: nil)), ("not kept", .ended(state: "discarded", meeting: nil)),
+      ("not saved", .ended(state: "failed", meeting: nil)), ("failed", .failed("The server did not answer")),
+    ]
+    for width in LivePanelSnapshotTests.widths {
+      for (name, phase) in phases {
+        let live = LiveTestSupport.sample(phase: phase)
+        live.answers = Array(live.answers.suffix(2))   // a quick action's answer and a typed one with quotes
+        let seen = AnswerFrames()
+        let view = LivePanelView(live: live, close: {}).environment(\.liveAnswerProbe, LiveAnswerProbe { id, r in seen.frames[id] = r })
+        let height = LivePanelSnapshotTests.height
+        _ = await Offscreen.draw(view, size: NSSize(width: width, height: height), settle: 0.2)
+        for (i, a) in live.answers.enumerated() {
+          guard let r = seen.frames[a.id] else { Issue.record("\(name) at \(Int(width)): no card for “\(a.question)”"); continue }
+          // Tall enough to hold its question and its answer under it; the newest in view (the list scrolls to the rest).
+          #expect(r.height >= 60, "\(name) at \(Int(width)): card \(i) is \(r)")
+          if i == 0 { #expect(r.minY >= 0 && r.minY < height - 60, "\(name) at \(Int(width)): the newest card at \(r)") }
+        }
+      }
+    }
+  }
+
+  /// Stop with a question still waiting: the call ends as saved, and the card says its answer did not come (it no
+  /// longer spins for ever on the finished card).
+  @Test func aQuestionWaitingWhenTheCallEndsSaysSo() async throws {
+    let gw = Gw()
+    gw.st.withLock { $0.mode = .hold }
+    let live = try await Self.listening(gw)
+    Self.ask(live, "Still there?")
+    await until("asked") { gw.st.withLock { $0.asks.count } == 1 }
+    live.stop()
+    #expect(live.phase == .ending && live.endingStep != nil, "Stop says what it does")
+    await until("saved") { if case .ended("saved", _) = live.phase { true } else { false } }
+    #expect(live.answers.count == 1 && live.answers[0].state == "error" && live.answers[0].error == "The call ended before the answer came.")
+  }
+
+  /// A gateway that never says the call is saved: the panel does not sit on "Finishing the call…" for ever. It ends
+  /// in a clear card ("Still saving") and keeps the answers.
+  @Test func finishingNeverWaitsForEver() async throws {
+    let before = LiveController.endPatience
+    LiveController.endPatience = 1
+    defer { LiveController.endPatience = before }
+    let gw = Gw()
+    gw.st.withLock { $0.endSilent = true }
+    let live = try await Self.listening(gw)
+    Self.ask(live, "How much?")
+    await until("answered") { live.answers.first?.state == "done" }
+    live.stop()
+    await until("a finished card") { live.finished }
+    #expect(live.phase == .ended(state: "pending", meeting: nil))
+    #expect(live.endingStep == nil && live.client == nil)
+    #expect(live.answers.first?.text == "The pilot is $40k [00:05]", "the answer stays")
+  }
+
+  /// While the call finishes it takes no more questions: one typed then makes no card and goes nowhere.
+  @Test func noQuestionGoesOutWhileTheCallFinishes() async throws {
+    let gw = Gw()
+    gw.st.withLock { $0.endSilent = true }
+    let live = try await Self.listening(gw)
+    live.stop()
+    Self.ask(live, "Too late?")
+    #expect(live.answers.isEmpty && gw.st.withLock { $0.asks.isEmpty })
+  }
+
   static func scrollView(in view: NSView) async -> NSScrollView? {
     for _ in 0..<100 {
       view.layoutSubtreeIfNeeded()
@@ -226,4 +303,8 @@ import Testing
     walk(v)
     return all.filter { ($0.documentView?.frame.height ?? 0) > 1000 }.max { $0.frame.height < $1.frame.height }
   }
+}
+
+@MainActor final class AnswerFrames {
+  var frames: [String: CGRect] = [:]
 }
