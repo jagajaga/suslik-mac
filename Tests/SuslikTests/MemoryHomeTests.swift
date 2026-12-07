@@ -36,7 +36,9 @@ import Testing
   }
 
   @Test func eachImportStateHasOneTrueLine() {
-    #expect(Self.status(MemoryImport.demo(.pausedByCap, now: Self.now, calendar: Self.calendar)).opens == .cap)
+    let cap = Self.status(MemoryImport.demo(.pausedByCap, now: Self.now, calendar: Self.calendar))
+    #expect(cap.opens == .cap)
+    #expect(!cap.title.contains("until at"), "\(cap.title)")
     #expect(Self.status(MemoryImport.demo(.stalled, now: Self.now, calendar: Self.calendar)).title.hasPrefix("Not reading anything new since "))
     #expect(Self.status(MemoryImport.demo(.done, now: Self.now, calendar: Self.calendar)).title == "Up to date")
     #expect(Self.status(MemoryImport.demo(.waiting, now: Self.now, calendar: Self.calendar)).title == "Counting what to read in…")
@@ -64,6 +66,8 @@ import Testing
   @Test func needsAreOnlyWhatHeCanActOn() async throws {
     let (o, setup, _, issues) = try await Self.demo()
     let needs = MemoryHome.needs(o, setup: setup, issues: issues)
+    // the import paused: a source behind because of it is said by the status, never a row of its own
+    #expect(!needs.contains { $0.kind == "source" && setup?[$0.source ?? ""]?.state.feed == .behind })
     // the review kinds in this order; a pause he cannot act on, unnamed groups and housekeeping never
     #expect(needs.filter(\.isReview).map(\.kind) == ["duplicate", "junk_person", "bad_date"])
     #expect(needs.first { $0.kind == "bad_date" }?.title == "3 facts with dates that look wrong")

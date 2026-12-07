@@ -38,6 +38,10 @@ public enum MemoryHome {
     }
     let waiting = m.left > 0 ? String(localized: "\(m.left.formatted()) more to read in; nothing is lost.") : nil
     func moment(_ d: Date) -> String { Self.moment(d, now: now, calendar: calendar, locale: locale) }
+    // after a verb: "at 19:00" today, "Wed 9 Dec, 19:00" another day (a next run, a next try)
+    func atMoment(_ d: Date) -> String {
+      calendar.isDate(d, inSameDayAs: now) ? String(localized: "at \(moment(d))") : moment(d)
+    }
     switch m.state {
     case .off:
       return Status(tone: .off, title: String(localized: "Nothing goes into memory yet"), detail: String(localized: "Turn on a source below"))
@@ -53,7 +57,7 @@ public enum MemoryHome {
     case .stalled:
       let since = m.stalledSince.map { String(localized: "Not reading anything new since \(When.monthDay($0, now: now, calendar: calendar, locale: locale))") }
         ?? String(localized: "Not reading anything new for over a day")
-      let next = m.nextRun.flatMap { $0 > now ? String(localized: "Next try \(moment($0))") : nil } ?? String(localized: "Suslik keeps trying")
+      let next = m.nextRun.flatMap { $0 > now ? String(localized: "Next try \(atMoment($0))") : nil } ?? String(localized: "Suslik keeps trying")
       return Status(tone: .problem, title: since, detail: join(next, waiting))
     case .waiting:
       return Status(tone: .working, title: String(localized: "Counting what to read in…"))
@@ -67,7 +71,7 @@ public enum MemoryHome {
         return Status(tone: .working, title: String(localized: "Reading in your history · \(pct)"),
                       detail: left.map { capital($0) + " · " + more } ?? more, bar: m.fraction)
       }
-      let next = m.nextRun.flatMap { $0 > now ? String(localized: "Next run \(moment($0))") : nil } ?? String(localized: "Waiting for the next run")
+      let next = m.nextRun.flatMap { $0 > now ? String(localized: "Next run \(atMoment($0))") : nil } ?? String(localized: "Waiting for the next run")
       return Status(tone: .working, title: next, detail: more)
     case .importing, .done:
       if !behind.isEmpty { return except() }
@@ -76,10 +80,10 @@ public enum MemoryHome {
     }
   }
 
-  /// "at 19:00" today, "Wed 9 Dec, 19:00" within the week, "9 Dec, 19:00" later: a pause's end, a next run.
+  /// "19:00" today, "Wed 9 Dec, 19:00" within the week, "9 Dec, 19:00" later: a pause's end.
   public static func moment(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
     let time = When.time(d, calendar: calendar, locale: locale)
-    if calendar.isDate(d, inSameDayAs: now) { return String(localized: "at \(time)") }
+    if calendar.isDate(d, inSameDayAs: now) { return time }
     let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: d)).day ?? 0
     var day = When.monthDay(d, now: now, calendar: calendar, locale: locale)
     if days > 0 && days < 7 {
@@ -158,6 +162,9 @@ public enum MemoryHome {
         out.append(Need(kind: "source", source: s, count: 1, title: String(localized: "Sign in to \(name(s)) again"), detail: String(localized: "Its service signed Suslik out")))
       case .stale(let s) where !out.contains { $0.source == s }:
         let st = setup?[s]?.state
+        // behind because the import waits (paused, stalled): the status line says it, nothing for him to do here
+        let waits = o.memoryImport?.state == .paused || o.memoryImport?.state == .stalled
+        if waits && st?.feed != .failed { continue }
         if st?.feed == .failed {
           out.append(Need(kind: "source", source: s, count: 1, title: String(localized: "\(name(s)) couldn't be read last time"),
                           detail: String(localized: "Click to see why and try again")))
