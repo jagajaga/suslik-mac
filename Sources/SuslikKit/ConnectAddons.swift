@@ -60,10 +60,31 @@ public struct Addon: Hashable, Sendable {
   init?(_ j: J) {
     guard j.v is [String: Any] else { return nil }
     let prev = j["previous"]["digest"].string
-    self.init(schedule: j["schedule"].string, reads: j["reads"].strings, writes: j["writes"].strings, reach: j["reach"].strings, gets: j["gets"].strings,
+    self.init(schedule: Self.words(j["scheduleParts"]) ?? j["schedule"].string, reads: j["reads"].strings, writes: j["writes"].strings, reach: j["reach"].strings, gets: j["gets"].strings,
               recipe: j["recipe"].str, lastRun: Run(j["lastRun"]), lastOk: j["lastOk"].double, nextRun: j["nextRun"].double,
               previous: prev.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil ? prev : nil, folder: j["folder"].str,
               tests: j["tests"].int, setup: j["setup"].str)
+  }
+
+  /// The schedule in the reader's own zone and clock format (the server's `scheduleParts`), as the next run is said:
+  /// "Daily at 3:00 AM", "Every Monday at 8:00 AM", "Every 6 hours"; nil when the server sent no parts (an older one, or
+  /// a recipe's "after the backup"), and its own words are shown.
+  static func words(_ p: J, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String? {
+    switch p["kind"].string {
+    case "daily":
+      guard let at = p["at"].double else { return nil }
+      return When.schedule(daily: [at], calendar: calendar, locale: locale)
+    case "weekly":
+      let order = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+      let days = p["days"].strings.compactMap { order.firstIndex(of: $0) }
+      guard let at = p["at"].double, !days.isEmpty else { return nil }
+      return When.weekly(days: days, at: Date(timeIntervalSince1970: at), calendar: calendar, locale: locale)
+    case "every":
+      guard let m = p["minutes"].double, m > 0 else { return nil }
+      return When.schedule(every: m * 60, calendar: calendar, locale: locale)
+    default:
+      return nil
+    }
   }
 
   /// When it runs next, as the row's trailing words: "Next 03:00" within a day, "Next Mon 08:00" further off; nil when
@@ -159,7 +180,7 @@ public struct AddonReview: Hashable, Sendable {
   init?(_ j: J) {
     guard j.v is [String: Any] else { return nil }
     let samples = j["samples"].object.compactMap { k, v in v.v is String ? Sample(name: k, text: v.string) : nil }.sorted { $0.name < $1.name }
-    self.init(when: j["when"].string, reads: j["reads"].strings, writes: j["writes"].strings, reach: j["reach"].strings, gets: j["gets"].strings,
+    self.init(when: Addon.words(j["whenParts"]) ?? j["when"].string, reads: j["reads"].strings, writes: j["writes"].strings, reach: j["reach"].strings, gets: j["gets"].strings,
               cant: j["cant"].string, params: j["params"].strings, changes: j["changes"].strings, recipe: j["recipe"].str, proof: Proof(j["proof"]),
               code: j["code"].v as? String, tests: j["tests"].v as? String, previousCode: j["previousCode"].v as? String, samples: samples)
   }

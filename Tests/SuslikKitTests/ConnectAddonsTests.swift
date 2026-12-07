@@ -152,7 +152,7 @@ import Testing
     #expect(a.proposal?.addon?.proof?.state == .passed && a.canApprove(token: ""))
     #expect(a.proposal?.addon?.proof?.passed == 4 && a.proposal?.addon?.code?.contains("def run(ctx)") == true)
     #expect(await a.approve(token: ""))
-    #expect(m.connector("p00000000000000a1")?.addon?.schedule == "Mondays at 08:00" && m.list?.more?.addonProposals.isEmpty == true)
+    #expect(m.connector("p00000000000000a1")?.addon?.schedule.hasPrefix("Every Monday at ") == true && m.list?.more?.addonProposals.isEmpty == true)
     // Failed: Approve stays off.
     await demo.showMoreConnector("", "reset")
     await demo.showMoreConnector("p00000000000000a1", "failed")
@@ -175,5 +175,22 @@ import Testing
     #expect(await changes.send(ConnectorChanges.remove(try #require(m.connector("my-bank-mail")))))
     await m.load()
     #expect(m.connector("my-bank-mail") == nil && m.list?.more?.addons.map(\.id) == ["my-slack-backup"])
+  }
+
+  /// The schedule is said in his own zone and clock format, from the server's parts; its words when it sends none.
+  @Test func theScheduleIsSaidInHisOwnTimeFormat() {
+    let zone = TimeZone(identifier: "Europe/Berlin")!
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = zone
+    let us = Locale(identifier: "en_US"), gb = Locale(identifier: "en_GB")
+    let at = cal.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 3))!.timeIntervalSince1970
+    let daily = J(["kind": "daily", "at": at])
+    #expect(Addon.words(daily, calendar: cal, locale: us)?.replacingOccurrences(of: "\u{00A0}", with: " ") == "Daily at 3:00 AM")
+    #expect(Addon.words(daily, calendar: cal, locale: gb) == "Daily at 03:00")
+    let weekly = J(["kind": "weekly", "at": at, "days": ["mon"]])
+    #expect(Addon.words(weekly, calendar: cal, locale: gb) == "Every Monday at 03:00")
+    #expect(Addon.words(J(["kind": "every", "minutes": 360]), calendar: cal, locale: gb) == "Every 6 hours")
+    #expect(Addon.words(J(["kind": "after"])) == nil)
+    #expect(Addon.words(J(NSNull())) == nil)
   }
 }

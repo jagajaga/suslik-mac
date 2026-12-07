@@ -93,7 +93,7 @@ struct DemoMore: Sendable {
     return MoreConnector(
       id: "my-slack-backup", title: "Slack text backup", kind: .form, state: .connected, detail: "Saved 1,240 Slack messages from 14 channels.",
       source: .custom, auth: [.init(kind: .none, label: "No sign-in")], on: true, digest: String(repeating: "b", count: 64),
-      addon: Addon(schedule: "Every day at 03:00",
+      addon: Addon(schedule: Addon.words(J(["kind": "daily", "at": last + 86_400])) ?? "Every day at 03:00",
                    reads: ["Your Slack messages in demo (workspace): every channel and conversation you're in, read only. The add-on never gets your Slack sign-in."],
                    writes: ["Notes in your vault folder Add-ons/Slack/. Nothing you edited is replaced and nothing is deleted."],
                    reach: ["Nothing on the internet."], gets: ["No keys or passwords."],
@@ -519,7 +519,7 @@ struct DemoProposal: Sendable {
       summary: ConnectorSummary(lines: ["Every Monday at 08:00, a short message about your last week of runs."]),
       definition: #"{"id":"p00000000000000a1","version":1,"title":"Garmin week","addon":{"entry":"addon.py"}}"#,
       addon: AddonReview(
-        when: "Mondays at 08:00", reads: ["A copy of your vault folder Garmin/, read only."],
+        when: Addon.words(J(["kind": "weekly", "days": ["mon"], "at": demoNextMonday8()])) ?? "Mondays at 08:00", reads: ["A copy of your vault folder Garmin/, read only."],
         writes: ["Short messages to you, in your Inbox (at most 3 a run)."], reach: ["Nothing on the internet."], gets: ["No keys or passwords."],
         cant: "It runs sealed off: it can't see your other data, your other add-ons, the server's keys, or anyone else's data.",
         proof: .init(state: .passed, passed: 4, trial: .init(ok: true, did: "Would send: You ran 21.4 km in 3 runs this week.", messages: 1,
@@ -660,4 +660,10 @@ extension AddonReview {
       "samples": Dictionary(samples.map { ($0.name, $0.text) }, uniquingKeysWith: { a, _ in a }),
     ]
   }
+}
+
+/// The next Monday 08:00 in this device's zone: the demo proposal's next scheduled moment.
+private func demoNextMonday8(_ now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Double {
+  calendar.nextDate(after: now, matching: DateComponents(hour: 8, minute: 0, weekday: 2), matchingPolicy: .nextTime)?
+    .timeIntervalSince1970 ?? now.timeIntervalSince1970
 }
