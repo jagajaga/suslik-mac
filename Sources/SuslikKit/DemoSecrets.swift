@@ -67,7 +67,7 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "ELEVENLABS_API_KEY", description: "Voice-note transcription and read aloud.", set: true, last4: "b81c"),
       Key(key: "DEEPSEEK_API_KEY", description: "The cheap model for background summaries.", set: false),
       Key(key: "TG_API_ID", description: "MODULE telegram — your own Telegram application, for the backup (my.telegram.org → API development tools).", set: false),
-      Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64-character key that unlocks your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ 64-character encryption key).",
+      Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64-character key that unlocks your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ “Use 64-digit encryption key instead”).",
           set: false, hint: ConnectFormat.whatsAppKeyHint, pattern: ConnectFormat.whatsAppKeyPattern),
       // feature: connect.whatsapp
       // Each further WhatsApp phone's own backup key (DemoConnections' phones), by its number's last four digits.
