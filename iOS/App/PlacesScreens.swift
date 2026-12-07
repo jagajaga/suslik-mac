@@ -189,8 +189,8 @@ struct MeetingsScreen: View {
     .task { await demoLive() }
   }
 
-  /// The captures' live screens (`-screen live…`, demo only): before the start, listening with an answer, and the two
-  /// ends (too few words, saved).
+  /// The captures' live screens (`-screen live…`, demo only): before the start, listening with an answer, and the
+  /// ends (too few words; saved, finishing and still saving, each with its answer).
   private func demoLive() async {
     guard let screen = PhoneLaunch.current.screen, screen.hasPrefix("live"), store.backend is DemoBackend, !liveShown else { return }
     // A sheet asked for while the tab is still appearing can be dropped: once the list is up.
@@ -210,8 +210,8 @@ struct MeetingsScreen: View {
       live.question = String(localized: "What did we agree on so far?")
       live.ask()
       for _ in 0..<60 where live.answers.first?.state != "done" { try? await Task.sleep(for: .milliseconds(100)) }
-      live.answers.insert(RoomAnswer(id: "demo-thinking", question: String(localized: "Who owns the next step?"), askedAt: live.elapsed), at: 0)
-      live.answers.insert(RoomAnswer(id: "demo-lost", question: String(localized: "When is the follow-up?"), state: "error",
+      live.answers.insert(LiveAnswer(id: "demo-thinking", question: String(localized: "Who owns the next step?"), askedAt: live.elapsed), at: 0)
+      live.answers.insert(LiveAnswer(id: "demo-lost", question: String(localized: "When is the follow-up?"), state: "error",
                                      error: String(localized: "The connection to the server was lost before the answer came."), askedAt: live.elapsed), at: 0)
       live.answerAdded += 1
     case "live-short":
@@ -220,7 +220,14 @@ struct MeetingsScreen: View {
       try? await Task.sleep(for: .milliseconds(800))
       live.stop()
     default:
+      // "live-saved", "live-ending" (the server still writing the meeting) and "live-pending" (it has not said in time):
+      // the whole meeting heard and a question answered, then Stop.
+      if screen == "live-ending" { DemoLive.saveTime = 3600 }
+      if screen == "live-pending" { DemoLive.saveTime = 3600; LiveEnd.patience = 1 }
       for _ in 0..<100 where live.lines.count < DemoLive.script.count { try? await Task.sleep(for: .milliseconds(100)) }
+      live.question = String(localized: "What did we agree on so far?")
+      live.ask()
+      for _ in 0..<60 where live.answers.first?.state != "done" { try? await Task.sleep(for: .milliseconds(100)) }
       live.stop()
     }
   }

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: live.panel
 /// The live assistant's panel window: floats above every app and Space, takes typing without bringing Suslik
@@ -220,7 +221,7 @@ struct LivePanelView: View {
       Divider().opacity(0.5)
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          ForEach(live.answers) { a in AnswerCard(answer: a, retry: nil).id(a.id) }
+          ForEach(live.answers) { a in LiveAnswerCard(answer: a, retry: nil).id(a.id) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -313,7 +314,7 @@ struct LivePanelView: View {
       ScrollViewReader { scroll in
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
-            ForEach(live.answers) { a in AnswerCard(answer: a, retry: live.listening ? { live.retry(a.id) } : nil).id(a.id) }
+            ForEach(live.answers) { a in LiveAnswerCard(answer: a, retry: live.listening ? { live.retry(a.id) } : nil).id(a.id) }
             TranscriptSection(live: live, open: $transcriptOpen)
           }
           .padding(16)
@@ -550,24 +551,7 @@ extension LiveQuickAction {
     }
   }
 
-  var symbol: String {
-    switch self {
-    case .questions: "bubble.left"
-    case .catchup: "clock"
-    case .summary: "text.alignleft"
-    case .actions: "checkmark.square"
-    }
-  }
-
-  /// AppKit's system colours: on the panel's glass SwiftUI's own (.orange…) are drawn without their colour.
-  var tint: Color {
-    switch self {
-    case .questions: Color(nsColor: .systemOrange)
-    case .catchup: Color(nsColor: .systemPink)
-    case .summary: Color(nsColor: .systemIndigo)
-    case .actions: Color(nsColor: .systemTeal)
-    }
-  }
+  // symbol and tint: SuslikUI's (the iPhone's room shows the same).
 }
 
 /// The quick actions, two by two at the top of the call: one click asks the predefined question.
@@ -667,70 +651,8 @@ final class QuickActionsHooks: Sendable {
   }
 }
 
-/// Test hook: each answer card's frame in the window as laid out (nil in the app).
-final class LiveAnswerProbe: Sendable {
-  let frame: @MainActor @Sendable (String, CGRect) -> Void
-  init(frame: @escaping @MainActor @Sendable (String, CGRect) -> Void) { self.frame = frame }
-}
-
 extension EnvironmentValues {
   @Entry var liveQuickHooks: QuickActionsHooks? = nil
-  @Entry var liveAnswerProbe: LiveAnswerProbe? = nil
-}
-
-private struct AnswerCard: View {
-  let answer: LiveAnswer
-  /// Try Again, while the call goes on (nil after it: there is nothing left to ask).
-  let retry: (() -> Void)?
-  @Environment(\.liveAnswerProbe) private var probe
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Image(systemName: answer.action?.symbol ?? (answer.voice ? "mic" : "questionmark.bubble")).font(.caption)
-          .foregroundStyle(answer.action?.tint ?? .secondary)
-        Text(answer.question).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 4)
-        Text(LiveController.clock(answer.askedAt)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-      }
-      switch answer.state {
-      case "thinking": HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Thinking…").font(.callout).foregroundStyle(.secondary) }
-      case "error":
-        // The reason, and the way to ask again: an error is never the end of a question.
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Label {
-            Text(answer.error ?? String(localized: "No answer")).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-          } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemOrange))
-          }
-          .font(.callout)
-          Spacer(minLength: 4)
-          if let retry { Button("Try Again", action: retry).buttonStyle(.link).font(.callout).accessibilityIdentifier("live.answer.retry") }
-        }
-      default:
-        Text(LiveCitations.plain(answer.text)).font(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        ForEach(Array(answer.quotes.enumerated()), id: \.offset) { _, q in QuoteRow(quote: q) }
-      }
-    }
-    .padding(12)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
-    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { r in probe?.frame(answer.id, r) }
-  }
-
-}
-
-private struct QuoteRow: View {
-  let quote: LiveQuote
-  var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 6) {
-      Text(LiveController.clock(quote.t)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-      Text(quote.speaker == .me ? "Me" : "Them").font(.caption.weight(.semibold)).foregroundStyle(quote.speaker == .me ? Color.accentColor : .orange)
-      Text("“\(quote.text)”").font(.caption).foregroundStyle(.secondary).lineLimit(3)
-    }
-    .padding(.leading, 8)
-    .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 2) }
-  }
 }
 
 private struct TranscriptSection: View {

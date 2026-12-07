@@ -13,22 +13,6 @@ import SuslikUI
 // gateway makes the Meetings entry when he stops. The demo runs the same client against a scripted gateway
 // (DemoLiveTransport) with a scripted meeting instead of the microphone.
 
-/// One question he asked and its answer as it streams in.
-struct RoomAnswer: Identifiable, Equatable {
-  var id: String
-  var question: String
-  var text = ""
-  var state = "thinking"  // thinking | delta | done | error
-  var quotes: [LiveQuote] = []
-  var error: String?
-  var askedAt: Double
-  var action: LiveQuickAction?
-  /// When the gateway last said anything about it (or it was asked): it gives up `PhoneLive.answerTimeout` s after.
-  var heardAt = Date()
-
-  var waiting: Bool { state != "done" && state != "error" }
-}
-
 /// The in-person meeting on this iPhone: microphone, on-device recognition, the session, the answers. One per app, so
 /// a meeting goes on (and finishes saving) when its screen is closed.
 @MainActor @Observable
@@ -39,9 +23,10 @@ final class PhoneLive {
     case idle
     case preparing(String)
     case listening
-    /// Stop was pressed: the rest of the words go and the gateway makes the meeting.
+    /// Stop was pressed: the rest of the words go and the gateway makes the meeting (`endingStep` says which).
     case ending
-    /// saved (with its meeting), discarded (too few words), or failed.
+    /// saved (with its meeting), discarded (too few words), pending (the server had not said in `LiveEnd.patience`:
+    /// it goes on saving), or failed.
     case ended(state: String, meeting: LiveMeetingRef?)
     case failed(String)
   }
@@ -52,7 +37,7 @@ final class PhoneLive {
   var lines: [LiveSegment] = []
   /// What the recognizer hears now, before it is final.
   var partial: String?
-  var answers: [RoomAnswer] = []
+  var answers: [LiveAnswer] = []
   var question = ""
   var notice: String?
   /// The gateway is out of reach: the words are kept on this phone until it is back.
@@ -64,6 +49,10 @@ final class PhoneLive {
   private var speed = 1.0
 
   var listening: Bool { phase == .listening }
+  /// What Stop is doing now, shown under "Finishing…" (nil otherwise).
+  var endingStep: String?
+  /// The transport of the last meeting (a pending end is handed to LiveRecovery on it).
+  private var lastTransport: LiveTransport?
   var active: Bool { if case .preparing = phase { return true }; return phase == .listening || phase == .ending }
   /// Seconds of the meeting as the screen shows them.
   var elapsed: Double { startedAt.map { now.timeIntervalSince($0) * speed } ?? 0 }
@@ -97,7 +86,7 @@ final class PhoneLive {
 
   func reset() {
     lines = []; partial = nil; answers = []; question = ""; notice = nil; reconnecting = false; startedAt = nil
-    segmenter = LiveSegmenter(); outgoing = []; sender = nil
+    segmenter = LiveSegmenter(); outgoing = []; sender = nil; endingStep = nil
     if !active { phase = .idle }
   }
 
@@ -116,6 +105,7 @@ final class PhoneLive {
         try await LiveRecognizer.prepare(locale) { _ in }
         phase = .preparing(String(localized: "Connecting…"))
         transport = GatewayLiveTransport(server: server, token: token)
+        lastTransport = transport
         // A meeting from an earlier run goes first: this start would end it on the gateway if it were still open.
         await LiveRecovery.shared.run(transport: transport, mayStartSession: Self.noneLive)
         await LiveRecovery.shared.settle(timeout: 10)
@@ -184,6 +174,7 @@ final class PhoneLive {
       return
     }
     phase = .ending
+    endingStep = String(localized: "Sending the rest of the transcript…")
     UIApplication.shared.isIdleTimerDisabled = false
     Task {
       script?.cancel(); script = nil
@@ -194,13 +185,23 @@ final class PhoneLive {
       partial = nil
       for s in segmenter.flush(now: .infinity, force: true) { emit(s) }
       while let t = sender { await t.value }
-      do {
-        let s = try await client?.end(discard: false)
-        phase = .ended(state: s?.state ?? "failed", meeting: s?.meeting)
-      } catch {
-        phase = .failed(Self.message(error))
+      endingStep = String(localized: "Saving the meeting on the server…")
+      let next: Phase
+      switch await LiveEnd.first(LiveEnd.patience, { [client] in try await client?.end(discard: false) }) {
+      case .done(let s): next = .ended(state: s?.state ?? "failed", meeting: s?.meeting)
+      case .failed(let error): next = .failed(Self.message(error))
+      // The server has not said yet: the screen says so instead of "Finishing…" for ever. The server saves what it has;
+      // the rest stays in the journal on this iPhone and LiveRecovery hands it over.
+      case .late: next = .ended(state: "pending", meeting: nil)
       }
+      let transport = demo ? nil : lastTransport
+      // Torn down before the end shows: its questions still waiting say the meeting ended before their answer.
       await teardown()
+      endingStep = nil
+      phase = next
+      if case .ended("pending", _) = next, let transport {
+        await LiveRecovery.shared.run(transport: transport, mayStartSession: Self.noneLive)
+      }
     }
   }
 
@@ -213,6 +214,8 @@ final class PhoneLive {
     frameTask?.cancel(); frameTask = nil
     await client?.close()
     client = nil
+    // A question still waiting can no longer be answered: its card says so, never "Thinking…" for ever.
+    for a in answers where a.waiting { fail(a.id, LiveEnd.unanswered) }
   }
 
   // MARK: - transcript
@@ -259,14 +262,14 @@ final class PhoneLive {
     let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard listening, !q.isEmpty, client != nil else { return }
     question = ""
-    send(RoomAnswer(id: Self.askId(), question: q, askedAt: at))
+    send(LiveAnswer(id: Self.askId(), question: q, askedAt: at))
   }
 
   // feature: live.quick
   @discardableResult
   func quick(_ a: LiveQuickAction) -> Task<Void, Never>? {
     guard listening, client != nil else { return nil }
-    return send(RoomAnswer(id: Self.askId(), question: a.roomQuestion, askedAt: at, action: a))
+    return send(LiveAnswer(id: Self.askId(), question: a.roomQuestion, askedAt: at, action: a))
   }
 
   /// A card's Try Again: the same question once more, in a new card in its place.
@@ -274,14 +277,14 @@ final class PhoneLive {
   func retry(_ id: String) -> Task<Void, Never>? {
     guard listening, client != nil, let i = answers.firstIndex(where: { $0.id == id }), !answers[i].waiting else { return nil }
     let old = answers.remove(at: i)
-    return send(RoomAnswer(id: Self.askId(), question: old.question, askedAt: at, action: old.action))
+    return send(LiveAnswer(id: Self.askId(), question: old.question, askedAt: at, action: old.action))
   }
 
   /// The card goes up at once ("Thinking…"), then the question goes out: every question ends in an answer or in an
   /// error with Try Again, never nothing (2026-12-04, the Mac's panel: a card made only once the send returned never
   /// showed when the send did not, and one whose answer went to a lost socket waited for ever).
   @discardableResult
-  private func send(_ card: RoomAnswer) -> Task<Void, Never>? {
+  private func send(_ card: LiveAnswer) -> Task<Void, Never>? {
     guard let client else { return nil }
     answers.insert(card, at: 0)
     answerAdded += 1
@@ -450,24 +453,6 @@ extension LiveQuickAction {
     case .actions: String(localized: "Action items")
     }
   }
-
-  var roomSymbol: String {
-    switch self {
-    case .questions: "bubble.left"
-    case .catchup: "clock"
-    case .summary: "text.alignleft"
-    case .actions: "checkmark.square"
-    }
-  }
-
-  var roomTint: Color {
-    switch self {
-    case .questions: .orange
-    case .catchup: .pink
-    case .summary: .indigo
-    case .actions: .teal
-    }
-  }
 }
 
 // MARK: - the screen
@@ -495,6 +480,8 @@ struct LiveRoomScreen: View {
     NavigationStack {
       content
         .navigationTitle(title)
+        // While the meeting finishes, what Stop is doing now: never a bare "Finishing…".
+        .navigationSubtitle(live.phase == .ending ? live.endingStep ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
         // An opaque bar: in a sheet the scroll edge alone left the lines under the title legible through the glass.
         .toolbarBackground(Color(.systemGroupedBackground), for: .navigationBar)
@@ -521,8 +508,18 @@ struct LiveRoomScreen: View {
     switch live.phase {
     case .listening: String(localized: "Listening · \(PhoneLive.clock(live.elapsed))")
     case .ending: String(localized: "Finishing…")
-    case .ended(let s, _): s == "saved" ? String(localized: "Saved") : String(localized: "Not saved")
+    case .ended(let s, _): Self.endedTitle(s)
     default: String(localized: "Meeting in the Room")
+    }
+  }
+
+  /// A finished meeting's word, as the Mac's panel says it.
+  static func endedTitle(_ state: String) -> String {
+    switch state {
+    case "saved": String(localized: "Saved")
+    case "discarded": String(localized: "Not kept")
+    case "pending": String(localized: "Still saving")
+    default: String(localized: "Not saved")
     }
   }
 
@@ -530,10 +527,11 @@ struct LiveRoomScreen: View {
     switch live.phase {
     case .idle: idle
     case .preparing(let what): preparing(what)
-    case .failed(let message): failed(message)
-    case .listening: listening
-    case .ending: ending
-    case .ended(let state, let meeting): ended(state, meeting)
+    // A meeting's questions stay with their answers under its end, whatever the end (nothing to show when none was asked).
+    case .failed(let message): if live.answers.isEmpty { failed(message) } else { finished(state: "failed", meeting: nil, reason: message) }
+    // Listening and finishing share their list: the answers and where it was scrolled stay as they were at Stop.
+    case .listening, .ending: listening
+    case .ended(let state, let meeting): if live.answers.isEmpty { ended(state, meeting) } else { finished(state: state, meeting: meeting, reason: nil) }
     }
   }
 
@@ -608,7 +606,8 @@ struct LiveRoomScreen: View {
         }
         if !live.answers.isEmpty {
           Section("Answers") {
-            ForEach(live.answers) { a in RoomAnswerCard(answer: a, retry: { live.retry(a.id) }).id(a.id) }
+            // Try Again only while the meeting goes on: after Stop there is nothing left to ask.
+            ForEach(live.answers) { a in answerCard(a, retry: live.listening ? { live.retry(a.id) } : nil) }
           }
         }
         Section {
@@ -630,6 +629,8 @@ struct LiveRoomScreen: View {
         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
       }
       // A new card is brought into view (it goes at the top of the answers, above the transcript).
+      // Stop puts the keyboard away: the box takes no more questions.
+      .onChange(of: live.listening) { _, on in if !on { asking = false } }
       .onChange(of: live.answerAdded) { _, _ in
         guard let first = live.answers.first?.id else { return }
         withAnimation { proxy.scrollTo(first, anchor: .top) }
@@ -638,12 +639,24 @@ struct LiveRoomScreen: View {
     .safeAreaBar(edge: .bottom) { askBar }
   }
 
+  /// An answer's row: SuslikUI's card (the Mac's), in the list's own rounded group.
+  private func answerCard(_ a: LiveAnswer, retry: (() -> Void)?) -> some View {
+    LiveAnswerCard(answer: a, boxed: false, retry: retry)
+      .id(a.id)
+      // The divider under every card starts at the card's own leading edge, where the transcript's start (List puts it
+      // under the first text otherwise: after the error's icon on one card, after the spinner on the next).
+      .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
+  }
+
   // feature: live.ask
   private var askBar: some View {
     HStack(spacing: 8) {
-      TextField("Ask about the meeting", text: $live.question, axis: .vertical)
+      // Once Stop is pressed the meeting takes no more questions (the server is saving it): the box says so instead of
+      // taking one that would go nowhere.
+      TextField(live.listening ? "Ask about the meeting" : "No more questions", text: $live.question, axis: .vertical)
         .lineLimit(1...4)
         .focused($asking)
+        .disabled(!live.listening)
         .submitLabel(.send)
         .onSubmit { live.ask() }
         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -652,50 +665,84 @@ struct LiveRoomScreen: View {
       Button { live.ask(); asking = false } label: {
         Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
       }
-      .disabled(live.question.trimmingCharacters(in: .whitespaces).isEmpty)
+      .disabled(!live.listening || live.question.trimmingCharacters(in: .whitespaces).isEmpty)
       .accessibilityLabel("Ask")
     }
     .padding(.horizontal, 16).padding(.vertical, 8)
   }
 
-  private var ending: some View {
-    VStack(spacing: 14) {
-      ProgressView().controlSize(.large)
-      Text(live.reconnecting ? "Saving… (kept on this iPhone until your server is back)" : "Suslik is finishing this meeting")
-        .font(.headline).multilineTextAlignment(.center)
-      Text(live.reconnecting
-           ? "No connection to your server right now. Suslik sends what was written down when the server answers. If enough was written down, it then tries to make a Meetings entry."
-           : "If enough was written down, it tries to make a Meetings entry.")
-        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-      Label(RoomText.mayNotBeSaved, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+  /// A finished meeting without questions: its end alone, in the middle.
+  private func ended(_ state: String, _ meeting: LiveMeetingRef?) -> some View {
+    ContentUnavailableView {
+      endedLabel(state)
+    } description: {
+      endedText(state, meeting, reason: nil, inList: false)
+    } actions: {
+      endedActions(state, meeting, inList: false)
     }
-    .padding(24)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  private func ended(_ state: String, _ meeting: LiveMeetingRef?) -> some View {
-    let saved = state == "saved"
-    return ContentUnavailableView {
-      Label(saved ? "Saved to Meetings" : "Not saved", systemImage: saved ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-        .foregroundStyle(saved ? Color.green : Color.red)
-    } description: {
-      if saved {
-        VStack(spacing: 6) {
-          Text(meeting?.title ?? String(localized: "Live meeting")).font(.headline).foregroundStyle(.primary)
-          Text("The summary, decisions and action items are in Meetings.")
+  /// A finished meeting with questions: its end at the top, then every question with its answer under it (the newest
+  /// first, in view as the screen opens), and the end's buttons at the bottom.
+  private func finished(state: String, meeting: LiveMeetingRef?, reason: String?) -> some View {
+    List {
+      Section {
+        VStack(alignment: .leading, spacing: 6) {
+          endedLabel(state).font(.headline)
+          endedText(state, meeting, reason: reason, inList: true).font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
-      } else if state == "discarded" {
-        Text("No new meeting was made. \(RoomText.mayNotBeSaved)")
-      } else {
-        Text("The meeting could not be saved. Your server has the transcript and keeps trying to make the meeting.")
+        .padding(.vertical, 4)
       }
-    } actions: {
-      if saved, let meeting {
-        Button("Open the Meeting") { openMeeting(meeting.id); dismiss() }.buttonStyle(.borderedProminent)
-          .accessibilityIdentifier("live.open")
+      Section("Answers") {
+        ForEach(live.answers) { a in answerCard(a, retry: nil) }
       }
-      Button("Done") { live.reset(); dismiss() }
     }
+    .listStyle(.insetGrouped)
+    .scrollEdgeEffectStyle(.hard, for: .all)
+    .safeAreaBar(edge: .bottom) {
+      VStack(spacing: 8) { endedActions(state, meeting, inList: true) }
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
+    }
+  }
+
+  private func endedLabel(_ state: String) -> some View {
+    let (symbol, tint): (String, Color) = switch state {
+    case "saved": ("checkmark.circle.fill", .green)
+    case "pending": ("clock.fill", .orange)
+    default: ("exclamationmark.circle.fill", .red)
+    }
+    return Label(state == "saved" ? String(localized: "Saved to Meetings") : Self.endedTitle(state), systemImage: symbol)
+      .foregroundStyle(tint)
+  }
+
+  @ViewBuilder private func endedText(_ state: String, _ meeting: LiveMeetingRef?, reason: String?, inList: Bool) -> some View {
+    if let reason {
+      Text(reason)
+    } else if state == "saved" {
+      VStack(alignment: inList ? .leading : .center, spacing: 6) {
+        Text(meeting?.title ?? String(localized: "Live meeting")).font(.headline).foregroundStyle(.primary)
+        Text("The summary, decisions and action items are in Meetings.")
+      }
+    } else if state == "pending" {
+      Text("The server is still making the meeting. It will be in Meetings when it's done, and Suslik keeps the transcript on this iPhone until the server has it.")
+    } else if state == "discarded" {
+      Text("No new meeting was made. \(RoomText.mayNotBeSaved)")
+    } else {
+      Text("The meeting could not be saved. Your server has the transcript and keeps trying to make the meeting.")
+    }
+  }
+
+  @ViewBuilder private func endedActions(_ state: String, _ meeting: LiveMeetingRef?, inList: Bool) -> some View {
+    if state == "saved", let meeting {
+      // Under the list: as wide as Start Listening was.
+      Button { openMeeting(meeting.id); dismiss() } label: {
+        Text("Open the Meeting").frame(maxWidth: inList ? .infinity : nil).padding(.vertical, inList ? 4 : 0)
+      }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("live.open")
+    }
+    Button("Done") { live.reset(); dismiss() }
   }
 }
 
@@ -729,7 +776,7 @@ private struct RoomQuickGrid: View {
   private func tile(_ a: LiveQuickAction) -> some View {
     Button { live.quick(a) } label: {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Image(systemName: a.roomSymbol).foregroundStyle(a.roomTint).frame(width: 18)
+        Image(systemName: a.symbol).foregroundStyle(a.tint).frame(width: 18)
         Text(a.roomTitle).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
       }
       .font(.subheadline)
@@ -740,50 +787,6 @@ private struct RoomQuickGrid: View {
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("live.quick.\(a.rawValue)")
-  }
-}
-
-// iOS only: an answer during the meeting on the iPhone (the Mac's card sits in its AppKit panel).
-private struct RoomAnswerCard: View {
-  let answer: RoomAnswer
-  let retry: () -> Void
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Image(systemName: answer.action?.roomSymbol ?? "questionmark.bubble").font(.caption)
-          .foregroundStyle(answer.action?.roomTint ?? .secondary)
-        Text(answer.question).font(.subheadline.weight(.semibold))
-        Spacer(minLength: 4)
-        Text(PhoneLive.clock(answer.askedAt)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-      }
-      switch answer.state {
-      case "thinking": HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Thinking…").foregroundStyle(.secondary) }
-      case "error":
-        // The reason, and the way to ask again: an error is never the end of a question.
-        Label {
-          Text(answer.error ?? String(localized: "No answer")).foregroundStyle(.primary)
-        } icon: {
-          Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-        }
-        .font(.subheadline)
-        Button("Try Again", action: retry).buttonStyle(.bordered).controlSize(.small).accessibilityIdentifier("live.answer.retry")
-      default:
-        // Without its "[mm:ss]" marks, as on the Mac: the quotes under it show those moments.
-        Text(LiveCitations.plain(answer.text)).textSelection(.enabled)
-        ForEach(Array(answer.quotes.enumerated()), id: \.offset) { _, q in
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(PhoneLive.clock(q.t)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Text("“\(q.text)”").font(.caption).foregroundStyle(.secondary).lineLimit(3)
-          }
-          .padding(.leading, 8)
-          .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 2) }
-        }
-      }
-    }
-    .padding(.vertical, 4)
-    // The divider under every card starts at the card's own leading edge, where the transcript's start (List puts it
-    // under the first text otherwise: after the error's icon on one card, after the spinner on the next).
-    .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
   }
 }
 
