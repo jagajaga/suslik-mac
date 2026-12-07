@@ -887,6 +887,12 @@ public struct GraphIssue: Hashable, Sendable, Identifiable {
     /// gateway's meetings proxy. Anything else the server might name is refused here, not sent.
     public static func allowed(_ path: String) -> Bool {
       path.range(of: #"^/?api/v1/meetings/v1/people/p_[A-Za-z0-9_-]+/(rename|same|different|not-person)$"#, options: .regularExpression) != nil
+        || factPath(path)
+    }
+
+    /// A fact's own route from the review of dates: POST /api/v1/graphs/facts/<uuid>/date|remove|fine (feature: memory.page).
+    public static func factPath(_ path: String) -> Bool {
+      path.range(of: #"^/?api/v1/graphs/facts/[0-9A-Za-z][0-9A-Za-z_-]{7,63}/(date|remove|fine)$"#, options: .regularExpression) != nil
     }
 
     /// Whether this app can carry it out: a kind it knows with what that kind needs.
@@ -894,6 +900,7 @@ public struct GraphIssue: Hashable, Sendable, Identifiable {
       switch kind {
       case "open": link != nil
       case "rename", "merge", "different", "not_person": path.map(allowed) ?? false
+      case "fix_date", "remove", "fine": path.map(factPath) ?? false
       case "ask": prompt != nil
       default: false
       }

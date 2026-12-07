@@ -633,6 +633,12 @@ public actor DemoSections {
     case ("GET", "graphs"):
       return try graphs.route(p, q: q, off: await demo.graphSourcesOff())
 
+    // feature: memory.page
+    // A fact answered from the review of dates: gone from the issues.
+    case ("POST", "graphs") where p.count == 4 && p[1] == "facts" && ["date", "remove", "fine"].contains(p[3]):
+      graphs.factsDone.insert(p[2])
+      return ["ok": true, "uuid": p[2], "action": p[3]]
+
     // feature: graphs.circles.names
     case ("PUT", "graphs") where p.count == 4 && p[1] == "circles" && p[3] == "name":
       return try graphs.renameCircle(p[2], name: b["name"].str)

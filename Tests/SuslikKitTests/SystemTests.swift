@@ -23,7 +23,10 @@ import Testing
     #expect(p("suslik://inbox") == .inbox(id: nil))
     #expect(p("suslik://inbox/nAbc") == .inbox(id: "nAbc"))
     #expect(p("suslik://favourites") == .favourites)
-    #expect(p("suslik://memory") == .memory)
+    #expect(p("suslik://memory") == .memory())
+    #expect(p("suslik://memory/details") == .memory(part: "details"))
+    #expect(p("suslik://memory/review/bad_date") == .memory(part: "review/bad_date"))
+    #expect(p("suslik://memory/review/secrets") == nil)
     #expect(p("suslik://settings") == .settings(page: nil))
     #expect(p("suslik://settings/read-aloud") == .settings(page: "read-aloud"))
   }
@@ -56,13 +59,14 @@ import Testing
     #expect(p("suslik://people/voices")?.showTarget == "voices")
     #expect(p("suslik://skill/mail?at=5")?.showTarget == "skill:mail:5")
     #expect(p("suslik://memory")?.showTarget == "memory")
+    #expect(p("suslik://memory/review/bad_date")?.showTarget == "memory:review-bad_date")
     #expect(SuslikLink(string: "suslik://memory")?.showTarget == "memory")
   }
 
   @Test func roundTrips() {
     let links: [DeepLink] = [.chats, .chat(id: 3, message: 9), .meeting(id: "rec 1", tab: nil), .person(id: "p_1", tab: "notes"),
                              .note(path: "People/Анна Каренина.md"), .skill(name: "x.y", at: nil), .map(person: nil, meeting: "r"),
-                             .inbox(id: "n1"), .favourites, .memory, .settings(page: "storage"), .people(page: nil), .notes, .meetings,
+                             .inbox(id: "n1"), .favourites, .memory(), .memory(part: "details"), .memory(part: "review/duplicate"), .settings(page: "storage"), .people(page: nil), .notes, .meetings,
                              .workspace(path: "research/c++ & notes #2 100%.md"), .note(path: "../../../home/node/.openclaw/workspace/a b.md")]
     for l in links { #expect(DeepLink(l.url) == l, "\(l.url)") }
   }

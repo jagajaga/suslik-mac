@@ -119,6 +119,23 @@ public enum When {
     return "\(d.formatted(sameYear(d, now, calendar) ? s : s.year())), \(t)"
   }
 
+  /// A moment to wait for, its day always said: "19:00" today, "Wed 9 Dec, 19:00" within the week, "9 Dec, 19:00"
+  /// later (a pause's end, a next run on the Memory page; Android's When.moment).
+  public static func ahead(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                           locale: Locale = .autoupdatingCurrent) -> String {
+    let t = time(d, calendar: calendar, locale: locale)
+    if calendar.isDate(d, inSameDayAs: now) { return t }
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: d)).day ?? 0
+    var day = monthDay(d, now: now, calendar: calendar, locale: locale)
+    if days > 0 && days < 7 {
+      let f = DateFormatter()
+      f.locale = locale; f.calendar = calendar; f.timeZone = calendar.timeZone
+      f.setLocalizedDateFormatFromTemplate("EEE")
+      day = f.string(from: d) + " " + day
+    }
+    return "\(day), \(t)"
+  }
+
   /// A card's answer time: "11:52" today, "18 Nov, 11:52" this year, "3 Jan 2025" before.
   public static func moment(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
                             locale: Locale = .autoupdatingCurrent) -> String {

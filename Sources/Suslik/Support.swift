@@ -640,7 +640,7 @@ enum Screenshots {
     for d in states {
       await (backend as? DemoBackend)?.showMemoryImport(d)
       await feed.refresh(backend)
-      NotificationCenter.default.post(name: .suslikShow, object: "memory:import")
+      NotificationCenter.default.post(name: .suslikShow, object: "memory:details")
       try? await Task.sleep(nanoseconds: 2_500_000_000)
       await capture(to: "\(dir)/80-memory-import-\(d.rawValue)-\(look)-\(Int(size.width))x\(Int(size.height)).png")
     }
@@ -728,21 +728,23 @@ enum Screenshots {
     await feed.refresh(backend)
     await show("chats")
     await shot("90-memory-sidebar")
-    await show("memory:import")
+    await show("memory:overview")
     await shot("91-memory-page")
     await demo.showMemoryImport(.pausedByCap)
     for id in ["telegram", "whatsapp"] { await demo.showConnectHistory(id, "importing") }
     await feed.refresh(backend)
-    await show("memory:import", wait: 1.5)
+    await show("memory:overview", wait: 1.5)
     await shot("92-memory-paused")
-    await show("memory:sources", wait: 1.5)
-    await shot("93-memory-sources")
-    await show("memory:health", wait: 2)
-    await shot("94-memory-health")
-    // Its junk people, each with Not a Person beside Open, Rename and Ask (feature: graphs.debug).
-    await show("memory-issues:junk_person", wait: 2)
-    await shot("95-memory-junk")
-    // A source's setup (feature: memory.sources), as a click on its Data health card opens it: Telegram behind with its
+    // Each kind of problem to answer, and Details (feature: memory.page).
+    await show("memory:review-bad_date", wait: 2)
+    await shot("93-memory-review-dates")
+    await show("memory:review-duplicate", wait: 2)
+    await shot("94-memory-review-same")
+    await show("memory:review-junk_person", wait: 2)
+    await shot("95-memory-review-junk")
+    await show("memory:details", wait: 1.5)
+    await shot("96-memory-details")
+    // A source's setup (feature: memory.sources), as a click on its row's chevron opens it: Telegram behind with its
     // fix, WhatsApp's phones with a backup running, Gmail's mail filter, the stray namespaces.
     await demo.showSourceAction("whatsapp", "backup-now", "running")
     // Garmin fed but still empty, its Feed now's real outcome on its line ("Done 18:26 · nothing new").
@@ -750,7 +752,7 @@ enum Screenshots {
     await feed.refresh(backend)
     // Notes, fed every few hours by its job: its switch, its runs and the folders it feeds.
     for id in ["telegram", "whatsapp", "gmail", "garmin", "notes", "other"] {
-      await show("memory:health", wait: 1)
+      await show("memory:overview", wait: 1)
       windowProbe.frames = [:]
       NotificationCenter.default.post(name: .suslikShow, object: "memory-source:\(id)")
       try? await Task.sleep(nanoseconds: 1_500_000_000)

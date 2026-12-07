@@ -98,7 +98,7 @@ public enum HealthWords {
     // The graph's `manual`: Suslik's own chats are added as they are written; anything else was imported once by hand.
     case "manual" where id == "assistant": (String(localized: "Added as you chat · always up to date"), .good)
     case "manual": (String(localized: "Imported once · not updated automatically"), .off)
-    case "outside": (String(localized: "Read directly"), .off)
+    case "outside": (String(localized: "Looked up when you ask"), .off)
     default: (status.isEmpty ? String(localized: "Up to date") : status.prefix(1).uppercased() + status.dropFirst(), status.isEmpty ? .good : .off)
     }
   }
@@ -126,7 +126,7 @@ public enum HealthWords {
     // The same words as Android's (MemorySources / GraphText).
     case .upload: (String(localized: "Imported once · not updated automatically"), .off)
     case .onSave: (String(localized: "Added as you chat · always up to date"), .good)
-    case .direct: (String(localized: "Read directly"), .off)
+    case .direct: (String(localized: "Looked up when you ask"), .off)
     }
   }
 

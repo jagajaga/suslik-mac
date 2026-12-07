@@ -15,6 +15,8 @@ struct DemoGraphs {
   var renamed: [String: String] = [:]
   /// Records marked as not a person here (POST …/people/<id>/not-person): out of the issues and the graph.
   var notPeople: Set<String> = []
+  /// Facts answered from the review of dates (fixed, removed or kept): gone from the issues.
+  var factsDone: Set<String> = []
   /// His own names for circles, by key.
   var circleNames: [String: String] = [:]
 
@@ -629,11 +631,26 @@ struct DemoGraphs {
                   "title": "6 memories outside any chat", "detail": "last written \(DemoSections.day(now.addingTimeInterval(-2 * 86_400))): a call summary and two corrections",
                   "subject": ["type": "namespace", "ns": "default", "episodes": 6, "examples": ["Call summary: item 1", "Correction: Jan's surname"]],
                   "actions": [ask("Memory has 6 entries outside any chat. Where should they live?")]])
-    items.append(["id": "bad_date:0c97", "kind": "bad_date", "severity": "low", "score": 0,
-                  "title": "Item 1 ends before it starts", "detail": "valid from 2026-12-01, invalid from 2026-11-15; in Kick-off meeting",
-                  "subject": ["type": "fact", "uuid": "0c97", "fact": "Item 1 runs until mid-November", "validAt": "2026-12-01", "invalidAt": "2026-11-15",
-                              "place": ["ns": "meetings", "kind": "meetings", "name": "Recorded meetings"]],
-                  "actions": [ask("This fact in my graph has a wrong date (ends before it starts): «Item 1 runs until mid-November». What is the right date?")]])
+    // Facts with dates that cannot be right, with the owner's three answers (graph-tools date_issue).
+    let soon = DemoSections.day(now.addingTimeInterval(12 * 86_400)), sooner = DemoSections.day(now.addingTimeInterval(3 * 86_400))
+    for (uuid, fact, start, end, place) in [
+      ("6a1f0c2e-7d3b-4e5f-9a10-2b3c4d5e6f01", "Jan and Anna rent the boat at the harbour for the weekend", soon, sooner as String?, "Weekend trip"),
+      ("6a1f0c2e-7d3b-4e5f-9a10-2b3c4d5e6f02", "The team offsite is planned for the last week of March", "2031-03-24", nil, "Kick-off meeting"),
+      ("6a1f0c2e-7d3b-4e5f-9a10-2b3c4d5e6f03", "Bea starts her new job in January", "2030-01-10", nil, "Bea"),
+    ] where !factsDone.contains(uuid) {
+      let why = end != nil ? "it ends before it starts" : "it is dated more than a year ahead"
+      let path = "/api/v1/graphs/facts/\(uuid)/"
+      items.append(["id": "bad_date:\(uuid)", "kind": "bad_date", "severity": "low", "score": 0,
+                    "title": fact, "detail": "\(why); in \(place)",
+                    "subject": ["type": "fact", "uuid": uuid, "fact": fact, "validAt": start, "invalidAt": end as Any? ?? NSNull(),
+                                "problem": end != nil ? "ends_before_start" : "far_future",
+                                "place": ["ns": "tg_1", "kind": "chat", "name": place]],
+                    "actions": [["kind": "fix_date", "label": "Fix date", "available": true, "method": "POST", "path": path + "date",
+                                 "body": ["date": start], "input": "date"],
+                                ["kind": "remove", "label": "Remove", "available": true, "method": "POST", "path": path + "remove", "body": [:] as [String: Any]],
+                                ["kind": "fine", "label": "Keep as is", "available": true, "method": "POST", "path": path + "fine", "body": [:] as [String: Any]],
+                                ask("This fact in my memory has a wrong date (\(why)): «\(fact)». What is the right date?")]])
+    }
     let kinds = kind == "all" ? GraphIssues.allKinds : kind.split(separator: ",").map(String.init)
     let shown = items.filter { kinds.contains($0["kind"] as! String) }
     var counts: [String: Int] = [:]

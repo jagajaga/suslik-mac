@@ -76,6 +76,8 @@ for d in $DEVICES; do
       if [ "$s" = google-setup ] || [ "$s" = secrets-key ] || [ "$s" = backups-key ] || [ "$s" = connections-module ] || [ "$s" = connections-module-care ] || [ "$s" = connections-phones ]; then sleep 2; fi
       # A source's page reads the demo server's sources with its graph's numbers first.
       if [ "$s" = memory-source ]; then sleep 6; fi
+      # Memory's parts answer one by one (the import, the sources, data health, the problems): all of them in.
+      case "$s" in memory|memory-details|memory-review-*) sleep 4;; esac
       # The Backups key sheet opens once the page has read the demo and its push has settled, then signs (no prompt in the demo).
       if [ "$s" = backups-key ]; then sleep 3; fi
       # "push-delivered": the app allowed notifications quietly by itself; a reply's push as the server sends it

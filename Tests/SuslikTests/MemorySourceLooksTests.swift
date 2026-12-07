@@ -8,8 +8,8 @@ import Testing
 
 /// Memory ▸ a source's setup sheet (feature: memory.sources), drawn whole for every source of the demo server, light and
 /// dark, at its width and a narrow one: nothing is drawn past the sheet's margins (a line too wide for it would be cut
-/// at its edge), each part that the source offers is drawn and none it does not; and the Memory page's Data health
-/// cards, which open it, at a narrow and a wide detail column. `SUSLIK_SNAPSHOTS=DIR swift test --filter
+/// at its edge), each part that the source offers is drawn and none it does not; and the Memory page's source rows,
+/// which open it, at a narrow and a wide detail column. `SUSLIK_SNAPSHOTS=DIR swift test --filter
 /// MemorySourceLooksTests` writes the pictures.
 @MainActor @Suite(.serialized) struct MemorySourceLooksTests {
   static let looks: [(NSAppearance.Name, String)] = [(.aqua, "light"), (.darkAqua, "dark")]
@@ -117,21 +117,19 @@ import Testing
     }
   }
 
-  /// Data health and everything Суслик has, with the chevron on each card that opens a sheet, at a narrow and a wide
-  /// detail column.
-  @Test func healthCardsDraw() async throws {
+  /// The Memory page's sources, each with the chevron that opens its sheet, at a narrow and a wide detail column.
+  @Test func sourceRowsDraw() async throws {
     let (store, sections) = await MemoryPageTests.demo()
     let demo = try #require(store.backend as? DemoBackend)
     await demo.showConnectHistory("telegram", "importing")
-    await sections.graphs.loadHealth(force: true)
-    let setup = try #require(try await demo.memorySources())
+    await MemoryImportFeed.shared.refresh(store.backend)
     let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
     for (look, name) in Self.looks {
       for width in [560, 900] as [CGFloat] {
-        let page = ScrollView { DataHealthSection(sections: sections, setup: setup).padding(20) }.environment(sections)
+        let page = MemoryPage(sections: sections).environment(sections)
         let rep = try #require(await Offscreen.draw(page, size: NSSize(width: width, height: 1500), look: look, settle: 1))
-        if let dir { try Offscreen.write(rep, "\(dir)/memory-health-\(Int(width))-\(name).png") }
-        #expect(Offscreen.ink(rep, in: CGRect(x: 20, y: 30, width: width - 40, height: 200)) > 0.01, "\(name) \(width): the cards")
+        if let dir { try Offscreen.write(rep, "\(dir)/memory-sources-\(Int(width))-\(name).png") }
+        #expect(Offscreen.ink(rep, in: CGRect(x: 20, y: 30, width: width - 40, height: 200)) > 0.01, "\(name) \(width): the page")
       }
     }
     await demo.showConnectHistory("telegram", "off")

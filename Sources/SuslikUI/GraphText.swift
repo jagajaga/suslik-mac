@@ -367,6 +367,9 @@ public enum GraphText {
     case "ask": String(localized: "Ask Суслик")
     case "not_person", "hide": String(localized: "Not a Person")
     case "name": String(localized: "Name It")
+    case "fix_date": String(localized: "Fix Date…")
+    case "remove": String(localized: "Remove…")
+    case "fine": String(localized: "Keep as Is")
     default: a.label
     }
   }
