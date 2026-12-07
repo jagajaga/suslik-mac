@@ -216,7 +216,7 @@ public struct MemoryNumbers: View {
 }
 
 /// The Ask sheet: a name or a topic, then a new chat with the question written for him to send.
-public struct MemoryAskSheet: View {
+public struct MemoryAskPrompt: View {
   @State private var about = ""
   public var send: (String) -> Void
   public var cancel: () -> Void

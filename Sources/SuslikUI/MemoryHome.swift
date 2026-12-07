@@ -67,7 +67,7 @@ public enum MemoryHome {
       let more = String(localized: "\(m.left.formatted()) more to read in")
       if m.moving(at: now) || m.continuous {
         let pct = (m.fraction ?? 0).formatted(.percent.precision(.fractionLength(0)).locale(locale))
-        let left = m.secondsLeft.flatMap { $0 > 0 ? MemoryImportText(status: m, now: now, locale: locale).timeLeft($0) : nil }
+        let left = m.secondsLeft.flatMap { $0 > 0 ? MemoryImportStatus.timeLeft($0) : nil }
         return Status(tone: .working, title: String(localized: "Reading in your history · \(pct)"),
                       detail: left.map { capital($0) + " · " + more } ?? more, bar: m.fraction)
       }
@@ -82,17 +82,7 @@ public enum MemoryHome {
 
   /// "19:00" today, "Wed 9 Dec, 19:00" within the week, "9 Dec, 19:00" later: a pause's end.
   public static func moment(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
-    let time = When.time(d, calendar: calendar, locale: locale)
-    if calendar.isDate(d, inSameDayAs: now) { return time }
-    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: d)).day ?? 0
-    var day = When.monthDay(d, now: now, calendar: calendar, locale: locale)
-    if days > 0 && days < 7 {
-      let f = DateFormatter()
-      f.locale = locale; f.calendar = calendar; f.timeZone = calendar.timeZone
-      f.setLocalizedDateFormatFromTemplate("EEE")
-      day = f.string(from: d) + " " + day
-    }
-    return "\(day), \(time)"
+    When.ahead(d, now: now, calendar: calendar, locale: locale)
   }
 
   // MARK: what does it know?

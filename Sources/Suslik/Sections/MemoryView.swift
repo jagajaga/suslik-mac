@@ -179,7 +179,7 @@ struct MemoryPage: View {
       MemorySourceSheet(editor: item.editor, upload: upload, maxHeight: min(640, max(240, viewport - 110))) { sheet = nil }
     }
     .sheet(isPresented: $asking) {
-      MemoryAskSheet(send: { prompt in asking = false; Task { await graphs.ask(prompt) } }, cancel: { asking = false })
+      MemoryAskPrompt(send: { prompt in asking = false; Task { await graphs.ask(prompt) } }, cancel: { asking = false })
     }
     .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in
       // The demo captures: "memory-cap[:share:<0.35>|:usd:<40>:<day|month>]" (Your Cap… as a click opens it, and the

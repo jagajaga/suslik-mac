@@ -83,7 +83,7 @@ struct MemoryScreen: View {
       MemoryCapSheet(editor: c.editor, saved: { Task { await feed.refresh(store.backend) } }) { cap = nil }
     }
     .sheet(isPresented: $asking) {
-      MemoryAskSheet(send: { prompt in asking = false; Task { await ask(prompt) } }, cancel: { asking = false })
+      MemoryAskPrompt(send: { prompt in asking = false; Task { await ask(prompt) } }, cancel: { asking = false })
         .presentationDetents([.medium])
     }
   }
