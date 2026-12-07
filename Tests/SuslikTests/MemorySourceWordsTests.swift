@@ -77,7 +77,7 @@ import Testing
     // The graph's `manual`: imported once by hand, the same words as the state's (Android's too).
     #expect(HealthWords.status("manual").text == "Imported once · not updated automatically")
     #expect(HealthWords.status("manual", id: "assistant").text == HealthWords.feed(.onSave).text)
-    #expect(HealthWords.status("outside").text == "Read directly")
+    #expect(HealthWords.status("outside").text == "Looked up when you ask")
     #expect(HealthWords.status("stale", inGraph: false).text == "Not in memory yet")
     // A word this app does not know yet is never "Up to date".
     #expect(HealthWords.status("pending").text != "Up to date")
