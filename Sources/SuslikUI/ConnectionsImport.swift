@@ -287,7 +287,7 @@ public struct HistoryImportSheet: View {
   /// Where the key is, in WhatsApp's own words, one step a line.
   public static let keySteps: [String] = [
     String(localized: "On your phone, open WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup."),
-    String(localized: "Turn it on and choose to use a 64-character encryption key instead. On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read."),
+    String(localized: "Turn it on and tap “Use 64-digit encryption key instead” (WhatsApp’s name for the 64-character key). On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read."),
     String(localized: "Copy the key, or write it down, and finish. Then tap Back Up, so the backup in Google Drive uses this key."),
     String(localized: "Paste the key here. Spaces, dashes and line breaks are fine."),
   ]
