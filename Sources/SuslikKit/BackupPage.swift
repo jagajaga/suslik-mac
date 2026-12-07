@@ -165,15 +165,15 @@ public struct BackupPage: Equatable, Sendable {
     }
   }
 
-  /// Where backups go, in fixed words: the storage's name and bucket with its host under them, or what the other kinds
-  /// mean for him.
+  /// Where backups go, in fixed words: the storage's name and bucket with its host under them, the server's own name
+  /// for a place made by hand, or what the other kinds mean for him.
   static func place(_ d: Extensions.BackupSummary.Destination?) -> Line {
     let title = String(localized: "Where backups go")
     switch d {
     case nil: return Line(title: title, value: String(localized: "Nowhere yet: backups are off."), tone: .warn)
     case .disk?: return Line(title: title, value: String(localized: "This server's own disk"),
                              detail: String(localized: "Protects against mistakes, not against losing the server."))
-    case .remote?: return Line(title: title, value: String(localized: "A place set up on the server's command line"))
+    case let .remote(label)?: return Line(title: title, value: label ?? String(localized: "A place set up on the server's command line"))
     case let .storageBox(host)?:
       return Line(title: title, value: String(localized: "Hetzner Storage Box"), detail: BackupStorage.isHost(host) ? host : nil)
     case let .s3(provider, host, bucket)?:

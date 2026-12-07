@@ -1156,9 +1156,11 @@
               ],
               "properties": {
                 "kind": {
-                  "enum": [
-                    "remote"
-                  ]
+                  "const": "remote"
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 80
                 }
               }
             },

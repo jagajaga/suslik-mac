@@ -4,7 +4,7 @@ import Foundation
 /// The server's strict JSON shape of an extension (Fixtures/connect/extension.schema.json, a copy of the server's
 /// tests/fixtures/extensions/api/extension.schema.json made by scripts/sync-catalog.sh; never edited here), checked by
 /// the same small validator the server's and the Android app's tests use: the subset of JSON Schema the shape uses
-/// ($ref, anyOf, type, enum, pattern, minimum, required, additionalProperties false).
+/// ($ref, anyOf, type, enum, const, pattern, maxLength, minimum, required, additionalProperties false).
 enum ExtensionShape {
   static let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/connect")
 
@@ -59,6 +59,9 @@ enum ExtensionShape {
     guard ok else { return ["\(at): \(String(describing: value)) is not \(t)"] }
     var out: [String] = []
     if let e = schema["enum"] as? [String], !e.contains(value as? String ?? "\u{0}") { out.append("\(at): \(String(describing: value)) is not one of \(e)") }
+    if let c = schema["const"] as? String, value as? String != c { out.append("\(at): \(String(describing: value)) is not \(c)") }
+    // JSON Schema counts characters as code points.
+    if let m = schema["maxLength"] as? Int, let s = value as? String, s.unicodeScalars.count > m { out.append("\(at): longer than \(m)") }
     if let p = schema["pattern"] as? String, let s = value as? String, s.range(of: p, options: .regularExpression) == nil {
       out.append("\(at): \(s) does not match \(p)")
     }

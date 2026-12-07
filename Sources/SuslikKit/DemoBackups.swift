@@ -21,8 +21,8 @@ public enum DemoBackupState: String, CaseIterable, Sendable {
   case noRestore, restoreFailedNoTime
   /// A server without the page's fields: status only.
   case oldServer
-  /// Backups on the server's own disk; to a place made by hand on its command line.
-  case onDisk, commandLine
+  /// Backups on the server's own disk; to a place made by hand on its command line; to one the server can name.
+  case onDisk, commandLine, commandLineNamed
   /// Backups to a Hetzner Storage Box the setup page made.
   case storageBox
 }
@@ -99,6 +99,7 @@ struct DemoBackups: Sendable {
     case .restoreFailedNoTime: restore = ["at": NSNull(), "ok": false] as [String: Any]; problem = "restore_failed"
     case .onDisk: if destination == nil { place = ["kind": "disk"]; mirror = NSNull() }
     case .commandLine: if destination == nil { place = ["kind": "remote"] }
+    case .commandLineNamed: if destination == nil { place = ["kind": "remote", "label": "Dropbox"] }
     case .storageBox: if destination == nil { place = ["kind": "storagebox", "host": "u123456.your-storagebox.de"] }
     case .oldServer:
       // As the server before the Backups page: #74's fields only.
@@ -170,7 +171,7 @@ struct DemoBackups: Sendable {
     let made = bucket.isEmpty ? "suslik-backup-" + String((0..<10).map { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement()! }) : bucket
     destination = ["kind": "s3", "provider": provider, "host": endpoint, "bucket": made]
     let name = ["hetzner": "Hetzner Object Storage", "digitalocean": "DigitalOcean Spaces", "aws": "Amazon S3"][provider] ?? endpoint
-    if [.notSetUp, .onDisk, .commandLine, .storageBox, .tooSoon].contains(state) { state = .working }
+    if [.notSetUp, .onDisk, .commandLine, .commandLineNamed, .storageBox, .tooSoon].contains(state) { state = .working }
     started = t
     // The server's sentence, which the app shows as given: the server knows the run started (it started it).
     let first = "The first backup there has started."

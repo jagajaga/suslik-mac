@@ -91,7 +91,8 @@ import Testing
   // MARK: pictures
 
   static let states: [DemoBackupState] = [.working, .keyNotConfirmed, .failed, .partial, .running, .tooSoon, .mirrorRefused, .mirrorLastFailed,
-                                          .unknown, .noKey, .notSetUp, .oldServer, .onDisk, .commandLine, .storageBox]
+                                          .unknown, .noKey, .notSetUp, .oldServer, .onDisk, .commandLine, .commandLineNamed,
+                                          .storageBox]
 
   @Test func pagesAndSheetDraw() async throws {
     let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
