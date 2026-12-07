@@ -4,6 +4,7 @@ import AppKit
 #else
 import UIKit
 import UniformTypeIdentifiers
+import AuthenticationServices
 #endif
 
 // The few places the two apps differ under a shared screen: opening a link, the device's name, colours that follow the
@@ -97,6 +98,16 @@ public enum Platform {
     NSApplication.didBecomeActiveNotification
     #else
     UIApplication.didBecomeActiveNotification
+    #endif
+  }
+
+  /// A copy's sign-in may be finished by pasting the address the browser shows: on the Mac (its browser is any); the
+  /// iPhone's sign-in window has no address to copy, so its catch is the only way.
+  public static var canPasteSignIn: Bool {
+    #if os(macOS)
+    true
+    #else
+    false
     #endif
   }
 
@@ -406,5 +417,55 @@ public struct NoCaptureWindow: NSViewRepresentable {
 /// (SwiftUI's `isSceneCaptured`) and hides it after a screenshot (this notification).
 public enum ScreenshotNotice {
   public static let name = UIApplication.userDidTakeScreenshotNotification
+}
+#endif
+
+// feature: settings.backups
+/// Where a copy's sign-in page opens: the Mac's default browser; on the iPhone a sign-in window over the app
+/// (ASWebAuthenticationSession), which is closed once this device caught the answer. [closed] is told when he closed
+/// the window himself.
+@MainActor public final class SignInBrowser: NSObject {
+  #if os(iOS)
+  private var session: ASWebAuthenticationSession?
+  #endif
+  private var opened = false
+
+  public override init() { super.init() }
+
+  public func open(_ url: URL, closed: @escaping @MainActor () -> Void) {
+    opened = true
+    #if os(macOS)
+    Platform.openInSystem(url)
+    #else
+    // The page never comes back to a link of ours: the answer goes to this device's catch (localhost), and this
+    // window is closed then.
+    let s = ASWebAuthenticationSession(url: url, callback: .customScheme("suslik-copy")) { _, _ in Task { @MainActor in closed() } }
+    s.presentationContextProvider = self
+    session = s
+    s.start()
+    #endif
+  }
+
+  /// The answer came: the iPhone's window closes; on the Mac the app comes to the front again.
+  public func close() {
+    guard opened else { return }
+    opened = false
+    #if os(macOS)
+    NSApp.activate()
+    #else
+    let s = session
+    session = nil
+    s?.cancel()
+    #endif
+  }
+}
+
+#if os(iOS)
+extension SignInBrowser: ASWebAuthenticationPresentationContextProviding {
+  public nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    MainActor.assumeIsolated {
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+    }
+  }
 }
 #endif

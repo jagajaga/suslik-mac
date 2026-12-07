@@ -68,6 +68,11 @@ public struct BackupPage: Equatable, Sendable {
   public var backUpNow: BackUpNow?
   /// nil: not offered (an older server or the old layout).
   public var key: Key?
+  /// The Copies section, one row per copy of the backup (his add-ons); nil from an older server: no section, and the
+  /// second copy is the line above.
+  public var copies: [CopyRow]?
+  /// "Add a copy" and its places; nil when it is not offered (four copies, or an older server).
+  public var addCopy: [CopyKind]?
 
   public init(_ s: Extensions.BackupSummary, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) {
     func at(_ t: TimeInterval) -> String { When.withAge(Date(timeIntervalSince1970: t), now: now, calendar: calendar, locale: locale) }
@@ -98,6 +103,8 @@ public struct BackupPage: Equatable, Sendable {
 
     backUpNow = s.hasPage && s.canBackUpNow ? Self.backUpNow(s, now: now, calendar: calendar, locale: locale) : nil
     key = Self.key(s, calendar: calendar, locale: locale)
+    copies = s.copies.map { cs in cs.map { CopyRow(id: $0.id, line: Self.copyLine($0, now: now, calendar: calendar, locale: locale)) } }
+    addCopy = s.copies != nil && s.canAddCopy && !s.copyKinds.isEmpty ? s.copyKinds : nil
   }
 
   // MARK: the banner

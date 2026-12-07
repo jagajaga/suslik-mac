@@ -14,6 +14,9 @@ public final class BackupsModel {
   /// Back up now's answer, as said after it was pressed (started, or why not); cleared by the next press.
   public private(set) var answer: (text: String, ok: Bool)?
   public private(set) var starting = false
+  /// "Add a copy" under way, and why it could not be proposed.
+  public private(set) var adding = false
+  public private(set) var addProblem: String?
   @ObservationIgnored public let backend: SectionsBackend
   @ObservationIgnored let now: @Sendable () -> Date
 
@@ -30,6 +33,23 @@ public final class BackupsModel {
       loadProblem = PlainReason.of(error)
     }
     loaded = true
+  }
+
+  /// "Add a copy" to [kind]: proposed as his own add-on (the `backup-copy` recipe) with the first id none of [taken]
+  /// and none of the copies has; the proposal's id, for its approval sheet, or nil (then `addProblem` says why).
+  public func addCopy(_ kind: CopyKind, taken: Set<String>) async -> String? {
+    guard !adding else { return nil }
+    adding = true
+    addProblem = nil
+    defer { adding = false }
+    guard let p = CopyRecipe.proposal(kind, taken: taken.union(summary?.copies?.map(\.id) ?? [])) else {
+      addProblem = String(localized: "There are four copies of \(kind.title) already: remove one to add another.")
+      return nil
+    }
+    do { return try await backend.proposeConnector(p.definition) } catch {
+      addProblem = ConnectProblem(error).message
+      return nil
+    }
   }
 
   /// POST …/backup/now; its answer in words, then the summary again (running, and the next start's time).

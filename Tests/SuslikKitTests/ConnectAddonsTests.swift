@@ -138,7 +138,8 @@ import Testing
     let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
     await m.load()
     let more = try #require(m.list?.more)
-    #expect(more.addons.map(\.id) == ["my-slack-backup", "my-bank-mail"] && more.addonProposals.map(\.title) == ["Garmin week"])
+    // (and the two copies of the backup, BackupCopiesTests)
+    #expect(more.addons.map(\.id) == ["my-slack-backup", "my-bank-mail", "my-copy-dropbox", "my-copy-drive"] && more.addonProposals.map(\.title) == ["Garmin week"])
     #expect(more["my-bank-mail"]?.state == .failed && more["my-bank-mail"]?.addon?.lastRun?.ok == false)
     #expect(more["my-slack-backup"]?.addon?.previous == Self.digestA && more["my-slack-backup"]?.addon?.tests == 5)
     let changes = ConnectorChanges(secrets: SecretsModel(backend: demo, signer: TestSigner(), pollEvery: 0.02, pollFor: 0.2), demoSetUpCode: DemoSecrets.code)
@@ -174,7 +175,7 @@ import Testing
     // Removed.
     #expect(await changes.send(ConnectorChanges.remove(try #require(m.connector("my-bank-mail")))))
     await m.load()
-    #expect(m.connector("my-bank-mail") == nil && m.list?.more?.addons.map(\.id) == ["my-slack-backup"])
+    #expect(m.connector("my-bank-mail") == nil && m.list?.more?.addons.filter { !$0.isBackupCopy }.map(\.id) == ["my-slack-backup"])
   }
 
   /// The schedule is said in his own zone and clock format, from the server's parts; its words when it sends none.

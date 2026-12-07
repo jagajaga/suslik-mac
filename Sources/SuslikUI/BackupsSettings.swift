@@ -18,6 +18,12 @@ public struct BackupsSettings: View {
   /// The captures: the next page opened shows Change where backups go at once, filled in for this picture
   /// (BackupDestinationFlow.pictures; the demo's invented keys).
   @MainActor public static var openDestinationFirst: String?
+  /// A copy's add-on sheet (or the approval sheet of one just proposed), drawn by Connections' own sheets.
+  @State private var copySheet: MoreSheet?
+  @State private var connections: ConnectionsModel?
+  /// The captures: the next page opened is scrolled to its Copies.
+  @MainActor public static var showCopiesFirst = false
+  static let copiesAnchor = "backup-copies"
 
   public init(backend: Backend) {
     _model = State(initialValue: BackupsModel(backend: backend))
@@ -33,6 +39,17 @@ public struct BackupsSettings: View {
 
   public var body: some View {
     let page = model.page
+    ScrollViewReader { proxy in
+      form(page)
+        .onChange(of: page.copies != nil) { _, has in
+          guard has, Self.showCopiesFirst, demo else { return }
+          Self.showCopiesFirst = false
+          DispatchQueue.main.async { proxy.scrollTo(Self.copiesAnchor, anchor: .top) }
+        }
+    }
+  }
+
+  private func form(_ page: BackupPage) -> some View {
     Form {
       if !model.loaded {
         Section { HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(SecretsBadge.quietText) } }
@@ -61,11 +78,15 @@ public struct BackupsSettings: View {
         Section("Where backups go") {
           if let d = page.destination { place(d) }
           row(page.mainCopy)
-          row(page.secondCopy)
+          // A server with copies lists them below; an older one says its second copy here.
+          if page.copies == nil { row(page.secondCopy) }
           if let change = page.changeDestination {
             Button(change) { destination = DestinationOpen() }
           }
         }
+        // (The captures scroll here: the Copies follow, under their header.)
+        .id(Self.copiesAnchor)
+        if let copies = page.copies { copiesSection(copies, add: page.addCopy) }
         if let b = page.backUpNow { backUpNow(b) }
         if let k = page.key { key(k) }
       }
@@ -92,6 +113,9 @@ public struct BackupsSettings: View {
         guard !Task.isCancelled else { return }
         await model.load()
       }
+    }
+    .sheet(item: $copySheet, onDismiss: { Task { await model.load() } }) { s in
+      if let connections { MoreSheetContent(sheet: s, model: connections) { copySheet = nil } }
     }
     .sheet(isPresented: $keyOpen, onDismiss: { Task { await model.load() } }) {
       KeyPanel(spec: .backup, backend: model.backend, demo: demo) { keyOpen = false }
@@ -138,6 +162,74 @@ public struct BackupsSettings: View {
       }
     } label: {
       Text(l.title)
+    }
+  }
+
+  /// Copies: one row per copy of the backup (his add-ons), each opening its add-on's sheet, and "Add a Copy" with its
+  /// places, which proposes one and opens its approval sheet. feature: settings.backups
+  @ViewBuilder private func copiesSection(_ copies: [BackupPage.CopyRow], add: [CopyKind]?) -> some View {
+    Section {
+      ForEach(copies) { r in
+        Button { open(.connector(r.id)) } label: {
+          HStack(alignment: .center, spacing: 8) {
+            row(r.line).frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).accessibilityHidden(true)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("Opens its add-on"))
+      }
+      if copies.isEmpty {
+        Text("No copies yet.").foregroundStyle(SecretsBadge.quietText)
+      }
+      if let add {
+        HStack(spacing: 10) {
+          Menu("Add a Copy…") {
+            ForEach(add) { k in Button(k.title) { addCopy(k) } }
+          }
+          // A button like the page's others (Back up now), not a pop-up.
+          .menuStyle(.button)
+          .menuIndicator(.hidden)
+          .fixedSize()
+          .disabled(model.adding)
+          if model.adding { ProgressView().controlSize(.small) }
+        }
+      }
+      if let e = model.addProblem {
+        Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+      }
+    } header: {
+      Text("Copies")
+    } footer: {
+      Text("Each copy is one of your add-ons: after every nightly backup it copies the encrypted backup to a place of yours, such as Dropbox.")
+        .foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  /// Connections' model, read now: the sheets it draws need the add-on's row.
+  private func connectionsModel() async -> ConnectionsModel {
+    let m = connections ?? ConnectionsModel(backend: model.backend)
+    connections = m
+    await m.load()
+    return m
+  }
+
+  private func open(_ s: MoreSheet) {
+    Task {
+      _ = await connectionsModel()
+      copySheet = s
+    }
+  }
+
+  private func addCopy(_ k: CopyKind) {
+    Task {
+      let m = await connectionsModel()
+      let taken = Set(m.list?.more?.connectors.map(\.id) ?? [])
+      if let id = await model.addCopy(k, taken: taken) {
+        await m.load()
+        copySheet = .proposal(id)
+      }
     }
   }
 

@@ -43,6 +43,9 @@ struct PhoneRoot: View {
     case "connections-addon": ConnectionFocus.shared.id = "my-slack-backup"
     case "connections-addon-failed": ConnectionFocus.shared.id = "my-bank-mail"
     case "connections-addon-proposal": ConnectionFocus.shared.id = "p00000000000000a1"
+    // The copies of his backup (feature: settings.backups): Dropbox on, Google Drive waiting for its sign-in.
+    case "connections-addon-copy": ConnectionFocus.shared.id = "my-copy-dropbox"
+    case "connections-addon-copy-signin": ConnectionFocus.shared.id = "my-copy-drive"
     default: break
     }
     // The captures' Secrets (feature: settings.secrets): "secrets" its list, "secrets-<page>" a page, "secrets-key" API
@@ -192,6 +195,7 @@ struct PhoneRoot: View {
         BackupsSettings.openKeyFirst = screen == "backups-key"
         // "backups-dest-<picture>": Change where backups go open, filled in (BackupDestinationFlow.pictures).
         BackupsSettings.openDestinationFirst = screen.hasPrefix("backups-dest-") ? String(screen.dropFirst("backups-dest-".count)) : nil
+        BackupsSettings.showCopiesFirst = screen == "backups-copies"
         menuPath.append(SettingsPage.backups)
       }
       if let screen = PhoneLaunch.current.screen, screen == "updates" || screen == "updates-dev" {

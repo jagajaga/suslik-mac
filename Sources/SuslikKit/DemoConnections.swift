@@ -70,6 +70,8 @@ public struct DemoConnections: Sendable {
   var google = DemoGoogleSetup()
   /// Settings ▸ Backups (DemoBackups.swift): the summary and Back up now.
   var backups = DemoBackups()
+  /// The copies of the backup (DemoBackupCopies.swift): in the summary, their routes, and their add-on rows in `more`.
+  var copies = DemoCopies()
   /// The switch running now and when it is over.
   var busy: (id: String, message: String, at: TimeInterval, until: TimeInterval)?
 
@@ -140,6 +142,8 @@ public struct DemoConnections: Sendable {
     let t = now.timeIntervalSince1970
     settle(t)
     more.settle(t)
+    copies.settle(t)
+    more.sync(copies)
     let rest = Array(path.split(separator: "/").map(String.init).dropFirst(3))   // api v1 connect …
     let b = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     if let d = try googleDriveRoute(method, rest, query: query) { return json(d) }
@@ -154,6 +158,11 @@ public struct DemoConnections: Sendable {
     }
     if rest.count == 2, rest[0] == "google", let d = try googleSetupRoute(method, rest[1], missing, t) { return d }
     if method == "POST", rest == ["backup", "now"] { return json(try backups.backUpNow(t)) }
+    if rest.count > 2, rest[0] == "backup", rest[1] == "copies" {
+      let r = try copies.handle(method, Array(rest.dropFirst(2)), body: b, now: t)
+      more.sync(copies)
+      return json(r)
+    }
     if method == "POST", rest.count == 2, rest[1] == "restart" { return json(try more.restart(rest[0])) }
     switch (method, rest.count, rest.first) {
     case ("GET", 0, _): return json(list(missing, t))
@@ -304,7 +313,10 @@ public struct DemoConnections: Sendable {
     if more.on { out["more"] = more.list(missing) }
     if ext.on {
       out.merge(ext.overview(missing)) { _, b in b }
-      out["backup"] = backups.summary(t)
+      var b = backups.summary(t)
+      // The copies' section: a server with the page's fields only (an older one sends none).
+      if backups.state != .oldServer { b.merge(copies.summary(t)) { _, c in c } }
+      out["backup"] = b
     }
     return out
   }

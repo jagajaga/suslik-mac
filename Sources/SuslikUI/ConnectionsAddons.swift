@@ -55,7 +55,7 @@ struct AddonRow: View {
         Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : SecretsBadge.quietText)
           .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("addon \(c.id) detail")
       }
-      if let setup = c.addon?.setup {
+      if let setup = c.addon?.setup, setup != c.detail {
         Text(PlainText.flow(setup)).font(.callout).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("addon \(c.id) setup")
       }
@@ -93,25 +93,41 @@ struct AddonDetails: View {
   @Environment(\.askSuslik) private var askSuslik
   @State private var rollingBack = false
   @State private var removing = false
+  /// A copy of his backup (the `backup-copy` recipe): its setup, from its `Copy` (BackupCopies.swift).
+  @State private var copy: CopySetup?
 
   private var c: MoreConnector { connector }
 
   var body: some View {
-    let b = AddonRow.badge(c)
-    let busy = changes.working || model.working.contains(ConnectionsModel.moreKey(c.id))
+    let b = copy?.copy.map { CopyPart.badge($0) }.map { (text: $0.text, tone: CopySetupPart.tone($0.tone)) } ?? AddonRow.badge(c)
+    let busy = changes.working || model.working.contains(ConnectionsModel.moreKey(c.id)) || copy?.working != nil
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       SecretsBadge(text: b.text, tone: b.tone, probe: "addon badge")
       if busy { ProgressView().controlSize(.small) }
     }
-    if Self.showsDetail(c, addon) {
-      Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
-        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("addon detail")
+    .task(id: c.id) {
+      guard c.isBackupCopy, copy == nil else { return }
+      let s = CopySetup(id: c.id, copy: model.list?.backupCopy(c.id), backend: model.backend, connections: model, changes: changes,
+                        demo: model.backend is DemoBackend)
+      copy = s
+      await s.load()
     }
-    if let setup = addon.setup {
-      Text(PlainText.flow(setup)).font(.callout).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true)
-        .contrastProbe("addon setup")
+    .onChange(of: model.list?.backupCopy(c.id)) { _, new in copy?.update(new) }
+    .onDisappear { copy?.close() }
+    if let copy {
+      // A copy: its place, account, last copy and the step it is at, instead of the add-on's own lines.
+      CopySetupPart(setup: copy)
+    } else {
+      if Self.showsDetail(c, addon) {
+        Text(PlainText.flow(c.detail)).font(.callout).foregroundStyle(c.state == .failed ? SecretsBadge.badText : Color.primary)
+          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("addon detail")
+      }
+      if let setup = addon.setup, setup != c.detail {
+        Text(PlainText.flow(setup)).font(.callout).foregroundStyle(SecretsBadge.warnText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("addon setup")
+      }
+      AddonFacts(parts: Self.runs(c, addon), probe: "addon runs", failing: addon.lastRun?.ok == false ? [String(localized: "Last run")] : [])
     }
-    AddonFacts(parts: Self.runs(c, addon), probe: "addon runs", failing: addon.lastRun?.ok == false ? [String(localized: "Last run")] : [])
     Divider()
     AddonFacts(parts: [(String(localized: "Reads"), addon.reads), (String(localized: "Writes"), addon.writes),
                        (String(localized: "When"), addon.schedule.isEmpty ? [] : [addon.schedule]), (String(localized: "Can reach"), addon.reach),
@@ -128,8 +144,11 @@ struct AddonDetails: View {
       .confirmationDialog(Text("Remove \(c.title)?"), isPresented: $removing) {
         Button("Remove", role: .destructive) { send(ConnectorChanges.remove(c), close: true) }
       } message: {
-        Text(addon.folder.map { String(localized: "The notes it wrote stay in your vault (\($0)).") } ?? String(localized: "The notes it wrote stay in your vault."))
+        Text(Self.removeNote(c, addon, copy: copy?.copy))
       }
+    if let note = copy?.copy.map({ CopyPart.removeNote($0.title) }) {
+      Text(note).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("copy remove note")
+    }
     if askSuslik == nil {
       Text("To change it, tell Suslik in a chat what to change.").font(.caption).foregroundStyle(SecretsBadge.quietText)
         .fixedSize(horizontal: false, vertical: true).contrastProbe("addon change hint")
@@ -156,7 +175,16 @@ struct AddonDetails: View {
   }
 
   @ViewBuilder private var first: some View {
-    if c.paused {
+    if let copy, let k = copy.copy {
+      // A copy: Pause is signed (it lowers protection), Resume is not; never the add-on's own switch.
+      if k.can("resume") {
+        Button("Resume") { Task { await copy.resume() } }
+      } else if k.can("pause") {
+        Button("Pause…") { Task { await copy.pause() } }
+      }
+    } else if c.isBackupCopy {
+      EmptyView()
+    } else if c.paused {
       Button("Resume…") { send(ConnectorChanges.resume(c), close: false) }
     } else {
       Button("Pause") { Task { await model.switchOff(c.id) } }
@@ -183,6 +211,12 @@ struct AddonDetails: View {
         if close { finish() }
       }
     }
+  }
+
+  /// What Remove's question says stays: a copy's place keeps what is in it; an add-on's notes stay in the vault.
+  static func removeNote(_ c: MoreConnector, _ a: Addon, copy: BackupCopy?) -> String {
+    if let copy { return CopyPart.removeNote(copy.title) }
+    return a.folder.map { String(localized: "The notes it wrote stay in your vault (\($0)).") } ?? String(localized: "The notes it wrote stay in your vault.")
   }
 
   /// What "Change in Chat" starts the new chat with.
@@ -298,5 +332,117 @@ struct AddonCheck: View {
 
   private func line(_ s: String) -> some View {
     Text(s).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("addon check")
+  }
+}
+
+/// A copy of his backup on its add-on's sheet (the `backup-copy` recipe): where it goes, the account, the last copy, the
+/// step it is at (sign in, the check, Turn On, Copy Now) and its sentence. Signing in opens the page only once this
+/// device listens for its answer (CopySetup); the Mac may paste the address instead, the iPhone can't.
+struct CopySetupPart: View {
+  let setup: CopySetup
+  @State private var browser = SignInBrowser()
+  @State private var pasting = false
+  /// The address he pastes (it holds the sign-in's code): secure, sent once and emptied, emptied with the sheet.
+  @State private var pasted = ""
+
+  var body: some View {
+    if let c = setup.copy, let p = setup.part(canPaste: Platform.canPasteSignIn) {
+      AddonFacts(parts: Self.facts(p), probe: "copy", failing: c.state == .failed ? [String(localized: "Last copy")] : [])
+        // What he pasted does not outlive the sheet, nor does the iPhone's sign-in window.
+        .onDisappear { pasted = ""; pasting = false; browser.close() }
+      if p.progress {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text(PlainText.flow(p.detail)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("copy progress")
+        }
+      } else if !p.detail.isEmpty {
+        Text(PlainText.flow(p.detail)).font(.callout).foregroundStyle(Self.color(p.tone)).fixedSize(horizontal: false, vertical: true)
+          .textSelection(.enabled).contrastProbe("copy detail")
+      }
+      if let g = p.grant {
+        Text(PlainText.flow(g)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("copy grant")
+      }
+      if !p.actions.isEmpty {
+        HStack(spacing: 8) { ForEach(Array(p.actions.enumerated()), id: \.offset) { _, a in button(a, p) } }
+          .disabled(setup.working != nil)
+      }
+      if let why = p.copyNowWhy {
+        Text(why).font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("copy now why")
+      }
+      if let label = p.paste {
+        if pasting {
+          VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+              SecureField(text: $pasted, prompt: Text(verbatim: "http://localhost:53682/?…")) { Text(label) }.textFieldStyle(.roundedBorder)
+              Button("Send") { sendPasted() }.disabled(pasted.trimmingCharacters(in: .whitespaces).isEmpty || setup.working != nil)
+            }
+          }
+        } else {
+          Button("Didn't come back? Paste the address your browser shows") { pasting = true }.buttonStyle(.borderless).font(.callout)
+        }
+      }
+      if let n = setup.note {
+        Text(n).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("copy note")
+      }
+      if let e = setup.problem {
+        Text(PlainText.flow(e)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          .contrastProbe("copy problem")
+      }
+    }
+  }
+
+  @ViewBuilder private func button(_ a: CopyPart.Action, _ p: CopyPart) -> some View {
+    switch a {
+    case .signIn(let title):
+      Button(title) { signIn() }.buttonStyle(.borderedProminent)
+    case .cancelSignIn:
+      Button("Cancel Sign-In") { Task { await setup.cancelSignIn() } }
+    case .turnOn:
+      Button("Turn On…") { Task { await setup.turnOn() } }.buttonStyle(.borderedProminent)
+    case .copyNow:
+      Button("Copy Now") { Task { await setup.copyNow() } }.disabled(p.copyNowWhy != nil)
+    }
+  }
+
+  private func signIn() {
+    pasting = false
+    let b = browser
+    Task {
+      await setup.signIn(open: { url in b.open(url) { Task { await setup.browserClosed() } } }, caught: { b.close() })
+    }
+  }
+
+  private func sendPasted() {
+    let v = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+    pasted = ""
+    pasting = false
+    Task { await setup.send(v) }
+  }
+
+  /// Place, account and last copy, each under its name.
+  static func facts(_ p: CopyPart) -> [(String, [String])] {
+    [(String(localized: "Place"), [p.place].filter { !$0.isEmpty }), (String(localized: "Account"), p.account.map { [$0] } ?? []),
+     (String(localized: "Last copy"), p.lastCopy.map { [$0] } ?? [])]
+  }
+
+  static func tone(_ t: CopyPart.Tone) -> SecretsBadge.Tone {
+    switch t {
+    case .plain: .good
+    case .quiet: .off
+    case .warn: .warn
+    case .bad: .bad
+    }
+  }
+
+  static func color(_ t: CopyPart.Tone) -> Color {
+    switch t {
+    case .plain: Color.primary
+    case .quiet: SecretsBadge.quietText
+    case .warn: SecretsBadge.warnText
+    case .bad: SecretsBadge.badText
+    }
   }
 }
