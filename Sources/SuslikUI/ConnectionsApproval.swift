@@ -18,7 +18,7 @@ public struct ConnectorApprovalSheet: View {
   @State private var rejecting = false
 
   /// What is open under the summary.
-  enum Shown: Hashable { case definition, script }
+  enum Shown: Hashable { case definition, script, code, samples }
 
   public init(id: String, model: ConnectionsModel, close: @escaping () -> Void) {
     let demo = model.backend is DemoBackend
@@ -40,8 +40,10 @@ public struct ConnectorApprovalSheet: View {
   private var title: String { flow.proposal?.title ?? pending?.title ?? flow.id }
 
   public var body: some View {
+    let addon = flow.proposal?.addon != nil || pending?.addon == true
     SecretsSheet(title: setUp ? String(localized: "Set Up This Mac")
-                   : pending?.state == .update ? String(localized: "Approve the Update to \(title)?") : String(localized: "Approve the \(title) Connector?"),
+                   : pending?.state == .update ? String(localized: "Approve the Update to \(title)?")
+                   : addon ? Self.addonTitle(title) : String(localized: "Approve the \(title) Connector?"),
                  width: 540, action: setUp ? String(localized: "Set Up") : String(localized: "Approve"),
                  canAct: setUp ? macCode.filter(\.isNumber).count == 6 && !flow.changes.working : flow.canApprove(token: token.value),
                  act: setUp ? setUpMac : approve, close: finish,
@@ -49,6 +51,11 @@ public struct ConnectorApprovalSheet: View {
       if setUp {
         MacSetUpStep(intro: String(localized: "Approving a connector changes your server, which only a Mac you set up can do. Set this one up once: type the 6-digit code from your authenticator app."),
                      code: $macCode, working: flow.changes.working, problem: flow.changes.problem.map(Self.words))
+      } else if let p = flow.proposal, let a = p.addon {
+        // feature: connect.list
+        // An add-on (ConnectionsAddons.swift): what it would do, then what the server checked; Approve only once it passed.
+        addonPart(p, a)
+        working
       } else if let p = flow.proposal {
         Text(pending?.state == .update
              ? String(localized: "Suslik proposed a change to this connector. The version running now stays until you approve this one.")
@@ -74,17 +81,7 @@ public struct ConnectorApprovalSheet: View {
             .frame(height: 180)
           }
         }
-        if flow.changes.working || flow.rejecting {
-          HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            Text(flow.rejecting ? String(localized: "Rejecting…") : String(localized: "Approving…")).foregroundStyle(SecretsBadge.quietText)
-          }
-          .font(.callout)
-        }
-        if let e = flow.changes.problem ?? flow.rejectProblem.map(ConnectorChanges.Problem.refused) {
-          Text(Self.words(e)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            .contrastProbe("approval problem")
-        }
+        working
       } else if let e = flow.loadProblem {
         Text(e).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).contrastProbe("approval load problem")
       } else {
@@ -92,6 +89,8 @@ public struct ConnectorApprovalSheet: View {
       }
     }
     .task { if flow.proposal == nil { await flow.load() } }
+    // An add-on still being checked: read again every few seconds until the server says how it went.
+    .task(id: flow.proposal?.addon?.checking) { if flow.proposal?.addon?.checking == true { await flow.watchProof() } }
     .confirmationDialog(Text("Reject \(title)?"), isPresented: $rejecting) {
       Button("Reject", role: .destructive) { Task { if await flow.reject() { finish() } } }
     } message: {
@@ -99,6 +98,87 @@ public struct ConnectorApprovalSheet: View {
     }
     // The token (and a change waiting for this Mac to be set up) does not outlive the sheet.
     .onDisappear { token.clear(); macCode = ""; flow.changes.close() }
+  }
+
+  /// An add-on's title: its name on the Mac; on the iPhone, whose bar cut "Approve the G…", without it (the first line
+  /// names it).
+  static func addonTitle(_ title: String) -> String {
+    #if os(iOS)
+    String(localized: "Approve Add-on")
+    #else
+    String(localized: "Approve the \(title) Add-on?")
+    #endif
+  }
+
+  /// Approving or rejecting under way, and what refused it.
+  @ViewBuilder private var working: some View {
+    if flow.changes.working || flow.rejecting {
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text(flow.rejecting ? String(localized: "Rejecting…") : String(localized: "Approving…")).foregroundStyle(SecretsBadge.quietText)
+      }
+      .font(.callout)
+    }
+    if let e = flow.changes.problem ?? flow.rejectProblem.map(ConnectorChanges.Problem.refused) {
+      Text(Self.words(e)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        .contrastProbe("approval problem")
+    }
+  }
+
+  /// An add-on's sheet: what changes (an update), what it reads, writes, when it runs, what it can reach and hold, the
+  /// token it needs, what it can't do, what the server checked, then its code and the sample data its trial used.
+  @ViewBuilder private func addonPart(_ p: ConnectorProposal, _ a: AddonReview) -> some View {
+    Text(pending?.state == .update
+         ? String(localized: "Suslik changed this add-on. The version running now stays until you approve this one.")
+         : String(localized: "Suslik wrote the add-on “\(p.title)” in a chat. Nothing of it runs until you approve it."))
+      .fixedSize(horizontal: false, vertical: true).contrastProbe("approval intro")
+    AddonFacts(parts: [(String(localized: "What changes"), a.changes), (String(localized: "Reads"), a.reads), (String(localized: "Writes"), a.writes),
+                       (String(localized: "When"), a.when.isEmpty ? [] : [a.when]), (String(localized: "Can reach"), a.reach),
+                       (String(localized: "Keys"), a.gets)], probe: "approval addon")
+    if let f = p.tokenField { tokenField(f) }
+    Text(a.cant.isEmpty ? AddonFacts.sealedOff : a.cant).font(.callout).foregroundStyle(SecretsBadge.quietText)
+      .fixedSize(horizontal: false, vertical: true).contrastProbe("approval cant")
+    if a.recipe == nil || a.proof != nil { Divider() }
+    AddonCheck(review: a)
+    let code = a.codeChanges ?? a.code
+    if code != nil || !a.samples.isEmpty {
+      HStack(spacing: 8) {
+        if code != nil {
+          Button(shown == .code ? String(localized: "Hide Code") : a.codeChanges != nil ? String(localized: "View Code Changes") : String(localized: "View Code")) {
+            shown = shown == .code ? nil : .code
+          }
+        }
+        if !a.samples.isEmpty {
+          Button(shown == .samples ? String(localized: "Hide Sample Data") : String(localized: "View Sample Data")) { shown = shown == .samples ? nil : .samples }
+        }
+        Spacer()
+      }
+      if shown == .code, let code {
+        GroupBox {
+          ScrollView([.vertical, .horizontal]) {
+            Group {
+              if a.codeChanges != nil { Text(DiffSheet.colored(code)) } else { Text(verbatim: code) }
+            }
+            .font(.caption.monospaced()).textSelection(.enabled).fixedSize().padding(4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .frame(height: 220)
+        }
+      } else if shown == .samples {
+        GroupBox {
+          ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+              ForEach(a.samples, id: \.name) { sample in
+                Text(verbatim: sample.name).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
+                Text(verbatim: sample.text).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(4)
+          }
+          .frame(height: 180)
+        }
+      }
+    }
   }
 
   /// The token its sign-in needs: typed here, never in the chat.

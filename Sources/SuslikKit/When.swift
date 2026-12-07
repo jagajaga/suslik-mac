@@ -107,6 +107,28 @@ public enum When {
       : d.formatted(s.year().month(.abbreviated).day().hour().minute())
   }
 
+  /// A schedule on some weekdays at one time of day: "Every Monday at 08:00", "Mon and Fri at 08:00". [days] are
+  /// Monday-first indexes (0 Monday … 6 Sunday); [at] is one of its moments, whose time of day is said.
+  public static func weekly(days: [Int], at: Date, calendar: Calendar = .autoupdatingCurrent,
+                            locale: Locale = .autoupdatingCurrent) -> String {
+    var cal = calendar
+    cal.locale = locale
+    let t = time(at, calendar: calendar, locale: locale)
+    // weekdaySymbols start on Sunday; the schedule's days on Monday
+    let names = days.sorted().map { (($0 + 1) % 7, $0) }
+    if names.count == 1 { return String(localized: "Every \(cal.weekdaySymbols[names[0].0]) at \(t)") }
+    let list = names.map { cal.shortWeekdaySymbols[$0.0] }.formatted(.list(type: .and).locale(locale))
+    return String(localized: "\(list) at \(t)")
+  }
+
+  /// When something runs next: "03:00" when it is within a day, else "Mon 08:00".
+  public static func upcoming(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                              locale: Locale = .autoupdatingCurrent) -> String {
+    let t = time(d, calendar: calendar, locale: locale)
+    if d.timeIntervalSince(now) < 86_400 { return t }
+    return "\(d.formatted(style(calendar, locale).weekday(.abbreviated))) \(t)"
+  }
+
   /// "Today, 14:05", "Yesterday, 09:12", "12 Nov, 18:40", "3 Mar 2025, 18:40" (the year only when it is another one).
   public static func dayAndTime(_ d: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
                                 locale: Locale = .autoupdatingCurrent) -> String {

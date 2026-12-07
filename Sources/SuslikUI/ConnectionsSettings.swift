@@ -51,11 +51,26 @@ public struct ConnectionsSettings: View {
       linked = .connector(id)
       return
     }
+    // A proposal waiting for his approval (an add-on's, from the captures): its approval sheet.
+    if let id, model.list?.more?.proposal(id) != nil {
+      ConnectionFocus.shared.id = nil
+      linked = .proposal(id)
+      return
+    }
+    // "Your Add-ons" (the captures): scrolled to.
+    if id == Self.addonsAnchor, model.list?.more?.hasAddons == true {
+      ConnectionFocus.shared.id = nil
+      DispatchQueue.main.async { withAnimation { proxy.scrollTo(Self.addonsAnchor, anchor: .top) } }
+      return
+    }
     let phones = id == Self.phonesAnchor && model.list?["whatsapp"]?.phones?.isEmpty == false
     guard let id, model.list?[id] != nil || phones else { return }
     ConnectionFocus.shared.id = nil
     DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: phones ? .top : .center) } }
   }
+
+  /// "Your Add-ons", for ConnectionFocus (the captures open the page there).
+  public static let addonsAnchor = "your-addons"
 
   /// WhatsApp's phones, for ConnectionFocus (the captures open the page there).
   public static let phonesAnchor = "whatsapp-phones"
@@ -96,6 +111,8 @@ public struct ConnectionsSettings: View {
         }
         // Slack, Garmin, his own MCP servers…: only from a server that has them (`more`).
         // An extensions-only server (no "more") still lists what is in use.
+        // His add-ons, apart from his connectors: only from a server that sends them (`addon`).
+        if let more = list.more, more.hasAddons { AddonsSection(model: model, more: more) }
         if list.more != nil || list.extensions != nil { MoreConnectorsSection(model: model, more: list.more ?? MoreConnections(connectors: [])) }
       } else if let p = model.loadProblem {
         HStack {

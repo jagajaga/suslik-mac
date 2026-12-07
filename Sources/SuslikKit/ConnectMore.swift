@@ -36,7 +36,8 @@ public struct MoreConnections: Hashable, Sendable {
   /// The ones he has done something with (connected, waiting for him, failed, his own, switched off, asking to sign
   /// in again): Settings ▸ Connections' "Your Connectors" lists these; the rest are in the catalog.
   public var touched: [MoreConnector] {
-    connectors.filter {
+    // His add-ons are listed apart ("Your add-ons").
+    connectors.filter { $0.addon == nil }.filter {
       $0.state == .connected || $0.state == .waiting || $0.state == .failed || !$0.accounts.isEmpty || $0.source == .custom || $0.needsSignin
         || $0.on == false
     }
@@ -44,8 +45,8 @@ public struct MoreConnections: Hashable, Sendable {
 
   /// The catalog's connectors (everyone's), as the server orders them; his own are apart.
   public var catalog: [MoreConnector] { connectors.filter { $0.source != .custom } }
-  /// His own connectors (approved custom definitions).
-  public var own: [MoreConnector] { connectors.filter { $0.source == .custom } }
+  /// His own connectors (approved custom definitions); his add-ons are apart.
+  public var own: [MoreConnector] { connectors.filter { $0.source == .custom && $0.addon == nil } }
   /// A proposal waiting for him, by id.
   public func proposal(_ id: String) -> ConnectorProposal.Pending? { proposals.first { $0.id == id } }
 }
@@ -227,6 +228,8 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
   public var restartable: Bool
   /// One of his own modules: its resources, what was done to it and the fixes waiting for him (nil: nothing to show).
   public var care: ModuleCare?
+  /// One of his add-ons (ConnectAddons.swift); nil for anything else, and from an older server.
+  public var addon: Addon?
   /// Its switches, drawn on/off in its sheet.
   public var switches: [Setting] { settings.filter(\.isSwitch) }
 
@@ -234,14 +237,14 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
               accounts: [Account] = [], multiple: Bool = false, fields: [Field] = [], steps: [String] = [], link: Link? = nil,
               needsKeys: [Connection.NeededKey] = [], source: Source? = nil, auth: [Auth] = [], on: Bool? = nil, memory: Memory? = nil,
               lastRun: Run? = nil, needsSignin: Bool = false, summary: ConnectorSummary? = nil, digest: String = "",
-              settings: [Setting] = [], restartable: Bool = false, care: ModuleCare? = nil) {
+              settings: [Setting] = [], restartable: Bool = false, care: ModuleCare? = nil, addon: Addon? = nil) {
     let names = Dictionary(needsKeys.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     self.id = id; self.title = title; self.blurb = blurb; self.reads = reads; self.kind = kind; self.state = state
     self.detail = KeyNames.words(in: detail) { names[$0] ?? KeyNames.name(key: $0) }
     self.accounts = accounts; self.multiple = multiple; self.fields = fields; self.steps = steps; self.link = link; self.needsKeys = needsKeys
     self.source = source; self.auth = auth; self.on = on; self.memory = memory; self.lastRun = lastRun; self.needsSignin = needsSignin
     self.summary = summary; self.digest = digest; self.settings = settings; self.restartable = restartable
-    self.care = care
+    self.care = care; self.addon = addon
   }
 
   init?(_ j: J) {
@@ -263,7 +266,7 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
               memory: Memory(j["memory"]), lastRun: Run(j["lastRun"]), needsSignin: j["needsSignin"].bool ?? false,
               summary: ConnectorSummary(j["summary"]), digest: j["digest"].string,
               settings: j["settings"].array.compactMap(Setting.init), restartable: j["restartable"].bool ?? false,
-              care: ModuleCare(j["care"]).flatMap { $0.isEmpty ? nil : $0 })
+              care: ModuleCare(j["care"]).flatMap { $0.isEmpty ? nil : $0 }, addon: Addon(j["addon"]))
   }
 
   public static func parse(_ d: Data) throws -> MoreConnector {

@@ -50,7 +50,7 @@ enum ExtensionEnums {
 
 /// facets[]: what an extension has.
 public enum Facet: String, WireKind {
-  case fetch, adapter, runs, service, tools, upload, memory, backup, channel, skill, network, destination
+  case fetch, adapter, runs, service, tools, upload, memory, backup, channel, skill, network, destination, addon
   case unknown = ""
   public static let enumsKey = "facet"
 }

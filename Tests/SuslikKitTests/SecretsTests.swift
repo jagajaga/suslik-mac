@@ -120,7 +120,7 @@ final class ScriptedSecrets: SectionsBackend, @unchecked Sendable {
     #expect(SecretsOps.newNonce().range(of: "^[A-Za-z0-9_-]{24}$", options: .regularExpression) != nil)
     #expect(Set((0..<50).map { _ in SecretsOps.newNonce() }).count == 50)
     #expect(SecretsOps.unsigned == ["pay.off", "approval.deny", "selfadmin.lock"])
-    #expect(SecretsOps.all.count == 25 && SecretsOps.all.suffix(3) == ["backup.key.export", "backup.key.confirm", "backup.destination"])
+    #expect(SecretsOps.all.count == 26 && SecretsOps.all.suffix(3) == ["backup.key.export", "backup.key.confirm", "backup.destination"] && SecretsOps.all.contains("addon.rollback"))
   }
 }
 

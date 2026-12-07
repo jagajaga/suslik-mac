@@ -19,6 +19,8 @@ public enum SecretsOps {
                                      "approval.approve", "approval.always", "approval.deny", "selfadmin.lock", "selfadmin.unlock",
                                      // His own connectors (spec §5): approve a proposal, turn one on again, delete one.
                                      "connector.approve", "connector.on", "connector.delete",
+                                     // His add-ons: back to the version before the last update.
+                                     "addon.rollback",
                                      // Settings ▸ Backups: the backup key shown once to this device, then confirmed by typing groups of it.
                                      "backup.key.export", "backup.key.confirm",
                                      // Settings ▸ Backups: where backups go (the storage's secret key beside the payload).
