@@ -80,7 +80,7 @@ for d in $DEVICES; do
       case "$s" in memory|memory-details|memory-review-*) sleep 4;; esac
       # The Backups key sheet opens once the page has read the demo and its push has settled, then signs (no prompt in the demo).
       # So does Change where backups go ("backups-dest-<picture>"), sent first for the checking and refused pictures.
-      case "$s" in backups-key|backups-dest-*) sleep 3;; esac
+      case "$s" in backups-key|backups-dest-*|backups-copies) sleep 3;; esac
       # "push-delivered": the app allowed notifications quietly by itself; a reply's push as the server sends it
       # (fixed words, the ids, no text) arrives over the chat list.
       if [ "$s" = push-delivered ]; then

@@ -127,6 +127,11 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
+        // The title on up to two lines: a long one ("Copy of my backups in Google Drive") was cut on the iPhone SE.
+        ToolbarItem(placement: .principal) {
+          Text(title).font(monospacedTitle ? .headline.monospaced() : .headline).lineLimit(2).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+        }
         // At the bottom: the bar's top holds Close, the title and the action, and a small iPhone has no room for a
         // fourth (the guided Google setup's step titles were cut on the iPhone SE).
         if let back { ToolbarItem(placement: .bottomBar) { Button(back.0, action: back.1) } }

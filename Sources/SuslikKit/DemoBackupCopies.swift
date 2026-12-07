@@ -107,7 +107,7 @@ struct DemoCopies: Sendable {
 
   static func page(_ c: Copy) -> String {
     c.kind == "drive" ? "https://accounts.google.com/o/oauth2/auth?client_id=demo&state=demo-\(c.id)"
-      : "https://www.dropbox.com/oauth2/authorize?client_id=demo&state=demo-\(c.id)"
+      : "https://dropbox.example.com/oauth2/authorize?client_id=demo&state=demo-\(c.id)"
   }
 
   /// The add-on row's part a copy decides (scripts/backup_copies.py addon_view): its state, sentence and step to do.

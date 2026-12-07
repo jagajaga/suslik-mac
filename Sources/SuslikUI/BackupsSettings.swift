@@ -41,10 +41,13 @@ public struct BackupsSettings: View {
     let page = model.page
     ScrollViewReader { proxy in
       form(page)
-        .onChange(of: page.copies != nil) { _, has in
-          guard has, Self.showCopiesFirst, demo else { return }
+        // The captures: once the copies are in and the page's push has settled (a scroll asked for during it is
+        // dropped).
+        .task(id: page.copies != nil) {
+          guard page.copies != nil, Self.showCopiesFirst, demo else { return }
+          try? await Task.sleep(nanoseconds: 800_000_000)
           Self.showCopiesFirst = false
-          DispatchQueue.main.async { proxy.scrollTo(Self.copiesAnchor, anchor: .top) }
+          proxy.scrollTo(Self.copiesAnchor, anchor: .top)
         }
     }
   }
