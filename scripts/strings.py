@@ -18,6 +18,7 @@ EN_ONE = {
  "%lld calendars": "%lld calendar", "%lld contacts": "%lld contact", "%lld mails": "%lld mail",
  "Offline · updated %lld days ago": "Offline · updated %lld day ago",
  "%lld days behind": "%lld day behind",
+ "%lld versions behind": "%lld version behind", "%lld hours": "%lld hour",
  "%lld days ago": "%lld day ago",
  "Every %lld minutes": "Every %lld minute", "Every %lld hours": "Every %lld hour", "Every %lld days": "Every %lld day",
  "Every %lld seconds": "Every %lld second", "%lld times a day": "%lld time a day",

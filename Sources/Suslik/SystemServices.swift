@@ -197,7 +197,8 @@ enum DiagnosticsReporter {
     return Diagnostics(appVersionName: appVersion, appVersionCode: appBuild, model: macModel,
                        notificationsPermission: n.authorization == .authorized || n.authorization == .provisional,
                        notificationsEnabled: n.alertsOn, backgroundConnection: true,
-                       files: ["platform": .string("macOS"), "autoDownloadMode": .string(auto), "cacheBytes": .number(Double(cacheBytes))])
+                       files: ["platform": .string("macOS"), "autoDownloadMode": .string(auto), "cacheBytes": .number(Double(cacheBytes))],
+                       updates: Updates.shared.report)
   }
 
   /// The report as it would go now (Settings ▸ Advanced shows it).

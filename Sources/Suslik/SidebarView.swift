@@ -31,6 +31,14 @@ struct SidebarView: View {
 
   private var chats: some View {
     List(selection: $chosen) {
+      // feature: updates
+      // This Mac far behind its releases, or unable to install them: said above every list until it is fixed.
+      if let warning = UpdateWatch.shared.warning {
+        Section {
+          // Two buttons: a third (Settings ▸ Updates) cut "Install the Update" short in the list's narrowest width.
+          UpdateWarningBanner(warning: warning, install: { Updates.shared.installNow() }, download: UpdateHealth.macDownload)
+        }
+      }
       // feature: chats.folders.suggestions
       // The chat organiser above All Chats: its preview to review, then the last run's note with Undo.
       if place == .all, let card = store.organiserCard {
