@@ -793,6 +793,8 @@ public struct GraphHealth: Hashable, Sendable {
   public var registry: [String: Int]?
   /// people, ties, circles.
   public var network: [String: Int]?
+  /// What memory keeps as history: ended (facts whose end came), pastPlans (plans whose day passed); nil: an older server.
+  public var history: [String: Int]? = nil
   public var warnings: [Warning]
   public var cachedAt: String?
   public var stale: Bool
@@ -827,6 +829,7 @@ public struct GraphHealth: Hashable, Sendable {
     dates = j["dates"].object.compactMapValues(\.int)
     registry = j["registry"].exists ? j["registry"].object.compactMapValues(\.int) : nil
     network = j["network"].exists ? j["network"].object.compactMapValues(\.int) : nil
+    history = j["history"].exists ? j["history"].object.compactMapValues(\.int) : nil
     warnings = j["warnings"].array.compactMap { w in w["text"].str.map { Warning(level: w["level"].str ?? "info", source: w["source"].str, text: $0) } }
     cachedAt = j["cachedAt"].str
     stale = j["stale"].bool ?? false

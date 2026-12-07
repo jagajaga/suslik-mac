@@ -70,7 +70,7 @@ import Testing
     #expect(!needs.contains { $0.kind == "source" && setup?[$0.source ?? ""]?.state.feed == .behind })
     // the review kinds in this order; a pause he cannot act on, unnamed groups and housekeeping never
     #expect(needs.filter(\.isReview).map(\.kind) == ["duplicate", "junk_person", "bad_date"])
-    #expect(needs.first { $0.kind == "bad_date" }?.title == "3 facts with dates that look wrong")
+    #expect(needs.first { $0.kind == "bad_date" }?.title == "2 facts with dates that look wrong")
     #expect(!needs.contains { ["unnamed_group", "stray_namespace", "stale_source"].contains($0.kind) })
   }
 
@@ -118,7 +118,11 @@ import Testing
   @Test func detailsHaveFewExplainedNumbers() async throws {
     let (_, _, health, _) = try await Self.demo()
     let counts = MemoryHome.details(health).flatMap(\.counts)
-    #expect(counts.count == 7)
+    #expect(counts.count == 9)
+    // what is kept as history, said as such (never something to fix)
+    #expect(counts.contains { $0.title == "\(9_820.formatted()) facts that have ended" }
+              && counts.contains { $0.title == "\(1_240.formatted()) plans whose day has passed" },
+            "\(counts.map(\.title))")
     for c in counts {
       #expect(!c.about.isEmpty)
       for bad in Self.jargon { #expect(!(c.title + " " + c.about).localizedCaseInsensitiveContains(bad), "\(c.title)") }
@@ -128,7 +132,10 @@ import Testing
   @Test func aWrongDateSaysWhyInPlainWords() async throws {
     let (_, _, _, issues) = try await Self.demo()
     let dates = issues.items.filter { $0.kind == "bad_date" }
-    let far = try #require(dates.first { MemoryHome.cardTitle($0).contains("offsite") })
+    // a plan dated ahead is never asked about; an older server's such item still reads plainly
+    #expect(!dates.contains { MemoryHome.cardDetail($0).contains("more than a year from now") })
+    let far = GraphIssue(id: "bad_date:f", kind: "bad_date", severity: "low", title: "t", detail: "x; in Kick-off meeting",
+                         subject: .fact(uuid: "f", fact: "The team offsite", validAt: "2031-03-24", invalidAt: nil, place: nil))
     #expect(MemoryHome.cardDetail(far, now: Self.now, calendar: Self.calendar, locale: Self.en)
             == "This date looks wrong: it is dated 24 Mar 2031, more than a year from now.\nFrom Kick-off meeting")
     let ends = try #require(dates.first { MemoryHome.cardTitle($0).contains("boat") })

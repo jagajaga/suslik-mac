@@ -575,6 +575,7 @@ struct DemoGraphs {
       "registry": ["active": 612 - merged.count, "merged": 118 + merged.count,
                    "pendingQuestions": Self.duplicates.filter { !decided.contains(Self.pair($0.0, $0.1)) }.count],
       "network": ["people": 214, "ties": 688, "circles": Self.circles.count],
+      "history": ["ended": 9_820, "pastPlans": 1_240],
       "warnings": ([
         ["level": "warn", "source": "telegram", "text": "Telegram chats: 8 days behind (newest data \(telegramEnd), last import \(DemoSections.day(now)))"],
         ["level": "warn", "source": "groups", "text": "Telegram groups: 8 days behind (newest data \(telegramEnd), last import \(DemoSections.day(now)))"],
@@ -635,8 +636,9 @@ struct DemoGraphs {
     let soon = DemoSections.day(now.addingTimeInterval(12 * 86_400)), sooner = DemoSections.day(now.addingTimeInterval(3 * 86_400))
     for (uuid, fact, start, end, place) in [
       ("6a1f0c2e-7d3b-4e5f-9a10-2b3c4d5e6f01", "Jan and Anna rent the boat at the harbour for the weekend", soon, sooner as String?, "Weekend trip"),
-      ("6a1f0c2e-7d3b-4e5f-9a10-2b3c4d5e6f02", "The team offsite is planned for the last week of March", "2031-03-24", nil, "Kick-off meeting"),
-      ("6a1f0c2e-7d3b-4e5f-9a10-2b3c4d5e6f03", "Bea starts her new job in January", "2030-01-10", nil, "Bea"),
+      // only recent contradictions are asked about (a plan dated ahead is no error; an old one is history already)
+      ("6a1f0c2e-7d3b-4e5f-9a10-2b3c4d5e6f02", "The team offsite moved from Friday to Thursday",
+       DemoSections.day(now.addingTimeInterval(-5 * 86_400)), DemoSections.day(now.addingTimeInterval(-9 * 86_400)) as String?, "Kick-off meeting"),
     ] where !factsDone.contains(uuid) {
       let why = end != nil ? "it ends before it starts" : "it is dated more than a year ahead"
       let path = "/api/v1/graphs/facts/\(uuid)/"

@@ -22,7 +22,7 @@ import Testing
   @Test func aWrongDateOffersItsThreeAnswersOnItsOwnRoute() async throws {
     let issues = try await DemoBackend(wordDelay: 0).graphIssues()
     let dates = issues.items.filter { $0.kind == "bad_date" }
-    #expect(dates.count == 3)
+    #expect(dates.count == 2)
     for d in dates {
       #expect(MemoryHome.primary(d).map(\.kind) == ["fix_date", "remove", "fine"])
       #expect(MemoryHome.primary(d).map(GraphText.action) == ["Fix Date…", "Remove…", "Keep as Is"])
@@ -30,7 +30,7 @@ import Testing
       for a in MemoryHome.primary(d) { #expect(GraphIssue.Action.factPath(a.path ?? "")) }
     }
     // Fix Date posts the day picked; nothing but the fact routes and the people routes is ever posted to.
-    let fix = try PendingGraphFix(MemoryHome.primary(dates[1])[0], issue: dates[1].id, input: "2030-03-24")
+    let fix = try PendingGraphFix(MemoryHome.primary(dates[0])[0], issue: dates[0].id, input: "2030-03-24")
     #expect(fix.body == ["date": "2030-03-24"])
     #expect(!GraphIssue.Action.allowed("/api/v1/graphs/facts/../../x/remove"))
     #expect(!GraphIssue.Action.allowed("/api/v1/graphs/facts/6a1f0c2e-7d3b/delete-all"))
