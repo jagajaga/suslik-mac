@@ -106,6 +106,7 @@ enum SetupText {
     case "install": String(localized: "Install")
     case "database": String(localized: "Database")
     case "assistant": String(localized: "Assistant")
+    case "backups": String(localized: "First backup")
     case "suslik": String(localized: "Suslik server")
     default: String(localized: "A setup step")
     }

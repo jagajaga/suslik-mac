@@ -42,7 +42,8 @@ struct PhoneRoot: View {
     // build with what changed day by day (the page is opened by the task below, once the demo is in that state).
     let updates = screen == "updates" || screen == "updates-dev"
     // The captures' Settings ▸ Backups (feature: settings.backups): "backups-<state>" the page in a demo state
-    // (DemoBackupState), "backups-key" with the key sheet open on the demo's invented key.
+    // (DemoBackupState), "backups-key" with the key sheet open on the demo's invented key, "backups-dest-<picture>" with
+    // Change where backups go open.
     let backups = screen.hasPrefix("backups")
     let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
@@ -179,6 +180,8 @@ struct PhoneRoot: View {
         let state = screen == "backups-key" ? DemoBackupState.keyNotConfirmed : DemoBackupState(rawValue: String(screen.dropFirst("backups-".count))) ?? .working
         await (store.backend as? DemoBackend)?.demoBackups(state)
         BackupsSettings.openKeyFirst = screen == "backups-key"
+        // "backups-dest-<picture>": Change where backups go open, filled in (BackupDestinationFlow.pictures).
+        BackupsSettings.openDestinationFirst = screen.hasPrefix("backups-dest-") ? String(screen.dropFirst("backups-dest-".count)) : nil
         menuPath.append(SettingsPage.backups)
       }
       if let screen = PhoneLaunch.current.screen, screen == "updates" || screen == "updates-dev" {

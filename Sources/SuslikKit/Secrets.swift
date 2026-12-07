@@ -20,7 +20,9 @@ public enum SecretsOps {
                                      // His own connectors (spec §5): approve a proposal, turn one on again, delete one.
                                      "connector.approve", "connector.on", "connector.delete",
                                      // Settings ▸ Backups: the backup key shown once to this device, then confirmed by typing groups of it.
-                                     "backup.key.export", "backup.key.confirm"]
+                                     "backup.key.export", "backup.key.confirm",
+                                     // Settings ▸ Backups: where backups go (the storage's secret key beside the payload).
+                                     "backup.destination"]
 
   public static func needsSignature(_ op: String) -> Bool { !unsigned.contains(op) }
 

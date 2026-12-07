@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Observation
 
@@ -200,7 +199,7 @@ public final class ConnectorChanges {
     // bytes). Without a token, neither goes.
     var token: String?
     if let secret, !secret.isEmpty {
-      args["secretHash"] = SHA256.hash(data: Data(secret.utf8)).map { String(format: "%02x", $0) }.joined()
+      args["secretHash"] = SecretChange.hash(secret)
       token = secret
     }
     return SecretChange("connector.approve", args, reason: String(localized: "approve the connector \(p.title)"), secret: token)

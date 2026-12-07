@@ -53,6 +53,8 @@ public struct DemoSecrets: @unchecked Sendable {
   var connectorChange: (id: String, op: String, args: [String: Any], secret: String?)?
   /// A backup key change just taken, for the demo's backups to apply (DemoBackups.swift): its id, op and the groups typed.
   var keyChange: (id: String, op: String, secret: String?)?
+  /// Where backups go, just taken, for the demo's backups to check (DemoBackups.swift): its id, args and secret key.
+  var destinationChange: (id: String, args: [String: Any], secret: String)?
   var moduleKeys: Set<String> = []
 
   init(now: TimeInterval = Date().timeIntervalSince1970) {
@@ -264,15 +266,17 @@ public struct DemoSecrets: @unchecked Sendable {
     }
     // A token travels beside the signed payload and is named inside it only by its SHA-256 (docs/API.md "Changing").
     let secret = b["secret"] as? String
-    if op == "connector.approve" {
+    if op == "connector.approve" || op == "backup.destination" {
+      // Where backups go always brings its secret key; a connector only when it needs a token.
       let hash = args["secretHash"] as? String
-      let bad = args["secret"] != nil || (secret == nil) != (hash == nil) || secret.map { s in SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() != hash } == true
-      if bad { throw err(400, "bad_secret", "The token does not match the hash that was signed") }
+      let bad = args["secret"] != nil || (secret == nil) != (hash == nil) || (op == "backup.destination" && secret == nil)
+        || secret.map { s in SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() != hash } == true
+      if bad { throw err(400, "bad_secret", "The secret does not match the hash that was signed") }
     } else if op == "backup.key.export" || op == "backup.key.confirm" {
       // No arguments; the groups typed back come beside the payload (confirm only).
       guard args.isEmpty, (op == "backup.key.confirm") == (secret != nil) else { throw err(400, "bad_request", "The backup key's changes have no arguments") }
     } else if secret != nil {
-      throw err(400, "bad_secret", "Only a connector's approval carries a token")
+      throw err(400, "bad_secret", "Only a connector's approval and where backups go carry a secret")
     }
     guard !nonces.contains(nonce), changes[id] == nil else { throw err(409, "replayed", "This confirmation was used already") }
     nonces.insert(nonce)
@@ -323,6 +327,11 @@ public struct DemoSecrets: @unchecked Sendable {
       // Applied by the demo's backups (DemoBackups.swift), which answer with the key or the refusal.
       keyChange = (id, op, secret)
       return done(true, "Done.")
+    case "backup.destination":
+      // Checked by the demo's backups (DemoBackups.swift): a test file written, read and deleted, then the answer.
+      destinationChange = (id, args, secret ?? "")
+      changes[id] = ["id": id, "state": "waiting"]
+      return ["id": id, "state": "waiting"]
     case "connector.approve", "connector.on", "connector.delete":
       // Applied by the demo's connectors (DemoMore.apply), which may still refuse it (an old digest).
       connectorChange = (id, op, args, b["secret"] as? String)
@@ -449,6 +458,7 @@ public struct DemoSecrets: @unchecked Sendable {
 extension DemoBackend {
   func secretsData(_ method: String, _ path: String, body: Data?) throws -> Data {
     account.secrets.moduleKeys = account.connect.moduleKeys
+    settleBackupDestination(now: Date().timeIntervalSince1970)
     var out = try account.secrets.handle(method, path, body: body, device: DemoSecrets.deviceId, deviceName: "Mac · Alex's MacBook Pro", now: Date())
     if let c = account.secrets.connectorChange {
       account.secrets.connectorChange = nil
@@ -467,6 +477,7 @@ extension DemoBackend {
       }
     }
     out = applyBackupKeyChange(out)
+    out = checkBackupDestination(out, now: Date().timeIntervalSince1970)
     if let c = account.secrets.googleClient {
       account.secrets.googleClient = nil
       account.connect.google.path = c.path
