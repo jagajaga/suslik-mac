@@ -36,6 +36,19 @@ class Mutants(unittest.TestCase):
         r = self.run_on()
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    # a container on the shared build server: labelled suslik.ci and removed by the job (--rm, compose down -v)
+    def test_a_docker_run_without_the_label_or_rm_fails_and_with_both_passes(self):
+        step = "      - run: docker run{} alpine:3 true\n"
+        def add(flags):
+            return lambda s: s.replace("    steps:\n", "    steps:\n" + step.format(flags), 1)
+        self.assertEqual(self.run_on(add(" --rm")).returncode, 1)
+        self.assertEqual(self.run_on(add(' --label "suslik.ci=$GITHUB_RUN_ID"')).returncode, 1)
+        self.assertEqual(self.run_on(add(' --rm --label "suslik.ci=$GITHUB_RUN_ID"')).returncode, 0)
+
+    def test_a_compose_stack_nothing_takes_down_fails(self):
+        up = "      - run: docker compose -p ci-$GITHUB_RUN_ID --label suslik.ci=x up -d\n"
+        self.assertEqual(self.run_on(lambda s: s.replace("    steps:\n", "    steps:\n" + up, 1)).returncode, 1)
+
     def test_the_mac_jobs_are_guarded(self):
         # ci.yml runs on pull requests: each of its self-hosted jobs must carry the guard (a mutant per job).
         with open(os.path.join(WORKFLOWS, "ci.yml"), encoding="utf-8") as f:

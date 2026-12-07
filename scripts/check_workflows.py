@@ -87,6 +87,28 @@ def job_key(job_lines, key):
     return None
 
 
+# The CI build server's disk is shared with other tenants and filled on 7 Dec (jagajaga/suslik): a container, image or
+# volume a workflow makes there carries the label suslik.ci=<run id> (a cleanup by it can touch nothing of anyone
+# else's) and is removed by the job itself (--rm, or `docker compose down -v`). The macOS runners have no Docker, but the
+# repository's Linux jobs run on the build server; the first one that makes something must say how it is cleaned up.
+DOCKER_MAKES = re.compile(r"(?<![\w-])docker\s+(?:run|build|create|volume\s+create)\b|\bcompose\b[^\n]*\bup\b")
+
+
+def docker_errors(path, code):
+    errors = []
+    joined = re.sub(r"\\\n\s*", " ", "\n".join(code))
+    for line in joined.splitlines():
+        if not DOCKER_MAKES.search(line):
+            continue
+        if "suslik.ci" not in line:
+            errors.append(f"{path}: `{line.strip()[:80]}` makes something on the shared daemon without the label suslik.ci=<run id>")
+        if re.search(r"docker\s+run\b", line) and "--rm" not in line:
+            errors.append(f"{path}: `{line.strip()[:80]}` runs a container without --rm")
+        if re.search(r"\bcompose\b.*\bup\b", line) and "down -v" not in joined:
+            errors.append(f"{path}: `{line.strip()[:80]}` brings a stack up that no `docker compose down -v` takes down")
+    return errors
+
+
 def check_file(path):
     errors = []
     with open(path, encoding="utf-8") as f:
@@ -108,6 +130,7 @@ def check_file(path):
         cond = re.sub(r"^\$\{\{\s*(.*?)\s*\}\}$", r"\1", cond)
         if not (cond == GUARD or cond.startswith(GUARD + " && ")):
             errors.append(f"{path}: self-hosted job {name} lacks `if: {GUARD}`")
+    errors += docker_errors(path, lines)
     return errors
 
 
