@@ -8,6 +8,8 @@ import Testing
 final class NetStub: URLProtocol, @unchecked Sendable {
   enum Mode: Sendable {
     case serve(@Sendable (URLRequest) -> (Int, Data, [String: String]))
+    /// As `serve`, but the requests [lost] picks fail as on a connection that died (the rest answer).
+    case lose(@Sendable (URLRequest) -> Bool, serve: @Sendable (URLRequest) -> (Int, Data, [String: String]))
     case offline
     case hang
     /// Answers 200 and then a byte every 0.2 s, never finishing (a stalled stream the idle limit never catches).
@@ -38,8 +40,12 @@ final class NetStub: URLProtocol, @unchecked Sendable {
     }
     let seen = r
     let mode = Self.state.withLock { st -> Mode in st.requests.append(seen); return st.mode }
+    if case .lose(let lost, _) = mode, lost(seen) {
+      client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+      return
+    }
     switch mode {
-    case .serve(let answer):
+    case .serve(let answer), .lose(_, let answer):
       let (code, data, headers) = answer(seen)
       let resp = HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: headers)!
       client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)

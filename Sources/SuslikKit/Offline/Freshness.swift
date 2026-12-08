@@ -50,6 +50,9 @@ public final class Freshness {
   @ObservationIgnored public var words: ((Error) -> String)?
   /// How long a refresh runs before "Updating…" shows (tests shorten it).
   @ObservationIgnored public var slowAfter: Duration = .seconds(1)
+  /// Whether the server answered this app just now (GatewayClient.answeredLately, or the live stream up): then a read
+  /// that got no answer is a failed update, not "Offline". nil: no such knowledge (a page of its own).
+  @ObservationIgnored public var serverAnswers: (() -> Bool)?
   /// The last load, for Retry and Try Again.
   @ObservationIgnored private var again: (() async -> Void)?
   @ObservationIgnored private var generation = 0
@@ -107,6 +110,7 @@ public final class Freshness {
   public func refresh(kept: Date? = nil, _ work: () async throws -> Void) async {
     generation += 1
     let run = generation
+    let before = state
     if let kept, !hasData { hasData = true; savedAt = kept }
     begin(run)
     do {
@@ -115,9 +119,18 @@ public final class Freshness {
       hasData = true; problem = nil; savedAt = Date(); state = .fresh
     } catch {
       guard run == generation else { return }
+      // A refresh that was stopped (the app quit or slept, a newer one) learnt nothing about the server.
+      if Self.cancelled(error) { state = before; end(); return }
       fail(error)
     }
     end()
+  }
+
+  /// Whether [error] is a request this app stopped itself, not a failure of the network or the server.
+  public nonisolated static func cancelled(_ error: Error) -> Bool {
+    if error is CancellationError { return true }
+    if (error as? URLError)?.code == .cancelled { return true }
+    return (error as? GatewayError)?.urlCode == .cancelled
   }
 
   // MARK: loads run elsewhere (a task of their own: Graphs lays its answers out off the main thread)
@@ -163,7 +176,7 @@ public final class Freshness {
   /// The server went away after the place loaded (the live stream dropped and did not come back): what is shown is as
   /// of [since].
   public func unreachable(since: Date) {
-    guard hasData, state != .offline else { return }
+    guard hasData, state != .offline, !(serverAnswers?() ?? false) else { return }
     generation += 1
     savedAt = since
     state = .offline
@@ -208,7 +221,10 @@ public final class Freshness {
   }
 
   private func fail(_ error: Error) {
-    state = Self.unreachable(error) ? .offline : .failed
+    // Not offline while the server answers other requests (the live stream, the page's other reads): this one read
+    // failed, so "Couldn't update · Retry", never "Offline" (owner, 2026-12-07: "Offline · updated 54 min ago" while the
+    // Mac was talking to the server).
+    state = Self.unreachable(error) && !(serverAnswers?() ?? false) ? .offline : .failed
     if hasData { problem = nil; return }
     problem = Self.problem(error, words: words)
   }

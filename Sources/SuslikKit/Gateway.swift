@@ -153,11 +153,15 @@ public protocol Backend: SectionsBackend, AccountBackend {
   var liveConnection: UUID? { get }
   /// One message to the server on that connection (this Mac's local tools); false when it is not the open one.
   func sendLive(_ message: [String: Any], on connection: UUID) -> Bool
+  /// Whether the server answered this app within the last moments (any request, a live event or the live stream's
+  /// pong): it is reachable, whatever one request found. feature: offline.cache
+  var answeredLately: Bool { get }
 }
 
 public extension Backend {
   func checkLive() async {}
   var liveConnection: UUID? { nil }
+  var answeredLately: Bool { false }
   func sendLive(_ message: [String: Any], on connection: UUID) -> Bool { false }
 
   func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention]) async throws -> Message {
@@ -193,7 +197,19 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
   }
 
   /// The server answered (anything at all, the live stream too): it is not away.
-  func answered() { away.withLock { $0 = nil } }
+  func answered() {
+    away.withLock { $0 = nil }
+    let at = now()
+    heardAt.withLock { $0 = at }
+  }
+  /// When the server last answered anything (nil: not yet).
+  private let heardAt = Mutex<Date?>(nil)
+  /// How long an answer counts as "the server answers now" (`answeredLately`): a little over the live stream's ping.
+  public static let answeredFor: TimeInterval = 30
+
+  public var answeredLately: Bool {
+    heardAt.withLock { at in at.map { now().timeIntervalSince($0) < Self.answeredFor } ?? false }
+  }
 
   /// How the live stream finds out it is dead. A connection the server dropped while the Mac slept, or that a router
   /// forgot, gives no error and no close: the socket just never hears another event, and the app only listens. So
@@ -787,6 +803,8 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
             cont.finish(throwing: URLError(.timedOut))
             return
           }
+          // The pong is an answer too: a quiet live stream still says the server is there.
+          heard()
         }
       }
       cont.onTermination = { [weak self] _ in
