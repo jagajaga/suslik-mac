@@ -5120,6 +5120,7 @@
     "The server has not answered yet; look again in a minute.": {},
     "The server is out of reach. The transcript goes on and is kept on this Mac until the server has it.": {},
     "The server is still making the meeting. It will be in Meetings when it's done, and Suslik keeps the transcript on this Mac until the server has it.": {},
+    "The server is still making the meeting. It will be in Meetings when it's done, and Suslik keeps the transcript on this iPhone until the server has it.": {},
     "The server name is not valid.": {},
     "The server refused the code (%lld).": {},
     "The server's answer could not be read": {},

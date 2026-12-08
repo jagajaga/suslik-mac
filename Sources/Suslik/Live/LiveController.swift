@@ -6,26 +6,6 @@ import Speech
 import SuslikKit
 import SuslikUI
 
-// feature: live.session
-/// One question he asked during the call and its answer as it streams in.
-struct LiveAnswer: Identifiable, Equatable {
-  var id: String
-  var question: String
-  var voice: Bool
-  var text = ""
-  var state = "thinking"  // thinking | delta | done | error (the card is up before the question goes out)
-  var quotes: [LiveQuote] = []
-  var error: String?
-  var askedAt: Double
-  /// A quick action's card (feature: live.quick); nil for a typed or spoken question.
-  var action: LiveQuickAction?
-  /// When the gateway last said anything about it (or it was asked): the card gives up waiting `LiveController.answerTimeout`
-  /// seconds after that.
-  var heardAt = Date()
-
-  var waiting: Bool { state != "done" && state != "error" }
-}
-
 /// The live meeting assistant: capture, on-device transcription, the session with the gateway, the answers.
 @MainActor @Observable
 final class LiveController {
@@ -93,7 +73,7 @@ final class LiveController {
   /// How long the panel waits on Stop for the gateway's word before it ends in a clear card ("still saving"): the
   /// gateway goes on saving by itself, and what it has not got stays on this Mac for LiveRecovery (2026-12-07: the
   /// panel said "Finishing the call…" with nothing more).
-  static var endPatience: Double = 150
+  static var endPatience: Double { get { LiveEnd.patience } set { LiveEnd.patience = newValue } }
   var active: Bool { if case .preparing = phase { return true }; return phase == .listening || phase == .ending }
 
   /// The session's link (internal: tests give the controller one on a scripted gateway).
@@ -303,7 +283,7 @@ final class LiveController {
       await drained()
       endingStep = discard ? nil : String(localized: "Saving the meeting on the server…")
       let next: Phase
-      switch await Self.first(Self.endPatience, { [client] in try await client?.end(discard: discard) }) {
+      switch await LiveEnd.first(Self.endPatience, { [client] in try await client?.end(discard: discard) }) {
       case .done(let s):
         next = .ended(state: s?.state ?? (discard ? "discarded" : "failed"), meeting: s?.meeting)
       case .failed(let error):
@@ -329,17 +309,6 @@ final class LiveController {
   /// The transport of the last call (a pending end is handed to LiveRecovery on it).
   var lastTransport: LiveTransport?
 
-  enum Outcome<T: Sendable>: Sendable { case done(T), failed(any Error), late }
-
-  /// `op`'s result, or `.late` after `seconds` (`op` goes on; its result is then dropped).
-  static func first<T: Sendable>(_ seconds: Double, _ op: @escaping @Sendable () async throws -> T) async -> Outcome<T> {
-    await withCheckedContinuation { (c: CheckedContinuation<Outcome<T>, Never>) in
-      let once = ResumeOnce(c)
-      Task { do { once.resume(.done(try await op())) } catch { once.resume(.failed(error)) } }
-      Task { try? await Task.sleep(for: .seconds(seconds)); once.resume(.late) }
-    }
-  }
-
   private func teardown(keepPhase: Bool = false) async {
     ticker?.cancel(); ticker = nil
     levels?.cancel(); levels = nil
@@ -353,7 +322,7 @@ final class LiveController {
     client = nil
     dictating = false
     // A question still waiting can no longer be answered: its card says so, never "Thinking…" for ever.
-    for a in answers where a.waiting { fail(a.id, String(localized: "The call ended before the answer came.")) }
+    for a in answers where a.waiting { fail(a.id, LiveEnd.unanswered) }
   }
 
   // MARK: - transcript
@@ -715,10 +684,3 @@ final class LiveController {
   }
 }
 
-/// Resumes a continuation once, whoever comes first.
-private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var c: CheckedContinuation<T, Never>?
-  init(_ c: CheckedContinuation<T, Never>) { self.c = c }
-  func resume(_ v: T) { lock.withLock { () -> CheckedContinuation<T, Never>? in let x = c; c = nil; return x }?.resume(returning: v) }
-}

@@ -178,6 +178,40 @@ extension Color {
     Color(uiColor: .secondaryLabel)
     #endif
   }
+
+  /// The system's orange, pink, indigo and teal: AppKit's on the Mac (on the live panel's glass SwiftUI's own are drawn
+  /// without their colour), UIKit's on the iPhone.
+  public static var systemOrange: Color {
+    #if os(macOS)
+    Color(nsColor: .systemOrange)
+    #else
+    Color(uiColor: .systemOrange)
+    #endif
+  }
+
+  public static var systemPink: Color {
+    #if os(macOS)
+    Color(nsColor: .systemPink)
+    #else
+    Color(uiColor: .systemPink)
+    #endif
+  }
+
+  public static var systemIndigo: Color {
+    #if os(macOS)
+    Color(nsColor: .systemIndigo)
+    #else
+    Color(uiColor: .systemIndigo)
+    #endif
+  }
+
+  public static var systemTeal: Color {
+    #if os(macOS)
+    Color(nsColor: .systemTeal)
+    #else
+    Color(uiColor: .systemTeal)
+    #endif
+  }
 }
 
 extension EnvironmentValues {

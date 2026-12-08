@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Synchronization
 import SwiftUI
+import SuslikUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit

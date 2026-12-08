@@ -20,6 +20,10 @@ public enum DemoLive {
   /// The meeting the demo's saved call becomes (one of the demo's meetings, so it opens).
   public static let meeting = LiveMeetingRef(id: "rec_coffee", title: "Coffee with Jan", link: "suslik://meeting/rec_coffee")
 
+  /// How long the demo's server takes to write a saved meeting, in seconds (the captures of a meeting finishing and of
+  /// one still saving make it longer; set before the meeting starts).
+  nonisolated(unsafe) public static var saveTime: Double = 1.2
+
   /// What the demo answers to any question (the real one comes from the transcript and memory).
   static func answer(_ question: String) -> String {
     "So far: the first batch ships on the twelfth [00:04], Jan sends the order form to finance today [00:08], and the budget stays at forty thousand for the first quarter [00:14]."
@@ -72,7 +76,7 @@ final class DemoLiveConnection: LiveConnection, @unchecked Sendable {
       let state = discard || !enough ? "discarded" : "saved"
       Task {
         // The gateway takes a moment to write the meeting.
-        try? await Task.sleep(for: .milliseconds(state == "saved" ? 1200 : 300))
+        try? await Task.sleep(for: .seconds(state == "saved" ? DemoLive.saveTime : 0.3))
         self.reply(["type": "live.ended", "id": id ?? "", "state": state, "session": self.session(state: state, meeting: state == "saved")])
       }
     default:

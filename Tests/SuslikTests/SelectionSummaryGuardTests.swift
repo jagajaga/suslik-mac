@@ -73,14 +73,20 @@ import SwiftUI
     #expect(s.leading >= r && s.trailing >= r && s.top >= r - y && s.bottom >= r + y)
   }
 
-  /// feature: live.session. Both apps' answer cards read the answer without its "[mm:ss]" marks: through
-  /// LiveCitations.plain, never the raw text (the iPhone showed "[00:04]", 2026-12-04).
+  /// feature: live.session. Both apps show one answer card, SuslikUI's LiveAnswerCard, and it reads the answer without
+  /// its "[mm:ss]" marks: through LiveCitations.plain, never the raw text (the iPhone showed "[00:04]", 2026-12-04).
   @Test func liveAnswersAreShownWithoutTheirMarks() throws {
     let root = SelectionSummaryGuardTests.sources.deletingLastPathComponent().deletingLastPathComponent()
+    let card = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/LiveAnswerCard.swift"), encoding: .utf8)
+    #expect(card.contains("Text(LiveCitations.plain(answer.text))"), "LiveAnswerCard: show the answer through LiveCitations.plain")
+    for path in ["Sources/SuslikUI/LiveAnswerCard.swift", "Sources/Suslik/Live/LivePanel.swift", "iOS/App/LiveScreen.swift"] {
+      let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+      #expect(!text.contains("Text(answer.text)"), "\(path): the answer's raw text shows its [mm:ss] marks")
+    }
     for path in ["Sources/Suslik/Live/LivePanel.swift", "iOS/App/LiveScreen.swift"] {
       let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-      #expect(text.contains("Text(LiveCitations.plain(answer.text))"), "\(path): show the answer through LiveCitations.plain")
-      #expect(!text.contains("Text(answer.text)"), "\(path): the answer's raw text shows its [mm:ss] marks")
+      #expect(text.contains("LiveAnswerCard(answer:"), "\(path): show answers with SuslikUI's LiveAnswerCard")
+      #expect(!text.contains("AnswerCard: View"), "\(path): an answer card of its own (one card: SuslikUI's LiveAnswerCard)")
     }
   }
 
@@ -90,7 +96,8 @@ import SwiftUI
   @Test func iPhoneAnswerDividersShareTheirInset() throws {
     let root = SelectionSummaryGuardTests.sources.deletingLastPathComponent().deletingLastPathComponent()
     let text = try String(contentsOf: root.appendingPathComponent("iOS/App/LiveScreen.swift"), encoding: .utf8)
-    let card = try #require(text.range(of: "private struct RoomAnswerCard").map { String(text[$0.lowerBound...]).components(separatedBy: "\n}\n")[0] })
-    #expect(card.contains(".alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }"), "RoomAnswerCard: pin the divider to the card's leading edge")
+    let card = try #require(text.range(of: "private func answerCard(").map { String(text[$0.lowerBound...]).components(separatedBy: "\n  }\n")[0] })
+    #expect(card.contains("LiveAnswerCard(answer:"), "the iPhone's answer rows: SuslikUI's LiveAnswerCard")
+    #expect(card.contains(".alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }"), "answerCard: pin the divider to the card's leading edge")
   }
 }
