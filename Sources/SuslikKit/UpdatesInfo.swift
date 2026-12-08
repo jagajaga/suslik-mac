@@ -8,10 +8,15 @@ import Foundation
 public struct UpdatesInfo: Codable, Equatable, Sendable {
   public var server: Server?
   public var apps: Apps
+  /// Every signed-in device with its app's version against the releases (empty from an older server).
+  public var devices: [Device]
 
-  public init(server: Server?, apps: Apps = Apps()) {
-    self.server = server; self.apps = apps
+  public init(server: Server?, apps: Apps = Apps(), devices: [Device] = []) {
+    self.server = server; self.apps = apps; self.devices = devices
   }
+
+  /// The device asking (`self`), if the server said which.
+  public var me: Device? { devices.first { $0.isSelf } }
 
   /// One release's user-facing lines (New, Fixed, Security), as the release notes' "What's new" has them.
   public struct Release: Codable, Equatable, Sendable, Identifiable {
@@ -362,6 +367,7 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     server = try c.decodeIfPresent(Server.self, forKey: .server)
     apps = try c.decodeIfPresent(Apps.self, forKey: .apps) ?? Apps()
+    devices = (try? c.decodeIfPresent([Lenient<Device>].self, forKey: .devices))?.compactMap(\.value) ?? []
   }
 
   public static func parse(_ d: Data) throws -> UpdatesInfo {
@@ -509,6 +515,20 @@ public extension UpdatesInfo {
                        // One change, and code changed outside the list: the singular row and the warning.
                        local: Local(changes: [local.changes[1]], drift: true)),
         apps: Apps(android: AndroidApp(version: "1.3.0"), mac: MacApp(version: app, build: nil, releases: [installed(app)])))
+    }
+
+    /// The signed-in devices: this one (up to date, or 34 versions behind for the warning's pictures), a phone a
+    /// version behind, and an iPhone whose builds the server does not track.
+    public static func devices(app: String, behind: Bool, now: Date = Date()) -> [Device] {
+      let t = now.timeIntervalSince1970
+      return [
+        Device(id: 1, name: "MacBook Pro", platform: "mac", isSelf: true, version: behind ? app : nextMinor(app), reportedAt: t - 600,
+               latest: nextMinor(app), behind: behind ? 34 : 0, behindSince: behind ? t - 3 * 86_400 - 3600 : nil, state: behind ? .stuck : .current,
+               update: Device.Check(checkedAt: t - 7200)),
+        Device(id: 2, name: "Pixel 8", platform: "android", version: "1.2.9", reportedAt: t - 3600, latest: "1.3.0", behind: 1,
+               behindSince: t - 5 * 3600, state: .behind),
+        Device(id: 3, name: "iPhone", platform: "ios", version: "1.3.0", reportedAt: t - 86_400),
+      ]
     }
 
     static func installed(_ app: String) -> AppRelease {

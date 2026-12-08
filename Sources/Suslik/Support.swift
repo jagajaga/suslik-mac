@@ -138,7 +138,7 @@ enum Screenshots {
       // development build, at the settings window's width and a wide one, in the run's look.
       if LaunchOptions.current.captures == "updates" {
         w.orderOut(nil)
-        await captureUpdates(model: model, into: dir, look: LaunchOptions.current.appearance == "dark" ? "dark" : "light", appearance: w.appearance)
+        await captureUpdates(model: model, into: dir, look: LaunchOptions.current.appearance == "dark" ? "dark" : "light", appearance: w.appearance, main: w)
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
@@ -1275,7 +1275,7 @@ enum Screenshots {
   }
 
   /// Settings ▸ Updates (feature: updates) in a window of its own: each demo state at 640 and 900 points wide.
-  static func captureUpdates(model: AppModel, into dir: String, look: String, appearance: NSAppearance?) async {
+  static func captureUpdates(model: AppModel, into dir: String, look: String, appearance: NSAppearance?, main: NSWindow? = nil) async {
     guard let demo = model.store?.backend as? DemoBackend else { log("updates: not the demo"); return }
     let scheme: ColorScheme = look == "dark" ? .dark : .light
     SettingsRouter.shared.tab = .updates
@@ -1283,8 +1283,9 @@ enum Screenshots {
     // `waiting.rework`).
     let rework: [String: UpdatesInfo.Local.Waiting.Rework.State] = ["rework-asked": .asked, "rework-ready": .ready]
     for (state, upToDate, development) in [("available", false, false), ("uptodate", true, false), ("development", false, true),
-                                           ("rework-asked", false, false), ("rework-ready", false, false)] {
-      await demo.demoUpdates(upToDate: upToDate, development: development)
+                                           ("rework-asked", false, false), ("rework-ready", false, false), ("behind", false, false)] {
+      // behind: this Mac far behind its releases, the warning at the top and the devices under This App.
+      await demo.demoUpdates(upToDate: upToDate, development: development, behind: state == "behind")
       if let r = rework[state] { await demo.demoRework(r) }
       let sw = NSWindow(contentRect: NSRect(x: 160, y: 120, width: 640, height: 640), styleMask: [.titled, .closable, .resizable],
                         backing: .buffered, defer: false)
@@ -1298,6 +1299,18 @@ enum Screenshots {
         await capture(to: "\(dir)/96-updates-\(state)-\(look)-\(Int(size.width)).png", target: sw)
       }
       sw.orderOut(nil)
+    }
+    // This Mac far behind: the warning above the chat list in the main window, at two sizes.
+    if let main {
+      await demo.demoUpdates(upToDate: false, behind: true)
+      UpdateWatch.shared.refresh(model.store, force: true)
+      main.makeKeyAndOrderFront(nil)
+      for size in [CGSize(width: 1180, height: 780), CGSize(width: 1600, height: 1000)] {
+        main.setContentSize(size)
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        await capture(to: "\(dir)/97-updates-banner-\(look)-\(Int(size.width)).png", target: main)
+      }
+      main.orderOut(nil)
     }
   }
 

@@ -63,7 +63,27 @@ Updates install themselves: `SUAutomaticallyUpdate` is on in `Info.plist` (Setti
 downloaded update installs and relaunches the app once the Mac has had no input for ten minutes and no live session is
 running (`UpdateInstallTime`, `Updates.installWhenIdle`), or on Quit if that comes first. Sparkle's defaults left a
 found update waiting for the app to come to the front and for "Install Update" to be clicked, or for a Quit, which an
-app open for days never got, so an install could stay on an old build while later ones were published.
+app open for days never got, so an install could stay on an old build while later ones were published. A downloaded
+update also installs when the screen locks or sleeps (a laptop whose display sleeps before ten idle minutes never got
+there otherwise).
+
+When an install still stays behind, it is said, not left silent (`Updates`, `UpdateHealth`, `UpdateWatch`):
+
+- Sparkle shows no one a background check or install that fails. The app keeps what the last check said
+  (`updater(_:didFinishUpdateCycleFor:error:)`: a failed download, validation or install, a newest build that needs a
+  newer macOS) and reports it with its version in the `updates` section of its diagnostics.
+- A copy that cannot replace itself (run from the disk image, translocated by macOS, a folder that needs an
+  administrator's password) says why; Sparkle only says so on a check by hand.
+- The server judges every signed-in app against the published releases (`devices` of `GET /api/v1/updates`); when this
+  Mac is far behind, or knows it cannot install what is out, a banner above the chat list and on Settings ▸ Updates says
+  so, with Install the Update and Download (`releases/latest/download/Suslik.dmg`).
+- Not a cause: a Developer ID team change between builds. With a valid EdDSA signature under the unchanged key, Sparkle
+  accepts a new code signing identity.
+
+On a Mac that stayed behind, Sparkle's own log says what happened:
+`log show --last 7d --predicate 'subsystem == "org.sparkle-project.Sparkle"'`; its settings are in
+`defaults read me.jagajaga.suslik.mac` (`SUEnableAutomaticChecks`, `SUAutomaticallyUpdate`, `SULastCheckTime`,
+`SUSkippedVersion`), which override `Info.plist`.
 
 ## Runners
 

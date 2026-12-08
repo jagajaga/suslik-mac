@@ -191,12 +191,45 @@ public struct Diagnostics: Codable, Hashable, Sendable {
   /// No push on the Mac: replies come over the live connection.
   public var pushActive: Bool = false
   public var files: [String: JSONValue] = [:]
+  /// The app's own update check (flat: checkedAt, problem, pending, available), so the server can say why an install
+  /// keeps an old version (src/update-health.js). Empty: not sent.
+  public var updates: [String: JSONValue] = [:]
 
   public init(appVersionName: String, appVersionCode: Int?, model: String, notificationsPermission: Bool, notificationsEnabled: Bool,
-              backgroundConnection: Bool, files: [String: JSONValue] = [:]) {
+              backgroundConnection: Bool, files: [String: JSONValue] = [:], updates: [String: JSONValue] = [:]) {
     self.appVersionName = appVersionName; self.appVersionCode = appVersionCode; self.model = model
     self.notificationsPermission = notificationsPermission; self.notificationsEnabled = notificationsEnabled
-    self.backgroundConnection = backgroundConnection; self.files = files
+    self.backgroundConnection = backgroundConnection; self.files = files; self.updates = updates
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case appVersionName, appVersionCode, model, notificationsPermission, notificationsEnabled, backgroundConnection, pushActive, files, updates
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    appVersionName = try c.decode(String.self, forKey: .appVersionName)
+    appVersionCode = try c.decodeIfPresent(Int.self, forKey: .appVersionCode)
+    model = try c.decode(String.self, forKey: .model)
+    notificationsPermission = try c.decode(Bool.self, forKey: .notificationsPermission)
+    notificationsEnabled = try c.decode(Bool.self, forKey: .notificationsEnabled)
+    backgroundConnection = try c.decode(Bool.self, forKey: .backgroundConnection)
+    pushActive = try c.decodeIfPresent(Bool.self, forKey: .pushActive) ?? false
+    files = try c.decodeIfPresent([String: JSONValue].self, forKey: .files) ?? [:]
+    updates = try c.decodeIfPresent([String: JSONValue].self, forKey: .updates) ?? [:]
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(appVersionName, forKey: .appVersionName)
+    try c.encodeIfPresent(appVersionCode, forKey: .appVersionCode)
+    try c.encode(model, forKey: .model)
+    try c.encode(notificationsPermission, forKey: .notificationsPermission)
+    try c.encode(notificationsEnabled, forKey: .notificationsEnabled)
+    try c.encode(backgroundConnection, forKey: .backgroundConnection)
+    try c.encode(pushActive, forKey: .pushActive)
+    try c.encode(files, forKey: .files)
+    if !updates.isEmpty { try c.encode(updates, forKey: .updates) }
   }
 
   /// The body as sent (stable key order, so an unchanged report is recognised).

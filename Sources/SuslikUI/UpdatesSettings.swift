@@ -19,6 +19,11 @@ public struct UpdatesSettings: View {
   let canCheck: Bool
   /// Why the app's updater cannot check now (the demo, a copy outside Suslik.app, a check already running).
   let cannotCheck: String?
+  /// What the app knows of its own updater (the Mac's), nil where it has none: with the server's word on this device it
+  /// makes the warning at the top ("This Mac is 34 versions behind.").
+  let local: UpdateHealth.Local?
+  /// "Install the update" on that warning.
+  let installNow: (() -> Void)?
 
   @State private var phase: Phase = .loading
 
@@ -32,12 +37,34 @@ public struct UpdatesSettings: View {
   /// [checkForUpdates]: the app's own updater (Sparkle on the Mac), nil where the app has none; [cannotCheck]: why it
   /// cannot check now, said where its button would be.
   public init(backend: Backend, appSymbol: String, appVersion: String, appBuild: String?, checkForUpdates: (() -> Void)? = nil,
-              canCheck: Bool = false, cannotCheck: String? = nil) {
+              canCheck: Bool = false, cannotCheck: String? = nil, local: UpdateHealth.Local? = nil, installNow: (() -> Void)? = nil) {
     self.backend = backend; self.appSymbol = appSymbol; self.appVersion = appVersion; self.appBuild = appBuild
     self.checkForUpdates = checkForUpdates; self.canCheck = canCheck; self.cannotCheck = cannotCheck
+    self.local = local; self.installNow = installNow
   }
 
   public var body: some View {
+    VStack(spacing: 0) {
+      // This app's own warning, above the page and not in a section: the banner is its own card (in a section, the
+      // form drew a second card around it). Lined up with the form's cards.
+      if let warning = ownWarning {
+        UpdateWarningBanner(warning: warning, install: installNow, download: UpdateHealth.macDownload)
+          .frame(maxWidth: Self.formCardWidth)
+          .padding(.horizontal, 20).padding(.top, 14)
+      }
+      form
+    }
+    .task { await load() }
+    // The app's own updater checked (Sparkle on the Mac): the page reads the server again, so "Version x is available"
+    // here and the updater's answer come from the same, fresh list.
+    .onReceive(NotificationCenter.default.publisher(for: Self.appChecked)) { _ in Task { await load() } }
+  }
+
+  /// The widest a grouped form's cards grow on the Mac (measured: 600 points in a 640-point window, 704 in a wider one).
+  /// The banner above the form keeps to it, so its edges line up with the cards under it.
+  static let formCardWidth: CGFloat = 704
+
+  private var form: some View {
     Form {
       switch phase {
       case .loading:
@@ -62,6 +89,7 @@ public struct UpdatesSettings: View {
         }
       }
       appSection
+      devicesSection
       // What's new comes last, after the status and the controls: the server's, then this app's.
       if case .loaded(let info) = phase, let server = info?.server {
         whatsNew(server)
@@ -70,10 +98,6 @@ public struct UpdatesSettings: View {
       appNotes
     }
     .formStyle(.grouped)
-    .task { await load() }
-    // The app's own updater checked (Sparkle on the Mac): the page reads the server again, so "Version x is available"
-    // here and the updater's answer come from the same, fresh list.
-    .onReceive(NotificationCenter.default.publisher(for: Self.appChecked)) { _ in Task { await load() } }
   }
 
   /// Posted when the app's own updater has checked (found an update or not).
@@ -201,6 +225,58 @@ public struct UpdatesSettings: View {
       }
     } else if let current = s.current, !current.isEmpty {
       ReleaseSection(release: current, title: String(localized: "In \(current.version)"))
+    }
+  }
+
+  // MARK: Update health
+
+  /// This app's warning about itself: the server says it is far behind, or it knows it can't install what is out.
+  private var ownWarning: UpdateHealth.Warning? {
+    guard let local, case .loaded(let info?) = phase else { return nil }
+    return UpdateHealth.warning(me: info.me, newer: appNotesInfo.newer, local: local)
+  }
+
+  /// Every signed-in device and whether its app keeps up (the server's word, `devices`); nothing from an older server.
+  @ViewBuilder private var devicesSection: some View {
+    if case .loaded(let info?) = phase, !info.devices.isEmpty {
+      Section {
+        ForEach(info.devices) { d in
+          let row = UpdateHealth.row(d)
+          ConnectorRowLayout(symbol: Self.symbol(d.platform), title: d.isSelf ? String(localized: "\(d.name) (this device)") : d.name,
+                             badge: row.badge.map { ($0.text, Self.tone($0.tone)) }, probe: "updates device \(d.id)") {
+            EmptyView()
+          } below: {
+            VStack(alignment: .leading, spacing: 3) {
+              ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+              }
+            }
+            .contrastProbe("updates device lines \(d.id)")
+          }
+        }
+      } header: {
+        Text("Your Devices")
+      } footer: {
+        Text("Each app tells your server its version. A device that is several versions behind is said here and in the Inbox.")
+          .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  static func symbol(_ platform: String?) -> String {
+    switch platform {
+    case "mac": "macbook"
+    case "ios": "iphone"
+    case "android": "smartphone"
+    default: "questionmark.circle"
+    }
+  }
+
+  static func tone(_ t: UpdateHealth.Tone) -> SecretsBadge.Tone {
+    switch t {
+    case .good: .good
+    case .busy: .busy
+    case .warn: .warn
     }
   }
 

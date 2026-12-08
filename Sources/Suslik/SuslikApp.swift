@@ -187,6 +187,8 @@ final class AppModel {
     LocalTools.shared.attach(store)
     // The demo reports nothing (its answers are made up, and the report's gate is kept on disk).
     if persistOutbox { DiagnosticsReporter.report(store) }
+    // feature: updates
+    UpdateWatch.shared.refresh(store, force: true)
   }
 
   // feature: memory.sources
@@ -529,7 +531,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     } else if let dir = LaunchOptions.current.screenshotDir { Screenshots.run(into: dir) }
     else if LaunchOptions.current.benchScroll, LaunchOptions.current.demo { ScrollBench.run() }
     NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-      MainActor.assumeIsolated { DiagnosticsReporter.report(AppModel.shared?.store) }
+      MainActor.assumeIsolated {
+        DiagnosticsReporter.report(AppModel.shared?.store)
+        UpdateWatch.shared.refresh(AppModel.shared?.store)
+      }
+    }
+    NotificationCenter.default.addObserver(forName: UpdatesSettings.appChecked, object: nil, queue: .main) { _ in
+      MainActor.assumeIsolated { UpdateWatch.shared.refresh(AppModel.shared?.store, force: true) }
     }
   }
 

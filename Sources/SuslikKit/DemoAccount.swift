@@ -24,6 +24,8 @@ public struct DemoAccount: Sendable {
   var updatesDevelopment = false
   /// The demo's local changes, as the app changed them (feature: updates): nil until it does.
   var localChanges: UpdatesInfo.Local?
+  /// This device far behind its releases (the pictures of the update warning).
+  var updatesBehind = false
 
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970
@@ -55,6 +57,7 @@ extension DemoBackend {
     if account.updatesUpToDate { return UpdatesInfo.Demo.upToDate(app: app) }
     var info = UpdatesInfo.Demo.updateAvailable(app: app)
     if let changed = account.localChanges { info.server?.local = changed }
+    info.devices = UpdatesInfo.Demo.devices(app: app, behind: account.updatesBehind)
     return info
   }
 
@@ -84,8 +87,9 @@ extension DemoBackend {
   }
 
   /// The pictures' second state of Settings ▸ Updates.
-  public func demoUpdates(upToDate: Bool, development: Bool = false) {
+  public func demoUpdates(upToDate: Bool, development: Bool = false, behind: Bool = false) {
     account.updatesUpToDate = upToDate; account.updatesDevelopment = development; account.localChanges = nil
+    account.updatesBehind = behind
   }
 
   public func removePasskey(id: String) async throws {
