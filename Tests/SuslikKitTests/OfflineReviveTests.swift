@@ -20,8 +20,9 @@ import Testing
     s.start()
     defer { s.stop() }
     try await untilOrStop("live") { s.live }
+    // The hello's own catch-up refreshes too, and may finish after this one (it supersedes it): its settled word counts.
     await s.refresh()
-    #expect(s.chatsFreshness.state == .failed, "the server answers: not offline")
+    try await untilOrStop("the list's failure said") { s.chatsFreshness.state == .failed }
     if case .offline? = s.chatsFreshness.indicator { Issue.record("said Offline while the live stream was up") }
     // The connection is fine again: the list comes without Retry and without another hello.
     await backend.setChatsUnreachable(false)

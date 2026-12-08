@@ -263,12 +263,11 @@ import Testing
   /// A gateway that never says the call is saved: the panel does not sit on "Finishing the call…" for ever. It ends
   /// in a clear card ("Still saving") and keeps the answers.
   @Test func finishingNeverWaitsForEver() async throws {
-    let before = LiveController.endPatience
-    LiveController.endPatience = 1
-    defer { LiveController.endPatience = before }
     let gw = Gw()
     gw.st.withLock { $0.endSilent = true }
     let live = try await Self.listening(gw)
+    // This controller's patience only: LiveNewCallTests' calls run meanwhile and must keep the real one.
+    live.endPatience = 1
     Self.ask(live, "How much?")
     await until("answered") { live.answers.first?.state == "done" }
     live.stop()
