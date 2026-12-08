@@ -44,8 +44,10 @@ import Testing
     s.start()
     defer { s.stop() }
     try await untilOrStop("live") { s.live }
+    // The hello's own catch-up refreshes too, and may finish after this one (it supersedes it): its settled word counts.
     await s.refresh()
-    #expect(s.chatsFreshness.indicator == .failed, "the server answers: Couldn't update · Retry, not Offline")
+    try await untilOrStop("the list's failure said") { s.chatsFreshness.indicator == .failed }
+    #expect(s.chatsFreshness.state != .offline, "the server answers: Couldn't update · Retry, not Offline")
     try await draw(s.chatsFreshness, "2-awake-list-lost")
     // The list's connection works again: it comes by itself, the indicator goes.
     await backend.setChatsUnreachable(false)

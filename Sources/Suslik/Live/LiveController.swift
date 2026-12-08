@@ -73,7 +73,9 @@ final class LiveController {
   /// How long the panel waits on Stop for the gateway's word before it ends in a clear card ("still saving"): the
   /// gateway goes on saving by itself, and what it has not got stays on this Mac for LiveRecovery (2026-12-07: the
   /// panel said "Finishing the call…" with nothing more).
-  static var endPatience: Double { get { LiveEnd.patience } set { LiveEnd.patience = newValue } }
+  /// This controller's own (a test shortens it on its controller only: the shared value made another suite's call end
+  /// as "still saving" while it ran at the same time).
+  var endPatience: Double = LiveEnd.patience
   var active: Bool { if case .preparing = phase { return true }; return phase == .listening || phase == .ending }
 
   /// The session's link (internal: tests give the controller one on a scripted gateway).
@@ -283,7 +285,7 @@ final class LiveController {
       await drained()
       endingStep = discard ? nil : String(localized: "Saving the meeting on the server…")
       let next: Phase
-      switch await LiveEnd.first(Self.endPatience, { [client] in try await client?.end(discard: discard) }) {
+      switch await LiveEnd.first(endPatience, { [client] in try await client?.end(discard: discard) }) {
       case .done(let s):
         next = .ended(state: s?.state ?? (discard ? "discarded" : "failed"), meeting: s?.meeting)
       case .failed(let error):
@@ -291,7 +293,7 @@ final class LiveController {
       case .late:
         // The gateway has not said yet: the card says so, and the call is finished without the panel (the gateway saves
         // what it has; the rest stays in its journal on this Mac and LiveRecovery hands it over).
-        LiveDiagnostics.shared.note("end: no word from the server in \(Int(Self.endPatience)) s")
+        LiveDiagnostics.shared.note("end: no word from the server in \(Int(endPatience)) s")
         next = .ended(state: discard ? "discarded" : "pending", meeting: nil)
       }
       let transport = lastTransport
