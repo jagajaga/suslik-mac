@@ -150,6 +150,14 @@ struct SelectableText: NSViewRepresentable {
   }
 }
 
+extension View {
+  /// A card's text in this view drawn by `SelectableText`, as a message's text is (CardText): wherever a
+  /// `CardView` shows on the Mac (CardTextSelectionGuardTests).
+  func selectableCardText() -> some View {
+    environment(\.selectableText) { AnyView(SelectableText(text: $0, color: .secondaryLabelColor)) }
+  }
+}
+
 final class MessageTextView: NSTextView {
   /// Quick Look belongs to the file that was clicked, never to the message text. NSTextView offers to control the
   /// shared Quick Look panel with the link it has selected; a message's text view sits in the responder chain, so

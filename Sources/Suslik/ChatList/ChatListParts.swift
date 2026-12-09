@@ -195,6 +195,7 @@ struct RowPartsView: View {
     .environment(\.cardFold, model.fold)
     .environment(\.measuringParts, measuring)
     .environment(\.backend, model.store.backend)
+    .selectableCardText()
     .environment(\.messageActions, model.environment.messageActions)
     .modifier(OpenURLFromChat(action: model.environment.openURL))
   }
