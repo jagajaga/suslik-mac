@@ -16,6 +16,7 @@ public struct CardView: View {
   @State private var values: [String: JSONValue] = [:]
   @State private var problem: String?
   @State private var started = false
+  @State private var copied = false
   @Environment(\.openURL) private var openURL
   /// The chat list's own fold: it keeps the card where he is looking while the row changes height.
   @Environment(\.cardFold) private var foldInList
@@ -34,15 +35,22 @@ public struct CardView: View {
           // The card's text (a draft reply, a summary) can be copied whole, open or answered (owner:
           // "let me copy what is in the reply field").
           if let t = card.text, !t.isEmpty {
-            Button { CardView.copy(t) } label: { Image(systemName: "doc.on.doc") }
-              .buttonStyle(.borderless).foregroundStyle(.secondary)
-              .help(String(localized: "Copy Text"))
-              .accessibilityLabel(String(localized: "Copy Text"))
+            // The app's Copy button (a message's, a code block's): the icon turns to a checkmark for a moment.
+            Button {
+              CardView.copy(t)
+              copied = true
+              Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
+            } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 18, height: 18).contentShape(Rectangle()) }
+              .buttonStyle(.borderless).foregroundStyle(copied ? Color.accentColor : .secondary)
+              .help(copied ? String(localized: "Copied") : String(localized: "Copy Text"))
+              .accessibilityLabel(copied ? String(localized: "Copied") : String(localized: "Copy Text"))
+              .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardView.space)) } action: { r in
+                if !measuring { CardView.copyFrames[card.id] = r }
+              }
           }
         }
         if open, let t = card.text, !t.isEmpty {
-          Text(Markdown.inline(t)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
+          CardText(text: t)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardView.space)) } action: { r in
               if !measuring { CardView.textFrames[card.id] = r }
             }
@@ -74,10 +82,14 @@ public struct CardView: View {
     .onAppear(perform: start)
   }
 
-  /// The card's text as plain text on the pasteboard (its Markdown marks dropped, as it reads on screen).
+  /// The card's text as plain text on the pasteboard (its Markdown marks dropped, as it reads on screen; its
+  /// paragraphs kept).
   public static func copy(_ text: String) {
-    Platform.copy(plainText(text))
+    pasteboard(plainText(text))
   }
+
+  /// Where Copy puts the text: the system's pasteboard (the tests watch what lands there).
+  public static var pasteboard: @MainActor (String) -> Void = { Platform.copy($0) }
 
   public static func plainText(_ text: String) -> String { String(Markdown.inline(text).characters) }
 
@@ -86,6 +98,8 @@ public struct CardView: View {
   public static var frames: [String: CGRect] = [:]
   /// Where each open card's text was last drawn, in the same space (the text must lie inside its card).
   public static var textFrames: [String: CGRect] = [:]
+  /// Where each card's Copy button was last drawn, in the same space.
+  public static var copyFrames: [String: CGRect] = [:]
   /// Where each open card's buttons were last drawn, in the same space, by `CardButton.key`.
   public static var buttonFrames: [String: CGRect] = [:]
 
@@ -406,7 +420,30 @@ public struct FlowRow: Layout {
   }
 }
 
+/// A card's text (a draft reply, a summary): selectable, as a message's text is. Where the screen gives
+/// `selectableText` (the Mac's chat list and Quick Ask: its AppKit text view, the one a message's text is drawn by),
+/// with real selection: drag, a double-click, ⌘A in the card, ⌘C, links that open. Elsewhere SwiftUI's own text
+/// selection (on the iPhone a long press: Copy, Share). Never a plain `Text`: a card's text that could not be selected
+/// is what the owner found (CardTextSelectionGuardTests).
+public struct CardText: View {
+  public let text: String
+  @Environment(\.selectableText) private var selectable
+
+  public var body: some View {
+    let s = Markdown.inline(text)
+    if let selectable {
+      selectable(s).fixedSize(horizontal: false, vertical: true)
+    } else {
+      Text(s).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+  }
+
+  public init(text: String) { self.text = text }
+}
+
 extension EnvironmentValues {
+  /// The screen's selectable text view for a card's text, in the secondary colour (nil: SwiftUI's own selection).
+  @Entry public var selectableText: ((AttributedString) -> AnyView)? = nil
   /// How a card's fold row unfolds or folds it where it is shown (the chat list keeps the card in place); nil: the card
   /// toggles itself.
   @Entry public var cardFold: ((Card) -> Void)? = nil

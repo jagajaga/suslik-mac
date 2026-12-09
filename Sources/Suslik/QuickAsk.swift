@@ -315,7 +315,7 @@ struct QuickAskView: View {
               if let m = answer {
                 MarkdownView(text: m.text).textSelection(.enabled)
                 if m.streaming { StreamingCaret() }
-                if let card = m.card, !m.streaming { CardView(card: card, chatId: chatId, store: store) }
+                if let card = m.card, !m.streaming { CardView(card: card, chatId: chatId, store: store).selectableCardText() }
               }
             }
             .padding(20)
