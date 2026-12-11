@@ -137,32 +137,29 @@ public enum MemoryHome {
   public static var needsHeader: String { String(localized: "Needs You") }
   public static var nothingNeedsYou: String { String(localized: "Nothing needs you") }
 
-  /// Only what he can act on, broken sources first (the badge's reasons without the import's own pause or stall: the
-  /// status says those, and they are not his to fix), then each review kind with problems the apps can answer.
+  /// Only what he can act on, broken sources first (the overview's `needsYou`, the rows the sidebar badge counts: one
+  /// rule), then each review kind with problems the apps can answer.
   public static func needs(_ o: MemoryOverview, setup: MemorySourceList?, issues: GraphIssues?) -> [Need] {
     var out: [Need] = []
     func name(_ id: String) -> String {
       o.sources.first { $0.id == id }?.connector?.title ?? setup?[id].map(HealthWords.name) ?? HealthWords.name(id)
     }
-    for a in o.attention {
+    for a in o.needsYou {
       switch a {
-      case .missingKey(let s, _) where !out.contains { $0.source == s }:
+      case .missingKey(let s, _):
         out.append(Need(kind: "source", source: s, count: 1, title: String(localized: "\(name(s)) needs a key"), detail: String(localized: "Click to add it")))
-      case .signIn(let s) where !out.contains { $0.source == s }:
+      case .signIn(let s):
         out.append(Need(kind: "source", source: s, count: 1, title: String(localized: "Sign in to \(name(s)) again"), detail: String(localized: "Its service signed Suslik out")))
-      case .stale(let s) where !out.contains { $0.source == s }:
+      case .stale(let s):
         let st = setup?[s]?.state
-        // behind because the import waits (paused, stalled): the status line says it, nothing for him to do here
-        let waits = o.memoryImport?.state == .paused || o.memoryImport?.state == .stalled
-        if waits && st?.feed != .failed { continue }
-        if st?.feed == .failed {
+        if o.failed.contains(s) {
           out.append(Need(kind: "source", source: s, count: 1, title: String(localized: "\(name(s)) couldn't be read last time"),
                           detail: String(localized: "Click to see why and try again")))
         } else {
           let late = st.map { HealthWords.badge($0, reading: nil, unconnected: nil).text } ?? String(localized: "behind")
           out.append(Need(kind: "source", source: s, count: 1, title: String(localized: "\(name(s)) is \(late.lowercased())"), detail: String(localized: "Its newest messages aren't in memory yet")))
         }
-      default: break
+      case .paused, .stalled: break
       }
     }
     for kind in reviewKinds {

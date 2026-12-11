@@ -67,7 +67,8 @@ import Testing
                            connections: Connections(connections: [Self.connection("meetings", state: .needsKeys, needs: ["ELEVENLABS_API_KEY"], module: true)]),
                            health: Self.health([("telegram", "stale")]))
     #expect(o.attention == [.paused, .missingKey(source: "meetings", key: "ELEVENLABS_API_KEY"), .stale(source: "telegram")])
-    #expect(o.badge == 3)
+    // the badge counts the page's rows: the missing key; the pause and what is behind because of it are the status's
+    #expect(o.needsYou == [.missingKey(source: "meetings", key: "ELEVENLABS_API_KEY")] && o.badge == 1)
   }
 
   // MARK: the page
