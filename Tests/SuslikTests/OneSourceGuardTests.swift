@@ -112,6 +112,24 @@ import Testing
     }
   }
 
+  /// A source's own row counts in its own noun: Garmin's days, Gmail's threads, never "conversation-days" for what is
+  /// not a conversation.
+  @MainActor @Test func aRowCountsInItsSourcesNoun() throws {
+    let garmin = MoreConnector(id: "garmin", title: "Garmin", state: .connected, source: .catalog, on: true, memory: .init(on: true))
+    var g = MemoryOverview.Source(id: "garmin", connection: nil, health: [])
+    g.connector = garmin
+    #expect(MemorySourceRow.unit(g) == "day")
+    #expect(MemorySourceRow.unit(MemoryOverview.Source(id: "gmail", connection: nil, health: [])) == "thread")
+    #expect(MemorySourceRow.unit(MemoryOverview.Source(id: "telegram", connection: nil, health: [])) == "conversation")
+    var withState = MemoryOverview.Source(id: "gmail", connection: nil, health: [])
+    withState.state = SourceState(on: true, feed: .current, count: 3, unit: "thread")
+    #expect(MemorySourceRow.unit(withState) == "thread")
+    #expect(MemorySourceRow.progressLine(.init(id: "garmin", total: 945, done: 945), unit: "day") == "\(HealthWords.count(945, "day")) in memory")
+    #expect(MemorySourceRow.progressLine(.init(id: "gmail", total: 10, done: 2), unit: "thread") == "2 of \(HealthWords.count(10, "thread"))")
+    let row = try String(contentsOf: Self.root.appendingPathComponent("Sources/SuslikUI/MemoryParts.swift"), encoding: .utf8)
+    #expect(!row.contains("conversation-days"), "a source's row says its own noun")
+  }
+
   /// "Up to date" never beside a history still being read in: "Importing · N of M …" instead; a source behind stays
   /// behind (Android's rule).
   @MainActor @Test func upToDateNeverWithMoreToRead() {

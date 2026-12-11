@@ -148,7 +148,7 @@ struct MoreConnectorRow: View {
           .contrastProbe("\(c.id) blurb")
       }
       if model.known, c.state == .connected, let m = c.memory {
-        Text(ConnectorMemorySwitch.words(m, state: ConnectorMemorySwitch.state(MemoryOverview.sourceId(connector: c.id))))
+        Text(ConnectorMemorySwitch.words(m, state: ConnectorMemorySwitch.state(MemoryOverview.sourceId(connector: c.id, setup: MemorySourceStates.current))))
           .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("\(c.id) memory")
       }
       if Self.showsDetail(c) {
@@ -497,7 +497,7 @@ public struct MoreConnectorSheet: View {
         }
         if let m = c.memory, c.state != .unavailable {
           Divider()
-          ConnectorMemorySwitch(memory: m, state: ConnectorMemorySwitch.state(MemoryOverview.sourceId(connector: id)),
+          ConnectorMemorySwitch(memory: m, state: ConnectorMemorySwitch.state(MemoryOverview.sourceId(connector: id, setup: MemorySourceStates.current)),
                                 working: model.working.contains(ConnectionsModel.memoryKey(id)), probe: "form memory") { on in
             Task { await model.setMemory(id, on: on) }
           }
