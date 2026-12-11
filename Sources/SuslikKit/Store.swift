@@ -238,7 +238,8 @@ public final class Store {
       localNew.formIntersection(chats.map(\.id))
       localNew.subtract(listed)
       place(list.map { heldFromServer($0, actions.applied(to: withPendingPin($0))) })
-      // feature: chats.organiser: the organiser's job has ended: this list settles its hold.
+      // The organiser's job has ended: this list settles its hold.
+      // feature: chats.folders.suggestions
       if archiveHold.isSettling { releaseHold(archiveHold.settled()) } else { releaseHoldIfConfirmed() }
       lastConfirmed = Date()
       if lastError != archiveHoldNotice { lastError = nil } // the organiser's "couldn't be archived" stays until read

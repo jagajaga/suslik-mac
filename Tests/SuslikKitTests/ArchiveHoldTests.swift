@@ -6,7 +6,7 @@ import Testing
 /// immediately, even if on the server it's working async"), on the demo server: the chats leave the list before the
 /// server answers, a list from before the job got to them does not bring them back, a job that stops on a failure puts
 /// back exactly the chats it did not archive and says why, and Undo brings them back at once.
-/// Demo preview: 102 Trip to Golvik, 105 Week plan, 110 Sample budget. feature: chats.organiser
+/// Demo preview: 102 Trip to Golvik, 105 Week plan, 110 Sample budget. feature: chats.folders.suggestions
 @MainActor @Suite struct ArchiveHoldTests {
   let ids: [Int64] = [102, 105, 110]
 

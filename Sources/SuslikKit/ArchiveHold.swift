@@ -1,6 +1,6 @@
 import Foundation
 
-// feature: chats.organiser
+// feature: chats.folders.suggestions
 /// The organiser's archiving shown at once (owner: "If I tidy or archive chats, I should see that immediately, even if
 /// on the server it's working async"). Archive on the review (the daily one and Tidy Chats Now) and Try again take the
 /// chats out of the chat list and into the Archive the moment he presses it; the server archives them one by one in

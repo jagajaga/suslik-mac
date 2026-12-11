@@ -53,7 +53,7 @@ import SuslikUI
         try Offscreen.write(await Offscreen.draw(sidebar(.archive), size: NSSize(width: width, height: 420), look: look, settle: 1),
                             "\(dir)/organiser-archive-\(Int(width))-\(name).png")
       }
-      // feature: chats.organiser: a job that stops after its first chat: the other two back in All Chats, why, Try again.
+      // feature: chats.folders.suggestions: a job that stops after its first chat: the other two back in All Chats, why, Try again.
       let failing = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"),
                           backend: DemoBackend(wordDelay: 0, organiser: true), outbox: Outbox(url: nil))
       await failing.refresh()
