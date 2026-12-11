@@ -49,6 +49,17 @@ public final class Store {
   public internal(set) var organiserNoteHidden: Int64?
   /// "Archive N" is with the server now (Organiser.swift approveOrganiser): a second press sends nothing.
   public internal(set) var organiserApproving = false
+  /// That request, until the server has it: Undo after a Tidy waits for it (Organiser.swift undoTidy).
+  @ObservationIgnored var organiserApproveTask: Task<Void, Never>?
+  // feature: chats.tidy_now
+  /// Tidy Chats Now's sheet: looking, the chats to review, nothing to tidy, or why it could not; nil when closed.
+  public internal(set) var tidyNow: TidyNowState?
+  /// "Archived N chats" with Undo, for a few seconds after a Tidy's Archive; nil when gone.
+  public internal(set) var tidyNowUndo: TidyNowUndo?
+  @ObservationIgnored var tidyNowUndoNumber = 0
+  // feature: chats.auto_archive_level
+  /// Why the auto-archive level he picked could not be set (shown under the choice until the next pick).
+  public internal(set) var organiserLevelProblem: String?
   // feature: chats.new_thread
   /// Chats whose "Continue in New Chat" is with the server now (the chat shows its progress).
   public internal(set) var newThreadStarting: Set<Int64> = []

@@ -17,10 +17,16 @@ public struct OrganiserItem: Codable, Hashable, Sendable, Identifiable {
   public var kind: String = ""
   /// When he last opened or wrote in it (unix seconds; 0: never).
   public var lastOpened: TimeInterval = 0
+  /// The reason's kind (feed, muted, oneOff, faded, quiet, series, model); "" from an older server.
+  public var code: String = ""
+  /// A chat he keeps to look things up in (only a Tidy Chats Now offers one): the sheet marks it "Reference".
+  public var reference = false
   public var id: Int64 { chatId }
 
-  public init(chatId: Int64, title: String, reason: String, kind: String = "", lastOpened: TimeInterval = 0) {
+  public init(chatId: Int64, title: String, reason: String, kind: String = "", lastOpened: TimeInterval = 0, code: String = "",
+              reference: Bool = false) {
     self.chatId = chatId; self.title = title; self.reason = reason; self.kind = kind; self.lastOpened = lastOpened
+    self.code = code; self.reference = reference
   }
 
   public init(from d: Decoder) throws {
@@ -30,23 +36,52 @@ public struct OrganiserItem: Codable, Hashable, Sendable, Identifiable {
     reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
     kind = (try? c.decode(String.self, forKey: .kind)) ?? ""
     lastOpened = (try? c.decode(TimeInterval.self, forKey: .lastOpened)) ?? 0
+    code = (try? c.decode(String.self, forKey: .code)) ?? ""
+    reference = (try? c.decode(Bool.self, forKey: .reference)) ?? false
   }
 }
 
-/// The first run's would-archive list, until he approves it.
+/// What the organiser would archive, until he approves it: the first run's list, a raised level's, or the one Tidy
+/// Chats Now asked for (manual).
 public struct OrganiserPreview: Codable, Hashable, Sendable {
   public var count: Int = 0
   /// "Suslik can archive 54 chats you haven't needed"
   public var text: String = ""
   public var items: [OrganiserItem] = []
+  /// Tidy Chats Now made it (feature: chats.tidy_now).
+  public var manual = false
+  /// "Archive 5 chats?", the sheet's title; "" from an older server.
+  public var title: String = ""
 
-  public init(count: Int, text: String, items: [OrganiserItem]) { self.count = count; self.text = text; self.items = items }
+  public init(count: Int, text: String, items: [OrganiserItem], manual: Bool = false, title: String = "") {
+    self.count = count; self.text = text; self.items = items; self.manual = manual; self.title = title
+  }
 
   public init(from d: Decoder) throws {
     let c = try d.container(keyedBy: CodingKeys.self)
     items = (try? c.decode([OrganiserItem].self, forKey: .items)) ?? []
     count = (try? c.decode(Int.self, forKey: .count)) ?? items.count
     text = (try? c.decode(String.self, forKey: .text)) ?? ""
+    manual = (try? c.decode(Bool.self, forKey: .manual)) ?? false
+    title = (try? c.decode(String.self, forKey: .title)) ?? ""
+  }
+}
+
+// feature: chats.auto_archive_level
+/// One of the levels Settings ▸ Chats ▸ Auto-archive offers, in the server's words ("Gentle", "Only chats that are
+/// clearly done; …").
+public struct OrganiserLevel: Codable, Hashable, Sendable, Identifiable {
+  public var id: String
+  public var title: String = ""
+  public var detail: String = ""
+
+  public init(id: String, title: String, detail: String) { self.id = id; self.title = title; self.detail = detail }
+
+  public init(from d: Decoder) throws {
+    let c = try d.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    title = (try? c.decode(String.self, forKey: .title)) ?? id
+    detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
   }
 }
 
@@ -132,15 +167,21 @@ public struct OrganiserView: Codable, Hashable, Sendable {
   public var reasons: [Int64: String] = [:]
   /// Chats he asked to keep in the list: the organiser never archives them.
   public var keepVisible: [Int64] = []
+  /// How boldly it archives ("gentle", "normal", "aggressive"); "" from an older server. feature: chats.auto_archive_level
+  public var level: String = ""
+  /// The levels to choose from, in order and in the server's words; none from an older server (no setting shown).
+  public var levels: [OrganiserLevel] = []
+  /// The run of his last approval (what Undo after a Tidy puts back); nil when there is none.
+  public var undoRun: Int64?
 
   public init(enabled: Bool = false, approved: Bool = false, preview: OrganiserPreview? = nil, note: OrganiserNote? = nil,
               archiving: OrganiserArchiving? = nil, today: OrganiserToday = OrganiserToday(), reasons: [Int64: String] = [:],
-              keepVisible: [Int64] = []) {
+              keepVisible: [Int64] = [], level: String = "", levels: [OrganiserLevel] = [], undoRun: Int64? = nil) {
     self.enabled = enabled; self.approved = approved; self.preview = preview; self.note = note; self.archiving = archiving; self.today = today
-    self.reasons = reasons; self.keepVisible = keepVisible
+    self.reasons = reasons; self.keepVisible = keepVisible; self.level = level; self.levels = levels; self.undoRun = undoRun
   }
 
-  enum CodingKeys: String, CodingKey { case enabled, approved, preview, note, archiving, today, reasons, keepVisible }
+  enum CodingKeys: String, CodingKey { case enabled, approved, preview, note, archiving, today, reasons, keepVisible, level, levels, undoRun }
 
   public init(from d: Decoder) throws {
     let c = try d.container(keyedBy: CodingKeys.self)
@@ -154,6 +195,9 @@ public struct OrganiserView: Codable, Hashable, Sendable {
     let raw = (try? c.decode([String: String].self, forKey: .reasons)) ?? [:]
     reasons = Dictionary(raw.compactMap { k, v in Int64(k).map { ($0, v) } }, uniquingKeysWith: { a, _ in a })
     keepVisible = (try? c.decode([Int64].self, forKey: .keepVisible)) ?? []
+    level = (try? c.decode(String.self, forKey: .level)) ?? ""
+    levels = (try? c.decode([OrganiserLevel].self, forKey: .levels)) ?? []
+    undoRun = try? c.decodeIfPresent(Int64.self, forKey: .undoRun)
   }
 
   public func encode(to e: Encoder) throws {
@@ -166,6 +210,9 @@ public struct OrganiserView: Codable, Hashable, Sendable {
     try c.encode(today, forKey: .today)
     try c.encode(Dictionary(uniqueKeysWithValues: reasons.map { (String($0.key), $0.value) }), forKey: .reasons)
     try c.encode(keepVisible, forKey: .keepVisible)
+    try c.encode(level, forKey: .level)
+    try c.encode(levels, forKey: .levels)
+    try c.encodeIfPresent(undoRun, forKey: .undoRun)
   }
 
   public static func decode(_ data: Data) -> OrganiserView? { try? JSONDecoder().decode(OrganiserView.self, from: data) }
@@ -188,6 +235,20 @@ extension GatewayClient {
 
   public func keepVisible(chatId: Int64, on: Bool) async throws {
     _ = try await call(try request("api/v1/organiser/keep/\(chatId)", method: on ? "PUT" : "DELETE"))
+  }
+
+  // feature: chats.tidy_now
+  public func tidyOrganiser() async throws -> OrganiserView {
+    try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/tidy", method: "POST", json: [String: Int]())))
+  }
+
+  public func undoOrganiserJob() async throws -> OrganiserView {
+    try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/undo", method: "POST", json: ["job": true])))
+  }
+
+  // feature: chats.auto_archive_level
+  public func setOrganiserLevel(_ level: String) async throws -> OrganiserView {
+    try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/level", method: "PUT", json: ["level": level])))
   }
 }
 
@@ -240,6 +301,11 @@ extension Store {
     } else {
       guard let p = v.preview, !p.items.isEmpty else { return nil }
       excluded = p.items.map(\.chatId).filter { exclude.contains($0) }
+      // A Tidy's Archive: "Archived N chats" with Undo at once, while the server archives them (feature: chats.tidy_now).
+      if p.manual, p.items.count > excluded.count {
+        tidyNowUndoNumber += 1
+        tidyNowUndo = TidyNowUndo(id: tidyNowUndoNumber, count: p.items.count - excluded.count)
+      }
       v.preview = nil
       v.note = nil
       v.approved = true
@@ -249,7 +315,8 @@ extension Store {
     let guess = v
     organiserApproving = true
     setOrganiser(guess)
-    return Task {
+    let undo = tidyNowUndo?.id
+    let task = Task {
       defer { organiserApproving = false }
       do {
         let answer = try await backend.approveOrganiser(exclude: excluded)
@@ -257,9 +324,13 @@ extension Store {
         if organiser == guess { setOrganiser(answer) }
       } catch {
         if organiser == guess { setOrganiser(before) }
+        // Nothing was archived: nothing to undo.
+        if let undo, tidyNowUndo?.id == undo { tidyNowUndo = nil }
         lastError = Self.organiserWords(error)
       }
     }
+    organiserApproveTask = task
+    return task
   }
 
   /// Undo on the note: the run's chats come back to the list.
@@ -268,17 +339,82 @@ extension Store {
     let before = organiser
     do {
       setOrganiser(try await backend.undoOrganiser(run: n.run))
-      // The note does not say which chats were in the run: the list as the server has it now.
-      let back = Set(before.reasons.keys).subtracting(organiser.reasons.keys)
-      if !back.isEmpty {
-        place((chats + archived).map { c in
-          guard back.contains(c.id) else { return c }
-          var a = c; a.archived = false; return a
-        })
-      }
+      bringBack(since: before)
       return nil
     } catch {
       return Self.organiserWords(error)
+    }
+  }
+
+  /// The chats an undo put back, in the list at once: the answer does not say which they were, so the ones whose
+  /// reason it no longer has (their own chat events follow).
+  private func bringBack(since before: OrganiserView) {
+    let back = Set(before.reasons.keys).subtracting(organiser.reasons.keys)
+    if !back.isEmpty {
+      place((chats + archived).map { c in
+        guard back.contains(c.id) else { return c }
+        var a = c; a.archived = false; return a
+      })
+    }
+  }
+
+  // MARK: Tidy Chats Now (feature: chats.tidy_now)
+
+  /// Tidy Chats Now (the chat list's menu, ⇧⌘T on the Mac): the sheet opens at once looking, then shows the chats the
+  /// server would archive at his level, or that there is nothing to tidy. Nothing is archived before he approves.
+  /// Pressed again while it looks: nothing. Returns the request's task (tests wait on it), nil when nothing was sent.
+  @discardableResult
+  public func tidyChatsNow() -> Task<Void, Never>? {
+    guard tidyNow != .looking else { return nil }
+    tidyNow = .looking
+    return Task {
+      do {
+        let v = try await backend.tidyOrganiser()
+        setOrganiser(v)
+        guard tidyNow == .looking else { return } // closed while it looked
+        tidyNow = v.preview?.items.isEmpty == false ? .review : .nothing
+      } catch {
+        guard tidyNow == .looking else { return }
+        tidyNow = .failed(Self.organiserWords(error))
+      }
+    }
+  }
+
+  /// The Tidy sheet closed (Cancel, OK, Archive).
+  public func closeTidyNow() { tidyNow = nil }
+
+  /// Undo on "Archived N chats": his last approval's chats come back, its archiving stopped if it still runs. Waits
+  /// for the approval to reach the server first, so it never puts back an earlier run instead.
+  public func undoTidyNow() async {
+    guard tidyNowUndo != nil else { return }
+    tidyNowUndo = nil
+    await organiserApproveTask?.value
+    let before = organiser
+    do {
+      setOrganiser(try await backend.undoOrganiserJob())
+      bringBack(since: before)
+    } catch {
+      lastError = Self.organiserWords(error)
+    }
+  }
+
+  /// "Archived N chats" gone (its time is up, or ✕); a newer one stays.
+  public func dismissTidyNowUndo(_ id: Int) { if tidyNowUndo?.id == id { tidyNowUndo = nil } }
+
+  // MARK: Auto-archive level (feature: chats.auto_archive_level)
+
+  /// Settings ▸ Chats ▸ Auto-archive: shown picked at once, put back with the reason when the server says no.
+  public func setOrganiserLevel(_ level: String) async {
+    guard organiser.level != level else { return }
+    organiserLevelProblem = nil
+    let before = organiser
+    var v = organiser
+    v.level = level
+    setOrganiser(v)
+    do { setOrganiser(try await backend.setOrganiserLevel(level)) }
+    catch {
+      if organiser == v { setOrganiser(before) }
+      organiserLevelProblem = Self.organiserWords(error)
     }
   }
 
@@ -299,6 +435,27 @@ extension Store {
   public func hideOrganiserNote() { organiserNoteHidden = organiser.note?.run }
 
   static func organiserWords(_ error: Error) -> String { TidyOffline.hint.words(error) }
+}
+
+// feature: chats.tidy_now
+/// Where Tidy Chats Now's sheet is.
+public enum TidyNowState: Equatable, Sendable {
+  /// The server is looking for chats to archive.
+  case looking
+  /// The preview to review (the store's organiser.preview).
+  case review
+  /// Nothing to tidy.
+  case nothing
+  /// It could not look, and why (plain words).
+  case failed(String)
+}
+
+/// "Archived N chats" with Undo after a Tidy's Archive.
+public struct TidyNowUndo: Equatable, Sendable {
+  public let id: Int
+  public let count: Int
+  /// How long it stays.
+  public static let lasts: Duration = .seconds(10)
 }
 
 /// What the organiser's card above All Chats shows.

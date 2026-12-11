@@ -13,6 +13,12 @@ public struct DemoOrganiser {
   var reasons: [Int64: String] = [:]
   var keep: [Int64] = []
   var nextRun: Int64 = 1
+  /// The preview is Tidy Chats Now's (feature: chats.tidy_now).
+  var manual = false
+  /// His level (feature: chats.auto_archive_level): the demo starts at Normal, so a Tidy offers a reference chat too.
+  var level = "normal"
+  /// The run of his last approval: what Undo after a Tidy puts back.
+  var jobRun: Int64?
   /// His approval while it is archived in the background, a chat at a time (as the gateway's job).
   var job: Job?
   /// Captures: the job waits here (after the chats archived so far) until it is let go.
@@ -45,6 +51,35 @@ public struct DemoOrganiser {
 
   static let bookClub: Int64 = 106
 
+  /// The levels as the gateway words them (src/archive-rules.js LEVEL_TEXT).
+  static let levels: [OrganiserLevel] = [
+    OrganiserLevel(id: "gentle", title: "Gentle", detail: "Only chats that are clearly done; Suslik asks the model about the rest"),
+    OrganiserLevel(id: "normal", title: "Normal", detail: "Also feeds after a week unopened and chats that went quiet for their rhythm"),
+    OrganiserLevel(id: "aggressive", title: "Aggressive", detail: "Feeds after 2 days unopened, one-offs after 5 days, fading chats soon"),
+  ]
+
+  // feature: chats.tidy_now
+  /// What a Tidy at [level] offers of the demo's chats (the gateway's planRules, in a few lines): at Gentle the clearly
+  /// done ones; from Normal also a chat gone quiet for its rhythm and one he keeps to look things up in (a Tidy he asks
+  /// for may offer it, marked Reference). Never an archived chat, one kept visible or one the folder demo offers a folder
+  /// for. Riskiest first: the reference chat, then the most recently used.
+  func tidyPicks(chats: [Chat]) -> [OrganiserItem] {
+    var picks: [(Int64, String, String, String, Bool)] = [
+      (102, "Trip is over", "event", "model", false),
+      (105, "Answered; nothing open", "question", "oneOff", false),
+      (110, "Sample is done; nothing due", "project", "faded", false),
+    ]
+    if level != "gentle" {
+      picks.append((108, "Quiet for 7 days; it is usually busier", "chat", "quiet", false))
+      picks.append((104, "Not opened for a week; you come back to it now and then", "reference", "faded", true))
+    }
+    let items = picks.compactMap { id, reason, kind, code, reference -> OrganiserItem? in
+      guard let c = chats.first(where: { $0.id == id }), !c.archived, !keep.contains(id) else { return nil }
+      return OrganiserItem(chatId: id, title: c.displayTitle, reason: reason, kind: kind, lastOpened: c.updatedAt, code: code, reference: reference)
+    }
+    return items.sorted { a, b in a.reference != b.reference ? a.reference : a.lastOpened > b.lastOpened }
+  }
+
   /// As the gateway (src/organiser.js held): the chats it is putting away, in its preview or archived by it. The demo's
   /// folder suggestions leave these out, so a chat is never offered for archiving and for a folder at once.
   func held(chats: [Chat]) -> Set<Int64> {
@@ -67,11 +102,15 @@ public struct DemoOrganiser {
     }
     return OrganiserView(
       enabled: enabled, approved: approved,
-      preview: live.map { OrganiserPreview(count: count, text: "Suslik can archive \(EnglishCount.of(count, "chat")) you haven't needed", items: $0) },
+      preview: live.map {
+        let title = "Archive \(EnglishCount.of(count, "chat"))?"
+        return OrganiserPreview(count: count, text: manual ? title : "Suslik can archive \(EnglishCount.of(count, "chat")) you haven't needed",
+                                items: $0, manual: manual, title: title)
+      },
       note: note,
       archiving: job.map { j in var a = OrganiserArchiving.running(j.count); a.done = j.done; a.archived = j.archived.count; return a },
       today: OrganiserToday(archived: runs.reduce(0) { $0 + $1.chatIds.count }),
-      reasons: reasons, keepVisible: keep)
+      reasons: reasons, keepVisible: keep, level: level, levels: Self.levels, undoRun: job?.run ?? jobRun)
   }
 }
 
@@ -91,6 +130,7 @@ extension DemoBackend {
   /// As the gateway: the approval is recorded and answered at once; the chats are archived after it (runOrganiserJob).
   public func approveOrganiser(exclude: [Int64]) async throws -> OrganiserView {
     organiserApproves += 1
+    organiserExcludes.append(exclude)
     while organiserAnswerHeld { try? await Task.sleep(for: .milliseconds(5)) }
     try requireOrganiser()
     guard organiserDemo.job == nil else { return organiserView } // pressed again while it runs
@@ -99,8 +139,10 @@ extension DemoBackend {
     for id in exclude where !organiserDemo.keep.contains(id) { organiserDemo.keep.append(id) }
     let left = items.filter { !excluded.contains($0.chatId) }
     organiserDemo.job = DemoOrganiser.Job(count: left.count, left: left, run: organiserDemo.nextRun)
+    organiserDemo.jobRun = organiserDemo.nextRun
     organiserDemo.nextRun += 1
     organiserDemo.preview = nil
+    organiserDemo.manual = false
     organiserDemo.approved = true
     let v = organiserView
     emit(.organiser(v))
@@ -124,6 +166,9 @@ extension DemoBackend {
     while var job = organiserDemo.job {
       if wordDelay > 0 { try? await Task.sleep(for: .seconds(wordDelay * 20)) }
       while organiserDemo.hold { try? await Task.sleep(for: .milliseconds(100)) }
+      // Undo stopped it meanwhile (feature: chats.tidy_now): nothing more is archived.
+      guard let now = organiserDemo.job, now.run == job.run else { return }
+      job = now
       guard let it = job.left.first else {
         organiserDemo.job = nil
         if !job.archived.isEmpty { organiserDemo.runs.append((job.run, Date().timeIntervalSince1970, job.archived)) }
@@ -159,6 +204,66 @@ extension DemoBackend {
     emitFolders()
     return v
   }
+
+  // feature: chats.tidy_now
+  /// As the gateway's POST /organiser/tidy: a fresh preview at his level (nil: nothing to tidy); nothing archived yet.
+  /// Takes a moment, as the server does, so the sheet's "Looking…" shows.
+  public func tidyOrganiser() async throws -> OrganiserView {
+    organiserTidies += 1
+    try requireOrganiser()
+    if wordDelay > 0 { try? await Task.sleep(for: .seconds(wordDelay * 20)) }
+    while organiserTidyHeld { try? await Task.sleep(for: .milliseconds(20)) }
+    let picks = organiserDemo.tidyPicks(chats: chatList)
+    organiserDemo.preview = picks.isEmpty ? nil : picks
+    organiserDemo.manual = !picks.isEmpty
+    let v = organiserView
+    emit(.organiser(v))
+    emitFolders()
+    return v
+  }
+
+  /// As the gateway's POST /organiser/undo {job: true}: his last approval's chats back, its archiving stopped if it
+  /// still runs; never another run.
+  public func undoOrganiserJob() async throws -> OrganiserView {
+    organiserJobUndos += 1
+    try requireOrganiser()
+    if let job = organiserDemo.job {
+      organiserDemo.job = nil
+      put(back: job.archived)
+    } else if let run = organiserDemo.jobRun, let k = organiserDemo.runs.firstIndex(where: { $0.run == run }) {
+      put(back: organiserDemo.runs[k].chatIds)
+      organiserDemo.runs.remove(at: k)
+    }
+    organiserDemo.jobRun = nil
+    let v = organiserView
+    emit(.organiser(v))
+    emitFolders()
+    return v
+  }
+
+  private func put(back ids: [Int64]) {
+    for id in ids {
+      organiserDemo.reasons[id] = nil
+      guard let i = chatList.firstIndex(where: { $0.id == id }) else { continue }
+      chatList[i].archived = false
+      emit(.chat(chatList[i]))
+    }
+  }
+
+  // feature: chats.auto_archive_level
+  /// As the gateway's PUT /organiser/level: 400 for a level it does not know.
+  public func setOrganiserLevel(_ level: String) async throws -> OrganiserView {
+    organiserLevelSets.append(level)
+    try requireOrganiser()
+    guard DemoOrganiser.levels.contains(where: { $0.id == level }) else { throw GatewayError(status: 400, message: "Unknown level") }
+    organiserDemo.level = level
+    let v = organiserView
+    emit(.organiser(v))
+    return v
+  }
+
+  /// Tests and captures: Tidy answers only once let go (false).
+  public func holdOrganiserTidy(_ on: Bool) { organiserTidyHeld = on }
 
   public func keepVisible(chatId: Int64, on: Bool) async throws {
     try requireOrganiser()

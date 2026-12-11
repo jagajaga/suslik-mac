@@ -91,6 +91,8 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
   /// next to an action "Cancel" unless given ("Close" next to Start Again, once a sign-in failed).
   public var closeTitle: String?
   public let close: () -> Void
+  /// What a sheet without an action and without [closeTitle] closes with: "Done" unless given ("OK").
+  public var doneTitle: String?
   /// A step-by-step sheet's way back (its title and what it does): left of the buttons on the Mac, in the bottom bar on
   /// the iPhone.
   public var back: (String, () -> Void)?
@@ -143,7 +145,7 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
         } else if let closeTitle {
           ToolbarItem(placement: .cancellationAction) { Button(closeTitle, role: .cancel, action: close) }
         } else {
-          ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
+          ToolbarItem(placement: .confirmationAction) { Button(doneTitle ?? String(localized: "Done"), action: close) }
         }
       }
     }
@@ -161,7 +163,7 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
         } else if let closeTitle {
           Button(closeTitle, role: .cancel, action: close).keyboardShortcut(.cancelAction)
         } else {
-          Button("Done", action: close).keyboardShortcut(.defaultAction)
+          Button(doneTitle ?? String(localized: "Done"), action: close).keyboardShortcut(.defaultAction)
         }
       }
     }
@@ -170,7 +172,7 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
     #endif
   }
 
-  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, actionBelow: Bool = false, pinned: Pinned?, @ViewBuilder content: () -> Content) {
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, doneTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, actionBelow: Bool = false, pinned: Pinned?, @ViewBuilder content: () -> Content) {
     self.title = title
     self.monospacedTitle = monospacedTitle
     self.width = width
@@ -179,6 +181,7 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
     self.act = act
     self.closeTitle = closeTitle
     self.close = close
+    self.doneTitle = doneTitle
     self.back = back
     self.actionBelow = actionBelow
     self.content = content()
@@ -187,8 +190,8 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
 }
 
 extension SecretsSheet where Pinned == EmptyView {
-  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, actionBelow: Bool = false, @ViewBuilder content: () -> Content) {
+  public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, doneTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, actionBelow: Bool = false, @ViewBuilder content: () -> Content) {
     self.init(title: title, monospacedTitle: monospacedTitle, width: width, action: action, canAct: canAct, act: act, closeTitle: closeTitle,
-              close: close, back: back, actionBelow: actionBelow, pinned: nil, content: content)
+              doneTitle: doneTitle, close: close, back: back, actionBelow: actionBelow, pinned: nil, content: content)
   }
 }

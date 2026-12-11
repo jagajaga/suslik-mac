@@ -58,12 +58,15 @@ struct PhoneRoot: View {
     // (DemoBackupState), "backups-key" with the key sheet open on the demo's invented key, "backups-dest-<picture>" with
     // Change where backups go open.
     let backups = screen.hasPrefix("backups")
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+    // The captures' Settings ▸ Chats (feature: chats.auto_archive_level).
+    let chatsSettings = screen == "settings-chats"
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
     if connections { path.append(SettingsPage.connections) }
+    if chatsSettings { path.append(SettingsPage.chats) }
     if let secrets { PhoneRoot.append(secrets, to: &path) }
     // The captures' note page: the demo's note with a table (feature: notes).
     if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }

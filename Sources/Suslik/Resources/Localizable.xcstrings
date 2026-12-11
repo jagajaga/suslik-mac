@@ -2087,6 +2087,7 @@
     "Approving asks for Touch ID or your password, and your server checks the signature. Never give your authenticator code to the assistant.": {},
     "Approving…": {},
     "Archive": {},
+    "Archive %lld": {},
     "Archive %lld Chats": {
       "localizations": {
         "en": {
@@ -2109,7 +2110,50 @@
         }
       }
     },
-    "Archive Chats": {},
+    "Archive %lld chats?": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld chat?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld chats?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Archived %lld chats": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archived %lld chat"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archived %lld chats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Archives": {},
     "Are «%@» and «%@» different people?": {},
     "Are «%@» and «%@» the same person?": {},
@@ -2182,6 +2226,7 @@
     "Audio": {},
     "Authenticator code": {},
     "Authorization: Bearer …": {},
+    "Auto-archive": {},
     "Automatic": {},
     "Automatic follows your Mac: light by day and dark at night when your Mac changes by itself.": {},
     "Automatic update checks are off (Settings ▸ General).": {},
@@ -2310,7 +2355,9 @@
     "Chat About Chats…": {},
     "Chat About This Person": {},
     "Chat About This and Others…": {},
+    "Chat List": {},
     "Chat about these": {},
+    "Chat list actions": {},
     "Chat ready": {},
     "Chat «%@»": {},
     "ChatGPT subscription": {},
@@ -3382,6 +3429,8 @@
     "Joining voices": {},
     "Jump to a group": {},
     "KEY=value, one per line": {},
+    "Keep": {},
+    "Keep %@": {},
     "Keep Here": {},
     "Keep It Too": {},
     "Keep Suslik running": {},
@@ -3447,7 +3496,6 @@
     "Last fetch %@ failed: %@": {},
     "Last fetch %@ was skipped: %@": {},
     "Last fetch %@: %@": {},
-    "Last opened %@": {},
     "Last run": {},
     "Last seen %@": {},
     "Last sign-in: %@": {},
@@ -3595,6 +3643,7 @@
     "Log in to %@": {},
     "London": {},
     "Looked up when you ask": {},
+    "Looking for chats to archive…": {},
     "Looking…": {},
     "Lost track of this change": {},
     "Low": {},
@@ -3967,6 +4016,7 @@
     "Nothing to mention by that name": {},
     "Nothing to send yet: start listening first.": {},
     "Nothing to tidy here right now.": {},
+    "Nothing to tidy; your list is already lean": {},
     "Nothing was linked. You can close this tab and try again in Suslik.": {},
     "Nothing yet": {},
     "Nothing: no sign-in and no key.": {},
@@ -4289,6 +4339,7 @@
     "Record a voice message (click, or hold and let go)": {},
     "Recorded meetings": {},
     "Recordings from Meeting Sync show up here.": {},
+    "Reference": {},
     "Refresh": {},
     "Refused": {},
     "Refused: that place holds other files or another backup, so nothing was copied": {},
@@ -4959,6 +5010,7 @@
     "Summary and transcript": {},
     "Summary only": {},
     "Suslik": {},
+    "Suslik archives chats you no longer need, each with the reason; nothing is deleted. A chat comes back by itself when something new arrives in it.": {},
     "Suslik asks Google, for each account, whether it accepts the link and whether each part answers.": {},
     "Suslik can't check the backups right now.": {},
     "Suslik can't install version %@.": {},
@@ -5302,6 +5354,8 @@
         }
       }
     },
+    "Tidy Chats": {},
+    "Tidy Chats Now": {},
     "Tidy Up": {},
     "Tidy Up %@": {},
     "Tidy up · %lld groups of similar chats": {
@@ -5416,6 +5470,7 @@
     "Turn On…": {},
     "Turn it on and tap “Use 64-digit encryption key instead” (WhatsApp’s name for the 64-character key). On with a password? Turn it off and on again with the key: a backup locked by a password cannot be read.": {},
     "Turn it on in your Google Cloud project, wait a minute, then check again.": {},
+    "Turn on Keep for a chat you want in the list: Suslik won't archive it again.": {},
     "Turn on a source below": {},
     "Turn on feeding to feed it now.": {},
     "Turn on syncing to sync it now.": {},
@@ -5448,7 +5503,6 @@
     "Unpin": {},
     "Unread": {},
     "Unread and recent": {},
-    "Untick any chat you want to keep in the list: Suslik won't archive it again.": {},
     "Until %@": {},
     "Up to %lld MB": {},
     "Up to date": {},
@@ -5957,6 +6011,7 @@
     "label %@ · linked %@": {},
     "last %@": {},
     "last 1 min": {},
+    "last opened %@": {},
     "less than an hour left": {},
     "linked %@": {},
     "low risk": {},

@@ -30,7 +30,17 @@ struct SettingsView: View {
           LocalMacSettingsPage(lifecycle: .shared, setup: LocalMacSetup.shared, model: model).page(LocalMacSettingsPage.height)
         }
       }
-      Tab("Notifications", systemImage: "bell.badge", value: SettingsTab.notifications) { NotificationSettings().page(360) }
+      // (Two pieces as one, for the builder's ten.)
+      Group {
+        // feature: chats.auto_archive_level
+        // On a server whose organiser has levels.
+        if let store = model.store, !store.organiser.levels.isEmpty {
+          Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: SettingsTab.chats) {
+            Form { AutoArchiveLevelSection(store: store) }.page(ChatsSettingsPage.height)
+          }
+        }
+        Tab("Notifications", systemImage: "bell.badge", value: SettingsTab.notifications) { NotificationSettings().page(360) }
+      }
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
       Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
       Tab("Storage", systemImage: "internaldrive", value: SettingsTab.storage) { StorageSettings().page(300) }
@@ -121,6 +131,13 @@ struct SettingsView: View {
 private extension View {
   /// A settings page of this height (the window takes each tab's size, as System Settings' panes do).
   func page(_ height: CGFloat) -> some View { formStyle(.grouped).frame(width: 640, height: height) }
+}
+
+// feature: chats.auto_archive_level
+/// Settings ▸ Chats: Auto-archive (AutoArchiveLevelSection, shared with the iPhone).
+enum ChatsSettingsPage {
+  /// The three levels, each with its line, the header and the footer, without a scroll.
+  static let height: CGFloat = 330
 }
 
 /// What a page reports while it loads from the server, or why it could not (with Try Again: never an endless
