@@ -14,6 +14,9 @@ public protocol AccountBackend: Sendable {
   /// to rework it for the new release. 403 for anyone but the owner, 404 for an unknown change, 409 when the change is
   /// not blocked.
   func localChange(id: String, action: UpdatesInfo.Local.Action) async throws
+  /// PUT /api/v1/updates/channel (feature: updates): the channel the server takes its releases from, as it now is. 400
+  /// bad_channel, 403 owner_only, 503 connector_unreachable; 404 from a server older than the call.
+  func setUpdateChannel(_ channel: UpdatesInfo.Channel) async throws -> UpdatesInfo.Channel
   func removePasskey(id: String) async throws
   func serverSettings() async throws -> ServerSettings
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings
@@ -270,6 +273,7 @@ public extension AccountBackend {
   func passkeys() async throws -> [Passkey] { throw none() }
   func updates() async throws -> UpdatesInfo? { nil }
   func localChange(id: String, action: UpdatesInfo.Local.Action) async throws { throw none() }
+  func setUpdateChannel(_ channel: UpdatesInfo.Channel) async throws -> UpdatesInfo.Channel { throw none() }
   func removePasskey(id: String) async throws { throw none() }
   func serverSettings() async throws -> ServerSettings { throw none() }
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings { throw none() }

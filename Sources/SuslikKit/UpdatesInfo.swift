@@ -10,9 +10,47 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
   public var apps: Apps
   /// Every signed-in device with its app's version against the releases (empty from an older server).
   public var devices: [Device]
+  /// Which releases the server takes, and passes on to its apps; nil from an older server (no choice shown).
+  public var channel: Channel?
 
-  public init(server: Server?, apps: Apps = Apps(), devices: [Device] = []) {
-    self.server = server; self.apps = apps; self.devices = devices
+  public init(server: Server?, apps: Apps = Apps(), devices: [Device] = [], channel: Channel? = nil) {
+    self.server = server; self.apps = apps; self.devices = devices; self.channel = channel
+  }
+
+  // feature: updates
+  /// The server's update channel (`channel`; PUT /api/v1/updates/channel): stable takes the tested releases, upstream
+  /// every new build as soon as it is published. The apps follow their server (it builds their update feed).
+  public enum Channel: String, Codable, Sendable, CaseIterable, Identifiable {
+    case stable, upstream
+    public var id: String { rawValue }
+
+    /// The body of PUT /api/v1/updates/channel.
+    public var body: [String: String] { ["channel": rawValue] }
+
+    /// The answer of PUT /api/v1/updates/channel: `{"channel": ...}`.
+    public static func parse(_ d: Data) throws -> Channel {
+      let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+      guard let raw = o?["channel"] as? String, let c = Channel(rawValue: raw) else {
+        throw GatewayError(status: 500, message: String(localized: "The server's answer could not be read"))
+      }
+      return c
+    }
+
+    /// Why the change was refused, in plain words: the server's codes (400 bad_channel, 403 owner_only, 503
+    /// connector_unreachable, 404 an older server) said as what they mean, its own sentence otherwise.
+    public static func problem(_ e: Error) -> String {
+      guard let g = e as? GatewayError else { return PlainReason.of(e) }
+      let o = g.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+      let code = (o?["code"] as? String) ?? (o?["error"] as? String) ?? ""
+      switch (g.status, code) {
+      case (403, _): return String(localized: "Only the server's owner can change the update channel.")
+      case (404, _), (400, "bad_channel"): return String(localized: "Your server can't change its update channel yet. It may need an update.")
+      case (503, _): return String(localized: "Your server's updater isn't answering right now. Try again in a minute.")
+      default:
+        // A bare code ("bad_request") is no sentence: the status's words instead.
+        return g.message.range(of: #"^[a-z0-9_]+$"#, options: .regularExpression) != nil ? PlainReason.status(g.status) : PlainReason.of(g)
+      }
+    }
   }
 
   /// The device asking (`self`), if the server said which.
@@ -368,6 +406,8 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
     server = try c.decodeIfPresent(Server.self, forKey: .server)
     apps = try c.decodeIfPresent(Apps.self, forKey: .apps) ?? Apps()
     devices = (try? c.decodeIfPresent([Lenient<Device>].self, forKey: .devices))?.compactMap(\.value) ?? []
+    // An unknown channel reads as none: no choice shown rather than a wrong one.
+    channel = (try? c.decodeIfPresent(String.self, forKey: .channel)).flatMap(Channel.init(rawValue:))
   }
 
   public static func parse(_ d: Data) throws -> UpdatesInfo {

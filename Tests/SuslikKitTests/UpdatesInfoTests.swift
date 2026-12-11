@@ -199,3 +199,78 @@ import Testing
     #expect(after.waiting == nil && after.changes.first { $0.id == "01-gmail-retry" }?.state == .dropped)
   }
 }
+
+/// The server's update channel (feature: updates): `channel` of GET /api/v1/updates, and PUT /api/v1/updates/channel.
+@Suite struct UpdateChannelTests {
+  @Test func readsTheChannel() throws {
+    #expect(try UpdatesInfoTests.info(#"{"server":null,"channel":"stable"}"#).channel == .stable)
+    #expect(try UpdatesInfoTests.info(#"{"server":null,"channel":"upstream"}"#).channel == .upstream)
+    // An older server (no field, or null) and a channel this app does not know: none, so no choice is shown.
+    #expect(try UpdatesInfoTests.info(#"{"server":null}"#).channel == nil)
+    #expect(try UpdatesInfoTests.info(#"{"server":null,"channel":null}"#).channel == nil)
+    #expect(try UpdatesInfoTests.info(#"{"server":null,"channel":"nightly"}"#).channel == nil)
+    #expect(try UpdatesInfoTests.info(#"{"server":null,"channel":7}"#).channel == nil)
+  }
+
+  @Test func theAnswerAndTheBody() throws {
+    #expect(try UpdatesInfo.Channel.parse(Data(#"{"channel":"upstream"}"#.utf8)) == .upstream)
+    #expect(throws: GatewayError.self) { try UpdatesInfo.Channel.parse(Data(#"{"channel":"beta"}"#.utf8)) }
+    #expect(throws: GatewayError.self) { try UpdatesInfo.Channel.parse(Data("{}".utf8)) }
+    #expect(UpdatesInfo.Channel.stable.body == ["channel": "stable"] && UpdatesInfo.Channel.upstream.body == ["channel": "upstream"])
+  }
+
+  /// The contract's refusals in plain words, never a bare code.
+  @Test func refusalsInPlainWords() {
+    func e(_ status: Int, _ json: String) -> GatewayError {
+      let msg = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["error"] as? String
+      return GatewayError(status: status, message: msg ?? PlainReason.status(status), body: Data(json.utf8))
+    }
+    let words = UpdatesInfo.Channel.problem
+    #expect(words(e(403, #"{"error":"owner_only"}"#)) == "Only the server's owner can change the update channel.")
+    #expect(words(e(400, #"{"error":"bad_channel"}"#)).hasPrefix("Your server can't change its update channel yet."))
+    #expect(words(e(404, #"{"error":"not_found"}"#)) == words(e(400, #"{"error":"bad_channel"}"#)))
+    #expect(words(e(503, #"{"error":"connector_unreachable"}"#)) == "Your server's updater isn't answering right now. Try again in a minute.")
+    #expect(words(e(500, #"{"error":"internal"}"#)) == PlainReason.status(500))
+    #expect(words(e(409, #"{"error":"The channel is changing already."}"#)) == "The channel is changing already.")
+  }
+
+  /// The demo keeps the channel it was set to, as the server does.
+  @Test func theDemoRoundTrip() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    #expect(try await demo.updates()?.channel == .stable)
+    #expect(try await demo.setUpdateChannel(.upstream) == .upstream)
+    #expect(try await demo.updates()?.channel == .upstream)
+  }
+}
+
+extension StubbedNetworkTests {
+  /// PUT /api/v1/updates/channel as the contract says, the network stubbed.
+  @Suite struct UpdateChannelGatewayTests {
+    func client() -> GatewayClient {
+      StubURLProtocol.reset()
+      return GatewayClient(server: "https://gw.example.test", token: "t", protocols: [StubURLProtocol.self])
+    }
+
+    @Test func putsTheChannelAndReadsTheAnswer() async throws {
+      let c = client()
+      StubURLProtocol.reply { _ in (200, Data(#"{"channel":"upstream"}"#.utf8)) }
+      #expect(try await c.setUpdateChannel(.upstream) == .upstream)
+      let sent = try #require(StubURLProtocol.requests.last)
+      #expect(sent.httpMethod == "PUT" && sent.url?.path == "/api/v1/updates/channel")
+      #expect(sent.value(forHTTPHeaderField: "Content-Type") == "application/json" && sent.value(forHTTPHeaderField: "Authorization") == "Bearer t")
+      #expect(StubURLProtocol.json(sent) == ["channel": "upstream"])
+    }
+
+    @Test func refusalsKeepTheirStatusAndCode() async throws {
+      let c = client()
+      for (status, code) in [(400, "bad_channel"), (403, "owner_only"), (503, "connector_unreachable"), (404, "not_found")] {
+        StubURLProtocol.reply { _ in (status, Data(#"{"error":"\#(code)"}"#.utf8)) }
+        do { _ = try await c.setUpdateChannel(.stable); Issue.record("no refusal for \(status)") }
+        catch let e as GatewayError {
+          #expect(e.status == status)
+          #expect(!UpdatesInfo.Channel.problem(e).contains(code), "\(code) said as words")
+        }
+      }
+    }
+  }
+}
