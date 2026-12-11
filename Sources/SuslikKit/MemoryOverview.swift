@@ -61,6 +61,14 @@ public struct MemoryOverview: Equatable, Sendable {
     /// it (a connector with its memory on, or a source the import counts).
     public var pause: MemoryImport? = nil
 
+    /// Something of it is left to import: the import's count for it, else what its connector has fetched and not
+    /// yet put in (with its memory on).
+    public var waiting: Bool {
+      if let p = progress { return p.done < p.total }
+      guard let m = connector?.memory else { return false }
+      return m.on && m.ready > 0
+    }
+
     /// Its graph sources that are behind.
     public var stale: [GraphHealth.Source] { health.filter(\.isStale) }
 
@@ -101,8 +109,11 @@ public struct MemoryOverview: Equatable, Sendable {
     "meetings": ("meetings", ["meetings"]),
   ]
 
-  /// A connector's source id.
-  public static func sourceId(connector id: String) -> String { "cx-" + id }
+  /// A connector's source id: `cx-<id>`, or the source whose sign-in is this connector (`more:<id>` in the sources
+  /// list: Garmin is the connector "garmin" feeding the source "garmin"). Never both, or one source shows as two rows.
+  public static func sourceId(connector id: String, setup: MemorySourceList? = nil) -> String {
+    setup?.sources.first { $0.connection?.id == "more:" + id }?.id ?? "cx-" + id
+  }
 
   /// [setup]: each source's setup (feature: memory.sources): a source whose feeding he switched off there is "off", never
   /// behind.
@@ -117,7 +128,7 @@ public struct MemoryOverview: Equatable, Sendable {
     let connectors = (connections?.more?.connectors ?? []).filter { $0.memory != nil }
     var ids: [String] = []
     for id in (shown?.sources.map(\.id) ?? []) + (connections?.connections.compactMap { byConnection[$0.id] } ?? [])
-      + connectors.map { Self.sourceId(connector: $0.id) } + (health?.sources.compactMap { byGraph[$0.id] ?? ($0.id.hasPrefix("cx-") ? $0.id : nil) } ?? [])
+      + connectors.map { Self.sourceId(connector: $0.id, setup: setup) } + (health?.sources.compactMap { byGraph[$0.id] ?? ($0.id.hasPrefix("cx-") ? Self.sourceId(connector: String($0.id.dropFirst(3)), setup: setup) : nil) } ?? [])
     where !ids.contains(id) { ids.append(id) }
     var sources: [Source] = []
     for id in ids {
@@ -126,9 +137,11 @@ public struct MemoryOverview: Equatable, Sendable {
       var s = Source(id: id, connection: part.flatMap { connections?[$0.connection] },
                      progress: shown?.sources.first { $0.id == id },
                      health: health?.sources.filter { graph.contains($0.id) } ?? [])
-      s.connector = id.hasPrefix("cx-") ? connectors.first { Self.sourceId(connector: $0.id) == id } : nil
+      s.connector = connectors.first { Self.sourceId(connector: $0.id, setup: setup) == id }
       s.state = setup?[id]?.state
-      if shown?.state == .paused, s.progress != nil || s.connector?.memory?.on == true { s.pause = shown }
+      // The pause is this source's only while it has something left to import: the import's own count for it, else
+      // (a connector the import does not count) what its connector says waits. One all in memory is up to date.
+      if shown?.state == .paused, s.waiting { s.pause = shown }
       if s.connection != nil || s.connector != nil || s.progress != nil || !s.health.isEmpty { sources.append(s) }
     }
     self.sources = sources

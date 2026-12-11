@@ -212,10 +212,23 @@ public struct MemorySourceRow: View {
 
   /// "Up to date · 12,000 conversations": its memory state, the words every screen says it in.
   /// Its history still being read in (done of total): "Up to date" is never said beside it (Android's rule too).
+  /// The import's own count wins: a connector's `ready` is only asked when the import does not count the source.
   private var reading: (done: Int, total: Int)? {
-    if let p = source.progress, p.total > 0, p.done < p.total { return (p.done, p.total) }
+    if let p = source.progress { return p.total > 0 && p.done < p.total ? (p.done, p.total) : nil }
     if let m = memory, m.on, m.ready > 0 { return (m.episodes, m.episodes + m.ready) }
     return nil
+  }
+
+  /// What one counted thing of it is: its state's unit, else a connector's day, else the source's own
+  /// ("412 days", "1,200 threads"; never a chat's noun for what is not a chat).
+  static func unit(_ source: MemoryOverview.Source) -> String {
+    source.state?.unit ?? (source.connector != nil ? "day" : SourceState.unit(source.id))
+  }
+
+  /// Its part of the import where no state says it (an older server): "412 of 1,240 days", "1,240 threads in memory".
+  static func progressLine(_ p: MemoryImport.Source, unit: String) -> String {
+    p.done >= p.total ? String(localized: "\(HealthWords.count(p.total, unit)) in memory")
+      : String(localized: "\(p.done.formatted()) of \(HealthWords.count(p.total, unit))")
   }
 
   /// Its state as shown: his switch at once while it is on its way.
@@ -276,8 +289,10 @@ public struct MemorySourceRow: View {
           // An older server: what is imported of what it fetched, or what waits for him; why the import is paused.
           Text(ConnectorMemoryText.progress(m, import: source.progress)).font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
             .fixedSize(horizontal: false, vertical: true).contrastProbe(probe("progress"))
-        } else if let p = source.progress, p.total > 0, source.state == nil || reading == nil {
-          Text(p.done >= p.total ? String(localized: "\(p.total) conversation-days imported") : String(localized: "\(p.done) of \(p.total) conversation-days"))
+        } else if let p = source.progress, p.total > 0, source.state == nil {
+          // With a state, its line already says the count (and "Importing · 500 of 1,700" while it reads in): a
+          // second count beside it would be a second, different number for one source.
+          Text(Self.progressLine(p, unit: Self.unit(source)))
             .font(.caption).monospacedDigit().foregroundStyle(SecretsBadge.quietText).contrastProbe(probe("progress"))
         }
         if let m = memory, m.on, let paused = source.pause, case let why = MemoryImportText.pauseReason(paused), !why.isEmpty {

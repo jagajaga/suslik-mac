@@ -126,6 +126,56 @@ import Testing
     #expect(MemoryOverview(memoryImport: nil, connections: list, health: Self.health([("cx-oura", "stale")])).attention.isEmpty)
   }
 
+  /// A connector whose source is not `cx-<id>` (Garmin: the connector "garmin" feeds the source "garmin", whose sign-in
+  /// the sources list gives as `more:garmin`) is one row: the import's count, the sources list's state and the
+  /// connector's switch, never a second "cx-garmin" row saying something else. And all in memory, it is not paused.
+  @Test func aConnectorWithItsOwnSourceIdIsOneRow() {
+    let garmin = MoreConnector(id: "garmin", title: "Garmin", state: .connected, source: .catalog, on: true, memory: .init(on: true, episodes: 945, ready: 1))
+    let oura = MoreConnector(id: "oura", title: "Oura", state: .connected, source: .catalog, on: true, memory: .init(on: true, episodes: 10, ready: 5))
+    let list = Connections(connections: [], more: MoreConnections(connectors: [garmin, oura]))
+    let setup = MemorySourceList(sources: [
+      MemorySource(id: "whatsapp", label: "WhatsApp", episodes: 900, connection: .init(id: "whatsapp", title: "WhatsApp")),
+      MemorySource(id: "garmin", label: "Garmin", episodes: 948, connection: .init(id: "more:garmin", title: "Garmin")),
+      MemorySource(id: "cx-oura", label: "Oura", episodes: 10, connection: .init(id: "more:oura", title: "Oura")),
+    ])
+    let paused = MemoryImport(state: .paused, sources: [.init(id: "whatsapp", total: 1_000, done: 900), .init(id: "garmin", total: 945, done: 945)],
+                              total: 1_945, done: 1_845, pausedReason: .subscription)
+    let o = MemoryOverview(memoryImport: paused, connections: list, health: Self.health([("garmin", "ok"), ("cx-oura", "ok")]), setup: setup)
+    #expect(o.sources.map(\.id) == ["whatsapp", "garmin", "cx-oura"])
+    let g = o.sources[1]
+    #expect(g.connector?.id == "garmin" && g.progress?.done == 945 && g.state?.count == 948 && g.health.map(\.id) == ["garmin"])
+    #expect(g.pause == nil, "all of it is in memory: nothing of it waits on the pause")
+    #expect(o.sources[0].pause != nil, "WhatsApp still has 100 to go: paused")
+    #expect(o.sources[2].pause != nil, "Oura's connector has 5 waiting and the import does not count it: paused")
+    // Without the sources list (an older server) the connector is still its `cx-<id>`, as before.
+    #expect(MemoryOverview(memoryImport: nil, connections: list, health: nil).sources.map(\.id) == ["cx-garmin", "cx-oura"])
+  }
+
+  /// UI truth: each source is one row, and each connector is behind at most one, whichever of the four answers
+  /// (import, connections, connectors, data health, sources list) name it and however they name it.
+  @Test func everySourceIsOneRow() {
+    let garmin = MoreConnector(id: "garmin", title: "Garmin", state: .connected, source: .catalog, on: true, memory: .init(on: true, episodes: 3))
+    let oura = MoreConnector(id: "oura", title: "Oura", state: .connected, source: .catalog, on: true, memory: .init(on: false))
+    let list = Connections(connections: ["telegram", "whatsapp", "google", "meetings"].map { Self.connection($0, state: .connected, module: true) },
+                           more: MoreConnections(connectors: [garmin, oura]))
+    let setup = MemorySourceList(sources: [
+      MemorySource(id: "gmail", label: "Gmail", connection: .init(id: "google", title: "Gmail")),
+      MemorySource(id: "garmin", label: "Garmin", connection: .init(id: "more:garmin", title: "Garmin")),
+      MemorySource(id: "cx-oura", label: "Oura", connection: .init(id: "more:oura", title: "Oura")),
+    ])
+    let m = MemoryImport(state: .paused, sources: ["telegram", "whatsapp", "gmail", "garmin", "cx-oura"].map { .init(id: $0, total: 4, done: 2) },
+                         total: 20, done: 10)
+    let health = Self.health(["telegram", "groups", "whatsapp", "email", "gmail", "meetings", "garmin", "cx-garmin", "cx-oura"].map { ($0, "ok") })
+    for s in [setup, nil] {
+      let o = MemoryOverview(memoryImport: m, connections: list, health: health, setup: s)
+      let ids = o.sources.map(\.id)
+      #expect(Set(ids).count == ids.count, "a source twice: \(ids)")
+      let connectors = o.sources.compactMap(\.connector?.id)
+      #expect(Set(connectors).count == connectors.count, "a connector behind two rows: \(ids)")
+      if s != nil { #expect(ids.filter { $0.contains("garmin") } == ["garmin"]) }
+    }
+  }
+
   /// An import still waiting for its first source is not shown (nor counted), as everywhere else.
   @Test func anImportNotShownIsLeftOut() {
     let o = MemoryOverview(memoryImport: MemoryImport(state: .waiting), connections: nil, health: nil)

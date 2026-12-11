@@ -217,7 +217,7 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
 
     /// What one counted thing of [id] is, for an older server that does not say (`state.unit`); an extension's own
     /// unit comes only from the server.
-    static func unit(_ id: String) -> String {
+    public static func unit(_ id: String) -> String {
       switch id {
       case "telegram", "whatsapp": "conversation"
       case "gmail": "thread"
