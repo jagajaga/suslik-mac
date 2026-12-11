@@ -97,8 +97,33 @@ public struct MemoryOverview: Equatable, Sendable {
   public var health: GraphHealth?
   public var attention: [Attention]
 
-  /// The sidebar badge: how many things need him (0: none, no badge).
-  public var badge: Int { attention.count }
+  /// The sources whose last run failed (GET /api/v1/memory/sources `state.feed`): a row even while the import waits.
+  public var failed: Set<String> = []
+
+  /// The Memory page's source rows under "Needs You", in its order, one per source: a key missing, a sign-in lost, a
+  /// source failed or behind for a reason of its own. Never the import's own pause or stall, nor a source behind only
+  /// because of it (the status line at the top says both; he cannot act on them), nor a backup that did part of its
+  /// work (a phone's backup still uploading) while its source is not itself failed or behind. The page lists these
+  /// (MemoryHome.needs) and the sidebar badge counts them: one rule, so a badge never points at a page that shows nothing.
+  public var needsYou: [Attention] {
+    let waits = memoryImport?.state == .paused || memoryImport?.state == .stalled
+    var out: [Attention] = []
+    var seen = Set<String>()
+    for a in attention {
+      switch a {
+      case .paused, .stalled: continue
+      case .missingKey(let s, _), .signIn(let s):
+        if seen.insert(s).inserted { out.append(a) }
+      case .stale(let s):
+        if waits && !failed.contains(s) { continue }
+        if seen.insert(s).inserted { out.append(a) }
+      }
+    }
+    return out
+  }
+
+  /// The sidebar badge: how many rows the page shows under "Needs You" for the sources (0: none, no badge).
+  public var badge: Int { needsYou.count }
 
   /// Which connection and graph sources each import source gathers (not an order: the server's is kept). A source
   /// not here (a connector's `cx-<id>`, one the server adds) is its own graph source and has no connection.
@@ -159,6 +184,7 @@ public struct MemoryOverview: Equatable, Sendable {
       // Each source's own state, the one every screen reads: behind or failed, and on. A failed run is each its own;
       // while the import is paused or stalled, the sources behind because of it are one thing to look at.
       let looks = setup.sources.filter(\.state.needsLook)
+      failed = Set(looks.filter { $0.state.feed == .failed }.map(\.id))
       attention += looks.filter { $0.state.feed == .failed }.map { .stale(source: $0.id) }
       let behind = looks.filter { $0.state.feed != .failed }
       if shown?.state == .paused || shown?.state == .stalled, let first = behind.first { attention.append(.stale(source: first.id)) }

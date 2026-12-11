@@ -654,8 +654,8 @@ enum Screenshots {
 
   /// `--captures memory` (feature: memory.page) at [size]: the sidebar with Memory and its badge (the chats open), the
   /// page as the demo has it (Gmail importing, Telegram and WhatsApp offered, two graph sources behind: a badge of 2),
-  /// then paused by the cap with Telegram and WhatsApp importing (a badge of 3), and its data health; each picture's
-  /// words measured (TextContrast). The demo's own state again at the end.
+  /// then paused by the cap with Telegram and WhatsApp importing (no badge: behind only because of the pause), and its
+  /// data health; each picture's words measured (TextContrast). The demo's own state again at the end.
   // feature: meetings.upload
   static func captureUpload(model: AppModel, window w: NSWindow, into dir: String, look: String, sizes: [CGSize]) async {
     guard let demo = model.store?.backend as? DemoBackend else { log("upload: not the demo"); return }
