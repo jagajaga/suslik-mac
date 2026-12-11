@@ -141,7 +141,7 @@ public struct ArchiveHold: Sendable {
   public static func backText(_ r: Release?) -> String? {
     guard let r, !r.back.isEmpty, let reason = r.reason else { return nil }
     let n = r.back.count
-    let chats = n == 1 ? "1 chat couldn't be archived and is back in your list" : "\(n) chats couldn't be archived and are back in your list"
+    let chats = "\(EnglishCount.of(n, "chat")) couldn't be archived and \(n == 1 ? "is" : "are") back in your list"
     if reason.isEmpty { return "\(chats): something in \(n == 1 ? "it" : "them") changed since you looked" }
     return "\(chats): \(reason)"
   }
