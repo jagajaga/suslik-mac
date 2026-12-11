@@ -27,6 +27,13 @@ struct SettingsScreen: View {
         }
         .padding(.vertical, 4)
       }
+      // feature: chats.auto_archive_level
+      // On a server whose organiser has levels.
+      if !store.organiser.levels.isEmpty {
+        Section {
+          NavigationLink(value: SettingsPage.chats) { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
+        }
+      }
       Section {
         NavigationLink(value: SettingsPage.connections) { Label("Connections", systemImage: "link") }
         // feature: settings.secrets
@@ -83,6 +90,9 @@ struct SettingsScreen: View {
         BackupsSettings(backend: store.backend).navigationTitle("Backups").navigationBarTitleDisplayMode(.inline)
       case .devices:
         DevicesScreen(backend: store.backend)
+      // feature: chats.auto_archive_level
+      case .chats:
+        List { AutoArchiveLevelSection(store: store) }.navigationTitle("Chats").navigationBarTitleDisplayMode(.inline)
       // feature: updates
       case .updates:
         UpdatesSettings(backend: store.backend, appSymbol: "iphone",
@@ -94,7 +104,7 @@ struct SettingsScreen: View {
   }
 }
 
-enum SettingsPage: Hashable { case connections, secrets, backups, devices, updates }
+enum SettingsPage: Hashable { case chats, connections, secrets, backups, devices, updates }
 
 /// A suslik://settings/<page> link, read as the Mac's SettingsTab(page:) reads it: the page the iPhone has, the
 /// connection to show for ext-<id>, connector-<id> and connections-<id>, and the Secrets page or key for secrets-<page>
@@ -107,6 +117,7 @@ struct SettingsRequest: Hashable {
     case let p? where p.hasPrefix("ext-") || p.hasPrefix("connector-") || p.hasPrefix("connections-"): .connections
     case let p? where p.hasPrefix("secrets") || p.hasPrefix("secure"): .secrets
     case "devices": .devices
+    case "auto-archive", "organiser": .chats
     case "backups": .backups
     case "updates": .updates
     default: nil

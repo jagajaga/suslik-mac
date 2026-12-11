@@ -40,7 +40,7 @@ EN_ONE = {
  "%lld Meetings Selected": "%lld Meeting Selected", "%lld sources": "%lld source", "Ask Суслик About %lld Meetings": "Ask Суслик About %lld Meeting",
  "Copy %lld Rows": "Copy %lld Row", "Heard in %lld meetings.": "Heard in %lld meeting.",
  "%lld Chats Selected": "%lld Chat Selected", "%lld Notifications Selected": "%lld Notification Selected",
- "Delete %lld Chats": "Delete %lld Chat", "Archive %lld Chats": "Archive %lld Chat", "Delete %lld Chats…": "Delete %lld Chat…", "Delete %lld chats?": "Delete %lld chat?",
+ "Delete %lld Chats": "Delete %lld Chat", "Archive %lld Chats": "Archive %lld Chat", "Archived %lld chats": "Archived %lld chat", "Delete %lld Chats…": "Delete %lld Chat…", "Delete %lld chats?": "Delete %lld chat?",
  "Dismiss %lld Notifications": "Dismiss %lld Notification",
  "%lld Suggestions Selected": "%lld Suggestion Selected", "Dismiss %lld suggestions?": "Dismiss %lld suggestion?",
  "From %lld chats": "From %lld chat", "%lld entries": "%lld entry",

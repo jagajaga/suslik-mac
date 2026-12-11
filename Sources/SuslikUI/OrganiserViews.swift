@@ -66,31 +66,67 @@ public struct OrganiserEntry: View {
   }
 }
 
-/// The preview's chats in the shared sheet (SecretsSheet), each ticked, with its reason and when he last opened it. "Archive N" archives the ticked ones;
-/// the unticked stay in the list from then on (Keep visible). "Not Now" closes it and puts the card away for now.
+/// The organiser's one review sheet (in the shared SecretsSheet), for the first run's preview (Review… on the card) and
+/// for Tidy Chats Now (feature: chats.tidy_now, [tidyNow]): looking, then the chats it would archive, each with its
+/// reason on one line and Keep (on: it stays in the list, and the organiser leaves it alone from then on); "Archive N"
+/// archives the rest and updates as Keep is turned on and off. A Tidy that finds nothing says so, with OK.
 public struct OrganiserReview: View {
   let store: Store
+  /// Tidy Chats Now's sheet: its state is the store's `tidyNow`.
+  let tidyNow: Bool
   let close: () -> Void
-  /// The chats he unticked.
-  @State private var unticked: Set<Int64> = []
+  /// The chats he keeps.
+  @State private var kept: Set<Int64> = []
   @State private var height: CGFloat = 0
 
-  public init(store: Store, close: @escaping () -> Void) { self.store = store; self.close = close }
+  public init(store: Store, tidyNow: Bool = false, close: @escaping () -> Void) {
+    self.store = store; self.tidyNow = tidyNow; self.close = close
+  }
 
-  private var items: [OrganiserItem] { store.organiser.preview?.items ?? [] }
-  private var ticked: Int { items.filter { !unticked.contains($0.chatId) }.count }
+  private var preview: OrganiserPreview? { store.organiser.preview }
+  private var items: [OrganiserItem] { preview?.items ?? [] }
+  /// The chats "Archive N" archives: those not kept.
+  private var archiving: Int { Self.archiving(items, kept: kept) }
+
+  static func archiving(_ items: [OrganiserItem], kept: Set<Int64>) -> Int { items.filter { !kept.contains($0.chatId) }.count }
 
   public var body: some View {
-    let n = ticked
-    // A short title: the iPhone's bar cut the server's sentence ("Suslik can ar…"); the sentence leads the content.
-    SecretsSheet(title: String(localized: "Archive Chats"), width: 500,
-                 action: String(localized: "Archive \(n) Chats"), canAct: n > 0, act: approve,
-                 closeTitle: String(localized: "Not Now"), close: notNow) {
+    switch tidyNow ? store.tidyNow ?? .looking : .review {
+    case .looking:
+      SecretsSheet(title: String(localized: "Tidy Chats"), width: 500, closeTitle: String(localized: "Cancel"), close: close) {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("Looking for chats to archive…").foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+      }
+    case .nothing:
+      SecretsSheet(title: String(localized: "Tidy Chats"), width: 500, doneTitle: String(localized: "OK"), close: close) {
+        Text("Nothing to tidy; your list is already lean").fixedSize(horizontal: false, vertical: true)
+      }
+    case .failed(let why):
+      SecretsSheet(title: String(localized: "Tidy Chats"), width: 500, doneTitle: String(localized: "OK"), close: close) {
+        Text(why).fixedSize(horizontal: false, vertical: true)
+      }
+    case .review:
+      review
+    }
+  }
+
+  private var review: some View {
+    let n = archiving
+    let manual = preview?.manual == true
+    // The server's short title ("Archive 5 chats?"); its sentence leads the content of a first run's preview (the
+    // iPhone's bar cut it: "Suslik can ar…").
+    let title = preview.map { $0.title.isEmpty ? String(localized: "Archive Chats") : $0.title } ?? String(localized: "Archive Chats")
+    return SecretsSheet(title: title, width: 500,
+                        action: String(localized: "Archive \(n)"), canAct: n > 0, act: approve,
+                        closeTitle: manual ? String(localized: "Cancel") : String(localized: "Not Now"), close: notNow) {
       VStack(alignment: .leading, spacing: 4) {
-        if let text = store.organiser.preview?.text, !text.isEmpty {
+        if !manual, let text = preview?.text, !text.isEmpty {
           Text(text).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
         }
-        Text("Untick any chat you want to keep in the list: Suslik won't archive it again.")
+        Text("Turn on Keep for a chat you want in the list: Suslik won't archive it again.")
           .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       list
@@ -113,33 +149,130 @@ public struct OrganiserReview: View {
   private var rows: some View {
     VStack(alignment: .leading, spacing: 10) {
       ForEach(items) { it in
-        ChoiceRow(isOn: Binding(get: { !unticked.contains(it.chatId) }, set: { on in
-          if on { unticked.remove(it.chatId) } else { unticked.insert(it.chatId) }
-        }), title: it.title, detail: it.reason.isEmpty ? nil : it.reason, meta: Self.lastOpened(it.lastOpened))
+        OrganiserKeepRow(item: it, keep: Binding(get: { kept.contains(it.chatId) }, set: { on in
+          if on { kept.insert(it.chatId) } else { kept.remove(it.chatId) }
+        }))
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
   }
 
-  /// "Last opened Nov 3" (the device's own way of writing a day); nothing when he never did.
-  static func lastOpened(_ t: TimeInterval) -> String? {
-    guard t > 0 else { return nil }
-    let day = When.day(of: Date(timeIntervalSince1970: t))
-    return String(localized: "Last opened \(day)")
-  }
-
   /// Closes at once: the card says "Archiving N chats…" while the server archives them (a failure shows there).
-  private func approve() { Self.archive(store, unticked: unticked, close: close) }
+  private func approve() { Self.archive(store, kept: kept, close: close) }
 
-  /// The sheet's Archive: the request goes, the sheet closes in the same moment (OrganiserReviewTests).
-  static func archive(_ store: Store, unticked: Set<Int64>, close: @escaping () -> Void) {
-    store.approveOrganiser(exclude: unticked)
+  /// The sheet's Archive: the request goes (the kept chats left out), the sheet closes in the same moment
+  /// (OrganiserReviewTests).
+  static func archive(_ store: Store, kept: Set<Int64>, close: @escaping () -> Void) {
+    store.approveOrganiser(exclude: kept)
     close()
   }
 
   private func notNow() {
     store.hideOrganiserPreview()
     close()
+  }
+}
+
+/// A chat the organiser would archive: its title (marked Reference for a chat he looks things up in), the reason on one
+/// line, and Keep.
+public struct OrganiserKeepRow: View {
+  let item: OrganiserItem
+  @Binding var keep: Bool
+
+  public init(item: OrganiserItem, keep: Binding<Bool>) { self.item = item; _keep = keep }
+
+  public var body: some View {
+    HStack(alignment: .center, spacing: 12) {
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text(item.title).lineLimit(1).truncationMode(.tail)
+          if item.reference {
+            Label("Reference", systemImage: "bookmark")
+              .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon).lineLimit(1).fixedSize()
+              .accessibilityIdentifier("reference-mark")
+          }
+        }
+        if !item.reason.isEmpty {
+          Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Toggle("Keep", isOn: $keep)
+        .toggleStyle(.switch)
+        #if os(macOS)
+        .controlSize(.small)
+        #endif
+        .fixedSize()
+        .accessibilityLabel(String(localized: "Keep \(item.title)"))
+    }
+    .padding(.vertical, 2)
+  }
+}
+
+// feature: chats.tidy_now
+extension View {
+  /// Tidy Chats Now's sheet over this view, open while the store's `tidyNow` is (the Mac's window, the iPhone's chat
+  /// list). Cancel puts the Tidy's preview away for now; OK and Archive just close.
+  public func tidyNowSheet(_ store: Store) -> some View {
+    sheet(isPresented: Binding(get: { store.tidyNow != nil }, set: { if !$0 { store.closeTidyNow() } })) {
+      OrganiserReview(store: store, tidyNow: true) { store.closeTidyNow() }
+    }
+  }
+}
+
+/// "Archived N chats" with Undo for ten seconds after a Tidy's Archive, on the window's foot notice (FootNotice).
+public struct TidyNowUndoNotice: View {
+  let store: Store
+  var maxWidth: CGFloat = 420
+
+  public init(store: Store, maxWidth: CGFloat = 420) { self.store = store; self.maxWidth = maxWidth }
+
+  public var body: some View {
+    if let u = store.tidyNowUndo {
+      FootNotice(symbol: "archivebox", tint: .accentColor, text: String(localized: "Archived \(u.count) chats"), lines: 1, maxWidth: maxWidth,
+                 button: String(localized: "Undo"), action: { Task { await store.undoTidyNow() } }, close: { store.dismissTidyNowUndo(u.id) })
+        .task(id: u.id) {
+          try? await Task.sleep(for: TidyNowUndo.lasts)
+          if !Task.isCancelled { store.dismissTidyNowUndo(u.id) }
+        }
+        .accessibilityIdentifier("tidy-undo-notice")
+    }
+  }
+}
+
+// feature: chats.auto_archive_level
+/// Settings ▸ Chats ▸ Auto-archive, the same on the Mac and the iPhone: the server's levels, each with its line, the
+/// one he chose ticked. Nothing on a server without them.
+public struct AutoArchiveLevelSection: View {
+  let store: Store
+
+  public init(store: Store) { self.store = store }
+
+  public var body: some View {
+    let levels = store.organiser.levels
+    if !levels.isEmpty {
+      Section {
+        Picker("Auto-archive", selection: Binding(get: { store.organiser.level }, set: { l in Task { await store.setOrganiserLevel(l) } })) {
+          ForEach(levels) { l in
+            VStack(alignment: .leading, spacing: 2) {
+              Text(l.title)
+              Text(l.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .tag(l.id)
+          }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+        if let problem = store.organiserLevelProblem {
+          Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
+      } header: {
+        Text("Auto-archive")
+      } footer: {
+        Text("Suslik archives chats you no longer need, each with the reason; nothing is deleted. A chat comes back by itself when something new arrives in it.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
   }
 }

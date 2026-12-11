@@ -49,6 +49,26 @@ struct ChatActionButtons: View {
   }
 }
 
+// feature: chats.tidy_now
+/// Tidy Chats Now: the same item in the menu bar's Chat menu and the chat list's toolbar menu, ⇧⌘T in both. The window
+/// opens its sheet (RootView, "tidy-now").
+enum TidyNowCommand {
+  static let key: KeyEquivalent = "t"
+  static let modifiers: EventModifiers = [.command, .shift]
+  /// What RootView.show is posted.
+  static let target = "tidy-now"
+
+  @MainActor static func post(_ center: NotificationCenter = .default) { center.post(name: .suslikShow, object: target) }
+}
+
+/// The Tidy Chats Now item, wherever it is offered.
+struct TidyNowButton: View {
+  var body: some View {
+    Button("Tidy Chats Now", systemImage: "archivebox") { TidyNowCommand.post() }
+      .keyboardShortcut(TidyNowCommand.key, modifiers: TidyNowCommand.modifiers)
+  }
+}
+
 /// The menu bar's Chat menu, for the chat on screen, with Mail's shortcuts.
 struct ChatCommands: Commands {
   @FocusedValue(\.shownChat) private var chat
@@ -97,6 +117,9 @@ struct ChatCommands: Commands {
       }
       .disabled(chat == nil)
       }
+      Divider()
+      // feature: chats.tidy_now
+      TidyNowButton()
       Divider()
       ChatToolButtons(chat: chat)
     }

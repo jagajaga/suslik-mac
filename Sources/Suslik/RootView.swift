@@ -124,6 +124,18 @@ struct RootView: View {
       // The one indicator of the window: how fresh what the place shows is (the list and the page beside it). Above
       // the Inbox's Mark All as Read bar.
       .freshness(onScreen, footer: Self.indicatorFooter(place))
+      // feature: chats.tidy_now
+      // The chat list's menu, over its column (as Mail's filter over its messages): always there, whatever the column
+      // shows (a toolbar item that comes and goes sent AppKit into a constraint loop).
+      .toolbar {
+        ToolbarItem {
+          Menu {
+            TidyNowButton()
+          } label: { Label("Chat List", systemImage: "ellipsis.circle") }
+            .help("Chat list actions")
+            .accessibilityIdentifier("chat-list-menu")
+        }
+      }
       .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 400)
       .navigationTitle(placeTitle)
       .navigationSubtitle(windowSubtitle)
@@ -210,6 +222,8 @@ struct RootView: View {
 
   private func sheets(_ v: some View) -> some View {
     v.meetingExport(sections)
+    // feature: chats.tidy_now
+    .tidyNowSheet(store)
     .sheet(item: $forwarding) { f in
       // The chat they are in is a target too (a copy at the end of it), and so is a new chat.
       ChatPickerSheet(store: store, title: String(localized: "Forward to…"),
@@ -474,6 +488,8 @@ struct RootView: View {
     case "forward":
       if parts.count > 1, let id = Int64(parts[1]), let m = store.messages[id]?.last(where: { $0.id > 0 }) { forwarding = Forwarding(messages: [m]) }
     case "merge": merging = [store.chats.first?.id ?? 0]
+    // feature: chats.tidy_now
+    case TidyNowCommand.target: Self.tidyNow(store, place: &place); finder.query = ""
     case "dismiss": forwarding = nil; merging = nil; renaming = nil; deleting = nil; tidying = nil; sections.namingSheet = nil
     case "inspect":
       // "inspect:close" shuts it (the demo captures).
@@ -513,6 +529,17 @@ struct RootView: View {
     case .folder(let f): return store.folders.first { $0.id == f }?.chatIds.contains(id) ?? false
     default: return false
     }
+  }
+
+  // feature: chats.tidy_now
+  /// Tidy Chats Now (⇧⌘T, the Chat menu, the chat list's toolbar menu): the chats in the list behind the sheet (from
+  /// a section, All Chats), and the store's Tidy, whose sheet this window shows.
+  static func tidyNow(_ store: Store, place: inout Place) {
+    switch place {
+    case .all, .folder: break
+    default: place = .all
+    }
+    store.tidyChatsNow()
   }
 
   private func showFiles(of id: Int64) {

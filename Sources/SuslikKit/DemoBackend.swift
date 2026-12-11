@@ -57,6 +57,13 @@ public actor DemoBackend: Backend {
   /// Tests: approve's answer waits while this is true; how many times approve was asked.
   var organiserAnswerHeld = false
   public internal(set) var organiserApproves = 0
+  /// Tidy Chats Now's requests, Undo {job} requests and the levels set, as the tests count them.
+  public internal(set) var organiserTidies = 0
+  /// What each approval left out (the chats he kept).
+  public internal(set) var organiserExcludes: [[Int64]] = []
+  public internal(set) var organiserJobUndos = 0
+  public internal(set) var organiserLevelSets: [String] = []
+  var organiserTidyHeld = false
   /// Continue in New Chat: the automations bound to the chats, and the chats continued (DemoNewThread.swift).
   var threadDemo = DemoNewThread()
   /// Reply speed (seconds per streamed word); 0 for tests.

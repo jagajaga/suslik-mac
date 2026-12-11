@@ -133,6 +133,12 @@ struct ChatsScreen: View {
     .searchable(text: $query, prompt: Text("Search chats"))
     .navigationTitle(title)
     .sheet(isPresented: $reviewingOrganiser) { OrganiserReview(store: store) { reviewingOrganiser = false } }
+    // feature: chats.tidy_now
+    // Tidy Chats Now's sheet, and "Archived N chats" with Undo over the list's foot after its Archive.
+    .tidyNowSheet(store)
+    .overlay(alignment: .bottom) {
+      if !archived { TidyNowUndoNotice(store: store, maxWidth: .infinity).padding(.horizontal, 16).padding(.bottom, 12) }
+    }
     .sheet(item: $tidying) { t in
       TidySheet(store: store, folderId: t.id, close: { tidying = nil }) { path = [$0] }
     }
@@ -166,6 +172,15 @@ struct ChatsScreen: View {
         } label: { Image(systemName: "folder") }
           .accessibilityLabel("Folder")
       } }
+      // feature: chats.tidy_now
+      // The list's ⋯ menu: Tidy Chats Now, on a server with the organiser.
+      if !archived, store.organiser.enabled { ToolbarItem(placement: .topBarTrailing) {
+        Menu {
+          Button("Tidy Chats Now", systemImage: "archivebox") { store.tidyChatsNow() }
+        } label: { Image(systemName: "ellipsis.circle") }
+          .accessibilityLabel("More")
+          .accessibilityIdentifier("chat-list-menu")
+      } }
       if !archived { ToolbarItem(placement: .topBarTrailing) {
         // feature: chats.new
         // Started in a folder: the chat goes into it, and its first message is matched against the folder's recent chats
@@ -187,6 +202,27 @@ struct ChatsScreen: View {
     // The chat organiser's captures (`-screen organiser`, `organiser-archiving`, `organiser-note`): its review sheet
     // open; Archive pressed with the week plan unticked and the demo's archiving held, so "Archiving 2 chats…" stays;
     // or the note left once the demo archived both.
+    // Tidy Chats Now's captures (`-screen tidy-now`, `tidy-now-looking`, `tidy-now-empty`, `tidy-now-undo`): the sheet
+    // with the demo's chats (one kept), still looking, with nothing to tidy, or "Archived N chats" after Archive.
+    if !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("tidy-now") {
+      for _ in 0..<50 where !store.organiser.enabled { try? await Task.sleep(for: .milliseconds(100)) }
+      let demo = store.backend as? DemoBackend
+      switch screen {
+      case "tidy-now-looking": await demo?.holdOrganiserTidy(true); store.tidyChatsNow()
+      case "tidy-now-empty":
+        // Gentle, and what it would offer kept visible: nothing left to tidy.
+        await store.setOrganiserLevel("gentle")
+        for id in [102, 105, 110] as [Int64] { await store.setKeepVisible(id, true) }
+        store.tidyChatsNow()
+      case "tidy-now-undo":
+        await demo?.holdOrganiser(true)
+        await store.tidyChatsNow()?.value
+        store.closeTidyNow()
+        store.approveOrganiser(exclude: [105])
+      default: store.tidyChatsNow()
+      }
+      return
+    }
     if !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("organiser") {
       for _ in 0..<50 where store.organiserCard == nil { try? await Task.sleep(for: .milliseconds(100)) }
       if screen == "organiser" { reviewingOrganiser = true; return }

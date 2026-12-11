@@ -384,7 +384,11 @@ struct NoticeSlot: View {
   let presence: WindowPresence
 
   var body: some View {
-    if let n = requests.notice(in: presence), n.account == store.instance {
+    // feature: chats.tidy_now
+    // "Archived N chats" with Undo, the newest thing he did, before anything else.
+    if store.tidyNowUndo != nil {
+      TidyNowUndoNotice(store: store, maxWidth: ChatView.composerWidth)
+    } else if let n = requests.notice(in: presence), n.account == store.instance {
       // As wide as the message field below it at most: the name wraps to a second line before it is cut.
       FootNotice(symbol: n.leaves ? "link" : "bubble.left", tint: .accentColor, text: n.words, lines: 2, maxWidth: ChatView.composerWidth,
                  button: n.button, action: { requests.open(n, from: store) }, close: { requests.dismiss(n) })
