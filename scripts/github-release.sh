@@ -5,13 +5,16 @@
 #   GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo scripts/github-release.sh out/Suslik-1.2.3.zip 1.2.3 [out/Suslik.dmg] [out/sparkle.json]
 #   scripts/github-release.sh --check-dmg out/Suslik.dmg    (only the image's check)
 #
-# Creates release v<version> at $GITHUB_SHA (the built commit; Actions sets it), or reuses it when the tag already has
-# one, and uploads the zip, byte for byte, as Suslik-<version>.zip and Suslik.zip (and the image as Suslik-<version>.dmg
-# and Suslik.dmg), replacing assets of those names, so a re-run is safe. The sparkle.json (what every Suslik server
-# builds its appcast from: docs/PUBLISHING.md) is taken down first and uploaded last, so a release never shows one that
-# describes other bytes. The stable links are https://github.com/<owner>/<repo>/releases/latest/download/Suslik.zip and
-# …/Suslik.dmg (the website's download). An image that is not Developer ID signed, notarized and stapled is refused
-# before anything is uploaded. The token goes to curl through a config on stdin, never on a command line.
+# Creates release v<version> at $GITHUB_SHA (the built commit; Actions sets it) as a prerelease, not the latest: the
+# upstream channel, which a server on that channel serves at once. .github/workflows/promote.yml makes one the stable
+# release (full and latest) later, without a rebuild. A tag that already has a release reuses it as it is. It uploads
+# the zip, byte for byte, as Suslik-<version>.zip and Suslik.zip (and the image as Suslik-<version>.dmg and
+# Suslik.dmg), replacing assets of those names, so a re-run is safe. The sparkle.json (what every Suslik server builds
+# its appcast from: docs/PUBLISHING.md) is taken down first and uploaded last, so a release never shows one that
+# describes other bytes. The stable links, https://github.com/<owner>/<repo>/releases/latest/download/Suslik.zip and
+# …/Suslik.dmg (the website's download), are the newest stable release's. An image that is not Developer ID signed,
+# notarized and stapled is refused before anything is uploaded. The token goes to curl through a config on stdin,
+# never on a command line.
 # GITHUB_API_URL (set by Actions) and GITHUB_UPLOAD_URL override the endpoints; tests point them at a local stub.
 set -euo pipefail
 set +x
@@ -53,7 +56,7 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
 code=$(api GET "$API/repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
 if [ "$code" = 404 ]; then
   code=$(api POST "$API/repos/$GITHUB_REPOSITORY/releases" -H 'Content-Type: application/json' \
-    -d "{\"tag_name\":\"$TAG\",${GITHUB_SHA:+\"target_commitish\":\"$GITHUB_SHA\",}\"name\":\"Suslik $VERSION\",\"generate_release_notes\":true,\"make_latest\":\"true\"}")
+    -d "{\"tag_name\":\"$TAG\",${GITHUB_SHA:+\"target_commitish\":\"$GITHUB_SHA\",}\"name\":\"Suslik $VERSION\",\"generate_release_notes\":true,\"prerelease\":true,\"make_latest\":\"false\"}")
   [ "$code" = 201 ] || { echo "github-release: creating $TAG failed (HTTP $code)" >&2; cat "$BODY" >&2; exit 1; }
 elif [ "$code" != 200 ]; then
   echo "github-release: looking up $TAG failed (HTTP $code)" >&2; cat "$BODY" >&2; exit 1
@@ -85,5 +88,6 @@ for A in "${ASSETS[@]}"; do
   [ "$(field size)" = "$size" ] || { echo "github-release: $NAME is $(field size) bytes on GitHub, $size here" >&2; exit 1; }
   echo "uploaded $NAME to $TAG ($size bytes)"
 done
-echo "download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Suslik.zip"
-[ -z "$DMG" ] || echo "download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Suslik.dmg"
+echo "published $TAG as a prerelease (upstream); promote.yml makes it stable"
+echo "download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Suslik-$VERSION.zip"
+[ -z "$DMG" ] || echo "download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Suslik-$VERSION.dmg"

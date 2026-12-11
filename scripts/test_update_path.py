@@ -100,10 +100,15 @@ class UpdatePathTests(unittest.TestCase):
                     rel("v1.4.3", "Suslik-1.4.3.zip", "Suslik.zip"),   # sparkle.json never made it: skipped
                     rel("v1.4.2", "Suslik-1.4.2.zip", "Suslik.zip", "sparkle.json"),
                     rel("v1.4.1", "Suslik-1.4.1.zip", "Suslik.zip", "sparkle.json")]
+        # The upstream channel's: a prerelease counts (every main build is published as one).
         r, meta, z = up.previous_release(releases, besides_tag="v1.4.6")
+        self.assertEqual((r["tag_name"], meta["url"], z), ("v1.4.4", "v1.4.4/sparkle.json", None))
+        # The stable channel's: full releases only.
+        r, meta, z = up.previous_release(releases, besides_tag="v1.4.6", stable=True)
         self.assertEqual((r["tag_name"], meta["url"], z), ("v1.4.2", "v1.4.2/sparkle.json", None))
-        # A re-run of 1.4.2 compares with the release before it.
-        self.assertEqual(up.previous_release(releases, besides_tag="v1.4.2")[0]["tag_name"], "v1.4.1")
+        # Both are checked; a re-run of 1.4.2 compares with the release before it.
+        self.assertEqual([f[0]["tag_name"] for f in up.installed_releases(releases, besides_tag="v1.4.6")], ["v1.4.4", "v1.4.2"])
+        self.assertEqual([f[0]["tag_name"] for f in up.installed_releases(releases[2:], besides_tag="v1.4.2")], ["v1.4.1"])
 
     def test_without_any_sparkle_json_the_latest_suslik_zip_is_read(self):
         releases = [{"tag_name": "v1.4.3", "assets": [{"name": "Suslik.dmg"}]},
@@ -208,7 +213,7 @@ class MainTests(unittest.TestCase):
                                                       {"id": 3, "name": "Suslik.zip"}]}]
         code, out = self.publish(releases, {"1": json.dumps(meta).encode(), "2": old, "3": b"not a zip"})
         self.assertEqual(code, 0, out)
-        self.assertIn("1.4.2 (20300105101500, v1.4.2) -> 1.4.3 (20300112093000)", out)
+        self.assertIn("1.4.2 (20300105101500, v1.4.2, stable) -> 1.4.3 (20300112093000)", out)
         # The token went to the API, never to the storage host.
         self.assertTrue(all(a is None for p, a in Stub.seen if p.startswith("/storage/")), Stub.seen)
         self.assertTrue(all(a == "Bearer t0ken" for p, a in Stub.seen if not p.startswith("/storage/")), Stub.seen)
@@ -225,6 +230,20 @@ class MainTests(unittest.TestCase):
         code, out = self.publish(releases, {"3": self.app_zip(key=OTHER_PUB)})
         self.assertEqual(code, 1)
         self.assertIn("installed build's SUPublicEDKey", out)
+
+    def test_the_stable_release_is_checked_besides_the_newest_prerelease(self):
+        # The upstream build can update; the stable one (older, another key) cannot: the build fails, saying which.
+        releases = [{"tag_name": "v1.4.2", "prerelease": True, "assets": [{"id": 5, "name": "Suslik.zip"}]},
+                    {"tag_name": "v1.4.1", "assets": [{"id": 3, "name": "Suslik.zip"}]}]
+        code, out = self.publish(releases, {"5": self.app_zip(), "3": self.app_zip(key=OTHER_PUB)})
+        self.assertEqual(code, 1, out)
+        self.assertIn("v1.4.2, upstream) -> 1.4.3", out)
+        self.assertIn("v1.4.1, stable) cannot update", out)
+        # Both fine: both said.
+        code, out = self.publish(releases, {"5": self.app_zip(), "3": self.app_zip()})
+        self.assertEqual(code, 0, out)
+        self.assertIn("upstream) -> 1.4.3", out)
+        self.assertIn("stable) -> 1.4.3", out)
 
     def test_nothing_released_yet_passes(self):
         self.assertEqual(self.publish([], {})[0], 0)

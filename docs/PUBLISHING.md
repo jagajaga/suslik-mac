@@ -48,8 +48,9 @@ the app's `LSMinimumSystemVersion`. `sparkle.json` is uploaded last and taken do
 shows one that describes other bytes; a release without it (before this, or a publish cut short) is not one to serve.
 
 Before uploading, `publish.sh` checks the signature against the app's own `SUPublicEDKey`, and `scripts/update_path.py`
-checks the build against the release people have installed: the newest earlier GitHub release with a `sparkle.json`
-(else, before there was one, the latest release's `Suslik.zip`), its zip's `Info.plist`. The build number must compare
+checks the build against the releases people have installed, one per channel: the newest earlier GitHub release with a
+`sparkle.json`, prerelease or not (upstream), and the newest such full release (stable); else, before there was one, the
+latest release's `Suslik.zip`. Each is read from its zip's `Info.plist`. The build number must compare
 higher as Sparkle compares it, the zip's signature must verify with that release's `SUPublicEDKey` and the minimum
 macOS must not be raised. A build that fails any of them would be published and reach no one, so `publish.sh` stops
 instead. Which feed an installed app reads is not checked: each reads the appcast of the server it signed in to.
@@ -174,6 +175,7 @@ Every workflow, generated from its header comment and triggers by `scripts/docs_
 | `ios-testflight.yml` | workflow_dispatch | On demand: archives the iPhone app (iOS/) on the Mac builder, signs it for the App Store and uploads it to TestFlight (scripts/ios-testflight.sh). |
 | `local-setup.yml` | workflow_dispatch | "Run Suslik on this Mac" end to end on the Mac builder: the app's own LocalSetup installs the runtime and a Colima VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged ephemeral … |
 | `looks.yml` | workflow_dispatch | Screenshots and the stress run on the Mac builder (tests: ci.yml): the app is bundled once, then one job per look, window size and language captures its own set (scripts/looks.sh: red unless every … |
+| `promote.yml` | workflow_dispatch | Makes a published build the stable release (scripts/promote.sh): the prerelease v&lt;version> that main published (the upstream channel, scripts/github-release.sh) becomes a full release and the latest, … |
 <!-- /generated:workflows -->
 
 ## Signing and notarization
@@ -212,6 +214,18 @@ for Sparkle, runs the checks above, writes `out/sparkle.json` and has `scripts/g
 and `Suslik.dmg`, and `sparkle.json` (a re-run replaces them). Nothing goes anywhere else. The stable download links are
 `https://github.com/jagajaga/suslik-mac/releases/latest/download/Suslik.zip` and `…/Suslik.dmg`; the website links the
 disk image.
+
+### Release channels
+
+Versions stay plain (`v2.1.N`, one patch above the highest release or tag, stable or not: `scripts/next-version.sh`);
+GitHub's prerelease flag is the channel. Every main build is published as a **prerelease** that is not the latest: the
+upstream channel. A server on the upstream channel builds its apps' appcast from every release, prereleases included;
+one on the stable channel from full releases only. The apps follow their server: Settings ▸ Updates shows
+the server's channel and lets the owner change it (`channel` of `GET /api/v1/updates`, `PUT /api/v1/updates/channel`).
+
+**Promote to stable** (Actions > Promote to stable, `.github/workflows/promote.yml`, `scripts/promote.sh`) makes a
+published prerelease a full release and the latest, with no rebuild: the tag given, or the newest prerelease. A missing
+tag or a draft is refused. From then on stable servers serve it and the `releases/latest/download/…` links point at it.
 
 The disk image (`scripts/make-dmg.sh`, built by the bundle job right after the app is notarized) is what people install
 from: it opens to the app, an arrow and an Applications shortcut over a light background (`scripts/dmg-background.swift`,

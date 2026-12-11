@@ -1,10 +1,11 @@
 #!/bin/sh
-# Prints the version of the next Mac release ("2.1.5"): one patch above this repository's latest GitHub release
-# (v<version>, scripts/github-release.sh), and never below the VERSION file (owner: "normal numbers for
-# versions"; raise the major or minor by editing VERSION).
+# Prints the version of the next Mac release ("2.1.5"): one patch above the highest v<major>.<minor>.<patch> among this
+# repository's GitHub releases, stable or prerelease (every main build is published as a prerelease,
+# scripts/github-release.sh, so the latest stable one is not the highest), and its tags; never below the VERSION file
+# (owner: "normal numbers for versions"; raise the major or minor by editing VERSION).
 #   [GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo] next-version.sh mac
 # CI sets both (the token reads the releases while the repository is private); a local run without them prints VERSION
-# as it is. No release yet: VERSION. GITHUB_API_URL (set by Actions) overrides the endpoint; tests point it at a stub.
+# as it is. No release or tag yet: VERSION. GITHUB_API_URL (set by Actions) overrides the endpoint; tests point it at a stub.
 set -eu
 base=$(tr -d ' \n' < "$(dirname "$0")/../VERSION")
 case "$base" in *[!0-9.]*|"") echo "next-version: VERSION must be like 2.1.4, got '$base'" >&2; exit 1;; esac
@@ -20,17 +21,29 @@ get() {
     "${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY$1" \
     || { echo "next-version: could not reach the GitHub API" >&2; exit 1; }
 }
-code=$(get /releases/latest)
-case "$code" in
-  # No release yet, or a token that cannot see the (private) repository: only the first is VERSION.
-  404) [ "$(get "")" = 200 ] || { echo "next-version: $GITHUB_REPOSITORY is not readable with this token" >&2; exit 1; }
-       echo "$base"; exit 0 ;;
-  200) ;;
-  *) echo "next-version: reading the latest release failed (HTTP $code)" >&2; exit 1 ;;
-esac
-pub=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("tag_name", ""))' "$body" \
-  | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p')
-[ -n "$pub" ] || { echo "next-version: the latest release's tag is not v<major>.<minor>.<patch>" >&2; exit 1; }
+# Every release, newest first, a page at a time (a page of fewer than 100 is the last); drafts have no tag yet.
+tags=""
+page=1
+while :; do
+  code=$(get "/releases?per_page=100&page=$page")
+  [ "$code" = 200 ] || { echo "next-version: reading the releases of $GITHUB_REPOSITORY failed (HTTP $code)" >&2; exit 1; }
+  got=$(python3 -c 'import json, sys
+rs = json.load(open(sys.argv[1]))
+print(len(rs))
+for r in rs:
+    if not r.get("draft"): print(r.get("tag_name", ""))' "$body")
+  tags="$tags
+$(printf '%s\n' "$got" | sed 1d)"
+  [ "$(printf '%s\n' "$got" | head -1)" -ge 100 ] || break
+  page=$((page + 1))
+done
+# The repository's own tags too (the build checks out the full history): a tag whose release is gone still names a
+# version that is taken.
+tags="$tags
+$(git -C "$(dirname "$0")/.." tag -l 'v*' 2>/dev/null || true)"
+pub=$(printf '%s\n' "$tags" | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
+  | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+[ -n "$pub" ] || { echo "$base"; exit 0; }
 next="${pub%.*}.$(( ${pub##*.} + 1 ))"
 # The higher of the two.
 printf '%s\n%s\n' "$base" "$next" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1

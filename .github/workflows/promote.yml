@@ -1,0 +1,40 @@
+name: Promote to stable
+# Makes a published build the stable release (scripts/promote.sh): the prerelease v<version> that main published (the
+# upstream channel, scripts/github-release.sh) becomes a full release and the latest, with no rebuild. Servers on the
+# stable channel serve it from then on, and the download links (releases/latest/download/Suslik.dmg) point at it.
+# On demand only: Actions > Promote to stable, with a tag or, left empty, the newest prerelease.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to promote, like v2.1.90 (empty = the newest prerelease)
+        type: string
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: promote
+  cancel-in-progress: false
+jobs:
+  promote:
+    name: promote to stable
+    # A runner with no compiler (as CI's publish job): it only calls the GitHub API.
+    runs-on: [self-hosted, suslik-light]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 5
+    # Editing a release needs write access; no other job here has it.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
+      - name: Promote
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The input reaches the script as data, never spliced into the command.
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -o pipefail
+          scripts/promote.sh "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
