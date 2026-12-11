@@ -91,7 +91,7 @@ for d in $DEVICES; do
       # The live screens play the demo's scripted meeting: some of it heard and a question answered, or stopped and ended.
       case "$s" in live-listening|live-answers|live-saved|live-ending|live-pending) sleep 7;; live|live-short) sleep 3;; esac
       # The demo organiser archives a chat about every second after Archive, then leaves the note.
-      if [ "$s" = organiser-note ] || [ "$s" = tidy-now-empty ]; then sleep 3; fi
+      if [ "$s" = organiser-note ] || [ "$s" = organiser-failed ] || [ "$s" = tidy-now-empty ]; then sleep 3; fi
       xcrun simctl io "$udid" screenshot --type=png "$OUT/$size-$look-$s.png" >/dev/null
       echo "$size $look $s"
     done

@@ -161,14 +161,15 @@ import Testing
   }
 
   /// Pressed: the card says "Archiving 2 chats…" in the same moment, while the server has not answered yet; the
-  /// chats stay in the list until the server archives them (its chat events), and nothing on screen waits.
+  /// chats leave the list for the Archive at once too (ArchiveHold), the kept one stays, and nothing on screen waits.
   @Test func archiveShowsArchivingAtOnceWhileTheServerHasNotAnswered() async throws {
     let (s, b) = await slowStore()
     let task = try #require(s.approveOrganiser(exclude: [105]))
     guard case .archiving(let a, let note)? = s.organiserCard else { Issue.record("no archiving line: \(String(describing: s.organiserCard))"); return }
     #expect(a == OrganiserArchiving.running(2) && a.text == "Archiving 2 chats…" && !a.failed && note == nil)
     #expect(s.organiser.preview == nil && s.isKeptVisible(105), "the preview is gone and the unticked chat kept visible at once")
-    #expect(s.chats.contains { $0.id == 102 }, "not archived by the app: the server's events take it out")
+    #expect(!s.chats.contains { $0.id == 102 } && s.archived.contains { $0.id == 102 }, "in the Archive before the server answers")
+    #expect(s.chats.contains { $0.id == 105 }, "the kept chat stays")
     // A second press (or the sheet's Archive twice): nothing more is sent.
     #expect(s.approveOrganiser(exclude: []) == nil)
     for _ in 0..<1000 where await b.organiserApproves == 0 { try await Task.sleep(for: .milliseconds(10)) }

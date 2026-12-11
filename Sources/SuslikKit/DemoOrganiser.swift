@@ -23,11 +23,15 @@ public struct DemoOrganiser {
   var job: Job?
   /// Captures: the job waits here (after the chats archived so far) until it is let go.
   var hold = false
+  /// Tests and captures: the job stops after its first chat on a failure, as the gateway's does (Try again carries on).
+  var failAfterFirst = false
   struct Job {
     var count: Int
     var left: [OrganiserItem]
     var archived: [Int64] = []
     var run: Int64
+    /// Why it stopped; nil while it runs.
+    var failed: String?
     var done: Int { count - left.count }
   }
 
@@ -108,7 +112,11 @@ public struct DemoOrganiser {
                                 items: $0, manual: manual, title: title)
       },
       note: note,
-      archiving: job.map { j in var a = OrganiserArchiving.running(j.count); a.done = j.done; a.archived = j.archived.count; return a },
+      archiving: job.map { j in
+        var a = OrganiserArchiving.running(j.count); a.done = j.done; a.archived = j.archived.count
+        if let why = j.failed { a.failed = true; a.reason = why; a.text = "Archived \(a.archived) of \(EnglishCount.of(j.count, "chat")): \(why)" }
+        return a
+      },
       today: OrganiserToday(archived: runs.reduce(0) { $0 + $1.chatIds.count }),
       reasons: reasons, keepVisible: keep, level: level, levels: Self.levels, undoRun: job?.run ?? jobRun)
   }
@@ -133,6 +141,14 @@ extension DemoBackend {
     organiserExcludes.append(exclude)
     while organiserAnswerHeld { try? await Task.sleep(for: .milliseconds(5)) }
     try requireOrganiser()
+    if organiserDemo.job?.failed != nil { // Try again: the job carries on with the chats still to archive
+      organiserDemo.job?.failed = nil
+      organiserDemo.failAfterFirst = false
+      let v = organiserView
+      emit(.organiser(v))
+      Task { await self.runOrganiserJob() }
+      return v
+    }
     guard organiserDemo.job == nil else { return organiserView } // pressed again while it runs
     guard let items = organiserDemo.preview else { return organiserView }
     let excluded = Set(exclude)
@@ -157,6 +173,9 @@ extension DemoBackend {
   /// Captures: the demo's archiving waits (true) after the chats archived so far, or goes on (false).
   public func holdOrganiser(_ on: Bool) { organiserDemo.hold = on }
 
+  /// Tests and captures: the next job stops after its first chat with "the server is busy right now".
+  public func failOrganiser(_ on: Bool) { organiserDemo.failAfterFirst = on }
+
   /// The chats of the approval archived one by one (about a second each in the apps' demo), each leaving the list as
   /// it goes, then the note with Undo.
   func runOrganiserJob() async {
@@ -167,8 +186,14 @@ extension DemoBackend {
       if wordDelay > 0 { try? await Task.sleep(for: .seconds(wordDelay * 20)) }
       while organiserDemo.hold { try? await Task.sleep(for: .milliseconds(100)) }
       // Undo stopped it meanwhile (feature: chats.tidy_now): nothing more is archived.
-      guard let now = organiserDemo.job, now.run == job.run else { return }
+      guard let now = organiserDemo.job, now.run == job.run, now.failed == nil else { return }
       job = now
+      if organiserDemo.failAfterFirst, !job.archived.isEmpty, !job.left.isEmpty {
+        job.failed = "the server is busy right now"
+        organiserDemo.job = job
+        emit(.organiser(organiserView))
+        return
+      }
       guard let it = job.left.first else {
         organiserDemo.job = nil
         if !job.archived.isEmpty { organiserDemo.runs.append((job.run, Date().timeIntervalSince1970, job.archived)) }

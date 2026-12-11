@@ -49,6 +49,10 @@ public final class Store {
   public internal(set) var organiserNoteHidden: Int64?
   /// "Archive N" is with the server now (Organiser.swift approveOrganiser): a second press sends nothing.
   public internal(set) var organiserApproving = false
+  /// The organiser's archiving shown at once (ArchiveHold.swift): its chats held archived, or back after Undo.
+  @ObservationIgnored var archiveHold = ArchiveHold()
+  /// Its "2 chats couldn't be archived…" in `lastError`: a chat list that loads does not clear it (✕ does).
+  @ObservationIgnored var archiveHoldNotice: String?
   /// That request, until the server has it: Undo after a Tidy waits for it (Organiser.swift undoTidy).
   @ObservationIgnored var organiserApproveTask: Task<Void, Never>?
   // feature: chats.tidy_now
@@ -156,7 +160,7 @@ public final class Store {
   @ObservationIgnored public var onActionRefused: ((QueuedAction, GatewayError) -> Void)?
 
   /// The message shown is read (the notice's close button, or its time is up).
-  public func clearError() { lastError = nil }
+  public func clearError() { lastError = nil; archiveHoldNotice = nil }
 
   /// This store, as no other one ever is (an `ObjectIdentifier` can be reused once a store is freed): the main window's
   /// identity and the account a request to open something was made in. feature: deeplinks
@@ -216,7 +220,7 @@ public final class Store {
   }
 
   /// The server's chat list in place of the one held (what changed here meanwhile kept).
-  private func refreshChats() async throws {
+  func refreshChats() async throws {
     do {
       let before = readState()
       var list = try await backend.chats()
@@ -233,9 +237,11 @@ public final class Store {
       list += chats.filter { localNew.contains($0.id) && !listed.contains($0.id) }
       localNew.formIntersection(chats.map(\.id))
       localNew.subtract(listed)
-      place(list.map { actions.applied(to: withPendingPin($0)) })
+      place(list.map { heldFromServer($0, actions.applied(to: withPendingPin($0))) })
+      // feature: chats.organiser: the organiser's job has ended: this list settles its hold.
+      if archiveHold.isSettling { releaseHold(archiveHold.settled()) } else { releaseHoldIfConfirmed() }
       lastConfirmed = Date()
-      lastError = nil
+      if lastError != archiveHoldNotice { lastError = nil } // the organiser's "couldn't be archived" stays until read
     } catch {
       // Offline with chats to show: the indicator says so; no error on top of it.
       let g = error as? GatewayError
@@ -392,8 +398,9 @@ public final class Store {
         Task { await perform(.markRead(chatId: chat.id, messageId: last)) }
       }
       var list = (chats + archived).filter { $0.id != chat.id }
-      list.append(actions.applied(to: withPendingPin(chat)))
+      list.append(heldFromServer(chat, actions.applied(to: withPendingPin(chat))))
       place(list)
+      releaseHoldIfConfirmed()
     case .chatDeleted(let id):
       chats.removeAll { $0.id == id }; archived.removeAll { $0.id == id }; messages[id] = nil
       forgetDraft(id)
