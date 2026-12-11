@@ -26,6 +26,8 @@ public struct DemoAccount: Sendable {
   var localChanges: UpdatesInfo.Local?
   /// This device far behind its releases (the pictures of the update warning).
   var updatesBehind = false
+  /// The server's update channel, as the app set it (feature: updates).
+  var updateChannel = UpdatesInfo.Channel.stable
 
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970
@@ -53,12 +55,21 @@ extension DemoBackend {
   // feature: updates
   public func updates() async throws -> UpdatesInfo? {
     let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
-    if account.updatesDevelopment { return UpdatesInfo.Demo.development(app: app) }
-    if account.updatesUpToDate { return UpdatesInfo.Demo.upToDate(app: app) }
-    var info = UpdatesInfo.Demo.updateAvailable(app: app)
-    if let changed = account.localChanges { info.server?.local = changed }
-    info.devices = UpdatesInfo.Demo.devices(app: app, behind: account.updatesBehind)
+    var info: UpdatesInfo
+    if account.updatesDevelopment { info = UpdatesInfo.Demo.development(app: app) }
+    else if account.updatesUpToDate { info = UpdatesInfo.Demo.upToDate(app: app) }
+    else {
+      info = UpdatesInfo.Demo.updateAvailable(app: app)
+      if let changed = account.localChanges { info.server?.local = changed }
+      info.devices = UpdatesInfo.Demo.devices(app: app, behind: account.updatesBehind)
+    }
+    info.channel = account.updateChannel
     return info
+  }
+
+  public func setUpdateChannel(_ channel: UpdatesInfo.Channel) async throws -> UpdatesInfo.Channel {
+    account.updateChannel = channel
+    return channel
   }
 
   /// As the server does: only a blocked change can be dropped or reworked. Dropping it lets the update go ahead.

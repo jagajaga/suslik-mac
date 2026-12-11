@@ -2,8 +2,8 @@ import SwiftUI
 import SuslikKit
 
 // feature: updates
-/// Settings ▸ Updates: the server's version and whether a newer one is out (GET /api/v1/updates), with the install's own
-/// local changes under it (LocalChangesRows), this app's version
+/// Settings ▸ Updates: the server's version and whether a newer one is out (GET /api/v1/updates), its update channel
+/// (UpdateChannelRow) and the install's own local changes under it (LocalChangesRows), this app's version
 /// with the newer build the server offers, then, at the end, what's new: what each server release after the running
 /// one brings (or, up to date, what the running one brought), then this app's notes. A server without the call says
 /// so and the app's version still shows.
@@ -81,7 +81,7 @@ public struct UpdatesSettings: View {
         }
       case .loaded(let info):
         if let server = info?.server {
-          serverSection(server)
+          serverSection(server, channel: info?.channel)
         } else {
           Section("Server") {
             Label("This server doesn't report updates yet.", systemImage: "info.circle").foregroundStyle(SecretsBadge.quietText)
@@ -111,7 +111,7 @@ public struct UpdatesSettings: View {
 
   // MARK: Server
 
-  private func serverSection(_ s: UpdatesInfo.Server) -> some View {
+  private func serverSection(_ s: UpdatesInfo.Server, channel: UpdatesInfo.Channel?) -> some View {
     Section {
       ConnectorRowLayout(symbol: "server.rack", title: running(s), badge: Self.badge(s.state), probe: "updates server") {
         EmptyView()
@@ -120,6 +120,10 @@ public struct UpdatesSettings: View {
           Text(line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
             .contrastProbe("updates checked")
         }
+      }
+      // An older server says no channel: no choice to show.
+      if let channel {
+        UpdateChannelRow(channel: channel, backend: backend) { await load() }
       }
       if let local = s.local {
         LocalChangesRows(local: local, backend: backend) { await load() }
@@ -357,6 +361,55 @@ public struct UpdatesSettings: View {
       } header: {
         Text("What's New in This App")
       }
+    }
+  }
+}
+
+// feature: updates
+/// Settings ▸ Updates' "Update channel": Stable or Upstream, the server's (PUT /api/v1/updates/channel), then the page
+/// is read again. While it is sent the choice shows the new channel and cannot be changed; a refusal puts it back and
+/// says why under the row, in the sheets' error style. The same row as the rest of the page (ConnectorRowLayout).
+struct UpdateChannelRow: View {
+  let channel: UpdatesInfo.Channel
+  let backend: Backend
+  let reload: () async -> Void
+
+  @State private var sending: UpdatesInfo.Channel?
+  @State private var problem: String?
+
+  static func title(_ c: UpdatesInfo.Channel) -> String {
+    switch c {
+    case .stable: String(localized: "Stable")
+    case .upstream: String(localized: "Upstream")
+    }
+  }
+
+  var body: some View {
+    ConnectorRowLayout(symbol: "arrow.triangle.branch", title: String(localized: "Update channel"), probe: "updates channel") {
+      Picker("Update channel", selection: Binding(get: { sending ?? channel }, set: { c in Task { await change(c) } })) {
+        ForEach(UpdatesInfo.Channel.allCases) { c in Text(Self.title(c)).tag(c) }
+      }
+      .pickerStyle(.segmented).labelsHidden().fixedSize().disabled(sending != nil)
+    } below: {
+      Text("Stable gets tested releases. Upstream gets every new build as soon as it is out. Apps follow their server.")
+        .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+        .contrastProbe("updates channel caption")
+      if let problem {
+        Text(problem).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("updates channel problem")
+      }
+    }
+  }
+
+  private func change(_ c: UpdatesInfo.Channel) async {
+    guard c != channel, sending == nil else { return }
+    sending = c; problem = nil
+    defer { sending = nil }
+    do {
+      _ = try await backend.setUpdateChannel(c)
+      await reload()
+    } catch {
+      problem = UpdatesInfo.Channel.problem(error)
     }
   }
 }

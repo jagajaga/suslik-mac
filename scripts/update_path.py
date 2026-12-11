@@ -4,11 +4,13 @@
     GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo \
       scripts/update_path.py --app out/Suslik.app --zip out/Suslik-X.zip --signature SIG
 
-The release installed today is the newest earlier GitHub release of this repository with a sparkle.json (what every
-Suslik server builds its /app/mac/appcast.xml from); a release from before sparkle.json was published is read from its
-Suslik.zip. A release of this build's own version (a re-run) is skipped. Its zip is downloaded (with GITHUB_TOKEN while
-the repository is private) and its Info.plist read, and this build must pass the checks that build's Sparkle makes
-before it offers and installs an update:
+The releases installed today are two, one per channel: the newest earlier GitHub release of this repository with a
+sparkle.json (what every Suslik server builds its /app/mac/appcast.xml from), prerelease or not (a server on the upstream
+channel serves every build, published as a prerelease), and the newest such full release (the stable channel's; the
+same one when the newest is stable). A release from before sparkle.json was published is read from its Suslik.zip. A
+release of this build's own version (a re-run) is skipped. Each one's zip is downloaded (with GITHUB_TOKEN while the
+repository is private) and its Info.plist read, and this build must pass the checks that build's Sparkle makes before
+it offers and installs an update:
 
 - its build number (CFBundleVersion) compares higher than the installed one's, as Sparkle compares them;
 - the zip's EdDSA signature verifies with the installed build's SUPublicEDKey (not only with this build's own key:
@@ -128,11 +130,13 @@ def problems(installed: dict, new: dict, zip_path: str, signature: str, verify=v
     return out
 
 
-def previous_release(releases: list[dict], besides_tag: str) -> tuple[dict, dict | None, dict | None] | None:
+def previous_release(releases: list[dict], besides_tag: str, stable: bool = False) -> tuple[dict, dict | None, dict | None] | None:
     """The release installed today, from the GitHub API's list of releases (newest first): (release, its sparkle.json
     asset, or None and its Suslik.zip asset). The newest published release with a sparkle.json, other than `besides_tag`
-    (a re-run of this version); without one anywhere, the newest one's Suslik.zip."""
-    published = [r for r in releases if not r.get("draft") and not r.get("prerelease") and r.get("tag_name") != besides_tag]
+    (a re-run of this version); without one anywhere, the newest one's Suslik.zip. Prereleases (the upstream channel)
+    count unless `stable`."""
+    published = [r for r in releases if not r.get("draft") and not (stable and r.get("prerelease"))
+                 and r.get("tag_name") != besides_tag]
     assets = lambda r: {a.get("name"): a for a in r.get("assets") or []}
     for r in published:
         if "sparkle.json" in assets(r):
@@ -159,23 +163,18 @@ def asset_bytes(asset: dict) -> bytes:
     return fetch(asset["url"], accept="application/octet-stream")
 
 
-def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), help="owner/repo (GITHUB_REPOSITORY)")
-    ap.add_argument("--api", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
-    ap.add_argument("--app", required=True, help="the new Suslik.app")
-    ap.add_argument("--zip", required=True, help="the new zip, as it will be uploaded")
-    ap.add_argument("--signature", required=True, help="the zip's EdDSA signature (sign_update)")
-    a = ap.parse_args(argv)
-    if not a.repo:
-        raise SystemExit("update_path: no repository (--repo or GITHUB_REPOSITORY)")
-    with open(os.path.join(a.app, "Contents", "Info.plist"), "rb") as f:
-        new = plistlib.load(f)
-    releases = json.loads(fetch(f"{a.api.rstrip('/')}/repos/{a.repo}/releases?per_page=100"))
-    found = previous_release(releases, besides_tag=f"v{new.get('CFBundleShortVersionString')}")
-    if found is None:
-        print(f"update path: {a.repo} has no earlier release yet")
-        return 0
+def installed_releases(releases: list[dict], besides_tag: str) -> list[tuple[dict, dict | None, dict | None]]:
+    """The release each channel has installed today: upstream's (the newest, prerelease or not), then stable's when it
+    is another one. Empty when nothing is published yet."""
+    out = []
+    for found in (previous_release(releases, besides_tag), previous_release(releases, besides_tag, stable=True)):
+        if found is not None and all(found[0].get("tag_name") != o[0].get("tag_name") for o in out):
+            out.append(found)
+    return out
+
+
+def check(found: tuple[dict, dict | None, dict | None], new: dict, zip_path: str, signature: str) -> bool:
+    """Whether the installed release `found` can update to the new build; what stops it is printed."""
     release, sparkle_asset, zip_asset = found
     sha = None
     if sparkle_asset is not None:
@@ -190,16 +189,38 @@ def main(argv: list[str]) -> int:
         print(f"::warning::{release['tag_name']}: {zip_asset['name']} does not match its sparkle.json's sha256",
               file=sys.stderr)
     installed = info_plist_from_zip(data)
-    found = problems(installed, new, a.zip, a.signature)
-    who = f"{installed.get('CFBundleShortVersionString')} ({installed.get('CFBundleVersion')}, {release['tag_name']})"
-    if found:
+    found_problems = problems(installed, new, zip_path, signature)
+    channel = "upstream" if release.get("prerelease") else "stable"
+    who = f"{installed.get('CFBundleShortVersionString')} ({installed.get('CFBundleVersion')}, {release['tag_name']}, {channel})"
+    if found_problems:
         print(f"update path: the installed release {who} cannot update to this build:", file=sys.stderr)
-        for p in found:
+        for p in found_problems:
             print(f"  - {p}", file=sys.stderr)
-        return 1
+        return False
     print(f"update path: {who} -> {new.get('CFBundleShortVersionString')} ({new.get('CFBundleVersion')}): "
           "newer build, signature verifies with the installed key, same minimum macOS")
-    return 0
+    return True
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), help="owner/repo (GITHUB_REPOSITORY)")
+    ap.add_argument("--api", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    ap.add_argument("--app", required=True, help="the new Suslik.app")
+    ap.add_argument("--zip", required=True, help="the new zip, as it will be uploaded")
+    ap.add_argument("--signature", required=True, help="the zip's EdDSA signature (sign_update)")
+    a = ap.parse_args(argv)
+    if not a.repo:
+        raise SystemExit("update_path: no repository (--repo or GITHUB_REPOSITORY)")
+    with open(os.path.join(a.app, "Contents", "Info.plist"), "rb") as f:
+        new = plistlib.load(f)
+    releases = json.loads(fetch(f"{a.api.rstrip('/')}/repos/{a.repo}/releases?per_page=100"))
+    installed = installed_releases(releases, besides_tag=f"v{new.get('CFBundleShortVersionString')}")
+    if not installed:
+        print(f"update path: {a.repo} has no earlier release yet")
+        return 0
+    # Every channel's, each said: one that cannot update fails the build.
+    return 0 if all([check(found, new, a.zip, a.signature) for found in installed]) else 1
 
 
 if __name__ == "__main__":
