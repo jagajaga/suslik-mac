@@ -58,6 +58,7 @@ import SuslikUI
     let request = ["Sources/Suslik/ShowRequests.swift": 1]
     let inWindow = [
       "Sources/Suslik/ChatList/ChatListController.swift": 1,  // Continue in New Chat (N2: not in this change)
+      "Sources/Suslik/ChatActionsUI.swift": 1,  // Tidy Chats Now (its menu items)
       "Sources/Suslik/ChatList/ScrollBench.swift": 1,
       "Sources/Suslik/ChatView.swift": 4,
       "Sources/Suslik/FilesView.swift": 2,
