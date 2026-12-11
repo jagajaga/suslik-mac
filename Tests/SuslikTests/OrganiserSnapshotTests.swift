@@ -7,7 +7,7 @@ import SuslikUI
 
 /// `SUSLIK_SNAPSHOTS=DIR swift test --filter organiserSnapshots`: the chat organiser's card above All Chats (the
 /// preview, then the note with Undo), its review sheet, the Archive's reasons and a suggestion the organiser would
-/// file, drawn offscreen (Offscreen.draw), light and dark, at two widths. feature: chats.folders.suggestions
+/// file, Archive's chats gone at once and a job stopped on a failure (two chats back, why), drawn offscreen (Offscreen.draw), light and dark, at two widths. feature: chats.folders.suggestions
 @MainActor @Suite struct OrganiserSnapshotTests {
   @Test func organiserSnapshots() async throws {
     guard let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] else { return }
@@ -53,6 +53,23 @@ import SuslikUI
         try Offscreen.write(await Offscreen.draw(sidebar(.archive), size: NSSize(width: width, height: 420), look: look, settle: 1),
                             "\(dir)/organiser-archive-\(Int(width))-\(name).png")
       }
+      // feature: chats.folders.suggestions: a job that stops after its first chat: the other two back in All Chats, why, Try again.
+      let failing = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"),
+                          backend: DemoBackend(wordDelay: 0, organiser: true), outbox: Outbox(url: nil))
+      await failing.refresh()
+      await (failing.backend as? DemoBackend)?.failOrganiser(true)
+      await failing.approveOrganiser(exclude: [])?.value
+      for _ in 0..<300 where failing.lastError == nil {
+        try await Task.sleep(for: .milliseconds(10))
+        await failing.refresh()
+      }
+      for width in [280, 400] as [CGFloat] {
+        let side = SidebarView(store: failing, selection: .constant(nil), chosen: .constant([]), place: .constant(.all),
+                               finder: SearchPaletteModel(backend: failing.backend, presentation: .list))
+        try Offscreen.write(await Offscreen.draw(side, size: NSSize(width: width, height: 520), look: look, settle: 1),
+                            "\(dir)/organiser-failed-\(Int(width))-\(name).png")
+      }
+      try await window(failing, look: look, "\(dir)/window-failed", name)
     }
   }
 

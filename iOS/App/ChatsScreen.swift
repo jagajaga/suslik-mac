@@ -199,9 +199,10 @@ struct ChatsScreen: View {
   /// The captures' Tidy up screens (`-screen tidy…`, `-folder <id>`): the sheet open, then its buttons pressed as a
   /// finger would (TidySheet's suslikTidyPress).
   private func pressForCaptures() async {
-    // The chat organiser's captures (`-screen organiser`, `organiser-archiving`, `organiser-note`): its review sheet
-    // open; Archive pressed with the week plan unticked and the demo's archiving held, so "Archiving 2 chats…" stays;
-    // or the note left once the demo archived both.
+    // The chat organiser's captures (`-screen organiser`, `organiser-archiving`, `organiser-failed`, `organiser-note`):
+    // its review sheet open; Archive pressed with the week plan unticked and the demo's archiving held, so "Archiving 2
+    // chats…" stays (both chats already gone from the list); the job stopped after one chat (the other back, why); or
+    // the note left once the demo archived both.
     // Tidy Chats Now's captures (`-screen tidy-now`, `tidy-now-looking`, `tidy-now-empty`, `tidy-now-undo`): the sheet
     // with the demo's chats (one kept), still looking, with nothing to tidy, or "Archived N chats" after Archive.
     if !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("tidy-now") {
@@ -227,6 +228,8 @@ struct ChatsScreen: View {
       for _ in 0..<50 where store.organiserCard == nil { try? await Task.sleep(for: .milliseconds(100)) }
       if screen == "organiser" { reviewingOrganiser = true; return }
       if screen == "organiser-archiving" { await (store.backend as? DemoBackend)?.holdOrganiser(true) }
+      // The job stops after its first chat: the other one back in the list, why, and Try again.
+      if screen == "organiser-failed" { await (store.backend as? DemoBackend)?.failOrganiser(true) }
       store.approveOrganiser(exclude: [105])
       return
     }

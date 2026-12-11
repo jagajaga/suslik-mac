@@ -272,7 +272,44 @@ extension Store {
   /// Whether he asked the organiser to keep [chatId] in the list.
   public func isKeptVisible(_ chatId: Int64) -> Bool { organiser.keepVisible.contains(chatId) }
 
-  func setOrganiser(_ v: OrganiserView) { if organiser != v { organiser = v } }
+  func setOrganiser(_ v: OrganiserView) {
+    if organiser != v { organiser = v }
+    // The job has ended: the chat list once more (one on its way may be from before), and with it the hold ends.
+    if archiveHold.active, archiveHold.onView(v) {
+      Task { try? await refreshChats() } // out of reach: held until a list comes (refreshChats settles it)
+    }
+  }
+
+  /// A chat as the server says it ([server]) and as shown so far ([shown]): the server's word is noted for the hold,
+  /// and the hold laid over it (a list fetched before the job got to the chat does not bring it back).
+  func heldFromServer(_ server: Chat, _ shown: Chat) -> Chat {
+    guard archiveHold.active else { return shown }
+    archiveHold.seen(server.id, archived: server.archived)
+    return archiveHold.applied(to: shown)
+  }
+
+  func releaseHoldIfConfirmed() { if archiveHold.active { releaseHold(archiveHold.onConfirmed()) } }
+
+  /// The held chats moved on screen now (Archive, Try again, Undo).
+  private func showHold() { place((chats + archived).map { archiveHold.applied(to: $0) }) }
+
+  /// The hold ends: each chat goes to the server's word on it (a chat it never archived comes back to the list), and
+  /// the chats that came back are named with why.
+  func releaseHold(_ r: ArchiveHold.Release?) {
+    guard let r else { return }
+    let ids = Set(r.archived.keys).union(r.back)
+    if !ids.isEmpty {
+      place((chats + archived).map { c in
+        guard ids.contains(c.id) else { return c }
+        let to = r.archived[c.id] ?? (r.back.contains(c.id) ? false : c.archived)
+        guard to != c.archived else { return c }
+        var n = c; n.archived = to; return actions.applied(to: n)
+      })
+    }
+    if let text = ArchiveHold.backText(r) { lastError = text; archiveHoldNotice = text }
+    // After Undo or a failed request: what the server holds (a settled hold has just fetched it).
+    if r.reason == nil { Task { await refresh() } }
+  }
 
   /// GET /api/v1/organiser in the background (start, every reconnect). Out of reach: what is held stays. A server
   /// without the organiser (501, 404): nothing to show.
@@ -315,14 +352,20 @@ extension Store {
     let guess = v
     organiserApproving = true
     setOrganiser(guess)
+    // The chats leave the list for the Archive now; they stay there until the server's job has ended.
+    let carryOn = before.archiving != nil // Try again: the same approval goes on, with the chats that came back
+    archiveHold.archive(carryOn ? [] : (before.preview?.items.map(\.chatId) ?? []).filter { !exclude.contains($0) }, carryOn: carryOn)
+    showHold()
     let undo = tidyNowUndo?.id
     let task = Task {
       defer { organiserApproving = false }
       do {
         let answer = try await backend.approveOrganiser(exclude: excluded)
+        archiveHold.accepted()
         // A live event already said more (progress, or done): it stays.
         if organiser == guess { setOrganiser(answer) }
       } catch {
+        releaseHold(archiveHold.cancel())
         if organiser == guess { setOrganiser(before) }
         // Nothing was archived: nothing to undo.
         if let undo, tidyNowUndo?.id == undo { tidyNowUndo = nil }
@@ -388,12 +431,18 @@ extension Store {
   public func undoTidyNow() async {
     guard tidyNowUndo != nil else { return }
     tidyNowUndo = nil
+    // The chats are back in the list now; they stay so until the server has answered.
+    archiveHold.undo()
+    showHold()
     await organiserApproveTask?.value
     let before = organiser
     do {
-      setOrganiser(try await backend.undoOrganiserJob())
+      let answer = try await backend.undoOrganiserJob()
+      releaseHold(archiveHold.cancel())
+      setOrganiser(answer)
       bringBack(since: before)
     } catch {
+      releaseHold(archiveHold.cancel())
       lastError = Self.organiserWords(error)
     }
   }
