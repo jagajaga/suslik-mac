@@ -32,7 +32,7 @@ import Testing
       try Offscreen.write(await Offscreen.draw(OrganiserReview(store: store, tidyNow: true, close: {}), size: NSSize(width: 500, height: 400), look: look, settle: 1),
                           "\(dir)/tidy-sheet-\(name).png")
       // Keep on for the week plan: "Archive 4".
-      let kept = KeptPreview(store: store, kept: [105])
+      let kept = OrganiserReview(store: store, tidyNow: true, kept: [105], close: {})
       try Offscreen.write(await Offscreen.draw(kept, size: NSSize(width: 500, height: 400), look: look, settle: 1), "\(dir)/tidy-sheet-kept-\(name).png")
       // A long title beside the Reference mark and Keep, at the sheet's width: cut with "…", never under the switch.
       let long = OrganiserItem(chatId: 1, title: "Notes on the long planning thread for the spring workshop and its venue",
@@ -62,25 +62,6 @@ import Testing
       try Offscreen.write(await Offscreen.draw(OrganiserReview(store: store, tidyNow: true, close: {}), size: NSSize(width: 500, height: 120), look: look, settle: 1),
                           "\(dir)/tidy-sheet-empty-\(name).png")
       store.closeTidyNow()
-    }
-  }
-
-  /// The sheet with [kept] already on (as after his taps).
-  struct KeptPreview: View {
-    let store: Store
-    let kept: Set<Int64>
-    var body: some View {
-      VStack(alignment: .leading, spacing: 10) {
-        let items = store.organiser.preview?.items ?? []
-        Text(store.organiser.preview?.title ?? "").font(.headline)
-        ForEach(items) { it in OrganiserKeepRow(item: it, keep: .constant(kept.contains(it.chatId))) }
-        HStack {
-          Spacer()
-          Button("Cancel") {}
-          Button("Archive \(OrganiserReview.archiving(items, kept: kept))") {}.keyboardShortcut(.defaultAction)
-        }
-      }
-      .padding(20)
     }
   }
 

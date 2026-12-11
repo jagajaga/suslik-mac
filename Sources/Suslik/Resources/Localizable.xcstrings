@@ -2110,7 +2110,28 @@
         }
       }
     },
-    "Archive Chats": {},
+    "Archive %lld chats?": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld chat?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld chats?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Archived %lld chats": {
       "localizations": {
         "en": {
@@ -5990,6 +6011,7 @@
     "label %@ · linked %@": {},
     "last %@": {},
     "last 1 min": {},
+    "last opened %@": {},
     "less than an hour left": {},
     "linked %@": {},
     "low risk": {},

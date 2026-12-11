@@ -83,12 +83,34 @@ public struct OrganiserReview: View {
     self.store = store; self.tidyNow = tidyNow; self.close = close
   }
 
+  /// Opened with [kept] already on (the snapshot tests: the sheet as after his taps).
+  init(store: Store, tidyNow: Bool, kept: Set<Int64>, close: @escaping () -> Void) {
+    self.init(store: store, tidyNow: tidyNow, close: close)
+    _kept = State(initialValue: kept)
+  }
+
   private var preview: OrganiserPreview? { store.organiser.preview }
   private var items: [OrganiserItem] { preview?.items ?? [] }
   /// The chats "Archive N" archives: those not kept.
   private var archiving: Int { Self.archiving(items, kept: kept) }
 
   static func archiving(_ items: [OrganiserItem], kept: Set<Int64>) -> Int { items.filter { !kept.contains($0.chatId) }.count }
+
+  /// "Archive 4 chats?": the same N as the Archive button, live with Keep (the server's title says it before any Keep).
+  static func title(archiving n: Int) -> String { String(localized: "Archive \(n) chats?") }
+  /// The sheet's title for [items] with [kept] on.
+  static func heading(_ items: [OrganiserItem], kept: Set<Int64>) -> String { title(archiving: archiving(items, kept: kept)) }
+  /// "Archive 4".
+  static func action(archiving n: Int) -> String { String(localized: "Archive \(n)") }
+
+  /// "last opened Oct 31" in the device's own way of writing a day, held together: it never breaks across lines
+  /// (no-break spaces after "opened" and inside the day); nil when he never opened it.
+  static func lastOpened(_ t: TimeInterval, now: Date = Date()) -> String? {
+    guard t > 0 else { return nil }
+    let day = When.day(of: Date(timeIntervalSince1970: t), now: now)
+    // Every space of the whole line (the catalog's own words included) made a no-break one.
+    return String(localized: "last opened \(day)").replacingOccurrences(of: " ", with: "\u{00A0}")
+  }
 
   public var body: some View {
     switch tidyNow ? store.tidyNow ?? .looking : .review {
@@ -116,11 +138,10 @@ public struct OrganiserReview: View {
   private var review: some View {
     let n = archiving
     let manual = preview?.manual == true
-    // The server's short title ("Archive 5 chats?"); its sentence leads the content of a first run's preview (the
-    // iPhone's bar cut it: "Suslik can ar…").
-    let title = preview.map { $0.title.isEmpty ? String(localized: "Archive Chats") : $0.title } ?? String(localized: "Archive Chats")
-    return SecretsSheet(title: title, width: 500,
-                        action: String(localized: "Archive \(n)"), canAct: n > 0, act: approve,
+    // A short title that counts what Archive archives, as Keep is turned on and off (the first run's sentence leads
+    // its content: the iPhone's bar cut it, "Suslik can ar…").
+    return SecretsSheet(title: Self.heading(items, kept: kept), width: 500,
+                        action: Self.action(archiving: n), canAct: n > 0, act: approve,
                         closeTitle: manual ? String(localized: "Cancel") : String(localized: "Not Now"), close: notNow) {
       VStack(alignment: .leading, spacing: 4) {
         if !manual, let text = preview?.text, !text.isEmpty {
@@ -193,9 +214,24 @@ public struct OrganiserKeepRow: View {
               .accessibilityIdentifier("reference-mark")
           }
         }
-        if !item.reason.isEmpty {
-          Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        // The reason and when he last opened it on one line where both fit whole; else the date on a line of its own
+        // under the reason (cut with "…" only when it alone is too long): the date is never broken, the reason never
+        // squeezed to make room for it (an iPhone SE cut "Answered; nothi…").
+        let opened = OrganiserReview.lastOpened(item.lastOpened)
+        Group {
+          if let opened, !item.reason.isEmpty {
+            ViewThatFits(in: .horizontal) {
+              Text(verbatim: "\(item.reason) · \(opened)").lineLimit(1).fixedSize()
+              VStack(alignment: .leading, spacing: 1) {
+                Text(item.reason).lineLimit(1).truncationMode(.tail)
+                Text(opened).lineLimit(1).fixedSize()
+              }
+            }
+          } else if let line = opened ?? (item.reason.isEmpty ? nil : item.reason) {
+            Text(line).lineLimit(1).truncationMode(.tail)
+          }
         }
+        .font(.caption).foregroundStyle(.secondary)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       Toggle("Keep", isOn: $keep)

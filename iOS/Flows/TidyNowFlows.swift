@@ -37,7 +37,7 @@ final class TidyNowFlows: XCTestCase {
     shot("tidy", "1-menu")
     item.tap()
     // The demo's Normal level: five chats, the reference one first.
-    XCTAssertTrue(app.staticTexts["Archive 5 chats?"].waitForExistence(timeout: 10), "the sheet, titled by the server")
+    XCTAssertTrue(app.staticTexts["Archive 5 chats?"].waitForExistence(timeout: 10), "the sheet, titled with what it archives")
     XCTAssertTrue(app.staticTexts["Reference"].exists || app.otherElements["reference-mark"].exists, "the reference chat is marked")
     let archive = app.buttons["Archive 5"]
     XCTAssertTrue(archive.exists, "Archive 5 before any Keep")
@@ -51,10 +51,11 @@ final class TidyNowFlows: XCTestCase {
       keep.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     }
     XCTAssertTrue(app.buttons["Archive 4"].waitForExistence(timeout: 3), "Archive counts one less once a chat is kept")
+    XCTAssertTrue(app.staticTexts["Archive 4 chats?"].exists, "and the title with it")
     shot("tidy", "3-kept")
     app.buttons["Archive 4"].tap()
     XCTAssertTrue(app.staticTexts["Archived 4 chats"].waitForExistence(timeout: 3), "the notice with Undo at once")
-    XCTAssertFalse(app.staticTexts["Archive 5 chats?"].exists, "the sheet closed")
+    XCTAssertFalse(app.staticTexts["Archive 4 chats?"].exists, "the sheet closed")
     shot("tidy", "4-archived")
     app.buttons["Undo"].tap()
     XCTAssertTrue(app.staticTexts["Archived 4 chats"].waitForNonExistence(timeout: 3), "Undo takes the notice away")
