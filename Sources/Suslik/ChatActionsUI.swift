@@ -122,7 +122,7 @@ struct ChatCommands: Commands {
       // feature: chats.tidy_now
       TidyNowButton()
       Divider()
-      ChatToolButtons(chat: chat)
+      ChatMenuTools(chat: chat)
     }
     CommandGroup(replacing: .textEditing) {
       Menu("Find") {

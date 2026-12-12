@@ -27,6 +27,17 @@ struct ChatScreen: View {
   @State private var firstUnread: Int64?
   /// The demo capture's send: to the end again once the sent message has its full height (a LazyVStack guesses first).
   @State private var endNudge = 0
+  /// The message a favourite or a search hit opened the chat at: scrolled to and marked for a moment.
+  @State private var focused: Int64?
+  // feature: chat.export
+  /// The chat as Markdown, ready for the share sheet (Save to Files, Mail, …).
+  @State private var exported: ExportedChat?
+  @State private var exporting = false
+  /// Why a chat tool did nothing (ChatTools.Failure), in an alert.
+  @State private var failure: ChatTools.Failure?
+
+  /// A message to open a chat at, by chat (Favourites, the chat list's message search): ChatScreen takes it when it opens.
+  @MainActor static var focus: [Int64: Int64] = [:]
 
   private var chat: Chat? { store.chat(chatId) }
   private var entries: [TimelineEntry] {
@@ -45,6 +56,8 @@ struct ChatScreen: View {
             if let day = e.day { DayLabel(text: day) }
             if e.id == firstUnread { NewMessagesLabel() }
             MessageRow(message: e.message, chatId: chatId, store: store, open: open)
+              .padding(focused == e.id ? 6 : 0)
+              .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(focused == e.id ? 0.14 : 0)))
               .id(e.id)
           }
           if store.isThinking(chatId) {
@@ -61,6 +74,7 @@ struct ChatScreen: View {
       .onChange(of: entries.last?.id) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
       .onChange(of: endNudge) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
       .onChange(of: firstUnread) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
+      .onChange(of: focused) { _, id in if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
       .onChange(of: store.isThinking(chatId)) { _, on in if on { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
     }
     .safeAreaInset(edge: .bottom) { composer }
@@ -87,17 +101,43 @@ struct ChatScreen: View {
           }
         }
       }
+      // feature: chats.picture, chat.export
+      // The chat's picture opens its tools (the Mac's Chat menu): Export as Markdown…, New Picture, Use Emoji Only.
       ToolbarItem(placement: .topBarTrailing) {
-        if let chat { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 30) }
+        if let chat {
+          Menu {
+            ChatToolButtons(chat: chat, export: export, newPicture: { run(ChatTools.newPicture) }, useEmoji: { run(ChatTools.useEmoji) })
+          } label: {
+            ZStack {
+              AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 30)
+              if exporting { ProgressView().controlSize(.small) }
+            }
+          }
+          .accessibilityLabel("Chat Picture and Export")
+          .accessibilityIdentifier("chat.tools")
+        }
       }
     }
+    .sheet(item: $exported) { ShareSheet(items: [$0.url]).ignoresSafeArea() }
+    .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+      Button("OK") { failure = nil }
+    } message: { Text(failure?.reason ?? "") }
     .task(id: chatId) {
       // feature: chats.sync.drafts
       text = store.drafts[chatId]?.text ?? ""
       let lastRead = chat?.lastReadId ?? 0
       let unread = (chat?.unreadCount ?? 0) > 0
       await store.open(chatId)
-      if unread { firstUnread = Timeline.firstUnread(store.timeline(chatId), after: lastRead) }
+      if let at = Self.focus.removeValue(forKey: chatId) {
+        // feature: chat.favourites, chats.search
+        if await store.loadUntil(chatId, messageId: at) {
+          try? await Task.sleep(for: .milliseconds(150))
+          focused = at
+          try? await Task.sleep(for: .seconds(2))
+          withAnimation(.easeOut(duration: 0.4)) { focused = nil }
+        }
+      } else if unread { firstUnread = Timeline.firstUnread(store.timeline(chatId), after: lastRead) }
+      await demoTools()
       // Captures (feature: chat.attach): "chat-attach" two pictures and a PDF waiting in the composer with text;
       // "chat-attach-sent" the same sent, one message with the text under the files.
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("chat-attach") {
@@ -113,6 +153,37 @@ struct ChatScreen: View {
       if store.visibleChatId == chatId { store.visibleChatId = nil }
       // feature: chat.drafts
       store.drafts.set(ChatDraft(text: text), for: chatId)
+    }
+  }
+
+  // feature: chat.export
+  private func export() {
+    exporting = true
+    Task {
+      defer { exporting = false }
+      do { exported = ExportedChat(url: try await ChatTools.exportFile(store.backend, chatId: chatId)) }
+      catch { failure = ChatTools.exportFailure(error) }
+    }
+  }
+
+  // feature: chats.picture
+  private func run(_ tool: @escaping @MainActor (Backend, Int64) async -> ChatTools.Failure?) {
+    Task { failure = await tool(store.backend, chatId) }
+  }
+
+  /// The captures' chat tools (demo only): "chat-picture" a new picture made, "chat-export" the share sheet with the
+  /// chat's Markdown, "chat-failed" his message the server refused (Resend and Delete), "chat-reading" a reply read aloud.
+  private func demoTools() async {
+    guard let screen = PhoneLaunch.current.screen, store.backend is DemoBackend else { return }
+    switch screen {
+    case "chat-picture": run(ChatTools.newPicture)
+    case "chat-export": try? await Task.sleep(for: .milliseconds(600)); export()
+    case "chat-failed":
+      await (store.backend as? DemoBackend)?.refuseNextSend(String(localized: "This message is too long to send."))
+      store.send(chatId: chatId, text: String(localized: "Can you book the table for Friday?"), files: [])
+    case "chat-reading":
+      if let m = store.timeline(chatId).last(where: { $0.fromBot && !$0.text.isEmpty }) { ReadAloud.shared.start(m, backend: store.backend) }
+    default: break
     }
   }
 
@@ -324,8 +395,17 @@ struct MessageRow: View {
         if !message.text.isEmpty { PhoneMarkdown(text: message.text) }
         if !message.attachments.isEmpty { AttachmentStrip(attachments: message.attachments) }
         if let card = message.card { CardView(card: card, chatId: chatId, store: store) }
-        Text(When.time(Date(timeIntervalSince1970: message.date)))
-          .font(.caption2).foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+          Text(When.time(Date(timeIntervalSince1970: message.date)))
+          star
+          // feature: chat.read_aloud
+          // The shared button: play, pause, how far it got; Stop Reading in its menu and the message's.
+          if !message.streaming && !message.text.isEmpty {
+            ReadAloudButton(message: message, backend: store.backend)
+              .frame(width: 32, height: 24).contentShape(Rectangle())
+          }
+        }
+        .font(.caption2).foregroundStyle(.secondary)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .contextMenu { menu }
@@ -353,10 +433,32 @@ struct MessageRow: View {
     }
   }
 
-  /// The message's menu (the Mac's is its AppKit list's): Copy, and Continue in New Chat.
+  /// In Favourites: a star by its time, as the Mac marks it.
+  @ViewBuilder private var star: some View {
+    if message.favourite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("In Favourites") }
+  }
+
+  /// The message's menu (the Mac's is its AppKit list's): Copy, Read Aloud, Favourites, Continue in New Chat, and
+  /// Delete for one the server refused.
   @ViewBuilder private var menu: some View {
     // feature: chat.message_actions
     Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) }
+    // feature: chat.read_aloud
+    if message.fromBot && !message.streaming && !message.text.isEmpty {
+      if ReadAloud.shared.phase(of: message) == .idle {
+        Button("Read Aloud", systemImage: "speaker.wave.2") { ReadAloud.shared.start(message, backend: store.backend) }
+      } else {
+        Button("Stop Reading", systemImage: "stop.fill") { ReadAloud.shared.stop() }
+      }
+    }
+    // feature: chat.favourites
+    // Starred on the server (offline: kept and sent when it is back), as Add to Favourites on the Mac and Android.
+    if message.id > 0 {
+      Button(message.favourite ? "Remove from Favourites" : "Add to Favourites", systemImage: message.favourite ? "star.slash" : "star") {
+        let m = message, store = store
+        Task { await store.setFavourite(m, !m.favourite) }
+      }
+    }
     // feature: chats.new_thread
     // This message and what follows it, in a new chat that opens once the server has made it (offline: says so).
     if message.id > 0 {
@@ -364,6 +466,12 @@ struct MessageRow: View {
         let m = message, store = store, open = open
         Task { if let id = await store.startNewThread(from: m) { open(id) } }
       }
+    }
+    // feature: chat.outbox
+    // A message the server refused: given up on, out of the outbox and the chat (Store.discard), as the Mac's Delete.
+    if message.delivery == "failed", let id = message.clientId {
+      Divider()
+      Button("Delete", systemImage: "trash", role: .destructive) { store.discard(clientId: id) }
     }
   }
 
@@ -378,15 +486,35 @@ struct MessageRow: View {
           .font(.caption2).foregroundStyle(SecretsBadge.badText)
         if let id = message.clientId {
           Button("Resend") { store.retry(clientId: id) }.font(.caption2.weight(.semibold))
+          // feature: chat.outbox
+          Button("Delete", role: .destructive) { store.discard(clientId: id) }.font(.caption2.weight(.semibold))
         }
       }
     case "waiting"?:
       Label("Waiting for Suslik", systemImage: "hourglass").font(.caption2).foregroundStyle(.secondary)
     default:
-      Text(When.time(Date(timeIntervalSince1970: message.date)))
-        .font(.caption2).foregroundStyle(.secondary)
+      HStack(spacing: 6) {
+        star
+        Text(When.time(Date(timeIntervalSince1970: message.date)))
+      }
+      .font(.caption2).foregroundStyle(.secondary)
     }
   }
+}
+
+// feature: chat.export
+/// The chat's exported Markdown file, for the share sheet.
+struct ExportedChat: Identifiable {
+  let url: URL
+  var id: URL { url }
+}
+
+// iOS only: the system's share sheet (UIActivityViewController) for a file made on the spot; ShareLink needs the file
+// before the menu opens, and the export is the server's answer to the tap. The Mac saves with its save panel instead.
+struct ShareSheet: UIViewControllerRepresentable {
+  let items: [Any]
+  func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+  func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
 // feature: chat.thinking

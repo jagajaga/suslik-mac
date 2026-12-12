@@ -35,6 +35,10 @@ public actor DemoBackend: Backend {
     for c in listeners.values { c.finish(throwing: GatewayError(status: 0, message: "The server cannot be reached")) }
     listeners = [:]
   }
+  /// The next send refused as the gateway refuses one for good (a 4xx with this reason): the message fails, with Resend
+  /// and Delete (the captures' failed message, feature: chat.outbox).
+  public private(set) var refuseNextSend: String?
+  public func refuseNextSend(_ reason: String?) { refuseNextSend = reason }
   private var merged: [String: Int64] = [:]
   /// Files uploaded here (as the gateway keeps them: name, type, pixel size, the bytes).
   private var uploadedFiles: [String: (attachment: Attachment, data: Data)] = [:]
@@ -538,6 +542,7 @@ public actor DemoBackend: Backend {
 
   public func send(chatId: Int64, clientId: String, text: String, fileIds: [String], replyTo: ReplyTo?, prompt: String?, mentions: [Mention], draftAt: Int64) async throws -> Message {
     if let existing = msgs[chatId]?.first(where: { $0.clientId == clientId }) { return existing }
+    if let reason = refuseNextSend { refuseNextSend = nil; throw GatewayError(status: 422, message: reason) }
     // As the gateway: a text sent clears the chat's draft as of the send on every device.
     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let d = draftList[chatId], !d.empty {
       _ = writeDraft(RemoteDraft(chatId: chatId, updatedAt: min(draftAt > 0 ? draftAt : DemoBackend.nowMs, DemoBackend.nowMs), device: "Demo"))

@@ -269,8 +269,9 @@ struct FocusedChat {
 }
 
 // feature: chats.picture
-/// Chat ▸ Export as Markdown…, New Picture, Use Emoji Only (in ChatCommands' Chat menu).
-struct ChatToolButtons: View {
+/// Chat ▸ Export as Markdown…, New Picture, Use Emoji Only (in ChatCommands' Chat menu): the shared ChatToolButtons,
+/// shown the Mac's way (a save panel, an alert).
+struct ChatMenuTools: View {
   let chat: Chat?
 
   private var focused: FocusedChat? {
@@ -279,52 +280,40 @@ struct ChatToolButtons: View {
   }
 
   var body: some View {
-    Button("Export as Markdown…") { if let focused { ChatTools.export(focused) } }
-      .keyboardShortcut("e", modifiers: [.command, .shift])
-      .disabled(chat == nil)
-    Button("New Picture") { if let focused { ChatTools.newPicture(focused) } }
-      .disabled(chat == nil || chat?.readOnly == true)
-    Button("Use Emoji Only") { if let focused { ChatTools.emojiOnly(focused) } }
-      .disabled(chat?.avatar.fileId == nil)
+    ChatToolButtons(chat: chat,
+                    export: { if let focused { ChatToolsMac.export(focused) } },
+                    newPicture: { if let focused { ChatToolsMac.run(ChatTools.newPicture, focused) } },
+                    useEmoji: { if let focused { ChatToolsMac.run(ChatTools.useEmoji, focused) } })
   }
 }
 
 @MainActor
-enum ChatTools {
+enum ChatToolsMac {
   // feature: chat.export
-  /// GET /chats/:id/export, then a save panel with the server's file name.
+  /// The server's Markdown (ChatTools.exportFile), then a save panel with the server's file name.
   static func export(_ f: FocusedChat) {
     Task {
       do {
-        let e = try await f.store.backend.exportChat(chatId: f.chat.id)
+        let file = try await ChatTools.exportFile(f.store.backend, chatId: f.chat.id)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = e.filename
+        panel.nameFieldStringValue = file.lastPathComponent
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try Data(e.markdown.utf8).write(to: url, options: .atomic)
-      } catch { fail(String(localized: "The chat could not be exported"), error) }
+        try Data(contentsOf: file).write(to: url, options: .atomic)
+      } catch { fail(ChatTools.exportFailure(error)) }
     }
   }
 
-  static func newPicture(_ f: FocusedChat) {
-    Task {
-      do { try await f.store.backend.regenerateAvatar(chatId: f.chat.id) }
-      catch { fail(String(localized: "No new picture"), error) }
-    }
+  static func run(_ tool: @escaping @MainActor (Backend, Int64) async -> ChatTools.Failure?, _ f: FocusedChat) {
+    Task { if let failure = await tool(f.store.backend, f.chat.id) { fail(failure) } }
   }
 
-  static func emojiOnly(_ f: FocusedChat) {
-    Task {
-      do { try await f.store.backend.useEmojiAvatar(chatId: f.chat.id) }
-      catch { fail(String(localized: "The picture was not changed"), error) }
-    }
-  }
-
-  static func fail(_ title: String, _ error: Error) {
+  static func fail(_ f: ChatTools.Failure) {
     let a = NSAlert()
-    a.messageText = title
-    a.informativeText = PlainReason.of(error)
+    a.messageText = f.title
+    a.informativeText = f.reason
     a.alertStyle = .warning
     a.runModal()
   }
