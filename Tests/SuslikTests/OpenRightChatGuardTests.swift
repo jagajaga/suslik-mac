@@ -73,7 +73,7 @@ import SuslikUI
       "Sources/Suslik/Sections/SectionsModel.swift": 4,
       "Sources/Suslik/Sections/SkillView.swift": 1,
       "Sources/Suslik/SidebarView.swift": 1,
-      "Sources/Suslik/Support.swift": 53,  // the screenshot runs
+      "Sources/Suslik/Support.swift": 54,  // the screenshot runs
       "Sources/Suslik/SuslikApp.swift": 11,  // the Go menu and Chat About Chats
     ]
     var found: [String: Int] = [:]
