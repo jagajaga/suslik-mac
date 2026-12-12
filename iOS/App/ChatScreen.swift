@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 import SuslikKit
 import SuslikUI
 
@@ -93,6 +94,13 @@ struct ChatScreen: View {
       let unread = (chat?.unreadCount ?? 0) > 0
       await store.open(chatId)
       if unread { firstUnread = Timeline.firstUnread(store.timeline(chatId), after: lastRead) }
+      // Captures (feature: chat.attach): "chat-attach" two pictures and a PDF waiting in the composer with text;
+      // "chat-attach-sent" the same sent, one message with the text under the files.
+      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("chat-attach") {
+        files = Self.demoFiles()
+        text = "What is in these two pictures, and does the report agree?"
+        if screen == "chat-attach-sent" { try? await Task.sleep(for: .milliseconds(500)); send() }
+      }
     }
     .onDisappear {
       if store.visibleChatId == chatId { store.visibleChatId = nil }
@@ -113,6 +121,10 @@ struct ChatScreen: View {
       Menu {
         Button { choosingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
         Button { choosingFiles = true } label: { Label("Files", systemImage: "folder") }
+        // A picture or file copied in another app: into the composer, sent with the text as one message.
+        if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
+          Button { files += Self.pasted() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+        }
       } label: {
         Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(.secondary)
           .frame(width: 36, height: 36)
@@ -136,6 +148,11 @@ struct ChatScreen: View {
     }
     .padding(.horizontal, 12).padding(.vertical, 8)
     .background(.bar)
+    // Pictures and files dragged in from another app (iPad, or a drag across apps on iPhone): into the composer too.
+    .onDrop(of: [.item], isTargeted: nil) { providers in
+      Task { files += await Self.copies(of: providers) }
+      return true
+    }
     .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: PendingSend.maxFiles, matching: .any(of: [.images, .videos]))
     .onChange(of: photos) { _, items in
       guard !items.isEmpty else { return }
@@ -160,6 +177,62 @@ struct ChatScreen: View {
       let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
       let url = folder.appendingPathComponent("Photo.\(ext)")
       if (try? data.write(to: url)) != nil { out.append(url) }
+    }
+    return out
+  }
+
+  /// The captures' files: two pictures and a small PDF, in the composer's folder.
+  private static func demoFiles() -> [URL] {
+    var out: [URL] = []
+    for (name, colors) in [("Harbour.png", [UIColor.systemTeal, .systemBlue]), ("Garden.png", [UIColor.systemGreen, .systemYellow])] {
+      let image = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 360)).image { ctx in
+        colors[0].setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 360))
+        colors[1].setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 150, y: 90, width: 180, height: 180))
+      }
+      if let folder = try? ComposerFiles.standard.newFolder(), let data = image.pngData() {
+        let url = folder.appendingPathComponent(name)
+        if (try? data.write(to: url)) != nil { out.append(url) }
+      }
+    }
+    if let folder = try? ComposerFiles.standard.newFolder() {
+      let url = folder.appendingPathComponent("Quarterly report.pdf")
+      let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { ctx in
+        ctx.beginPage()
+        ("Quarterly report" as NSString).draw(at: CGPoint(x: 60, y: 60), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 24)])
+      }
+      if (try? pdf.write(to: url)) != nil { out.append(url) }
+    }
+    return out
+  }
+
+  /// What the clipboard holds as files in the composer's folder: copied files as they are, else its pictures as PNGs.
+  private static func pasted() -> [URL] {
+    let pb = UIPasteboard.general
+    var out = (pb.urls ?? []).filter(\.isFileURL).compactMap { try? ComposerFiles.standard.copy($0) }
+    if out.isEmpty {
+      for image in pb.images ?? [] {
+        guard let data = image.pngData(), let folder = try? ComposerFiles.standard.newFolder() else { continue }
+        let url = folder.appendingPathComponent("Pasted Image.png")
+        if (try? data.write(to: url)) != nil { out.append(url) }
+      }
+    }
+    return out
+  }
+
+  /// Dropped items as files in the composer's folder, in the order dropped (each copied while the system still holds it).
+  private static func copies(of providers: [NSItemProvider]) async -> [URL] {
+    var out: [URL] = []
+    for p in providers {
+      let type = p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .data) ?? false } ?? UTType.data.identifier
+      let url: URL? = await withCheckedContinuation { done in
+        _ = p.loadFileRepresentation(forTypeIdentifier: type) { file, _ in
+          guard let file, let folder = try? ComposerFiles.standard.newFolder() else { done.resume(returning: nil); return }
+          let name = ComposerFiles.name(suggested: p.suggestedName, file: file)
+          let dest = folder.appendingPathComponent(name)
+          done.resume(returning: (try? FileManager.default.copyItem(at: file, to: dest)) != nil ? dest : nil)
+        }
+      }
+      if let url { out.append(url) }
     }
     return out
   }

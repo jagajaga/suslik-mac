@@ -185,6 +185,13 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures attach` (feature: chat.attach): two pictures and a PDF in the composer with text, then sent as one
+      // message, at the run's size and 1600 wide (captureAttach).
+      if LaunchOptions.current.captures == "attach" {
+        await captureAttach(model: model, window: w, into: dir, sizes: [size, CGSize(width: 1600, height: size.height)])
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures live`: the live assistant's panel in its own window (captureLive).
       if LaunchOptions.current.captures == "live" {
         w.orderOut(nil)
@@ -445,6 +452,52 @@ enum Screenshots {
   /// Open and Undo, the passport renewal failed with Retry); Retry under way; Undo's question; a combined chat opened
   /// with its bar; the 💶 Finance folder's sheet with Recent; a combine tried offline; and a new chat's continue hint.
   /// Named "9x-tidy-<what>-<width>x<height>.png".
+  /// `--captures attach`: chat 101 with two pictures and a PDF waiting in its composer, then his words and Send: one
+  /// message, the files above the text (owner: "send as a part of messages, plus text, not separately"). Named
+  /// "96-attach-<composer|sent>-<width>x<height>.png".
+  static func captureAttach(model: AppModel, window w: NSWindow, into dir: String, sizes: [CGSize]) async {
+    guard let store = model.store else { return }
+    NotificationCenter.default.post(name: .suslikShow, object: "chat:101")
+    for s in sizes {
+      w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+      let tag = "\(Int(s.width))x\(Int(s.height))"
+      store.incoming[101] = (demoAttachFiles(), "")
+      try? await Task.sleep(nanoseconds: 2_000_000_000)
+      await capture(to: "\(dir)/96-attach-composer-\(tag).png")
+      NotificationCenter.default.post(name: .suslikDemoSend, object: "What is in these two pictures, and does the report agree?")
+      try? await Task.sleep(nanoseconds: 4_000_000_000)
+      await capture(to: "\(dir)/96-attach-sent-\(tag).png")
+    }
+  }
+
+  /// Two pictures and a one-page PDF in the composer's own folders (ComposerFiles), as a paste or drop leaves them.
+  static func demoAttachFiles() -> [URL] {
+    var out: [URL] = []
+    for (name, a, b) in [("Harbour.png", NSColor.systemTeal, NSColor.systemBlue), ("Garden.png", NSColor.systemGreen, NSColor.systemYellow)] {
+      let image = NSImage(size: NSSize(width: 480, height: 360), flipped: false) { r in
+        a.setFill(); r.fill()
+        b.setFill(); NSBezierPath(ovalIn: NSRect(x: 150, y: 90, width: 180, height: 180)).fill()
+        return true
+      }
+      guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]),
+            let folder = try? ComposerFiles.standard.newFolder() else { continue }
+      let url = folder.appendingPathComponent(name)
+      if (try? png.write(to: url)) != nil { out.append(url) }
+    }
+    if let folder = try? ComposerFiles.standard.newFolder() {
+      let url = folder.appendingPathComponent("Quarterly report.pdf")
+      var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+      if let ctx = CGContext(url as CFURL, mediaBox: &box, nil) {
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(NSColor.systemOrange.cgColor); ctx.fill(CGRect(x: 60, y: 700, width: 300, height: 40))
+        ctx.endPDFPage(); ctx.closePDF()
+        out.append(url)
+      }
+    }
+    return out
+  }
+
   /// `--captures open-notice`: chat 101 open, then an answer that came after he typed: another chat ("Trip to Golvik is
   /// ready · Open"), a long name (whole on one line), a longer one (wrapped to two, then cut), and a link (Open Link).
   static func captureOpenNotice(model: AppModel, window w: NSWindow, into dir: String, look: String, sizes: [CGSize]) async {

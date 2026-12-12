@@ -166,7 +166,7 @@ struct PhoneRoot: View {
         await PhonePush.shared.ask(options: PhoneLaunch.current.screen == "push-ask" ? [.alert, .sound, .badge] : [.alert, .sound, .provisional])
       }
       // The captures open a chat straight away (the demo's first).
-      if PhoneLaunch.current.screen == "chat" {
+      if PhoneLaunch.current.screen == "chat" || PhoneLaunch.current.screen?.hasPrefix("chat-attach") == true {
         for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         if let first = store.chats.first { chatPath = [first.id] }
       }

@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
@@ -672,13 +673,13 @@ struct Composer: View {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack {
             ForEach(files, id: \.self) { f in
-              HStack(spacing: 4) {
-                Image(systemName: "doc")
+              HStack(spacing: 6) {
+                ComposerThumb(url: f)
                 Text(f.lastPathComponent).lineLimit(1)
                 Button { files.removeAll { $0 == f }; release(f) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
               }
-              .font(.caption).padding(.horizontal, 8).padding(.vertical, 4)
-              .glassEffect(.regular, in: .capsule)
+              .font(.caption).padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 4)
+              .glassEffect(.regular, in: .rect(cornerRadius: 12))
             }
             // Dropped files still being copied, after the ones in (where they will be).
             ForEach(coming) { job in IntakeChip(job: job) { intake?.cancel(job.id) } }
@@ -867,6 +868,39 @@ extension ChatView {
       }
       if Platform.isOwnLink(url) { DeepLinks.open(url); return .handled }
       return .systemAction
+    }
+  }
+}
+
+// feature: chat.attach
+/// A file in the composer: a picture's own thumbnail (pasted, dropped, picked, shared in), else a document symbol, so he
+/// sees what goes with his words before Send. Read off the main thread, once per file.
+struct ComposerThumb: View {
+  let url: URL
+  @State private var image: NSImage?
+  static let side: CGFloat = 36
+
+  var body: some View {
+    Group {
+      if let image {
+        Image(nsImage: image).resizable().scaledToFill()
+      } else {
+        Image(systemName: "doc").font(.body).foregroundStyle(.secondary)
+      }
+    }
+    .frame(width: Self.side, height: Self.side)
+    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .task(id: url) {
+      guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { image = nil; return }
+      let u = url, px = Int(Self.side * 3)
+      let cg = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+        guard let src = CGImageSourceCreateWithURL(u as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                    kCGImageSourceThumbnailMaxPixelSize: px,
+                                                                    kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
+        return cg
+      }.value
+      image = cg.map { NSImage(cgImage: $0, size: .zero) }
     }
   }
 }
