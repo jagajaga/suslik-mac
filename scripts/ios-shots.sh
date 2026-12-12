@@ -77,7 +77,7 @@ for d in $DEVICES; do
       # A source's page reads the demo server's sources with its graph's numbers first.
       if [ "$s" = memory-source ]; then sleep 6; fi
       # The chat tools' captures: the server's export, then the share sheet sliding up; a favourite's chat scrolled to it.
-      case "$s" in chat-export|favourite-open|chats-search) sleep 2;; esac
+      case "$s" in chat-export|chat-reading|favourite-open|chats-search) sleep 2;; esac
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.
       if [ "$s" = chat-attach-sent ]; then sleep 4; fi
       # Memory's parts answer one by one (the import, the sources, data health, the problems): all of them in.

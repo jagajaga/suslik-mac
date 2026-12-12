@@ -371,9 +371,14 @@ struct FavouritesScreen: View {
   }
 
   var body: some View {
+    // Read here, so the rows get their chats' pictures when the list arrives after the Favourites (a List builds its rows
+    // outside this body, where the store is not watched).
+    let chats = Dictionary((store.chats + store.archived).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     List(shown) { f in
-      Button { open(f) } label: { FavouriteRow(favourite: f, chat: store.chat(f.chatId)).contentShape(Rectangle()) }
+      Button { open(f) } label: { FavouriteRow(favourite: f, chat: chats[f.chatId]).contentShape(Rectangle()) }
         .buttonStyle(.plain)
+        // The line under every row starts at its edge, not at a file's name.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .swipeActions(edge: .trailing) {
           Button(role: .destructive) { Task { await store.setFavourite(f.message, false) } } label: { Label("Remove", systemImage: "star.slash") }
         }

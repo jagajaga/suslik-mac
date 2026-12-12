@@ -182,6 +182,7 @@ struct ChatScreen: View {
       await (store.backend as? DemoBackend)?.refuseNextSend(String(localized: "This message is too long to send."))
       store.send(chatId: chatId, text: String(localized: "Can you book the table for Friday?"), files: [])
     case "chat-reading":
+      try? await Task.sleep(for: .seconds(1))
       if let m = store.timeline(chatId).last(where: { $0.fromBot && !$0.text.isEmpty }) { ReadAloud.shared.start(m, backend: store.backend) }
     default: break
     }

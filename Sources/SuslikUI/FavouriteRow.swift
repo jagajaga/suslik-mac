@@ -22,10 +22,10 @@ public struct FavouriteRow: View {
         Text(Dates.short(m.date)).font(.caption).foregroundStyle(.secondary)
       }
       if let a = m.attachments.first {
-        Label {
-          Text(m.attachments.count > 1 ? "\(a.name) +\(m.attachments.count - 1)" : a.name).lineLimit(1).truncationMode(.middle)
-        } icon: {
+        // An icon and its name close together (a Label keeps an icon's column, which left a gap on the iPhone).
+        HStack(spacing: 4) {
           Image(systemName: FileType.of(mime: a.mimeType, kind: "", name: a.name).symbol).foregroundStyle(Color.accentColor)
+          Text(m.attachments.count > 1 ? "\(a.name) +\(m.attachments.count - 1)" : a.name).lineLimit(1).truncationMode(.middle)
         }
         .font(.caption)
       }
