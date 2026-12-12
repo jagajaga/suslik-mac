@@ -25,6 +25,8 @@ struct ChatScreen: View {
   /// (feature: chat.reading_position).
   // feature: chat.reading_position
   @State private var firstUnread: Int64?
+  /// The demo capture's send: to the end again once the sent message has its full height (a LazyVStack guesses first).
+  @State private var endNudge = 0
 
   private var chat: Chat? { store.chat(chatId) }
   private var entries: [TimelineEntry] {
@@ -57,6 +59,7 @@ struct ChatScreen: View {
       .defaultScrollAnchor(.bottom)
       .scrollDismissesKeyboard(.interactively)
       .onChange(of: entries.last?.id) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
+      .onChange(of: endNudge) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
       .onChange(of: firstUnread) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
       .onChange(of: store.isThinking(chatId)) { _, on in if on { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
     }
@@ -99,7 +102,10 @@ struct ChatScreen: View {
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("chat-attach") {
         files = Self.demoFiles()
         text = "What is in these two pictures, and does the report agree?"
-        if screen == "chat-attach-sent" { try? await Task.sleep(for: .milliseconds(500)); send() }
+        if screen == "chat-attach-sent" {
+          try? await Task.sleep(for: .milliseconds(500)); send()
+          for _ in 0..<3 { try? await Task.sleep(for: .milliseconds(700)); endNudge += 1 }
+        }
       }
     }
     .onDisappear {
@@ -323,16 +329,20 @@ struct MessageRow: View {
       .contextMenu { menu }
     } else {
       HStack {
-        Spacer(minLength: 48)
+        Spacer(minLength: MessageBubble.applies(message) ? 16 : 48)
         VStack(alignment: .trailing, spacing: 4) {
-          if !message.attachments.isEmpty { AttachmentStrip(attachments: message.attachments) }
-          if !message.text.isEmpty {
+          if MessageBubble.applies(message) {
+            OneBubble(message: message)
+          } else {
+            if !message.attachments.isEmpty { AttachmentStrip(attachments: message.attachments) }
+            if !message.text.isEmpty {
             Text(Markdown.inline(message.text))
               .foregroundStyle(.white)
               .tint(.white)
               .padding(.horizontal, 12).padding(.vertical, 8)
               .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
               .textSelection(.enabled)
+            }
           }
           delivery
         }
@@ -478,9 +488,60 @@ struct AttachmentStrip: View {
   }
 }
 
+// feature: chat.attach
+// iOS only: his message with files and text as one bubble (MessageBubble, the same sizes as the Mac's): the pictures
+// on top (one at its own shape, more as a grid of thumbnails), the files as rows, the text last; the time under it.
+struct OneBubble: View {
+  let message: Message
+
+  var body: some View {
+    let pictures = MessageBubble.pictures(message)
+    let files = MessageBubble.files(message)
+    let cells = MessageBubble.cells(pictures, width: MessageBubble.innerWidth)
+    VStack(alignment: .leading, spacing: MessageBubble.gap) {
+      if !pictures.isEmpty {
+        ZStack(alignment: .topLeading) {
+          ForEach(Array(pictures.enumerated()), id: \.element.fileId) { i, a in
+            PictureTile(attachment: a, cell: cells[i].size).offset(x: cells[i].minX, y: cells[i].minY)
+          }
+        }
+        .frame(width: MessageBubble.innerWidth, height: MessageBubble.picturesHeight(pictures, width: MessageBubble.innerWidth), alignment: .topLeading)
+      }
+      ForEach(files) { a in
+        HStack(spacing: 10) {
+          Image(systemName: "doc.fill").font(.title3).foregroundStyle(.white).frame(width: 34, height: 34)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(a.name).font(.subheadline).lineLimit(1).truncationMode(.middle).foregroundStyle(.white)
+            Text(a.missing ? String(localized: "No longer on the server") : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))
+              .font(.caption).foregroundStyle(.white.opacity(0.8))
+          }
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(width: MessageBubble.innerWidth, height: MessageBubble.fileRow, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous).fill(.white.opacity(0.16)))
+      }
+      if !message.text.isEmpty {
+        Text(Markdown.inline(message.text))
+          .foregroundStyle(.white)
+          .tint(.white)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 4)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .textSelection(.enabled)
+      }
+    }
+    .padding(MessageBubble.inset)
+    .frame(width: MessageBubble.width)
+    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
+  }
+}
+
 // iOS only: one picture in a message, whole (never cropped), from the shared FileCache.
 struct PictureTile: View {
   let attachment: Attachment
+  /// A thumbnail filling this box (his one bubble, OneBubble), cropped to it; nil: the whole picture.
+  var cell: CGSize? = nil
   @Environment(\.backend) private var backend
   @State private var image: UIImage?
 
@@ -489,6 +550,25 @@ struct PictureTile: View {
   }
 
   var body: some View {
+    if let cell {
+      Group {
+        if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: .fill) }
+        else { Rectangle().fill(.white.opacity(0.2)) }
+      }
+      .frame(width: cell.width, height: cell.height)
+      .clipShape(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous))
+      .task(id: attachment.fileId) { await load() }
+    } else {
+      whole
+    }
+  }
+
+  private func load() async {
+    guard let backend, let u = try? await FileCache.shared.url(for: attachment, backend: backend) else { return }
+    image = UIImage(contentsOfFile: u.path)
+  }
+
+  private var whole: some View {
     Group {
       if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: .fit) }
       else { RoundedRectangle(cornerRadius: 12).fill(Color(uiColor: .secondarySystemBackground)).aspectRatio(ratio, contentMode: .fit) }

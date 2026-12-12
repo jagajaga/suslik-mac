@@ -400,7 +400,10 @@ final class ChatListController: NSObject, NSTextViewDelegate {
     let spec = TextSpec(message: it.message, scale: scale, loaded: ChatImages.shared.loadedIds)
     guard !spec.isEmpty, spec.fromBot || !spec.text.isEmpty else { return nil }
     if !spec.images.isEmpty, spec.loaded.count < spec.images.count { ChatImages.shared.load(spec.images, backend: store.backend) }
-    return (spec, ListMetrics(rowWidth: width, selecting: selecting).textWidth(fromBot: spec.fromBot))
+    let metrics = ListMetrics(rowWidth: width, selecting: selecting)
+    // His text in his one bubble with files: as wide as the bubble (MessageBubble; feature: chat.attach).
+    if MessageBubble.applies(it.message) { return (spec, min(metrics.textWidth(fromBot: false), MessageBubble.width - 2 * ListMetrics.bubblePadX)) }
+    return (spec, metrics.textWidth(fromBot: spec.fromBot))
   }
 
   /// Where everything of [it] goes at [width]; its text laid out here only when no layout fits (a resize, before the
@@ -443,7 +446,12 @@ final class ChatListController: NSObject, NSTextViewDelegate {
         }
       }
       if let t = it.text {
-        if it.message.fromBot {
+        if MessageBubble.applies(it.message), let top = g.top {
+          // One bubble: his pictures and files (the top part's end, bubbleMedia) and the text right under them.
+          let r = NSRect(x: m.zoneX, y: top.maxY + 2, width: m.zoneWidth, height: t.size.height)
+          g.text = NSRect(x: r.maxX - MessageBubble.width + ListMetrics.bubblePadX, y: r.minY, width: t.size.width, height: t.size.height)
+          y = r.maxY + ListMetrics.bubblePadY
+        } else if it.message.fromBot {
           g.text = add(t.size.height).map { NSRect(x: $0.minX, y: $0.minY, width: t.size.width, height: t.size.height) }
         } else if let r = add(t.size.height + 2 * ListMetrics.bubblePadY) {
           let bw = t.size.width + 2 * ListMetrics.bubblePadX
@@ -454,6 +462,11 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       }
     } else {
       it.text = nil
+    }
+    if MessageBubble.applies(it.message), let top = g.top {
+      // The bubble around the files and the text: one message, one bubble (feature: chat.attach).
+      let mediaTop = top.maxY - MessageBubble.mediaHeight(it.message)
+      g.bubble = NSRect(x: m.zoneX + m.zoneWidth - MessageBubble.width, y: mediaTop, width: MessageBubble.width, height: max(top.maxY, y) - mediaTop)
     }
     let bottomH = it.reported[.bottom] ?? PartsMeasure.shared.height(it.model, .bottom, width: m.zoneWidth)
     g.bottom = add(bottomH)

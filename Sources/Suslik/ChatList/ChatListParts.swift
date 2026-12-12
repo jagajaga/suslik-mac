@@ -66,6 +66,8 @@ enum RowPart: Hashable {
   case reply(ReplyTo)
   case voice(Attachment)
   case tiles([Attachment])
+  /// His pictures and files inside the bubble with his text (MessageBubble; feature: chat.attach).
+  case bubbleMedia([Attachment])
   case caret
   case card(Card)
   case widget
@@ -84,6 +86,7 @@ enum RowPart: Hashable {
     case .reply(let r): "re\(r.messageId):\(r.quote?.hashValue ?? 0)"
     case .voice: "vo"
     case .tiles(let a): "ti" + a.map(\.fileId).joined(separator: ",")
+    case .bubbleMedia(let a): "bm" + a.map { "\($0.fileId):\($0.width)x\($0.height)" }.joined(separator: ",")
     case .caret: "ca"
     case .card(let c): "cd\(c.hashValue)"
     case .widget: "wi"
@@ -101,6 +104,7 @@ extension RowModel {
 
   /// The bot's pictures are part of its message document (selectable with the text); other files are tiles.
   var tiles: [Attachment] {
+    if MessageBubble.applies(message) { return [] } // in his one bubble (bubbleMedia)
     let others = message.attachments.filter { !($0.mimeType.hasPrefix("audio/") && !$0.missing) }
     return message.fromBot ? others.filter { !($0.isImage && !$0.missing) } : others
   }
@@ -115,6 +119,8 @@ extension RowModel {
       out += voices.map { .voice($0) }
       let t = tiles
       if !t.isEmpty { out.append(.tiles(t)) }
+      // Last, so it ends where the bubble's text begins (ChatListController.layout puts the bubble around both).
+      if MessageBubble.applies(m) { out.append(.bubbleMedia(MessageBubble.pictures(m) + MessageBubble.files(m))) }
     case .bottom:
       if m.fromBot {
         if m.streaming { out.append(.caret) }
@@ -215,6 +221,8 @@ struct RowPartsView: View {
       VoiceAttachmentView(attachment: a, backend: store.backend, onAccent: !m.fromBot)
     case .tiles(let t):
       AttachmentsView(attachments: t, store: store)
+    case .bubbleMedia:
+      BubbleMediaView(message: m, store: store)
     case .caret:
       StreamingCaret()
     case .card(let card):
