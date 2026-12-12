@@ -197,11 +197,11 @@ Where this app stands (generated from `features.yml` by `scripts/docs_check.py -
 <!-- generated:features -->
 | Status on this app | Features |
 |---|---|
-| done | 130 |
+| done | 131 |
 | partial | 4 |
 | missing | 2 |
 
-136 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`.
+137 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`.
 <!-- /generated:features -->
 
 ## Docs follow the code

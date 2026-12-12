@@ -27,7 +27,7 @@ struct PhoneRoot: View {
     self.model = model
     self.store = store
     let screen = PhoneLaunch.current.screen ?? ""
-    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") ? .meetings : .chats)
+    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings : .chats)
     let connections = screen == "connections" || screen == "google-setup" || screen.hasPrefix("connections-module") || screen == "connections-phones"
       || screen.hasPrefix("connections-addon")
     // The captures' module sheets: one of his own modules that stopped answering, with Restart, and one that leaks

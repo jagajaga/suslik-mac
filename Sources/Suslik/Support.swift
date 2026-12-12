@@ -108,6 +108,16 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures speakers` (feature: meetings.speaker_change): a meeting's People tab with Change… on every row, and
+      // a speaker's "Who is this?" picker over it, at the run's size and at 900x640.
+      if LaunchOptions.current.captures == "speakers" {
+        for s in [size, CGSize(width: 900, height: 640)] {
+          w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+          await captureSpeakerChange(into: dir, suffix: "-\(Int(s.width))")
+        }
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures counts`: pages that say a count, in the catalog's words ("1 meeting" under a person's note).
       if LaunchOptions.current.captures == "counts" {
         for (target, name) in [("note:People/Marcus Fairweather.md", "80-note-person"), ("map:rec_coffee", "81-map")] {
@@ -328,6 +338,7 @@ enum Screenshots {
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         await capture(to: "\(dir)/\(name).png")
       }
+      await captureSpeakerChange(into: dir, suffix: "")
       await captureGraphs(into: dir, suffix: "")
       // Naming a voice with its progress (feature: meetings.voice_naming_progress): a speaker mid-way (the row with the
       // new name and the step, the meeting's banner, the sidebar's spinner) and its progress sheet, the person being
@@ -1484,6 +1495,18 @@ enum Screenshots {
       guard let s = (t as? NSTextView)?.string else { return false }
       return s == "Northwind Paper" || s.hasPrefix("supplier: Northwind Paper")
     }
+  }
+
+  /// A meeting's People tab, then the picker of its second speaker (a named person) over it. feature: meetings.speaker_change
+  static func captureSpeakerChange(into dir: String, suffix: String) async {
+    NotificationCenter.default.post(name: .suslikShow, object: "meeting:rec_kickoff:people")
+    try? await Task.sleep(nanoseconds: 3_000_000_000)
+    await capture(to: "\(dir)/27a-speakers\(suffix).png")
+    NotificationCenter.default.post(name: .suslikShow, object: "speaker-change:rec_kickoff:1")
+    try? await Task.sleep(nanoseconds: 2_000_000_000)
+    await capture(to: "\(dir)/27b-speaker-change\(suffix).png", sheet: true)
+    NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
+    try? await Task.sleep(nanoseconds: 800_000_000)
   }
 
   static func capture(to path: String, sheet: Bool = false, target: NSWindow? = nil) async {

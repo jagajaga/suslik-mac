@@ -309,8 +309,12 @@ public struct NamingJob: Identifiable, Hashable, Sendable {
   /// The person the change ends with (a merge's target), for a similar voice's Same Person / Not Them.
   public var person: String? { task?.result?.person ?? task?.voice ?? request.voice ?? request.person }
   public var isMe: Bool { request.name == "me" }
+  /// "Someone Else / Unknown" on a meeting's speaker (an empty name): it goes back to an unnamed voice.
+  /// feature: meetings.speaker_change
+  public var isUnknown: Bool { if case .nameSpeaker(_, _, let n, _) = request { n.isEmpty } else { false } }
   /// The name it was given: Meeting Sync's once done, else what was picked.
   public var who: String {
+    if isUnknown { return optimistic }
     if let n = task?.result?.name, !isMe { return n }
     if isMe { return String(localized: "You") }
     return request.name ?? task?.name ?? optimistic
@@ -323,7 +327,7 @@ public struct NamingJob: Identifiable, Hashable, Sendable {
   }
   public var canRetry: Bool { (isFailed || isLost) && request.post != nil }
   public var canUndo: Bool {
-    if isDone, case .nameSpeaker = request, person != nil { return true }
+    if isDone, case .nameSpeaker = request, person != nil, !isUnknown { return true }
     return false
   }
 
@@ -595,7 +599,7 @@ public extension MeetingDetail {
         j.isFor(recording: id, speaker: s.speaker, voice: s.voice) && j.action != .merge && j.action != .other
           && (j.isRunning || (j.isDone && (j.finished ?? .distantPast) > loadedAt))
       }) else { continue }
-      if j.action == .not {
+      if j.action == .not || j.isUnknown {
         d.speakers[i].named = false
         d.speakers[i].owner = false
         if !j.optimistic.isEmpty { d.speakers[i].label = j.optimistic }
@@ -643,6 +647,7 @@ public enum NamingText {
     switch j.phase {
     case .starting, .running:
       switch j.action {
+      case .name where j.isUnknown: return String(localized: "Marking \(j.label) as someone else")
       case .name: return j.isMe ? String(localized: "Marking your voice") : String(localized: "Naming \(who)")
       case .not: return j.request.person == "me" ? String(localized: "Marking this voice as not yours") : String(localized: "Removing \(j.label) from this voice")
       case .merge: return String(localized: "Joining voices")
@@ -650,6 +655,7 @@ public enum NamingText {
       }
     case .done:
       switch j.action {
+      case .name where j.isUnknown: return String(localized: "Marked \(j.label) as someone else")
       case .name: return j.isMe ? String(localized: "Marked as you") : String(localized: "Named \(who)")
       case .not: return j.request.person == "me" ? String(localized: "Marked as not you") : String(localized: "Removed \(j.label) from this voice")
       case .merge: return String(localized: "Voices joined")

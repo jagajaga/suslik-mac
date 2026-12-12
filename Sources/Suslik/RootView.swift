@@ -490,7 +490,7 @@ struct RootView: View {
     case "merge": merging = [store.chats.first?.id ?? 0]
     // feature: chats.tidy_now
     case TidyNowCommand.target: Self.tidyNow(store, place: &place); finder.query = ""
-    case "dismiss": forwarding = nil; merging = nil; renaming = nil; deleting = nil; tidying = nil; sections.namingSheet = nil
+    case "dismiss": forwarding = nil; merging = nil; renaming = nil; deleting = nil; tidying = nil; sections.namingSheet = nil; sections.speakerChange = nil
     case "inspect":
       // "inspect:close" shuts it (the demo captures).
       guard parts.count > 2 else { if parts.count == 2, parts[1] == "close" { inspector = nil }; return }
