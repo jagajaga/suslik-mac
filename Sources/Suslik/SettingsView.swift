@@ -48,7 +48,7 @@ struct SettingsView: View {
       }
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
       Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
-      Tab("Storage", systemImage: "internaldrive", value: SettingsTab.storage) { StorageSettings().page(300) }
+      Tab("Storage", systemImage: "internaldrive", value: SettingsTab.storage) { StorageSettings(autoDownload: true).page(300) }
       // (A tab builder takes ten pieces at most: the server's two owner-only tabs are one.)
       Group {
         // feature: connect.list
@@ -190,34 +190,9 @@ enum ChatsSettingsPage {
   static let height: CGFloat = 330
 }
 
-/// What a page reports while it loads from the server, or why it could not (with Try Again: never an endless
-/// "Loading…", feature: offline.cache).
-private struct LoadState: View {
-  let loading: Bool
-  let error: String?
-  var retry: (() async -> Void)?
-  var body: some View {
-    if let error {
-      HStack {
-        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-        if let retry {
-          Spacer()
-          Button(Freshness.tryAgainLabel) { Task { await retry() } }
-        }
-      }
-    } else if loading {
-      HStack { ProgressView().controlSize(.small); Text("Loading…").foregroundStyle(.secondary) }
-    }
-  }
-}
-
 /// No network and no answer in the contract's words ("You're offline…", "The server didn't answer in 15 s."), a
 /// refusal in the server's. feature: offline.cache
-private func message(_ error: Error) -> String { Freshness.text(Freshness.problem(error)) }
-
-private func ago(_ t: TimeInterval) -> String {
-  When.relative(t)
-}
+private func message(_ error: Error) -> String { settingsMessage(error) }
 
 // MARK: Account
 
@@ -225,10 +200,6 @@ private func ago(_ t: TimeInterval) -> String {
 private struct AccountSettings: View {
   @Bindable var model: AppModel
   @State private var confirming = false
-  @State private var passkeys: [Passkey] = []
-  @State private var loading = true
-  @State private var error: String?
-  @State private var removing: Passkey?
 
   var body: some View {
     Form {
@@ -242,27 +213,7 @@ private struct AccountSettings: View {
               .foregroundStyle(!store.live || !store.botConnected ? .secondary : .primary)
           }
         }
-        Section {
-          ForEach(passkeys) { p in
-            HStack {
-              Image(systemName: "person.badge.key").foregroundStyle(.secondary).frame(width: 22)
-              VStack(alignment: .leading, spacing: 1) {
-                Text(p.name.isEmpty ? String(localized: "Passkey") : p.name)
-                Text("Added \(When.date(Date(timeIntervalSince1970: p.createdAt)))")
-                  .font(.caption).foregroundStyle(.secondary)
-              }
-              Spacer()
-              Button("Remove…") { removing = p }
-            }
-          }
-          if passkeys.isEmpty && !loading && error == nil { Text("No passkeys.").foregroundStyle(.secondary) }
-          LoadState(loading: loading && passkeys.isEmpty, error: error) { await load() }
-        } header: {
-          Text("Passkeys")
-        } footer: {
-          Text("Add a passkey on your phone to sign in there without a password. Remove the ones you no longer use here.")
-            .font(.caption).foregroundStyle(.secondary)
-        }
+        PasskeysSection(backend: store.backend).id(store.session.token)
         Section {
           HStack {
             Spacer()
@@ -280,30 +231,11 @@ private struct AccountSettings: View {
         Text("Not signed in.").foregroundStyle(.secondary)
       }
     }
-    .task(id: model.store?.session.token) { await load() }
     .confirmationDialog("Sign out of Suslik on this Mac?", isPresented: $confirming) {
       Button("Sign Out", role: .destructive) { model.signOut() }
     } message: {
       Text("This Mac is signed out on the server too. You sign in again with your password and authenticator code.")
     }
-    .confirmationDialog("Remove this passkey?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { p in
-      Button("Remove", role: .destructive) { Task { await remove(p) } }
-    } message: { p in
-      Text("“\(p.name)” can no longer be used to sign in.")
-    }
-  }
-
-  private func load() async {
-    guard let backend = model.store?.backend else { return }
-    loading = true
-    error = nil
-    defer { loading = false }
-    do { passkeys = try await backend.passkeys(); error = nil } catch { self.error = message(error) }
-  }
-
-  private func remove(_ p: Passkey) async {
-    guard let backend = model.store?.backend else { return }
-    do { try await backend.removePasskey(id: p.id); passkeys.removeAll { $0.id == p.id } } catch { self.error = message(error) }
   }
 }
 
@@ -320,10 +252,6 @@ struct GeneralSettings: View {
   @State private var quickAsk = HotKey.enabled
   @State private var liveShortcut = HotKey.liveEnabled
   @AppStorage(LiveController.languageKey) private var liveLanguage = "auto"
-  /// What the server last said, kept here so the switch is there as soon as the page opens (as on the phone).
-  @AppStorage("server.telegramMirror.available") private var mirrorAvailable = false
-  @AppStorage("server.telegramMirror.enabled") private var mirrorOn = true
-  @State private var error: String?
 
   var body: some View {
     Form {
@@ -351,59 +279,27 @@ struct GeneralSettings: View {
           .font(.caption).foregroundStyle(.secondary)
       }
       UpdateSettingsSection()
-      if mirrorAvailable {
-        Section {
-          Toggle("Copy chats to Telegram", isOn: Binding(get: { mirrorOn }, set: { on in Task { await setMirror(on) } }))
-          if let error { Text(error).font(.caption).foregroundStyle(.red) }
-        } header: {
-          Text("Chats")
-        } footer: {
-          Text("Every Суслик chat also appears as a topic in your Telegram chat with the bot, with your messages and the replies. You can continue a chat there.")
-            .font(.caption).foregroundStyle(.secondary)
-        }
-      }
+      // feature: settings.telegram_mirror
+      if let backend = model.store?.backend { TelegramMirrorSection(backend: backend).id(model.store?.session.token) }
     }
-    .task(id: model.store?.session.token) {
-      guard let backend = model.store?.backend, let s = try? await backend.serverSettings() else { return }
-      mirrorAvailable = s.telegramMirror.available
-      mirrorOn = s.telegramMirror.enabled
-    }
-  }
-
-  // feature: settings.telegram_mirror
-  private func setMirror(_ on: Bool) async {
-    guard let backend = model.store?.backend else { return }
-    let before = mirrorOn
-    mirrorOn = on
-    do {
-      let s = try await backend.setTelegramMirror(on)
-      mirrorAvailable = s.telegramMirror.available; mirrorOn = s.telegramMirror.enabled; error = nil
-    } catch { mirrorOn = before; self.error = message(error) }
   }
 }
 
 // MARK: Notifications
 
 // feature: settings.notifications
+/// Settings ▸ Notifications: the shared page, with the Mac's own reply text and sound in it.
 private struct NotificationSettings: View {
   @Bindable private var prefs = Prefs.shared
-  @State private var status: UNAuthorizationStatusView = .unknown
+  @State private var access: NotificationAccess = .unknown
 
   var body: some View {
-    Form {
-      Section {
-        LabeledContent("Notifications") {
-          HStack {
-            Text(status.text).foregroundStyle(status == .on ? .primary : .secondary)
-            Button("Open Notification Settings…") {
-              if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { Platform.open(url) }
-            }
-          }
-        }
-      } footer: {
-        Text("Banners, sounds and the lock screen are set in System Settings. Chats you muted are never notified.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
+    NotificationSettingsPage(access: access, openSystem: {
+      if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { Platform.open(url) }
+    }, refresh: {
+      await Notifier.shared.refreshStatus()
+      access = NotificationAccess(Notifier.shared.authorization, alertsOn: Notifier.shared.alertsOn, demo: LaunchOptions.current.demo)
+    }) {
       Section {
         Toggle(isOn: $prefs.notificationPreview) {
           Text("Show reply text in notifications")
@@ -415,35 +311,6 @@ private struct NotificationSettings: View {
         }
       }
     }
-    .task {
-      await Notifier.shared.refreshStatus()
-      status = UNAuthorizationStatusView(Notifier.shared)
-    }
-    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-      Task { await Notifier.shared.refreshStatus(); status = UNAuthorizationStatusView(Notifier.shared) }
-    }
-  }
-}
-
-private enum UNAuthorizationStatusView: Equatable {
-  case on, off, notAsked, unknown
-
-  @MainActor init(_ n: Notifier) {
-    switch n.authorization {
-    case .authorized, .provisional, .ephemeral: self = n.alertsOn ? .on : .off
-    case .denied: self = .off
-    case .notDetermined: self = LaunchOptions.current.demo ? .on : .notAsked
-    @unknown default: self = .unknown
-    }
-  }
-
-  var text: LocalizedStringKey {
-    switch self {
-    case .on: "Allowed"
-    case .off: "Off in System Settings"
-    case .notAsked: "Not asked yet"
-    case .unknown: "—"
-    }
   }
 }
 
@@ -452,131 +319,12 @@ private enum UNAuthorizationStatusView: Equatable {
 // feature: settings.devices
 private struct DevicesSettings: View {
   @Bindable var model: AppModel
-  @State private var devices: [DeviceInfo] = []
-  @State private var loading = true
-  @State private var error: String?
-  @State private var revoking: DeviceInfo?
-  @State private var connecting = false
 
   var body: some View {
     Form {
-      Section {
-        ForEach(devices) { d in
-          HStack(spacing: 10) {
-            Image(systemName: icon(d)).font(.title2).foregroundStyle(.secondary).frame(width: 30)
-            VStack(alignment: .leading, spacing: 2) {
-              HStack(spacing: 6) {
-                Text(d.name.isEmpty ? String(localized: "Device") : d.name).lineLimit(1)
-                if d.current {
-                  Text("This Mac").font(.caption.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.18))).foregroundStyle(Color.accentColor)
-                }
-              }
-              Text(detail(d)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            if !d.current { Button("Sign Out…") { revoking = d } }
-          }
-          .padding(.vertical, 2)
-        }
-        LoadState(loading: loading && devices.isEmpty, error: error) { await load() }
-      } header: {
-        Text("Signed-in devices")
-      } footer: {
-        Text("Signing a device out ends its session at once; it signs in again with your password and code.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      // feature: auth.pair, auth.pair.show_code
-      Section {
-        Button("Connect a Device…") { connecting = true }.disabled(model.store == nil)
-      }
+      if let store = model.store { DevicesSections(backend: store.backend, server: store.session.server).id(store.session.token) }
+      else { Text("Not signed in.").foregroundStyle(.secondary) }
     }
-    .sheet(isPresented: $connecting) {
-      if let s = model.store?.session {
-        ConnectDeviceSheet(server: s.server, mint: { try await GatewayClient(server: s.server, token: s.token).mintPairCode() })
-      }
-    }
-    .task(id: model.store?.session.token) { await load() }
-    .confirmationDialog("Sign this device out?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), presenting: revoking) { d in
-      Button("Sign Out", role: .destructive) { Task { await revoke(d) } }
-    } message: { d in
-      Text("“\(d.name)” stops getting your chats until it signs in again.")
-    }
-  }
-
-  private func icon(_ d: DeviceInfo) -> String {
-    let n = d.name.lowercased()
-    if n.hasPrefix("mac") || n.contains("macbook") || n.contains("imac") { return "laptopcomputer" }
-    if n.contains("tab") || n.contains("ipad") { return "ipad.landscape" }
-    return "iphone"
-  }
-
-  private func detail(_ d: DeviceInfo) -> String {
-    let seen = d.current ? String(localized: "Active now") : d.lastSeenAt.map { String(localized: "Last seen \(ago($0))") } ?? ""
-    let since = When.date(Date(timeIntervalSince1970: d.createdAt))
-    let how: String = switch d.method {
-    case "passkey": String(localized: "signed in \(since) with a passkey")
-    default: String(localized: "signed in \(since)")
-    }
-    return seen.isEmpty ? how : "\(seen) · \(how)"
-  }
-
-  private func load() async {
-    guard let backend = model.store?.backend else { return }
-    loading = true
-    error = nil
-    defer { loading = false }
-    do { devices = try await backend.devices(); error = nil } catch { self.error = message(error) }
-  }
-
-  private func revoke(_ d: DeviceInfo) async {
-    guard let backend = model.store?.backend else { return }
-    do { try await backend.revokeDevice(id: d.id); devices.removeAll { $0.id == d.id } } catch { self.error = message(error) }
-  }
-}
-
-// feature: auth.pair
-/// "Connect a Device": a new pairing code from this signed-in Mac, as a QR code for a phone's camera and as a link.
-struct ConnectDeviceSheet: View {
-  let server: String
-  let mint: @MainActor () async throws -> PairCode
-  @Environment(\.dismiss) private var dismiss
-  @State private var code: PairCode?
-  @State private var error: String?
-
-  private var link: PairLink? { code.flatMap { PairLink(server: server, code: $0.code) } }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text("Connect a Device").font(.title3.weight(.semibold))
-      if let code, let link {
-        Text("Scan with your phone's camera, then tap Open in Suslik. Or open this link on the device.")
-          .fixedSize(horizontal: false, vertical: true)
-        HStack { Spacer(); PairQR(link: link, points: 230); Spacer() }
-        Text(link.landingURL.absoluteString).font(.callout.monospaced()).textSelection(.enabled)
-          .lineLimit(3).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-        Text("This code works for up to 5 devices, until \(When.time(code.expires)).")
-          .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      } else if let error {
-        Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-      } else {
-        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Getting a code…") }
-      }
-      HStack {
-        Button("New Code") { Task { await load() } }.disabled(code == nil && error == nil)
-        Spacer()
-        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-      }
-    }
-    .padding(24)
-    .frame(width: 440)
-    .frame(minHeight: 400, alignment: .top)
-    .task { await load() }
-  }
-
-  private func load() async {
-    error = nil
-    do { code = try await mint() } catch { self.error = PlainReason.of(error) }
   }
 }
 
@@ -720,98 +468,23 @@ private struct ReadAloudSettings: View {
   }
 }
 
-// MARK: Storage
-
-// feature: settings.storage
-private struct StorageSettings: View {
-  @Bindable private var prefs = Prefs.shared
-  @State private var size: Int64?
-  @State private var confirming = false
-
-  var body: some View {
-    Form {
-      Section {
-        LabeledContent("Used on this Mac") {
-          HStack {
-            Text(size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…").monospacedDigit()
-            Button("Clear Cache…") { confirming = true }.disabled(size == 0)
-          }
-        }
-      } footer: {
-        Text("Downloaded files and pictures kept on this Mac. Chats and messages live on your server and are not affected.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      Section {
-        Picker("Download files automatically", selection: $prefs.autoDownload) {
-          Text("Always").tag(AutoDownload.always)
-          ForEach(AutoDownload.limits, id: \.self) { mb in Text("Up to \(mb) MB").tag(AutoDownload.upTo(mb)) }
-          Text("Never").tag(AutoDownload.never)
-        }
-      } footer: {
-        Text("Pictures larger than the limit, and all of them when it is Never, wait for a click.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-    }
-    .task { size = await CacheInfo.size() }
-    .confirmationDialog("Remove downloaded files from this Mac?", isPresented: $confirming) {
-      Button("Clear Cache", role: .destructive) { Task { await CacheInfo.clear(); size = await CacheInfo.size() } }
-    } message: {
-      Text("They stay on your server and download again when you open them.")
-    }
-  }
-}
-
 // MARK: Advanced
 
 private struct AdvancedSettings: View {
   @Bindable var model: AppModel
   @State private var report: Diagnostics?
-  /// Send Now: sending, then sent once the server has it, or why not (ActionStatus).
-  @State private var sending: ActionStatus?
 
   var body: some View {
     Form {
-      Section {
-        LabeledContent("Version", value: DiagnosticsReporter.appVersion)
-        LabeledContent("Mac", value: DiagnosticsReporter.macModel)
-      }
-      Section {
-        if let report {
-          LabeledContent("Notifications allowed", value: report.notificationsPermission ? String(localized: "Yes") : String(localized: "No"))
-          // The Mac has no push: replies come over the live connection, which is up or not right now.
-          LabeledContent("Replies arrive", value: model.store?.live == true ? String(localized: "Over the live connection, connected now")
-                         : String(localized: "Over the live connection, not connected now: they come when it reconnects"))
-          LabeledContent("Cache", value: ByteCountFormatter.string(fromByteCount: cacheBytes(report), countStyle: .file))
-        }
-        HStack {
-          if let sending { ActionStatusLine(sending, probe: "diagnostics send") } else { Spacer() }
-          Button("Send Now") { send() }.disabled(model.store == nil || sending?.settled == false)
-        }
-      } header: {
-        Text("Diagnostics")
-      } footer: {
-        Text("Suslik tells your server its version, the Mac's system and whether notifications can reach this Mac, so problems can be seen from there. Nothing from your chats is sent.")
-          .font(.caption).foregroundStyle(.secondary)
+      // feature: settings.diagnostics
+      // The Mac has no push: replies come over the live connection, which is up or not right now.
+      DiagnosticsSections(version: DiagnosticsReporter.appVersion, device: (String(localized: "Mac"), DiagnosticsReporter.macModel), report: report,
+                          replies: model.store?.live == true ? String(localized: "Over the live connection, connected now")
+                            : String(localized: "Over the live connection, not connected now: they come when it reconnects")) {
+        guard let store = model.store else { throw GatewayError(status: 0, message: String(localized: "Not signed in.")) }
+        try await DiagnosticsReporter.sendNow(store)
       }
     }
     .task { report = await DiagnosticsReporter.current() }
-  }
-
-  private func send() {
-    guard let store = model.store else { return }
-    sending = .running(since: Date())
-    Task {
-      do {
-        try await DiagnosticsReporter.sendNow(store)
-        sending = .done(at: Date(), result: String(localized: "your server has the report"))
-      } catch {
-        sending = .failed(at: Date(), reason: PlainReason.of(error))
-      }
-    }
-  }
-
-  private func cacheBytes(_ d: Diagnostics) -> Int64 {
-    if case .number(let n) = d.files["cacheBytes"] { return Int64(n) }
-    return 0
   }
 }

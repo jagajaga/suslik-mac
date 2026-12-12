@@ -140,6 +140,35 @@ import Testing
   }
 }
 
+// feature: settings.diagnostics
+/// The report each app collects goes through one sender: sent now from Settings, and on its own only when it changed.
+@MainActor @Suite(.serialized) struct DiagnosticsSenderTests {
+  @Test func sendNowThenOnlyWhenChanged() async throws {
+    let backend = DemoBackend(wordDelay: 0)
+    var d = Diagnostics(appVersionName: "1.0", appVersionCode: 1, model: "iPhone17,1 · iOS 26.2", notificationsPermission: true,
+                        notificationsEnabled: true, backgroundConnection: false, files: ["platform": .string("iOS")])
+    try await DiagnosticsSender.sendNow(d, to: backend)
+    #expect(await backend.account.diagnostics == d)
+    d.notificationsEnabled = false
+    var collected = 0
+    DiagnosticsSender.report(to: backend) { collected += 1; return d }
+    for _ in 0..<50 where await backend.account.diagnostics != d { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(await backend.account.diagnostics == d, "a changed report goes out")
+    #expect(collected == 1)
+  }
+}
+
+// feature: auth.pair
+/// Connect a Device in the demo shows a code another device could read, for an example server (the demo's is none).
+@Suite struct DemoPairCodeTests {
+  @Test func theDemoMintsAReadableCode() async throws {
+    let code = try await DemoBackend(wordDelay: 0).mintPairCode()
+    #expect(code.expires > Date())
+    let link = try #require(PairLink(server: DemoBackend.pairServer, code: code.code))
+    #expect(link.landingURL.absoluteString.hasPrefix("https://suslik.example.com/pair?code="))
+  }
+}
+
 @MainActor @Suite struct DemoAccountTests {
   func store() -> Store {
     Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))

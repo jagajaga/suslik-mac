@@ -60,13 +60,26 @@ struct PhoneRoot: View {
     let backups = screen.hasPrefix("backups")
     // The captures' Settings ▸ Chats (feature: chats.auto_archive_level).
     let chatsSettings = screen == "settings-chats"
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+    // The captures' other Settings pages: "settings-<page>" (passkeys, devices, notifications, appearance, storage,
+    // diagnostics), and "settings-connect-device" Devices with Connect a Device open (feature: auth.pair).
+    let settingsPage: SettingsPage? = switch screen {
+    case "settings-passkeys": .passkeys
+    case "settings-devices", "settings-connect-device": .devices
+    case "settings-notifications": .notifications
+    case "settings-appearance": .appearance
+    case "settings-storage": .storage
+    case "settings-diagnostics": .diagnostics
+    default: nil
+    }
+    if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
     if let place { path.append(place) }
     if connections { path.append(SettingsPage.connections) }
     if chatsSettings { path.append(SettingsPage.chats) }
+    if let settingsPage { path.append(settingsPage) }
     if let secrets { PhoneRoot.append(secrets, to: &path) }
     // The captures' note page: the demo's note with a table (feature: notes).
     if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }

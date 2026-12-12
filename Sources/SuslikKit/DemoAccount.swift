@@ -32,11 +32,20 @@ public struct DemoAccount: Sendable {
   init(now: Date = Date()) {
     let t = now.timeIntervalSince1970
     devices = [
-      DeviceInfo(id: 31, name: "Mac · Alex's MacBook Pro", method: "password", createdAt: t - 9 * 86_400, lastSeenAt: t, current: true),
+      // This device: the app's own kind, so its "This Mac" / "This iPhone" badge names the device it is on.
+      DeviceInfo(id: 31, name: Self.thisDevice, method: "password", createdAt: t - 9 * 86_400, lastSeenAt: t, current: true),
       DeviceInfo(id: 27, name: "Pixel 9 Pro", method: "passkey", createdAt: t - 60 * 86_400, lastSeenAt: t - 420),
       DeviceInfo(id: 12, name: "Galaxy Tab S9", method: "password", createdAt: t - 120 * 86_400, lastSeenAt: t - 18 * 86_400),
     ]
     passkeys = [Passkey(id: "pk_pixel", name: "Pixel 9 Pro", createdAt: t - 60 * 86_400)]
+  }
+
+  static var thisDevice: String {
+    #if os(iOS)
+    "iPhone · Alex's iPhone"
+    #else
+    "Mac · Alex's MacBook Pro"
+    #endif
   }
 }
 
@@ -51,6 +60,11 @@ extension DemoBackend {
   }
 
   public func passkeys() async throws -> [Passkey] { account.passkeys }
+
+  /// An invented code, a quarter of an hour long (the demo has no server to sign another device in to).
+  public func mintPairCode() async throws -> PairCode { PairCode(code: "K7MP4QXR", expires: Date().addingTimeInterval(15 * 60)) }
+  /// The address the demo's Connect a Device shows: an example one (the demo's own is not a server).
+  public static let pairServer = "https://suslik.example.com"
 
   public func updates() async throws -> UpdatesInfo? {
     let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"

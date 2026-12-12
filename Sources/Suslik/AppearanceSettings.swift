@@ -3,33 +3,15 @@ import SwiftUI
 import SuslikUI
 
 // feature: settings.appearance
-/// Light, dark or as the Mac is: kept across launches and given to every window, menu and panel at once
-/// (`NSApp.appearance`), as Mail and Notes do. The Android app's theme pages are Telegram X's; on the Mac the system's
-/// own looks are the themes.
-enum AppAppearance: String, CaseIterable, Identifiable {
-  case system, light, dark
-  static let key = "appAppearance"
-
-  var id: String { rawValue }
-
-  var title: String {
-    switch self {
-    case .system: String(localized: "Automatic")
-    case .light: String(localized: "Light")
-    case .dark: String(localized: "Dark")
-    }
-  }
-
+/// The look (SuslikUI's AppAppearance) given to every window, menu and panel at once (`NSApp.appearance`), as Mail and
+/// Notes do.
+extension AppAppearance {
   var appearance: NSAppearance? {
     switch self {
     case .system: nil
     case .light: NSAppearance(named: .aqua)
     case .dark: NSAppearance(named: .darkAqua)
     }
-  }
-
-  static func stored(_ defaults: UserDefaults = .standard) -> AppAppearance {
-    AppAppearance(rawValue: defaults.string(forKey: key) ?? "") ?? .system
   }
 
   /// Gives [look] to the whole app. A screenshot run keeps the look its `--appearance` asked for.
@@ -46,7 +28,6 @@ struct AppearanceSettings: View {
   /// (AppearanceSettingsTests.thePageFitsItsContentAtTheLargestTextSize).
   static let height: CGFloat = 510
 
-  @AppStorage(AppAppearance.key) private var look = AppAppearance.system
   @AppStorage(TextSize.key) private var scale = 1.0
 
   /// The slider's notch for the scale (a pinch may leave it between two: the nearest).
@@ -57,15 +38,7 @@ struct AppearanceSettings: View {
 
   var body: some View {
     Form {
-      Section {
-        Picker("Appearance", selection: $look) {
-          ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
-      } footer: {
-        Text("Automatic follows your Mac: light by day and dark at night when your Mac changes by itself.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
+      AppearanceLookSection { AppAppearance.apply($0) }
       Section {
         LabeledContent("Text size") {
           HStack(spacing: 8) {
@@ -98,7 +71,6 @@ struct AppearanceSettings: View {
           .font(.caption).foregroundStyle(.secondary)
       }
     }
-    .onChange(of: look) { _, new in AppAppearance.apply(new) }
   }
 }
 
