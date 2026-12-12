@@ -171,6 +171,92 @@ struct AttachmentsView: View {
   }
 }
 
+// feature: chat.attach
+/// His message's pictures and files inside its one bubble (MessageBubble): the pictures as thumbnails on top (one at
+/// its own shape, more as a grid), the files as rows on the bubble's colour, at the sizes MessageBubble fixes. The
+/// bubble itself is the list's (MessageRowView's), drawn behind this part and the text under it. Click for Quick Look.
+struct BubbleMediaView: View {
+  let message: Message
+  let store: Store
+  @State private var preview: URL?
+  @State private var items: [URL] = []
+  @State private var requests = QuickLookRequests()
+
+  var body: some View {
+    let pictures = MessageBubble.pictures(message)
+    let files = MessageBubble.files(message)
+    let cells = MessageBubble.cells(pictures, width: MessageBubble.innerWidth)
+    VStack(alignment: .leading, spacing: MessageBubble.gap) {
+      if !pictures.isEmpty {
+        ZStack(alignment: .topLeading) {
+          ForEach(Array(pictures.enumerated()), id: \.element.fileId) { i, a in
+            Button { open(a) } label: {
+              ChatImage(attachment: a, backend: store.backend, sentFrom: store.sentFrom, cell: cells[i].size)
+            }
+            .buttonStyle(.plain)
+            .help(a.name)
+            .offset(x: cells[i].minX, y: cells[i].minY)
+            .contextMenu { menu(a) }
+          }
+        }
+        .frame(width: MessageBubble.innerWidth, height: MessageBubble.picturesHeight(pictures, width: MessageBubble.innerWidth), alignment: .topLeading)
+      }
+      ForEach(files) { a in
+        Button { open(a) } label: { row(a) }
+          .buttonStyle(.plain)
+          .disabled(a.missing)
+          .contextMenu { menu(a) }
+      }
+    }
+    .padding([.top, .horizontal], MessageBubble.inset)
+    .frame(width: MessageBubble.width, height: MessageBubble.mediaHeight(message), alignment: .top)
+    .quickLookPreview($preview, in: items)
+  }
+
+  /// A file in the bubble: its type's icon, its name and size, white on the bubble's colour.
+  private func row(_ a: Attachment) -> some View {
+    HStack(spacing: 10) {
+      Image(nsImage: NSWorkspace.shared.icon(for: UTType(mimeType: a.mimeType) ?? UTType(filenameExtension: (a.name as NSString).pathExtension) ?? .data))
+        .resizable().frame(width: 34, height: 34)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(a.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.white)
+        Text(a.missing ? String(localized: "No longer on the server") : ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file))
+          .font(.caption).foregroundStyle(.white.opacity(0.8))
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 8)
+    .frame(width: MessageBubble.innerWidth, height: MessageBubble.fileRow, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous).fill(.white.opacity(0.16)))
+    .contentShape(Rectangle())
+    .opacity(a.missing ? 0.6 : 1)
+  }
+
+  @ViewBuilder private func menu(_ a: Attachment) -> some View {
+    Button("Quick Look") { open(a) }
+    Button("Open") { Task { if let u = try? await url(a) { Platform.open(u) } } }
+    Button("Show in Finder") { Task { if let u = try? await url(a) { FileActions.showInFinder([u]) } } }
+    Button("Save As…") { Task { if let u = try? await url(a) { FileActions.saveAs([u]) } } }
+    Button("Share…") { Task { if let u = try? await url(a) { FileActions.share([u]) } } }
+  }
+
+  private func url(_ a: Attachment) async throws -> URL {
+    try await FileCache.shared.url(for: a, backend: store.backend)
+  }
+
+  /// Quick Look on [a], the message's other files beside it (QuickLookPick).
+  private func open(_ a: Attachment) {
+    let n = requests.begin()
+    Task {
+      let picked = await QuickLookPick.load(message.attachments, clicked: a.fileId, backend: store.backend)
+      guard requests.isLatest(n) else { return }
+      guard let picked else { NSSound.beep(); return }
+      items = picked.items
+      preview = picked.shown
+    }
+  }
+}
+
 // feature: chat.images
 /// A picture in the chat, whole (owner: "Images must not be cut in the chat"): the image file itself at
 /// its own proportions, scaled to fit, never cropped and never a blurry thumbnail. Its shape is known from its pixel size
@@ -188,10 +274,14 @@ struct ChatImage: View {
   /// Not downloaded by itself (Settings ▸ Storage ▸ Download files automatically): waits for a click.
   @State private var held = false
 
+  /// A thumbnail filling this box (his message's one bubble, MessageBubble), cropped to it; nil: the whole picture.
+  let cell: CGSize?
+
   /// [sentFrom]: files this Mac sent, server id → path (Store.sentFrom).
-  init(attachment: Attachment, backend: Backend, sentFrom: [String: String] = [:]) {
+  init(attachment: Attachment, backend: Backend, sentFrom: [String: String] = [:], cell: CGSize? = nil) {
     self.attachment = attachment
     self.backend = backend
+    self.cell = cell
     let source = PictureSource.of(attachment, sentFrom: sentFrom)
     self.source = source
     // Decoded already (the waiting bubble's picture when its sent copy replaces it): drawn in the very first frame.
@@ -210,10 +300,33 @@ struct ChatImage: View {
   }
 
   var body: some View {
+    if let cell {
+      picture(fill: true)
+        .frame(width: cell.width, height: cell.height)
+        .clipShape(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous))
+        .contentShape(Rectangle())
+        .task(id: attachment.fileId) { await load() }
+    } else {
+      whole
+    }
+  }
+
+  private var whole: some View {
     let s = ChatPictures.drawnSize(natural: natural)
+    return picture(fill: false)
+    // Its shape first, then no larger than drawn: the placeholder (a flexible rectangle) is exactly the picture's box. The
+    // other way round it took the column's width for its height (a 310×640 screenshot waited in a 310×1280 box).
+    .aspectRatio(s.width / s.height, contentMode: .fit)
+    .frame(maxWidth: s.width, maxHeight: s.height)
+    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+    .task(id: attachment.fileId) { await load() }
+  }
+
+  @ViewBuilder private func picture(fill: Bool) -> some View {
     Group {
       if let image {
-        Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+        Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: fill ? .fill : .fit)
       } else {
         Rectangle().fill(Color.primary.opacity(0.06))
           .overlay {
@@ -227,13 +340,6 @@ struct ChatImage: View {
           }
       }
     }
-    // Its shape first, then no larger than drawn: the placeholder (a flexible rectangle) is exactly the picture's box. The
-    // other way round it took the column's width for its height (a 310×640 screenshot waited in a 310×1280 box).
-    .aspectRatio(s.width / s.height, contentMode: .fit)
-    .frame(maxWidth: s.width, maxHeight: s.height)
-    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-    .task(id: attachment.fileId) { await load() }
   }
 
   private func load(force: Bool = false) async {

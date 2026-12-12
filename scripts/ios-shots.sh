@@ -76,6 +76,8 @@ for d in $DEVICES; do
       if [ "$s" = google-setup ] || [ "$s" = secrets-key ] || [ "$s" = backups-key ] || [ "$s" = connections-module ] || [ "$s" = connections-module-care ] || [ "$s" = connections-phones ] || [ "${s#connections-addon}" != "$s" ]; then sleep 2; fi
       # A source's page reads the demo server's sources with its graph's numbers first.
       if [ "$s" = memory-source ]; then sleep 6; fi
+      # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.
+      if [ "$s" = chat-attach-sent ]; then sleep 4; fi
       # Memory's parts answer one by one (the import, the sources, data health, the problems): all of them in.
       case "$s" in memory|memory-details|memory-review-*) sleep 4;; esac
       # The Backups key sheet opens once the page has read the demo and its push has settled, then signs (no prompt in the demo).
