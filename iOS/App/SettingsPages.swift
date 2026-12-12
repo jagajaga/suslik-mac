@@ -16,8 +16,7 @@ struct PushNotificationsPage: View {
       if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
     }, refresh: {
       push = AppRun.demo || PhonePush.shared.serverSendsApplePush
-      let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-      access = NotificationAccess(status, demo: AppRun.demo)
+      access = NotificationAccess(await PhoneDiagnostics.notifications().status, demo: AppRun.demo)
       await PhonePush.shared.refresh()
       push = AppRun.demo || PhonePush.shared.serverSendsApplePush
     }) { EmptyView() }
@@ -44,11 +43,21 @@ enum PhoneDiagnostics {
     return "\(hw.isEmpty ? "iPhone" : hw) · iOS \(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")
   }
 
+  /// Whether this iPhone may show notifications, and banners or alerts with them. The demo's are allowed (it never
+  /// asks), so its pictures do not depend on the simulator's state.
+  static func notifications() async -> (status: UNAuthorizationStatus, alerts: Bool) {
+    if AppRun.demo { return (.authorized, true) }
+    // The completion handler's plain values, not the settings object, cross back to the main actor.
+    return await withCheckedContinuation { c in
+      UNUserNotificationCenter.current().getNotificationSettings { s in c.resume(returning: (s.authorizationStatus, s.alertSetting == .enabled)) }
+    }
+  }
+
   static func current() async -> Diagnostics {
-    let s = await UNUserNotificationCenter.current().notificationSettings()
-    let allowed = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional || s.authorizationStatus == .ephemeral
+    let s = await notifications()
+    let allowed = s.status == .authorized || s.status == .provisional || s.status == .ephemeral
     var d = Diagnostics(appVersionName: appVersion, appVersionCode: appBuild, model: model, notificationsPermission: allowed,
-                        notificationsEnabled: allowed && s.alertSetting == .enabled, backgroundConnection: false,
+                        notificationsEnabled: allowed && s.alerts, backgroundConnection: false,
                         files: ["platform": .string("iOS"), "cacheBytes": .number(Double(await CacheInfo.size()))])
     d.pushActive = PhonePush.shared.registered
     return d
