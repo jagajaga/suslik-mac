@@ -83,26 +83,17 @@ for d in $DEVICES; do
       case "$s" in memory-source*) sleep 6;; esac
       # The chat tools' captures: the server's export, then the share sheet sliding up; a favourite's chat scrolled to it.
       case "$s" in chat-export|chat-reading|chat-find|chat-mention|favourite-open|chats-search) sleep 2;; esac
-<<<<<<< HEAD
-<<<<<<< HEAD
-<<<<<<< HEAD
       # Select mode, the chat's details sheet sliding up, the chat with a Learned notice opened after the first, and a
       # meeting's page pushed from the meeting bar (it reads its detail first).
       case "$s" in chat-select|chat-inspector|chat-skill) sleep 2;; chat-meeting) sleep 3;; esac
-=======
       # The list as kept, then the server gone and the list asked for again; a shared file's new chat opening.
       case "$s" in chats-offline|share-in) sleep 2;; esac
->>>>>>> prest/ifiles
-=======
       # Re-sort Chats with AI asked once the chats are in, then the demo's sort (held for "chats-resort"); a chat pinned
       # before Select mode shows two pinned chats with their handles.
       case "$s" in chats-resort|chats-resort-done) sleep 3;; chats-select-pins) sleep 2;; esac
->>>>>>> prest/chatlist
-=======
       # A reply's part opened whole (feature: chat.code, chat.tables, chat.selection.document): the chat opens, then the
       # sheet slides up; a picture or a file downloads first, then Quick Look opens (feature: chat.images, chat.files).
       case "$s" in reply-code|reply-table|reply-select) sleep 2;; reply-picture|reply-file) sleep 3;; esac
->>>>>>> prest/ichat-b
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.
       if [ "$s" = chat-attach-sent ]; then sleep 4; fi
       # A meeting's page reads its detail after the cold start; its speaker's picker opens once it has.
