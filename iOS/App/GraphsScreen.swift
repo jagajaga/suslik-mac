@@ -440,7 +440,9 @@ struct GraphPickCard: View {
         why(e)
         ScrollView { why(e) }.scrollBounceBehavior(.basedOnSize)
       }
-      .frame(maxHeight: 200)
+      // Its own height up to 200 (not 200 whatever it says: the card would stand tall and empty over the tie).
+      .frame(maxHeight: 200, alignment: .top)
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
 
