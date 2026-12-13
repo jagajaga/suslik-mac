@@ -601,36 +601,33 @@ features:
     title: "Offline-first: chats, messages and the Memory page draw at once from the last answers kept on the device, then refresh; offline they stay readable with \"updated … ago\""
     android: done
     mac: done
-    ios: missing
+    ios: done
     android_notes: "sus ChatStore keeps the chat list and the 40 newest messages of the 40 latest chats per account; SusGet/SusCache keep every GET's last answer per account with its ETag (If-None-Match, 304), so Memory, Connections and data health draw at once; one SusSync indicator; offline changes queued with idempotency keys; the launch gate's offline.sh cold-starts each screen with the network down"
     mac_notes: "SuslikKit ResponseCache: every GET's last answer per account on disk; GatewayClient answers from it offline (no network, 502/503/504); Store, Connections and the memory import draw it before asking; shared with the iPhone app"
-    ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
+    ios_notes: "the same ResponseCache per account (PhoneModel.gateway) and the Store's kept chats, folders, favourites and recent messages (useKept), drawn in the first frame; offline changes queued (ActionQueue); Chats, a chat, Files, Inbox and Memory show SuslikUI's FreshnessIndicator; the account's folder goes at sign-out"
   - id: app.badge
     title: "App icon badge with the number of unread chats"
     android: done
     mac: done
-    ios: missing
+    ios: done
     android_notes: "the chat notifications' numbers add up to the unread (unmuted) chats; a launcher shows a badge only while a notification is up"
-    ios_notes: "the Chats tab has the count; the icon's badge needs notification permission"
-    ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
+    ios_notes: "the icon's number is the unread chats as the Chats tab and the Mac's Dock count them (UNUserNotificationCenter.setBadgeCount); shown once he allowed notifications, asked with push; cleared at sign-out, never the demo's"
   - id: files
     title: "Files: every file, filters, open, share, select, zip, show in chat"
     android: done
     mac: done
-    ios: partial
+    ios: done
     gateway: "GET /api/v1/files, GET /api/v1/files/:id"
-    ios_notes: "every file by date, search, kind filter, Quick Look; no share, select or zip"
-    ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
+    ios_notes: "every file by date, search, kind filter, Quick Look; touch and hold to share or show in chat; Select picks several to share or save as one zip (SuslikKit FilesZip, as the Mac's)"
   - id: files.sort_search
     title: "Files: sort, list view, search by name/chat/content, filter chips, date groups"
     android: done
     mac: done
-    ios: partial
+    ios: done
     gateway: "GET /api/v1/files, GET /api/v1/find"
     notes: "Gateway: /api/v1/files type field and filter; find types=file matches content (text files, PDFs via pdftotext) and chat titles, items carry chatTitle and messageId"
     android_notes: "header ⋮ Sort by… (Telegram X radio sheet), chips Kind/Chat/Date/From, find merge with content snippets, date headers; chat info Files tab has chips and a sort chip, no search"
-    ios_notes: "search and the kind filter; no sort"
-    ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
+    ios_notes: "the Mac's Sort menu (SuslikUI FilesSortMenu: name, date, size, kind, chat, either way, kept), search by name and chat at once and the server's content search as he pauses, the kind filter, date headers in date order; no chat, date or sender chips"
   - id: inbox
     title: "Inbox of bot notifications: list, unread, mark read, dismiss"
     android: done
@@ -953,10 +950,10 @@ features:
     title: "People and Meetings open from the copy on the device and refresh in the background"
     android: done
     mac: done
-    ios: missing
+    ios: done
     android_notes: "SusCache with an Updating / Couldn't update pill"
     mac_notes: "every section, page and Settings ▸ Connections draws what SuslikKit's ResponseCache kept, then refreshes; one FreshnessIndicator per window"
-    ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
+    ios_notes: "People and Meetings load through Freshness over the same ResponseCache: the kept list at once, then the server's, offline the kept one with the FreshnessIndicator; a meeting's own page is still read from the server"
   - id: notes
     title: "Notes (Obsidian vault): folders, search, today, note view, wiki-links, Linked from"
     android: done
@@ -1245,9 +1242,10 @@ features:
     title: "Share files and text from other apps into a new chat"
     android: done
     mac: done
-    ios: missing
+    ios: partial
     android_notes: "share picker: a New chat row above the chats; the files go into the new chat's composer, the text into its field"
     mac_notes: "Dock drop, Open With, Services"
+    ios_notes: "files: other apps' Open in / Copy to Suslik (document types in Info.plist) open a new chat with the files in its composer and a .txt's words in its field; text alone from another app's share sheet needs a share extension (its own App ID and profile)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
   - id: quick_ask
     title: "Ask from anywhere: global shortcut opens a floating panel, sending makes a new chat"
