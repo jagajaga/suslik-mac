@@ -678,39 +678,14 @@ struct ChatScreen: View {
 
   // MARK: a message exported (feature: chat.export)
 
-  /// One message as Markdown, in a file for the share sheet: who wrote it and when, then its words.
-  static func markdownFile(_ m: Message, chat: String?) -> URL? {
-    let who = m.fromBot ? "Суслик" : String(localized: "You")
-    let when = When.date(Date(timeIntervalSince1970: m.date)) + " " + When.time(Date(timeIntervalSince1970: m.date))
-    var body = "**\(who)** · \(when)\n\n" + MentionText.markdown(m.text, mentions: m.mentions)
-    let files = m.attachments.map(\.name)
-    if !files.isEmpty { body += "\n\n" + files.map { "- \($0)" }.joined(separator: "\n") }
-    return write(Data((body + "\n").utf8), named: Self.fileName(chat, ext: "md"))
-  }
+  /// One message as Markdown, in a file for the share sheet (SuslikKit's MessageExport, the Mac's too).
+  static func markdownFile(_ m: Message, chat: String?) -> URL? { MessageExport.markdownFile(m, chat: chat) }
 
-  /// One message as a picture of its bubble (or the reply, full width), for the share sheet.
-  @MainActor static func pictureFile(_ m: Message) -> URL? {
-    let content = MessagePicture(message: m)
-    let r = ImageRenderer(content: content)
-    r.scale = 3
-    guard let image = r.uiImage, let data = image.pngData() else { return nil }
-    return write(data, named: Self.fileName(nil, ext: "png"))
-  }
+  /// One message as a picture of its bubble (or the reply, full width), for the share sheet (SuslikUI's MessagePicture).
+  @MainActor static func pictureFile(_ m: Message) -> URL? { MessagePicture.file(m) }
 
   /// "<chat> – message.md", or "Message.png": a name the share sheet shows and Files keeps.
-  static func fileName(_ chat: String?, ext: String) -> String {
-    let base = chat.map { String(localized: "\($0) – message") } ?? String(localized: "Message")
-    let clean = base.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-    return "\(clean.prefix(80)).\(ext)"
-  }
-
-  /// [data] in a folder of its own under the temporary folder (the share sheet reads it from there).
-  private static func write(_ data: Data, named name: String) -> URL? {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("suslik-export-\(UUID().uuidString)", isDirectory: true)
-    guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
-    let url = folder.appendingPathComponent(name)
-    return (try? data.write(to: url)) != nil ? url : nil
-  }
+  static func fileName(_ chat: String?, ext: String) -> String { MessageExport.fileName(chat, ext: ext) }
 }
 
 /// What a message's menu and its parts ask the chat for.
@@ -809,34 +784,6 @@ struct SelectableMessageText: UIViewRepresentable {
       let r = v.selectedRange
       picked.wrappedValue = r.length > 0 ? (v.text as NSString).substring(with: r) : ""
     }
-  }
-}
-
-// feature: chat.export
-// iOS only: a message drawn for Export as Picture (ImageRenderer): his in the accent bubble, the bot's reply full width,
-// on the page's background; the Mac has no picture export yet.
-struct MessagePicture: View {
-  let message: Message
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(message.fromBot ? "Суслик" : String(localized: "You")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-      if message.fromBot {
-        PhoneMarkdown(text: message.text)
-      } else {
-        HStack {
-          Spacer(minLength: 40)
-          Text(Markdown.inline(message.text))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
-        }
-      }
-      Text(When.time(Date(timeIntervalSince1970: message.date))).font(.caption2).foregroundStyle(.secondary)
-    }
-    .padding(16)
-    .frame(width: 390, alignment: .leading)
-    .background(Color(uiColor: .systemBackground))
   }
 }
 
@@ -1081,68 +1028,8 @@ struct ShareSheet: UIViewControllerRepresentable {
   func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-// iOS only: a bot reply's Markdown in SwiftUI text (the Mac's MarkdownView is built on AppKit's text view for its
-// selection); the blocks and the inline styles are SuslikKit's Markdown, the same on both.
-struct PhoneMarkdown: View {
-  let text: String
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      // feature: chat.code, chat.tables, chat.long_messages
-      // Every block of a reply, however long, in one message: code wrapped in monospace, tables drawn (no viewers yet).
-      ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, b in block(b) }
-    }
-    // feature: chat.selection.text
-    .textSelection(.enabled)
-  }
-
-  @ViewBuilder private func block(_ b: MarkdownBlock) -> some View {
-    switch b {
-    case .paragraph(let s):
-      Text(Markdown.inline(s)).fixedSize(horizontal: false, vertical: true)
-    case .heading(let level, let s):
-      Text(Markdown.inline(s)).font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
-    case .code(_, let code):
-      // Wrapped, not scrolled sideways: no line is cut at the screen's edge.
-      Text(code).font(.system(.footnote, design: .monospaced)).fixedSize(horizontal: false, vertical: true)
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-      .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
-    case .bullet(let items):
-      VStack(alignment: .leading, spacing: 4) {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, i in
-          HStack(alignment: .firstTextBaseline, spacing: 6) { Text("•"); Text(Markdown.inline(i)).fixedSize(horizontal: false, vertical: true) }
-        }
-      }
-    case .numbered(let start, let items):
-      VStack(alignment: .leading, spacing: 4) {
-        ForEach(Array(items.enumerated()), id: \.offset) { n, i in
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: "\(start + n).").monospacedDigit()
-            Text(Markdown.inline(i)).fixedSize(horizontal: false, vertical: true)
-          }
-        }
-      }
-    case .quote(let s):
-      Text(Markdown.inline(s)).foregroundStyle(.secondary)
-        .padding(.leading, 10)
-        .overlay(alignment: .leading) { Rectangle().fill(Color.accentColor.opacity(0.6)).frame(width: 3) }
-    case .rule:
-      Divider()
-    case .table(let t):
-      ScrollView(.horizontal, showsIndicators: false) {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-          GridRow { ForEach(Array(t.header.enumerated()), id: \.offset) { _, h in Text(Markdown.inline(h)).bold() } }
-          Divider()
-          ForEach(Array(t.rows.enumerated()), id: \.offset) { _, r in
-            GridRow { ForEach(Array(r.enumerated()), id: \.offset) { _, c in Text(Markdown.inline(c)) } }
-          }
-        }
-        .font(.footnote)
-        .padding(10)
-      }
-      .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
-    }
-  }
-}
+// A bot reply's Markdown: SuslikUI's MarkdownBlocks (shared with the Mac's message pictures), by its old name here.
+typealias PhoneMarkdown = MarkdownBlocks
 
 // iOS only: a message's files on the iPhone (pictures through the shared FileCache; the Mac uses Quick Look).
 struct AttachmentStrip: View {

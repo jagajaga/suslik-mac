@@ -915,6 +915,9 @@ final class ChatListController: NSObject, NSTextViewDelegate {
       if m.fromBot, store.finishedRun(chatId: m.chatId, messageId: m.id) != nil {
         item(String(localized: "Show Steps")) { [weak it] in it?.model.stepsOpen = true }
       }
+      // feature: chat.export
+      // This message alone, as Markdown or as a picture of it, through a save panel (Android's and the iPhone's Export).
+      if !m.text.isEmpty { out.append(MessageExportMac.menuItem(m, chat: config?.chat.displayTitle)) }
       if !environment.messageActions.isEmpty {
         out.append(.separator())
         for x in environment.messageActions { item(x.title) { x.run(m) } }
