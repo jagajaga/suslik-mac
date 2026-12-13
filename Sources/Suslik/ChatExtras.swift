@@ -45,46 +45,6 @@ struct UnreadSeparator: View {
   private var line: some View { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(height: 1) }
 }
 
-// feature: chat.find
-/// ⌘F in a chat, like Safari's find bar: the words, how many, previous and next, Done.
-struct FindBar: View {
-  @Bindable var find: FindModel
-  let step: (Int) -> Void
-  let done: () -> Void
-  @FocusState private var focused: Bool
-
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: 8) {
-        TextField("Find in Chat", text: $find.query)
-          .textFieldStyle(.roundedBorder)
-          .focused($focused)
-          .frame(maxWidth: 320)
-          .onSubmit { step(NSEvent.modifierFlags.contains(.shift) ? 1 : -1) }
-        Text(find.label)
-          .font(.callout).foregroundStyle(.secondary).monospacedDigit()
-          .frame(minWidth: 64, alignment: .leading)
-        ControlGroup {
-          Button { step(-1) } label: { Label("Previous", systemImage: "chevron.up") }
-            .help("Earlier match (⌘G)")
-          Button { step(1) } label: { Label("Next", systemImage: "chevron.down") }
-            .help("Later match (⇧⌘G)")
-        }
-        .controlGroupStyle(.navigation)
-        .disabled(find.hits.count < 2)
-        .fixedSize()
-        Spacer(minLength: 0)
-        Button("Done", action: done)
-          .keyboardShortcut(.cancelAction)
-      }
-      .padding(.horizontal, 12).padding(.vertical, 6)
-      Divider()
-    }
-    .background(.bar)
-    .onAppear { focused = true }
-  }
-}
-
 /// The round checkbox before each message in Select mode.
 struct SelectionMark: View {
   let on: Bool

@@ -1,38 +1,47 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 import WebKit
 import SuslikKit
-import SuslikUI
 
 // feature: chat.widgets
 /// A bot mini-app under its reply (Android ui/widgets): the bot's HTML in a sandboxed web view with no network (a
 /// content blocker refuses every address but the page's own, and the page is served with WidgetPolicy's CSP), the theme's
-/// colours, suslik.save/load kept per widget on this Mac, and suslik.send, which asks the owner before anything goes.
-struct WidgetBlock: View {
+/// colours, suslik.save/load kept per widget on this device, and suslik.send, which asks the owner before anything goes.
+/// The same on the Mac (the expand button opens a window) and the iPhone (a full-screen sheet).
+public struct WidgetBlock: View {
   let info: WidgetInfo
   let chatId: Int64
   let store: Store
+  /// Shows the widget large (a window on the Mac, a sheet on the iPhone); nil hides the button.
+  var expand: (() -> Void)?
   @State private var html: String?
   @State private var failed: String?
   @State private var height: CGFloat
 
-  init(info: WidgetInfo, chatId: Int64, store: Store) {
-    self.info = info; self.chatId = chatId; self.store = store
+  public init(info: WidgetInfo, chatId: Int64, store: Store, expand: (() -> Void)? = nil) {
+    self.info = info; self.chatId = chatId; self.store = store; self.expand = expand
     _height = State(initialValue: CGFloat(info.inlineHeight))
   }
 
-  var body: some View {
+  public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
         Text(info.title).font(.callout.weight(.semibold)).lineLimit(1)
         Spacer()
-        Button { WidgetWindow.open(info: info, chatId: chatId, store: store) } label: {
-          Image(systemName: "arrow.up.left.and.arrow.down.right")
+        if let expand {
+          Button(action: expand) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+          }
+          .buttonStyle(.borderless)
+          .help("Open in a Window")
+          .accessibilityLabel("Open Large")
+          .disabled(html == nil)
         }
-        .buttonStyle(.borderless)
-        .help("Open in a Window")
-        .disabled(html == nil)
       }
       .padding(.horizontal, 12).padding(.vertical, 7)
       Divider()
@@ -65,20 +74,24 @@ struct WidgetBlock: View {
   private func load() async {
     guard html == nil else { return }
     do { html = try await WidgetDocuments.shared.html(chatId: chatId, widgetId: info.id, backend: store.backend) }
-    catch { failed = "The widget did not load: " + (PlainReason.of(error)) }
+    catch { failed = String(localized: "The widget did not load: \(PlainReason.of(error))") }
   }
 }
 
 /// Widget documents fetched this session (a widget scrolled away and back does not fetch again).
 @MainActor
-final class WidgetDocuments {
-  static let shared = WidgetDocuments()
+public final class WidgetDocuments {
+  public static let shared = WidgetDocuments()
   private var cache: [String: String] = [:]
-  /// What widgets saved, on this Mac.
-  let state = WidgetState(url: LaunchOptions.current.demo ? nil
-    : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/widgets.json"))
+  /// What widgets saved, on this device (the demo keeps nothing).
+  let state: WidgetState
 
-  func html(chatId: Int64, widgetId: String, backend: Backend) async throws -> String {
+  private init() {
+    state = WidgetState(url: AppRun.demo ? nil
+      : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/widgets.json"))
+  }
+
+  public func html(chatId: Int64, widgetId: String, backend: Backend) async throws -> String {
     if let h = cache[widgetId] { return h }
     let h = try await backend.widgetDocument(chatId: chatId, widgetId: widgetId)
     cache[widgetId] = h
@@ -86,22 +99,16 @@ final class WidgetDocuments {
   }
 }
 
-/// The widget, large, in a window of its own.
-enum WidgetWindow {
-  @MainActor static func open(info: WidgetInfo, chatId: Int64, store: Store) {
-    AuxWindow.show(title: info.title, subtitle: store.chat(chatId)?.displayTitle ?? "", size: CGSize(width: 720, height: 600)) {
-      WidgetFullView(info: info, chatId: chatId, store: store)
-    }
-  }
-}
-
-private struct WidgetFullView: View {
+/// The widget large: in a window of its own on the Mac, a full-screen sheet on the iPhone.
+public struct WidgetFullView: View {
   let info: WidgetInfo
   let chatId: Int64
   let store: Store
   @State private var html: String?
 
-  var body: some View {
+  public init(info: WidgetInfo, chatId: Int64, store: Store) { self.info = info; self.chatId = chatId; self.store = store }
+
+  public var body: some View {
     Group {
       if let html { WidgetWebView(info: info, chatId: chatId, store: store, html: html) { _ in } }
       else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -111,7 +118,9 @@ private struct WidgetFullView: View {
   }
 }
 
-struct WidgetWebView: NSViewRepresentable {
+/// The web view itself (WKWebView on both; AppKit's or UIKit's host for it).
+@MainActor
+struct WidgetWebView {
   let info: WidgetInfo
   let chatId: Int64
   let store: Store
@@ -121,8 +130,7 @@ struct WidgetWebView: NSViewRepresentable {
 
   func makeCoordinator() -> WidgetBridge { WidgetBridge(info: info, chatId: chatId, store: store) }
 
-  func makeNSView(context: Context) -> WKWebView {
-    let c = context.coordinator
+  func make(_ c: WidgetBridge) -> WKWebView {
     c.onHeight = onHeight
     let cfg = WKWebViewConfiguration()
     cfg.websiteDataStore = .nonPersistent()
@@ -133,15 +141,26 @@ struct WidgetWebView: NSViewRepresentable {
     cfg.preferences.isElementFullscreenEnabled = false
     cfg.defaultWebpagePreferences.allowsContentJavaScript = true
     cfg.mediaTypesRequiringUserActionForPlayback = .all
+    #if os(iOS)
+    cfg.allowsInlineMediaPlayback = true
+    cfg.dataDetectorTypes = []
+    #endif
     let web = WKWebView(frame: .zero, configuration: cfg)
     web.navigationDelegate = c
     web.uiDelegate = c
+    #if os(macOS)
     web.setValue(false, forKey: "drawsBackground")
     web.allowsMagnification = false
+    #else
+    web.isOpaque = false
+    web.backgroundColor = .clear
+    web.scrollView.backgroundColor = .clear
+    web.allowsLinkPreview = false
+    #endif
     web.allowsBackForwardNavigationGestures = false
     c.web = web
     let dark = scheme == .dark
-    c.page = WidgetPolicy.compose(html, themeCSS: WidgetPolicy.themeCSS(dark: dark, accent: NSColor.controlAccentColor.hexString),
+    c.page = WidgetPolicy.compose(html, themeCSS: WidgetPolicy.themeCSS(dark: dark, accent: Platform.accentHex),
                                   dark: dark, saved: WidgetDocuments.shared.state.values(info.id))
     // Nothing but the page's own address loads: the blocker first, then the page.
     WidgetBridge.rules { list in
@@ -151,13 +170,25 @@ struct WidgetWebView: NSViewRepresentable {
     return web
   }
 
-  func updateNSView(_ web: WKWebView, context: Context) { context.coordinator.onHeight = onHeight }
-
-  static func dismantleNSView(_ web: WKWebView, coordinator: WidgetBridge) {
+  static func dismantle(_ web: WKWebView) {
     web.configuration.userContentController.removeScriptMessageHandler(forName: "suslik")
     web.stopLoading()
   }
 }
+
+#if os(macOS)
+extension WidgetWebView: NSViewRepresentable {
+  func makeNSView(context: Context) -> WKWebView { make(context.coordinator) }
+  func updateNSView(_ web: WKWebView, context: Context) { context.coordinator.onHeight = onHeight }
+  static func dismantleNSView(_ web: WKWebView, coordinator: WidgetBridge) { dismantle(web) }
+}
+#else
+extension WidgetWebView: UIViewRepresentable {
+  func makeUIView(context: Context) -> WKWebView { make(context.coordinator) }
+  func updateUIView(_ web: WKWebView, context: Context) { context.coordinator.onHeight = onHeight }
+  static func dismantleUIView(_ web: WKWebView, coordinator: WidgetBridge) { dismantle(web) }
+}
+#endif
 
 @MainActor
 final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
@@ -226,21 +257,17 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
   private func askToSend(_ text: String) {
     guard !asking else { return }
     asking = true
-    let a = NSAlert()
-    a.messageText = "Send this to the chat?"
-    a.informativeText = "“\(info.title)” wants to send this as your message:\n\n\(text)"
-    a.addButton(withTitle: "Send")
-    a.addButton(withTitle: "Edit Before Sending")
-    a.addButton(withTitle: "Cancel")
-    let done: (NSApplication.ModalResponse) -> Void = { [self] r in
+    Task {
+      let r = await ask(String(localized: "Send this to the chat?"),
+                        String(localized: "“\(info.title)” wants to send this as your message:\n\n\(text)"),
+                        [String(localized: "Send"), String(localized: "Edit Before Sending")], sheet: true)
       asking = false
       switch r {
-      case .alertFirstButtonReturn: Task { await send(text) }
-      case .alertSecondButtonReturn: NotificationCenter.default.post(name: .suslikDraft, object: ComposerDraft(chatId: chatId, text: text))
+      case 0: await send(text)
+      case 1: NotificationCenter.default.post(name: .suslikDraft, object: ComposerDraft(chatId: chatId, text: text))
       default: break
       }
     }
-    if let w = web?.window { a.beginSheetModal(for: w, completionHandler: done) } else { done(a.runModal()) }
   }
 
   private func send(_ text: String) async {
@@ -248,11 +275,40 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
       let m = try await store.backend.sendWidgetResult(chatId: chatId, widgetId: info.id, text: text, clientId: "wr-" + UUID().uuidString)
       store.apply(.message(m))
     } catch {
-      let a = NSAlert()
-      a.messageText = "Not sent"
-      a.informativeText = PlainReason.of(error)
-      a.runModal()
+      _ = await ask(String(localized: "Not sent"), PlainReason.of(error), [], sheet: false)
     }
+  }
+
+  /// A question with [buttons] and Cancel (OK alone when there are none): the index of the button picked, nil for
+  /// Cancel. The Mac's alert (a sheet on the widget's window when [sheet]); the iPhone's over the screen it is on.
+  private func ask(_ title: String, _ message: String, _ buttons: [String], sheet: Bool) async -> Int? {
+    #if os(macOS)
+    let a = NSAlert()
+    a.messageText = title
+    a.informativeText = message
+    for b in buttons { a.addButton(withTitle: b) }
+    a.addButton(withTitle: buttons.isEmpty ? String(localized: "OK") : String(localized: "Cancel"))
+    let r: NSApplication.ModalResponse
+    if sheet, let w = web?.window {
+      r = await withCheckedContinuation { done in a.beginSheetModal(for: w) { done.resume(returning: $0) } }
+    } else {
+      r = a.runModal()
+    }
+    let i = r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    return i >= 0 && i < buttons.count ? i : nil
+    #else
+    guard var top = web?.window?.rootViewController else { return nil }
+    while let shown = top.presentedViewController { top = shown }
+    let host = top
+    return await withCheckedContinuation { done in
+      let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
+      for (i, b) in buttons.enumerated() { a.addAction(UIAlertAction(title: b, style: .default) { _ in done.resume(returning: i) }) }
+      a.addAction(UIAlertAction(title: buttons.isEmpty ? String(localized: "OK") : String(localized: "Cancel"), style: .cancel) { _ in
+        done.resume(returning: nil)
+      })
+      host.present(a, animated: true)
+    }
+    #endif
   }
 
   // MARK: navigation: the page stays; a link the owner clicks opens in the browser once he says so
@@ -263,12 +319,10 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
     case .stay: return .allow
     case .deny: return .cancel
     case .askToOpen(let url):
-      let a = NSAlert()
-      a.messageText = "Open \(url.host ?? "this link") in your browser?"
-      a.informativeText = url.absoluteString
-      a.addButton(withTitle: "Open")
-      a.addButton(withTitle: "Cancel")
-      if a.runModal() == .alertFirstButtonReturn { Platform.open(url) }
+      if await ask(String(localized: "Open \(url.host ?? String(localized: "this link")) in your browser?"), url.absoluteString,
+                   [String(localized: "Open")], sheet: false) == 0 {
+        Platform.open(url)
+      }
       return .cancel
     }
   }
@@ -278,19 +332,11 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
                windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
 
   func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
-    let a = NSAlert()
-    a.messageText = info.title
-    a.informativeText = String(message.prefix(500))
-    a.runModal()
+    _ = await ask(info.title, String(message.prefix(500)), [], sheet: false)
   }
 
   func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
-    let a = NSAlert()
-    a.messageText = info.title
-    a.informativeText = String(message.prefix(500))
-    a.addButton(withTitle: "OK")
-    a.addButton(withTitle: "Cancel")
-    return a.runModal() == .alertFirstButtonReturn
+    await ask(info.title, String(message.prefix(500)), [String(localized: "OK")], sheet: false) == 0
   }
 
   /// Camera, microphone: never.
@@ -299,20 +345,14 @@ final class WidgetBridge: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, 
 }
 
 /// Text for a chat's composer from elsewhere ("Edit Before Sending" of a widget's result).
-struct ComposerDraft {
-  let chatId: Int64
-  let text: String
+public struct ComposerDraft {
+  public let chatId: Int64
+  public let text: String
+
+  public init(chatId: Int64, text: String) { self.chatId = chatId; self.text = text }
 }
 
 extension Notification.Name {
   /// A ComposerDraft: the chat's composer takes the text.
-  static let suslikDraft = Notification.Name("suslik.draft")
-}
-
-extension NSColor {
-  /// "#RRGGBB" in sRGB.
-  var hexString: String {
-    guard let c = usingColorSpace(.sRGB) else { return "#007aff" }
-    return String(format: "#%02x%02x%02x", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
-  }
+  public static let suslikDraft = Notification.Name("suslik.draft")
 }

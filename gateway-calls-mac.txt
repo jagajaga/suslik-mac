@@ -5,7 +5,7 @@
 POST /api/v1/auth/login                                       # Sources/SuslikKit/Gateway.swift:417 <- Sources/Suslik/SuslikApp.swift:210
 POST /api/v1/auth/logout                                      # Sources/SuslikKit/GatewayAccount.swift:4 <- Sources/Suslik/SuslikApp.swift:246, Sources/Suslik/SuslikApp.swift:285
 GET /api/v1/background                                        # Sources/SuslikKit/Gateway.swift:496 <- Store.swift:532 (Store.catchUp)
-POST /api/v1/background/:id/cancel                            # Sources/SuslikKit/Gateway.swift:504 <- Store.swift:572 <- Sources/Suslik/BackgroundWorkUI.swift:44
+POST /api/v1/background/:id/cancel                            # Sources/SuslikKit/Gateway.swift:504 <- Store.swift:572 <- Sources/SuslikUI/ActivityViews.swift (BackgroundCard)
 GET /api/v1/chats                                             # Sources/SuslikKit/Gateway.swift:437 <- Store.swift:226 (Store.refresh)
 POST /api/v1/chats                                            # Sources/SuslikKit/Gateway.swift:550 <- Store.swift:640 (newChat), Sources/Suslik/LiveDiagnosticsSend.swift:20
 DELETE /api/v1/chats/:id                                      # Sources/SuslikKit/Gateway.swift:615 <- ChatActions.swift:311, ChatActions.swift:451 <- Sources/Suslik/RootView.swift:611
@@ -23,8 +23,8 @@ DELETE /api/v1/chats/:id/messages/:mid/favourite              # Sources/SuslikKi
 POST /api/v1/chats/:id/messages/:mid/favourite                # Sources/SuslikKit/Gateway.swift:701 <- PinsSync.swift:179, PinsSync.swift:236 <- Sources/Suslik/AnswerRow.swift:56
 POST /api/v1/chats/:id/messages/delete                        # Sources/SuslikKit/Gateway.swift:625 <- ChatActions.swift:327 <- Sources/Suslik/ChatView.swift:183
 POST /api/v1/chats/:id/read                                   # Sources/SuslikKit/Gateway.swift:630 <- Offline/ActionQueue.swift:66, ChatActions.swift:417
-GET /api/v1/chats/:id/widgets/:widgetId                       # Sources/SuslikKit/Gateway.swift:669 <- Sources/Suslik/WidgetView.swift:83
-POST /api/v1/chats/:id/widgets/:widgetId/result               # Sources/SuslikKit/Gateway.swift:676 <- Sources/Suslik/WidgetView.swift:248
+GET /api/v1/chats/:id/widgets/:widgetId                       # Sources/SuslikKit/Gateway.swift:669 <- Sources/SuslikUI/WidgetView.swift (WidgetDocuments.html)
+POST /api/v1/chats/:id/widgets/:widgetId/result               # Sources/SuslikKit/Gateway.swift:676 <- Sources/SuslikUI/WidgetView.swift (WidgetBridge.send)
 POST /api/v1/chats/merge                                      # Sources/SuslikKit/Gateway.swift:753 <- Store.swift:1041 <- Sources/Suslik/RootView.swift:248, Sources/Suslik/ChatSelectionUI.swift (ChatsAction.perform)
 GET /api/v1/connect                                           # Sources/SuslikKit/Connections.swift:461 <- Connections.swift:588 (ConnectionsModel.load), Connections.swift:458 (connections()) <- Sources/SuslikUI/MemoryImportView.swift:533
 DELETE /api/v1/connect/:id/login                              # Sources/SuslikKit/Connections.swift:481 <- Connections.swift:734 <- Sources/SuslikUI/ConnectionsSheets.swift:199, GoogleSetup.swift:746, HistoryImport.swift:345

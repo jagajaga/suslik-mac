@@ -83,7 +83,7 @@ import Testing
   /// The three places that show a waiting message's files ask with the attachment, not only its id. The first and the
   /// last are views and the second plays sound, so their source is read; it says nothing about any other place.
   @Test(arguments: [("Sources/Suslik/MarkdownView.swift", "FileCache.shared.url(for: a, backend: store.backend)"),
-                    ("Sources/Suslik/Voice.swift", "FileCache.shared.url(for: a, backend: backend)"),
+                    ("Sources/SuslikUI/Voice.swift", "FileCache.shared.url(for: a, backend: backend)"),
                     ("iOS/App/ChatScreen.swift", "FileCache.shared.url(for: attachment, backend: backend)")])
   func aWaitingFileIsAskedForByItsAttachment(file: String, call: String) throws {
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

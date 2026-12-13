@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 111 | 20 | 38 | 14 |
+| iPhone | 123 | 17 | 29 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,28 +216,19 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 58 gaps**, each with its issue:
+**iPhone: 46 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
 - `auth.passkeys.add` missing (jagajaga/suslik-mac#34)
 - `cache.offline` missing (jagajaga/suslik-mac#36)
 - `chat.answer_row` missing (jagajaga/suslik-mac#29)
-- `chat.comments.selection` missing (jagajaga/suslik-mac#28)
-- `chat.delete` missing (jagajaga/suslik-mac#29)
-- `chat.edit_last` missing (jagajaga/suslik-mac#28)
-- `chat.find` missing (jagajaga/suslik-mac#29)
-- `chat.forward` missing (jagajaga/suslik-mac#29)
 - `chat.inspector` missing (jagajaga/suslik-mac#29)
 - `chat.meeting_context` missing (jagajaga/suslik-mac#29)
-- `chat.mentions` missing (jagajaga/suslik-mac#28)
-- `chat.reply` missing (jagajaga/suslik-mac#28)
 - `chat.selection.document` missing (jagajaga/suslik-mac#29)
 - `chat.skill_notices` missing (jagajaga/suslik-mac#29)
 - `chat.sources` missing (jagajaga/suslik-mac#29)
 - `chat.text_size` missing (jagajaga/suslik-mac#28)
-- `chat.voice` missing (jagajaga/suslik-mac#28)
-- `chat.widgets` missing (jagajaga/suslik-mac#29)
 - `chats.folders.rebuild` missing (jagajaga/suslik-mac#27)
 - `chats.pins.reorder` missing (jagajaga/suslik-mac#27)
 - `graphs.circles.lines` missing (jagajaga/suslik-mac#33)
@@ -256,17 +247,14 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `people.voices.sample_split` missing (jagajaga/suslik-mac#32)
 - `people.voices.samples` missing (jagajaga/suslik-mac#32)
 - `share_in` missing (jagajaga/suslik-mac#36)
-- `chat.background_work` partial (jagajaga/suslik-mac#29)
 - `chat.code` partial (jagajaga/suslik-mac#29)
 - `chat.drafts` partial (jagajaga/suslik-mac#28)
-- `chat.export` partial (jagajaga/suslik-mac#29)
 - `chat.files` partial (jagajaga/suslik-mac#29)
 - `chat.images` partial (jagajaga/suslik-mac#29)
 - `chat.message_actions` partial (jagajaga/suslik-mac#29)
 - `chat.paste` partial (jagajaga/suslik-mac#28)
 - `chat.selection.text` partial (jagajaga/suslik-mac#29)
 - `chat.tables` partial (jagajaga/suslik-mac#29)
-- `chat.thinking` partial (jagajaga/suslik-mac#29)
 - `chats.auto_rename` partial (jagajaga/suslik-mac#27)
 - `chats.folders.shortcuts` partial (jagajaga/suslik-mac#27)
 - `chats.sync.drafts` partial (jagajaga/suslik-mac#28)

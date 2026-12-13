@@ -492,33 +492,6 @@ struct Meta: View {
   }
 }
 
-// feature: chat.reply
-struct ReplyHeader: View {
-  let reply: ReplyTo
-  let chat: Chat
-  let store: Store
-  var show: () -> Void = {}
-  var body: some View {
-    Button(action: show) { header }
-      .buttonStyle(.plain)
-      .help("Show the original message")
-  }
-
-  private var header: some View {
-    let target = store.messages[chat.id]?.first { $0.id == reply.messageId }
-    return HStack(spacing: 6) {
-      Rectangle().fill(Color.accentColor).frame(width: 3)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(target?.fromBot == false ? "You" : "Суслик").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-        Text(reply.quote ?? Markdown.preview(target?.text ?? "…", limit: 90)).font(.caption).lineLimit(2).foregroundStyle(.secondary)
-      }
-    }
-    .padding(.vertical, 4).padding(.trailing, 8)
-    .fixedSize(horizontal: false, vertical: true)
-    .contentShape(Rectangle())
-  }
-}
-
 // feature: chat.stream
 struct StreamingCaret: View {
   @State private var on = false
@@ -526,91 +499,6 @@ struct StreamingCaret: View {
     RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(width: 8, height: 14)
       .opacity(on ? 1 : 0.2)
       .onAppear { withAnimation(.easeInOut(duration: 0.5).repeatForever()) { on = true } }
-  }
-}
-
-// feature: chat.thinking
-/// "Thinking…" with the bot's current steps (memory, notes, browsing), as in the Android app.
-struct ThinkingView: View {
-  let activity: Activity
-
-  var body: some View {
-    ActivityCard(headline: activity.steps.last(where: { $0.status == "running" })?.label ?? String(localized: "Thinking…"),
-                 steps: activity.steps)
-  }
-}
-
-/// The card of work going on, at the end of the chat: a spinner, what it is doing, the steps behind a disclosure.
-/// The bot's turn ("Thinking…") and its background tasks are this one card; [title] and [trailing] are a task's.
-struct ActivityCard<Trailing: View>: View {
-  var title: String? = nil
-  let headline: String
-  /// Quiet text at the end of the headline's line (a task's model).
-  var detail: String? = nil
-  let steps: [ActivityStep]
-  @ViewBuilder var trailing: Trailing
-  @State private var expanded = false
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 8) {
-        Button(action: toggle) {
-          HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            VStack(alignment: .leading, spacing: 2) {
-              // A task's title may take two lines in a narrow window; what it does now keeps its one.
-              if let title { Text(title).fontWeight(.semibold).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
-              if let detail {
-                // The model goes first when the line is short of room.
-                ViewThatFits(in: .horizontal) {
-                  HStack(spacing: 8) {
-                    Text(headline).lineLimit(1).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Text(detail).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
-                  }
-                  Text(headline).lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary)
-                }
-              } else {
-                Text(headline).lineLimit(1).foregroundStyle(title == nil ? .primary : .secondary)
-              }
-            }
-            Spacer(minLength: 0)
-          }
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        trailing
-        Button(action: toggle) {
-          Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(expanded ? "Hide the steps" : "Show the steps")
-      }
-      if expanded {
-        ForEach(steps) { s in
-          HStack(alignment: .top, spacing: 8) {
-            Image(systemName: s.status == "done" ? "checkmark.circle.fill" : s.status == "failed" ? "xmark.circle" : "circle.dotted")
-              .foregroundStyle(s.status == "done" ? Color.accentColor : .secondary)
-            VStack(alignment: .leading) {
-              Text(s.label)
-              if let sum = s.summary { Text(sum).font(.caption).foregroundStyle(.secondary) }
-            }
-          }
-          .font(.callout)
-        }
-      }
-    }
-    .padding(12)
-    .frame(maxWidth: 520, alignment: .leading)
-    .glassEffect(.regular, in: .rect(cornerRadius: 16))
-  }
-
-  private func toggle() { withAnimation(.snappy) { expanded.toggle() } }
-}
-
-extension ActivityCard where Trailing == EmptyView {
-  init(title: String? = nil, headline: String, detail: String? = nil, steps: [ActivityStep]) {
-    self.init(title: title, headline: headline, detail: detail, steps: steps) { EmptyView() }
   }
 }
 
@@ -651,14 +539,8 @@ struct Composer: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      if let r = replyTo {
-        HStack {
-          Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Color.accentColor)
-          Text(Markdown.preview(r.text, limit: 80)).lineLimit(1).foregroundStyle(.secondary)
-          Spacer()
-          Button { replyTo = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
-        }.font(.callout)
-      }
+      // feature: chat.reply
+      if let r = replyTo { ReplyBar(message: r) { replyTo = nil } }
       if let editing {
         Label(editing ? "Editing your unsent message" : "Your last message, to correct: it goes as a new message",
               systemImage: "pencil")
@@ -764,92 +646,6 @@ struct Composer: View {
     p.allowsMultipleSelection = true
     p.canChooseDirectories = false
     if p.runModal() == .OK { takeIn(p.urls.map(IncomingFile.file)) }
-  }
-}
-
-/// Writing a comment on a selected fragment: the fragment, then the comment (Return saves, Esc cancels).
-struct CommentEditor: View {
-  let comment: TextComment
-  let save: (String) -> Void
-  @State private var text: String
-  @Environment(\.dismiss) private var dismiss
-  @FocusState private var focused: Bool
-
-  init(comment: TextComment, save: @escaping (String) -> Void) {
-    self.comment = comment; self.save = save
-    _text = State(initialValue: comment.text)
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(comment.text.isEmpty ? "Comment" : "Edit Comment").font(.headline)
-      HStack(alignment: .top, spacing: 8) {
-        Rectangle().fill(Color.accentColor).frame(width: 3)
-        Text(comment.quote).foregroundStyle(.secondary).lineLimit(6).textSelection(.enabled)
-      }
-      .fixedSize(horizontal: false, vertical: true)
-      TextField("Your comment", text: $text, axis: .vertical)
-        .lineLimit(3...8)
-        .textFieldStyle(.roundedBorder)
-        .focused($focused)
-      Text("Sent with your next message, together with any other comments in this chat.")
-        .font(.caption).foregroundStyle(.secondary)
-      HStack {
-        Spacer()
-        Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(comment.text.isEmpty ? "Add Comment" : "Save") { save(text.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() }
-          .keyboardShortcut(.defaultAction)
-          .buttonStyle(.borderedProminent)
-          .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
-    }
-    .padding(20)
-    .frame(width: 440)
-    .onAppear { focused = true }
-  }
-}
-
-// feature: chat.comments.selection
-/// The comments waiting to go with the next message: a count, then each fragment and comment (click to edit, × removes).
-struct CommentsTray: View {
-  let comments: [TextComment]
-  let edit: (TextComment) -> Void
-  let remove: (TextComment) -> Void
-  @State private var open = true
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Button { withAnimation(.snappy) { open.toggle() } } label: {
-        HStack(spacing: 6) {
-          Image(systemName: "text.bubble")
-          Text("\(comments.count) comments").fontWeight(.semibold)
-          Text("· sent with your next message").foregroundStyle(.secondary)
-          Spacer()
-          Image(systemName: open ? "chevron.down" : "chevron.up").foregroundStyle(.secondary)
-        }
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      if open {
-        ForEach(Array(comments.enumerated()), id: \.element.id) { i, c in
-          HStack(alignment: .top, spacing: 8) {
-            Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-              Text("«\(c.quote.replacingOccurrences(of: "\n", with: " "))»").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-              Text(c.text).lineLimit(2)
-            }
-            Spacer(minLength: 4)
-            Button { remove(c) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-              .buttonStyle(.borderless).help("Remove this comment")
-          }
-          .contentShape(Rectangle())
-          .onTapGesture { edit(c) }
-        }
-      }
-    }
-    .font(.callout)
-    .padding(.horizontal, 12).padding(.vertical, 8)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
   }
 }
 

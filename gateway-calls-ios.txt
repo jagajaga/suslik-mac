@@ -5,10 +5,14 @@
 POST /api/v1/auth/login                              # PhoneApp.swift:109 (Sources/SuslikKit/Gateway.swift:417)
 POST /api/v1/auth/logout                             # PhoneApp.swift:135, PhoneApp.swift:163 (Sources/SuslikKit/GatewayAccount.swift:4)
 GET /api/v1/background                               # PhoneApp.swift:96 store.start -> Store.catchUp -> Store.swift:532 (Sources/SuslikKit/Gateway.swift:496)
+POST /api/v1/background/:id/cancel                   # ChatScreen.swift -> BackgroundCard Stop (Sources/SuslikUI/ActivityViews.swift) -> Store.cancelBackground
 GET /api/v1/chats                                    # PhoneApp.swift:96 store.start -> Store.refresh -> Store.swift:226
 POST /api/v1/chats                                   # ChatsScreen.swift:188 store.newChat -> Store.swift:640
 DELETE /api/v1/chats/:id                             # ChatsScreen.swift:160 store.deleteChat -> ChatActions.swift:311
 PATCH /api/v1/chats/:id                              # ChatsScreen.swift:45/48/52/152 (setUnread/setMuted/setArchived/rename) -> ActionQueue.swift:65; ChatsScreen.swift:153 autoRename -> ChatActions.swift:277
+POST /api/v1/chats/:id/messages/delete               # ChatScreen.swift Delete… -> store.deleteMessages (ChatActions.swift:312)
+GET /api/v1/chats/:id/widgets/:widgetId              # ChatScreen.swift MessageRow -> WidgetBlock (Sources/SuslikUI/WidgetView.swift) -> WidgetDocuments.html (Gateway.swift:652)
+POST /api/v1/chats/:id/widgets/:widgetId/result      # ChatScreen.swift MessageRow -> WidgetBlock -> WidgetBridge.send (Sources/SuslikUI/WidgetView.swift)
 POST /api/v1/chats/merge                             # ChatsScreen.swift Select ▸ New Chat About These -> ChatsAction.perform -> Store.merge
 POST /api/v1/chats/:id/avatar/emoji                  # ChatScreen.swift:109 ChatToolButtons Use Emoji Only -> Sources/SuslikUI/ChatTools.swift:38 (GatewayAccount.swift:63)
 POST /api/v1/chats/:id/avatar/regenerate             # ChatsScreen.swift:153 store.autoRename -> ChatActions.swift:278 retitleChat; ChatScreen.swift:109 New Picture -> Sources/SuslikUI/ChatTools.swift:33 (GatewayAccount.swift:60)
@@ -127,6 +131,7 @@ GET /api/v1/memory/sources                           # MemoryScreen.swift:115; M
 GET /api/v1/memory/sources/:id                       # MemorySourceScreen.swift load; SuslikUI MemorySourceSheet.swift (pushed) e.follow/e.reload
 PUT /api/v1/memory/sources/:id                       # MemorySourceScreen.swift -> MemorySourceSheet.swift e.set (feeding, from-date, priority, backup) -> MemorySources.swift:587 (no queue on the phone)
 POST /api/v1/memory/sources/:id/:action              # MemorySourceScreen.swift -> MemorySourceSheet.swift e.fix, e.act (feed-now, backup-now, remove) -> MemorySources.swift:620
+GET /api/v1/mentions                                 # ChatScreen.swift composer -> MentionPicker (Sources/SuslikUI/MentionPicker.swift) -> MentionPickerModel (Mentions.swift:407)
 GET /api/v1/notes                                    # NotesScreen.swift:66, NotesScreen.swift:109
 GET /api/v1/notes/daily                              # NotesScreen.swift:67
 GET /api/v1/notes/meeting/:id                        # MeetingScreen.swift load -> SectionsBackend.meetingNotes

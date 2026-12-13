@@ -40,7 +40,7 @@ import Testing
     // Files
     Allowed(file: "Sources/SuslikKit/MeetingExport.swift", patterns: ["DateFormatter", "dateFormat ="], why: "export files (golden files shared with Android)"),
     Allowed(file: "Sources/Suslik/Paste.swift", patterns: ["DateFormatter", "dateFormat ="], why: "a pasted picture's file name stamp"),
-    Allowed(file: "Sources/Suslik/Voice.swift", patterns: ["DateFormatter", "dateFormat ="], why: "a voice note's file name stamp"),
+    Allowed(file: "Sources/SuslikUI/Voice.swift", patterns: ["DateFormatter", "dateFormat ="], why: "a voice note's file name stamp"),
     Allowed(file: "Sources/Suslik/LiveDiagnosticsSend.swift", patterns: ["DateFormatter", "dateFormat ="], why: "a diagnostics file name stamp"),
     // Logs
     Allowed(file: "Sources/Suslik/ChatList/TextDiagnostics.swift", patterns: ["ISO8601DateFormatter"], why: "a diagnostics log"),

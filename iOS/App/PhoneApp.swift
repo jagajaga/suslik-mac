@@ -102,6 +102,9 @@ final class PhoneModel: SignInModel {
     store.drafts = Drafts(url: persist ? dir.appendingPathComponent("drafts.json") : nil)
     store.changes = PendingChanges(url: persist ? dir.appendingPathComponent("pending-changes.json") : nil)
     store.draftClock = DraftClock(url: persist ? dir.appendingPathComponent("draft-sync.json") : nil)
+    // feature: chat.comments.selection
+    // Comments waiting to go with the next message, kept when the app is closed (as the Mac keeps them).
+    store.useComments(url: persist ? dir.appendingPathComponent("comments.json") : nil)
     // feature: chats.folders.tidy
     store.useTidyCache(url: persist ? dir.appendingPathComponent("tidy.json") : nil)
     LaunchTiming.mark("backend")
