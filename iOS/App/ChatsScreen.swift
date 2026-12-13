@@ -27,6 +27,8 @@ struct ChatsScreen: View {
   /// The folder sheet (SuslikUI's FolderSheet: New Folder with a chat), and the Folders page (feature: chats.folders.manage).
   @State private var folderSheet: FolderSheetMode?
   @State private var editingFolders = false
+  /// The Suggestions page (feature: chats.folders.suggestions.review).
+  @State private var reviewingSuggestions = PhoneLaunch.current.screen?.hasPrefix("suggestions") == true
   /// Select mode (feature: chats.multiselect): the chats ticked, acted on together; Delete asks first.
   @State private var selecting = PhoneLaunch.current.screen?.hasPrefix("chats-select") == true
   @State private var chosen: Set<Int64> = []
@@ -125,6 +127,19 @@ struct ChatsScreen: View {
         OrganiserEntry(store: store, card: card) { reviewingOrganiser = true }
           .listRowSeparator(.hidden)
           .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+      }
+      // feature: chats.folders.suggestions.review
+      // Above all the chats, as the Mac's sidebar has its Suggestions place: how many there are to go through.
+      if !archived, !selecting, query.isEmpty, folder == nil, store.reviewCount > 0 {
+        Button { reviewingSuggestions = true } label: {
+          HStack {
+            Label("Folder Suggestions", systemImage: "sparkles")
+            Spacer()
+            Text("\(store.reviewCount)").monospacedDigit().foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+          }
+        }
+        .tint(.primary)
       }
       // feature: chats.folders.suggestions
       // What Суслик suggests about this folder, with Accept and Dismiss (the Mac's banner, SuslikUI).
@@ -246,7 +261,16 @@ struct ChatsScreen: View {
     .navigationTitle(title)
     .sheet(isPresented: $reviewingOrganiser) { OrganiserReview(store: store) { reviewingOrganiser = false } }
     .sheet(item: $folderSheet) { mode in FolderSheet(store: store, mode: mode) { f in folderId = f.id } }
-    .sheet(isPresented: $editingFolders) { FoldersScreen(store: store) { folderId = $0 } }
+    .sheet(isPresented: $editingFolders) {
+      FoldersScreen(store: store, show: { folderId = $0 }) { f in
+        // Find Similar Chats: its finds on top of the Suggestions page (the Mac's way), to go through one by one.
+        // The Folders sheet goes down first: one sheet at a time.
+        editingFolders = false
+        Task { _ = await store.findSimilar(folderId: f) }
+        Task { try? await Task.sleep(for: .milliseconds(600)); reviewingSuggestions = true }
+      }
+    }
+    .sheet(isPresented: $reviewingSuggestions) { SuggestionsScreen(store: store) { path = [$0] } }
     .onReceive(NotificationCenter.default.publisher(for: .suslikNewFolder)) { n in
       guard !archived else { return }
       folderSheet = .new(chatIds: n.object as? [Int64] ?? [])
@@ -343,6 +367,9 @@ struct ChatsScreen: View {
           Section {
             Button("New Folder…", systemImage: "folder.badge.plus") { folderSheet = .new(chatIds: []) }
             if !store.folders.isEmpty { Button("Edit Folders…", systemImage: "pencil") { editingFolders = true } }
+            // feature: chats.folders.suggestions.review
+            Button(store.reviewCount > 0 ? String(localized: "Suggestions (\(store.reviewCount))") : String(localized: "Suggestions"),
+                   systemImage: "sparkles") { reviewingSuggestions = true }
           }
         } label: { Image(systemName: "folder") }
           .accessibilityLabel("Folder")

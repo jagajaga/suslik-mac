@@ -77,9 +77,10 @@ DELETE /api/v1/folders/:id                           # FoldersScreen.swift Delet
 PATCH /api/v1/folders/:id                            # FoldersScreen.swift Rename/Change Emoji -> FoldersUI.swift FolderSheet save -> Store.updateFolder
 DELETE /api/v1/folders/:id/chats/:chatId             # ChatsScreen.swift chat menu -> FoldersUI.swift ChatFolderMenu -> Store.remove/toggle
 PUT /api/v1/folders/:id/chats/:chatId                # ChatsScreen.swift chat menu -> FoldersUI.swift ChatFolderMenu -> Store.toggle
+POST /api/v1/folders/:id/similar                    # FoldersScreen.swift Find Similar Chats -> ChatsScreen.swift -> SuggestionReview.swift findSimilar
 POST /api/v1/folders/order                           # FoldersScreen.swift onMove -> Store.moveFolders
-POST /api/v1/folders/suggestions/:id/accept          # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide
-POST /api/v1/folders/suggestions/:id/dismiss         # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide
+POST /api/v1/folders/suggestions/:id/accept          # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
+POST /api/v1/folders/suggestions/:id/dismiss         # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 GET /api/v1/graphs                                   # GraphsScreen.swift:138
 POST /api/v1/graphs/facts/:uuid/:action              # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 GET /api/v1/graphs/health                            # MemoryScreen.swift:111, MemoryScreen.swift:155
