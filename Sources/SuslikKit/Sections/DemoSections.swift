@@ -831,7 +831,12 @@ extension DemoBackend {
   }
 
   public nonisolated func audioSource(_ path: String) async -> AudioSource? {
-    let parts = path.split(separator: "/")
+    let parts = path.split(separator: "?").first.map { $0.split(separator: "/") } ?? []
+    // A voice's sample (Voices to Name): a few seconds of the demo's tone.
+    if parts.count == 4, parts[1] == "voices", parts[3] == "sample" {
+      let id = "voice-" + String(parts[2])
+      return await Task.detached { DemoSections.audio(id, seconds: 6).map { AudioSource(url: $0) } }.value
+    }
     guard parts.count >= 3, let seconds = await sections.duration(String(parts[2])) else { return nil }
     let id = String(parts[2])
     return await Task.detached { DemoSections.audio(id, seconds: seconds).map { AudioSource(url: $0) } }.value

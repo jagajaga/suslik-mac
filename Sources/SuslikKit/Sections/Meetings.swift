@@ -191,6 +191,15 @@ public struct VoiceInfo: Hashable, Sendable, Identifiable {
   }
 }
 
+public extension MeetingDetail.Speaker {
+  /// A voice heard in several meetings as the speaker picker's speaker (Voices to Name): unnamed, its top suggestion as
+  /// the likely one (its voice match is not the transcript's certainty, so none is claimed).
+  init(voice v: VoiceInfo) {
+    self.init(speaker: 0, label: v.label, person: nil, named: false, owner: false, voice: v.id,
+              guess: v.suggestions.first.map { MeetingDetail.Guess(name: $0.name, confidence: nil, evidence: $0.why, personId: $0.personId) })
+  }
+}
+
 /// A person in the registry (GET /v1/people/:id): names, the voices that are theirs, their recordings.
 public struct PersonCard: Hashable, Sendable {
   public var id: String

@@ -19,12 +19,25 @@ struct PersonRoute: Hashable {
 struct PeopleScreen: View {
   let store: Store
   @State private var people: [PersonEntry]?
+  /// The voices nobody named yet (Voices to Name), above the people.
+  @State private var voices: [VoiceInfo] = []
   @State private var problem: String?
   @State private var search = ""
+  /// The captures' Voices to Name (`-screen voices`, `voices-naming`): opened once the voices are in.
+  @State private var showVoices = false
 
   var body: some View {
     let visible = (people ?? []).filter { $0.matches(search) }
     List {
+      // feature: people.voices.to_name
+      if search.isEmpty, !voices.isEmpty {
+        Section {
+          NavigationLink { VoicesScreen(store: store, voices: voices) } label: {
+            Label("Voices to Name", systemImage: "person.wave.2").badge(voices.count)
+          }
+          .accessibilityIdentifier("people.voices")
+        }
+      }
       ForEach(PeopleBook.sections(visible), id: \.letter) { group in
         Section(group.letter) {
           ForEach(group.people) { p in
@@ -60,12 +73,44 @@ struct PeopleScreen: View {
     .navigationTitle("People")
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await load() }
-    .task { if people == nil { await load() } }
+    .task {
+      // Again when a first load was cut off (the page left mid-way) or found no voices to name.
+      if people == nil || voices.isEmpty { await load() }
+      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("voices"), store.backend is DemoBackend, !voices.isEmpty { showVoices = true }
+    }
+    .navigationDestination(isPresented: $showVoices) {
+      VoicesScreen(store: store, voices: voices, pick: PhoneLaunch.current.screen == "voices-naming" ? voices.first?.id : nil)
+    }
   }
 
   private func load() async {
     do { people = try await store.backend.people(); problem = nil }
     catch { problem = PlainReason.of(error) }
+    do { voices = try await store.backend.unknownVoices() }
+    catch { NSLog("Suslik: voices to name: %@", "\(error)") }
+  }
+}
+
+// feature: people.voices.to_name
+// iOS only: Voices to Name as a page of its own in People's stack (the Mac shows it beside its People list); the list
+// itself, its sample, picker and progress are the shared VoicesToName.
+struct VoicesScreen: View {
+  let store: Store
+  @State var voices: [VoiceInfo]
+  /// A voice whose picker opens at once (the captures).
+  var pick: String?
+  @Environment(PhoneNaming.self) private var naming
+  @State private var person: PersonRoute?
+
+  var body: some View {
+    @Bindable var naming = naming
+    VoicesToName(voices: voices, naming: naming.activity, backend: store.backend, sheet: $naming.sheet,
+                 open: { t in if t.hasPrefix("person:") { person = PersonRoute(id: String(t.dropFirst(7))) } },
+                 reload: { if let v = try? await store.backend.unknownVoices() { voices = v } }, pick: pick)
+      .navigationBarTitleDisplayMode(.inline)
+      .navigationDestination(item: $person) { PersonScreen(store: store, route: $0) }
+      .refreshable { if let v = try? await store.backend.unknownVoices() { voices = v } }
+      .task { await naming.activity.adopt() }
   }
 }
 
