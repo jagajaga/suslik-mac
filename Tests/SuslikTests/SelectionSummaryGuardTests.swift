@@ -52,7 +52,8 @@ import SwiftUI
     }
     #expect(own.isEmpty, "Use floatingCard() for a floating panel's card:\n\(own.joined(separator: "\n"))")
   }
-  // feature: live.panel. The card includes the clear space its shadow needs: a panel that pads its card itself gave it
+  // feature: live.panel
+  // The card includes the clear space its shadow needs: a panel that pads its card itself gave it
   // less room than its shadow takes, and the window cut the shadow into a grey frame around the card (the live panel,
   // 2026-12-04, "frame around").
   @Test func noPanelPadsItsCardItself() throws {
@@ -73,7 +74,8 @@ import SwiftUI
     #expect(s.leading >= r && s.trailing >= r && s.top >= r - y && s.bottom >= r + y)
   }
 
-  /// feature: live.session. Both apps show one answer card, SuslikUI's LiveAnswerCard, and it reads the answer without
+  /// feature: live.session
+  /// Both apps show one answer card, SuslikUI's LiveAnswerCard, and it reads the answer without
   /// its "[mm:ss]" marks: through LiveCitations.plain, never the raw text (the iPhone showed "[00:04]", 2026-12-04).
   @Test func liveAnswersAreShownWithoutTheirMarks() throws {
     let root = SelectionSummaryGuardTests.sources.deletingLastPathComponent().deletingLastPathComponent()
@@ -90,7 +92,8 @@ import SwiftUI
     }
   }
 
-  /// feature: live.room. The iPhone's answer cards share one divider inset, at the card's leading edge as the
+  /// feature: live.room
+  /// The iPhone's answer cards share one divider inset, at the card's leading edge as the
   /// transcript's: List otherwise starts it under each card's first text (after an icon or a spinner), so the dividers
   /// between cards stepped in and out (2026-12-04).
   @Test func iPhoneAnswerDividersShareTheirInset() throws {

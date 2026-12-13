@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: settings.backups
 /// A copy's setup on its add-on's sheet (BackupCopies.swift): sign in (the catch listening first), the check read again
 /// until it is done, Turn on and Pause (signed with this device's key, as his connectors' changes), Resume, Copy now,
 /// and the sign-in's cancel. The demo signs in by itself: it opens nothing and listens for nothing.

@@ -4,9 +4,10 @@
 # Commit the result with the change that needs it.
 #   scripts/sync-features.sh            fetch from jagajaga/suslik's main and write the vendored copy
 #   scripts/sync-features.sh --check    only compare; exit 1 when the copy differs from jagajaga/suslik's main,
-#                                       2 when jagajaga/suslik cannot be reached (offline CI: not an error)
+#                                       2 when jagajaga/suslik cannot be reached (check-features.sh fails then too,
+#                                       unless SUSLIK_FEATURES_STRICT=0)
 # Source, first that works: $SUSLIK_SERVER_DIR (a local jagajaga/suslik checkout, its working tree; the old name
-# $SUSLIK_GATEWAY_DIR is read too), `gh api`, or curl with $GITHUB_TOKEN / $GH_TOKEN. Ref: $SUSLIK_FEATURES_REF
+# $SUSLIK_GATEWAY_DIR is read too), `gh api`, curl with $GITHUB_TOKEN / $GH_TOKEN, or curl without a token. Ref: $SUSLIK_FEATURES_REF
 # (default main).
 set -u
 cd "$(dirname "$0")/.."
@@ -22,6 +23,8 @@ fetch() { # <path in jagajaga/suslik> <out>
   tok=${GITHUB_TOKEN:-${GH_TOKEN:-}}
   if [ -n "$tok" ] && command -v curl >/dev/null 2>&1 && curl -fsS -m 20 -H "Authorization: Bearer $tok" -H 'Accept: application/vnd.github.raw' \
        "https://api.github.com/repos/$REPO/contents/$1?ref=$REF" -o "$2" 2>/dev/null; then return; fi
+  # jagajaga/suslik is public: no token needed
+  if command -v curl >/dev/null 2>&1 && curl -fsS -m 20 "https://raw.githubusercontent.com/$REPO/$REF/$1" -o "$2" 2>/dev/null; then return; fi
   return 1
 }
 fetch suslik/features.yml "$tmp/features.yml" && fetch suslik/scripts/features.py "$tmp/features.py" || {

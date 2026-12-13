@@ -3,7 +3,6 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
 
-// feature: connect.list
 /// The demo's Settings ▸ Connections: the gateway's `/api/v1/connect` routes in memory, with the states a server set up
 /// from the setup page goes through: Gmail and Calendar connected with one account, WhatsApp still needing its key,
 /// the Telegram account ready to sign in, the bot ready for its token, meeting notes off and Tailscale switching on.
@@ -41,7 +40,6 @@ public struct DemoConnections: Sendable {
     var number: String?
   }
 
-  // feature: connect.whatsapp
   /// One of his WhatsApp phones (`phones`): the first is the main one. Numbers from the range kept for drama, never a
   /// real one's.
   struct Phone: Sendable {

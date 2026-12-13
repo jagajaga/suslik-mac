@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: live.session
 /// What the live assistant did with the Mac's sound, kept in memory for the last call so the owner can send it to his
 /// own server after a call that went wrong ("it heard only me"): the sound devices, every process Core Audio lists,
 /// which of them were tapped and when, each tap's result codes, how many buffers each side delivered and how loud.

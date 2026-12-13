@@ -64,7 +64,6 @@ public struct NoteListing: Hashable, Sendable {
   }
 }
 
-// feature: notes
 /// What the note page opens: a note by the path a link gives (GET /api/v1/notes/note?path=, which also answers with a
 /// workspace document when the bot pointed a note link at one), or a document in the assistant's workspace
 /// (GET /api/v1/notes/workspace?path=).
@@ -150,7 +149,6 @@ public struct Note: Hashable, Sendable {
   public var rendered: String { NoteMarkdown.prepare(markdown, links: links, title: title) }
 }
 
-// feature: notes
 /// Why a note or a workspace document did not open, for the page to say so usefully.
 public enum NoteFailure: Equatable, Sendable {
   /// 404 `file_gone`: the file is no longer in the assistant's workspace ([name] is the file's name).

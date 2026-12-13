@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chats.new_thread
 /// The demo's "Continue in New Chat" (the gateway's src/new-thread.js, in memory): the new chat starts with a digest
 /// (the "Trip to Golvik" chat has one written out, as the server's model would; any other chat gets the server's plain
 /// digest, the owner's own first and last questions), joins the source chat's folders, links back, and the source chat

@@ -48,7 +48,6 @@ public protocol AccountBackend: Sendable {
   func forgetApplePush() async throws
 }
 
-// feature: notify.push
 /// What GET /api/v1/push says. A server from before Apple push has no `apns` (false).
 public struct PushStatus: Codable, Hashable, Sendable {
   public var fcm: Bool
@@ -65,7 +64,6 @@ public struct PushStatus: Codable, Hashable, Sendable {
   public static func hex(_ token: Data) -> String { token.map { String(format: "%02x", $0) }.joined() }
 }
 
-// feature: settings.devices
 /// A signed-in device of this account (GET /api/v1/devices).
 public struct DeviceInfo: Codable, Hashable, Sendable, Identifiable {
   public var id: Int64
@@ -93,7 +91,6 @@ public struct DeviceInfo: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: auth.passkeys
 public struct Passkey: Codable, Hashable, Sendable, Identifiable {
   public var id: String
   public var name: String = ""
@@ -111,7 +108,6 @@ public struct Passkey: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: settings.telegram_mirror
 /// Account settings kept on the server (GET/PATCH /api/v1/settings).
 public struct ServerSettings: Codable, Hashable, Sendable {
   public struct Mirror: Codable, Hashable, Sendable {
@@ -179,7 +175,6 @@ public struct TTSInfo: Codable, Hashable, Sendable {
   public var usedFraction: Double { limits.perDay > 0 ? min(1, Double(usedToday) / Double(limits.perDay)) : 0 }
 }
 
-// feature: settings.diagnostics
 /// What this install tells the server about itself (POST /api/v1/devices/diagnostics). Only the gateway's known
 /// fields (src/diagnostics.js) plus the flat `files` section; nothing secret.
 public struct Diagnostics: Codable, Hashable, Sendable {

@@ -868,6 +868,7 @@ public enum ConnectorMemoryText {
 
 // MARK: - His own MCP server
 
+// feature: connect.custom_mcp
 /// His own MCP server on the internet: a name, its address and, when it needs one, the header and key it takes. The
 /// server connects to it and lists its tools before it adds it (up to about half a minute).
 public struct CustomServerSheet: View {

@@ -15,17 +15,19 @@ sys.path.insert(0, HERE)
 import docs_check as dc  # noqa: E402
 
 WORKFLOW = "name: ci\n\n# Checks things. More words.\non:\n  push:\n  pull_request:\njobs: {}\n"
-FEATURES = """version: 1
+FEATURES = """version: 2
 features:
   - id: a.one
     title: "One"
     android: done
     mac: done
+    ios: done
   - id: a.two
     title: "Two"
     android: missing
     mac: done
-    deferred: "later"
+    ios: done
+    android_deferred: "jagajaga/suslik-android#1"
 """
 DOC = """# Title
 
@@ -77,7 +79,7 @@ class Mutants(unittest.TestCase):
         with open(os.path.join(self.d, "docs/a.md"), encoding="utf-8") as f:
             text = f.read()
         self.assertIn("| `ci.yml` | push, pull_request | Checks things. |", text)
-        self.assertIn("Missing here, present on the Mac app: `a.two`.", text)
+        self.assertIn("- `a.two` missing (jagajaga/suslik-android#1)", text)  # no Package.swift here: the Android table
 
     def test_a_new_workflow_fails_until_regenerated(self):
         self.edit(".github/workflows/ci.yml", "Checks things.", "Checks other things.")

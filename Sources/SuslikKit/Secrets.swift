@@ -2,9 +2,6 @@ import CryptoKit
 import Foundation
 import Observation
 
-// feature: secrets.keys
-// feature: secrets.step_up
-// feature: secrets.apply_status
 /// Settings ▸ Secrets (owner only): everything the gateway's secrets web panel shows and changes, through
 /// the gateway's `/api/v1/secrets` (the gateway's docs/API.md "Secrets"). Reading is plain;
 /// every change is a payload `{id, op, args, ts, nonce, device}` signed on this Mac by its Secure Enclave key right after
@@ -319,7 +316,6 @@ public struct SecretsOverview: Hashable, Sendable {
   }
 }
 
-// feature: secrets.payments
 public struct SecretsPayments: Hashable, Sendable {
   public struct Card: Hashable, Sendable {
     public var brand: String, last4: String, exp: String
@@ -374,7 +370,6 @@ public struct SecretsPayments: Hashable, Sendable {
   }
 }
 
-// feature: secrets.selfadmin
 public struct SelfAdminView: Hashable, Sendable {
   public struct Summary: Hashable, Sendable {
     public var title: String, diffstat: String, tests: String, commit: String

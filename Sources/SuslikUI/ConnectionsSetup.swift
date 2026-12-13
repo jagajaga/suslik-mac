@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: connect.list
+// feature: connect.list, connect.setup
 /// The first run's optional "Connect your sources": Google, Telegram and WhatsApp, each with one line on what it gives
 /// Suslik, its state, Connect (the same sheet its Settings ▸ Connections row opens, never a copy) and Skip; then Add a
 /// Connector… for the rest. Never in the way: Done is always there, and a sign-in still running goes on.

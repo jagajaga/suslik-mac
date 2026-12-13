@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: graphs
 // The Graphs section's answers (gateway src/graphs.js, built by graph-tools; contract: the
 // gateway's docs/API.md "Graphs"). Read leniently with `J`, as every other section: a missing field is a default, never a failure, so a newer
 // server never breaks this app.
@@ -487,7 +486,6 @@ public struct GraphAnswer: Hashable, Sendable {
 
   public func node(_ id: String) -> GraphNode? { nodes.first { $0.id == id } }
 
-  // feature: graphs.circles.zoom
   /// The circles answer ranks its people for semantic zoom (2026-11-19 late): the app reveals them by rank.
   public var ranked: Bool { view == "network" && nodes.contains { $0.rank != nil } }
 
@@ -691,7 +689,6 @@ public struct PulseAnswer: Hashable, Sendable {
 
 // MARK: health
 
-// feature: graphs.debug
 /// The knowledge graph's own state: each source's freshness, the counts, and what is off.
 public struct GraphHealth: Hashable, Sendable {
   public struct Source: Hashable, Sendable, Identifiable {
@@ -1121,7 +1118,6 @@ public extension SectionsBackend {
     try GraphAnswer.parse(try await sectionsData("GET", q.path, query: q.query, body: nil))
   }
 
-  // feature: graphs.circles.names
   /// His own name for a circle (PUT /api/v1/graphs/circles/<key>/name); nil or blank gives it back its generated name.
   /// The name is at most 40 characters, white space folded (as the gateway keeps it).
   func renameCircle(key: String, name: String?) async throws -> GraphCircleName {
@@ -1140,7 +1136,6 @@ public extension SectionsBackend {
                                                                                       URLQueryItem(name: "months", value: String(months))], body: nil))
   }
 
-  // feature: graphs.debug
   func graphHealth() async throws -> GraphHealth {
     try GraphHealth.parse(try await sectionsData("GET", "api/v1/graphs/health", query: [], body: nil))
   }
@@ -1166,7 +1161,6 @@ public extension SectionsBackend {
   }
 }
 
-// feature: graphs.debug
 /// A fix of a data problem as it will be posted: its route and body, the name he typed already in it.
 public struct PendingGraphFix: Codable, Equatable, Sendable {
   public var issueId: String

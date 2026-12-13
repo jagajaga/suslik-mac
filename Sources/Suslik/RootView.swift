@@ -193,6 +193,7 @@ struct RootView: View {
           .help("Search everything (⌘K)")
       }
       ToolbarItem {
+        // feature: chats.new
         Button { newChat() } label: { Label("New Chat", systemImage: "square.and.pencil") }
           .help("New chat (⌘N)")
       }

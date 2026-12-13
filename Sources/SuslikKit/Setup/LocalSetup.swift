@@ -2,8 +2,6 @@ import Foundation
 import Observation
 import Security
 
-// feature: setup.local_mac
-
 // MARK: - Secrets
 
 /// Where the setup keeps its secrets. The app uses the Keychain; tests use memory.

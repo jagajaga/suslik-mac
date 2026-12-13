@@ -1,8 +1,5 @@
 import Foundation
 
-// feature: chats.folders.tidy
-// feature: chats.tidy.hint
-// feature: chats.folders.tidy.background
 /// The demo's Tidy up (the gateway's src/tidy.js, in memory): a 🧳 Trips folder with three groups (the four Golvik
 /// chats, one pinned, so asked about, one with background work, so held back; the cabin weekend, whose booking chat has
 /// an automation that moves; the passport renewal, whose first combine fails so Retry can be seen), a 💶 Finance folder
@@ -308,7 +305,6 @@ extension DemoBackend {
     return TidyStart(job: tidyDemo.jobs.first { $0.id == job.id }, view: tidyDemo.view)
   }
 
-  // feature: chats.folders.tidy.combine_all
   public func combineAllTidy(_ r: TidyCombineAllRequest) async throws -> TidyAllStart {
     try offlineCheck()
     if tidyDemo.legacy { throw GatewayError(status: 404, message: "Route POST:/api/v1/tidy/combine-all not found") }
@@ -347,7 +343,6 @@ extension DemoBackend {
     return TidyAllStart(jobs: already + tidyDemo.jobs.filter { ids.contains($0.id) }, skipped: skipped, view: tidyDemo.view)
   }
 
-  // feature: chats.folders.tidy.background
   public func retryTidyJob(id: Int64) async throws -> TidyStart {
     try offlineCheck()
     guard let job = tidyDemo.jobs.first(where: { $0.id == id }), let plan = tidyDemo.plans[id] else { throw GatewayError(status: 404, message: "Nothing to retry") }

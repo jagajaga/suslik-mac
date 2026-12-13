@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: settings.backups
 /// The copies of his backup (docs/API.md `Copy`, `CopyLogin` and "/api/v1/connect/backup/copies", jagajaga/suslik): each
 /// is one of his add-ons, made with the reviewed `backup-copy` recipe. In `GET /api/v1/connect` a copy is there twice:
 /// its add-on row (`more.connectors`, `addon.recipe == "backup-copy"`) and its setup (`backup.copies`), joined by id.

@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 
-// feature: chat.attach
 /// One message is one bubble (owner: pictures and a file sent with text were "still separate" while the pictures,
 /// the file and the text were drawn apart). His message with files and text, or with several files, is one bubble: the
 /// pictures on top (one at its own shape, more as a grid of thumbnails), the file rows under them, the text last, one

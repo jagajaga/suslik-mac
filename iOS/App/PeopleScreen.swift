@@ -364,6 +364,7 @@ struct PersonScreen: View {
     }
   }
 
+  // feature: people.dossier_feedback
   private func reject(_ text: String) {
     guard var d = dossier, var body = d.dossier else { return }
     body.facts.removeAll { $0.text == text }

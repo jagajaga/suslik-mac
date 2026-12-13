@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: connect.list
 /// His own connectors (spec §5): the assistant drafts a definition for a service the catalog does not have, the server
 /// checks it and keeps it as a proposal, and nothing runs until he approves it with this Mac's key (a signed
 /// `connector.approve`, the same key and Touch ID as Settings ▸ Secrets). What the sheet shows of it is the server's

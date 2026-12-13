@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: offline.cache
 /// How fresh what a place shows is: the one model behind the one indicator every place uses (FreshnessIndicator in the
 /// app). A place loads through `load`: what this device kept is shown at once (no spinner, no blank page), the server
 /// is asked meanwhile, and the indicator says what came of it, quietly:

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: graphs
 /// Where each node of a graph answer goes, worked out once (off the main thread) and then left still: the same answer
 /// always gets the same picture, and nothing drifts while he reads it.
 ///
@@ -191,7 +190,6 @@ public struct GraphLayout: Hashable, Sendable {
 
   // MARK: worlds (ranked circles)
 
-  // feature: graphs.circles.zoom
   /// Two people who show at the fitted zoom are at least this far apart (layout units); two who first show at zoom z
   /// at least spacing / z: on screen the same distance at the zoom both appear (dots keep their size as he zooms).
   public static let spacing: CGFloat = 76
@@ -734,7 +732,6 @@ public enum GraphLabels {
   }
 }
 
-// feature: graphs
 /// The meetings' storylines on one time axis: every thread's row shares it, so the eye reads across rows what was
 /// going on when. Days are UTC calendar days ("YYYY-MM-DD"); x runs 0...width, oldest on the left.
 public enum GraphTimeline {

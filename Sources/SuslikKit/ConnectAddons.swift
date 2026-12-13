@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: connect.list
 /// His add-ons (docs/API.md "Connectors", `Connector.addon` and `AddonSheet`, jagajaga/suslik): small programs the
 /// assistant writes in a chat ("back up my Slack texts every night"), which run on his server sealed off from
 /// everything but what their description names. A row of `more.connectors` that carries `addon` is one; Settings ▸

@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: connect.list
 /// More connectors (docs/API.md "Connections" → "More connectors", jagajaga/suslik): what the server can connect beyond
 /// the six connections (Slack, Garmin, Fireflies, flight prices and whatever comes next, drawn from what the server
 /// says, so a new one needs no new app), and the owner's own MCP servers on the internet. Like the six, a value typed
@@ -152,7 +151,6 @@ public struct MoreConnector: Hashable, Sendable, Identifiable {
     }
   }
 
-  // feature: connect.modules
   /// A setting the server declares for it (`settings[]`, an instance setting such as GOOGLE_ACTIONS_SEND): a switch is
   /// drawn as one, its value "true" or "false"; other types are not drawn yet.
   public struct Setting: Hashable, Sendable, Identifiable {

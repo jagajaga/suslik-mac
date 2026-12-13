@@ -1,7 +1,6 @@
 import Foundation
 import os
 
-// feature: live.session
 /// One socket to the gateway's /api/v1/live. Text frames only: `send` takes a String and nothing else.
 public protocol LiveConnection: Sendable {
   func send(_ text: String) async throws

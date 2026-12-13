@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: live.session
 // From recognizer results to the transcript the gateway keeps: which channel is whom, how pieces join into
 // segments, which microphone text is only the call's own sound picked up again, and which language the call is in.
 // Pure logic, unit-tested (LiveTranscriptTests); the app's capture and recognizers feed it.

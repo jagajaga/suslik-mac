@@ -1,7 +1,6 @@
 import CryptoKit
 import Foundation
 
-// feature: local_mcp.host
 /// Whose a local tool is. A tool belongs to the account that added it: only that account's server is offered it, may
 /// call it, and sees it, its settings and its call log in Settings ▸ Tools. An account is a user of one server:
 /// `"<server.id>/<user.id>"` from GET /api/v1/me (the server's id is made once with its database, so a reinstalled
@@ -61,7 +60,6 @@ extension Session {
   public var toolAccount: String? { userId.flatMap { ToolAccount.key(serverId: serverId, userId: $0, address: server) } }
 }
 
-// feature: local_mcp.host
 /// The owner's open questions about tools per account. Each is
 /// built with the proposed answer; changing one constant here switches it.
 public enum ToolOwnerChoices {

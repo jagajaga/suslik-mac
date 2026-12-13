@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: setup.local_mac
 /// What the end-to-end check (SuslikCheck --local-setup) prints about the VM before it removes it: the containers, the
 /// logs of the Suslik gateway, OpenClaw and Graphiti, the setup journal and OpenClaw's config with its secrets masked.
 /// Everything goes through [redact] first, so no secret value and nothing shaped like an API key reaches the log.

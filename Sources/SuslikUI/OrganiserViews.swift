@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: chats.folders.suggestions
+// feature: chats.organiser
 // The chat organiser, the same on the Mac and the iPhone: the card above All Chats (the first run's preview with
 // Review…, then the last run's note with Undo) and the sheet that reviews the preview. What they say is the server's
 // (the preview's and the note's sentences, each chat's reason); the words here are the app's own buttons.

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: memory.sources
 /// The demo's Memory ▸ source setup: the gateway's `/api/v1/memory/sources` routes in memory. The sources are a neutral
 /// server's (invented accounts and groups), moved to today, with the demo graph's own numbers for what it has (Telegram,
 /// Gmail, meetings, notes, the stray namespaces) so a Data health card and its sheet say the same. Settings change at

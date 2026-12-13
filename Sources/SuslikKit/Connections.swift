@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: connect.list
 /// Settings ▸ Connections (owner only): the sign-ins and switches a server set up from the setup page needs after the
 /// fact, without a terminal: Gmail and Calendar, the WhatsApp backup, the Telegram account, the Telegram bot, meeting
 /// notes and Tailscale (docs/API.md "Connections", jagajaga/suslik). The server asks the stack's connector; values (a
@@ -115,7 +114,6 @@ public struct Connection: Hashable, Sendable, Identifiable {
   public var moving: Bool { state == .switching || (login.map { !$0.finished } ?? false) }
 }
 
-// feature: connect.whatsapp
 /// One of his WhatsApp phones (`Phone`, in WHATSAPP_NUMBERS's order): the Google account its backup goes to and whether
 /// the importer is signed in to it, whether it is a WhatsApp Business number, and its backup key. The first is the main
 /// phone (the shared key and account). Shown by its last four digits only; the full number is for calls.
@@ -357,7 +355,6 @@ public enum ConnectFormat {
     return !parts.isEmpty && matches(out, numbersPattern) ? out : nil
   }
 
-  // feature: connect.whatsapp
   /// The WhatsApp backup's key as he pastes or types it: its 64 characters (hex: 0-9 and a-f, in either case), in
   /// groups with spaces, dashes or line breaks between them as WhatsApp shows and a copy brings them. Anything else in
   /// it (other letters, other signs) is not a key.
@@ -491,7 +488,6 @@ public extension SectionsBackend {
     try ConnectLogin.parse(try await sectionsData("POST", "api/v1/connect/whatsapp/token", query: [], body: JSONBody.data(["token": token])))
   }
 
-  // feature: connect.whatsapp
   /// A WhatsApp phone's own Google account and Business switch ([body]: WhatsAppPhone.settingsBody); answers every phone.
   func setWhatsAppPhone(_ body: [String: Any]) async throws -> [WhatsAppPhone] {
     let j = try J.parse(try await sectionsData("POST", "api/v1/connect/whatsapp/phone", query: [], body: JSONBody.data(body)))
@@ -746,7 +742,6 @@ public final class ConnectionsModel {
     }
   }
 
-  // feature: connect.whatsapp
   /// The key of a WhatsApp phone's call in `working` and `errors`.
   public static func phoneKey(_ number: String) -> String { "whatsapp-phone-" + number }
 

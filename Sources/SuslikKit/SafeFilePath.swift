@@ -1,7 +1,6 @@
 import CryptoKit
 import Foundation
 
-// feature: chat.files
 /// One folder or file directly inside a folder of the app's, named by an id or a name that came from elsewhere (the
 /// server's file ids and names, a chat's title). It is one path part, whatever the text holds. An ordinary id or name
 /// is used as it is; one that can't be a part is replaced by its hash.

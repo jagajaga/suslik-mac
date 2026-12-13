@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chats.folders.suggestions
 // The chat organiser (gateway src/organiser.js, GET /api/v1/organiser): keeps the chat list to what he uses by
 // archiving the rest, reversibly and with a reason. Its first run is only a preview ("Suslik can archive 54 chats you
 // haven't needed"): nothing is archived until he approves it here, minus the chats he unticks (those become Keep
@@ -67,7 +66,6 @@ public struct OrganiserPreview: Codable, Hashable, Sendable {
   }
 }
 
-// feature: chats.auto_archive_level
 /// One of the levels Settings ▸ Chats ▸ Auto-archive offers, in the server's words ("Gentle", "Only chats that are
 /// clearly done; …").
 public struct OrganiserLevel: Codable, Hashable, Sendable, Identifiable {
@@ -237,7 +235,6 @@ extension GatewayClient {
     _ = try await call(try request("api/v1/organiser/keep/\(chatId)", method: on ? "PUT" : "DELETE"))
   }
 
-  // feature: chats.tidy_now
   public func tidyOrganiser() async throws -> OrganiserView {
     try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/tidy", method: "POST", json: [String: Int]())))
   }
@@ -246,7 +243,6 @@ extension GatewayClient {
     try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/undo", method: "POST", json: ["job": true])))
   }
 
-  // feature: chats.auto_archive_level
   public func setOrganiserLevel(_ level: String) async throws -> OrganiserView {
     try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/level", method: "PUT", json: ["level": level])))
   }
@@ -486,7 +482,6 @@ extension Store {
   static func organiserWords(_ error: Error) -> String { TidyOffline.hint.words(error) }
 }
 
-// feature: chats.tidy_now
 /// Where Tidy Chats Now's sheet is.
 public enum TidyNowState: Equatable, Sendable {
   /// The server is looking for chats to archive.

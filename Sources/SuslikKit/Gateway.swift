@@ -64,17 +64,14 @@ public protocol Backend: SectionsBackend, AccountBackend {
   /// The same, started from a folder's list (POST /api/v1/chats {folderId}): the chat goes into that folder and its first
   /// message is matched against the folder's recent chats (feature: chats.tidy.hint).
   func createChat(title: String?, folderId: Int64?) async throws -> Chat
-  // feature: chats.folders.tidy
   /// Tidy up: the groups of similar chats and the combines that can be undone (GET /api/v1/tidy).
   func tidy() async throws -> TidyView
   /// Combine (POST /api/v1/tidy/groups/:id/combine, `background`): the job at once; an older server answers with the
   /// combine once done. 409 with `confirm` or `blocked` when the owner must agree first or a chat is held back
   /// (TidyRefusal reads which).
   func combineTidy(_ request: TidyCombineRequest) async throws -> TidyStart
-  // feature: chats.folders.tidy.combine_all
   /// Combine all (POST /api/v1/tidy/combine-all): a job per group; one 409 for every group. 404 on an older server.
   func combineAllTidy(_ request: TidyCombineAllRequest) async throws -> TidyAllStart
-  // feature: chats.folders.tidy.background
   /// A failed combine again (POST /api/v1/tidy/jobs/:id/retry): the job and the view.
   func retryTidyJob(id: Int64) async throws -> TidyStart
   /// A failed combine's message closed (POST /api/v1/tidy/jobs/:id/dismiss): the view.
@@ -83,7 +80,6 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func dismissTidy(groupId: Int64) async throws -> TidyView
   /// Undo (POST /api/v1/tidy/combines/:id/undo): the chats come back, the new one goes unless [keepNew].
   func undoTidy(combineId: Int64, keepNew: Bool) async throws -> TidyView
-  // feature: chats.folders.suggestions
   /// The chat organiser (Organiser.swift): its preview, the last run's note, reasons and Keep visible (GET
   /// /api/v1/organiser). 501 when the server has none.
   func organiser() async throws -> OrganiserView
@@ -93,16 +89,13 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func undoOrganiser(run: Int64) async throws -> OrganiserView
   /// Keep Visible on or off: a chat kept visible is never archived by the organiser.
   func keepVisible(chatId: Int64, on: Bool) async throws
-  // feature: chats.tidy_now
   /// Tidy Chats Now (POST /api/v1/organiser/tidy): the view with a fresh preview at his level (none: nothing to tidy).
   func tidyOrganiser() async throws -> OrganiserView
   /// Undo after a Tidy's Archive (POST /api/v1/organiser/undo {job: true}): his last approval's chats come back, and
   /// its archiving stops if it still runs.
   func undoOrganiserJob() async throws -> OrganiserView
-  // feature: chats.auto_archive_level
   /// Settings ▸ Chats ▸ Auto-archive (PUT /api/v1/organiser/level).
   func setOrganiserLevel(_ level: String) async throws -> OrganiserView
-  // feature: chats.tidy.hint
   /// A chat's continue hint answered: Continue there → the earlier chat (to open); Not now → the chat without it.
   func continueHint(chatId: Int64) async throws -> Chat
   func dismissHint(chatId: Int64) async throws -> Chat
@@ -132,7 +125,6 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func files(kind: FileKind, query: String, chatId: Int64?, before: String?, limit: Int) async throws -> (files: [FileItem], next: String?)
   /// "Chat about these": a new chat with the chosen chats' conversations as its context.
   func mergeChats(_ chatIds: [Int64], clientKey: String) async throws -> Chat
-  // feature: chats.new_thread
   /// "Continue in New Chat" (POST /api/v1/chats/:id/continue): the new chat, linked back, and the source chat's
   /// automations. 404 unknown chat or message, 409 nothing to continue.
   func continueChat(_ request: ContinueRequest) async throws -> ContinueResult
@@ -190,7 +182,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
   /// The live stream's socket while it is open (checkLive pings it), and its connection's id.
   private let liveSocket = Mutex<(id: UUID, task: URLSessionWebSocketTask)?>(nil)
 
-  // feature: offline.cache
   /// When a request last found the server away (no network, no answer in time) and how, until anything answers.
   private let away = Mutex<(at: Date, error: GatewayError)?>(nil)
   /// How long the server counts as away after a request found it so: meanwhile a page's read with a kept answer shows
@@ -253,7 +244,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     set { limits.withLock { $0 = newValue } }
   }
   private let limits: Mutex<Timeouts>
-  // feature: offline.cache
   /// Where GET answers are kept (with their ETags) for the next launch and for reading offline; nil keeps nothing.
   public let cache: ResponseCache?
 
@@ -425,7 +415,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     return Session(server: base.absoluteString, token: t, ownerName: owner, botName: bot)
   }
 
-  // feature: local_mcp.host
   /// GET /api/v1/me: who this device is signed in as (whose this Mac's local tools are, ToolAccount).
   public func me() async throws -> AccountIdentity {
     guard let id = AccountIdentity.parse(try await call(try request("api/v1/me"))) else {
@@ -550,7 +539,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     return try decode(Chat.self, try await call(try request("api/v1/chats", method: "POST", json: body)))
   }
 
-  // feature: chats.folders.tidy
   public func tidy() async throws -> TidyView {
     try JSONDecoder().decode(TidyView.self, from: try await call(try request("api/v1/tidy")))
   }
@@ -568,7 +556,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     try TidyStart.decode(try await call(try combineRequest(r), limit: timeouts.transfer))
   }
 
-  // feature: chats.folders.tidy.combine_all
   /// The request Combine all sends: its body, and the tap's key as the Idempotency-Key header too.
   func combineAllRequest(_ r: TidyCombineAllRequest) throws -> URLRequest {
     var req = try request(r.path, method: "POST", json: r.json)
@@ -580,7 +567,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     try TidyAllStart.decode(try await call(try combineAllRequest(r)))
   }
 
-  // feature: chats.folders.tidy.background
   public func retryTidyJob(id: Int64) async throws -> TidyStart {
     try TidyStart.decode(try await call(try request("api/v1/tidy/jobs/\(id)/retry", method: "POST", json: [String: Any]())))
   }
@@ -597,7 +583,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     try JSONDecoder().decode(TidyView.self, from: try await call(try request("api/v1/tidy/combines/\(combineId)/undo", method: "POST", json: ["keepNew": keepNew])))
   }
 
-  // feature: chats.tidy.hint
   public func continueHint(chatId: Int64) async throws -> Chat {
     try decode(Chat.self, try await call(try request("api/v1/tidy/hints/\(chatId)/continue", method: "POST",
                                                      json: ["clientId": "hint-\(chatId)-\(UUID().uuidString.prefix(8))"])), key: "chat")
@@ -695,7 +680,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     return m
   }
 
-  // feature: chats.sync.pins_favourites
   public func setFavourite(chatId: Int64, messageId: Int64, on: Bool, at: Int64) async throws -> Message {
     let path = "api/v1/chats/\(chatId)/messages/\(messageId)/favourite"
     let r = on ? try request(path, method: "POST", json: ["at": at]) : try request(path, method: "DELETE", query: [URLQueryItem(name: "at", value: String(at))])
@@ -709,7 +693,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     return try decode([Int64].self, data, key: "chatIds")
   }
 
-  // feature: chats.sync.drafts
   public func drafts() async throws -> [RemoteDraft] {
     try decode([RemoteDraft].self, try await call(try request("api/v1/drafts")), key: "drafts")
   }
@@ -754,7 +737,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
                                                      json: ["chatIds": chatIds, "clientKey": clientKey])))
   }
 
-  // feature: chats.new_thread
   /// The request a continue sends: its body, and the click's key as the Idempotency-Key header too.
   func continueRequest(_ r: ContinueRequest) throws -> URLRequest {
     var req = try request(r.path, method: "POST", json: r.json)
@@ -826,7 +808,6 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     }
   }
 
-  // feature: local_mcp.relay
   /// Whether a socket in this state may be open, or still become so: just resumed, it may not say `running` yet.
   /// Only `sendLive` says whether a message can go out.
   static func mayBeOpen(_ s: URLSessionTask.State) -> Bool { s == .running || s == .suspended }

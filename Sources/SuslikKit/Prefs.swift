@@ -97,7 +97,6 @@ public enum AutoDownload: Hashable, Sendable {
   }
 }
 
-// feature: connect.list
 /// The first run's optional "Connect your sources" on this Mac: offered once per server, and the sources he skipped
 /// there (Skip only marks the row; Connect still works). Kept apart from Connections' files, which keep nothing.
 @MainActor public struct SourcesStepMemory {

@@ -5,7 +5,7 @@ import Foundation
 import SuslikKit
 import SuslikUI
 
-// feature: live.session
+// feature: live.call_audio
 // The two sounds of a call, in memory only. The microphone (me) through AVAudioEngine with voice processing, so the
 // call playing from the speakers is mostly cancelled out of it; the call app's sound (them) through a Core Audio
 // process tap on its processes, or on the whole system output when no call app is found. Buffers go straight to the

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: connect.extensions
 /// One of his own modules, as its page shows it (`care` of its row in `GET /api/v1/connect` → `more.connectors[]`,
 /// module doctor): each container's processes, memory and CPU now, against its limits and what it used when it
 /// started; what was done to it (newest first); and the fixes waiting for his approval. Every field is optional and

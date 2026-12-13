@@ -227,7 +227,8 @@ enum LiveTestSupport {
     return best
   }
 
-  /// feature: live.quick. All four quick actions are drawn whole at the panel's narrowest and widest, light and dark:
+  /// feature: live.quick
+  /// All four quick actions are drawn whole at the panel's narrowest and widest, light and dark:
   /// inside the card, titles not cut, each button with ink, two to a row and aligned.
   @Test func theQuickActionsAreDrawnWhole() async throws {
     for width in Self.widths {
