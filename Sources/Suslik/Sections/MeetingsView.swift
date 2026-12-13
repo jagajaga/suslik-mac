@@ -150,6 +150,9 @@ struct RecordingPage: View {
   @State private var loadedAt = Date.distantPast
   /// The moment it was opened at (marked in the transcript even without audio).
   @State private var moment: Double?
+  /// Match Speakers is asking, and what it found nobody to say. feature: people.voices.match_speakers
+  @State private var matching = false
+  @State private var matchNotice: String?
   /// How fresh the page is (what this Mac kept shows first). feature: offline.cache
   private var fresh: Freshness { sections.recordingFresh }
 
@@ -183,7 +186,7 @@ struct RecordingPage: View {
           case .transcript: MeetingTranscript(detail: d, player: player, moment: moment, speaker: { tapped($0, in: d) }, change: { change($0) })
           case .people:
             ScrollView {
-              SpeakersTab(sections: sections, detail: d, player: player) { n in change(n) }
+              SpeakersTab(sections: sections, detail: d, player: player, matching: matching, match: { match() }) { n in change(n) }
                 .padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }
           case .notes: NotesTab(notes: notes)
@@ -208,7 +211,7 @@ struct RecordingPage: View {
       }
     }
     .navigationTitle(detail?.title ?? row?.displayTitle ?? "Meeting")
-    // feature: meetings.speaker_change
+    // feature: meetings.speaker_change, people.voices.hear
     .sheet(item: Binding(get: { sections.speakerChange.flatMap { $0.recording == id ? $0 : nil } }, set: { sections.speakerChange = $0 })) { t in
       if let d = shown, let s = d.speakers.first(where: { $0.speaker == t.speaker }) {
         SpeakerChangePicker(speaker: s, talk: d.talkLine(s.speaker), search: { [backend = sections.backend] q in (try? await backend.searchPeople(q)) ?? [] },
@@ -218,6 +221,9 @@ struct RecordingPage: View {
       }
     }
     .namingProgress(sections)
+    .alert(matchNotice ?? "", isPresented: Binding(get: { matchNotice != nil }, set: { if !$0 { matchNotice = nil } })) {
+      Button("OK") { matchNotice = nil }
+    }
     .task(id: id) { await load() }
     // A naming finished (here or anywhere): the transcript and the speakers again, in place (the scroll stays).
     .onChange(of: sections.naming.revision) { _, _ in Task { await reload() } }
@@ -236,11 +242,32 @@ struct RecordingPage: View {
                          label: s.owner ? String(localized: "You") : s.label, optimistic: SpeakerChange.shownAs(choice, speaker: s.speaker))
   }
 
-  /// A speaker's name tapped in the transcript: who they are when nobody said (the picker), else their page.
+  // feature: people.voices.tap_speaker
+  /// A speaker's name tapped in the transcript: the steps while Meeting Sync is still changing them, who they are when
+  /// nobody said (the picker), else their page (as on the iPhone: NamingActivity.tap).
   private func tapped(_ n: Int, in d: MeetingDetail) {
-    guard let s = d.speakers.first(where: { $0.speaker == n }) else { return }
-    if !s.owner, !s.unnamed, let p = s.person { NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)"); return }
-    change(n)
+    switch sections.naming.tap(n, in: d) {
+    case .progress(let job)?: sections.namingSheet = NamingSheetTarget(id: job)
+    case .person(let p, _)?: NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)")
+    case .name?: change(n)
+    case nil: break
+    }
+  }
+
+  /// Meeting Sync guesses again who the unnamed speakers are; People shows its guesses (asked again while it works,
+  /// as the page does on opening). feature: people.voices.match_speakers
+  private func match() {
+    matching = true
+    Task {
+      defer { matching = false }
+      let said = await sections.backend.matchSpeakersNotice(id)
+      await reload()
+      matchNotice = said
+      for _ in 0..<12 where detail?.matching == true {
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
+        await reload()
+      }
+    }
   }
 
   /// Opened at a moment (a search hit in the transcript): the player there, the transcript scrolled to its line.
@@ -379,6 +406,9 @@ private struct SpeakersTab: View {
   let sections: Sections
   let detail: MeetingDetail
   let player: AudioPlayer
+  /// Match Speakers is asking; `match` asks. feature: people.voices.match_speakers
+  let matching: Bool
+  let match: () -> Void
   let change: (Int) -> Void
   /// Narrow (a 900 pt window): no Open column, the names keep the room (Open stays in the row's menu).
   @State private var narrow = false
@@ -448,6 +478,14 @@ private struct SpeakersTab: View {
       }
       if detail.matching {
         Label("Working out who the other voices are…", systemImage: "hourglass").foregroundStyle(.secondary).padding(.top, 10)
+      }
+      // feature: people.voices.match_speakers
+      if detail.speakers.contains(where: \.unnamed) {
+        VStack(alignment: .leading, spacing: 4) {
+          MatchSpeakersButton(matching: matching, disabled: detail.matching, action: match)
+          Text(MatchSpeakersButton.explanation).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 14)
       }
     }
     .onGeometryChange(for: Bool.self) { $0.size.width < 520 } action: { narrow = $0 }

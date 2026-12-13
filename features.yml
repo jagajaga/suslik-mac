@@ -775,10 +775,10 @@ features:
   - id: people.voices.tap_speaker
     title: "Tap a speaker in the transcript: \"Who is…?\" when unnamed, their page when named"
     android: done
-    mac: missing
+    mac: done
     ios: done
     gateway: "GET /api/v1/meetings/v1/people/:pid"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
+    mac_notes: "a speaker's name in the transcript: the steps while it is being changed, Who Is…? when unnamed, their page when named (shared with the iPhone)"
   - id: people.voices.name_speaker
     title: "Name an unnamed speaker: suggestions, the transcript's guess, pick or create a person, It's me"
     android: done
@@ -796,20 +796,19 @@ features:
   - id: people.voices.match_speakers
     title: "Match the speakers from the transcript"
     android: done
-    mac: missing
+    mac: done
     ios: done
     ios_notes: "People on the meeting page and its More menu"
     gateway: "POST /api/v1/meetings/v1/recordings/:job_id/speakers/match"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
+    mac_notes: "People on the meeting page: Match Speakers from the Transcript (the iPhone's button, shared)"
   - id: people.voices.hear
     title: "Hear the voice in the naming sheet"
     android: done
-    mac: partial
+    mac: done
     ios: done
     ios_notes: "a voice's sample (m4a) from its row and from the naming sheet"
     gateway: "GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample, GET /api/v1/meetings/v1/voices/:pid/sample"
-    mac_notes: "the People tab's row plays it; the naming sheet doesn't"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
+    mac_notes: "Hear Them in the naming sheet (a meeting's speaker, Voices to Name, a person's voice), and the rows of People and Voices to Name"
   - id: people.voices.skip
     title: "Skip a voice"
     android: done
@@ -848,59 +847,59 @@ features:
   - id: people.voices.person_name
     title: "Person page: \"Name this voice\" / \"This voice is someone else…\""
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/meetings/v1/voices/:pid/name"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
+    ios_notes: "the person page's Voice: Name This Voice… / This Voice Is Someone Else… (the speaker picker, for the voice in all its meetings)"
+    mac_notes: "the person page's Voice: Name This Voice… / This Voice Is Someone Else… (the speaker picker, for the voice in all its meetings)"
   - id: people.voices.samples
     title: "Person page: the voice's samples (Listen, open the meeting)"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "GET /api/v1/meetings/v1/voices/:pid"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
+    ios_notes: "the person page's Voice (shared PersonVoiceSection): the whole voice to hear, then what it is built from, each recording to hear and to open"
+    mac_notes: "the person page's Voice (shared PersonVoiceSection): the whole voice to hear, then what it is built from, each recording to hear and to open"
   - id: people.voices.sample_not
     title: "A sample: \"Not X\""
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/meetings/v1/voices/:pid/samples/:source/not"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
+    ios_notes: "a recording's menu on the person page's Voice: Not <name>, asked first, then followed with its steps"
+    mac_notes: "a recording's menu on the person page's Voice: Not <name>, asked first, then followed with its steps"
   - id: people.voices.sample_split
     title: "A sample: split it off as a new voice"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/meetings/v1/voices/split"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
+    ios_notes: "a recording's menu on the person page's Voice: Split Off as a New Voice, asked first, then followed with its steps"
+    mac_notes: "a recording's menu on the person page's Voice: Split Off as a New Voice, asked first, then followed with its steps"
   - id: people.voices.sample_move
     title: "A sample: move it to another voice"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/meetings/v1/voices/split"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
+    ios_notes: "a recording's menu on the person page's Voice: Move to Another Voice… (split off, then joined into the voice picked)"
+    mac_notes: "a recording's menu on the person page's Voice: Move to Another Voice… (split off, then joined into the voice picked)"
   - id: people.voices.merge
     title: "\"Same voice as…\": merge with a picked voice"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/meetings/v1/voices/:pid/merge"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
+    ios_notes: "the person page's Voice: Same Voice As… (alike voices first, then everyone named; confirmed), then the voice that remains"
+    mac_notes: "the person page's Voice: Same Voice As… (alike voices first, then everyone named; confirmed), then the voice that remains"
   - id: people.voices.not_same
     title: "\"Not the same as…\" a picked voice"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/meetings/v1/voices/:pid/not"
-    mac_deferred: "jagajaga/suslik-mac#37 Mac: speakers and voices"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
+    ios_notes: "the person page's Voice: Not the Same As… a voice picked (confirmed)"
+    mac_notes: "the person page's Voice: Not the Same As… a voice picked (confirmed)"
   - id: graphs
     title: "Graphs section: your circles, a person's ties, how you know someone, meetings with their people and topics, who is fading or new"
     android: done

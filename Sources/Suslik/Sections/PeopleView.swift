@@ -70,12 +70,16 @@ struct PersonPage: View {
   @State private var error: String?
   @State private var refreshing = false
   @State private var editing = false
+  /// Their voice: what it is built from and its fixes. feature: people.voices.samples
+  @State private var voice: PersonVoiceModel?
   /// How fresh the page is (what this Mac kept shows first). feature: offline.cache
   private var fresh: Freshness { sections.personFresh }
 
   private var entry: PersonEntry? { sections.people.first { $0.id == id } }
   private var name: String { card?.name ?? dossier?.name ?? entry?.name ?? "" }
   private var pid: String { card?.registryId ?? id }
+  /// Their voice in Meeting Sync: the card's, or the page's own id when it is a voice.
+  private var voiceId: String? { card?.voices.first ?? (id.hasPrefix("p_") ? nil : id) }
 
   /// Namings of their voices, or naming someone as them, while Meeting Sync works and once it is done.
   /// feature: meetings.voice_naming_progress
@@ -109,6 +113,8 @@ struct PersonPage: View {
     }
     .task(id: id) { await load() }
     .task(id: "\(id)-\(sections.personTab.rawValue)") { await loadTab() }
+    .task(id: voiceId) { await loadVoice() }
+    .personVoiceSheets(voice, name: name)
     .namingProgress(sections)
     // A naming finished: their voices and meetings again (the summary stays as it is).
     .onChange(of: sections.naming.revision) { _, _ in
@@ -251,6 +257,8 @@ struct PersonPage: View {
         }
         .frame(maxWidth: .infinity).padding(.top, 24)
       }
+      // feature: people.voices.samples
+      if let voice { PersonVoiceSection(model: voice, name: name, registered: card?.registryId != nil) }
     }
   }
 
@@ -339,6 +347,16 @@ struct PersonPage: View {
     }
     // Still being written: asked again while the server is there.
     if fresh.state == .fresh, dossier?.status == "building" || dossier == nil { await loadDossier(refresh: false) }
+  }
+
+  /// Their voice (its samples), followed through the Mac's naming activity and progress sheet.
+  private func loadVoice() async {
+    guard let v = voiceId else { voice = nil; return }
+    let m = PersonVoiceModel(voice: v, naming: sections.naming, backend: sections.backend,
+                             open: { NotificationCenter.default.post(name: .suslikShow, object: $0) },
+                             showSteps: { [sections] in sections.namingSheet = NamingSheetTarget(id: $0) })
+    voice = m
+    await m.load()
   }
 
   /// The dossier, asked again while the gateway is still writing it (every 4 s, as the phone does).

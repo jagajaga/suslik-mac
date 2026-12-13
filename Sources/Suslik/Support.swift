@@ -118,6 +118,20 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures voices` (feature: people.voices.samples): Marcus's page scrolled to his voice (what it is built
+      // from, each sample's menu, Same Voice As…), at the run's size and at 900x640.
+      if LaunchOptions.current.captures == "voices" {
+        for s in [size, CGSize(width: 900, height: 640)] {
+          w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+          NotificationCenter.default.post(name: .suslikShow, object: "person:v_marcus")
+          try? await Task.sleep(nanoseconds: 3_000_000_000)
+          scrollDetail(w, by: 2_000)
+          try? await Task.sleep(nanoseconds: 800_000_000)
+          await capture(to: "\(dir)/28-person-voice-\(Int(s.width)).png")
+        }
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures counts`: pages that say a count, in the catalog's words ("1 meeting" under a person's note).
       if LaunchOptions.current.captures == "counts" {
         for (target, name) in [("note:People/Marcus Fairweather.md", "80-note-person"), ("map:rec_coffee", "81-map")] {
@@ -887,7 +901,9 @@ enum Screenshots {
       log("scroll: no scroll view"); return
     }
     let clip = s.contentView
-    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + (clip.isFlipped ? points : -points)))
+    // Never past the page's end (a long scroll stops at its last row, as a wheel does).
+    let to = NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + (clip.isFlipped ? points : -points))
+    clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: to, size: clip.bounds.size)).origin)
     s.reflectScrolledClipView(clip)
     log("scrolled \(s.className) at \(Int(s.convert(s.bounds, to: nil).minX)) by \(Int(points))")
   }

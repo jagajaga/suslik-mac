@@ -165,14 +165,9 @@ struct MeetingScreen: View {
       // feature: people.voices.match_speakers
       if d.speakers.contains(where: \.unnamed) {
         Section {
-          Button { match() } label: {
-            Label(matching ? String(localized: "Matching Speakers…") : String(localized: "Match Speakers from the Transcript"),
-                  systemImage: "text.magnifyingglass")
-          }
-          .disabled(matching || d.matching)
-          .accessibilityIdentifier("meeting.match")
+          MatchSpeakersButton(matching: matching, disabled: d.matching) { match() }
         } footer: {
-          Text("Suslik reads the transcript again for names and introductions, and suggests who the unnamed voices are.")
+          Text(MatchSpeakersButton.explanation)
         }
       }
     }
@@ -315,10 +310,12 @@ struct MeetingScreen: View {
   /// A speaker's name tapped (in the transcript or People): the steps while Meeting Sync is still changing them, who
   /// they are when nobody said (the picker), their page when they are someone.
   private func tapped(_ n: Int, in d: MeetingDetail) {
-    guard let s = d.speakers.first(where: { $0.speaker == n }) else { return }
-    if let j = naming.activity.job(recording: d.id, speaker: n, voice: s.voice), j.isRunning { naming.sheet = NamingSheetTarget(id: j.id); return }
-    if !s.owner, !s.unnamed, let p = s.person { person = PersonRoute(id: p, name: s.label); return }
-    changing = s
+    switch naming.activity.tap(n, in: d) {
+    case .progress(let job)?: naming.sheet = NamingSheetTarget(id: job)
+    case .person(let p, let name)?: person = PersonRoute(id: p, name: name)
+    case .name?: changing = d.speakers.first { $0.speaker == n }
+    case nil: break
+    }
   }
 
   /// The speaker picker (shared with the Mac): this speaker of this meeting only. feature: meetings.speaker_change
@@ -353,12 +350,10 @@ struct MeetingScreen: View {
     tab = .people
     Task {
       defer { matching = false }
-      do {
-        let n = try await store.backend.matchSpeakers(recording.id)
-        await reload()
-        if n == 0 { notice = String(localized: "No one to match from the transcript.") }
-        await follow()
-      } catch { notice = PlainReason.of(error) }
+      let said = await store.backend.matchSpeakersNotice(recording.id)
+      await reload()
+      notice = said
+      await follow()
     }
   }
 
