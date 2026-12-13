@@ -142,7 +142,7 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 **Settings**
 - ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `connect.setup` the first run's Connect Your Sources after a sign-in or pairing, once per server (the Mac's sheet) · ✅ `settings.devices` list, sign a device out, and Connect a Device (a code and its QR, `auth.pair`) · ◐ `auth.passkeys` list and remove (adding one is Android's)
 - ◐ `connect.google`, `connect.whatsapp`, `connect.telegram`, `connect.bot`, `connect.modules`: the Mac's sheets, shared; not yet tried on a phone against the server (Google's loopback sign-in needs the app in front while Safari is)
-- ◐ `settings` (account, server, Connections, Devices, version, sign out)
+- ✅ `settings` (one list: account, server, Chats, Notifications, Appearance, Read Aloud, Connections, Secrets, Backups, Devices, Passkeys, Storage, Diagnostics, Updates, version, sign out) · ✅ `settings.read_aloud` (the Mac's page, shared: ElevenLabs voices to hear, or the iPhone's own voice)
 - ✅ `settings.notifications` (allowed, the server's push, the system's settings) · ✅ `settings.appearance` (light, dark, automatic) · ✅ `settings.storage` (cache, Clear Cache) · ✅ `settings.diagnostics` (sent by itself, Send Now) · ✅ `settings.telegram_mirror` (Settings ▸ Chats): the Mac's pages, shared in SuslikUI's SettingsSections · ☐ `settings.secrets` and `secrets.*` (the shared device key, `MacKey`, works on iPhone; the pages are not moved yet)
 
 **System**

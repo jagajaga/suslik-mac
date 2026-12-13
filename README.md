@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 107 | 22 | 40 | 14 |
+| iPhone | 109 | 21 | 39 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 62 gaps**, each with its issue:
+**iPhone: 60 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
@@ -255,7 +255,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `people.voices.sample_not` missing (jagajaga/suslik-mac#32)
 - `people.voices.sample_split` missing (jagajaga/suslik-mac#32)
 - `people.voices.samples` missing (jagajaga/suslik-mac#32)
-- `settings.read_aloud` missing (jagajaga/suslik-mac#34)
 - `share_in` missing (jagajaga/suslik-mac#36)
 - `skills` missing (jagajaga/suslik-mac#33)
 - `chat.background_work` partial (jagajaga/suslik-mac#29)
@@ -279,7 +278,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `files.sort_search` partial (jagajaga/suslik-mac#36)
 - `graphs` partial (jagajaga/suslik-mac#33)
 - `graphs.debug` partial (jagajaga/suslik-mac#33)
-- `settings` partial (jagajaga/suslik-mac#34)
 
 App-specific on purpose (not gaps):
 

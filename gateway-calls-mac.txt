@@ -181,8 +181,8 @@ POST /api/v1/tidy/hints/:chatId/dismiss                       # Sources/SuslikKi
 POST /api/v1/tidy/jobs/:id/dismiss                            # Sources/SuslikKit/Gateway.swift:589 <- Tidy.swift:846 <- Sources/SuslikUI/TidyViews.swift:265, :345
 POST /api/v1/tidy/jobs/:id/retry                              # Sources/SuslikKit/Gateway.swift:585 <- Tidy.swift:830 <- Sources/SuslikUI/TidyViews.swift:304
 POST /api/v1/tts                                              # Sources/SuslikKit/GatewayAccount.swift:32 <- Sources/SuslikUI/ReadAloud.swift:57
-POST /api/v1/tts/preview                                      # Sources/SuslikKit/GatewayAccount.swift:26 <- Sources/Suslik/SettingsView.swift:656
-GET /api/v1/tts/voices                                        # Sources/SuslikKit/GatewayAccount.swift:23 <- Sources/Suslik/SettingsView.swift:657, :667
+POST /api/v1/tts/preview                                      # Sources/SuslikKit/GatewayAccount.swift:26 <- Sources/SuslikUI/ReadAloudSettings.swift pick
+GET /api/v1/tts/voices                                        # Sources/SuslikKit/GatewayAccount.swift:23 <- Sources/SuslikUI/ReadAloudSettings.swift pick, load
 GET /api/v1/updates                                           # Sources/SuslikKit/GatewayAccount.swift:69 <- Sources/Suslik/Updates.swift:300, Sources/SuslikUI/UpdatesSettings.swift:108
 PUT /api/v1/updates/channel                                   # Sources/SuslikKit/GatewayAccount.swift:81 <- Sources/SuslikUI/UpdatesSettings.swift:409
 POST /api/v1/updates/local/:id                                # Sources/SuslikKit/GatewayAccount.swift:76 <- Sources/SuslikUI/UpdatesSettings.swift:578

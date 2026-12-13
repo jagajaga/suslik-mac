@@ -978,11 +978,10 @@ features:
     title: "Settings: account, server, sign out, one place for the rest"
     android: done
     mac: done
-    ios: partial
+    ios: done
     gateway: "GET /api/v1/settings, PATCH /api/v1/settings"
     mac_notes: "Settings window with tabs"
-    ios_notes: "account, server, Connections, Devices, Updates, version, sign out"
-    ios_deferred: "jagajaga/suslik-mac#34 iPhone: Settings"
+    ios_notes: "one list: account, server, Chats, Notifications, Appearance, Read Aloud, Connections, Secrets, Backups, Devices, Passkeys, Storage, Diagnostics, Updates, version, sign out"
   - id: settings.devices
     title: "Signed-in devices; sign a device out"
     android: done
@@ -1027,9 +1026,8 @@ features:
     title: "Read-aloud voices and a preview"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/tts/voices, POST /api/v1/tts/preview"
-    ios_deferred: "jagajaga/suslik-mac#34 iPhone: Settings"
   - id: settings.secrets
     title: "Secrets vault (cards, passwords) entered on the device"
     android: done

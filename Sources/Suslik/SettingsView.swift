@@ -47,7 +47,7 @@ struct SettingsView: View {
         Tab("Notifications", systemImage: "bell.badge", value: SettingsTab.notifications) { NotificationSettings().page(360) }
       }
       Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: SettingsTab.devices) { DevicesSettings(model: model).page(360) }
-      Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettings(model: model).page(520) }
+      Tab("Read Aloud", systemImage: "speaker.wave.2", value: SettingsTab.readAloud) { ReadAloudSettingsTab(model: model).page(520) }
       Tab("Storage", systemImage: "internaldrive", value: SettingsTab.storage) { StorageSettings(autoDownload: true).page(300) }
       // (A tab builder takes ten pieces at most: the server's two owner-only tabs are one.)
       Group {
@@ -330,141 +330,15 @@ private struct DevicesSettings: View {
 
 // MARK: Read Aloud
 
-/// Plays voice samples: one at a time, the row that plays shows it.
-@MainActor @Observable
-final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
-  static let shared = SamplePlayer()
-  private(set) var playing: String?
-  private(set) var loading: String?
-  @ObservationIgnored private var player: AVAudioPlayer?
-  @ObservationIgnored private let speech = AVSpeechSynthesizer()
-
-  func play(_ id: String, data: () async throws -> Data) async throws {
-    stop()
-    loading = id
-    defer { if loading == id { loading = nil } }
-    let d = try await data()
-    let p = try AVAudioPlayer(data: d)
-    p.delegate = self
-    player = p
-    playing = id
-    p.play()
-  }
-
-  func speak(_ text: String) {
-    stop()
-    let u = AVSpeechUtterance(string: text)
-    if let v = AVSpeechSynthesisVoice(language: nil) { u.voice = v }
-    speech.speak(u)
-  }
-
-  func stop() {
-    player?.stop(); player = nil; playing = nil
-    if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
-  }
-
-  nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-    Task { @MainActor in SamplePlayer.shared.playing = nil }
-  }
-}
-
 // feature: chat.read_aloud, settings.read_aloud
-private struct ReadAloudSettings: View {
+/// Settings ▸ Read Aloud: the shared page (SuslikUI's ReadAloudSettings, as the iPhone shows it).
+private struct ReadAloudSettingsTab: View {
   @Bindable var model: AppModel
-  @Bindable private var prefs = Prefs.shared
-  @State private var player = SamplePlayer.shared
-  @State private var info: TTSInfo?
-  @State private var loading = true
-  @State private var error: String?
-
   var body: some View {
     Form {
-      Section {
-        Picker("Voice", selection: $prefs.readAloud.engine) {
-          Text("ElevenLabs").tag(TTSEngine.elevenLabs)
-          Text("System voice").tag(TTSEngine.system)
-        }
-        .pickerStyle(.radioGroup)
-      } footer: {
-        Text("ElevenLabs reads answers in a natural voice, Russian and English alike, through your server. Without a connection, or if it fails, the Mac's own voice reads instead.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      if prefs.readAloud.engine == .elevenLabs {
-        Section {
-          if let info, !info.voices.isEmpty {
-            ForEach(info.voices) { v in voiceRow(v, chosen: prefs.readAloud.voice(in: info) == v.id) }
-          }
-          LoadState(loading: loading && info == nil, error: error) { await load() }
-        } header: {
-          Text("ElevenLabs voice")
-        } footer: {
-          if let info, info.limits.perDay > 0 {
-            VStack(alignment: .leading, spacing: 4) {
-              Text("Click a voice to hear it.").font(.caption).foregroundStyle(.secondary)
-              ProgressView(value: info.usedFraction)
-              Text("Today: \(info.usedToday.formatted()) of \(info.limits.perDay.formatted()) characters")
-                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-          }
-        }
-      } else {
-        Section {
-          HStack {
-            Button("Hear a Sample") { player.speak(String(localized: "This is how I read answers aloud.")) }
-            Spacer()
-            Button("Spoken Content Settings…") {
-              if let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent") { Platform.open(url) }
-            }
-          }
-        } footer: {
-          Text("The voice, its speed and language are set in System Settings ▸ Accessibility ▸ Spoken Content.")
-            .font(.caption).foregroundStyle(.secondary)
-        }
-      }
+      if let store = model.store { ReadAloudSettings(backend: store.backend).id(store.session.token) }
+      else { Text("Not signed in.").foregroundStyle(.secondary) }
     }
-    .task(id: model.store?.session.token) { await load() }
-    .onDisappear { player.stop() }
-  }
-
-  private func voiceRow(_ v: TTSInfo.Voice, chosen: Bool) -> some View {
-    Button { pick(v) } label: {
-      HStack(spacing: 10) {
-        Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-          .font(.title3).foregroundStyle(chosen ? Color.accentColor : .secondary)
-        VStack(alignment: .leading, spacing: 1) {
-          Text(v.name)
-          Text(v.description).font(.caption).foregroundStyle(.secondary)
-        }
-        Spacer()
-        if player.loading == v.id { ProgressView().controlSize(.small) }
-        else { Image(systemName: player.playing == v.id ? "speaker.wave.2.fill" : "speaker.wave.2").foregroundStyle(.secondary) }
-      }
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(chosen ? .isSelected : [])
-  }
-
-  private func pick(_ v: TTSInfo.Voice) {
-    prefs.readAloud.voiceId = v.id
-    prefs.readAloud.voiceName = v.name
-    guard let backend = model.store?.backend else { return }
-    if player.playing == v.id { player.stop(); return }
-    Task {
-      do {
-        try await player.play(v.id) { try await backend.ttsPreview(voice: v.id) }
-        if let i = try? await backend.ttsInfo() { info = i }  // today's count went up
-      } catch { self.error = message(error) }
-    }
-  }
-
-  private func load() async {
-    guard let backend = model.store?.backend else { return }
-    loading = true
-    error = nil
-    defer { loading = false }
-    do { info = try await backend.ttsInfo(); error = nil }
-    catch { self.error = String(localized: "ElevenLabs is not available: \(message(error))") }
   }
 }
 

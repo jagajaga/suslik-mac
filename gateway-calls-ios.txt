@@ -166,6 +166,8 @@ POST /api/v1/tidy/hints/:chatId/dismiss              # ChatScreen.swift:70 -> Ch
 POST /api/v1/tidy/jobs/:id/dismiss                   # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:265)
 POST /api/v1/tidy/jobs/:id/retry                     # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:304)
 POST /api/v1/tts                                     # ChatScreen.swift:405/450 ReadAloud -> Sources/SuslikUI/ReadAloud.swift:57 (GatewayAccount.swift:32)
+POST /api/v1/tts/preview                             # SettingsScreen.swift (Read Aloud) -> Sources/SuslikUI/ReadAloudSettings.swift pick (GatewayAccount.swift:26)
+GET /api/v1/tts/voices                               # SettingsScreen.swift (Read Aloud) -> Sources/SuslikUI/ReadAloudSettings.swift load (GatewayAccount.swift:23)
 GET /api/v1/updates                                  # SettingsScreen.swift:98 -> UpdatesSettings (UpdatesSettings.swift:108)
 PUT /api/v1/updates/channel                          # SettingsScreen.swift:98 -> UpdatesSettings -> UpdateChannelRow (UpdatesSettings.swift:409)
 POST /api/v1/updates/local/:id                       # SettingsScreen.swift:98 -> UpdatesSettings -> LocalChangesRows (UpdatesSettings.swift:578)

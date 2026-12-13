@@ -81,6 +81,7 @@ struct PhoneRoot: View {
     case "settings-appearance": .appearance
     case "settings-storage": .storage
     case "settings-diagnostics": .diagnostics
+    case "settings-read-aloud": .readAloud
     default: nil
     }
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
