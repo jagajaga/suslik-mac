@@ -22,10 +22,13 @@ struct PhoneRoot: View {
   @State private var chatPath: [Int64] = []
   @State private var menu: Bool
   @State private var menuPath = NavigationPath()
+  /// The Inbox (SuslikKit's InboxModel, as the Mac's): its list, the item pages and the menu's count. feature: inbox
+  @State private var inbox: InboxModel
 
   init(model: PhoneModel, store: Store) {
     self.model = model
     self.store = store
+    _inbox = State(initialValue: InboxModel(store: store))
     let screen = PhoneLaunch.current.screen ?? ""
     _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings : .chats)
     let connections = screen == "connections" || screen == "google-setup" || screen.hasPrefix("connections-module") || screen == "connections-phones"
@@ -61,6 +64,7 @@ struct PhoneRoot: View {
     // The captures' Settings ▸ Chats (feature: chats.auto_archive_level).
     let chatsSettings = screen == "settings-chats"
     let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+                           : screen.hasPrefix("inbox") ? "inbox"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
@@ -72,6 +76,11 @@ struct PhoneRoot: View {
     if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }
     // The captures' person page (feature: people.person).
     if screen == "person" { path.append(PersonRoute.demo) }
+    // The captures' Inbox (feature: inbox.open, inbox.reply, connect.proposals): "inbox" the list, "inbox-item" an item
+    // with its buttons and Reply, "inbox-proposal" an add-on the assistant proposed, "inbox-approve" its Review and
+    // Approve pressed (the approval sheet over Settings ▸ Connections).
+    if screen == "inbox-item" { path.append(InboxItemRoute(id: "n_standup")) }
+    if screen == "inbox-proposal" || screen == "inbox-approve" { path.append(InboxItemRoute(id: DemoSections.proposalItem)) }
     // The captures' Memory ▸ Details and a review (feature: memory.page): "memory-details", "memory-review-<kind>".
     if screen == "memory-details" { path.append(MemoryRoute.details) }
     if screen.hasPrefix("memory-review-") { path.append(MemoryRoute.review(String(screen.dropFirst("memory-review-".count)))) }
@@ -101,7 +110,7 @@ struct PhoneRoot: View {
       }
     }
     .sheet(isPresented: $menu) {
-      PhoneMenu(model: model, store: store, path: $menuPath) { menu = false }
+      PhoneMenu(model: model, store: store, inbox: inbox, path: $menuPath) { menu = false }
         .presentationDetents([.large])
     }
     // feature: deeplinks, notes
@@ -131,6 +140,15 @@ struct PhoneRoot: View {
       PhoneRoot.append(r, to: &p)
       menuPath = p; menu = true
     }
+    // suslik://inbox[/<id>] (feature: inbox.open, deeplinks): the Inbox, or that item's page.
+    .onChange(of: model.inboxRequest, initial: true) { _, r in
+      guard let r else { return }
+      model.inboxRequest = nil
+      var p = NavigationPath()
+      p.append(PhonePlace.inbox)
+      if let id = r.id { p.append(InboxItemRoute(id: id)) }
+      menuPath = p; menu = true
+    }
     // suslik://person/<id> (feature: people.person, deeplinks): their page in People.
     .onChange(of: model.personRequest, initial: true) { _, r in
       guard let r else { return }
@@ -145,6 +163,13 @@ struct PhoneRoot: View {
       model.chatRequest = nil; menu = false; tab = .chats; chatPath = [id]
     }
     .task {
+      // A new item the server announced: at the top of the Inbox, and counted in the menu (feature: inbox).
+      store.onInbox = { [inbox] id in Task { await inbox.arrived(id) } }
+      await inbox.load()
+      if PhoneLaunch.current.screen == "inbox-approve" {
+        try? await Task.sleep(for: .seconds(1.5))
+        Platform.open(URL(string: "suslik://connector-proposal/p00000000000000a1")!)
+      }
       // feature: connect.google_setup
       // The guided Google setup lives on Settings ▸ Connections (shared ConnectionsSettings, which shows it as a sheet):
       // whoever asks for it (Memory's Set Up Google…, Google's "Back to Suslik" link) gets that page in the menu.
@@ -261,6 +286,7 @@ struct PhoneRoot: View {
 struct PhoneMenu: View {
   let model: PhoneModel
   let store: Store
+  let inbox: InboxModel
   @Binding var path: NavigationPath
   let close: () -> Void
   private var feed: MemoryImportFeed { .shared }
@@ -298,6 +324,8 @@ struct PhoneMenu: View {
       .navigationDestination(for: NoteTarget.self) { t in NoteScreen(store: store, target: t) { path.append($0) } }
       // feature: people.person
       .navigationDestination(for: PersonRoute.self) { r in PersonScreen(store: store, route: r) }
+      // feature: inbox.open, inbox.reply
+      .navigationDestination(for: InboxItemRoute.self) { r in InboxItemScreen(inbox: inbox, id: r.id) { model.chatRequest = $0 } }
       // feature: memory.sources
       .navigationDestination(for: MemorySourceRoute.self) { r in
         MemorySourceScreen(store: store, id: r.id) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
@@ -318,7 +346,8 @@ struct PhoneMenu: View {
   }
 
   @ViewBuilder private func row(_ p: PhonePlace) -> some View {
-    let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge : 0
+    let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge
+      : p == .inbox ? inbox.unread : 0
     HStack {
       Label(p.title, systemImage: p.symbol)
       Spacer()
@@ -335,7 +364,7 @@ struct PhoneMenu: View {
         case .source(let s): path.append(s)
         }
       }, openChat: { id in model.chatRequest = id }) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
-    case .inbox: InboxScreen(store: store)
+    case .inbox: InboxScreen(inbox: inbox)
     case .favourites: FavouritesScreen(store: store)
     case .settings: SettingsScreen(model: model, store: store)
     case .notes: NotesScreen(store: store)

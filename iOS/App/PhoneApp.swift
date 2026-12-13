@@ -5,7 +5,7 @@ import SuslikUI
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
 /// <chats|chat|memory|settings|connections|connections-addons|connections-addon|connections-addon-failed|connections-addon-proposal|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
-/// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered>`
+/// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|inbox|inbox-item|inbox-proposal|inbox-approve>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import
 /// <state>` puts the demo's memory import in that state (MemoryImport.Demo).
 struct PhoneLaunch {
@@ -36,7 +36,7 @@ final class PhoneModel: SignInModel {
   var store: Store? {
     didSet {
       guard store?.instance != oldValue?.instance else { return }
-      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil
+      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil
     }
   }
   var signingIn = false
@@ -181,6 +181,8 @@ final class PhoneModel: SignInModel {
   var personRequest: PersonRoute?
   /// A Settings page a link opened (PhoneRoot shows it in the menu).
   var settingsRequest: SettingsRequest?
+  /// The Inbox, or one item, a link opened (PhoneRoot shows it in the menu).
+  var inboxRequest: InboxRequest?
 
   /// A suslik:// or https://…/pair link: opened from outside (the camera, Safari, Messages) or tapped in the app
   /// (Platform.open). A workspace file opens here in Quick Look (CSV as a table), downloaded once into the cache it
@@ -198,6 +200,8 @@ final class PhoneModel: SignInModel {
     case .chat(let id, _)?: chatRequest = id
     // feature: people.person
     case .person(let id)?: personRequest = PersonRoute(id: id)
+    // feature: inbox.open
+    case .inbox(let id)?: inboxRequest = InboxRequest(id: id)
     // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu
     // (feature: deeplinks). google-setup is handled above.
     case .settings(let page)? where page?.lowercased() != "google-setup": settingsRequest = SettingsRequest(page: page)
@@ -219,6 +223,9 @@ final class PhoneModel: SignInModel {
     }
   }
 }
+
+/// suslik://inbox[/<id>]: the Inbox, or one item in it.
+struct InboxRequest: Hashable { let id: String? }
 
 @main
 struct SuslikPhoneApp: App {

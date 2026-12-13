@@ -96,7 +96,7 @@ GET /api/v1/graphs/network                                    # Sources/SuslikKi
 GET /api/v1/graphs/path                                       # Sources/SuslikKit/Sections/Graphs.swift:1089 <- Sources/Suslik/Sections/GraphsModel.swift:157
 GET /api/v1/graphs/person/:id                                 # Sources/SuslikKit/Sections/Graphs.swift:1088 <- Sources/Suslik/Sections/GraphsModel.swift:153
 GET /api/v1/graphs/pulse                                      # Sources/SuslikKit/Sections/Graphs.swift:1139 <- Sources/Suslik/Sections/GraphsModel.swift:165
-GET /api/v1/inbox                                             # Sources/SuslikKit/Sections/SectionsBackend.swift:56 <- Sources/Suslik/Sections/SectionsModel.swift:148
+GET /api/v1/inbox                                             # Sources/SuslikKit/Sections/SectionsBackend.swift:56 <- InboxModel.swift <- Sources/Suslik/Sections/SectionsModel.swift
 GET /api/v1/inbox/:id                                         # Sources/SuslikKit/Sections/SectionsBackend.swift:58 <- Sources/Suslik/Sections/SectionsModel.swift:171, Sources/Suslik/Notifier.swift:160
 POST /api/v1/inbox/:id/action                                 # Sources/SuslikKit/Sections/SectionsBackend.swift:71 <- Sources/Suslik/Sections/SectionsModel.swift:252, Sources/Suslik/Notifier.swift:262
 POST /api/v1/inbox/:id/dismiss                                # Sources/SuslikKit/Sections/SectionsBackend.swift:60 <- Offline/ActionQueue.swift:68 <- Sources/Suslik/Sections/SectionsModel.swift:211

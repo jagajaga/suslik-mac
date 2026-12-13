@@ -276,9 +276,8 @@ features:
     title: "Select several Inbox notifications: mark read, dismiss; mark all as read"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/inbox/:id/read, POST /api/v1/inbox/:id/dismiss"
-    ios_deferred: "jagajaga/suslik-mac#30 iPhone: Inbox"
   - id: connect.proposals
     title: "Approve or reject a connector or add-on the bot proposes"
     android: done
@@ -653,19 +652,16 @@ features:
     title: "Open an Inbox item: its chat, meeting or page"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/inbox/:id/open, GET /api/v1/inbox/:id"
-    ios_notes: "tapping a row does nothing"
-    ios_deferred: "jagajaga/suslik-mac#30 iPhone: Inbox"
   - id: inbox.reply
     title: "Reply to an Inbox item, and press the bot's buttons on it"
     android: partial
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/inbox/:id/reply, POST /api/v1/inbox/:id/action"
     android_notes: "from the notification only, not in the Inbox screen"
     android_deferred: "jagajaga/suslik-android#24 Android: Inbox reply and buttons in the app"
-    ios_deferred: "jagajaga/suslik-mac#30 iPhone: Inbox"
   - id: meetings
     title: "Meetings list (recordings) with summaries"
     android: done
@@ -693,12 +689,10 @@ features:
     gateway: "GET /api/v1/meetings/v1/recordings/:job_id/detail, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample"
   - id: meetings.speaker_change
     title: "Change who a meeting's speaker is (Change… on a speaker in People, and on a line's speaker in the transcript): one of your people, you, a new name, or someone else / unknown, with a sample to hear; the meeting's transcript, summary attributions and talk time follow, swapping two speakers works, and no name becomes anyone's alias"
-    android: partial
+    android: done
     mac: done
     ios: done
     gateway: "POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample, GET /api/v1/meetings/v1/recordings/:job_id/audio, GET /api/v1/meetings/v1/voices/tasks/:tid"
-    android_notes: "a named speaker's options: Name this voice differently (the voice naming sheet) and Not <name>; no Change on the owner's row, no someone else / unknown"
-    android_deferred: "jagajaga/suslik-android#28 Android: change a meeting's speaker"
   - id: meetings.notes
     title: "The meeting's notes"
     android: done

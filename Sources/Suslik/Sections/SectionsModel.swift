@@ -70,7 +70,10 @@ final class Sections {
     self.store = store
     self.requests = requests
     // feature: offline.cache
-    for f in [inboxFresh, meetingsFresh, peopleFresh, notesFresh, recordingFresh, personFresh, noteFresh] { f.keeps = store.backend.keepsAnswers }
+    let inbox = InboxModel(store: store, fresh: Sections.freshness())
+    inbox.refused = { NSSound.beep() }
+    inboxModel = inbox
+    for f in [meetingsFresh, peopleFresh, notesFresh, recordingFresh, personFresh, noteFresh] { f.keeps = store.backend.keepsAnswers }
     naming = NamingActivity(backend: store.backend, defaults: LaunchOptions.current.demo ? nil : .standard)
     graphs = GraphsModel(store: store, defaults: LaunchOptions.current.demo ? nil : .standard)
     uploads = MeetingUploads { [weak store] in store?.backend }
@@ -99,11 +102,16 @@ final class Sections {
 
   // MARK: inbox
 
-  var inbox: [InboxItem] = []
+  /// The Inbox, as the iPhone holds it too (SuslikKit's InboxModel). feature: inbox
+  let inboxModel: InboxModel
+  var inbox: [InboxItem] {
+    get { inboxModel.items }
+    set { inboxModel.items = newValue }
+  }
   var inboxError: String?
   // feature: offline.cache, cache.offline
   /// How fresh each list is (the one indicator; what this Mac kept shows first).
-  let inboxFresh = Sections.freshness()
+  var inboxFresh: Freshness { inboxModel.fresh }
   let meetingsFresh = Sections.freshness()
   let peopleFresh = Sections.freshness()
   let notesFresh = Sections.freshness()
@@ -129,11 +137,10 @@ final class Sections {
   /// Every notification selected (⌘-click, ⇧-click, ⌘A); `inboxSelection` is the one clicked last.
   /// feature: inbox.multiselect
   var inboxChosen: Set<String> = []
-  var inboxUnread: Int { inbox.filter { !$0.read }.count }
+  var inboxUnread: Int { inboxModel.unread }
 
   func loadInbox() async {
-    let backend = backend
-    await inboxFresh.load({ try await backend.inbox() }) { [weak self] in self?.inbox = self?.withWaiting($0) ?? $0 }
+    await inboxModel.load()
     inboxError = inboxFresh.problem.map(Sections.message)
   }
 
@@ -148,64 +155,35 @@ final class Sections {
   }
 
   /// [list] with the reads and dismissals still waiting for the server made (they show done).
-  func withWaiting(_ list: [InboxItem]) -> [InboxItem] {
-    let waiting = store.actions.pending
-    let gone = Set(waiting.compactMap { if case .inboxDismiss(let id) = $0.kind { id } else { nil } })
-    let read = Set(waiting.compactMap { if case .inboxRead(let id) = $0.kind { id } else { nil } })
-    return list.filter { !gone.contains($0.id) }.map { var i = $0; if read.contains(i.id) { i.read = true }; return i }
-  }
+  func withWaiting(_ list: [InboxItem]) -> [InboxItem] { inboxModel.withWaiting(list) }
 
-  func inboxArrived(_ id: String) async {
-    guard let item = try? await backend.inboxItem(id) else { return }
-    inbox.removeAll { $0.id == id }
-    inbox.insert(item, at: 0)
-  }
+  func inboxArrived(_ id: String) async { await inboxModel.arrived(id) }
 
-  func markRead(_ id: String) {
-    guard let i = inbox.firstIndex(where: { $0.id == id }), !inbox[i].read else { return }
-    inbox[i].read = true
-    // Offline it waits and goes out when the server is back (feature: offline.cache); refused, it is unread again.
-    Task {
-      if !(await store.perform(.inboxRead(id: id))), let j = inbox.firstIndex(where: { $0.id == id }) { inbox[j].read = false; NSSound.beep() }
-    }
-  }
+  func markRead(_ id: String) { inboxModel.markRead(id) }
 
   // feature: inbox.multiselect
   /// Several notifications read at once (a selection, or Mark All as Read): shown read now, and each one the server
   /// refuses is unread again.
-  func markRead(_ ids: Set<String>) async {
-    let unread = inbox.filter { ids.contains($0.id) && !$0.read }.map(\.id)
-    guard !unread.isEmpty else { return }
-    for i in inbox.indices where unread.contains(inbox[i].id) { inbox[i].read = true }
-    // Each waits offline and goes out when the server is back (feature: offline.cache); only refusals come back.
-    var failed: Set<String> = []
-    for id in unread where !(await store.perform(.inboxRead(id: id))) { failed.insert(id) }
-    guard !failed.isEmpty else { return }
-    for i in inbox.indices where failed.contains(inbox[i].id) { inbox[i].read = false }
-    NSSound.beep()
-  }
+  func markRead(_ ids: Set<String>) async { await inboxModel.markRead(ids) }
 
-  func markAllRead() async { await markRead(Set(inbox.map(\.id))) }
+  func markAllRead() async { await inboxModel.markAllRead() }
 
   func dismiss(_ ids: Set<String>) {
     // As in Mail: the selection moves to the next item.
     let first = inbox.firstIndex { ids.contains($0.id) }
-    inbox.removeAll { ids.contains($0.id) }
+    inboxModel.dismiss(ids)
     if let s = inboxSelection, ids.contains(s) {
       inboxSelection = first.flatMap { inbox.indices.contains($0) ? inbox[$0].id : inbox.last?.id }
     }
     inboxChosen = inboxSelection.map { [$0] } ?? []
-    // Offline they wait and go out when the server is back; a refusal brings the Inbox back (onActionRefused).
-    for id in ids { Task { if !(await store.perform(.inboxDismiss(id: id))) { await loadInbox() } } }
   }
 
   /// Opens what an item leads to: its link (in the app, or the browser), or the chat it starts. Its answer comes
   /// later: if he typed or clicked in the window meanwhile, it is offered, not opened (feature: deeplinks).
   func open(_ item: InboxItem) async {
     let click = requests.click(from: store, inWindow: true)
-    markRead(item.id)
     do {
-      switch try await backend.inboxOpen(item.id) {
+      switch try await inboxModel.open(item) {
       case .target(let t):
         guard let click else { return }
         requests.answer(click, link: t, title: Sections.linkTitle(t, item.title), target: Sections.inAppTarget(t)) { Sections.follow(t) }
@@ -227,9 +205,8 @@ final class Sections {
   func reply(_ item: InboxItem, text: String) async -> Bool {
     let click = requests.click(from: store, inWindow: true)
     do {
-      let m = try await backend.inboxReply(item.id, text: text)
-      markRead(item.id)
-      if let click { await showChat(m.chatId, click: click) }
+      let chat = try await inboxModel.reply(item, text: text)
+      if let click { await showChat(chat, click: click) }
       return true
     } catch { inboxError = Sections.message(error); return false }
   }
@@ -237,9 +214,8 @@ final class Sections {
   func act(_ item: InboxItem, _ action: InboxItem.Action) async {
     let click = requests.click(from: store, inWindow: true)
     do {
-      let m = try await backend.inboxAction(item.id, action: action.id)
-      markRead(item.id)
-      if let click { await showChat(m.chatId, click: click) }
+      let chat = try await inboxModel.act(item, action)
+      if let click { await showChat(chat, click: click) }
     } catch { inboxError = Sections.message(error); NSSound.beep() }
   }
 

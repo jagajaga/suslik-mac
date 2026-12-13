@@ -167,12 +167,12 @@ import Testing
   @Test func demoInboxRoundTrip() async throws {
     let demo = DemoBackend(wordDelay: 0)
     let items = try await demo.inbox()
-    #expect(items.count == 5 && items.contains { !$0.read })
+    #expect(items.count == 6 && items.contains { !$0.read })
     #expect(try await demo.inboxOpen("n_standup") == .target("suslik://meeting/rec_coffee"))
     guard case .chat(let chatId) = try await demo.inboxOpen("n_mail") else { Issue.record("no chat"); return }
     #expect(try await demo.chats().contains { $0.id == chatId })
     try await demo.inboxDismiss("n_backup")
-    #expect(try await demo.inbox().count == 4)
+    #expect(try await demo.inbox().count == 5)
     let m = try await demo.inboxAction("n_mail", action: "draft")
     #expect(m.chatId == chatId && m.text == "[action: Draft Replies]")
   }

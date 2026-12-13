@@ -3,6 +3,8 @@ import Foundation
 /// The demo's answers for the sections' routes, in the server's own JSON (so the app's parsing runs as it does against
 /// the real gateway and Meeting Sync): an inbox, meetings with transcripts, people and voices, a small vault, skills.
 public actor DemoSections {
+  /// The Inbox item that asks him to approve the demo's add-on proposal.
+  public static let proposalItem = "n_addon"
   private let now: Date
   private var inbox: [[String: Any]]
   private var dismissed: Set<String> = []
@@ -29,6 +31,10 @@ public actor DemoSections {
       ["id": "n_mail", "title": "3 emails need an answer", "body": "Jan asks about item 1; Person A wants a call next week; the letting agent needs a signed form.",
        "kind": "email", "priority": "normal", "actions": [["id": "draft", "label": "Draft Replies"], ["id": "later", "label": "Later"]],
        "createdAt": t - 7_200, "read": false],
+      // An add-on the assistant made, waiting for his approval, as the server words it (its sheet: DemoConnectMore).
+      ["id": DemoSections.proposalItem, "title": "Approve the Garmin week add-on?",
+       "body": "The assistant made an add-on for you. Open it to see exactly what it reads, what it writes where, when it runs, what it can reach, and how its trial went.",
+       "kind": "security", "priority": "normal", "target": "suslik://connector-proposal/p00000000000000a1", "actions": [], "createdAt": t - 10_800, "read": false],
       ["id": "n_birthday", "title": "Marcus's birthday is tomorrow", "body": "Last year you sent him a book.",
        "kind": "birthday", "priority": "normal", "target": "suslik://person/p_marcus", "actions": [], "createdAt": t - 90_000, "read": true],
       ["id": "n_backup", "title": "Nightly backup finished", "body": "142 MB · 3 new notes · 2 recordings", "kind": "backup", "priority": "normal",

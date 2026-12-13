@@ -71,9 +71,13 @@ GET /api/v1/graphs/health                            # MemoryScreen.swift:111, M
 GET /api/v1/graphs/issues                            # MemoryScreen.swift:114; MemoryScreen.swift:174 -> MemoryReviewView (MemoryReview.swift:41)
 GET /api/v1/graphs/network                           # GraphsScreen.swift:140
 GET /api/v1/graphs/pulse                             # GraphsScreen.swift:141
-GET /api/v1/inbox                                    # PlacesScreens.swift:350 (InboxScreen)
-POST /api/v1/inbox/:id/dismiss                       # PlacesScreens.swift:333 (InboxScreen)
-POST /api/v1/inbox/:id/read                          # PlacesScreens.swift:330 (InboxScreen)
+GET /api/v1/inbox                                    # PhoneRoot.swift InboxModel.load (Sources/SuslikKit/Sections/InboxModel.swift) -> SectionsBackend.swift:56
+GET /api/v1/inbox/:id                                # PlacesScreens.swift InboxItemScreen (a linked item); PhoneRoot.swift store.onInbox -> InboxModel.arrived
+POST /api/v1/inbox/:id/action                        # PlacesScreens.swift InboxItemScreen -> InboxModel.act
+POST /api/v1/inbox/:id/dismiss                       # PlacesScreens.swift InboxScreen -> InboxModel.dismiss -> ActionQueue.swift:68
+POST /api/v1/inbox/:id/open                          # PlacesScreens.swift InboxItemScreen -> InboxModel.open
+POST /api/v1/inbox/:id/read                          # PlacesScreens.swift InboxScreen/InboxItemScreen -> InboxModel.markRead -> ActionQueue.swift:67
+POST /api/v1/inbox/:id/reply                         # PlacesScreens.swift InboxItemScreen -> InboxModel.reply
 GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport (Sources/SuslikKit/Live/LiveClient.swift:28)
 GET /api/v1/meetings/v1/people                       # PlacesScreens.swift:323 SpeakerChangePicker search -> SectionsBackend.swift:140 searchPeople
 GET /api/v1/meetings/v1/people/:pid                  # PeopleScreen.swift:314
