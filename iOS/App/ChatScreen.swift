@@ -50,6 +50,8 @@ struct ChatScreen: View {
   @State private var replyTo: Message?
   /// The fragment a reply quotes (Reply with Quote), nil for the whole message.
   @State private var replyQuote: String?
+  /// The message a kept draft replies to, until it is loaded (feature: chat.drafts).
+  @State private var draftReplyId: Int64?
   // feature: chat.edit_last
   /// The last message taken back to correct: true when it had not gone yet (it is edited in place), false for a copy.
   @State private var editingLast: Bool?
@@ -117,6 +119,8 @@ struct ChatScreen: View {
       }
       .defaultScrollAnchor(.bottom)
       .scrollDismissesKeyboard(.interactively)
+      // feature: chat.text_size
+      .modifier(ChatTextScaling(fixed: ChatTextSizeCapture.fixed))
       .onChange(of: entries.last?.id) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
       .onChange(of: endNudge) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
       .onChange(of: firstUnread) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
@@ -221,11 +225,16 @@ struct ChatScreen: View {
       typing = true
     }
     .task(id: chatId) { await opened() }
+    // feature: chat.drafts, chats.sync.drafts
+    .modifier(ComposerDraftSync(store: store, chatId: chatId, draft: currentDraft, focused: typing,
+                                arrived: { takeServerDraft() }, loaded: { showDraftReply() }))
     .onDisappear {
       if store.visibleChatId == chatId { store.visibleChatId = nil }
       VoiceRecorder.shared.cancel()
       // feature: chat.drafts
       store.drafts.set(currentDraft, for: chatId)
+      // Leaving the chat: its draft goes to the other devices now, not after the typing pause.
+      store.composerFocused(chatId, false)
     }
   }
 
@@ -238,10 +247,13 @@ struct ChatScreen: View {
     setText(d?.text ?? "")
     mentions = MentionText.valid(d?.mentions ?? [], in: text)
     replyQuote = d?.replyTo == nil ? nil : d?.replyQuote
+    files = ComposerDraftSync.kept(d?.files)
+    draftReplyId = d?.replyTo
     let lastRead = chat?.lastReadId ?? 0
     let unread = (chat?.unreadCount ?? 0) > 0
     await store.open(chatId)
     if let rid = d?.replyTo { replyTo = store.timeline(chatId).first { $0.id == rid } }
+    if replyTo != nil { draftReplyId = nil }
     if let at = Self.focus.removeValue(forKey: chatId) {
       // feature: chat.favourites, chats.search
       if await store.loadUntil(chatId, messageId: at) {
@@ -264,10 +276,33 @@ struct ChatScreen: View {
     }
   }
 
-  /// What the message box holds, as a draft: the words with their mentions and the message it replies to. Files stay
-  /// on this iPhone (they are not kept in a draft here).
+  /// What the message box holds, as a draft: the words with their mentions, the files picked and the message it
+  /// replies to. The files stay on this iPhone (the other devices get the rest: DraftSync).
   private var currentDraft: ChatDraft {
-    ChatDraft(text: text, replyTo: replyTo?.id, replyQuote: replyTo == nil ? nil : replyQuote, mentions: MentionText.valid(mentions, in: text))
+    let reply = replyTo?.id ?? draftReplyId
+    return ChatDraft(text: text, files: files, replyTo: reply, replyQuote: reply == nil ? nil : replyQuote,
+                     mentions: MentionText.valid(mentions, in: text))
+  }
+
+  // feature: chats.sync.drafts
+  /// Another device's draft the store took (he was not typing here): its words, mentions and reply into the box; the
+  /// files picked here stay.
+  private func takeServerDraft() {
+    let d = store.drafts[chatId] ?? ChatDraft()
+    setText(d.text)
+    mentions = MentionText.valid(d.mentions ?? [], in: d.text)
+    if d.replyTo != (replyTo?.id ?? draftReplyId) {
+      replyTo = d.replyTo.flatMap { id in store.timeline(chatId).first { $0.id == id } }
+      draftReplyId = replyTo == nil ? d.replyTo : nil
+    }
+    replyQuote = d.replyTo == nil ? nil : d.replyQuote
+  }
+
+  /// The message a kept draft replies to, once it is loaded: the reply bar shows it.
+  private func showDraftReply() {
+    guard replyTo == nil, let rid = draftReplyId, let m = store.timeline(chatId).first(where: { $0.id == rid }) else { return }
+    replyTo = m
+    draftReplyId = nil
   }
 
   // MARK: what a message's menu does
@@ -431,7 +466,7 @@ struct ChatScreen: View {
         CommentsTray(comments: comments, edit: { sheet = .comment($0) }, remove: { store.removeComment($0) })
       }
       // feature: chat.reply
-      if let r = replyTo { ReplyBar(message: r, quote: replyQuote) { replyTo = nil; replyQuote = nil } }
+      if let r = replyTo { ReplyBar(message: r, quote: replyQuote) { replyTo = nil; replyQuote = nil; draftReplyId = nil } }
       // feature: chat.edit_last
       if let editingLast {
         Label(editingLast ? "Editing your unsent message" : "Your last message, to correct: it goes as a new message", systemImage: "pencil")
@@ -500,6 +535,9 @@ struct ChatScreen: View {
       Task { files += await Self.copies(of: providers) }
       return true
     }
+    // feature: chat.paste
+    // A picture or file pasted from the box's own menu (long press ▸ Paste): into the composer as well.
+    .modifier(ComposerPasting(active: typing) { providers in Task { files += await Self.copies(of: providers) } })
     .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: PendingSend.maxFiles, matching: .any(of: [.images, .videos]))
     .onChange(of: photos) { _, items in
       guard !items.isEmpty else { return }
@@ -657,7 +695,7 @@ struct ChatScreen: View {
     // The mentions as they stand in the words typed (the store trims the words and moves them with it).
     let said = MentionText.valid(mentions, in: text)
     let words = text
-    setText(""); files = []; mentions = []; replyTo = nil; replyQuote = nil; editingLast = nil
+    setText(""); files = []; mentions = []; replyTo = nil; replyQuote = nil; editingLast = nil; draftReplyId = nil
     closePicker()
     store.drafts.remove(chatId)
     // The outbox keeps it until the server has it (offline too), idempotent per clientId; the files upload first.

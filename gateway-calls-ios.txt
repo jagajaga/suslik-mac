@@ -67,8 +67,8 @@ POST /api/v1/connect/whatsapp/token                  # SettingsScreen.swift:81 -
 GET /api/v1/devices                                  # SettingsScreen.swift:261 (DevicesScreen)
 DELETE /api/v1/devices/:id                           # SettingsScreen.swift:244 (DevicesScreen)
 POST /api/v1/discussions                             # PeopleScreen.swift:362 store.chatAbout -> Store.swift:624; MeetingScreen.swift discuss -> Store.discuss(meetings:)
-DELETE /api/v1/drafts/:chatId                        # ChatScreen.swift:114/251 store.drafts edits -> Store.draftEdited -> DraftSync.swift:247
-PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 store.drafts.set -> Store.draftEdited -> DraftSync.swift:248; MemoryScreen.swift:98
+DELETE /api/v1/drafts/:chatId                        # ChatScreen.swift:114/251 store.drafts edits -> Store.draftEdited -> DraftSync.swift:247; ComposerKeeping.swift ComposerDraftSync (each edit, the box losing the keyboard)
+PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 store.drafts.set, ComposerKeeping.swift ComposerDraftSync -> Store.draftEdited -> DraftSync.swift:248; MemoryScreen.swift:98
 GET /api/v1/events                                   # PhoneApp.swift:96 store.start -> Store.runEvents (Store.swift:306)
 GET /api/v1/favourites                               # PlacesScreens.swift:378 store.loadFavourites; Store.catchUp
 GET /api/v1/files                                    # PlacesScreens.swift:19/53 FilesModel.reload -> Store.swift:1169
