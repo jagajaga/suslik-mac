@@ -64,24 +64,37 @@ public struct SpeakerChangePicker: View {
     #endif
   }
 
+  /// The question on one line where it fits beside "Hear Them"; else "Hear Them" shrinks to its symbol (the SE had
+  /// "Who Is / Voice 7?" broken over two lines beside it), and only then does the question wrap.
   private var header: some View {
+    ViewThatFits(in: .horizontal) {
+      header(title: 1, hear: true)
+      header(title: 1, hear: false)
+      header(title: 2, hear: false)
+    }
+  }
+
+  private func header(title lines: Int, hear words: Bool) -> some View {
     HStack(spacing: 12) {
       Badge(text: speaker.owner ? String(localized: "You").prefix(1).uppercased() : PeopleBook.initials(speaker.unnamed ? "?" : speaker.label),
             color: speaker.unnamed ? "#8E8E93" : Badge.color(speaker.voice ?? speaker.label), size: 40)
       VStack(alignment: .leading, spacing: 2) {
-        Text("Who Is \(name)?").font(.title3.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        Text("Who Is \(name)?").font(.title3.weight(.semibold)).lineLimit(lines).fixedSize(horizontal: lines == 1, vertical: true)
         Text(talk).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
       }
       Spacer(minLength: 8)
       if let play {
         Button(action: play) {
           Label(playing ? "Playing…" : "Hear Them", systemImage: playing ? "speaker.wave.2.fill" : "play.circle")
+            .labelStyle(HearLabelStyle(words: words))
         }
         .help("Play a sample of this voice to check who it is")
+        .accessibilityLabel(playing ? "Playing…" : "Hear Them")
         .fixedSize()
       }
     }
   }
+
 
   private var field: some View {
     HStack(spacing: 6) {
@@ -178,5 +191,13 @@ public struct SpeakerChangePicker: View {
 
   private func symbol(_ name: String, _ color: Color) -> some View {
     Image(systemName: name).font(.system(size: 24)).foregroundStyle(color).frame(width: 28, height: 28)
+  }
+}
+
+/// "Hear Them" with its words, or its symbol alone (a little larger) where the header has no room for them.
+private struct HearLabelStyle: LabelStyle {
+  let words: Bool
+  func makeBody(configuration: Configuration) -> some View {
+    if words { Label(configuration) } else { configuration.icon.font(.title2) }
   }
 }
