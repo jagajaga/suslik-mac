@@ -25,6 +25,8 @@ struct PeopleScreen: View {
   @State private var search = ""
   /// The captures' Voices to Name (`-screen voices`, `voices-naming`): opened once the voices are in.
   @State private var showVoices = false
+  /// The captures open Voices to Name once, not again on coming back.
+  @State private var opened = false
 
   var body: some View {
     let visible = (people ?? []).filter { $0.matches(search) }
@@ -74,9 +76,11 @@ struct PeopleScreen: View {
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await load() }
     .task {
-      // Again when a first load was cut off (the page left mid-way) or found no voices to name.
-      if people == nil || voices.isEmpty { await load() }
-      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("voices"), store.backend is DemoBackend, !voices.isEmpty { showVoices = true }
+      // Each time it shows: back from a person renamed on their page, the list has the new name.
+      await load()
+      if !opened, let screen = PhoneLaunch.current.screen, screen.hasPrefix("voices"), store.backend is DemoBackend, !voices.isEmpty {
+        opened = true; showVoices = true
+      }
     }
     .navigationDestination(isPresented: $showVoices) {
       VoicesScreen(store: store, voices: voices, pick: PhoneLaunch.current.screen == "voices-naming" ? voices.first?.id : nil)
@@ -114,7 +118,7 @@ struct VoicesScreen: View {
   }
 }
 
-// feature: people.person
+// feature: people.person, people.rename
 // iOS only: a person on the iPhone, one scrolling iOS list with the tabs as a segmented control (the Mac's PersonPage
 // has its tabs over panes in its window, a toolbar and right-click menus). The summary, its words and the loading are
 // SuslikKit's and SuslikUI's, the same as the Mac's; a meeting opens MeetingScreen, a note NoteScreen, a chat Chats.
@@ -132,6 +136,7 @@ struct PersonScreen: View {
   @State private var gathering = true
   @State private var starting = false
   @State private var chatProblem: String?
+  @State private var editing = false
 
   private var name: String { card?.name ?? (route.name.isEmpty ? dossier?.name ?? "" : route.name) }
   private var pid: String { card?.registryId ?? route.id }
@@ -160,6 +165,15 @@ struct PersonScreen: View {
         Button { Task { await loadDossier(refresh: true) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
           .disabled(gathering)
       }
+      // Only a person in the registry has a name and aliases of their own to change (a voice alone has neither).
+      if card?.registryId != nil {
+        ToolbarItem(placement: .primaryAction) {
+          Button { editing = true } label: { Label("Edit", systemImage: "pencil") }
+        }
+      }
+    }
+    .sheet(isPresented: $editing) {
+      if let card { PersonEditor(backend: store.backend, card: card) { self.card = $0 } }
     }
     .alert("Can't Start the Chat", isPresented: Binding(get: { chatProblem != nil }, set: { if !$0 { chatProblem = nil } })) {
       Button("OK") { chatProblem = nil }

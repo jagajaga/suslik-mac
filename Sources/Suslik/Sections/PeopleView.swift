@@ -105,7 +105,7 @@ struct PersonPage: View {
     .suslikLinks()
     .navigationTitle(name.isEmpty ? "Person" : name)
     .sheet(isPresented: $editing) {
-      if let card { PersonEditor(sections: sections, card: card) { self.card = $0; Task { await sections.loadPeople(force: true) } } }
+      if let card { PersonEditor(backend: sections.backend, card: card, reason: { Sections.message($0) }) { self.card = $0; Task { await sections.loadPeople(force: true) } } }
     }
     .task(id: id) { await load() }
     .task(id: "\(id)-\(sections.personTab.rawValue)") { await loadTab() }
@@ -389,69 +389,5 @@ struct PersonPage: View {
   private func exclude(_ c: PersonDossier.Contact) {
     dossier?.contacts.removeAll { $0 == c }
     Task { do { try await sections.backend.excludeContact(pid: pid, kind: c.kind, value: c.value) } catch { NSSound.beep() } }
-  }
-}
-
-// feature: people.rename
-/// Rename a person and edit the other names they go by.
-struct PersonEditor: View {
-  let sections: Sections
-  let card: PersonCard
-  let saved: (PersonCard) -> Void
-  @Environment(\.dismiss) private var dismiss
-  @State private var name = ""
-  @State private var aliases: [String] = []
-  @State private var newAlias = ""
-  @State private var error: String?
-  @State private var busy = false
-
-  var body: some View {
-    Form {
-      Section("Name") { TextField("Name", text: $name) }
-      Section("Also known as") {
-        ForEach(aliases, id: \.self) { a in
-          HStack {
-            Text(a)
-            Spacer()
-            Button { alias(a, remove: true) } label: { Image(systemName: "minus.circle.fill") }.buttonStyle(.borderless).foregroundStyle(.secondary)
-          }
-        }
-        HStack {
-          TextField("Add a name", text: $newAlias).onSubmit { alias(newAlias, remove: false) }
-          Button("Add") { alias(newAlias, remove: false) }.disabled(newAlias.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
-      }
-      if let error { Text(error).foregroundStyle(.red) }
-    }
-    .formStyle(.grouped)
-    .frame(width: 380, height: 360)
-    .disabled(busy)
-    .toolbar {
-      ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-      ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
-    }
-    .onAppear { name = card.name; aliases = card.aliases }
-  }
-
-  private func alias(_ text: String, remove: Bool) {
-    let t = text.trimmingCharacters(in: .whitespaces)
-    guard !t.isEmpty, let id = card.registryId else { return }
-    Task {
-      busy = true
-      do { let c = try await sections.backend.setAlias(id, t, remove: remove); aliases = c.aliases; newAlias = ""; saved(c) }
-      catch { self.error = Sections.message(error) }
-      busy = false
-    }
-  }
-
-  private func save() {
-    let t = name.trimmingCharacters(in: .whitespaces)
-    guard let id = card.registryId else { return }
-    guard t != card.name else { dismiss(); return }
-    Task {
-      busy = true
-      do { saved(try await sections.backend.renamePerson(id, name: t)); dismiss() } catch { self.error = Sections.message(error) }
-      busy = false
-    }
   }
 }

@@ -771,10 +771,8 @@ features:
     title: "Rename a person; add or remove aliases"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/meetings/v1/people/:pid/rename, POST /api/v1/meetings/v1/people/:pid/alias"
-    ios_notes: "aliases shown read-only"
-    ios_deferred: "jagajaga/suslik-mac#33 iPhone: People, Memory and Graphs"
   - id: memory.review
     title: "Review questions: same person, different people, not a person"
     android: done
