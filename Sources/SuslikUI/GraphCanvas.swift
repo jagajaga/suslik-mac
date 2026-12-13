@@ -148,7 +148,9 @@ import SuslikKit
     }
     if viewport.glide != nil, glideTimer == nil {
       let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
-        MainActor.assumeIsolated { if let self { self.glideStep() } else { t.invalidate() } }
+        // The canvas gone mid-glide: the timer goes too.
+        guard self != nil else { t.invalidate(); return }
+        MainActor.assumeIsolated { self?.glideStep() }
       }
       RunLoop.main.add(t, forMode: .common)
       glideTimer = t
