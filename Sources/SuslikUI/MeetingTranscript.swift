@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: meetings.recording
+// feature: meetings.transcript
 /// A meeting's transcript as speaker turns with their times, on the Mac and the iPhone: a tap (a click) on a line plays
 /// the recording from there, the line playing is marked and kept in view, and the speaker's name over a turn is a
 /// button: `speaker` decides what it opens ("Who is…?" for a voice nobody named, else their page). A line's menu has

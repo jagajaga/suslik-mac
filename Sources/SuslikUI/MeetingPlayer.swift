@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import SuslikKit
 
-// feature: meetings.recording
+// feature: meetings.transcript
 /// A recording's audio, streamed with the device token (AVPlayer over the meetings proxy): play, pause, seek, skip,
 /// speed. One player per meeting page on the Mac and the iPhone; a voice's sample (a speaker's longest line, or a
 /// voice's clip from Meeting Sync) plays through it too, so two sounds never play at once.

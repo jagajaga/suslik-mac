@@ -59,6 +59,7 @@ struct MeetingScreen: View {
       switch tab {
       case .summary: summary(d)
       case .transcript:
+        // feature: meetings.transcript
         MeetingTranscript(detail: d, player: player, speaker: { tapped($0, in: d) })
       case .people: people(d)
       case .notes: EmptyView()
@@ -119,6 +120,7 @@ struct MeetingScreen: View {
 
   // MARK: people
 
+  // feature: meetings.people
   /// Who spoke and how much, and a sample of each voice.
   private func people(_ d: MeetingDetail) -> some View {
     List {

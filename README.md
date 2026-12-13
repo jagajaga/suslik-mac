@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 65 | 24 | 80 | 14 |
+| iPhone | 74 | 24 | 71 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,12 +216,10 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 104 gaps**, each with its issue:
+**iPhone: 95 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
-- `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
-- `auth.passkeys` missing (jagajaga/suslik-mac#34)
 - `auth.passkeys.add` missing (jagajaga/suslik-mac#34)
 - `cache.offline` missing (jagajaga/suslik-mac#36)
 - `chat.answer_row` missing (jagajaga/suslik-mac#29)
@@ -265,10 +263,8 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `meetings.export` missing (jagajaga/suslik-mac#31)
 - `meetings.map` missing (jagajaga/suslik-mac#31)
 - `meetings.notes` missing (jagajaga/suslik-mac#31)
-- `meetings.people` missing (jagajaga/suslik-mac#31)
 - `meetings.share_summary` missing (jagajaga/suslik-mac#31)
 - `meetings.speedtest` missing (jagajaga/suslik-mac#31)
-- `meetings.transcript` missing (jagajaga/suslik-mac#31)
 - `meetings.voice_naming_progress` missing (jagajaga/suslik-mac#32)
 - `memory.sources.settings` missing (jagajaga/suslik-mac#33)
 - `offline.cache` missing (jagajaga/suslik-mac#36)
@@ -290,12 +286,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `people.voices.to_name` missing (jagajaga/suslik-mac#32)
 - `people.voices.undo` missing (jagajaga/suslik-mac#32)
 - `search.universal` missing (jagajaga/suslik-mac#27)
-- `settings.appearance` missing (jagajaga/suslik-mac#34)
-- `settings.diagnostics` missing (jagajaga/suslik-mac#34)
-- `settings.notifications` missing (jagajaga/suslik-mac#34)
 - `settings.read_aloud` missing (jagajaga/suslik-mac#34)
-- `settings.storage` missing (jagajaga/suslik-mac#34)
-- `settings.telegram_mirror` missing (jagajaga/suslik-mac#34)
 - `share_in` missing (jagajaga/suslik-mac#36)
 - `skills` missing (jagajaga/suslik-mac#33)
 - `chat.background_work` partial (jagajaga/suslik-mac#29)

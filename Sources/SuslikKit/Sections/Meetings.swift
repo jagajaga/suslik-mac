@@ -113,7 +113,7 @@ public struct Recording: Hashable, Sendable, Identifiable {
   }
 }
 
-/// A meeting page's tabs, on the Mac and the iPhone. feature: meetings.recording
+/// A meeting page's tabs, on the Mac and the iPhone.
 public enum RecordingTab: String, CaseIterable, Identifiable, Sendable {
   case summary, transcript, people, notes
   public var id: String { rawValue }

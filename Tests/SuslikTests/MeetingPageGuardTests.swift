@@ -37,7 +37,8 @@ import Testing
     }
   }
 
-  /// The line playing: the last one started by then; none before the first or at the start. feature: meetings.recording
+  // feature: meetings.transcript
+  /// The line playing: the last one started by then; none before the first or at the start.
   @Test func theLinePlaying() {
     var d = MeetingDetail(id: "r", title: "", start: nil, duration: 60, description: "", keyPoints: [], decisions: [], actions: [], speakers: [],
                           place: nil, talk: [:])
@@ -50,6 +51,7 @@ import Testing
     #expect(MeetingTranscript.line(in: d, at: 59) == 1)
   }
 
+  // feature: meetings.people
   /// A speaker's talk time, as the People tabs show it on both apps.
   @Test func aSpeakersTalkLine() {
     let d = MeetingDetail(id: "r", title: "T", start: nil, duration: nil, description: "", keyPoints: [], decisions: [], actions: [],
