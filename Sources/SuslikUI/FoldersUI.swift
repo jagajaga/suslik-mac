@@ -10,6 +10,13 @@ public enum FolderSheetMode: Identifiable {
   /// New Folder with These… on several selected suggestions: a folder with their chats, then Find Similar for it.
   case reviewBatch([SuggestionItem], emoji: String)
 
+  /// New Folder… on a suggestion's decision bar: a new-folder suggestion's own name and emoji, else the chat's emoji.
+  @MainActor public static func reviewing(_ item: SuggestionItem, store: Store) -> FolderSheetMode {
+    if item.kind == .create { return .review(item, name: item.suggestion.title, emoji: item.suggestion.emoji.isEmpty ? "📁" : item.suggestion.emoji) }
+    let e = item.chatId.flatMap { store.chat($0)?.avatar.emoji } ?? ""
+    return .review(item, name: "", emoji: e.isEmpty ? "📁" : e)
+  }
+
   public var id: String {
     switch self {
     case .new(let ids): "new-\(ids)"

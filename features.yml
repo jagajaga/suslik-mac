@@ -188,28 +188,28 @@ features:
     title: "Review a suggestion chat by chat: open the chat, accept or dismiss one chat, choose another folder, make a new folder"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/folders/suggestions, POST /api/v1/folders/suggestions/:id/accept, POST /api/v1/folders/suggestions/:id/dismiss"
     android_notes: "Suggestions list, one row per chat; a tap opens the chat (not marked read) with a bar Add / Folder ▾ / Dismiss / New…; the next one opens after"
     mac_notes: "Suggestions list, one row per chat; the chat opens beside it with Add / Choose Another Folder / Dismiss / New Folder…; ↑↓ ⏎ ⌫"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    ios_notes: "Suggestions page (a sheet from the chat list): a row per chat, swipe to add or dismiss; a row opens the Mac's decision bar over the chat's row, why, and Open Chat"
   - id: chats.folders.similar
     title: "Find chats similar to a folder and add them (POST /api/v1/folders/:id/similar)"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/folders/:id/similar"
     notes: "gateway POST /api/v1/folders/:id/similar (deployed); both: New Folder… in the review then Find Similar, and the folder menu"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    ios_notes: "Folders page ▸ a folder's menu ▸ Find Similar Chats: its finds on top of Suggestions; and New Folder… from a decision"
   - id: chats.folders.suggestions.multiselect
     title: "Select several suggestions: accept all, move to a folder, new folder with these, dismiss; drag onto a folder"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/folders/suggestions/:id/accept, POST /api/v1/folders/suggestions/:id/dismiss"
     android_notes: "long press selects, taps add or remove; the header counts the rows: Select all, Accept, Move to folder…, New folder…, Dismiss (several ask first); no drag (Move to folder… instead)"
     mac_notes: "⌘-click / ⇧-click / ⌘A; N Suggestions Selected panel, context menu, ⏎ ⌫; rows drag onto a sidebar folder; the count is rows, not suggestions"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    ios_notes: "Select on the Suggestions page: Accept All, and the Mac's menu (Move to Folder, New Folder with These…, Dismiss N… asking first); no drag (Move to Folder instead)"
   - id: chats.folders.rebuild
     title: "Re-sort chats with AI: the server sorts every chat into folders again and suggests the moves"
     android: done

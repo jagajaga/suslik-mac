@@ -11,6 +11,8 @@ struct FoldersScreen: View {
   let store: Store
   /// Shows a folder in the chat list (a new one once the server has it, or one tapped here).
   let show: (Int64?) -> Void
+  /// Find Similar Chats for a folder (feature: chats.folders.similar): the Suggestions page shows what it finds.
+  var findSimilar: (Int64) -> Void = { _ in }
   @Environment(\.dismiss) private var dismiss
   @State private var sheet: FolderSheetMode?
   @State private var deleting: Folder?
@@ -29,6 +31,9 @@ struct FoldersScreen: View {
               .contextMenu {
                 Button("Rename…", systemImage: "pencil") { sheet = .edit(f, emojiFirst: false) }
                 Button("Change Emoji…", systemImage: "face.smiling") { sheet = .edit(f, emojiFirst: true) }
+                Divider()
+                // feature: chats.folders.similar
+                Button("Find Similar Chats", systemImage: "sparkles") { dismiss(); findSimilar(f.id) }.disabled(f.id <= 0)
                 Divider()
                 Button("Delete Folder…", systemImage: "trash", role: .destructive) { deleting = f }
               }
