@@ -14,9 +14,12 @@
 # KIND, by what ci.yml asks for (its labels; a runner's labels can also be set in the repository's settings):
 #   light   suslik-light           the plan, the guards, publishing, the verdict: nothing that compiles; nice -5,
 #                                  so these few seconds of work never wait for the cores
-#   pr      suslik-pr, suslik-mac  pull requests' builds and tests, and the manual workflows; nice 10, so a
-#                                  release's builds come first when both run
-#   main    suslik-main            the release builds (every pull request's and main's) and main's tests
+#   pr      suslik-pr, suslik-mac, pull requests' builds and tests (suslik-heavy), and the manual workflows; nice 10
+#           suslik-heavy
+#   main    suslik-main            main's release builds and tests; the first main runner (suslik-main-1) also takes
+#           (suslik-heavy)         pull requests' (suslik-heavy) when idle, the second stays main's own
+# The heavy runners share the Mac's compile and simulator slots (slot.py, held step by step; main's runs first), so
+# more runners than slots never means more builds at once.
 # Every runner gets the job hook (before and after each job) and SUSLIK_CI_CACHE (the kept build directories, outside
 # the account's home so build logs name no home path: scripts/ci-scratch.sh).
 #
@@ -31,8 +34,8 @@ WATCHDOG_PLIST=/Library/LaunchDaemons/me.jagajaga.suslik-runner-watchdog.plist
 labels() {
   case "$1" in
     light) echo suslik-light ;;
-    pr) echo suslik-pr,suslik-mac ;;
-    main) echo suslik-main ;;
+    pr) echo suslik-pr,suslik-mac,suslik-heavy ;;
+    main) case "${2:-}" in *-main-1) echo suslik-main,suslik-heavy ;; *) echo suslik-main ;; esac ;;
     *) echo "setup: KIND is light, pr or main, not '$1'" >&2; exit 2 ;;
   esac
 }
@@ -93,6 +96,7 @@ case "${1:-}" in
     install -m 755 "$HERE/job-hook.sh" "$BASE/hooks/job-hook.sh"
     install -m 755 "$HERE/watchdog.sh" "$BASE/hooks/watchdog.sh"
     install -m 755 "$HERE/heavy-slot.py" "$BASE/hooks/heavy-slot.py"
+    install -m 755 "$HERE/slot.py" "$BASE/hooks/slot.py"
     tmp="$(mktemp)"
     cat > "$tmp" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -113,7 +117,7 @@ PLIST
     ;;
   add)
     name="${2:?setup.sh add NAME KIND TOKEN}" kind="${3:?KIND}" token="${4:?TOKEN}"
-    lab="$(labels "$kind")"
+    lab="$(labels "$kind" "$name")"
     dir="$BASE/$name"
     [ ! -e "$dir/.runner" ] || { echo "setup: $dir is configured already (use tune)" >&2; exit 1; }
     # The runner's software from one already here (same version: they update themselves together).
@@ -132,13 +136,13 @@ PLIST
   tune)
     name="${2:?setup.sh tune NAME KIND [PLIST]}" kind="${3:?KIND}"
     plist="${4:-/Library/LaunchDaemons/me.jagajaga.suslik-mac-runner-$name.plist}"
-    labels "$kind" >/dev/null
+    labels "$kind" "$name" >/dev/null
     [ -f "$BASE/$name/.runner" ] || { echo "setup: no runner in $BASE/$name" >&2; exit 1; }
     if busy "$name"; then echo "setup: $name has a job; run this when it is idle" >&2; exit 3; fi
     write_env "$name"
     write_plist "$name" "$plist" "$(nice_of "$kind")"
     restart "$plist"
-    echo "setup: runner $name tuned (nice $(nice_of "$kind")); its labels are set on GitHub: $(labels "$kind")"
+    echo "setup: runner $name tuned (nice $(nice_of "$kind")); its labels are set on GitHub: $(labels "$kind" "$name")"
     ;;
   *)
     sed -n '3,25p' "$0" >&2

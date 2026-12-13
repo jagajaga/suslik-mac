@@ -63,6 +63,19 @@ fi
 # heavy-slot.py (an flock, freed by the kernel when it ends), started here when the job starts and ended here when it
 # completes; it also lets go by itself when the job's Runner.Worker is gone (a runner that died, a cancelled job).
 case "$name" in *-light-*) exit 0 ;; esac
+# ci.yml's jobs that hold slots only while they compile or use a simulator (scripts/runner/slot.py take/give, by
+# step): no slot for the whole job. GITHUB_JOB is the job's id; an older ci.yml's jobs (test, bundle, ios) and every
+# other workflow's still hold one for their whole run.
+case "${GITHUB_JOB:-}" in
+  mac-test|mac-release|iphone)
+    st="$base/$name/heavy-slot"
+    if [ -f "$st" ]; then   # left by an earlier job on this runner that ended without its completed hook
+      read -r _ h < "$st"; [ -n "${h:-}" ] && kill "$h" 2>/dev/null
+      rm -f "$st" "$st.ready" "$st.ready.waiting"
+    fi
+    echo "job-hook: $GITHUB_JOB takes its slots step by step (slot.py)"
+    exit 0 ;;
+esac
 hooks="$(cd "$(dirname "$0")" && pwd)"
 job="${SUSLIK_JOB_PID:-}"
 if [ -z "$job" ]; then

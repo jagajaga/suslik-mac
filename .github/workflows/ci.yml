@@ -8,15 +8,19 @@ name: CI
 # Mac work runs only on the self-hosted runners on the Mac builder (one Mac, launchd daemons), never on GitHub-hosted
 # ones, and only for the owner's own branches: a fork's pull request never reaches them (scripts/check_workflows.py). Three kinds of runner there (scripts/runner/setup.sh):
 #   suslik-light  the plan, the guards, publishing and the verdict: no compiler, so they never wait behind a build;
-#   suslik-pr     the builds and tests of pull requests (at a lower CPU priority);
-#   suslik-main   the release builds (every run's) and main's tests: a release never queues behind pull requests' tests.
+#   suslik-heavy  the builds and tests of pull requests: the two suslik-pr runners and suslik-main-1;
+#   suslik-main   main's own release builds and tests (suslik-main-2 runs nothing else, so main never waits for one).
+# The heavy jobs share the Mac through slots (scripts/runner/slot.py), held only while a step compiles or uses a
+# simulator, never for a whole job: two compiles at once (each told to use half the cores), one booted simulator
+# (kept booted between jobs and erased after each). Main's runs take a free slot first, then pull requests' tests, then
+# their release builds.
 # What a pull request runs there depends on what it touches (scripts/ci-changes.py, which says what and why in the
-# run's summary): `swift test` for the code, the release build and Suslik.app for what the app is made of, the
-# iPhone app's build for it and the shared code, nothing for docs. They run side by side, each in a build directory
+# run's summary): `swift test` for the code, the release build and Suslik.app for the Mac app's code and what it is
+# made of, the iPhone app's build for it and the shared code, nothing for docs or the guards. They run side by side, each in a build directory
 # its runner keeps (scripts/ci-scratch.sh). A tree whose tests already passed (the same commit tree and compiler, in
 # any run: a pull request's merge result is main's tree once squashed) is not tested again.
-# Every run builds, signs and notarizes Suslik.app while its tests run (a pull request: the release of its merge
-# result, kept by tree). A push to main whose tree a pull request tested and built (the branch must be up to date to
+# A run builds, signs and notarizes Suslik.app while its tests run (a pull request that changes the Mac app: the
+# release of its merge result, kept by tree; main, when no pull request built its tree's). A push to main whose tree a pull request tested and built (the branch must be up to date to
 # merge, so the squashed tree is the tested one) only publishes that release (scripts/publish.sh: Sparkle-signed, to
 # this repository's GitHub releases and nowhere else); otherwise it builds its own. Every job checks out the full history: the runners keep their workspaces, so
 # that is a fetch of the new commits, while a shallow fetch into a full clone (or back) took a minute.
@@ -104,6 +108,8 @@ jobs:
         run: python3 scripts/test_dmg_layout.py
       - name: The runners' job hook (never stops what is not its runner's; at most two compiling jobs at once)
         run: python3 scripts/test_job_hook.py && python3 scripts/test_heavy_slots.py
+      - name: The Mac's compile and simulator slots (scripts/runner/slot.py; main first, erased simulators)
+        run: python3 scripts/test_slots.py
       - name: The app has only the catalog's language folders (scripts/app_languages.py, run by bundle.sh)
         run: python3 scripts/test_app_languages.py
       - name: The Mac and iPhone apps share their screens (Sources/SuslikUI)
@@ -135,11 +141,13 @@ jobs:
           echo "range: $range"
           "$RUNNER_TEMP/gitleaks" git . --no-banner --redact --config .gitleaks.toml --log-opts="$range"
 
-  test:
+  # The job ids mac-test, mac-release and iphone tell the runners' job hook that these jobs take their slots step by
+  # step (scripts/runner/job-hook.sh).
+  mac-test:
     name: swift test (Mac)
     needs: changes
-    # Main's runners for main, the pull requests' for the rest (the header).
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "suslik-main"]') || fromJSON('["self-hosted", "suslik-pr"]') }}
+    # Main's runners for main, the heavy ones for the rest (the header).
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "suslik-main"]') || fromJSON('["self-hosted", "suslik-heavy"]') }}
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.test == 'true'
     timeout-minutes: 20
@@ -148,10 +156,14 @@ jobs:
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      # The build and the tests in one of the Mac's compile slots: the timed tests never share the cores with two builds.
+      - name: Wait for a compile slot (scripts/runner/slot.py)
+        run: scripts/runner/slot.py take cpu >> "$GITHUB_ENV"
       - name: Build
         run: |
           set -o pipefail
-          swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -5 \
+          swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" ${SUSLIK_BUILD_JOBS:+-j "$SUSLIK_BUILD_JOBS"} 2>&1 \
+            | tee "$RUNNER_TEMP/build.log" | tail -5 \
             || { echo "--- errors:"; grep -E ": error: " "$RUNNER_TEMP/build.log" | head -80; exit 1; }
       - name: Test (three processes at once, scripts/ci-test.sh)
         env:
@@ -160,6 +172,9 @@ jobs:
           # "before" falls back to the merge base with origin/main.
           SHRINK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: scripts/ci-test.sh 3
+      - name: Give the compile slot back
+        if: always()
+        run: scripts/runner/slot.py give cpu
       - name: Remember the tree passed (the plan skips the tests of a tree that passed)
         env:
           TREE: ${{ needs.changes.outputs.tree }}
@@ -180,10 +195,10 @@ jobs:
   # run's time as the build number) and keeps it by tree; main publishes that one when its tree is the same (the branch
   # must be up to date to merge) and builds its own only when not. On main's runners: with the pull requests' releases
   # built, main seldom needs them, and their release builds stay warm.
-  bundle:
+  mac-release:
     name: Suslik.app (Mac)
     needs: changes
-    runs-on: [self-hosted, suslik-main]
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "suslik-main"]') || fromJSON('["self-hosted", "suslik-heavy"]') }}
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.bundle == 'true'
     timeout-minutes: 30
@@ -194,6 +209,9 @@ jobs:
         with: { fetch-depth: 0 }   # the build number is the commit's time; the release number reads the tags
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      # A pull request's release build waits behind the tests (priority 7); main's goes first (slot.py).
+      - name: Wait for a compile slot (scripts/runner/slot.py)
+        run: scripts/runner/slot.py take cpu ${{ github.event_name == 'pull_request' && '--prio 7' || '' }} >> "$GITHUB_ENV"
       - name: Bundle
         env:
           # scripts/next-version.sh reads the GitHub releases (the repository is private).
@@ -204,7 +222,7 @@ jobs:
           # branch is up to date), as its release may be published.
           export SUSLIK_NEXT_VERSION=1
           if [ "$MAIN" != true ]; then export SUSLIK_BUILD_NOW=1; fi
-          scripts/bundle.sh
+          SWIFT_BUILD_FLAGS="${SUSLIK_BUILD_JOBS:+-j $SUSLIK_BUILD_JOBS}" scripts/bundle.sh
           # The binary carries no builder's home (scripts/bundle.sh): no /Users/<account>/ path in it at all;
           # /Users/Shared/ is no one's home. Read with grep -a, and first tried on a planted path, so a scan that
           # sees nothing cannot pass. Leaks are shown with the account masked.
@@ -218,6 +236,10 @@ jobs:
             exit 1
           fi
           echo "no /Users/ path in the app binary"
+      # Signing, notarizing (Apple's service) and the disk image need no compile slot.
+      - name: Give the compile slot back
+        if: always()
+        run: scripts/runner/slot.py give cpu
       # Signed and notarized here, while the tests still run, so publishing only uploads. A pull request whose
       # notarization fails (Apple's service) stays green: its merge builds the release again.
       - name: Sign and notarize
@@ -275,10 +297,10 @@ jobs:
   # and boots a simulator for its unit tests only when iOS/ itself changed (a booted simulator is a hundred processes
   # on a shared Mac). Main does not build it (its pull request did, and a main run holds up the next one until it
   # ends): ios-nightly.yml builds and tests main's every night, with the pictures.
-  ios:
+  iphone:
     name: iPhone app (Mac)
     needs: changes
-    runs-on: [self-hosted, suslik-pr]
+    runs-on: [self-hosted, suslik-heavy]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name != 'push' && needs.changes.outputs.ios == 'true'
     timeout-minutes: 40
@@ -287,27 +309,43 @@ jobs:
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh ios >> "$GITHUB_ENV"
-      # The unit tests on a simulator of its own (kept between runs, shut down after) when iOS/ changed; else the
-      # app and its tests are built for the simulator, none booted.
-      - name: ${{ needs.changes.outputs.ios_test == 'true' && 'Unit tests on the simulator' || 'Build for the simulator, with its tests' }}
+      # Built once (the app, its tests and, when they run, the tapped flows), in a compile slot; every test below runs
+      # from these products.
+      - name: Wait for a compile slot (scripts/runner/slot.py)
+        run: scripts/runner/slot.py take cpu >> "$GITHUB_ENV"
+      - name: Build for the simulator, with its tests${{ needs.changes.outputs.ios_flows == 'true' && ' and the tapped flows' || '' }}
         env:
-          MODE: ${{ needs.changes.outputs.ios_test != 'true' && '--build-only' || '' }}
-        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-test.sh $MODE
+          FLOWS: ${{ needs.changes.outputs.ios_flows == 'true' && '--flows' || '' }}
+        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-test.sh --build-only $FLOWS
+      - name: Give the compile slot back
+        if: always()
+        run: scripts/runner/slot.py give cpu
+      # The unit tests when iOS/ changed, the tapped flows when they or the screens they go through did, on the
+      # simulator slot's simulator: booted already, erased after the job (slot.py).
+      - name: Wait for the simulator slot (scripts/runner/slot.py)
+        if: needs.changes.outputs.ios_test == 'true' || needs.changes.outputs.ios_flows == 'true'
+        run: scripts/runner/slot.py take sim >> "$GITHUB_ENV"
+      - name: Unit tests on the simulator
+        if: needs.changes.outputs.ios_test == 'true'
+        run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-test.sh --test-only
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ios-test-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-test.log
           retention-days: 7
-      # The tapped flows (iOS/Flows) when the iPhone app or the screens they go through changed: each "Set the … key"
-      # (Your Connectors, Add a Service's row, a service's sheet) opens that key's page. On the smallest iPhone, light
-      # (ios-flows.sh runs both iPhones and both looks by hand).
+      # The tapped flows (iOS/Flows): each "Set the … key" (Your Connectors, Add a Service's row, a service's sheet)
+      # opens that key's page. On the smallest iPhone, light (ios-flows.sh runs both iPhones and both looks by hand).
       - name: Tapped flows on the simulator
         if: needs.changes.outputs.ios_flows == 'true'
         env:
           IOS_DEVICES: se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation
           FLOWS_LOOKS: light
+          FLOWS_SKIP_BUILD: "1"
         run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-flows.sh "$RUNNER_TEMP/ios-flows"
+      - name: Give the simulator slot back (its simulator is erased for the next job)
+        if: always() && (needs.changes.outputs.ios_test == 'true' || needs.changes.outputs.ios_flows == 'true')
+        run: scripts/runner/slot.py give sim
       - uses: actions/upload-artifact@v7
         if: always() && needs.changes.outputs.ios_flows == 'true'
         with:
@@ -317,11 +355,11 @@ jobs:
 
   publish:
     name: publish the update (main)
-    needs: [changes, safety, test, bundle]
+    needs: [changes, safety, mac-test, mac-release]
     runs-on: [self-hosted, suslik-light]
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     # The tests passed in this run, or for this very tree in an earlier one (the plan then skips them).
-    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() && needs.changes.result == 'success' && needs.safety.result == 'success' && (needs.bundle.result == 'success' || (needs.bundle.result == 'skipped' && needs.changes.outputs.release != '')) && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.changes.outputs.test == 'false'))
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() && needs.changes.result == 'success' && needs.safety.result == 'success' && (needs.mac-release.result == 'success' || (needs.mac-release.result == 'skipped' && needs.changes.outputs.release != '')) && (needs.mac-test.result == 'success' || (needs.mac-test.result == 'skipped' && needs.changes.outputs.test == 'false'))
     timeout-minutes: 15
     # publish.sh creates the GitHub release with the job's token; no other job gets write access.
     permissions:
@@ -364,7 +402,7 @@ jobs:
   verdict:
     name: CI verdict
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && always()
-    needs: [changes, safety, test, bundle, ios, publish]
+    needs: [changes, safety, mac-test, mac-release, iphone, publish]
     runs-on: [self-hosted, suslik-light]
     timeout-minutes: 5
     steps:
@@ -387,9 +425,9 @@ jobs:
           # The Mac jobs a fork's pull request cannot run are not owed by it; the owner's runs owe every one planned
           # (the tests are not planned for a tree that already passed them: ci-changes.py).
           if on("OWNER"):
-              must |= {k for k, flag in (("test", "TEST"), ("bundle", "BUNDLE")) if on(flag)}
+              must |= {k for k, flag in (("mac-test", "TEST"), ("mac-release", "BUNDLE")) if on(flag)}
               if on("IOS") and not on("MAIN"):
-                  must.add("ios")
+                  must.add("iphone")
               if on("MAIN"):
                   must.add("publish")
           bad = sorted({k for k, v in needs.items() if v in ("failure", "cancelled")} | {k for k in must if needs[k] != "success"})

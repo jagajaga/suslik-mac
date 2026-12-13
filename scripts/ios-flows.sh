@@ -9,6 +9,8 @@
 # Env: IOS_DERIVED (build directory, default $OUT_DIR/../ios-flows-derived), IOS_DEVICES (as ios-shots.sh),
 # FLOWS_LOOKS (default "light dark"), FLOWS_ONLY (an -only-testing value, e.g. SuslikFlows/SecretKeyFlows/testFromAServicesSheet). Its simulators are
 # ios-shots.sh's own (suslik-<size>-<runner>), shut down on any exit: the Mac is shared with the Mac app's CI.
+# SUSLIK_SIM_UDID (one device only): a booted simulator to run on instead, left booted (slot.py's, erased after the job);
+# FLOWS_SKIP_BUILD=1: the flows are built already (scripts/ios-test.sh --build-only --flows, into IOS_DERIVED).
 set -euo pipefail
 OUT="${1:?usage: ios-flows.sh OUT_DIR}"
 mkdir -p "$OUT"
@@ -33,17 +35,25 @@ device() {
   echo "$u"
 }
 
+if [ "${FLOWS_SKIP_BUILD:-}" != 1 ]; then
 echo "ios-flows: building for the simulator"
 xcodebuild -project "$ROOT/iOS/Suslik.xcodeproj" -scheme SuslikFlows -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$DERIVED" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 \
   | tee "$OUT/build.log" | grep -E "error:|(TEST )?BUILD (SUCC|FAIL)" || true
 grep -q "TEST BUILD SUCCEEDED" "$OUT/build.log" || { echo "ios-flows: the build failed" >&2; exit 1; }
+fi
+given="${SUSLIK_SIM_UDID:-}"
+[ -z "$given" ] || [ "$(echo $DEVICES | wc -w)" -eq 1 ] || { echo "ios-flows: SUSLIK_SIM_UDID is one device; IOS_DEVICES names more" >&2; exit 1; }
 only=(); [ -n "${FLOWS_ONLY:-}" ] && only=(-only-testing:"$FLOWS_ONLY")
 rc=0
 for d in $DEVICES; do
   size="${d%%:*}"; type="${d#*:}"
-  udid="$(device "suslik-$size-${RUNNER_NAME:-local}" "$type" "$RUNTIME")"
-  made+=("$udid")
+  if [ -n "$given" ]; then
+    udid="$given"
+  else
+    udid="$(device "suslik-$size-${RUNNER_NAME:-local}" "$type" "$RUNTIME")"
+    made+=("$udid")
+  fi
   xcrun simctl boot "$udid" 2>/dev/null || true
   xcrun simctl bootstatus "$udid" -b >/dev/null
   xcrun simctl uninstall "$udid" me.jagajaga.suslik.ios >/dev/null 2>&1 || true
@@ -58,7 +68,7 @@ for d in $DEVICES; do
     echo "$size $look: $(grep -E "TEST (EXECUTE )?(SUCC|FAIL)[A-Z]*" "$log" | tail -1)"
     grep -E "error:|failed|XCTAssert" "$log" | grep -v "^Test Suite" | head -20 || true
   done
-  xcrun simctl shutdown "$udid" || true
+  [ -n "$given" ] || xcrun simctl shutdown "$udid" || true
 done
 echo "ios-flows: $(ls "$OUT"/*.png 2>/dev/null | wc -l | tr -d ' ') pictures in $OUT"
 exit $rc
