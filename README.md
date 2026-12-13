@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 76 | 25 | 68 | 14 |
+| iPhone | 81 | 24 | 64 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 93 gaps**, each with its issue:
+**iPhone: 88 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
@@ -266,17 +266,13 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `memory.sources.settings` missing (jagajaga/suslik-mac#33)
 - `offline.cache` missing (jagajaga/suslik-mac#36)
 - `people.rename` missing (jagajaga/suslik-mac#33)
-- `people.voices.match_speakers` missing (jagajaga/suslik-mac#32)
 - `people.voices.merge` missing (jagajaga/suslik-mac#32)
-- `people.voices.name_speaker` missing (jagajaga/suslik-mac#32)
 - `people.voices.not_same` missing (jagajaga/suslik-mac#32)
-- `people.voices.not_speaker` missing (jagajaga/suslik-mac#32)
 - `people.voices.person_name` missing (jagajaga/suslik-mac#32)
 - `people.voices.sample_move` missing (jagajaga/suslik-mac#32)
 - `people.voices.sample_not` missing (jagajaga/suslik-mac#32)
 - `people.voices.sample_split` missing (jagajaga/suslik-mac#32)
 - `people.voices.samples` missing (jagajaga/suslik-mac#32)
-- `people.voices.tap_speaker` missing (jagajaga/suslik-mac#32)
 - `search.universal` missing (jagajaga/suslik-mac#27)
 - `settings.appearance` missing (jagajaga/suslik-mac#34)
 - `settings.diagnostics` missing (jagajaga/suslik-mac#34)
@@ -309,7 +305,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `files.sort_search` partial (jagajaga/suslik-mac#36)
 - `graphs` partial (jagajaga/suslik-mac#33)
 - `graphs.debug` partial (jagajaga/suslik-mac#33)
-- `meetings.voice_naming_progress` partial (jagajaga/suslik-mac#32)
 - `settings` partial (jagajaga/suslik-mac#34)
 
 App-specific on purpose (not gaps):
