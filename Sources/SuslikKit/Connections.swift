@@ -535,6 +535,11 @@ public final class ConnectionsModel {
   public private(set) var source: Source = .none
   /// Polling gave up after failing several times in a row: the page says so and offers Try Again.
   public private(set) var stalled = false
+  /// The server's last answer in this visit of the page was read (a read-only row's state is shown only then): false
+  /// before it, after a failed look, and once the page is left (`stop`), until a look asked after that answers.
+  public private(set) var confirmed = false
+  /// The page's visit, bumped when it is left: an answer to a look asked before that confirms nothing.
+  @ObservationIgnored private var visit = 0
 
   @ObservationIgnored public let backend: SectionsBackend
   /// Between two looks while something moves (a switch, a sign-in), and while nothing does.
@@ -549,7 +554,7 @@ public final class ConnectionsModel {
               seed: Connections? = nil) {
     self.backend = backend; self.fast = fast; self.slow = slow; self.cache = cache
     if let seed {
-      list = seed; source = .server
+      list = seed; source = .server; confirmed = true
     } else if let d = cache?.read(), let l = try? Connections.parse(d) {
       list = l; source = .cached
     } else if bundled {
@@ -580,11 +585,13 @@ public final class ConnectionsModel {
   }
 
   public func load() async {
+    let asked = visit
     do {
       let d = try await backend.connectionsData()
       let l = try Connections.parse(d)
       cache?.write(d)
       source = .server
+      if asked == visit { confirmed = true }
       // A switch on its way keeps what the page shows until the server answers it.
       var shown = l
       for id in sending { if let c = list?[id], let i = shown.connections.firstIndex(where: { $0.id == id }) { shown.connections[i] = c } }
@@ -597,6 +604,7 @@ public final class ConnectionsModel {
       loadProblem = nil
     } catch {
       loadProblem = ConnectProblem(error)
+      if asked == visit { confirmed = false }
     }
   }
 
@@ -768,5 +776,11 @@ public final class ConnectionsModel {
   public func clearLogin(_ id: String) { if logins[id]?.finished == true || logins[id] == nil { logins[id] = nil } }
 
   /// The page went away.
-  public func stop() { for t in following.values { t.cancel() }; following = [:] }
+  public func stop() {
+    for t in following.values { t.cancel() }
+    following = [:]
+    // Left: nothing is confirmed until a look asked after this answers.
+    visit += 1
+    confirmed = false
+  }
 }

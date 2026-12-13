@@ -51,7 +51,11 @@ struct DemoExtensions: Sendable {
     var settings: [String: String] = [:]
     var lastRuns: [String: Extension.AtOk] = [:]
 
-    init(_ base: Extension) { self.base = base; kind = base.kind }
+    init(_ base: Extension) {
+      self.base = base; kind = base.kind
+      // A read-only row (a service shown before it moves) stands where its description says: nothing here changes it.
+      if ExtensionLayout.readOnly(base) { on = base.on; state = base.state; detail = base.detail }
+    }
   }
 
   /// false: answers as a server older than the extension standard (no `extensions`).
@@ -63,7 +67,7 @@ struct DemoExtensions: Sendable {
   var failingChecks: Set<String> = []
   private(set) var items: [Item]
 
-  init(catalogue: [Extension] = Extensions.bundled?.extensions ?? []) {
+  init(catalogue: [Extension] = (Extensions.bundled?.extensions ?? []) + DemoExtensions.shown()) {
     items = catalogue.map(Item.init)
   }
 
@@ -345,6 +349,17 @@ struct DemoExtensions: Sendable {
   }
 
   // MARK: One demo extension per kind (everyKind)
+
+  /// The services the demo server shows before they move (docs/API.md "Extensions"): read-only rows, as a real server
+  /// sends its connectors/shown ones (no way in, no action), connected, with the server's whole text. Invented id.
+  static func shown() -> [Extension] {
+    [Extension(id: "demo-calendar-copy", title: "Calendar copy", blurb: "Your calendar events become notes, one for each day.",
+               icon: .init(sf: "calendar", material: "calendar_month"), order: 60, state: .connected, detail: shownDetail, on: true)]
+  }
+
+  /// What the server says of a row shown before it moves (scripts/connector.py SHOWN_DETAIL in jagajaga/suslik).
+  static let shownDetail = "Connected means an account is linked. Off means its own schedule is turned off, but runs may still start, "
+    + "for example from Memory, and other features may still use its data or a linked account. Sign-in and the shared switch are under Connections."
 
   /// The demo extensions: one per sign-in kind, and the oauth2 variant with the owner's own client (its guided setup).
   static func demos() -> [Extension] {
