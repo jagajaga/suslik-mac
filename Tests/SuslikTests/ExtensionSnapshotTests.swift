@@ -51,6 +51,7 @@ import WebKit
 
   static func id(_ k: SignIn.Kind) -> String { "demo-" + k.rawValue }
   static let owner = "demo-oauth2-owner"
+  static let shown = "demo-calendar-copy"
 
   /// The rows as the catalog's Services draws them, in a grouped form.
   static func rows(_ m: ConnectionsModel) -> some View {
@@ -75,6 +76,8 @@ import WebKit
     var out: [(String, ExtensionSheetModel)] = []
     for k in SignIn.Kind.known { out.append(("ext-\(k.rawValue)", sheet(id(k)))) }
     out.append(("ext-oauth2-owner", sheet(owner)))
+    // A row the server shows before it moves: read-only, its state's word and the server's whole text.
+    out.append(("ext-shown", sheet(shown)))
     // Under way, and done: each on a page of its own (the pictures at rest stay at rest).
     func fresh(_ id: String) async -> ExtensionSheetModel { ExtensionSheetModel(id: id, connections: await model(allBuilt: true), demo: true) }
     let qr = await fresh(id(.deviceLink))
@@ -254,6 +257,39 @@ import WebKit
     #expect(wheelGoesTo(ownPoint) === scroll, "the wheel beside the page scrolls the sheet")
     #expect(wheelGoesTo(NSPoint(x: p.midX, y: p.midY)) is WKWebView, "the wheel over the page is the page's")
     print("theWebPageLeavesTheSheetScrollable: area \(a.height), page \(p.height), the sheet's own at least \(least) pt")
+  }
+
+  /// A row the server shows before it moves (read-only), as the Android app shows it: its state's word in the badge and
+  /// the server's whole text, nothing to tap, its sheet only its header; nothing of its state once the page is left,
+  /// until the server answers again.
+  @Test func aRowShownBeforeItMovesIsReadOnly() async throws {
+    let m = await Self.model(allBuilt: false)
+    let e = try #require(m.catalogExtension(Self.shown))
+    #expect(ExtensionLayout.readOnly(e) && (m.services ?? []).contains { $0.id == Self.shown })
+    #expect(ExtensionRow.shownBadge(e, m).text == "Connected" && ExtensionRow.shownBadge(e, m).tone == .good)
+    #expect(ExtensionRow.detail(e, known: true) == e.detail && ExtensionSheet.headerLine(e, known: true) == e.detail, "the whole text")
+    var needs = e
+    needs.state = .needsSignin
+    #expect(ExtensionRow.badge(needs).text == "Needs sign-in" && ExtensionRow.badge(needs).tone == .off, "a sign-in it needs is not a failure")
+    m.stop()
+    #expect(ExtensionRow.shownBadge(e, m).text == "Not confirmed yet" && ExtensionRow.unconfirmed(e, m))
+    await m.load()
+    #expect(!ExtensionRow.unconfirmed(e, m))
+    let size = NSSize(width: ExtensionSheet.width, height: 600)
+    let r = try #require(await Offscreen.draw(Self.sheet(ExtensionSheetModel(id: Self.shown, connections: m, demo: true), width: size.width), size: size, settle: 0.4))
+    #expect(Offscreen.ink(r, in: CGRect(x: 20, y: 50, width: size.width - 40, height: 200)) > 0.01, "its words")
+  }
+
+  /// Signed in but turned off: Off, whatever the server's sentence.
+  @Test func turnedOffIsOff() async throws {
+    let m = await Self.model(allBuilt: true)
+    var e = try #require(m.catalogExtension(Self.id(.token)))
+    e.state = .connected
+    e.on = true
+    e.detail = "Signed in as a workspace."
+    #expect(ExtensionRow.badge(e).text == "Connected")
+    e.on = false
+    #expect(ExtensionRow.badge(e).text == "Off" && ExtensionRow.badge(e).tone == .off && ExtensionRow.detail(e, known: true) == nil)
   }
 
   /// The sheet's line beside its badge says each thing once; the row keeps the server's line as it is.

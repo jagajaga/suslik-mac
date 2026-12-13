@@ -35,6 +35,7 @@ public struct ConnectionsSettings: View {
         // A Memory source's sheet asks for its sign-in's row (feature: memory.sources): scrolled to once the list is in.
         .onChange(of: model.list?.connections.map(\.id), initial: true) { _, _ in show(ConnectionFocus.shared.id, proxy) }
         .onChange(of: model.list?.more?.connectors.map(\.id)) { _, _ in show(ConnectionFocus.shared.id, proxy) }
+        .onChange(of: model.list?.extensions?.extensions.map(\.id)) { _, _ in show(ConnectionFocus.shared.id, proxy) }
         // WhatsApp's phones come with the server's list (the catalog drawn first has none).
         .onChange(of: model.list?["whatsapp"]?.phones?.count) { _, _ in show(ConnectionFocus.shared.id, proxy) }
         .onChange(of: ConnectionFocus.shared.id) { _, id in show(id, proxy) }
@@ -47,6 +48,13 @@ public struct ConnectionsSettings: View {
   private func show(_ id: String?, _ proxy: ScrollViewProxy) {
     // One of the connectors (`more`): its sheet. The rows below may not be drawn yet (a lazy list), so the page opens it.
     if let id, model.list?.more?[id] != nil {
+      ConnectionFocus.shared.id = nil
+      linked = .connector(id)
+      return
+    }
+    // feature: connect.extensions
+    // A catalogue extension the server lists only as an extension (a service shown before it moves): its sheet.
+    if let id, model.catalogExtension(id) != nil {
       ConnectionFocus.shared.id = nil
       linked = .connector(id)
       return
