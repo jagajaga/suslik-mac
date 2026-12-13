@@ -103,7 +103,7 @@ struct FileRowView: View {
 
 // feature: meetings, meetings.recording
 // iOS only: the iPhone's list of meetings (the Mac's MeetingsList is a sections column); each row is the shared
-// MeetingRow, and a meeting opens its summary, key points, decisions and action items.
+// MeetingRow, and a meeting opens its page (MeetingScreen).
 struct MeetingsScreen: View {
   let store: Store
   @State private var recordings: [Recording]?
@@ -135,7 +135,7 @@ struct MeetingsScreen: View {
     List {
       ForEach(uploads.shown) { u in UploadRow(item: u, retry: { uploads.retry(u.id) }, cancel: { uploads.cancel(u.id) }) }
       ForEach(shown) { r in
-        NavigationLink { RecordingScreen(store: store, recording: r) } label: {
+        NavigationLink { MeetingScreen(store: store, recording: r) } label: {
           MeetingRow(recording: r, summary: summaries[r.id])
         }
         .task { await summary(r) }
@@ -185,8 +185,17 @@ struct MeetingsScreen: View {
         }
       }
     }
-    .navigationDestination(item: $opened) { RecordingScreen(store: store, recording: $0) }
+    .navigationDestination(item: $opened) { MeetingScreen(store: store, recording: $0, tab: MeetingScreen.demoTab) }
     .task { await demoLive() }
+    .task { await demoMeeting() }
+  }
+
+  /// The captures' meeting page (`-screen meeting-<people|speaker-change|transcript|naming>`, demo only): its People or
+  /// Transcript, with a speaker's "Who is this?" picker open (MeetingScreen.demo).
+  private func demoMeeting() async {
+    guard let screen = PhoneLaunch.current.screen, screen.hasPrefix("meeting-"), store.backend is DemoBackend else { return }
+    for _ in 0..<50 where recordings == nil { try? await Task.sleep(for: .milliseconds(100)) }
+    opened = recordings?.first { $0.id == "rec_kickoff" }
   }
 
   /// The captures' live screens (`-screen live…`, demo only): before the start, listening with an answer, and the
@@ -243,60 +252,6 @@ struct MeetingsScreen: View {
     summaries[r.id] = ""
     if let d = try? await store.backend.recording(r.id) {
       summaries[r.id] = d.description.isEmpty ? d.keyPoints.first ?? "" : d.description
-    }
-  }
-}
-
-// iOS only: one meeting on the iPhone, its summary as a page (the Mac's RecordingPage has tabs, a player and the
-// transcript in its window; those come to the iPhone with the page itself, see iOS/README.md).
-struct RecordingScreen: View {
-  let store: Store
-  let recording: Recording
-  @State private var detail: MeetingDetail?
-  @State private var problem: String?
-
-  var body: some View {
-    List {
-      Section {
-        HStack(spacing: 12) {
-          Badge(text: recording.emoji, color: MeetingLook.colors[recording.accent], size: 44, emoji: true)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(recording.displayTitle).font(.headline)
-            Text([When.listTime(recording), recording.length, detail?.place ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-              .font(.subheadline).foregroundStyle(.secondary)
-          }
-        }
-      }
-      if let d = detail {
-        if !d.description.isEmpty { Section("Summary") { Text(d.description).fixedSize(horizontal: false, vertical: true) } }
-        if !d.keyPoints.isEmpty { Section("Key Points") { ForEach(d.keyPoints, id: \.self) { Text($0) } } }
-        if !d.decisions.isEmpty { Section("Decisions") { ForEach(d.decisions, id: \.self) { Text($0) } } }
-        if !d.actions.isEmpty {
-          Section("Action Items") {
-            ForEach(Array(d.actions.enumerated()), id: \.offset) { _, a in
-              VStack(alignment: .leading, spacing: 2) {
-                Text(a.task)
-                Text([a.owner, a.due].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-              }
-            }
-          }
-        }
-        let people = d.speakers.filter { !$0.unnamed }.map(\.label)
-        if !people.isEmpty { Section("People") { Text(people.formatted(.list(type: .and))) } }
-      } else if let problem {
-        Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText) }
-      } else if recording.done {
-        Section { ProgressView().frame(maxWidth: .infinity) }
-      } else {
-        Section { Text(recording.statusText).foregroundStyle(.secondary) }
-      }
-    }
-    .navigationTitle(recording.displayTitle)
-    .navigationBarTitleDisplayMode(.inline)
-    .task {
-      guard recording.done else { return }
-      do { detail = try await store.backend.recording(recording.id) }
-      catch { problem = PlainReason.of(error) }
     }
   }
 }

@@ -11,7 +11,10 @@ app can't have it yet, `suslik/features.yml` in jagajaga/suslik says so for that
 by id with its issue, so the count goes down only by landing them. `scripts/check-features.sh` (CI) holds this:
 
 - the vendored registry (`features.yml`, `scripts/features.py`) is jagajaga/suslik's `main`
-  (`scripts/sync-features.sh` refreshes it; a difference fails);
+  (`scripts/sync-features.sh` refreshes it), except this app's own rows: the pull request that lands a feature flips
+  its row here (to `done`, dropping the `_deferred`), and a small jagajaga/suslik pull request copies the flip to
+  `main` right after the merge. Never mark this app done in jagajaga/suslik before its code is merged. A row `main`
+  has done that this branch lacks is pending: a warning on a pull request, an error on this repository's main branch;
 - a `// feature: <id>` marker on the screen that shows each feature the app has, in screen code only (the Mac's `Sources/Suslik` and `Sources/SuslikUI`, the iPhone's `iOS/App` and the SuslikUI views it opens; not `SuslikKit`);
 - the gateway routes the app calls, listed in `gateway-calls-mac.txt` and `gateway-calls-ios.txt`, agree with the registry: no route of a feature the app
   lacks, and at least one route of each feature it has;

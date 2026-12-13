@@ -136,7 +136,7 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 **Memory, data, sections**
 - ✅ `memory.page` import progress, backlog, cap (Your Cap), pauses, sources with Import…, from the server's precomputed status · ◐ `cache.offline` (the outbox; the shared cache comes with suslik-mac #29–#33)
 - ◐ `graphs.debug` (each source's freshness and counts, warnings; not the issues list and its fixes)
-- ◐ `files` and `files.sort_search` (every file by date, search, the kind filter, Quick Look; no sort, chat filter, share or zip) · ◐ `meetings` and `meetings.recording` (the shared MeetingRow, search, a meeting's summary, key points, decisions, action items, people; no transcript, player or naming yet) · ◐ `inbox` (list, unread, swipe to read or dismiss; no reply or buttons) 
+- ◐ `files` and `files.sort_search` (every file by date, search, the kind filter, Quick Look; no sort, chat filter, share or zip) · ◐ `meetings` and `meetings.recording` (the shared MeetingRow, search, a meeting's summary, key points, decisions, action items, the shared transcript (tap a line to play from it) and player (speed, skip), people with samples; no notes tab, export or naming yet) · ◐ `inbox` (list, unread, swipe to read or dismiss; no reply or buttons)
 - ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills`
 
 **Settings**

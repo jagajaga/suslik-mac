@@ -682,26 +682,23 @@ features:
     title: "Transcript and player: play the recording, tap a line to play from there"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/meetings/v1/recordings/:job_id/detail, GET /api/v1/meetings/v1/recordings/:job_id/audio"
-    ios_deferred: "jagajaga/suslik-mac#31 iPhone: the meeting page"
   - id: meetings.people
     title: "The meeting's People tab: who spoke how much, with a voice sample"
     android: done
     mac: done
-    ios: missing
+    ios: done
+    ios_notes: "a voice's sample plays from the meeting's own audio; a named speaker opens their page"
     gateway: "GET /api/v1/meetings/v1/recordings/:job_id/detail, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample"
-    ios_notes: "named speakers' names as text only"
-    ios_deferred: "jagajaga/suslik-mac#31 iPhone: the meeting page"
   - id: meetings.speaker_change
     title: "Change who a meeting's speaker is (Change… on a speaker in People, and on a line's speaker in the transcript): one of your people, you, a new name, or someone else / unknown, with a sample to hear; the meeting's transcript, summary attributions and talk time follow, swapping two speakers works, and no name becomes anyone's alias"
     android: partial
     mac: done
-    ios: missing
-    gateway: "POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample"
+    ios: done
+    gateway: "POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample, GET /api/v1/meetings/v1/recordings/:job_id/audio, GET /api/v1/meetings/v1/voices/tasks/:tid"
     android_notes: "a named speaker's options: Name this voice differently (the voice naming sheet) and Not <name>; no Change on the owner's row, no someone else / unknown"
     android_deferred: "jagajaga/suslik-android#28 Android: change a meeting's speaker"
-    ios_deferred: "jagajaga/suslik-mac#32 iPhone: speakers and voices"
   - id: meetings.notes
     title: "The meeting's notes"
     android: done

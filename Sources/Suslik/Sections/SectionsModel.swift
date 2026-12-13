@@ -32,20 +32,6 @@ enum SectionPlace: String, CaseIterable, Hashable {
   }
 }
 
-/// The recording page's tabs.
-enum RecordingTab: String, CaseIterable, Identifiable {
-  case summary, transcript, people, notes
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .summary: String(localized: "Summary")
-    case .transcript: String(localized: "Transcript")
-    case .people: String(localized: "People")
-    case .notes: String(localized: "Notes")
-    }
-  }
-}
-
 /// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
 /// what is selected in each (kept while the owner goes to his chats and back).
 @MainActor @Observable
@@ -58,6 +44,8 @@ final class Sections {
   let naming: NamingActivity
   /// The change whose progress sheet is open (right after a pick, or from its banner or row).
   var namingSheet: NamingSheetTarget?
+  /// The meeting speaker whose "Who is this?" picker is open. feature: meetings.speaker_change
+  var speakerChange: SpeakerChangeTarget?
   /// The Graphs section (owner only). feature: graphs
   let graphs: GraphsModel
   /// Recordings this Mac is sending to Meeting Sync, above the meetings. feature: meetings.upload
@@ -471,6 +459,13 @@ final class Sections {
         naming.start(.nameSpeaker(recording: p[0], speaker: n, name: p[2], personId: p.count > 3 ? p[3] : nil), label: label, optimistic: p[2])
       }
       return nil
+    case "speaker-change":
+      // "speaker-change:<recording>:<speaker>": that speaker's picker over its meeting's People tab. feature: meetings.speaker_change
+      let p = (rest ?? "").split(separator: ":").map(String.init)
+      guard p.count == 2, let n = Int(p[1]) else { return nil }
+      meetingSelection = [p[0]]
+      speakerChange = SpeakerChangeTarget(recording: p[0], speaker: n)
+      return .meetings
     case "naming-sheet":
       // The progress sheet of the meeting's newest naming (the demo captures).
       let shown = naming.jobs.filter { !$0.dismissed }

@@ -13,7 +13,7 @@ import Testing
     "NamingUI.swift": (1, "a sheet"),
     "MemorySourceSheet.swift": (1, "a source's setup, a sheet"),
     "PeopleView.swift": (1, "Overview, under the person's header, tabs and divider"),
-    "MeetingsView.swift": (3, "Summary, People and the transcript, under the meeting's header, tabs and divider"),
+    "MeetingsView.swift": (2, "Summary and People, under the meeting's header, tabs and divider (the transcript is SuslikUI's)"),
     "SkillView.swift": (1, "the inspector, beside the chat"),
   ]
 

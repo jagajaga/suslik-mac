@@ -659,8 +659,9 @@ public actor DemoSections {
         throw GatewayError(status: 404, message: "not found")
       }
       let name = body["name"].string
-      if rest[4] == "name" { guard !name.isEmpty, name.count <= 80 else { throw GatewayError(status: 400, message: "name required") } }
-      return begin(kind: rest[4], voice: v, name: rest[4] == "name" ? name : nil, change: rest[4] == "name" ? .name(v, name) : .not(v),
+      // An empty name: Someone Else / Unknown, the speaker unnamed again (feature: meetings.speaker_change).
+      if rest[4] == "name" { guard name.count <= 80 else { throw GatewayError(status: 400, message: "name too long") } }
+      return begin(kind: rest[4], voice: v, name: rest[4] == "name" ? name : nil, change: rest[4] == "name" && !name.isEmpty ? .name(v, name) : .not(v),
                    asked: ["action": rest[4], "recording": r.id, "speaker": n, "voice": NSNull(),
                            "person": DemoSections.orNull(body["person_id"].str ?? body["person"].str), "name": DemoSections.orNull(rest[4] == "name" ? name : nil)],
                    speaker: n)
@@ -686,8 +687,8 @@ public actor DemoSections {
       }
       if rest[4] == "name" {
         let name = body["name"].string
-        guard !name.isEmpty, name.count <= 80 else { throw GatewayError(status: 400, message: "name required") }
-        if name != "me" { named[v] = name; unnamed.remove(v) }
+        guard name.count <= 80 else { throw GatewayError(status: 400, message: "name too long") }
+        if name.isEmpty { named[v] = nil; unnamed.insert(v) } else if name != "me" { named[v] = name; unnamed.remove(v) }
       } else if rest[4] == "not" {
         named[v] = nil
         unnamed.insert(v)

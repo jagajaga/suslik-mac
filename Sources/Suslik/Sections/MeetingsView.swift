@@ -146,7 +146,6 @@ struct RecordingPage: View {
   @State private var error: String?
   @State private var player = AudioPlayer()
   @State private var notes: [NoteRow]?
-  @State private var naming: NamingTarget?
   /// When the detail was fetched: a naming that finished after it still shows its name until the page reloads.
   @State private var loadedAt = Date.distantPast
   /// The moment it was opened at (marked in the transcript even without audio).
@@ -181,10 +180,10 @@ struct RecordingPage: View {
         if let d = shown {
           switch sections.recordingTab {
           case .summary: ScrollView { SummaryTab(detail: d).padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
-          case .transcript: TranscriptTab(detail: d, player: player, moment: moment)
+          case .transcript: MeetingTranscript(detail: d, player: player, moment: moment, speaker: { tapped($0, in: d) }, change: { change($0) })
           case .people:
             ScrollView {
-              SpeakersTab(sections: sections, detail: d, player: player, naming: $naming)
+              SpeakersTab(sections: sections, detail: d, player: player) { n in change(n) }
                 .padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }
           case .notes: NotesTab(notes: notes)
@@ -209,13 +208,39 @@ struct RecordingPage: View {
       }
     }
     .navigationTitle(detail?.title ?? row?.displayTitle ?? "Meeting")
-    .sheet(item: $naming) { t in NamingSheet(sections: sections, target: t) { Task { await reload() } } }
+    // feature: meetings.speaker_change
+    .sheet(item: Binding(get: { sections.speakerChange.flatMap { $0.recording == id ? $0 : nil } }, set: { sections.speakerChange = $0 })) { t in
+      if let d = shown, let s = d.speakers.first(where: { $0.speaker == t.speaker }) {
+        SpeakerChangePicker(speaker: s, talk: d.talkLine(s.speaker), search: { [backend = sections.backend] q in (try? await backend.searchPeople(q)) ?? [] },
+                            play: d.audio == nil ? nil : { player.sample(d, speaker: s.speaker) }, playing: player.playing,
+                            pick: { c in pick(d, s, c) }, cancel: { sections.speakerChange = nil })
+          .frame(width: 460, height: 580)
+      }
+    }
     .namingProgress(sections)
     .task(id: id) { await load() }
     // A naming finished (here or anywhere): the transcript and the speakers again, in place (the scroll stays).
     .onChange(of: sections.naming.revision) { _, _ in Task { await reload() } }
     .onChange(of: sections.meetingSeek) { _, _ in if detail != nil { seek() } }
     .onDisappear { player.stop() }
+  }
+
+  /// "Change…" on a speaker (People) or a line's speaker (Transcript). feature: meetings.speaker_change
+  private func change(_ speaker: Int) { sections.speakerChange = SpeakerChangeTarget(recording: id, speaker: speaker) }
+
+  /// The pick: this speaker of this meeting only, shown at once, followed like any naming.
+  private func pick(_ d: MeetingDetail, _ s: MeetingDetail.Speaker, _ choice: SpeakerChange.Choice) {
+    sections.speakerChange = nil
+    player.pause()
+    sections.startNaming(SpeakerChange.request(recording: d.id, speaker: s.speaker, choice: choice),
+                         label: s.owner ? String(localized: "You") : s.label, optimistic: SpeakerChange.shownAs(choice, speaker: s.speaker))
+  }
+
+  /// A speaker's name tapped in the transcript: who they are when nobody said (the picker), else their page.
+  private func tapped(_ n: Int, in d: MeetingDetail) {
+    guard let s = d.speakers.first(where: { $0.speaker == n }) else { return }
+    if !s.owner, !s.unnamed, let p = s.person { NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)"); return }
+    change(n)
   }
 
   /// Opened at a moment (a search hit in the transcript): the player there, the transcript scrolled to its line.
@@ -346,81 +371,21 @@ struct DotLabel: LabelStyle {
   }
 }
 
-// feature: meetings.transcript
-/// The transcript as speaker turns with their times; a click plays from that line, the line playing is marked.
-private struct TranscriptTab: View {
-  let detail: MeetingDetail
-  let player: AudioPlayer
-  var moment: Double?
-
-  private var current: Int? {
-    let at = player.time > 0 ? player.time : moment ?? 0
-    guard at > 0 else { return nil }
-    return detail.turns.last { $0.start <= at + 0.01 }?.index
-  }
-
-  var body: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 2) {
-          ForEach(detail.turns) { t in
-            let first = t.index == 0 || detail.turns[t.index - 1].speaker != t.speaker
-            Button { player.play(from: t.start) } label: {
-              HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(MeetingDetail.clock(t.start)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                VStack(alignment: .leading, spacing: 2) {
-                  if first {
-                    Text(detail.name(of: t.speaker)).font(.subheadline.weight(.semibold))
-                      .foregroundStyle(Color(hex: Badge.color("s\(t.speaker)")) ?? .accentColor)
-                  }
-                  Text(t.text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                }
-              }
-              .padding(.vertical, 5).padding(.horizontal, 10)
-              .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(current == t.index ? Color.accentColor.opacity(0.14) : .clear))
-              .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, first && t.index > 0 ? 8 : 0)
-            .help("Play from \(MeetingDetail.clock(t.start))")
-            .contextMenu {
-              Button("Play from Here") { player.play(from: t.start) }
-              Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t.text, forType: .string) }
-            }
-            .id(t.index)
-          }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 16)
-        .frame(maxWidth: 820, alignment: .leading)
-        .frame(maxWidth: .infinity)
-      }
-      .overlay { if detail.turns.isEmpty { ContentUnavailableView("No transcript", systemImage: "text.quote") } }
-      .onChange(of: current) { _, c in
-        if let c, player.playing { withAnimation { proxy.scrollTo(c, anchor: .center) } }
-      }
-      // Opened at a moment: that line in the middle, marked (feature: search.universal).
-      .task(id: moment) {
-        guard moment != nil else { return }
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        if let c = current { withAnimation { proxy.scrollTo(c, anchor: .center) } }
-      }
-    }
-  }
-}
-
 // feature: meetings.people
-/// Who spoke, how much, and naming the voices nobody has named yet.
+// feature: meetings.speaker_change
+/// Who spoke, how much, and who each of them is: "Name…" for a voice nobody has named yet, "Change…" for one that is
+/// someone else.
 private struct SpeakersTab: View {
   let sections: Sections
   let detail: MeetingDetail
   let player: AudioPlayer
-  @Binding var naming: NamingTarget?
+  let change: (Int) -> Void
+  /// Narrow (a 900 pt window): no Open column, the names keep the room (Open stays in the row's menu).
+  @State private var narrow = false
 
   var body: some View {
-    let total = max(1, detail.talk.values.reduce(0, +))
     VStack(alignment: .leading, spacing: 0) {
       ForEach(detail.speakers) { s in
-        let talk = detail.talk[s.speaker] ?? 0
         // feature: meetings.voice_naming_progress
         let change = sections.naming.job(recording: detail.id, speaker: s.speaker, voice: s.voice)
         let working = change?.isRunning == true
@@ -433,24 +398,32 @@ private struct SpeakersTab: View {
             if let change, change.isRunning || change.isFailed {
               NamingRowStatus(job: change) { sections.namingSheet = NamingSheetTarget(id: change.id) }
             } else {
-              Text(subtitle(s, talk: talk, share: talk / total)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+              Text(subtitle(s)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
           }
           Spacer(minLength: 8)
           // feature: people.voices.hear
-          Button { sample(s) } label: { Image(systemName: "play.circle") }
+          Button { player.sample(detail, speaker: s.speaker) } label: { Image(systemName: "play.circle") }
             .buttonStyle(.borderless).font(.title3).help("Play a sample of this voice")
-          // As wide as the widest action on every row: the play buttons in one column (they followed each row's own
+          // As wide as the widest action on every row: the buttons in one column (they followed each row's own
           // button, or none: Looks run 43967703110, 27-recording-people).
+          if !narrow {
+            ZStack {
+              if detail.speakers.contains(where: { !$0.unnamed && !$0.owner && $0.person != nil }) { Button("Open") {}.hidden() }
+              if !s.unnamed, !s.owner, let p = s.person {
+                Button("Open") { NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)") }
+                  .help("Their page")
+              }
+            }
+          }
           ZStack(alignment: .trailing) {
+            Button("Change…") {}.hidden()
             Button("Name…") {}.hidden()
-            Button("Open") {}.hidden()
             if let change, change.isFailed, change.canRetry {
               Button("Try Again") { sections.naming.retry(change.id) }
-            } else if s.unnamed {
-              Button("Name…") { naming = NamingTarget(recording: detail.id, speaker: s, voice: s.voice, label: s.label) }
-            } else if !s.owner, let p = s.person {
-              Button("Open") { NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)") }
+            } else {
+              Button(s.unnamed ? "Name…" : "Change…") { self.change(s.speaker) }
+                .help(s.unnamed ? "Say who this voice is" : "This speaker is someone else: pick who")
             }
           }
           // Nothing more to ask about this voice until Meeting Sync is done with it.
@@ -459,13 +432,13 @@ private struct SpeakersTab: View {
         .padding(.vertical, 8)
         .contextMenu {
           Group {
-            if s.unnamed {
-              Button("Name This Voice…") { naming = NamingTarget(recording: detail.id, speaker: s, voice: s.voice, label: s.label) }
-            } else {
+            Button(s.unnamed ? "Name This Voice…" : "Change Who This Is…") { self.change(s.speaker) }
+            if !s.unnamed, !s.owner, let p = s.person {
+              Button("Open Their Page") { NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)") }
+            }
+            if !s.unnamed {
               // feature: people.voices.not_speaker
               Button(s.owner ? "Not Me" : "Not \(s.label)") { not(s) }
-              // feature: meetings.speaker_change
-              Button("Someone Else…") { naming = NamingTarget(recording: detail.id, speaker: s, voice: s.voice, label: s.label) }
             }
           }
           // (Only the menu: the sample stays playable while Meeting Sync works.)
@@ -477,6 +450,7 @@ private struct SpeakersTab: View {
         Label("Working out who the other voices are…", systemImage: "hourglass").foregroundStyle(.secondary).padding(.top, 10)
       }
     }
+    .onGeometryChange(for: Bool.self) { $0.size.width < 520 } action: { narrow = $0 }
   }
 
   private func title(_ s: MeetingDetail.Speaker) -> String {
@@ -485,23 +459,20 @@ private struct SpeakersTab: View {
     return s.guess.map { String(localized: "\(s.label) · Likely \($0.name)") } ?? String(localized: "\(s.label) · Name this voice")
   }
 
-  private func subtitle(_ s: MeetingDetail.Speaker, talk: Double, share: Double) -> String {
-    var parts = [String(localized: "Spoke \(MeetingDetail.clock(talk))"), "\(Int((share * 100).rounded()))%"]
-    if s.unnamed, let c = s.guess?.confidence { parts.append(String(localized: "\(Int((c * 100).rounded()))% sure")) }
-    return parts.joined(separator: " · ")
-  }
-
-  /// The voice's longest line, played from the recording itself.
-  private func sample(_ s: MeetingDetail.Speaker) {
-    guard let t = detail.turns.filter({ $0.speaker == s.speaker }).max(by: { $0.end - $0.start < $1.end - $1.start }) else { NSSound.beep(); return }
-    player.play(from: t.start, until: min(t.end, t.start + 12))
-  }
+  private func subtitle(_ s: MeetingDetail.Speaker) -> String { detail.speakerLine(s) }
 
   /// "Not <name>": followed like a naming, the row unnamed again at once.
   private func not(_ s: MeetingDetail.Speaker) {
     sections.naming.start(.notSpeaker(recording: detail.id, speaker: s.speaker, person: s.owner ? "me" : s.person ?? s.label),
                           label: s.owner ? String(localized: "You") : s.label, optimistic: String(localized: "Speaker \(s.speaker + 1)"))
   }
+}
+
+/// The speaker whose picker is open.
+struct SpeakerChangeTarget: Identifiable, Hashable {
+  var recording: String
+  var speaker: Int
+  var id: String { "\(recording):\(speaker)" }
 }
 
 // feature: meetings.notes
