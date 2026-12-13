@@ -77,6 +77,8 @@ final class PhoneLive {
   /// Starts listening: the demo plays its scripted meeting (`speed` > 1 plays it faster, for tests).
   func start(store: Store, speed: Double = 1) {
     guard !active else { return }
+    // This iPhone's own meeting from now on: following another device's would show it twice (feature: live.companion).
+    LiveFollower.shared.leave()
     reset()
     demo = store.backend is DemoBackend || store.session.server == "demo"
     self.speed = demo ? max(1, speed) : 1
@@ -216,6 +218,17 @@ final class PhoneLive {
     client = nil
     // A question still waiting can no longer be answered: its card says so, never "Thinking…" for ever.
     for a in answers where a.waiting { fail(a.id, LiveEnd.unanswered) }
+  }
+
+  // feature: live.control
+  /// Start Live from the system (Shortcuts, Siri, Spotlight, the Action Button, Control Center's Shortcut control):
+  /// Meetings opens its Live screen, which starts listening.
+  var startRequested = false
+
+  func requestStart() {
+    guard !active else { return }
+    startRequested = true
+    PhonePush.shared.model?.tabRequest = .meetings
   }
 
   // MARK: - transcript
@@ -475,6 +488,8 @@ struct LiveRoomScreen: View {
   var openMeeting: (String) -> Void = { _ in }
   @Environment(\.dismiss) private var dismiss
   @FocusState private var asking: Bool
+  /// A call or meeting on another device, followed while this iPhone listens to nothing (feature: live.companion).
+  @State private var follower = LiveFollower.shared
 
   var body: some View {
     NavigationStack {
@@ -502,6 +517,30 @@ struct LiveRoomScreen: View {
         }
     }
     .interactiveDismissDisabled(live.listening)
+    // feature: live.companion
+    // While the screen is up and this iPhone listens to nothing, it follows the owner's other devices (his Mac's call).
+    .onAppear { follow() }
+    .onDisappear { follower.leave() }
+    .onChange(of: live.active) { _, on in if on { follower.leave() } }
+    // feature: live.control
+    .onChange(of: live.startRequested, initial: true) { _, asked in
+      guard asked else { return }
+      live.startRequested = false
+      live.start(store: store)
+    }
+  }
+
+  private var following: Bool { live.phase == .idle && follower.state.showing }
+
+  private func follow() {
+    guard !live.active else { return }
+    let transport: LiveTransport
+    if store.backend is DemoBackend || store.session.server == "demo" {
+      transport = DemoLiveTransport()
+    } else {
+      transport = GatewayLiveTransport(server: store.session.server, token: store.session.token)
+    }
+    follower.follow(transport: transport)
   }
 
   private var title: String {
@@ -509,7 +548,7 @@ struct LiveRoomScreen: View {
     case .listening: String(localized: "Listening · \(PhoneLive.clock(live.elapsed))")
     case .ending: String(localized: "Finishing…")
     case .ended(let s, _): Self.endedTitle(s)
-    default: String(localized: "Meeting in the Room")
+    default: following ? String(localized: "Live on Another Device") : String(localized: "Meeting in the Room")
     }
   }
 
@@ -525,7 +564,12 @@ struct LiveRoomScreen: View {
 
   @ViewBuilder private var content: some View {
     switch live.phase {
-    case .idle: idle
+    case .idle:
+      if following {
+        LiveFollowView(follower: follower) { meeting in openMeeting(meeting.id); dismiss() }
+      } else {
+        idle
+      }
     case .preparing(let what): preparing(what)
     // A meeting's questions stay with their answers under its end, whatever the end (nothing to show when none was asked).
     case .failed(let message): if live.answers.isEmpty { failed(message) } else { finished(state: "failed", meeting: nil, reason: message) }

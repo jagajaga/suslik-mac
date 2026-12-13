@@ -16,6 +16,8 @@ struct SidebarView: View {
   @FocusState private var searchFocused: Bool
   /// The chat organiser's review sheet is open. feature: chats.folders.suggestions
   @State private var reviewingOrganiser = false
+  /// The pinned chat a pinned chat is being dragged over (it takes that place). feature: chats.pins.reorder
+  @State private var pinTarget: Int64?
 
   private var visible: [Chat] { place == .archive ? store.archived : store.chats(inFolder: place.folderId) }
 
@@ -44,6 +46,13 @@ struct SidebarView: View {
       if place == .all, let card = store.organiserCard {
         Section {
           OrganiserEntry(store: store, card: card) { reviewingOrganiser = true }
+        }
+      }
+      // feature: chats.folders.rebuild
+      // Re-sort Chats with AI running, or how it ended, above every list but the Archive; Review… opens Suggestions.
+      if place != .archive, store.foldersRebuild != nil {
+        Section {
+          FoldersRebuildBanner(store: store) { place = .suggestions }
         }
       }
       if let f = place.folderId {
@@ -76,6 +85,17 @@ struct SidebarView: View {
               Label { Text(chat.displayTitle) } icon: { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 20) }
                 .padding(6)
             }
+            // feature: chats.pins.reorder
+            // A pinned chat dropped on another pinned chat takes its place; the order is the same on every device.
+            .dropDestination(for: URL.self) { urls, _ in
+              guard chat.pinned, let order = SidebarView.pinDrop(urls, on: chat.id, pinned: store.pinnedOrder) else { return false }
+              pinTarget = nil
+              Task { await store.reorderPins(order) }
+              return true
+            } isTargeted: { on in
+              if on, chat.pinned { pinTarget = chat.id } else if pinTarget == chat.id { pinTarget = nil }
+            }
+            .dropTargetRow(pinTarget == chat.id)
         }
       }
     }
@@ -134,6 +154,12 @@ struct SidebarView: View {
         ContentUnavailableView(place == .archive ? "No archived chats" : "No chats here", systemImage: place == .archive ? "archivebox" : "tray")
       }
     }
+    .onReceive(NotificationCenter.default.publisher(for: .suslikShow)) { n in
+      // Screenshots: a pinned chat marked as it is while another pinned chat is dragged over it.
+      let target = n.object as? String ?? ""
+      if target == "dismiss" { pinTarget = nil }
+      if target.hasPrefix("pin-drop-preview:") { pinTarget = Int64(target.dropFirst("pin-drop-preview:".count)) }
+    }
   }
 }
 
@@ -187,6 +213,8 @@ struct FoldersView: View {
                 Task { _ = await store.findSimilar(folderId: f.id); store.pick(Set(store.reviewItems.prefix(1).map(\.id))) }
               }
               .disabled(f.id <= 0)
+              // feature: chats.folders.rebuild
+              FoldersRebuildButton(store: store)
               Divider()
               Button("New Folder…") { sheet = .new(chatIds: []) }
               Divider()
@@ -297,12 +325,7 @@ struct FolderRow: View {
   var body: some View {
     row
     .badge(unread)
-    // A chat dragged over the folder: an accent outline around the row, as Finder and Mail mark the drop target.
-    .listRowBackground(
-      dropTarget ? RoundedRectangle(cornerRadius: 7).fill(Color.accentColor.opacity(0.18))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 2))
-        .padding(.horizontal, 10) : nil
-    )
+    .dropTargetRow(dropTarget)
   }
 
   @ViewBuilder private var row: some View {
@@ -325,7 +348,27 @@ struct FolderRow: View {
 }
 
 
+extension View {
+  /// A chat dragged over the row: an accent outline around it, as Finder and Mail mark the drop target (a folder, a
+  /// pinned chat's place).
+  func dropTargetRow(_ on: Bool) -> some View {
+    listRowBackground(
+      on ? RoundedRectangle(cornerRadius: 7).fill(Color.accentColor.opacity(0.18))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 2))
+        .padding(.horizontal, 10) : nil
+    )
+  }
+}
+
 extension SidebarView {
+  /// The pinned order after a chat from [urls] (the list's drag) is dropped on the pinned chat [target]; nil when it
+  /// is not a pinned chat of this list, or nothing moves. feature: chats.pins.reorder
+  static func pinDrop(_ urls: [URL], on target: Int64, pinned: [Int64]) -> [Int64]? {
+    let ids = urls.compactMap { if case .chat(let id, _)? = SuslikLink($0) { id } else { nil } }
+    guard let id = ids.first else { return nil }
+    return PinOrder.dropped(id, on: target, pinned: pinned)
+  }
+
   /// The chats ⌫ archives: the selection (several, or the one open), never from Archive itself.
   static func archiveOnDelete(place: Place, chosen: [Int64], selection: Int64?) -> [Int64]? {
     guard place != .archive else { return nil }

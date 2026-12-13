@@ -118,6 +118,20 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures voices` (feature: people.voices.samples): Marcus's page scrolled to his voice (what it is built
+      // from, each sample's menu, Same Voice As…), at the run's size and at 900x640.
+      if LaunchOptions.current.captures == "voices" {
+        for s in [size, CGSize(width: 900, height: 640)] {
+          w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+          NotificationCenter.default.post(name: .suslikShow, object: "person:v_marcus")
+          try? await Task.sleep(nanoseconds: 3_000_000_000)
+          scrollDetail(w, by: 2_000)
+          try? await Task.sleep(nanoseconds: 800_000_000)
+          await capture(to: "\(dir)/28-person-voice-\(Int(s.width)).png")
+        }
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures counts`: pages that say a count, in the catalog's words ("1 meeting" under a person's note).
       if LaunchOptions.current.captures == "counts" {
         for (target, name) in [("note:People/Marcus Fairweather.md", "80-note-person"), ("map:rec_coffee", "81-map")] {
@@ -261,6 +275,8 @@ enum Screenshots {
       }
       NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
       try? await Task.sleep(nanoseconds: 600_000_000)
+      // Re-sort Chats with AI, a pinned chat's drop target, a message's Export (ChatListCaptures.swift).
+      await captureChatList(model: model, into: dir)
       // Step 4: a person and a meeting in the inspector, from the links in a reply.
       for (target, name) in [("inspect:person:p_marcus", "12-person"), ("inspect:meeting:rec_kickoff", "13-meeting")] {
         NotificationCenter.default.post(name: .suslikShow, object: "chat:101")
@@ -339,6 +355,7 @@ enum Screenshots {
         await capture(to: "\(dir)/\(name).png")
       }
       await captureSpeakerChange(into: dir, suffix: "")
+      await captureShareSummary(into: dir)
       await captureGraphs(into: dir, suffix: "")
       // Naming a voice with its progress (feature: meetings.voice_naming_progress): a speaker mid-way (the row with the
       // new name and the step, the meeting's banner, the sidebar's spinner) and its progress sheet, the person being
@@ -887,7 +904,9 @@ enum Screenshots {
       log("scroll: no scroll view"); return
     }
     let clip = s.contentView
-    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + (clip.isFlipped ? points : -points)))
+    // Never past the page's end (a long scroll stops at its last row, as a wheel does).
+    let to = NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + (clip.isFlipped ? points : -points))
+    clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: to, size: clip.bounds.size)).origin)
     s.reflectScrolledClipView(clip)
     log("scrolled \(s.className) at \(Int(s.convert(s.bounds, to: nil).minX)) by \(Int(points))")
   }
@@ -1265,7 +1284,7 @@ enum Screenshots {
             Self.logEdge(name, picture, window: CGRect(x: 40 * scale, y: 40 * scale, width: width * scale, height: size.height * scale).integral, back: colour)
             // The regions below are in the card's points from the window's top left when it had a 12-point margin.
             let (dx, dy) = (FloatingCard.space.leading - 12, FloatingCard.space.top - 12)
-            let ended = state == "saved" || state == "diagnostics"
+            let ended = state == "saved" || state == "diagnostics" || state == "follow"
             var regions: [(String, CGRect)] = state == "waiting"
               ? [("waiting text", CGRect(x: 26 + dx, y: 54 + dy, width: card - 28, height: 30))]
               : ended ? [("title", CGRect(x: 44 + dx, y: 18 + dy, width: 70, height: 22))]
@@ -1509,6 +1528,15 @@ enum Screenshots {
     try? await Task.sleep(nanoseconds: 800_000_000)
   }
 
+  /// A meeting's Share sheet on its summary as text (Share Summary as Text… on the meeting's menu). feature: meetings.share_summary
+  static func captureShareSummary(into dir: String) async {
+    NotificationCenter.default.post(name: .suslikShow, object: "share-summary:rec_coffee")
+    try? await Task.sleep(nanoseconds: 3_000_000_000)
+    await capture(to: "\(dir)/27c-share-summary.png", sheet: true)
+    NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
+    try? await Task.sleep(nanoseconds: 800_000_000)
+  }
+
   static func capture(to path: String, sheet: Bool = false, target: NSWindow? = nil) async {
     let windows = NSApp.windows.filter { $0.contentView != nil && $0.frame.width > 300 }
     guard let main = Screenshots.window ?? windows.first(where: \.isVisible) ?? windows.first,
@@ -1697,7 +1725,19 @@ enum LiveCaptureSample {
     let answers = call()
     answers.answers.insert(LiveAnswer(id: "q3", question: "Who signs the contract?", voice: false, state: "error",
                                       error: "The connection to the server was lost before the answer came.", askedAt: 748), at: 0)
-    return [("listening", call()), ("answers", answers), ("reconnecting", reconnecting), ("waiting", waiting), ("saved", saved), ("diagnostics", diagnostics)]
+    // An in-person meeting (feature: live.room): this Mac on the table, one speaker, the room's level.
+    let room = call()
+    room.room = true
+    room.source = nil
+    room.event = nil
+    room.people = []
+    room.lines = DemoLive.script.prefix(4).enumerated().map { i, l in LiveSegment(seq: i + 1, speaker: .room, t0: l.at, t1: l.at + 3, text: l.text) }
+    // Following a meeting in the room on another device (feature: live.companion): the demo's server has one going, and
+    // the panel without a call of its own shows it.
+    DemoLive.following = "room"
+    LiveFollower.shared.follow(transport: DemoLiveTransport())
+    return [("listening", call()), ("answers", answers), ("reconnecting", reconnecting), ("waiting", waiting), ("saved", saved), ("diagnostics", diagnostics),
+            ("room", room), ("follow", LiveController())]
   }
 
   static func call() -> LiveController {

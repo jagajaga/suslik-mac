@@ -239,6 +239,8 @@ struct RowPartsView: View {
     case .answer:
       AnswerRow(message: m, store: store, sources: Markdown.sources(m.text), visible: model.hover || model.isLastReply,
                 onReply: { actions.reply(m) },
+                onForward: { NotificationCenter.default.post(name: .suslikForward, object: m) },
+                onShowSteps: { NotificationCenter.default.post(name: .suslikShowSteps, object: m.id) },
                 onSelect: m.id > 0 ? { actions.select(m) } : nil,
                 onDelete: m.id > 0 ? { actions.delete(m) } : nil)
     case .meta:

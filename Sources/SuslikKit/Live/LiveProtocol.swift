@@ -62,10 +62,12 @@ public struct LiveSessionInfo: Codable, Sendable, Hashable {
   /// In the answer to a resume: the call's questions as the gateway has them now (gateways from before 2026-12-04
   /// leave it out), so the app can show an answer that went to the socket it lost, or say that one is gone.
   public var answers: [LiveAnswerState]?
+  /// "call" (me and them) or "room" (in person, one microphone); gateways from before rooms leave it out (a call).
+  public var mode: String?
   public init(id: String, startedAt: String = "", state: String = "open", lang: String = "auto", app: String? = nil, event: LiveEventInfo? = nil,
-              people: [LivePerson] = [], lastSeq: Int = 0, meeting: LiveMeetingRef? = nil, stored: Int? = nil) {
+              people: [LivePerson] = [], lastSeq: Int = 0, meeting: LiveMeetingRef? = nil, stored: Int? = nil, mode: String? = nil) {
     self.id = id; self.startedAt = startedAt; self.state = state; self.lang = lang; self.app = app; self.event = event
-    self.people = people; self.lastSeq = lastSeq; self.meeting = meeting; self.stored = stored
+    self.people = people; self.lastSeq = lastSeq; self.meeting = meeting; self.stored = stored; self.mode = mode
   }
 }
 

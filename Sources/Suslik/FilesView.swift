@@ -15,19 +15,11 @@ enum FileActions {
     panel.nameFieldStringValue = suggested + ".zip"
     panel.allowedContentTypes = [.zip]
     guard panel.runModal() == .OK, let dest = panel.url else { return }
+    // The files gathered in a folder named after the chat, each name once (SuslikKit's FilesZip, as the iPhone's).
     let staging: URL
-    do { staging = try stagingFolder(in: FileManager.default.temporaryDirectory, suggested: suggested) } catch {
+    do { staging = try FilesZip.gather(urls, suggested: suggested) } catch {
       NSAlert(error: error).runModal()
       return
-    }
-    try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-    var used = Set<String>()
-    for u in urls {
-      var name = u.lastPathComponent
-      var n = 2
-      while used.contains(name) { name = "\(u.deletingPathExtension().lastPathComponent) \(n).\(u.pathExtension)"; n += 1 }
-      used.insert(name)
-      try? FileManager.default.copyItem(at: u, to: staging.appendingPathComponent(name))
     }
     try? FileManager.default.removeItem(at: dest)
     let p = Process()
@@ -39,7 +31,7 @@ enum FileActions {
 
   /// Where a zip's files are gathered: the zip's folder (the last part of [suggested]), in a new one under [temporary].
   nonisolated static func stagingFolder(in temporary: URL, suggested: String) throws -> URL {
-    try SafeFilePath.folder(titled: suggested, or: "Suslik files", in: temporary.appendingPathComponent(UUID().uuidString))
+    try FilesZip.folder(in: temporary, suggested: suggested)
   }
 
   /// "Show in Finder" for a chat's file (owner: "show file in folder or save as"): the cached copy lives in
@@ -498,29 +490,6 @@ struct FilesFilterMenu: View {
     }
     .fixedSize()
     .help("Show only some kinds, one chat, a period, or who sent them")
-  }
-}
-
-/// Sort ▾: the column and its direction (Finder's "Sort By").
-struct FilesSortMenu: View {
-  @Bindable var model: FilesModel
-
-  var body: some View {
-    Menu {
-      Picker("Sort By", selection: Binding(get: { model.sort.field }, set: { model.sort = FileSort($0) })) {
-        ForEach(FileSort.Field.allCases) { Text($0.title).tag($0) }
-      }
-      .pickerStyle(.inline)
-      Picker("Order", selection: $model.sort.ascending) {
-        Text(model.sort.orderTitles.descending).tag(false)
-        Text(model.sort.orderTitles.ascending).tag(true)
-      }
-      .pickerStyle(.inline)
-    } label: {
-      Label(model.sort.field.title, systemImage: "arrow.up.arrow.down")
-    }
-    .fixedSize()
-    .help("Sort files")
   }
 }
 

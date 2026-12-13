@@ -111,6 +111,11 @@ jobs:
       - name: Graphs
         if: ${{ !cancelled() && matrix.size == '1728x1000' }}
         run: LOOKS_CAPTURES=graphs scripts/looks.sh ${{ matrix.look }} 1440x900 ${{ matrix.lang }}
+      # A person's voice (feature: people.voices.samples): Marcus's page scrolled to what his voice is built from, at
+      # this size and 900x640 (Screenshots.run, `--captures voices`).
+      - name: Person voice
+        if: ${{ !cancelled() && matrix.size == '1180x780' }}
+        run: LOOKS_CAPTURES=voices scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
       - name: Stress
         if: matrix.size == '900x640' && matrix.lang == 'en'
         run: |

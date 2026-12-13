@@ -190,76 +190,23 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 161 | 3 | 17 | 2 |
-| iPhone | 127 | 16 | 26 | 14 |
+| Mac | 178 | 1 | 2 | 2 |
+| iPhone | 163 | 4 | 2 | 14 |
 
-**Mac: 20 gaps**, each with its issue:
+**Mac: 3 gaps**, each with its issue:
 
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#40)
 - `auth.passkeys.add` missing (jagajaga/suslik-mac#40)
-- `chats.folders.rebuild` missing (jagajaga/suslik-mac#38)
-- `chats.pins.reorder` missing (jagajaga/suslik-mac#38)
-- `live.companion` missing (jagajaga/suslik-mac#39)
-- `live.room` missing (jagajaga/suslik-mac#39)
-- `meetings.share_summary` missing (jagajaga/suslik-mac#38)
-- `meetings.speedtest` missing (jagajaga/suslik-mac#38)
-- `people.voices.match_speakers` missing (jagajaga/suslik-mac#37)
-- `people.voices.merge` missing (jagajaga/suslik-mac#37)
-- `people.voices.not_same` missing (jagajaga/suslik-mac#37)
-- `people.voices.person_name` missing (jagajaga/suslik-mac#37)
-- `people.voices.sample_move` missing (jagajaga/suslik-mac#37)
-- `people.voices.sample_not` missing (jagajaga/suslik-mac#37)
-- `people.voices.sample_split` missing (jagajaga/suslik-mac#37)
-- `people.voices.samples` missing (jagajaga/suslik-mac#37)
-- `people.voices.tap_speaker` missing (jagajaga/suslik-mac#37)
-- `chat.export` partial (jagajaga/suslik-mac#38)
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
-- `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 42 gaps**, each with its issue:
+**iPhone: 6 gaps**, each with its issue:
 
-- `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
 - `auth.passkeys.add` missing (jagajaga/suslik-mac#34)
-- `cache.offline` missing (jagajaga/suslik-mac#36)
-- `chat.answer_row` missing (jagajaga/suslik-mac#29)
-- `chat.inspector` missing (jagajaga/suslik-mac#29)
-- `chat.meeting_context` missing (jagajaga/suslik-mac#29)
-- `chat.selection.document` missing (jagajaga/suslik-mac#29)
-- `chat.skill_notices` missing (jagajaga/suslik-mac#29)
-- `chat.sources` missing (jagajaga/suslik-mac#29)
-- `chat.text_size` missing (jagajaga/suslik-mac#28)
-- `chats.folders.rebuild` missing (jagajaga/suslik-mac#27)
-- `chats.pins.reorder` missing (jagajaga/suslik-mac#27)
-- `live.companion` missing (jagajaga/suslik-mac#35)
-- `live.control` missing (jagajaga/suslik-mac#35)
-- `meetings.map` missing (jagajaga/suslik-mac#31)
-- `meetings.speedtest` missing (jagajaga/suslik-mac#31)
-- `offline.cache` missing (jagajaga/suslik-mac#36)
-- `people.voices.merge` missing (jagajaga/suslik-mac#32)
-- `people.voices.not_same` missing (jagajaga/suslik-mac#32)
-- `people.voices.person_name` missing (jagajaga/suslik-mac#32)
-- `people.voices.sample_move` missing (jagajaga/suslik-mac#32)
-- `people.voices.sample_not` missing (jagajaga/suslik-mac#32)
-- `people.voices.sample_split` missing (jagajaga/suslik-mac#32)
-- `people.voices.samples` missing (jagajaga/suslik-mac#32)
-- `share_in` missing (jagajaga/suslik-mac#36)
-- `chat.code` partial (jagajaga/suslik-mac#29)
-- `chat.drafts` partial (jagajaga/suslik-mac#28)
-- `chat.files` partial (jagajaga/suslik-mac#29)
-- `chat.images` partial (jagajaga/suslik-mac#29)
-- `chat.message_actions` partial (jagajaga/suslik-mac#29)
-- `chat.paste` partial (jagajaga/suslik-mac#28)
-- `chat.selection.text` partial (jagajaga/suslik-mac#29)
-- `chat.tables` partial (jagajaga/suslik-mac#29)
-- `chats.auto_rename` partial (jagajaga/suslik-mac#27)
-- `chats.folders.shortcuts` partial (jagajaga/suslik-mac#27)
-- `chats.sync.drafts` partial (jagajaga/suslik-mac#28)
 - `connect.extensions` partial (jagajaga/suslik-mac#34)
-- `deeplinks` partial (jagajaga/suslik-mac#36)
-- `files` partial (jagajaga/suslik-mac#36)
-- `files.sort_search` partial (jagajaga/suslik-mac#36)
 - `graphs` partial (jagajaga/suslik-mac#33)
+- `live.control` partial (jagajaga/suslik-mac#35)
+- `share_in` partial (jagajaga/suslik-mac#36)
 
 App-specific on purpose (not gaps):
 

@@ -22,6 +22,8 @@ public final class Store {
   public internal(set) var similarSearch: SimilarSearch?
   /// A folder change the server turned down (shown once, then cleared by the view).
   public var folderError: String?
+  /// The last Re-sort chats with AI (FoldersRebuild.swift; feature: chats.folders.rebuild).
+  public internal(set) var foldersRebuild: FoldersRebuild?
   /// Tidy up's groups of similar chats and the combines that can be undone, as the server last said (kept on disk with
   /// `useTidyCache`: a folder's Tidy up row shows offline too). feature: chats.folders.tidy
   public internal(set) var tidy = TidyView()
@@ -434,6 +436,7 @@ public final class Store {
       folders = v.folders.sorted { $0.position < $1.position }
       suggestions = v.suggestions
       for p in pendingReview { applyLocally(p.item, p.action) }
+      noteFoldersRebuild(v)
     case .inbox(let id): onInbox?(id); onInboxNotify?(id)
     case .draft(let d): applyRemoteDraft(d)
     case .drafts(let list): applyDraftSnapshot(list)

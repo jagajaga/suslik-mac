@@ -57,10 +57,11 @@ import SuslikUI
   @Test func everyShowPostIsListed() throws {
     let request = ["Sources/Suslik/ShowRequests.swift": 1]
     let inWindow = [
+      "Sources/Suslik/ChatListCaptures.swift": 1,  // the chat list's screenshot runs
       "Sources/Suslik/ChatList/ChatListController.swift": 1,  // Continue in New Chat (N2: not in this change)
       "Sources/Suslik/ChatActionsUI.swift": 1,  // Tidy Chats Now (its menu items)
       "Sources/Suslik/ChatList/ScrollBench.swift": 1,
-      "Sources/Suslik/ChatView.swift": 4,
+      "Sources/Suslik/ChatView.swift": 5,  // with the meeting bar's source chats (ChatContextBar, shared)
       "Sources/Suslik/FilesView.swift": 2,
       "Sources/Suslik/Sections/GraphsModel.swift": 1,
       "Sources/Suslik/Sections/GraphsView.swift": 1,
@@ -68,12 +69,11 @@ import SuslikUI
       "Sources/Suslik/Sections/MeetingsView.swift": 5,  // Open Their Page on a speaker row, a speaker tapped in the transcript
       "Sources/Suslik/Sections/NamingAdapters.swift": 2,  // the progress sheet's and Voices to Name's Open
       "Sources/Suslik/Sections/NotesView.swift": 4,
-      "Sources/Suslik/Sections/PeopleView.swift": 4,
+      "Sources/Suslik/Sections/PeopleView.swift": 5,  // with the voice section's recordings (PersonVoice, shared)
       // follow, suslikLinks, chatAbout (N2) and showChat without a click (Discuss in a Chat).
       "Sources/Suslik/Sections/SectionsModel.swift": 4,
-      "Sources/Suslik/Sections/ChatContextBar.swift": 1,
       "Sources/Suslik/SidebarView.swift": 1,
-      "Sources/Suslik/Support.swift": 57,  // the screenshot runs
+      "Sources/Suslik/Support.swift": 60,  // the screenshot runs
       "Sources/Suslik/SuslikApp.swift": 11,  // the Go menu and Chat About Chats
     ]
     var found: [String: Int] = [:]

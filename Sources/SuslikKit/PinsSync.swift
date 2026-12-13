@@ -18,9 +18,9 @@ public struct FavouriteChange: Sendable, Equatable {
   }
 }
 
-/// A pin or star made here that the server has not taken yet.
+/// A pin, star or new order of the pinned chats made here that the server has not taken yet.
 public struct PendingChange: Codable, Hashable, Sendable {
-  public enum Kind: String, Codable, Sendable { case pin, star }
+  public enum Kind: String, Codable, Sendable { case pin, star, order }
   public var kind: Kind
   public var chatId: Int64
   /// The starred message (stars only).
@@ -30,8 +30,17 @@ public struct PendingChange: Codable, Hashable, Sendable {
   public var at: Int64
   /// The Favourites item it adds (a star given), so the list shows it while it waits.
   public var entry: Favourite?
+  /// The pinned chats in their new order, top first (an order only; feature: chats.pins.reorder).
+  public var order: [Int64]?
 
-  public var key: String { kind == .pin ? "pin:\(chatId)" : "star:\(chatId):\(messageId)" }
+  /// One per chat's pin, per message's star, and one order (the newest).
+  public var key: String {
+    switch kind {
+    case .pin: "pin:\(chatId)"
+    case .star: "star:\(chatId):\(messageId)"
+    case .order: "order"
+    }
+  }
 }
 
 /// The changes waiting for the server, one per chat or message (the newest), kept on disk when given a file.
@@ -57,6 +66,8 @@ public final class PendingChanges: @unchecked Sendable {
   }
   public func pin(_ chatId: Int64) -> PendingChange? { lock.withLock { items["pin:\(chatId)"] } }
   public func star(_ chatId: Int64, _ messageId: Int64) -> PendingChange? { lock.withLock { items["star:\(chatId):\(messageId)"] } }
+  /// The order of the pinned chats made here and not sent yet (feature: chats.pins.reorder).
+  public var order: [Int64]? { lock.withLock { items["order"]?.order } }
 
   public func put(_ c: PendingChange) {
     lock.withLock { if (items[c.key]?.at ?? .min) <= c.at { items[c.key] = c; made[c.key] = count; count += 1 } }
@@ -142,7 +153,9 @@ extension Store {
   private func others(_ chatId: Int64) -> [Chat] { (chats + archived).filter { $0.id != chatId } }
 
   /// The server's order of the pinned chats (the `pins` event, a pin's answer); a change still waiting here wins.
-  func applyPins(_ order: [Int64]) {
+  func applyPins(_ server: [Int64]) {
+    // An order made here and not sent yet goes over the server's, as the server will put it (PinOrder.merge).
+    let order = changes.order.map { PinOrder.merge($0, into: server) } ?? server
     let rank = Dictionary(order.enumerated().map { ($1, $0 + 1) }, uniquingKeysWith: { a, _ in a })
     place((chats + archived).map { chat in
       var c = chat
@@ -231,6 +244,10 @@ extension Store {
           let order = try await backend.setPin(chatId: c.chatId, pinned: c.on, at: c.at)
           changes.done(c)
           if let order { applyPins(order) }
+        case .order:
+          let order = try await backend.reorderPins(chatIds: c.order ?? [], at: c.at)
+          changes.done(c)
+          applyPins(order ?? pinnedOrder)
         case .star:
           let m = try await backend.setFavourite(chatId: c.chatId, messageId: c.messageId, on: c.on, at: c.at)
           changes.done(c)

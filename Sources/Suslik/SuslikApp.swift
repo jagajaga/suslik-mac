@@ -416,6 +416,9 @@ struct SuslikApp: App {
         Button(LiveController.shared.listening ? "Stop Live Assistant" : "Live Assistant…") {
           if LiveController.shared.listening { LiveController.shared.stop() } else { LiveController.shared.open(store: model.store) }
         }
+        // feature: live.room
+        Button("Listen to a Meeting in the Room…") { LiveController.shared.start(store: model.store, room: true) }
+          .disabled(LiveController.shared.active)
         Button("Chat About Chats…") { NotificationCenter.default.post(name: .suslikShow, object: "merge") }
           .keyboardShortcut("n", modifiers: [.command, .shift])
         Button("New Folder…") { NotificationCenter.default.post(name: .suslikNewFolder, object: nil) }
@@ -493,6 +496,8 @@ extension Notification.Name {
   static let suslikForward = Notification.Name("suslik.forward")
   static let suslikMerge = Notification.Name("suslik.merge")
   static let suslikChatFiles = Notification.Name("suslik.chatFiles")
+  /// Open the steps of a reply (object: its message id).
+  static let suslikShowSteps = Notification.Name("suslik.showSteps")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

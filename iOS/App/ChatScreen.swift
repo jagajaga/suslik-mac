@@ -50,6 +50,8 @@ struct ChatScreen: View {
   @State private var replyTo: Message?
   /// The fragment a reply quotes (Reply with Quote), nil for the whole message.
   @State private var replyQuote: String?
+  /// The message a kept draft replies to, until it is loaded (feature: chat.drafts).
+  @State private var draftReplyId: Int64?
   // feature: chat.edit_last
   /// The last message taken back to correct: true when it had not gone yet (it is edited in place), false for a copy.
   @State private var editingLast: Bool?
@@ -62,6 +64,10 @@ struct ChatScreen: View {
   @State private var sheet: ChatSheet?
   // feature: chat.widgets
   @State private var bigWidget: WidgetInfo?
+  // feature: chat.message_actions, chat.inspector
+  /// The messages picked in Select mode (nil when not selecting), and the chat's details sheet (ChatSelection, ChatInspector).
+  @State private var picked: Set<Int64>?
+  @State private var inspecting = false
 
   /// A message to open a chat at, by chat (Favourites, the chat list's message search): ChatScreen takes it when it opens.
   @MainActor static var focus: [Int64: Int64] = [:]
@@ -98,6 +104,7 @@ struct ChatScreen: View {
             MessageRow(message: e.message, chatId: chatId, store: store, open: open, act: act)
               .padding(focused == e.id ? 6 : 0)
               .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(focused == e.id ? 0.14 : 0)))
+              .pickable(e.id, picked: $picked)
               .id(e.id)
             ForEach(e.background) { w in BackgroundLine(work: w) }
           }
@@ -117,19 +124,28 @@ struct ChatScreen: View {
       }
       .defaultScrollAnchor(.bottom)
       .scrollDismissesKeyboard(.interactively)
+      // feature: chat.text_size
+      .modifier(ChatTextScaling(fixed: ChatTextSizeCapture.fixed))
       .onChange(of: entries.last?.id) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
       .onChange(of: endNudge) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
       .onChange(of: firstUnread) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
       .onChange(of: focused) { _, id in if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
       .onChange(of: store.isThinking(chatId)) { _, on in if on { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+      // feature: chat.code, chat.tables, chat.selection.document
+      .modifier(ChatViewers(store: store, chatId: chatId))
     }
-    .safeAreaInset(edge: .bottom) { composer }
+    .safeAreaInset(edge: .bottom) {
+      // feature: chat.message_actions
+      if picked != nil { PickedMessagesBar(store: store, chatId: chatId, picked: $picked, forward: { sheet = .forward($0) }, delete: { deleting = $0 }) } else { composer }
+    }
     // feature: chats.tidy.hint
     // "Continue in …?" over a new chat, and Undo over one a combine just made; typing and sending go on under them.
     .safeAreaInset(edge: .top, spacing: 0) {
       VStack(spacing: 0) {
         // feature: chat.find
         if finding { FindBar(find: find, step: step, done: closeFind) }
+        // feature: chat.meeting_context
+        if let chat { ChatMeetingBar(store: store, chat: chat, open: open) }
         if let chat { ChatTidyBars(store: store, chat: chat, open: open, back: back) }
       }
     }
@@ -156,6 +172,12 @@ struct ChatScreen: View {
             Text(working).font(.caption).foregroundStyle(.secondary)
           }
         }
+        // feature: chat.inspector
+        // The title opens what the chat is about (ChatInspectorPage).
+        .contentShape(Rectangle())
+        .onTapGesture { inspecting = true }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows what this chat is about")
       }
       // feature: chats.picture, chat.export, chat.find, chat.edit_last
       // The chat's picture opens its tools (the Mac's Chat menu): Find in Chat, Edit Last Message, Export as
@@ -185,6 +207,7 @@ struct ChatScreen: View {
   private func dialogs(_ v: some View) -> some View {
     v.sheet(item: $exported) { ShareSheet(items: [$0.url]).ignoresSafeArea() }
     .sheet(item: $sheet) { s in sheetView(s) }
+    .modifier(ChatAboutSheets(store: store, chatId: chatId, inspecting: $inspecting, picked: $picked, open: open))
     // feature: chat.widgets
     .fullScreenCover(item: $bigWidget) { w in
       NavigationStack {
@@ -221,11 +244,25 @@ struct ChatScreen: View {
       typing = true
     }
     .task(id: chatId) { await opened() }
+    // feature: chat.drafts, chats.sync.drafts
+    .modifier(ComposerDraftSync(store: store, chatId: chatId, draft: currentDraft, focused: typing,
+                                arrived: { takeServerDraft() }, loaded: { showDraftReply() }))
+    // feature: share_in
+    // Files and a text file's words another app opened in Suslik (PhoneShareIn): into this composer, waiting for his
+    // words. The words are the chat's draft too, so whichever of this and `opened` runs first, they show once.
+    .task(id: store.incoming[chatId]?.files.count ?? -1) {
+      guard let shared = store.incoming[chatId] else { return }
+      store.incoming[chatId] = nil
+      files.append(contentsOf: shared.files)
+      if !shared.text.isEmpty, !text.contains(shared.text) { setText(text.isEmpty ? shared.text : text + "\n" + shared.text) }
+    }
     .onDisappear {
       if store.visibleChatId == chatId { store.visibleChatId = nil }
       VoiceRecorder.shared.cancel()
       // feature: chat.drafts
       store.drafts.set(currentDraft, for: chatId)
+      // Leaving the chat: its draft goes to the other devices now, not after the typing pause.
+      store.composerFocused(chatId, false)
     }
   }
 
@@ -238,10 +275,13 @@ struct ChatScreen: View {
     setText(d?.text ?? "")
     mentions = MentionText.valid(d?.mentions ?? [], in: text)
     replyQuote = d?.replyTo == nil ? nil : d?.replyQuote
+    files = ComposerDraftSync.kept(d?.files)
+    draftReplyId = d?.replyTo
     let lastRead = chat?.lastReadId ?? 0
     let unread = (chat?.unreadCount ?? 0) > 0
     await store.open(chatId)
     if let rid = d?.replyTo { replyTo = store.timeline(chatId).first { $0.id == rid } }
+    if replyTo != nil { draftReplyId = nil }
     if let at = Self.focus.removeValue(forKey: chatId) {
       // feature: chat.favourites, chats.search
       if await store.loadUntil(chatId, messageId: at) {
@@ -264,10 +304,33 @@ struct ChatScreen: View {
     }
   }
 
-  /// What the message box holds, as a draft: the words with their mentions and the message it replies to. Files stay
-  /// on this iPhone (they are not kept in a draft here).
+  /// What the message box holds, as a draft: the words with their mentions, the files picked and the message it
+  /// replies to. The files stay on this iPhone (the other devices get the rest: DraftSync).
   private var currentDraft: ChatDraft {
-    ChatDraft(text: text, replyTo: replyTo?.id, replyQuote: replyTo == nil ? nil : replyQuote, mentions: MentionText.valid(mentions, in: text))
+    let reply = replyTo?.id ?? draftReplyId
+    return ChatDraft(text: text, files: files, replyTo: reply, replyQuote: reply == nil ? nil : replyQuote,
+                     mentions: MentionText.valid(mentions, in: text))
+  }
+
+  // feature: chats.sync.drafts
+  /// Another device's draft the store took (he was not typing here): its words, mentions and reply into the box; the
+  /// files picked here stay.
+  private func takeServerDraft() {
+    let d = store.drafts[chatId] ?? ChatDraft()
+    setText(d.text)
+    mentions = MentionText.valid(d.mentions ?? [], in: d.text)
+    if d.replyTo != (replyTo?.id ?? draftReplyId) {
+      replyTo = d.replyTo.flatMap { id in store.timeline(chatId).first { $0.id == id } }
+      draftReplyId = replyTo == nil ? d.replyTo : nil
+    }
+    replyQuote = d.replyTo == nil ? nil : d.replyQuote
+  }
+
+  /// The message a kept draft replies to, once it is loaded: the reply bar shows it.
+  private func showDraftReply() {
+    guard replyTo == nil, let rid = draftReplyId, let m = store.timeline(chatId).first(where: { $0.id == rid }) else { return }
+    replyTo = m
+    draftReplyId = nil
   }
 
   // MARK: what a message's menu does
@@ -281,7 +344,8 @@ struct ChatScreen: View {
       showReply: { id in Task { await show(id, fade: true) } },
       widget: { bigWidget = $0 },
       exportMarkdown: { m in share(ChatScreen.markdownFile(m, chat: chat?.displayTitle)) },
-      exportPicture: { m in share(ChatScreen.pictureFile(m)) })
+      exportPicture: { m in share(ChatScreen.pictureFile(m)) },
+      select: { m in typing = false; picked = [m.id] })
   }
 
   @ViewBuilder private func sheetView(_ s: ChatSheet) -> some View {
@@ -431,7 +495,7 @@ struct ChatScreen: View {
         CommentsTray(comments: comments, edit: { sheet = .comment($0) }, remove: { store.removeComment($0) })
       }
       // feature: chat.reply
-      if let r = replyTo { ReplyBar(message: r, quote: replyQuote) { replyTo = nil; replyQuote = nil } }
+      if let r = replyTo { ReplyBar(message: r, quote: replyQuote) { replyTo = nil; replyQuote = nil; draftReplyId = nil } }
       // feature: chat.edit_last
       if let editingLast {
         Label(editingLast ? "Editing your unsent message" : "Your last message, to correct: it goes as a new message", systemImage: "pencil")
@@ -500,6 +564,9 @@ struct ChatScreen: View {
       Task { files += await Self.copies(of: providers) }
       return true
     }
+    // feature: chat.paste
+    // A picture or file pasted from the box's own menu (long press ▸ Paste): into the composer as well.
+    .modifier(ComposerPasting(active: typing) { providers in Task { files += await Self.copies(of: providers) } })
     .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: PendingSend.maxFiles, matching: .any(of: [.images, .videos]))
     .onChange(of: photos) { _, items in
       guard !items.isEmpty else { return }
@@ -657,7 +724,7 @@ struct ChatScreen: View {
     // The mentions as they stand in the words typed (the store trims the words and moves them with it).
     let said = MentionText.valid(mentions, in: text)
     let words = text
-    setText(""); files = []; mentions = []; replyTo = nil; replyQuote = nil; editingLast = nil
+    setText(""); files = []; mentions = []; replyTo = nil; replyQuote = nil; editingLast = nil; draftReplyId = nil
     closePicker()
     store.drafts.remove(chatId)
     // The outbox keeps it until the server has it (offline too), idempotent per clientId; the files upload first.
@@ -678,39 +745,14 @@ struct ChatScreen: View {
 
   // MARK: a message exported (feature: chat.export)
 
-  /// One message as Markdown, in a file for the share sheet: who wrote it and when, then its words.
-  static func markdownFile(_ m: Message, chat: String?) -> URL? {
-    let who = m.fromBot ? "Суслик" : String(localized: "You")
-    let when = When.date(Date(timeIntervalSince1970: m.date)) + " " + When.time(Date(timeIntervalSince1970: m.date))
-    var body = "**\(who)** · \(when)\n\n" + MentionText.markdown(m.text, mentions: m.mentions)
-    let files = m.attachments.map(\.name)
-    if !files.isEmpty { body += "\n\n" + files.map { "- \($0)" }.joined(separator: "\n") }
-    return write(Data((body + "\n").utf8), named: Self.fileName(chat, ext: "md"))
-  }
+  /// One message as Markdown, in a file for the share sheet (SuslikKit's MessageExport, the Mac's too).
+  static func markdownFile(_ m: Message, chat: String?) -> URL? { MessageExport.markdownFile(m, chat: chat) }
 
-  /// One message as a picture of its bubble (or the reply, full width), for the share sheet.
-  @MainActor static func pictureFile(_ m: Message) -> URL? {
-    let content = MessagePicture(message: m)
-    let r = ImageRenderer(content: content)
-    r.scale = 3
-    guard let image = r.uiImage, let data = image.pngData() else { return nil }
-    return write(data, named: Self.fileName(nil, ext: "png"))
-  }
+  /// One message as a picture of its bubble (or the reply, full width), for the share sheet (SuslikUI's MessagePicture).
+  @MainActor static func pictureFile(_ m: Message) -> URL? { MessagePicture.file(m) }
 
   /// "<chat> – message.md", or "Message.png": a name the share sheet shows and Files keeps.
-  static func fileName(_ chat: String?, ext: String) -> String {
-    let base = chat.map { String(localized: "\($0) – message") } ?? String(localized: "Message")
-    let clean = base.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-    return "\(clean.prefix(80)).\(ext)"
-  }
-
-  /// [data] in a folder of its own under the temporary folder (the share sheet reads it from there).
-  private static func write(_ data: Data, named name: String) -> URL? {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("suslik-export-\(UUID().uuidString)", isDirectory: true)
-    guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
-    let url = folder.appendingPathComponent(name)
-    return (try? data.write(to: url)) != nil ? url : nil
-  }
+  static func fileName(_ chat: String?, ext: String) -> String { MessageExport.fileName(chat, ext: ext) }
 }
 
 /// What a message's menu and its parts ask the chat for.
@@ -725,6 +767,8 @@ struct MessageActs {
   var widget: (WidgetInfo) -> Void = { _ in }
   var exportMarkdown: (Message) -> Void = { _ in }
   var exportPicture: (Message) -> Void = { _ in }
+  /// Select Messages: Select mode with this one picked (feature: chat.message_actions).
+  var select: (Message) -> Void = { _ in }
 }
 
 /// The sheets over the chat, one at a time.
@@ -812,34 +856,6 @@ struct SelectableMessageText: UIViewRepresentable {
   }
 }
 
-// feature: chat.export
-// iOS only: a message drawn for Export as Picture (ImageRenderer): his in the accent bubble, the bot's reply full width,
-// on the page's background; the Mac has no picture export yet.
-struct MessagePicture: View {
-  let message: Message
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(message.fromBot ? "Суслик" : String(localized: "You")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-      if message.fromBot {
-        PhoneMarkdown(text: message.text)
-      } else {
-        HStack {
-          Spacer(minLength: 40)
-          Text(Markdown.inline(message.text))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor))
-        }
-      }
-      Text(When.time(Date(timeIntervalSince1970: message.date))).font(.caption2).foregroundStyle(.secondary)
-    }
-    .padding(16)
-    .frame(width: 390, alignment: .leading)
-    .background(Color(uiColor: .systemBackground))
-  }
-}
-
 // iOS only: the files waiting in the iPhone's composer, a removable tile each (the Mac's composer is AppKit's).
 struct ComposerFilesRow: View {
   @Binding var files: [URL]
@@ -902,6 +918,7 @@ struct MessageRow: View {
   var act = MessageActs()
   /// A finished turn's steps shown (feature: chat.thinking).
   @State private var stepsOpen = false
+  @Environment(\.openViewer) private var openViewer
 
   /// Voice messages: their own player (feature: chat.voice). The other files: the strip or the bubble.
   private var voices: [Attachment] { message.attachments.filter(MessageBubble.isVoice) }
@@ -914,7 +931,9 @@ struct MessageRow: View {
         // "Thought for 14 s ›": the steps of a turn this iPhone saw.
         if message.id > 0, let run = store.finishedRun(chatId: chatId, messageId: message.id) { ThoughtLine(run: run, open: $stepsOpen) }
         replyHeader
-        if !message.text.isEmpty { PhoneMarkdown(text: message.text) }
+        // feature: chat.skill_notices
+        // A "💾 Learned" notice's skill names are links to the skill's page (SkillScreen).
+        if !message.text.isEmpty { PhoneMarkdown(text: SkillNotice.linkify(message.text, dateSec: message.date)) }
         ForEach(voices) { a in VoiceAttachmentView(attachment: a, backend: store.backend) }
         if !others.isEmpty { AttachmentStrip(attachments: others) }
         if let card = message.card { CardView(card: card, chatId: chatId, store: store) }
@@ -922,17 +941,9 @@ struct MessageRow: View {
         if !message.streaming, let w = WidgetInfo(message.widget) {
           WidgetBlock(info: w, chatId: chatId, store: store) { act.widget(w) }
         }
-        HStack(spacing: 10) {
-          Text(When.time(Date(timeIntervalSince1970: message.date)))
-          star
-          // feature: chat.read_aloud
-          // The shared button: play, pause, how far it got; Stop Reading in its menu and the message's.
-          if !message.streaming && !message.text.isEmpty {
-            ReadAloudButton(message: message, backend: store.backend)
-              .frame(width: 32, height: 24).contentShape(Rectangle())
-          }
-        }
-        .font(.caption2).foregroundStyle(.secondary)
+        // feature: chat.sources, chat.answer_row, chat.read_aloud
+        // The sources' chips and the shared answer row (Read Aloud's button with its progress in it).
+        AnswerFooter(message: message, store: store, act: act, stepsOpen: $stepsOpen)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .contextMenu { menu }
@@ -943,7 +954,8 @@ struct MessageRow: View {
           replyHeader
           ForEach(voices) { a in VoiceAttachmentView(attachment: a, backend: store.backend, onAccent: true) }
           if MessageBubble.applies(message) {
-            OneBubble(message: message)
+            // feature: chat.images, chat.files
+            OneBubble(message: message).modifier(OpensMessageFiles(attachments: message.attachments.filter { !MessageBubble.isVoice($0) }))
           } else {
             if !others.isEmpty { AttachmentStrip(attachments: others) }
             if !message.text.isEmpty {
@@ -986,6 +998,14 @@ struct MessageRow: View {
     }
     // feature: chat.message_actions
     Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) }
+    if message.id > 0 {
+      Button("Select Messages", systemImage: "checkmark.circle") { act.select(message) }
+    }
+    // feature: chat.selection.text, chat.selection.document
+    // The whole message as one document (its pictures too), to select any part of it.
+    if !message.text.isEmpty || message.attachments.contains(where: \.isImage), let openViewer {
+      Button("Select Text", systemImage: "selection.pin.in.out") { openViewer(.text(message)) }
+    }
     // feature: chat.comments.selection
     if message.id > 0 && !message.text.isEmpty {
       Button("Comment or Quote…", systemImage: "text.bubble") { act.pick(message) }
@@ -1081,67 +1101,10 @@ struct ShareSheet: UIViewControllerRepresentable {
   func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-// iOS only: a bot reply's Markdown in SwiftUI text (the Mac's MarkdownView is built on AppKit's text view for its
-// selection); the blocks and the inline styles are SuslikKit's Markdown, the same on both.
-struct PhoneMarkdown: View {
-  let text: String
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      // feature: chat.code, chat.tables, chat.long_messages
-      // Every block of a reply, however long, in one message: code wrapped in monospace, tables drawn (no viewers yet).
-      ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, b in block(b) }
-    }
-    // feature: chat.selection.text
-    .textSelection(.enabled)
-  }
-
-  @ViewBuilder private func block(_ b: MarkdownBlock) -> some View {
-    switch b {
-    case .paragraph(let s):
-      Text(Markdown.inline(s)).fixedSize(horizontal: false, vertical: true)
-    case .heading(let level, let s):
-      Text(Markdown.inline(s)).font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
-    case .code(_, let code):
-      // Wrapped, not scrolled sideways: no line is cut at the screen's edge.
-      Text(code).font(.system(.footnote, design: .monospaced)).fixedSize(horizontal: false, vertical: true)
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-      .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
-    case .bullet(let items):
-      VStack(alignment: .leading, spacing: 4) {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, i in
-          HStack(alignment: .firstTextBaseline, spacing: 6) { Text("•"); Text(Markdown.inline(i)).fixedSize(horizontal: false, vertical: true) }
-        }
-      }
-    case .numbered(let start, let items):
-      VStack(alignment: .leading, spacing: 4) {
-        ForEach(Array(items.enumerated()), id: \.offset) { n, i in
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: "\(start + n).").monospacedDigit()
-            Text(Markdown.inline(i)).fixedSize(horizontal: false, vertical: true)
-          }
-        }
-      }
-    case .quote(let s):
-      Text(Markdown.inline(s)).foregroundStyle(.secondary)
-        .padding(.leading, 10)
-        .overlay(alignment: .leading) { Rectangle().fill(Color.accentColor.opacity(0.6)).frame(width: 3) }
-    case .rule:
-      Divider()
-    case .table(let t):
-      ScrollView(.horizontal, showsIndicators: false) {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-          GridRow { ForEach(Array(t.header.enumerated()), id: \.offset) { _, h in Text(Markdown.inline(h)).bold() } }
-          Divider()
-          ForEach(Array(t.rows.enumerated()), id: \.offset) { _, r in
-            GridRow { ForEach(Array(r.enumerated()), id: \.offset) { _, c in Text(Markdown.inline(c)) } }
-          }
-        }
-        .font(.footnote)
-        .padding(10)
-      }
-      .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
-    }
-  }
+// A bot reply's Markdown: SuslikUI's MarkdownBlocks (shared with the Mac's message pictures), with the iPhone's code
+// and table blocks that open whole in their viewers (ReplyBlocks).
+@MainActor func PhoneMarkdown(text: String) -> MarkdownBlocks {
+  MarkdownBlocks(text: text, code: { AnyView(ReplyCodeBlock(language: $0, code: $1)) }, table: { AnyView(ReplyTable(table: $0)) })
 }
 
 // iOS only: a message's files on the iPhone (pictures through the shared FileCache; the Mac uses Quick Look).
@@ -1153,13 +1116,11 @@ struct AttachmentStrip: View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(attachments) { a in
         if a.isImage { PictureTile(attachment: a) }
-        else {
-          Label(a.name, systemImage: "doc").font(.subheadline).lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
-        }
+        // feature: chat.files
+        else { ChatFileRow(attachment: a) }
       }
     }
+    .modifier(OpensMessageFiles(attachments: attachments))
   }
 }
 
@@ -1168,6 +1129,7 @@ struct AttachmentStrip: View {
 // on top (one at its own shape, more as a grid of thumbnails), the files as rows, the text last; the time under it.
 struct OneBubble: View {
   let message: Message
+  @Environment(\.openMessageFile) private var openFile
 
   var body: some View {
     let pictures = MessageBubble.pictures(message)
@@ -1195,6 +1157,8 @@ struct OneBubble: View {
         .padding(.horizontal, 8)
         .frame(width: MessageBubble.innerWidth, height: MessageBubble.fileRow, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous).fill(.white.opacity(0.16)))
+        // feature: chat.files
+        .contentShape(Rectangle()).onTapGesture { openFile?(a, .open) }
       }
       if !message.text.isEmpty {
         Text(Markdown.inline(message.text))
@@ -1220,6 +1184,8 @@ struct PictureTile: View {
   var cell: CGSize? = nil
   @Environment(\.backend) private var backend
   @State private var image: UIImage?
+  /// A tap opens it full size (feature: chat.images).
+  @Environment(\.openMessageFile) private var openFile
 
   private var ratio: CGFloat {
     attachment.width > 0 && attachment.height > 0 ? CGFloat(attachment.width) / CGFloat(attachment.height) : 4 / 3
@@ -1234,6 +1200,7 @@ struct PictureTile: View {
       .frame(width: cell.width, height: cell.height)
       .clipShape(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous))
       .task(id: attachment.fileId) { await load() }
+      .onTapGesture { openFile?(attachment, .open) }
     } else {
       whole
     }
@@ -1255,5 +1222,6 @@ struct PictureTile: View {
       guard let backend, let u = try? await FileCache.shared.url(for: attachment, backend: backend) else { return }
       image = UIImage(contentsOfFile: u.path)
     }
+    .onTapGesture { openFile?(attachment, .open) }
   }
 }

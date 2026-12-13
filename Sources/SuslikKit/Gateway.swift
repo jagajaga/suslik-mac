@@ -51,6 +51,9 @@ public protocol Backend: SectionsBackend, AccountBackend {
   /// Find Similar: asks the server which other chats belong in this folder; they come back (and stay) as pending
   /// "add" suggestions for it.
   func similarChats(folderId: Int64) async throws -> [FolderSuggestion]
+  /// Re-sort chats with AI (POST /api/v1/folders/rebuild): the server sorts every chat into folders again in the
+  /// background and suggests the moves; the view at once (`building` while it sorts). FoldersRebuild.swift.
+  func rebuildFolders() async throws -> FolderView
   func messages(chatId: Int64, before: Int64?, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   func messages(chatId: Int64, after: Int64, limit: Int) async throws -> (messages: [Message], hasMore: Bool)
   /// [prompt]: what the bot gets instead of [text] (comments on selected text); the bubble shows [text].
@@ -116,6 +119,9 @@ public protocol Backend: SectionsBackend, AccountBackend {
   func setFavourite(chatId: Int64, messageId: Int64, on: Bool, at: Int64) async throws -> Message
   /// Pins (to the top) or unpins as of [at] (ms); the pinned chats in order, or nil when the backend has no order.
   func setPin(chatId: Int64, pinned: Bool, at: Int64) async throws -> [Int64]?
+  /// The pinned chats among [chatIds] on top in that order, as of [at] (ms; PUT /api/v1/pins); the pinned chats in
+  /// order, or nil when the backend has no order. PinOrder.swift.
+  func reorderPins(chatIds: [Int64], at: Int64) async throws -> [Int64]?
   func favourites(limit: Int) async throws -> [Favourite]
   /// Unsent drafts (DraftSync.swift): every chat's (GET /api/v1/drafts), set one as of [at] (PUT), clear one (DELETE);
   /// each answers with the draft that holds on the server after it.

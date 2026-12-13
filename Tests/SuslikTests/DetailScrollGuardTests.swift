@@ -9,7 +9,6 @@ import Testing
   /// The bare scroll views per file, each with why the toolbar's band is not over it.
   static let elsewhere: [String: (count: Int, why: String)] = [
     "GraphsView.swift": (2, "How You Know's words under the drawing, a floating panel's overflow"),
-    "MapView.swift": (1, "the place card, under its own header"),
     "PeopleView.swift": (1, "Overview, under the person's header, tabs and divider"),
     "MeetingsView.swift": (2, "Summary and People, under the meeting's header, tabs and divider (the transcript is SuslikUI's)"),
   ]

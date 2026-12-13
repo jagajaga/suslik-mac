@@ -24,6 +24,12 @@ final class LiveController {
   }
 
   var phase: Phase = .idle
+  // feature: live.room
+  /// An in-person meeting (Listen to the Room): the microphone hears everyone at the table, one speaker ("room"); no
+  /// call app's sound, no dictated questions. Set by each start.
+  var room = false
+  /// The session's app for the gateway when the Mac is on the table.
+  static let roomApp = "Mac (in person)"
   var startedAt: Date?
   /// "en" / "ru" once known; nil while detecting.
   var language: String?
@@ -130,7 +136,7 @@ final class LiveController {
     phase = .idle
   }
 
-  func start(store: Store?) {
+  func start(store: Store?, room: Bool = false) {
     guard !active else { LivePanel.shared.show(); return }
     guard let store else { MainWindow.show(); return }
     guard store.session.server != "demo" else {
@@ -138,13 +144,16 @@ final class LiveController {
       LivePanel.shared.show()
       return
     }
-    start(server: store.session.server, token: store.session.token)
+    start(server: store.session.server, token: store.session.token, room: room)
   }
 
   /// A new call after any earlier one (a finished call's card included): everything of the last call goes first.
-  func start(server: String, token: String) {
+  func start(server: String, token: String, room: Bool = false) {
     guard !active else { LivePanel.shared.show(); return }
     reset()
+    self.room = room
+    // This Mac's own call from now on: following another device's would show it twice (feature: live.companion).
+    LiveFollower.shared.leave()
     LiveDiagnostics.shared.begin(Self.diagnosticsHeader())
     phase = .preparing(String(localized: "Getting ready…"))
     LivePanel.shared.show()
@@ -168,6 +177,11 @@ final class LiveController {
     // Microphone: without it only the other side is transcribed (said in the panel).
     let micOK = await MicCapture.requestPermission()
     micOff = !micOK
+    if room && !micOK {
+      // In the room the microphone is all there is to hear.
+      phase = .failed(String(localized: "Suslik can't use the microphone. Allow it in System Settings ▸ Privacy & Security ▸ Microphone."))
+      return
+    }
     let setting = languageSetting
     let candidates = setting == "auto" ? ["en-US", "ru-RU"] : [Self.locales[setting] ?? "en-US"]
     if setting != "auto" {
@@ -189,21 +203,28 @@ final class LiveController {
       await LiveRecovery.shared.settle(timeout: 10)
       let client = LiveClient(transport: transport, journalDir: LiveJournal.directory)
       self.client = client
-      let procs = CallAudioTap.processes()
-      LiveDiagnostics.shared.processes(procs, why: "start")
-      let pick = CallApps.pick(procs)
-      LiveDiagnostics.shared.note("pick at start: \(pick.ids.isEmpty ? "whole system output" : "\(pick.name ?? "?") \(pick.ids)")")
-      let info = try await client.start(lang: setting, app: pick.name, event: nil)
+      var pick = CallApps.Pick.everything
+      let info: LiveSessionInfo
+      if room {
+        LiveDiagnostics.shared.note("in the room: the microphone only")
+        info = try await client.start(lang: setting, app: Self.roomApp, event: nil, mode: "room")
+      } else {
+        let procs = CallAudioTap.processes()
+        LiveDiagnostics.shared.processes(procs, why: "start")
+        pick = CallApps.pick(procs)
+        LiveDiagnostics.shared.note("pick at start: \(pick.ids.isEmpty ? "whole system output" : "\(pick.name ?? "?") \(pick.ids)")")
+        info = try await client.start(lang: setting, app: pick.name, event: nil)
+      }
       frameTask = Task { [weak self] in
         for await f in client.frames { self?.handle(f) }
       }
       let callStart = Date()
       startedAt = callStart
       for id in candidates {
-        try await startRecognizer(.call, id, callStart)
+        if !room { try await startRecognizer(.call, id, callStart) }
         if micOK { try await startRecognizer(.mic, id, callStart) }
       }
-      try startCapture(pick: pick, mic: micOK)
+      if room { try startRoomCapture() } else { try startCapture(pick: pick, mic: micOK) }
       event = info.event
       people = info.people
       phase = .listening
@@ -267,6 +288,21 @@ final class LiveController {
     source = pick.name
   }
 
+  /// In the room: the microphone only, into the room's recognizers (no call app's sound to tap).
+  private func startRoomCapture() throws {
+    let rs = recognizers.filter { $0.key.hasPrefix(LiveChannel.mic.rawValue + "|") }.map(\.value)
+    let m = MicCapture()
+    try m.start { b in for r in rs { r.feed(b) } }
+    mic = m
+    source = nil
+  }
+
+  /// The channels this call hears: the call app's sound and the microphone, or (in the room) the microphone alone.
+  private var channels: [LiveChannel] { room ? [.mic] : [.call, .mic] }
+
+  /// Who a channel's words are: them (the call), me (the microphone), or the room.
+  private func speaker(_ channel: LiveChannel) -> LiveSpeaker { channel == .call ? .them : room ? .room : .me }
+
   // feature: live.meeting
   /// Ends the call: the rest of the transcript goes, the gateway makes the meeting (or forgets it all with discard).
   func stop(discard: Bool = false) {
@@ -280,7 +316,7 @@ final class LiveController {
       for (key, r) in recognizers.sorted(by: { $0.key < $1.key }) { LiveDiagnostics.shared.note("recognizer \(key) at the end: \(r.snapshot.line)") }
       // The recognizers' last words arrive on the main actor: let them land, then send what is waiting.
       try? await Task.sleep(for: .milliseconds(300))
-      if !discard { for c in [LiveChannel.call, .mic] { decideLanguage(c, force: true) } }
+      if !discard { for c in channels { decideLanguage(c, force: true) } }
       if !discard { for s in segmenter.flush(now: .infinity, force: true) { emit(s) } }
       await drained()
       endingStep = discard ? nil : String(localized: "Saving the meeting on the server…")
@@ -333,7 +369,7 @@ final class LiveController {
 
   func heard(_ r: LiveRecognizer.Result, channel: LiveChannel, locale: String) {
     guard listening || phase == .ending else { return }
-    let route = LiveRouter.route(channel, dictatingQuestion: inDictation(r.start), micMuted: micOff)
+    let route = LiveRouter.route(channel, dictatingQuestion: inDictation(r.start), micMuted: micOff, room: room)
     if route == .question {
       // Only the chosen language's text (both are listening while detecting: take the one leading). Speech from a
       // dictation that has ended (the question was sent) is dropped: it is not part of the call's transcript.
@@ -385,7 +421,7 @@ final class LiveController {
     }
     let pieces = (held[channel]?[pick] ?? []).sorted { $0.start < $1.start }
     held[channel] = nil
-    partial[channel == .call ? .them : .me] = nil
+    partial[speaker(channel)] = nil
     for p in pieces { for s in segmenter.add(p) { emit(s) } }
     let code = String(pick.prefix(2))
     if channel == .call || channelLocale[.call] == nil, language != code {
@@ -405,12 +441,17 @@ final class LiveController {
       recognizers = [:]
       do {
         try await LiveRecognizer.prepare(Locale(identifier: locale)) { _ in }
-        try await startRecognizer(.call, locale, start)
+        if !room { try await startRecognizer(.call, locale, start) }
         if mic != nil { try await startRecognizer(.mic, locale, start) }
         // The capture feeds the recognizers it was given: start it again with the new ones.
-        let pick = tap?.tapped ?? CallApps.pick(CallAudioTap.processes())
-        mic?.stop(); tap?.stop()
-        try startCapture(pick: pick, mic: !micOff)
+        if room {
+          mic?.stop()
+          try startRoomCapture()
+        } else {
+          let pick = tap?.tapped ?? CallApps.pick(CallAudioTap.processes())
+          mic?.stop(); tap?.stop()
+          try startCapture(pick: pick, mic: !micOff)
+        }
         await client?.setLanguage(code)
       } catch {
         notice = Self.message(error)
@@ -455,7 +496,7 @@ final class LiveController {
     expireAnswers()
     guard listening else { return }
     let now = elapsed
-    for c in [LiveChannel.call, .mic] { decideLanguage(c, force: false) }
+    for c in channels { decideLanguage(c, force: false) }
     for s in segmenter.flush(now: now) { emit(s) }
     // The call's sound, every 2 s (CallApps.next): a call app that starts playing later is added, a stalled tap
     // (a new output device) is made again, an app's tap silent while sound plays widens to the whole output. The whole
@@ -577,7 +618,8 @@ final class LiveController {
 
   /// The mic button: what he says goes into the question until he sends it or presses the button again.
   func toggleDictation() {
-    guard listening, mic != nil else { return }
+    // In the room a spoken question would be heard as the meeting's: questions are typed there.
+    guard listening, mic != nil, !room else { return }
     if dictating { endDictation() } else {
       dictating = true
       dictation.append((start: elapsed, end: nil))

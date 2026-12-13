@@ -131,6 +131,8 @@ struct RootView: View {
         ToolbarItem {
           Menu {
             TidyNowButton()
+            // feature: chats.folders.rebuild
+            FoldersRebuildButton(store: store)
           } label: { Label("Chat List", systemImage: "ellipsis.circle") }
             .help("Chat list actions")
             .accessibilityIdentifier("chat-list-menu")
@@ -492,6 +494,7 @@ struct RootView: View {
     // feature: chats.tidy_now
     case TidyNowCommand.target: Self.tidyNow(store, place: &place); finder.query = ""
     case "dismiss": forwarding = nil; merging = nil; renaming = nil; deleting = nil; tidying = nil; sections.namingSheet = nil; sections.speakerChange = nil
+      sections.exportRequest = nil
     case "inspect":
       // "inspect:close" shuts it (the demo captures).
       guard parts.count > 2 else { if parts.count == 2, parts[1] == "close" { inspector = nil }; return }

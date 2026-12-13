@@ -124,7 +124,18 @@ struct SettingsScreen: View {
         PushNotificationsPage().navigationTitle("Notifications").navigationBarTitleDisplayMode(.inline)
       // feature: settings.appearance
       case .appearance:
-        Form { AppearanceLookSection() }.navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+        Form {
+          AppearanceLookSection()
+          // feature: chat.text_size
+          Section {
+            TextSizeSlider()
+          } header: {
+            Text("Text size in chats")
+          } footer: {
+            Text("Or pinch with two fingers in a chat.").font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
       // feature: settings.read_aloud
       case .readAloud:
         Form { ReadAloudSettings(backend: store.backend) }.id(store.session.token)

@@ -18,6 +18,10 @@ public struct ChatsActionButtons: View {
     let items = ChatsActionItem.all(selection)
     ForEach(items.prefix(3)) { item in Button(item.title, systemImage: item.icon) { post(item.kind) } }
     ChatsFolderMenu(store: store, ids: selection.ids)
+    // feature: chats.auto_rename
+    // Each chat named from its conversation (the Mac's Space on several chats).
+    let rename = ChatsActionItem.autoRename(selection)
+    Button(rename.title, systemImage: rename.icon) { post(.autoRename) }.disabled(!rename.enabled)
     Divider()
     ForEach(items.suffix(2)) { item in
       Button(item.title, systemImage: item.icon, role: item.destructive ? .destructive : nil) { post(item.kind) }

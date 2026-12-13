@@ -63,10 +63,7 @@ struct CodeBlock: View {
   @Environment(\.chatTextScale) private var scale
 
   /// Long enough that wrapping in the chat loses its shape: offered whole in a window of its own.
-  private var long: Bool {
-    let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
-    return lines.count > 30 || lines.contains { $0.count > 72 }
-  }
+  private var long: Bool { CodeBlockInfo.isLong(code) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {

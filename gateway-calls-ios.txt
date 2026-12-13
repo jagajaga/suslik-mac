@@ -67,13 +67,13 @@ POST /api/v1/connect/whatsapp/token                  # SettingsScreen.swift:81 -
 GET /api/v1/devices                                  # SettingsScreen.swift:261 (DevicesScreen)
 DELETE /api/v1/devices/:id                           # SettingsScreen.swift:244 (DevicesScreen)
 POST /api/v1/discussions                             # PeopleScreen.swift:362 store.chatAbout -> Store.swift:624; MeetingScreen.swift discuss -> Store.discuss(meetings:)
-DELETE /api/v1/drafts/:chatId                        # ChatScreen.swift:114/251 store.drafts edits -> Store.draftEdited -> DraftSync.swift:247
-PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 store.drafts.set -> Store.draftEdited -> DraftSync.swift:248; MemoryScreen.swift:98
+DELETE /api/v1/drafts/:chatId                        # ChatScreen.swift:114/251 store.drafts edits -> Store.draftEdited -> DraftSync.swift:247; ComposerKeeping.swift ComposerDraftSync (each edit, the box losing the keyboard)
+PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 store.drafts.set, ComposerKeeping.swift ComposerDraftSync -> Store.draftEdited -> DraftSync.swift:248; MemoryScreen.swift:98
 GET /api/v1/events                                   # PhoneApp.swift:96 store.start -> Store.runEvents (Store.swift:306)
 GET /api/v1/favourites                               # PlacesScreens.swift:378 store.loadFavourites; Store.catchUp
 GET /api/v1/files                                    # PlacesScreens.swift:19/53 FilesModel.reload -> Store.swift:1169
-GET /api/v1/files/:id                                # ChatScreen.swift:567 FileCache.url (FileCache.swift:42); PlacesScreens.swift:15 QuickLookRequests
-GET /api/v1/find                                     # SearchScreen.swift -> SearchPaletteModel.swift:144 (Find.swift:186); FindResultsList Show more -> loadMore
+GET /api/v1/files/:id                                # ChatScreen.swift:567 FileCache.url (FileCache.swift:42); ChatFiles.swift OpensMessageFiles (QuickLookPick.load, share, Save to Files), MessageSelectSheet.swift pictures; PlacesScreens.swift:15 QuickLookRequests
+GET /api/v1/find                                     # SearchScreen.swift -> SearchPaletteModel.swift:144 (Find.swift:186); FindResultsList Show more -> loadMore; PlacesScreens.swift FilesScreen search -> FilesModel.search
 POST /api/v1/find/opened                             # PhoneRoot.swift openFound -> SearchPaletteModel.opened -> Find.swift:191
 GET /api/v1/folders                                  # PhoneApp.swift:96 store.start -> Store.refresh (Store.swift:216)
 POST /api/v1/folders                                 # ChatsScreen.swift New Folder…, FoldersScreen.swift New Folder -> FoldersUI.swift FolderSheet save -> Store.createFolder
@@ -83,6 +83,7 @@ DELETE /api/v1/folders/:id/chats/:chatId             # ChatsScreen.swift chat me
 PUT /api/v1/folders/:id/chats/:chatId                # ChatsScreen.swift chat menu -> FoldersUI.swift ChatFolderMenu -> Store.toggle
 POST /api/v1/folders/:id/similar                    # FoldersScreen.swift Find Similar Chats -> ChatsScreen.swift -> SuggestionReview.swift findSimilar
 POST /api/v1/folders/order                           # FoldersScreen.swift onMove -> Store.moveFolders
+POST /api/v1/folders/rebuild                         # ChatsScreen.swift folder menu -> FoldersRebuildViews.swift FoldersRebuildButton -> FoldersRebuild.swift Store.rebuildFolders
 POST /api/v1/folders/suggestions/:id/accept          # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 POST /api/v1/folders/suggestions/:id/dismiss         # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 GET /api/v1/graphs                                   # GraphsScreen.swift:228
@@ -99,7 +100,7 @@ POST /api/v1/inbox/:id/dismiss                       # PlacesScreens.swift Inbox
 POST /api/v1/inbox/:id/open                          # PlacesScreens.swift InboxItemScreen -> InboxModel.open
 POST /api/v1/inbox/:id/read                          # PlacesScreens.swift InboxScreen/InboxItemScreen -> InboxModel.markRead -> ActionQueue.swift:67
 POST /api/v1/inbox/:id/reply                         # PlacesScreens.swift InboxItemScreen -> InboxModel.reply
-GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport (Sources/SuslikKit/Live/LiveClient.swift:28)
+GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport, LiveRoomScreen follow (live.join) (Sources/SuslikKit/Live/LiveClient.swift:28)
 GET /api/v1/meetings/v1/people                       # PlacesScreens.swift:323 SpeakerChangePicker search -> SectionsBackend.swift:140 searchPeople
 GET /api/v1/meetings/v1/people/:pid                  # PeopleScreen.swift:314
 POST /api/v1/meetings/v1/people/:pid/alias           # PeopleScreen.swift PersonScreen Edit -> PersonEditor.swift alias -> SectionsBackend.setAlias
@@ -107,23 +108,28 @@ POST /api/v1/meetings/v1/people/:pid/different       # MemoryScreen.swift:174 ->
 POST /api/v1/meetings/v1/people/:pid/not-person      # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 POST /api/v1/meetings/v1/people/:pid/rename          # PeopleScreen.swift PersonScreen Edit -> PersonEditor.swift save -> SectionsBackend.renamePerson; MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 POST /api/v1/meetings/v1/people/:pid/same            # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
-GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186
+GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), MeetingsMapScreen.swift (meetings.map), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186; ChatInspector.swift ChatMeetingBar (ChatContextBar) and ChatInspectorPage
 GET /api/v1/meetings/v1/recordings/:job_id/audio     # MeetingScreen.swift load -> SectionsBackend.recordingAudio (AudioSource URL for the shared AudioPlayer)
 GET /api/v1/meetings/v1/recordings/:job_id/detail    # MeetingScreen.swift load, PlacesScreens.swift:244, PeopleScreen.swift:353; ChatScreen.swift:567 FileCache (transcript files)
+GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample # PeopleScreen.swift PersonScreen -> PersonVoiceSection (a recording's Listen) -> PersonVoice.swift speakerSample (?format=m4a)
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # MeetingScreen.swift pick (Name…/Change…) -> PhoneNaming.start -> NamingActivity -> VoiceNaming.swift (SpeakerChange.request)
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/not # MeetingScreen.swift not (Not X / Not Me) -> NamingActivity.start -> VoiceNaming.swift
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/match # MeetingScreen.swift match (Match Speakers) -> SectionsBackend.matchSpeakers
+POST /api/v1/meetings/v1/speedtest/link                    # PlacesScreens.swift MeetingsScreen Test Upload Speed -> SpeedTestButton.swift -> UploadSpeedTest.swift speedTestLink
 POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:89
 HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
 PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106
 GET /api/v1/meetings/v1/voices                       # PeopleScreen.swift:67 backend.people() -> SectionsBackend.swift:134
 GET /api/v1/meetings/v1/voices/tasks                 # PhoneApp.swift PhoneNaming -> NamingActivity.adopt -> SectionsBackend.voiceTasks
 GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108; PhoneNaming -> NamingActivity (follows a naming) -> SectionsBackend.voiceTask
+GET /api/v1/meetings/v1/voices/:pid                  # PeopleScreen.swift PersonScreen -> PersonVoiceModel.load -> SectionsBackend.voiceDetail (PersonVoice.swift)
 POST /api/v1/meetings/v1/voices/:pid/merge           # VoicesToName -> .namingProgress (NamingUI.swift, Same Person) -> NamingActivity.answer -> VoiceNaming.swift:223
 POST /api/v1/meetings/v1/voices/:pid/name            # PeopleScreen.swift VoicesScreen -> VoicesToName pick -> NamingActivity.start -> VoiceNaming.swift:221; NamingUI Undo
 POST /api/v1/meetings/v1/voices/:pid/not             # VoicesToName -> .namingProgress (NamingUI.swift, Not Them) -> NamingActivity.answer -> VoiceNaming.swift:222
+POST /api/v1/meetings/v1/voices/:pid/samples/:source/not # PeopleScreen.swift PersonScreen -> PersonVoiceSection (Not <name>) -> NamingActivity.start (NamingRequest.notSample)
 GET /api/v1/meetings/v1/voices/:pid/sample           # PeopleScreen.swift VoicesScreen -> VoicesToName Hear -> SectionsBackend.voiceSample (?format=m4a)
 POST /api/v1/meetings/v1/voices/:pid/skip            # PeopleScreen.swift VoicesScreen -> VoicesToName Skip -> SectionsBackend.skipVoice
+POST /api/v1/meetings/v1/voices/split                # PeopleScreen.swift PersonScreen -> PersonVoiceSection (Split Off, Move to…) -> NamingActivity.start (NamingRequest.split)
 GET /api/v1/meetings/v1/voices/unknown               # PeopleScreen.swift load, VoicesScreen reload -> SectionsBackend.unknownVoices
 GET /api/v1/memory-import                            # MemoryScreen.swift:76 feed.follow, MemoryScreen.swift:80 feed.watch (MemoryImportView.swift:497, :526)
 GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529
@@ -152,6 +158,7 @@ POST /api/v1/pair                                    # PhoneApp.swift:122 (PairC
 GET /api/v1/people/:pid/dossier                      # PeopleScreen.swift:325
 POST /api/v1/people/:pid/dossier/exclude             # PeopleScreen.swift:379
 POST /api/v1/people/:pid/dossier/reject              # PeopleScreen.swift:374
+PUT /api/v1/pins                                     # ChatsScreen.swift Select mode onMove (movePins) -> PinOrder.swift Store.reorderPins
 PUT /api/v1/pins/:chatId                             # ChatsScreen.swift:42 store.setPinned -> PinsSync.swift:118
 GET /api/v1/push                                     # PhonePush.swift:75 (Sources/SuslikKit/GatewayAccount.swift:36)
 PUT /api/v1/push/apns                                # PhonePush.swift:107 (Sources/SuslikKit/GatewayAccount.swift:39)
@@ -162,7 +169,7 @@ GET /api/v1/secrets/changes/:id                      # SettingsScreen.swift:88 -
 GET /api/v1/secrets/payments                         # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
 GET /api/v1/secrets/selfadmin                        # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
 GET /api/v1/secrets/selfadmin/:id/:x                 # SettingsScreen.swift:88 -> SecretsSettings -> DiffSheet/ShotSheet (SecretsSettings.swift:502, :503)
-GET /api/v1/skills/:name                             # SkillScreen.swift -> SuslikUI/SkillView.swift -> SectionsBackend.skill
+GET /api/v1/skills/:name                             # SkillScreen.swift -> SuslikUI/SkillView.swift -> SectionsBackend.skill; ChatScreen.swift Learned notice links, ChatInspector.swift Learned Here -> SkillScreen
 GET /api/v1/tidy                                     # PhoneApp.swift:96 store.start -> Store.refresh/runTidyPoll -> Tidy.swift:734
 POST /api/v1/tidy/combine-all                        # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:300)
 POST /api/v1/tidy/combines/:id/undo                  # ChatsScreen.swift:143 -> TidySheet; ChatScreen.swift:70 -> ChatTidyBars (tidyUndo, TidyViews.swift:360)

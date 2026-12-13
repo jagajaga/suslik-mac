@@ -27,6 +27,8 @@ struct PeopleScreen: View {
   @State private var showVoices = false
   /// The captures open Voices to Name once, not again on coming back.
   @State private var opened = false
+  /// How fresh the list is: what this iPhone kept shows at once, then the server's (feature: cache.offline).
+  @State private var fresh = Freshness()
 
   var body: some View {
     let visible = (people ?? []).filter { $0.matches(search) }
@@ -59,7 +61,10 @@ struct PeopleScreen: View {
     }
     .listStyle(.plain)
     .overlay {
-      if let problem, people == nil {
+      if people == nil, fresh.problem != nil {
+        // feature: cache.offline
+        LoadProblemView(freshness: fresh, title: "Can't load people", icon: "person.2")
+      } else if let problem, people == nil {
         ContentUnavailableView("Can't Load People", systemImage: "person.2", description: Text(problem))
       } else if people == nil {
         ProgressView()
@@ -71,6 +76,8 @@ struct PeopleScreen: View {
         }
       }
     }
+    // feature: cache.offline
+    .freshness([fresh])
     .searchable(text: $search, prompt: "Search People")
     .navigationTitle("People")
     .navigationBarTitleDisplayMode(.inline)
@@ -88,10 +95,20 @@ struct PeopleScreen: View {
   }
 
   private func load() async {
-    do { people = try await store.backend.people(); problem = nil }
-    catch { problem = PlainReason.of(error) }
-    do { voices = try await store.backend.unknownVoices() }
-    catch { NSLog("Suslik: voices to name: %@", "\(error)") }
+    await Self.load(fresh, backend: store.backend) { named, unknown in people = named; voices = unknown }
+    problem = nil
+  }
+
+  // feature: cache.offline
+  /// The people and the voices nobody named yet, as the Mac's list loads them: what this iPhone kept at once, then the
+  /// server's; with the server away, the kept ones and "Offline · updated …" (the freshness says so).
+  static func load(_ fresh: Freshness, backend: Backend, show: @escaping ([PersonEntry], [VoiceInfo]) -> Void) async {
+    fresh.keeps = backend.keepsAnswers
+    await fresh.load({
+      async let named = backend.people()
+      async let unknown = backend.unknownVoices()
+      return (try await named, (try? await unknown) ?? [])
+    }) { (named: [PersonEntry], unknown: [VoiceInfo]) in show(named, unknown) }
   }
 }
 
@@ -137,13 +154,33 @@ struct PersonScreen: View {
   @State private var starting = false
   @State private var chatProblem: String?
   @State private var editing = false
+  @Environment(PhoneNaming.self) private var naming
+  /// Their voice: what it is built from and its fixes (the shared PersonVoiceSection). feature: people.voices.samples
+  @State private var voice: PersonVoiceModel?
+  /// The progress sheet of a change to their voice (this page's own: the meeting page under it has its own).
+  @State private var steps: NamingSheetTarget?
+  /// A sample's meeting, or the voice that remains after "Same Voice As…".
+  @State private var meeting: MeetingRoute?
+  @State private var other: PersonRoute?
 
   private var name: String { card?.name ?? (route.name.isEmpty ? dossier?.name ?? "" : route.name) }
   private var pid: String { card?.registryId ?? route.id }
+  /// Their voice in Meeting Sync: the card's, or the page's own id when it is a voice.
+  private var voiceId: String? { card?.voices.first ?? (route.id.hasPrefix("p_") ? nil : route.id) }
+
+  /// Changes to their voice while Meeting Sync works and once it is done. feature: meetings.voice_naming_progress
+  private var changes: [NamingJob] { naming.activity.shown(person: route.id, voices: Set((card?.voices ?? []) + [pid])) }
 
   var body: some View {
     List {
       Section { header }
+      if !changes.isEmpty {
+        Section {
+          NamingBanners(naming: naming.activity, jobs: changes) { steps = NamingSheetTarget(id: $0) }
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+      }
       Section {
         Picker("Show", selection: $tab) { ForEach(PersonTab.allCases) { Text($0.title).tag($0) } }
           .pickerStyle(.segmented).labelsHidden()
@@ -158,6 +195,8 @@ struct PersonScreen: View {
       }
     }
     .listSectionSpacing(.compact)
+    // The captures' "person-voice": the page at its end, their voice (feature: people.voices.samples).
+    .defaultScrollAnchor(PhoneLaunch.current.screen == "person-voice" ? .bottom : nil)
     .navigationTitle(name)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -180,6 +219,11 @@ struct PersonScreen: View {
     } message: { Text(chatProblem ?? "") }
     .task(id: route.id) { await load() }
     .task(id: tab) { await loadTab() }
+    .task(id: voiceId) { await loadVoice() }
+    .personVoiceSheets(voice, name: name)
+    .namingProgress(naming.activity, sheet: $steps) { open($0) }
+    .navigationDestination(item: $meeting) { MeetingLoader(store: store, route: $0) }
+    .navigationDestination(item: $other) { PersonScreen(store: store, route: $0) }
   }
 
   private var header: some View {
@@ -288,6 +332,8 @@ struct PersonScreen: View {
         }
       }
     }
+    // feature: people.voices.samples
+    if let voice { PersonVoiceSection(model: voice, name: name, registered: card?.registryId != nil) }
   }
 
   @ViewBuilder private func factMenu(_ text: String) -> some View {
@@ -373,6 +419,26 @@ struct PersonScreen: View {
     card = try? await store.backend.personCard(route.id)
     if let c = card, !c.recordings.isEmpty { meetings = PeopleBook.newestFirst(c.recordings) }
     await loadDossier(refresh: false)
+  }
+
+  /// Their voice (its samples), followed through the iPhone's naming activity and this page's progress sheet.
+  private func loadVoice() async {
+    guard let v = voiceId else { voice = nil; return }
+    let m = PersonVoiceModel(voice: v, naming: naming.activity, backend: store.backend,
+                             open: { open($0) }, showSteps: { steps = NamingSheetTarget(id: $0) })
+    voice = m
+    await m.load()
+  }
+
+  /// A sample's meeting, or a voice's page (after Same Voice As…, or from the progress sheet).
+  private func open(_ target: String) {
+    let p = target.split(separator: ":").map(String.init)
+    guard p.count > 1 else { return }
+    switch p[0] {
+    case "meeting": meeting = MeetingRoute(id: p[1])
+    case "person": other = PersonRoute(id: p[1])
+    default: break
+    }
   }
 
   /// The dossier, asked again while the gateway is still writing it (every 4 s, as the Mac and Android do).

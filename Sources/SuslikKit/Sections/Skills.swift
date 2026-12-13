@@ -16,6 +16,13 @@ public enum SkillNotice {
     return "suslik://skill/\(name)" + (dateSec > 0 ? "?at=\(ms)" : "")
   }
 
+  /// The skills a notice names, in its order (none for any other text).
+  public static func names(_ text: String) -> [String] {
+    guard text.hasPrefix(prefix) else { return [] }
+    let ns = text as NSString
+    return pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 2)) }
+  }
+
   /// The notice with every skill name as a Markdown link; any other text unchanged.
   public static func linkify(_ text: String, dateSec: TimeInterval) -> String {
     guard text.hasPrefix(prefix) else { return text }

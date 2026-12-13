@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention favourites favourite-open files meetings menu inbox inbox-item inbox-approve sources memory notes note skill people person graphs graphs-circle graphs-zoomed graphs-tie graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chats-resort chats-resort-done chats-select-pins chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention reply-blocks reply-code reply-table reply-select reply-picture reply-file chat-select chat-inspector chat-skill chat-meeting chat-text-size favourites favourite-open files files-select files-sort chats-offline share-in meetings map menu inbox inbox-item inbox-approve sources memory notes note skill people person person-voice graphs graphs-circle graphs-zoomed graphs-tie graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending live-follow secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -83,10 +83,23 @@ for d in $DEVICES; do
       case "$s" in memory-source*) sleep 6;; esac
       # The chat tools' captures: the server's export, then the share sheet sliding up; a favourite's chat scrolled to it.
       case "$s" in chat-export|chat-reading|chat-find|chat-mention|favourite-open|chats-search) sleep 2;; esac
+      # Select mode, the chat's details sheet sliding up, the chat with a Learned notice opened after the first, and a
+      # meeting's page pushed from the meeting bar (it reads its detail first).
+      case "$s" in chat-select|chat-inspector|chat-skill) sleep 2;; chat-meeting) sleep 3;; esac
+      # The list as kept, then the server gone and the list asked for again; a shared file's new chat opening.
+      case "$s" in chats-offline|share-in) sleep 2;; esac
+      # Re-sort Chats with AI asked once the chats are in, then the demo's sort (held for "chats-resort"); a chat pinned
+      # before Select mode shows two pinned chats with their handles.
+      case "$s" in chats-resort|chats-resort-done) sleep 3;; chats-select-pins) sleep 2;; esac
+      # A reply's part opened whole (feature: chat.code, chat.tables, chat.selection.document): the chat opens, then the
+      # sheet slides up; a picture or a file downloads first, then Quick Look opens (feature: chat.images, chat.files).
+      case "$s" in reply-code|reply-table|reply-select) sleep 2;; reply-picture|reply-file) sleep 3;; esac
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.
       if [ "$s" = chat-attach-sent ]; then sleep 4; fi
       # A meeting's page reads its detail after the cold start; its speaker's picker opens once it has.
       case "$s" in meeting-*) sleep 3;; esac
+      # The meetings map is pushed once the list is in, then MapKit draws its tiles and the picked place's card.
+      if [ "$s" = map ]; then sleep 4; fi
       # Memory's parts answer one by one (the import, the sources, data health, the problems): all of them in.
       case "$s" in memory|memory-details|memory-review-*) sleep 4;; esac
       # The Backups key sheet opens once the page has read the demo and its push has settled, then signs (no prompt in the demo).
@@ -100,7 +113,7 @@ for d in $DEVICES; do
         sleep 1.5
       fi
       # The live screens play the demo's scripted meeting: some of it heard and a question answered, or stopped and ended.
-      case "$s" in live-listening|live-answers|live-saved|live-ending|live-pending) sleep 7;; live|live-short) sleep 3;; esac
+      case "$s" in live-listening|live-answers|live-saved|live-ending|live-pending) sleep 7;; live|live-short|live-follow) sleep 3;; esac
       # The demo organiser archives a chat about every second after Archive, then leaves the note.
       if [ "$s" = organiser-note ] || [ "$s" = organiser-failed ] || [ "$s" = tidy-now-empty ]; then sleep 3; fi
       xcrun simctl io "$udid" screenshot --type=png "$OUT/$size-$look-$s.png" >/dev/null

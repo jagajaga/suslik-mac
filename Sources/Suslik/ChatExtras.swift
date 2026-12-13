@@ -45,60 +45,6 @@ struct UnreadSeparator: View {
   private var line: some View { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(height: 1) }
 }
 
-/// The round checkbox before each message in Select mode.
-struct SelectionMark: View {
-  let on: Bool
-  var body: some View {
-    Image(systemName: on ? "checkmark.circle.fill" : "circle")
-      .font(.title3)
-      .foregroundStyle(on ? Color.accentColor : Color.secondary)
-      .accessibilityLabel(on ? "Selected" : "Not selected")
-  }
-}
-
-// feature: chat.message_actions
-/// In place of the composer while messages are picked: what to do with them.
-struct SelectionBar: View {
-  let count: Int
-  let text: String
-  let copy: () -> Void
-  let forward: () -> Void
-  let delete: () -> Void
-  let done: () -> Void
-
-  var body: some View {
-    HStack(spacing: 14) {
-      // The whole phrase where it fits, a shorter one beside an open inspector or in a narrow window: never cut off
-      // ("2 messages…", Looks run 43946103820, 24-select).
-      ViewThatFits(in: .horizontal) {
-        Text(count == 0 ? "Select messages" : count == 1 ? "1 message selected" : "\(count) messages selected")
-        Text(count == 0 ? "Select" : "\(count) selected")
-        Text(verbatim: count == 0 ? "" : "\(count)")
-      }
-      .font(.callout.weight(.medium))
-      .foregroundStyle(count == 0 ? .secondary : .primary)
-      .lineLimit(1)
-      Spacer(minLength: 8)
-      Group {
-        Button(action: copy) { Label("Copy", systemImage: "doc.on.doc") }
-          .keyboardShortcut("c")
-        Button(action: forward) { Label("Forward…", systemImage: "arrowshape.turn.up.right") }
-        ShareLink(item: text) { Label("Share…", systemImage: "square.and.arrow.up") }
-        Button(role: .destructive, action: delete) { Label("Delete…", systemImage: "trash") }
-          .foregroundStyle(.red)
-      }
-      .labelStyle(.iconOnly)
-      .buttonStyle(.borderless)
-      .font(.title3)
-      .disabled(count == 0)
-      Button("Done", action: done)
-        .keyboardShortcut(.cancelAction)
-    }
-    .padding(.horizontal, 16).padding(.vertical, 12)
-    .glassEffect(.regular, in: .rect(cornerRadius: 22))
-  }
-}
-
 extension View {
   /// [content] above this view's top edge, [gap] over it and [trailing] in from its right edge (the chat's jump-to-end
   /// button over the composer). It hangs from a line of no height along the top edge: an alignment guide moved on a

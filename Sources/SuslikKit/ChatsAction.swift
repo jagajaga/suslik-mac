@@ -45,6 +45,13 @@ public struct ChatsActionItem: Identifiable, Sendable {
     ]
   }
 
+  /// Let Suslik Name Them (chats.auto_rename, the Mac's Space with several chats selected): two chats or more, each named
+  /// from its own conversation.
+  public static func autoRename(_ sel: ChatSelection) -> ChatsActionItem {
+    ChatsActionItem(kind: .autoRename, title: String(localized: "Let Suslik Name Them"), icon: "wand.and.stars", enabled: sel.count > 1,
+                    help: String(localized: "Suslik names each chat from its conversation"))
+  }
+
   /// New Chat About These (chats.merge): 2 to 10 chats.
   public static func merge(_ sel: ChatSelection) -> ChatsActionItem {
     ChatsActionItem(kind: .merge, title: String(localized: "New Chat About These"), icon: "bubble.left.and.text.bubble.right",

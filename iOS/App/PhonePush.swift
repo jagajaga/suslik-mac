@@ -114,13 +114,30 @@ final class PhonePush: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  /// Signed out: his notifications go (the server forgets the token with the device).
+  /// Signed out: his notifications go (the server forgets the token with the device), and the icon's number.
   func signedOut() {
     sentToken = nil
     serverSendsApplePush = false
     let center = UNUserNotificationCenter.current()
     center.removeAllDeliveredNotifications()
     center.removeAllPendingNotificationRequests()
+    showBadge(0)
+  }
+
+  // feature: app.badge
+  /// The number on the app's icon: the unread chats, as the Chats tab and the Mac's Dock count them (Store.unreadChats).
+  /// The system shows it once he allowed notifications with their badge (asked with push, `ask`); nothing more is
+  /// asked for it. The demo's made-up chats never reach the icon.
+  private(set) var badge = 0
+
+  /// The chats [store] counts as unread: the icon's number.
+  static func badgeCount(_ store: Store) -> Int { store.unreadChats.count }
+
+  func showBadge(_ count: Int) {
+    let n = demo ? 0 : max(0, count)
+    guard n != badge || n == 0 else { return }
+    badge = n
+    Task { try? await UNUserNotificationCenter.current().setBadgeCount(n) }
   }
 
   /// A silent push (read on another device, chat deleted): that chat's notifications go.
