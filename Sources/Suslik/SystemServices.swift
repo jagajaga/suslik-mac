@@ -163,9 +163,6 @@ struct CatchOpenSettings: ViewModifier {
 /// when it changed (the gateway's diagnostics, as the phone's SusDiagnostics).
 @MainActor
 enum DiagnosticsReporter {
-  private static var gate = DiagnosticsGate()
-  private static var sending = false
-
   static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
   static var appBuild: Int? {
     (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?.split(separator: ".").last.flatMap { Int($0) }
@@ -209,54 +206,10 @@ enum DiagnosticsReporter {
   }
 
   /// Settings ▸ Advanced ▸ Send Now: the report now, whatever was sent before; throws what stopped it.
-  static func sendNow(_ store: Store) async throws {
-    let d = await current()
-    try await store.backend.reportDiagnostics(d)
-    gate.sent(d)
-  }
+  static func sendNow(_ store: Store) async throws { try await DiagnosticsSender.sendNow(await current(), to: store.backend) }
 
   static func report(_ store: Store?, force: Bool = false) {
-    guard let store, !sending else { return }
-    sending = true
-    Task {
-      defer { sending = false }
-      let d = await current()
-      guard force || gate.due(d) else { return }
-      if (try? await store.backend.reportDiagnostics(d)) != nil { gate.sent(d) }
-    }
-  }
-}
-
-// MARK: cache
-
-// feature: settings.storage
-/// ~/Library/Caches/Suslik: downloaded files and pictures (chats and messages live on the server).
-enum CacheInfo {
-  static var root: URL {
-    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik", isDirectory: true)
-  }
-
-  static func size() async -> Int64 { await Task.detached(priority: .utility) { sizeNow() }.value }
-
-  nonisolated static func sizeNow() -> Int64 {
-    var total: Int64 = 0
-    let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
-    guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys) else { return 0 }
-    while let u = e.nextObject() as? URL {
-      guard let v = try? u.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
-      total += Int64(v.totalFileAllocatedSize ?? 0)
-    }
-    return total
-  }
-
-  /// Removes the downloaded files (not files shared into a chat and still waiting in its composer).
-  static func clear() async {
-    await Task.detached(priority: .utility) {
-      let fm = FileManager.default
-      for u in (try? fm.contentsOfDirectory(at: CacheInfo.root, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent != "shared" {
-        try? fm.removeItem(at: u)
-      }
-    }.value
+    DiagnosticsSender.report(to: store?.backend, force: force) { await current() }
   }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import SuslikUI
 import SwiftUI
 import Testing
 @testable import Suslik

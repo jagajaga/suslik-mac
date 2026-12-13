@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 81 | 24 | 64 | 14 |
+| iPhone | 88 | 24 | 57 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,12 +216,10 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 88 gaps**, each with its issue:
+**iPhone: 81 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
-- `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
-- `auth.passkeys` missing (jagajaga/suslik-mac#34)
 - `auth.passkeys.add` missing (jagajaga/suslik-mac#34)
 - `cache.offline` missing (jagajaga/suslik-mac#36)
 - `chat.answer_row` missing (jagajaga/suslik-mac#29)
@@ -274,12 +272,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `people.voices.sample_split` missing (jagajaga/suslik-mac#32)
 - `people.voices.samples` missing (jagajaga/suslik-mac#32)
 - `search.universal` missing (jagajaga/suslik-mac#27)
-- `settings.appearance` missing (jagajaga/suslik-mac#34)
-- `settings.diagnostics` missing (jagajaga/suslik-mac#34)
-- `settings.notifications` missing (jagajaga/suslik-mac#34)
 - `settings.read_aloud` missing (jagajaga/suslik-mac#34)
-- `settings.storage` missing (jagajaga/suslik-mac#34)
-- `settings.telegram_mirror` missing (jagajaga/suslik-mac#34)
 - `share_in` missing (jagajaga/suslik-mac#36)
 - `skills` missing (jagajaga/suslik-mac#33)
 - `chat.background_work` partial (jagajaga/suslik-mac#29)

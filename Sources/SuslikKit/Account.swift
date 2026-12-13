@@ -18,6 +18,8 @@ public protocol AccountBackend: Sendable {
   /// bad_channel, 403 owner_only, 503 connector_unreachable; 404 from a server older than the call.
   func setUpdateChannel(_ channel: UpdatesInfo.Channel) async throws -> UpdatesInfo.Channel
   func removePasskey(id: String) async throws
+  /// POST /api/v1/pair/codes (feature: auth.pair): a fresh code another device signs in with (Connect a Device).
+  func mintPairCode() async throws -> PairCode
   func serverSettings() async throws -> ServerSettings
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings
   func ttsInfo() async throws -> TTSInfo
@@ -253,6 +255,31 @@ public struct DiagnosticsGate: Sendable {
   public mutating func sent(_ d: Diagnostics, at now: Date = Date()) { lastBody = d.body; lastAt = now }
 }
 
+/// Sends this install's report (settings.diagnostics) (each app collects its own: the Mac's model and update check, the iPhone's push): on
+/// launch and activation when it changed or is due again (`report`), or now from Settings (`sendNow`).
+@MainActor public enum DiagnosticsSender {
+  private static var gate = DiagnosticsGate()
+  private static var sending = false
+
+  /// Settings' Send Now: the report now, whatever was sent before; throws what stopped it.
+  public static func sendNow(_ d: Diagnostics, to backend: AccountBackend) async throws {
+    try await backend.reportDiagnostics(d)
+    gate.sent(d)
+  }
+
+  /// The report collected now, sent when it changed or is due again ([force]: always).
+  public static func report(to backend: AccountBackend?, force: Bool = false, collect: @escaping @MainActor () async -> Diagnostics) {
+    guard let backend, !sending else { return }
+    sending = true
+    Task {
+      defer { sending = false }
+      let d = await collect()
+      guard force || gate.due(d) else { return }
+      if (try? await backend.reportDiagnostics(d)) != nil { gate.sent(d) }
+    }
+  }
+}
+
 public struct ChatExport: Codable, Hashable, Sendable {
   public var filename: String
   public var markdown: String
@@ -270,6 +297,7 @@ public extension AccountBackend {
   func localChange(id: String, action: UpdatesInfo.Local.Action) async throws { throw none() }
   func setUpdateChannel(_ channel: UpdatesInfo.Channel) async throws -> UpdatesInfo.Channel { throw none() }
   func removePasskey(id: String) async throws { throw none() }
+  func mintPairCode() async throws -> PairCode { throw none() }
   func serverSettings() async throws -> ServerSettings { throw none() }
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings { throw none() }
   func ttsInfo() async throws -> TTSInfo { throw none() }
