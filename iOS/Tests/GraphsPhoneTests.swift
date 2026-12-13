@@ -17,7 +17,7 @@ import SuslikKit
   }
 
   static func canvas(_ a: GraphAnswer, _ l: GraphLayout, size: CGSize) -> GraphCanvasModel {
-    let m = GraphCanvasModel(slack: .finger, tapOpens: true)
+    let m = GraphCanvasModel(slack: .finger, tapOpens: true, fitsShown: true)
     m.animates = false
     m.resize(size)
     m.apply(answer: a, layout: l, insets: GraphInsets(top: 40, left: 12, bottom: 16, right: 12), cover: nil, selection: nil, highlightGroup: nil)

@@ -25,7 +25,7 @@ struct GraphsScreen: View {
   @State private var layout: GraphLayout?
   @State private var pulse: PulseAnswer?
   @State private var problem: GraphProblem?
-  @State private var canvas = GraphCanvasModel(slack: .finger, tapOpens: true)
+  @State private var canvas = GraphCanvasModel(slack: .finger, tapOpens: true, fitsShown: true)
   @State private var picked: GraphPick?
   @State private var shownCount: Int?
   @State private var held: GraphPick?

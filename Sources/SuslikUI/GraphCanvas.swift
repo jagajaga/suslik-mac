@@ -41,9 +41,10 @@ import SuslikKit
   @ObservationIgnored private var pinchLast: CGFloat = 1
   @ObservationIgnored private var holdTask: Task<Void, Never>?
 
-  public init(slack: GraphSlack = .pointer, tapOpens: Bool = false) {
+  public init(slack: GraphSlack = .pointer, tapOpens: Bool = false, fitsShown: Bool = false) {
     self.tapOpens = tapOpens
     viewport.slack = slack
+    viewport.fitsShown = fitsShown
     viewport.measure = GraphTextMeasure.measure
   }
 

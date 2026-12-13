@@ -128,6 +128,9 @@ public struct GraphViewport: Sendable {
   /// Moves glide only when this is on (off in tests and offscreen pictures, and before the canvas is on screen).
   public var animates = false
   public var slack: GraphSlack = .pointer
+  /// The circles fitted to the people shown at that zoom, not to everyone's places (the iPhone: a small screen where
+  /// the whole layout's frame left the few shown small in its middle). The Mac fits everyone's places.
+  public var fitsShown = false
   public var measure: GraphMeasure = .estimate
   public private(set) var texts = GraphCanvasTexts()
   /// Who the circles show now (nil outside the circles: everyone and every tie).
@@ -226,11 +229,17 @@ public struct GraphViewport: Sendable {
   func fitted() -> (scale: CGFloat, aspect: CGFloat, centre: CGPoint)? {
     guard let layout, !points.isEmpty, size.width > 0 else { return nil }
     // Circles' regions count (their titles sit on top of them).
-    let box = layout.discs.isEmpty ? GraphLayout.box(points.values) : layout.bounds.union(GraphLayout.box(points.values))
+    var box = layout.discs.isEmpty ? GraphLayout.box(points.values) : layout.bounds.union(GraphLayout.box(points.values))
+    var air: CGFloat = 26
+    if fitsShown, let ps = shownAtFit(), !ps.isEmpty {
+      box = GraphLayout.box(ps)
+      // A circle's title over the top row and a name under the bottom one.
+      air = 44
+    }
     // Room for the dots and the labels beside the outermost ones: a column's labels (meetings) as wide as they are,
     // elsewhere a typical label's width (they can go either side), and a line's height above and below.
     let (left, right) = labelRoom(box)
-    let r = CGRect(x: room.minX + left, y: room.minY + 26, width: max(40, room.width - left - right), height: max(40, room.height - 52))
+    let r = CGRect(x: room.minX + left, y: room.minY + air, width: max(40, room.width - left - right), height: max(40, room.height - 2 * air))
     let sx = box.width > 1 ? r.width / box.width : 4
     let sy = box.height > 1 ? r.height / box.height : 4
     var scale: CGFloat, aspect: CGFloat = 1
@@ -241,6 +250,15 @@ public struct GraphViewport: Sendable {
       scale = max(0.15, min(sx, sy, 1.6))
     }
     return (scale, aspect, CGPoint(x: r.midX - box.midX * scale * aspect, y: r.midY - box.midY * scale))
+  }
+
+  /// Where the people the circles show at the fitted zoom are (nil: not circles).
+  private func shownAtFit() -> [CGPoint]? {
+    guard let answer, answer.ranked else { return nil }
+    let base = GraphReveal.baseCount(room.size)
+    let at = revealBase == base && revealAt.count == answer.nodes.count ? revealAt : GraphReveal.revealScales(answer, base: base)
+    let forced = Set(answer.nodes.filter(\.focus).map(\.id))
+    return GraphReveal.visible(at, zoom: 1, forced: forced).compactMap { points[$0] }
   }
 
   /// The room the labels of the leftmost and rightmost dots need beside them.

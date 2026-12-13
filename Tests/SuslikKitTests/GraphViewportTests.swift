@@ -298,6 +298,32 @@ import Testing
     #expect(p.y <= size.height - 300, "\(low.id) at \(p) is under the card")
   }
 
+  /// The iPhone opens the circles fitted to the people they show (not small in the middle of everyone's places):
+  /// they fill the visible area, within its padding; the Mac fits everyone's places as before.
+  @Test(arguments: [CGSize(width: 375, height: 560), CGSize(width: 430, height: 800)])
+  func thePhoneOpensFittedToWhoIsShown(size: CGSize) async throws {
+    let (a, l) = try await Self.circles()
+    func fitted(_ shown: Bool) -> GraphViewport {
+      var v = GraphViewport()
+      v.fitsShown = shown
+      v.setInsets(GraphInsets(top: 40, left: 12, bottom: 16, right: 12))
+      v.resize(to: size)
+      _ = v.set(answer: a, layout: l)
+      return v
+    }
+    let v = fitted(true), mac = fitted(false)
+    #expect(v.zoomLevel == 1)
+    #expect(v.shown?.visible == mac.shown?.visible, "\(size): the same people at the fitted zoom")
+    let dots = try #require(v.shown?.visible.compactMap { v.screen($0) })
+    let box = GraphLayout.box(dots)
+    let room = v.room
+    #expect(room.insetBy(dx: 20, dy: 20).contains(box), "\(size): \(box) leaves \(room)")
+    let fill = max(box.width / room.width, box.height / room.height)
+    #expect(fill > 0.55, "\(size): the people fill \(Int(fill * 100))% of the visible area")
+    let macBox = GraphLayout.box(try #require(mac.shown?.visible.compactMap { mac.screen($0) }))
+    #expect(box.width > macBox.width * 1.2, "\(size): no bigger than fitting everyone's places")
+  }
+
   // MARK: names
 
   /// Names never overlap, leave the canvas or cover a dot, at every size and zoom; more of them as he zooms in.
