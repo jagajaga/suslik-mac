@@ -402,7 +402,7 @@ public struct DemoContours: Sendable {
     let name = unsorted ? "Not sorted yet" : c?.name ?? ""
     return [
       "contour": ["id": id, "name": name, "quotable_ok": c?.quotableOk ?? false],
-      "title": review ? "To Check in \(name)" : "Find Items to Quote in \(name)",
+      "title": name,
       "text": review ? "Suslik wasn't sure about these, and a few sure ones are here to check how well it sorts. Your answers become your own labels."
         : "Facts of \(name) you may mark as quotable, word for word.",
       "empty": review ? "Nothing to check in \(name)." : "No facts of \(name) match.",

@@ -518,18 +518,17 @@ public enum ContoursHome {
   }
 
   /// An item's contours with how sure the labeller was: "Money 55% · Home and logistics 41%" (a floor's or his own
-  /// without a number).
-  public static func labels(_ i: ContourItems.Item, locale: Locale = .autoupdatingCurrent) -> String {
+  /// without a number). Each name with its number is kept on one line: a narrow card wraps only between them.
+  public static func labels(_ i: ContourItems.Item) -> String {
     i.contours.map { l in
-      guard l.by == "model", let c = l.conf else { return l.name }
-      return l.name + " " + c.formatted(.percent.precision(.fractionLength(0)).locale(locale))
-    }.joined(separator: " · ")
+      let pair = l.by == "model" ? l.conf.map { l.name + " " + percent($0) } ?? l.name : l.name
+      return pair.replacingOccurrences(of: " ", with: "\u{00A0}")
+    }.joined(separator: "\u{00A0}· ")
   }
 
-  /// A share as a percentage in his locale ("20%").
-  public static func percent(_ v: Double, locale: Locale = .autoupdatingCurrent) -> String {
-    v.formatted(.percent.precision(.fractionLength(0)).locale(locale))
-  }
+  /// A share or a confidence as a whole percentage, the same on every device ("55%"): one formatter for the Mac and the
+  /// iPhone, whatever the device's region would put between the number and the sign.
+  public static func percent(_ v: Double) -> String { "\(Int((max(0, min(1, v)) * 100).rounded()))%" }
 
   /// A statement's line under it: its contours, and when it was last changed in this device's zone.
   public static func statementLine(_ s: Statements.Statement, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,

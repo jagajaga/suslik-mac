@@ -133,6 +133,19 @@ final class ContourServer: SectionsBackend, @unchecked Sendable {
     #expect(line("Asia/Tokyo") == "Notes · 00:20", "\(line("Asia/Tokyo"))")
   }
 
+  /// A review item's contours wrap only between them, never inside a name or between it and its number; the number
+  /// reads the same on the Mac and the iPhone.
+  @Test func eachContourWithItsNumberStaysOnOneLine() {
+    let item = ContourItems.Item(ref: "edge:x", kind: "edge", sha256: "", text: "t", source: "Gmail", at: nil,
+                                 contours: [.init(id: "a", name: "Money", conf: 0.55, by: "model"), .init(id: "b", name: "Home and logistics", conf: 0.41, by: "model"),
+                                            .init(id: "c", name: "Work", conf: 1, by: "floor")],
+                                 why: "", whyText: "", notes: [], quote: nil)
+    let line = ContoursHome.labels(item)
+    #expect(line == "Money\u{00A0}55%\u{00A0}· Home\u{00A0}and\u{00A0}logistics\u{00A0}41%\u{00A0}· Work")
+    #expect(line.components(separatedBy: " ").count == 3, "breakable only after each separator")
+    #expect(ContoursHome.percent(0.2) == "20%" && ContoursHome.percent(0.005) == "1%" && ContoursHome.percent(1.4) == "100%")
+  }
+
   // MARK: the review queue
 
   @Test func anAnswerLeavesTheQueueAtOnceOfflineAndGoesLaterUnderOneKey() async throws {
