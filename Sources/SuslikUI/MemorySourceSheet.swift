@@ -1,8 +1,6 @@
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import SuslikKit
-import SuslikUI
 
 // feature: memory.sources, memory.sources.settings
 /// Memory ▸ Data health ▸ a source: its setup, from GET /api/v1/memory/sources (docs/API.md "Memory sources"). Only what
@@ -12,7 +10,8 @@ import SuslikUI
 /// at the bottom, apart, removing it from memory behind a confirmation that names the episodes. A change is sent at once.
 /// Built from the page's pieces only: the Settings sheet (SecretsSheet), InspectorSection and GraphCard, SecretsBadge for
 /// every state (GraphsComponentGuardTests).
-struct MemorySourceSheet: View {
+/// The Mac opens it as a sheet over the Memory page; the iPhone pushes the same parts as a page of its own (`pushed`).
+public struct MemorySourceSheet: View {
   @State var editor: MemorySourceEditor
   /// Sends a Timeline export to the server (POST /api/v1/uploads, as a chat's attachment).
   var upload: ((URL) async throws -> Void)?
@@ -24,7 +23,18 @@ struct MemorySourceSheet: View {
   /// Reads the source again while it is open (an action under way, changes waiting): off for the pictures, whose
   /// windows outlive them.
   var follows = true
+  /// A page in a navigation stack (the iPhone), not a sheet: the parts scroll at the screen's width under its title.
+  var pushed = false
+  /// Opens its sign-in in Settings ▸ Connections (the connection's id).
+  var openConnection: (String) -> Void
   let close: () -> Void
+
+  public init(editor: MemorySourceEditor, upload: ((URL) async throws -> Void)? = nil, maxHeight: CGFloat = 600, width: CGFloat = 560,
+              follows: Bool = true, pushed: Bool = false, openConnection: @escaping (String) -> Void = { _ in }, close: @escaping () -> Void) {
+    _editor = State(initialValue: editor)
+    self.upload = upload; self.maxHeight = maxHeight; self.width = width; self.follows = follows; self.pushed = pushed
+    self.openConnection = openConnection; self.close = close
+  }
 
   @State private var height: CGFloat = 0
   /// What "Remove…" asks to confirm: the whole source, or `other`'s namespaces.
@@ -32,6 +42,8 @@ struct MemorySourceSheet: View {
   /// "Remember from": the day picked, sent once he stops changing it.
   @State private var since: Date?
   @State private var sending: Upload?
+  /// The file picker for a Timeline export, while it is open.
+  @State private var picking = false
 
   struct Removal: Equatable {
     var episodes: Int
@@ -47,18 +59,14 @@ struct MemorySourceSheet: View {
   /// Its name as the server's catalog says it (Everything Суслик Has names it so).
   private var name: String { HealthWords.name(s) }
 
-  var body: some View {
-    SecretsSheet(title: name, width: width, close: close) {
-      if maxHeight.isInfinite {
-        parts
-      } else {
-        ScrollView {
-          parts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(max(height, 60), maxHeight))
-      }
+  public var body: some View {
+    container
+    .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
+      if case .success(let url) = result { send(url) }
     }
+    #if os(macOS)
+    .fileDialogMessage(Text("Choose the Timeline export from your phone."))
+    #endif
     .confirmationDialog(removeTitle, isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
       if let r = removing {
         Button("Remove", role: .destructive) { Task { await editor.act(.remove, namespaces: r.namespaces) } }
@@ -79,9 +87,33 @@ struct MemorySourceSheet: View {
     }
   }
 
+  /// A sheet over the Mac's window, or the iPhone's page.
+  @ViewBuilder private var container: some View {
+    if pushed {
+      ScrollView { parts.padding(20).frame(maxWidth: .infinity, alignment: .leading) }
+        .navigationTitle(name)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .refreshable { await editor.reload() }
+    } else {
+      SecretsSheet(title: name, width: width, close: close) {
+        if maxHeight.isInfinite {
+          parts
+        } else {
+          ScrollView {
+            parts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+          }
+          .scrollBounceBehavior(.basedOnSize)
+          .frame(height: min(max(height, 60), maxHeight))
+        }
+      }
+    }
+  }
+
   /// The sheet's parts, top to bottom: only what the source offers.
   private var parts: some View {
-    VStack(alignment: .leading, spacing: MemoryPage.spacing) {
+    VStack(alignment: .leading, spacing: Self.spacing) {
       header
       if let f = editor.failure {
         Label { Text(f).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.circle") }
@@ -127,6 +159,9 @@ struct MemorySourceSheet: View {
       }
     }
   }
+
+  /// Between its parts: the Memory page's own spacing (MemoryPage.spacing on the Mac).
+  public static let spacing: CGFloat = 18
 
   /// "5 minutes ago", in his language.
   static func ago(_ d: Date, now: Date = Date()) -> String {
@@ -228,7 +263,7 @@ struct MemorySourceSheet: View {
               HStack(alignment: .firstTextBaseline, spacing: 8) {
                 DatePicker(String(localized: "Remember from"), selection: Binding(get: { since ?? SourceDay.date(m.since) ?? Date() }, set: { since = $0 }),
                            in: ...Date(), displayedComponents: .date)
-                  .datePickerStyle(.field).labelsHidden().fixedSize().disabled(editor.sending || s.removing)
+                  .fieldDatePicker().labelsHidden().fixedSize().disabled(editor.sending || s.removing)
                 Text("Days before it stay out of memory.").font(.callout).foregroundStyle(SecretsBadge.quietText)
                   .fixedSize(horizontal: false, vertical: true).contrastProbe("source since day")
                 Spacer(minLength: 0)
@@ -404,7 +439,7 @@ struct MemorySourceSheet: View {
     InspectorSection("Sign-In") {
       GraphCard(padding: 0) {
         SourceRow(title: c.title, probe: "sign-in") {
-          Button("Open in Connections…") { SettingsRouter.shared.openConnection(c.id) }
+          Button("Open in Connections…") { openConnection(c.id) }
         }
       }
     }
@@ -432,15 +467,16 @@ struct MemorySourceSheet: View {
     }
   }
 
-  private func pickTimeline() {
-    let panel = NSOpenPanel()
-    panel.allowedContentTypes = [.json]
-    panel.allowsMultipleSelection = false
-    panel.message = String(localized: "Choose the Timeline export from your phone.")
-    guard panel.runModal() == .OK, let url = panel.url, let upload else { return }
+  private func pickTimeline() { picking = true }
+
+  /// Sends the file picked (on the iPhone a file outside the app, read while its access is open).
+  private func send(_ url: URL) {
+    guard let upload else { return }
     sending = .sending
     Task {
       do {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         try await upload(url)
         let at = Date()
         sending = .sent(at)
@@ -477,7 +513,7 @@ struct MemorySourceSheet: View {
 
   /// At the bottom, apart from the rest: removing the source (or `other`'s namespaces) from memory.
   private var dangerZone: some View {
-    VStack(alignment: .leading, spacing: MemoryPage.spacing) {
+    VStack(alignment: .leading, spacing: Self.spacing) {
       Divider()
       InspectorSection("Remove from Memory") {
         if s.kind == .other {
@@ -621,19 +657,49 @@ private struct SourceRow<Trailing: View>: View {
   @ViewBuilder let trailing: Trailing
 
   var body: some View {
+    #if os(iOS)
+    // The iPhone: the title and its control on one line when both fit whole, else the control under the title (on the
+    // SE, "Remember from" beside Everything | From a Date left the title a few letters a line); the second line under
+    // both, at the card's width.
+    VStack(alignment: .leading, spacing: 2) {
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .center, spacing: 12) {
+          titleText.fixedSize()
+          Spacer(minLength: 8)
+          trailing.fixedSize()
+        }
+        VStack(alignment: .leading, spacing: 8) {
+          titleText.fixedSize(horizontal: false, vertical: true)
+          trailing.fixedSize()
+        }
+      }
+      detailText
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 12).padding(.vertical, 9)
+    #else
     HStack(alignment: .center, spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(monospaced ? .body.monospaced() : .body).fixedSize(horizontal: false, vertical: true).contrastProbe("source \(probe)")
-        if let detail {
-          Text(detail).font(.callout).foregroundStyle(failed ? SecretsBadge.badText : SecretsBadge.quietText)
-            .fixedSize(horizontal: false, vertical: true).contrastProbe("source \(probe) detail")
-        }
+        titleText.fixedSize(horizontal: false, vertical: true)
+        detailText
       }
       Spacer(minLength: 8)
       // Its switch, choice or button whole; the words beside it wrap instead.
       trailing.fixedSize()
     }
     .padding(.horizontal, 12).padding(.vertical, 9)
+    #endif
+  }
+
+  private var titleText: some View {
+    Text(title).font(monospaced ? .body.monospaced() : .body).contrastProbe("source \(probe)")
+  }
+
+  @ViewBuilder private var detailText: some View {
+    if let detail {
+      Text(detail).font(.callout).foregroundStyle(failed ? SecretsBadge.badText : SecretsBadge.quietText)
+        .fixedSize(horizontal: false, vertical: true).contrastProbe("source \(probe) detail")
+    }
   }
 }
 
@@ -673,10 +739,4 @@ private struct ScopeItems: View {
       Text("Which ones").font(.callout).foregroundStyle(SecretsBadge.quietText)
     }
   }
-}
-
-/// The sheet as an identifiable item (one editor per opening).
-struct SourceSheetID: Identifiable {
-  let editor: MemorySourceEditor
-  var id: ObjectIdentifier { ObjectIdentifier(editor) }
 }

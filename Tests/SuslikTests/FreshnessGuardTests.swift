@@ -17,7 +17,7 @@ import Testing
   /// ConnectCache), and a Memory source's sheet its own line (with its own kept copy, MemorySourceCache), until they
   /// move onto ResponseCache and this indicator; no other file may join them.
   static let notYet: Set<String> = ["Sources/SuslikUI/ConnectionsSetup.swift", "Sources/SuslikUI/ConnectionsSettings.swift",
-                                    "Sources/Suslik/Sections/MemorySourceSheet.swift"]
+                                    "Sources/SuslikUI/MemorySourceSheet.swift"]
   static let words = ["Updating…", "Couldn't update", "Offline ·", "updated just now", "You're offline", "didn't answer in", "\"wifi.slash\"",
                       "Can't reach the server", "Nothing kept"]
 

@@ -201,7 +201,11 @@ struct PhoneRoot: View {
       // Continue in New Chat (feature: chats.new_thread).
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("newthread") { await demoNewThread(screen) }
       // The captures' source page (feature: memory.sources): Garmin fed but still empty, its Feed Now just done.
-      if PhoneLaunch.current.screen == "memory-source" {
+      // "memory-source-<id>": that source's page (feature: memory.sources.settings: Telegram's from-date, priority, what
+      // it includes and Remove; with -scroll end, its end).
+      if let screen = PhoneLaunch.current.screen, screen.hasPrefix("memory-source-") {
+        menuPath.append(MemorySourceRoute(id: String(screen.dropFirst("memory-source-".count))))
+      } else if PhoneLaunch.current.screen == "memory-source" {
         await (store.backend as? DemoBackend)?.showSourceAction("garmin", "feed-now", "done")
         menuPath.append(MemorySourceRoute(id: "garmin"))
       }

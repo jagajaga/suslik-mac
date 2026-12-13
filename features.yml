@@ -1223,9 +1223,8 @@ features:
     title: "Memory source settings: from what date, priority under the AI cap, what it includes, remove it from memory"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "PUT /api/v1/memory/sources/:id, POST /api/v1/memory/sources/:id/:action"
-    ios_deferred: "jagajaga/suslik-mac#33 iPhone: People, Memory and Graphs"
   - id: notify.push
     title: "Notifications for new replies"
     android: done

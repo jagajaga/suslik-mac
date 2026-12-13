@@ -77,7 +77,7 @@ for d in $DEVICES; do
       # Voices to Name opens after People's list is in, then its picker slides up over it.
       case "$s" in voices*) sleep 7;; esac
       # A source's page reads the demo server's sources with its graph's numbers first.
-      if [ "$s" = memory-source ]; then sleep 6; fi
+      case "$s" in memory-source*) sleep 6;; esac
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.
       if [ "$s" = chat-attach-sent ]; then sleep 4; fi
       # A meeting's page reads its detail after the cold start; its speaker's picker opens once it has.

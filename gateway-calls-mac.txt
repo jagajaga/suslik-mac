@@ -186,6 +186,6 @@ GET /api/v1/tts/voices                                        # Sources/SuslikKi
 GET /api/v1/updates                                           # Sources/SuslikKit/GatewayAccount.swift:69 <- Sources/Suslik/Updates.swift:300, Sources/SuslikUI/UpdatesSettings.swift:108
 PUT /api/v1/updates/channel                                   # Sources/SuslikKit/GatewayAccount.swift:81 <- Sources/SuslikUI/UpdatesSettings.swift:409
 POST /api/v1/updates/local/:id                                # Sources/SuslikKit/GatewayAccount.swift:76 <- Sources/SuslikUI/UpdatesSettings.swift:578
-POST /api/v1/uploads                                          # Sources/SuslikKit/Gateway.swift:638 <- Store.swift:894 (outbox files), Sources/Suslik/Sections/MemoryView.swift:283 (Timeline export)
+POST /api/v1/uploads                                          # Sources/SuslikKit/Gateway.swift:638 <- Store.swift:894 (outbox files), Sources/Suslik/Sections/MemoryView.swift upload -> Sources/SuslikUI/MemorySourceSheet.swift (Timeline export)
 PATCH /api/v1/uploads/:id                                     # Sources/SuslikKit/Gateway.swift:648 <- Store.swift:894
 GET /app/mac/appcast.xml                                      # Sources/SuslikKit/SessionStore.swift:103 (feedURL) <- Sources/Suslik/Updates.swift:203 (Sparkle feed)

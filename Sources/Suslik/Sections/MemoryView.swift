@@ -124,7 +124,7 @@ struct MemoryList: View {
 /// what does it know, does anything need me), then lists each source once and offers Details; a review part is one kind
 /// of problem with its answers; Details is how memory is filled, the AI limit and the few numbers worth knowing.
 struct MemoryPage: View {
-  static let spacing: CGFloat = 18
+  static let spacing: CGFloat = MemorySourceSheet.spacing
   @Bindable var sections: Sections
   /// Your Cap…'s sheet, while it is open.
   @State private var capEditor: MemoryCapEditor?
@@ -176,7 +176,8 @@ struct MemoryPage: View {
       MemoryCapSheet(editor: id.editor, saved: { Task { await feed.refresh(sections.backend) } }) { capEditor = nil }
     }
     .sheet(item: $sheet) { item in
-      MemorySourceSheet(editor: item.editor, upload: upload, maxHeight: min(640, max(240, viewport - 110))) { sheet = nil }
+      MemorySourceSheet(editor: item.editor, upload: upload, maxHeight: min(640, max(240, viewport - 110)),
+                        openConnection: { SettingsRouter.shared.openConnection($0) }) { sheet = nil }
     }
     .sheet(isPresented: $asking) {
       MemoryAskPrompt(send: { prompt in asking = false; Task { await graphs.ask(prompt) } }, cancel: { asking = false })
@@ -290,5 +291,11 @@ struct MemoryPage: View {
 /// The cap's sheet as an identifiable item (one editor per opening).
 private struct CapSheetID: Identifiable {
   let editor: MemoryCapEditor
+  var id: ObjectIdentifier { ObjectIdentifier(editor) }
+}
+
+/// A source's sheet as an identifiable item (one editor per opening).
+struct SourceSheetID: Identifiable {
+  let editor: MemorySourceEditor
   var id: ObjectIdentifier { ObjectIdentifier(editor) }
 }
