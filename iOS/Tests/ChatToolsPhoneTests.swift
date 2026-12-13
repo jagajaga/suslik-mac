@@ -57,21 +57,24 @@ import SuslikKit
     #expect(try String(contentsOf: url, encoding: .utf8) == e.markdown)
   }
 
-  /// The demo has no server voice: the iPhone's own reads it, and Stop ends it.
-
+  /// A reply's button: it starts loading the server's voice, and a second tap while it loads stops it. Nothing is spoken
+  /// (the voice is asked for on the main actor, after the tap; a test that speaks waits on the simulator's voices).
   // feature: chat.read_aloud
-  @Test func readAloudStartsAndStops() async throws {
+  @Test func readAloudStartsAndATapWhileLoadingStops() async throws {
     let (_, store, _) = demo()
     await store.refresh()
     let chat = try #require(store.chats(inFolder: nil).first)
     await store.open(chat.id)
     let reply = try #require(store.timeline(chat.id).last { $0.fromBot && !$0.text.isEmpty })
+    let other = try #require(store.timeline(chat.id).first { $0.id != reply.id })
+    let saved = Prefs.shared.readAloud
+    defer { Prefs.shared.readAloud = saved }
+    Prefs.shared.readAloud = ReadAloudChoice(engine: .elevenLabs)
     let r = ReadAloud.shared
-    r.start(reply, backend: store.backend)
-    #expect(r.phase(of: reply) != .idle)
-    for _ in 0..<40 where r.phase(of: reply) == .loading { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(r.phase(of: reply) != .idle)
-    r.stop()
+    r.toggle(reply, backend: store.backend)
+    #expect(r.phase(of: reply) == .loading)
+    #expect(r.phase(of: other) == .idle, "one reply at a time")
+    r.toggle(reply, backend: store.backend)
     #expect(r.phase(of: reply) == .idle)
   }
 
