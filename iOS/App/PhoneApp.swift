@@ -40,6 +40,7 @@ final class PhoneModel: SignInModel {
       guard store?.instance != oldValue?.instance else { return }
       chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil; sourcesStep = nil; skillRequest = nil
       tabRequest = nil; meetingRequest = nil; placeRequest = nil
+      mapRequest = nil
     }
   }
   /// The account's voice changes, app-wide (feature: meetings.voice_naming_progress): set with `store`.
@@ -234,6 +235,8 @@ final class PhoneModel: SignInModel {
   /// A tab a link opened (suslik://chats, files, meetings), and the meeting it opens there (suslik://meeting/<id>).
   var tabRequest: PhoneTab?
   var meetingRequest: String?
+  /// The meetings map a link opened (suslik://map[/person/<id>|/meeting/<id>]), over the Meetings tab. feature: meetings.map
+  var mapRequest: MeetingsMapRoute?
   /// A place of the menu a link opened (suslik://memory, people, notes).
   var placeRequest: PhonePlace?
   /// A learned skill's page a link opened (suslik://skill/<name>).
@@ -248,6 +251,12 @@ final class PhoneModel: SignInModel {
     // setup, which is still open when he comes back from the browser.
     if url.scheme == "suslik", url.host() == "settings", url.path() == "/google-setup", store != nil { GoogleSetupRouter.shared.open() }
     guard let store else { return }
+    // The meetings map, all of it, one person's meetings or one meeting's place (feature: meetings.map, deeplinks).
+    if case .map(let person, let meeting)? = DeepLink(url) {
+      tabRequest = .meetings
+      mapRequest = MeetingsMapRoute(person: person, meeting: meeting)
+      return
+    }
     switch SuslikLink(url) {
     case .workspace(let p)?: openDocument(.workspace(p), backend: store.backend)
     // A vault note opens in the note viewer (feature: notes); the assistant's workspace files in Quick Look.
@@ -259,8 +268,8 @@ final class PhoneModel: SignInModel {
     // feature: inbox.open
     case .inbox(let id)?: inboxRequest = InboxRequest(id: id)
     // feature: deeplinks
-    // The bottom row's places, a meeting in Meetings, and the menu's places (as the Mac's sidebar opens them). The map is
-    // not on the iPhone yet: its links do nothing.
+    // The bottom row's places, a meeting in Meetings, and the menu's places (as the Mac's sidebar opens them); the map
+    // is above.
     case .chats?: tabRequest = .chats
     case .files?: tabRequest = .files
     case .meetings?: tabRequest = .meetings

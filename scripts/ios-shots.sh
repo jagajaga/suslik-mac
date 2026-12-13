@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention favourites favourite-open files meetings menu inbox inbox-item inbox-approve sources memory notes note skill people person graphs graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention favourites favourite-open files meetings map menu inbox inbox-item inbox-approve sources memory notes note skill people person graphs graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -87,6 +87,8 @@ for d in $DEVICES; do
       if [ "$s" = chat-attach-sent ]; then sleep 4; fi
       # A meeting's page reads its detail after the cold start; its speaker's picker opens once it has.
       case "$s" in meeting-*) sleep 3;; esac
+      # The meetings map is pushed once the list is in, then MapKit draws its tiles and the picked place's card.
+      if [ "$s" = map ]; then sleep 4; fi
       # Memory's parts answer one by one (the import, the sources, data health, the problems): all of them in.
       case "$s" in memory|memory-details|memory-review-*) sleep 4;; esac
       # The Backups key sheet opens once the page has read the demo and its push has settled, then signs (no prompt in the demo).

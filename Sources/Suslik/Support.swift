@@ -339,6 +339,7 @@ enum Screenshots {
         await capture(to: "\(dir)/\(name).png")
       }
       await captureSpeakerChange(into: dir, suffix: "")
+      await captureShareSummary(into: dir)
       await captureGraphs(into: dir, suffix: "")
       // Naming a voice with its progress (feature: meetings.voice_naming_progress): a speaker mid-way (the row with the
       // new name and the step, the meeting's banner, the sidebar's spinner) and its progress sheet, the person being
@@ -1505,6 +1506,15 @@ enum Screenshots {
     NotificationCenter.default.post(name: .suslikShow, object: "speaker-change:rec_kickoff:1")
     try? await Task.sleep(nanoseconds: 2_000_000_000)
     await capture(to: "\(dir)/27b-speaker-change\(suffix).png", sheet: true)
+    NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
+    try? await Task.sleep(nanoseconds: 800_000_000)
+  }
+
+  /// A meeting's Share sheet on its summary as text (Share Summary as Text… on the meeting's menu). feature: meetings.share_summary
+  static func captureShareSummary(into dir: String) async {
+    NotificationCenter.default.post(name: .suslikShow, object: "share-summary:rec_coffee")
+    try? await Task.sleep(nanoseconds: 3_000_000_000)
+    await capture(to: "\(dir)/27c-share-summary.png", sheet: true)
     NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
     try? await Task.sleep(nanoseconds: 800_000_000)
   }

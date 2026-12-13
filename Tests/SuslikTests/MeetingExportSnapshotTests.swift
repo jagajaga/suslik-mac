@@ -20,6 +20,9 @@ import Testing
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       try write(MeetingExportSheet(sections: sections, request: .init(ids: ids, action: .share)), look: look, to: "\(dir)/export-share-3-\(name).png")
       try write(MeetingExportSheet(sections: sections, request: .init(ids: [ids[0]], action: .save)), look: look, to: "\(dir)/export-save-1-\(name).png")
+      // One meeting's summary as text (feature: meetings.share_summary).
+      try write(MeetingExportSheet(sections: sections, request: .init(ids: [ids[0]], action: .share, text: true)), look: look,
+                to: "\(dir)/export-share-text-\(name).png")
       try write(MeetingExportSheet(sections: sections, request: .init(ids: ids, action: .share), loaded: 1), look: look, to: "\(dir)/export-loading-\(name).png")
       try write(MeetingExportSheet(sections: sections, request: .init(ids: ids, action: .save), leftOut: ["Kick-off meeting", "Coffee with Jan Novak"]),
                 look: look, to: "\(dir)/export-leftout-\(name).png")
