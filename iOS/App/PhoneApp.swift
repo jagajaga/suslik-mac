@@ -40,6 +40,8 @@ final class PhoneModel: SignInModel {
       chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil
     }
   }
+  /// The account's voice changes, app-wide (feature: meetings.voice_naming_progress): set with `store`.
+  var naming: PhoneNaming?
   var signingIn = false
   var error: String?
   var pendingPair: PairLink?
@@ -96,6 +98,7 @@ final class PhoneModel: SignInModel {
     LaunchTiming.mark("backend")
     store.start()
     if persist { store.sweepComposerFiles() }
+    naming = PhoneNaming(backend: backend, demo: !persist)
     self.store = store
     LaunchTiming.mark("store")
     // feature: notify.push
@@ -237,7 +240,7 @@ struct SuslikPhoneApp: App {
     WindowGroup {
       Group {
         if let store = model.store {
-          PhoneRoot(model: model, store: store).environment(\.backend, store.backend)
+          PhoneRoot(model: model, store: store).environment(\.backend, store.backend).environment(model.naming)
             // Another account starts with a root of its own: nothing of the last one's places. feature: deeplinks
             .id(store.instance)
         } else {

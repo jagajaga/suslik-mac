@@ -72,7 +72,7 @@ struct PhoneRoot: View {
     default: nil
     }
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen == "person" || screen.hasPrefix("voices") ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()

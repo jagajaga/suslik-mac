@@ -1,17 +1,22 @@
 import SwiftUI
 import SuslikKit
-import SuslikUI
 
 // feature: meetings.voice_naming_progress
 /// A voice change Meeting Sync works on, or has just finished, as one rounded strip above a page's content (the
 /// meeting, Voices to Name, the person): what it does now ("Comparing voices · 120 of 297"), then what changed
 /// ("Updated in 3 meetings", the voices joined on their own or that none changed, the similar ones left to review),
-/// Details… (the progress sheet), Undo, Try Again. Every page shows changes with this one view (NamingBannerGuardTests).
-struct NamingBanner: View {
-  let sections: Sections
+/// Details… (the progress sheet), Undo, Try Again. Every page shows changes with this one view (NamingBannerGuardTests),
+/// on the Mac and the iPhone; each app says how its progress sheet opens (`openSheet`, with the change's id).
+public struct NamingBanner: View {
+  let naming: NamingActivity
   let job: NamingJob
+  let openSheet: (String) -> Void
 
-  var body: some View {
+  public init(naming: NamingActivity, job: NamingJob, openSheet: @escaping (String) -> Void) {
+    self.naming = naming; self.job = job; self.openSheet = openSheet
+  }
+
+  public var body: some View {
     HStack(alignment: .top, spacing: 10) {
       icon.frame(width: 18, height: 18)
       VStack(alignment: .leading, spacing: 2) {
@@ -29,8 +34,8 @@ struct NamingBanner: View {
           Text(others).font(.callout).foregroundStyle(.secondary).lineLimit(2)
         }
         if job.isDone, let n = job.task?.suggested.count, n > 0 {
-          Button { openSheet() } label: { Text(verbatim: NamingText.similar(n) + " — " + String(localized: "Review…")) }
-            .buttonStyle(.link).font(.callout).multilineTextAlignment(.leading)
+          Button { openSheet(job.id) } label: { Text(verbatim: NamingText.similar(n) + " — " + String(localized: "Review…")) }
+            .linkButton().font(.callout).multilineTextAlignment(.leading)
             .help("Every step, and the similar voices Meeting Sync found")
             .padding(.top, 2)
         }
@@ -54,27 +59,24 @@ struct NamingBanner: View {
     }
   }
 
-  /// The progress sheet (as the phone's): every step and the similar voices, while it works and after.
-  private func openSheet() { sections.namingSheet = NamingSheetTarget(id: job.id) }
-
   @ViewBuilder private var actions: some View {
     HStack(spacing: 6) {
       // A symbol, not "Details…": beside Try Again or Undo the words were cut to "Подроб…" at 900 pt in Russian (Looks
       // run 44150251012, 52-naming-failed).
-      Button { openSheet() } label: { Image(systemName: "info.circle").font(.body) }
+      Button { openSheet(job.id) } label: { Image(systemName: "info.circle").font(.body) }
         .buttonStyle(.borderless).foregroundStyle(.secondary)
         .help("Every step, and the similar voices Meeting Sync found")
         .accessibilityLabel("Details…")
       // feature: people.voices.undo
       if job.canUndo {
-        Button("Undo") { sections.naming.undo(job.id) }
+        Button("Undo") { naming.undo(job.id) }
           .help("This speaker is not \(job.who): take the name off again")
       }
       if job.isFailed && job.canRetry {
-        Button("Try Again") { sections.naming.retry(job.id) }
+        Button("Try Again") { naming.retry(job.id) }
       }
       if !job.isRunning {
-        Button { sections.naming.dismiss(job.id) } label: { Image(systemName: "xmark").font(.caption.weight(.semibold)) }
+        Button { naming.dismiss(job.id) } label: { Image(systemName: "xmark").font(.caption.weight(.semibold)) }
           .buttonStyle(.borderless).foregroundStyle(.secondary)
           .help("Close")
           .accessibilityLabel("Close")
@@ -85,41 +87,62 @@ struct NamingBanner: View {
 }
 
 /// The changes a page shows, newest last, and the similar voices' review when asked for.
-struct NamingBanners: View {
-  let sections: Sections
+public struct NamingBanners: View {
+  let naming: NamingActivity
   let jobs: [NamingJob]
+  let openSheet: (String) -> Void
 
-  var body: some View {
+  public init(naming: NamingActivity, jobs: [NamingJob], openSheet: @escaping (String) -> Void) {
+    self.naming = naming; self.jobs = jobs; self.openSheet = openSheet
+  }
+
+  public var body: some View {
     if !jobs.isEmpty {
       VStack(spacing: 8) {
-        ForEach(jobs) { NamingBanner(sections: sections, job: $0) }
+        ForEach(jobs) { NamingBanner(naming: naming, job: $0, openSheet: openSheet) }
       }
     }
   }
 }
 
 /// The change whose progress sheet is open.
-struct NamingSheetTarget: Identifiable, Hashable {
-  var id: String
+public struct NamingSheetTarget: Identifiable, Hashable {
+  public var id: String
+  public init(id: String) { self.id = id }
 }
 
 extension View {
   /// The progress sheet, for the change picked on this page (its banner, a row's step, or right after a pick).
-  func namingProgress(_ sections: Sections) -> some View {
-    sheet(item: Binding(get: { sections.namingSheet }, set: { sections.namingSheet = $0 })) { t in
-      NamingProgressSheet(sections: sections, jobId: t.id)
+  /// `open`: a similar voice or its meeting ("person:<id>", "meeting:<id>:people"), as the app opens them.
+  public func namingProgress(_ naming: NamingActivity, sheet: Binding<NamingSheetTarget?>, open: @escaping (String) -> Void) -> some View {
+    self.sheet(item: sheet) { t in
+      NamingProgressSheet(naming: naming, jobId: t.id, sheet: sheet, open: open)
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
     }
+  }
+
+  /// A link-looking button (the Mac's link style; on the iPhone the tint's plain text).
+  @ViewBuilder func linkButton() -> some View {
+    #if os(macOS)
+    buttonStyle(.link)
+    #else
+    buttonStyle(.borderless)
+    #endif
   }
 }
 
 /// A row's second line while its voice is being changed: a small spinner and the step, or why it failed. As tall as
 /// the line it stands in for, so the row does not move.
-struct NamingRowStatus: View {
+public struct NamingRowStatus: View {
   let job: NamingJob
   /// A click on it opens the progress sheet.
   var open: () -> Void = {}
 
-  var body: some View {
+  public init(job: NamingJob, open: @escaping () -> Void = {}) { self.job = job; self.open = open }
+
+  public var body: some View {
     Button(action: open) { line }
       .buttonStyle(.plain)
   }
@@ -148,12 +171,14 @@ struct NamingRowStatus: View {
 /// (Same Person / Not Them / open), then one summary row; Try Again when it failed. Closing it stops nothing: the
 /// banner, the row and the sidebar keep following it.
 struct NamingProgressSheet: View {
-  let sections: Sections
+  let naming: NamingActivity
   let jobId: String
+  @Binding var sheet: NamingSheetTarget?
+  let open: (String) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var showSteps = false
 
-  private var job: NamingJob? { sections.naming.job(jobId) }
+  private var job: NamingJob? { naming.job(jobId) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -173,8 +198,12 @@ struct NamingProgressSheet: View {
       }
     }
     .padding(20)
+    #if os(macOS)
     .frame(width: 520)
     .frame(maxHeight: 560)
+    #else
+    .frame(maxHeight: .infinity, alignment: .top)
+    #endif
     .animation(.default, value: job?.phase)
   }
 
@@ -204,7 +233,7 @@ struct NamingProgressSheet: View {
             if let d = NamingText.summaryDetail(job) { Text(d).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
           }
           Spacer(minLength: 8)
-          Button("Show Steps") { showSteps = true }.buttonStyle(.link).font(.subheadline)
+          Button("Show Steps") { showSteps = true }.linkButton().font(.subheadline)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
       } else {
@@ -264,18 +293,21 @@ struct NamingProgressSheet: View {
         case .same?: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .not?: Image(systemName: "minus.circle").foregroundStyle(.secondary)
         default:
-          Button("Same Person") { sections.naming.answer(jobId, match: m.id, same: true) }
+          Button("Same Person") { naming.answer(jobId, match: m.id, same: true) }
             .help("Join this voice with \(job.who)")
-          Button("Not Them") { sections.naming.answer(jobId, match: m.id, same: false) }
+          Button("Not Them") { naming.answer(jobId, match: m.id, same: false) }
             .help("Don't suggest this voice for them again")
         }
         Menu {
-          Button("Open Voice") { open("person:\(m.id)") }
+          Button("Open Voice") { show("person:\(m.id)") }
           if let r = m.recordings.first {
-            Button("Open “\(r.title ?? String(localized: "the meeting"))”") { open("meeting:\(r.id):people") }
+            Button("Open “\(r.title ?? String(localized: "the meeting"))”") { show("meeting:\(r.id):people") }
           }
         } label: { Image(systemName: "ellipsis.circle") }
-          .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+          #if os(macOS)
+          .menuStyle(.borderlessButton)
+          #endif
+          .menuIndicator(.hidden).fixedSize()
           .help("Open this voice or its meeting")
       }
     }
@@ -285,7 +317,7 @@ struct NamingProgressSheet: View {
 
   @ViewBuilder private func footer(_ job: NamingJob) -> some View {
     HStack {
-      if job.canUndo { Button("Undo") { sections.naming.undo(jobId); dismiss() } }
+      if job.canUndo { Button("Undo") { naming.undo(jobId); dismiss() } }
       Spacer()
       switch job.phase {
       case .starting, .running:
@@ -295,7 +327,7 @@ struct NamingProgressSheet: View {
       case .failed, .lost:
         Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
         if job.canRetry {
-          Button("Try Again") { sections.naming.retry(jobId); retried(job) }.keyboardShortcut(.defaultAction)
+          Button("Try Again") { naming.retry(jobId); retried(job) }.keyboardShortcut(.defaultAction)
         }
       }
     }
@@ -303,8 +335,8 @@ struct NamingProgressSheet: View {
 
   /// Try Again starts a new change for the same row: the sheet follows that one.
   private func retried(_ old: NamingJob) {
-    if let next = sections.naming.jobs.last(where: { $0.id != old.id && $0.request == old.request }) {
-      sections.namingSheet = NamingSheetTarget(id: next.id)
+    if let next = naming.jobs.last(where: { $0.id != old.id && $0.request == old.request }) {
+      sheet = NamingSheetTarget(id: next.id)
     }
   }
 
@@ -315,8 +347,8 @@ struct NamingProgressSheet: View {
       .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
   }
 
-  private func open(_ target: String) {
+  private func show(_ target: String) {
     dismiss()
-    NotificationCenter.default.post(name: .suslikShow, object: target)
+    open(target)
   }
 }
