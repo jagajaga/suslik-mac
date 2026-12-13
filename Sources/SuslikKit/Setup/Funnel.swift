@@ -1,7 +1,5 @@
 import Foundation
 
-// feature: setup.local_mac
-
 public enum FunnelState: Sendable, Equatable { case needsSignIn(URL), needsApproval(URL), on(publicName: String) }
 
 private final class Once: @unchecked Sendable {

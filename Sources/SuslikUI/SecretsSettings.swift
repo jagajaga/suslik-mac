@@ -420,6 +420,7 @@ struct SecretsActionRow<Lead: View, Actions: View>: View {
   }
 }
 
+// feature: secrets.apply_status
 /// The answer to the last change, word for word, and its apply on the server (staged → applying → applied/failed).
 struct SecretsStatusBar: View {
   let status: SecretsModel.Status

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: connect.list
 /// What this app knows of Connections before a server answers: the six connections as the contract lists them, and the
 /// extension catalogue it ships (Resources/connect/catalog.json, `Extensions.bundled`), also as the old More connectors
 /// for the screens that still draw those; with no state: every one "off", and `ConnectionsModel.known` false, so

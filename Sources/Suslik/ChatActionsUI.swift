@@ -38,6 +38,7 @@ struct ChatActionButtons: View {
     Button(unread ? "Mark as Read" : "Mark as Unread", systemImage: unread ? "envelope.open" : "envelope.badge") {
       ChatAction(chatId: chat.id, kind: .unread).post()
     }
+    // feature: chats.sync.pins_favourites
     Button(chat.pinned ? "Unpin" : "Pin", systemImage: chat.pinned ? "pin.slash" : "pin") { ChatAction(chatId: chat.id, kind: .pin).post() }
     Button(chat.muted ? "Unmute" : "Mute", systemImage: chat.muted ? "bell" : "bell.slash") { ChatAction(chatId: chat.id, kind: .mute).post() }
     Button("Rename…", systemImage: "pencil") { ChatAction(chatId: chat.id, kind: .rename).post() }

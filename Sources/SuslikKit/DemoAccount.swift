@@ -52,7 +52,6 @@ extension DemoBackend {
 
   public func passkeys() async throws -> [Passkey] { account.passkeys }
 
-  // feature: updates
   public func updates() async throws -> UpdatesInfo? {
     let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
     var info: UpdatesInfo
@@ -120,7 +119,6 @@ extension DemoBackend {
     return m
   }
 
-  // feature: memory.page
   /// The demo's cap: its import's own (a subscription's share or the API key's dollars), with the setup's choices.
   func demoCap(_ m: MemoryImport) -> MemoryCap? {
     guard let cap = m.cap else { return nil }

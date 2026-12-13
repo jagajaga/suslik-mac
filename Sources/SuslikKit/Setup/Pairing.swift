@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: auth.pair
 /// A pairing code the server minted (setup contract §4): 8 symbols and when it stops working.
 public struct PairCode: Codable, Hashable, Sendable {
   public var code: String

@@ -4,7 +4,7 @@ import SuslikKit
 import SuslikUI
 import SwiftUI
 
-// feature: updates
+// feature: updates.self
 /// Updates through Sparkle 2: its standard window, Suslik ▸ Check for Updates…, and the two switches in
 /// Settings ▸ General (Sparkle keeps both in the app's defaults). The public key is in Info.plist (scripts/bundle.sh);
 /// the feed is the appcast of the server the user signed in to (FeedSource), so the app ships no server of its own and

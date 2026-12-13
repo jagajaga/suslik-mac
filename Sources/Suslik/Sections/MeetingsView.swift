@@ -277,6 +277,7 @@ struct RecordingPage: View {
       }
       .controlSize(.large)
       .help("Share this meeting's summary and transcript as a Markdown file")
+      // feature: meetings.discuss
       Button { Task { await sections.discuss([id]) } } label: {
         if compact { Label("Discuss in a Chat", systemImage: "bubble.left.and.text.bubble.right").labelStyle(.iconOnly) }
         else { Label("Discuss in a Chat", systemImage: "bubble.left.and.text.bubble.right") }
@@ -363,6 +364,7 @@ struct DotLabel: LabelStyle {
   }
 }
 
+// feature: meetings.transcript
 /// The transcript as speaker turns with their times; a click plays from that line, the line playing is marked.
 private struct TranscriptTab: View {
   let detail: MeetingDetail
@@ -428,8 +430,10 @@ private struct TranscriptTab: View {
   }
 }
 
+// feature: meetings.people
+// feature: meetings.speaker_change
 /// Who spoke, how much, and who each of them is: "Name…" for a voice nobody has named yet, "Change…" for one that is
-/// someone else (feature: meetings.speaker_change).
+/// someone else.
 private struct SpeakersTab: View {
   let sections: Sections
   let detail: MeetingDetail
@@ -457,6 +461,7 @@ private struct SpeakersTab: View {
             }
           }
           Spacer(minLength: 8)
+          // feature: people.voices.hear
           Button { SpeakerTalk.sample(detail, s, player: player) } label: { Image(systemName: "play.circle") }
             .buttonStyle(.borderless).font(.title3).help("Play a sample of this voice")
           // As wide as the widest action on every row: the buttons in one column (they followed each row's own
@@ -491,6 +496,7 @@ private struct SpeakersTab: View {
               Button("Open Their Page") { NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)") }
             }
             if !s.unnamed {
+              // feature: people.voices.not_speaker
               Button(s.owner ? "Not Me" : "Not \(s.label)") { not(s) }
             }
           }
@@ -541,13 +547,14 @@ enum SpeakerTalk {
   }
 }
 
-/// The speaker whose picker is open. feature: meetings.speaker_change
+/// The speaker whose picker is open.
 struct SpeakerChangeTarget: Identifiable, Hashable {
   var recording: String
   var speaker: Int
   var id: String { "\(recording):\(speaker)" }
 }
 
+// feature: meetings.notes
 private struct NotesTab: View {
   let notes: [NoteRow]?
   var body: some View {
@@ -573,7 +580,7 @@ struct NamingTarget: Identifiable {
   var id: String { (recording ?? "") + ":\(speaker?.speaker ?? -1):" + (voice ?? "") }
 }
 
-// feature: people.voices
+// feature: people.voices.name_speaker, people.voices.skip
 /// "Who is Speaker 3?": the likely people first, It's Me, any person in the registry, a new one, or Skip.
 struct NamingSheet: View {
   let sections: Sections

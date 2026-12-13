@@ -1,7 +1,7 @@
 import Foundation
 import SuslikKit
 
-// feature: live.session
+// feature: live.diagnostics
 /// Live panel ▸ ⋯ ▸ Send Live Diagnostics: the last call's report (LiveDiagnostics: devices, audio processes, taps,
 /// buffer counts; no sound, no transcript) goes as a text file to a new chat "Live diagnostics" on his own server, where
 /// it is kept with the chat's files. Outside Live/ on purpose: the live code itself writes nothing (LiveNoAudioGuardTests).

@@ -2,8 +2,6 @@ import CryptoKit
 import Darwin
 import Foundation
 
-// feature: setup.local_mac
-
 public enum Arch: String, Sendable {
   case arm64, x86_64
   public static var current: Arch {

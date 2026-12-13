@@ -1,0 +1,190 @@
+# The gateway routes the Mac app calls, as features.yml names them (METHOD /path, :name for a parameter; the meetings
+# service behind the gateway's proxy is /api/v1/meetings/<its path>). scripts/check-features.sh checks it against the
+# registry: each is a gateway route; none belongs only to features missing here; every feature done here calls one.
+# Add the route when the app starts calling it, remove it when it stops. The comment says where.
+POST /api/v1/auth/login                                       # Sources/SuslikKit/Gateway.swift:417 <- Sources/Suslik/SuslikApp.swift:210
+POST /api/v1/auth/logout                                      # Sources/SuslikKit/GatewayAccount.swift:4 <- Sources/Suslik/SuslikApp.swift:246, Sources/Suslik/SuslikApp.swift:285
+GET /api/v1/background                                        # Sources/SuslikKit/Gateway.swift:496 <- Store.swift:532 (Store.catchUp)
+POST /api/v1/background/:id/cancel                            # Sources/SuslikKit/Gateway.swift:504 <- Store.swift:572 <- Sources/Suslik/BackgroundWorkUI.swift:44
+GET /api/v1/chats                                             # Sources/SuslikKit/Gateway.swift:437 <- Store.swift:226 (Store.refresh)
+POST /api/v1/chats                                            # Sources/SuslikKit/Gateway.swift:550 <- Store.swift:640 (newChat), Sources/Suslik/LiveDiagnosticsSend.swift:20
+DELETE /api/v1/chats/:id                                      # Sources/SuslikKit/Gateway.swift:615 <- ChatActions.swift:311, ChatActions.swift:451 <- Sources/Suslik/RootView.swift:611
+PATCH /api/v1/chats/:id                                       # Sources/SuslikKit/Gateway.swift:611 <- Offline/ActionQueue.swift:65, ChatActions.swift:277, ChatActions.swift:379
+POST /api/v1/chats/:id/avatar/emoji                           # Sources/SuslikKit/GatewayAccount.swift:64 <- Sources/Suslik/SystemServices.swift:319
+POST /api/v1/chats/:id/avatar/regenerate                      # Sources/SuslikKit/GatewayAccount.swift:56, GatewayAccount.swift:60 <- Sources/Suslik/SystemServices.swift:312, ChatActions.swift:278
+GET /api/v1/chats/:id/background                              # Sources/SuslikKit/Gateway.swift:500 <- Store.swift:538 (Store.open)
+POST /api/v1/chats/:id/cards/:cardId/answer                   # Sources/SuslikKit/Gateway.swift:685 <- Store.swift:995 <- Sources/SuslikUI/CardView.swift:297
+POST /api/v1/chats/:id/continue                               # Sources/SuslikKit/NewThread.swift:38, Gateway.swift:760 <- NewThread.swift:178 <- Sources/Suslik/ChatList/ChatListController.swift:935
+POST /api/v1/chats/:id/continue/automations                   # Sources/SuslikKit/Gateway.swift:771 <- NewThread.swift:205 <- Sources/SuslikUI/NewThreadViews.swift:81
+GET /api/v1/chats/:id/export                                  # Sources/SuslikKit/GatewayAccount.swift:52 <- Sources/Suslik/SystemServices.swift:299
+GET /api/v1/chats/:id/messages                                # Sources/SuslikKit/Gateway.swift:510, Gateway.swift:516 <- Store.swift:371, Store.swift:490, Store.swift:590
+POST /api/v1/chats/:id/messages                               # Sources/SuslikKit/Gateway.swift:539 <- Store.swift:975 (outbox)
+DELETE /api/v1/chats/:id/messages/:mid/favourite              # Sources/SuslikKit/Gateway.swift:701 <- PinsSync.swift:179, PinsSync.swift:236 <- Sources/Suslik/AnswerRow.swift:56, Sources/Suslik/PickersView.swift:131
+POST /api/v1/chats/:id/messages/:mid/favourite                # Sources/SuslikKit/Gateway.swift:701 <- PinsSync.swift:179, PinsSync.swift:236 <- Sources/Suslik/AnswerRow.swift:56
+POST /api/v1/chats/:id/messages/delete                        # Sources/SuslikKit/Gateway.swift:625 <- ChatActions.swift:327 <- Sources/Suslik/ChatView.swift:183
+POST /api/v1/chats/:id/read                                   # Sources/SuslikKit/Gateway.swift:630 <- Offline/ActionQueue.swift:66, ChatActions.swift:417
+GET /api/v1/chats/:id/widgets/:widgetId                       # Sources/SuslikKit/Gateway.swift:669 <- Sources/Suslik/WidgetView.swift:83
+POST /api/v1/chats/:id/widgets/:widgetId/result               # Sources/SuslikKit/Gateway.swift:676 <- Sources/Suslik/WidgetView.swift:248
+POST /api/v1/chats/merge                                      # Sources/SuslikKit/Gateway.swift:753 <- Store.swift:1041 <- Sources/Suslik/RootView.swift:248, Sources/Suslik/ChatSelectionUI.swift:214
+GET /api/v1/connect                                           # Sources/SuslikKit/Connections.swift:461 <- Connections.swift:588 (ConnectionsModel.load), Connections.swift:458 (connections()) <- Sources/SuslikUI/MemoryImportView.swift:533
+DELETE /api/v1/connect/:id/login                              # Sources/SuslikKit/Connections.swift:481 <- Connections.swift:734 <- Sources/SuslikUI/ConnectionsSheets.swift:199, GoogleSetup.swift:746, HistoryImport.swift:345
+GET /api/v1/connect/:id/login                                 # Sources/SuslikKit/Connections.swift:477 <- Connections.swift:701 (follow)
+POST /api/v1/connect/:id/login                                # Sources/SuslikKit/Connections.swift:473, GoogleSetup.swift:283 (as /connect/google/login) <- Connections.swift:671, GoogleSetup.swift:704 <- Sources/SuslikUI/ConnectionsSettings.swift:229
+PUT /api/v1/connect/:id/module                                # Sources/SuslikKit/Connections.swift:465 <- Connections.swift:638 <- Sources/SuslikUI/ConnectionsSettings.swift:231
+POST /api/v1/connect/:id/restart                              # Sources/SuslikKit/ConnectMore.swift:430 <- ConnectMore.swift:617 <- Sources/SuslikUI/ConnectionsMore.swift:540
+GET /api/v1/connect/backup/copies/:id                         # Sources/SuslikKit/BackupCopies.swift:148 <- BackupCopySetup.swift:52, :158, :218 <- Sources/SuslikUI/ConnectionsAddons.swift:113
+PUT /api/v1/connect/backup/copies/:id                         # Sources/SuslikKit/BackupCopies.swift:168 <- BackupCopySetup.swift:201 <- Sources/SuslikUI/ConnectionsAddons.swift:181
+POST /api/v1/connect/backup/copies/:id/now                    # Sources/SuslikKit/BackupCopies.swift:173 <- BackupCopySetup.swift:213 <- Sources/SuslikUI/ConnectionsAddons.swift:406
+DELETE /api/v1/connect/backup/copies/:id/signin               # Sources/SuslikKit/BackupCopies.swift:163 <- BackupCopySetup.swift:117 <- Sources/SuslikUI/ConnectionsAddons.swift:402
+POST /api/v1/connect/backup/copies/:id/signin                 # Sources/SuslikKit/BackupCopies.swift:153 <- BackupCopySetup.swift:86
+POST /api/v1/connect/backup/copies/:id/signin/input           # Sources/SuslikKit/BackupCopies.swift:158 <- BackupCopySetup.swift:110
+POST /api/v1/connect/backup/now                               # Sources/SuslikKit/BackupPage.swift:268 <- Backups.swift:61 <- Sources/SuslikUI/BackupsSettings.swift:242
+POST /api/v1/connect/custom                                   # Sources/SuslikKit/ConnectMore.swift:381 <- ConnectMore.swift:516 <- Sources/SuslikUI/ConnectionsMore.swift:942
+DELETE /api/v1/connect/custom/:id                             # Sources/SuslikKit/ConnectMore.swift:386 <- ConnectMore.swift:531 <- Sources/SuslikUI/ConnectionsMore.swift:261
+GET /api/v1/connect/ext/:id  # SuslikKit/Extensions.swift:504 <- ConnectExtensions.swift:305, :335 (ExtensionSheetModel)
+PUT /api/v1/connect/ext/:id  # SuslikKit/Extensions.swift:509 <- ConnectExtensions.swift:344, :351, :358; SuslikKit/ConnectMore.swift:408 (setConnectorSwitch) <- ConnectMore.swift:598 <- SuslikUI/ConnectionsMore.swift:491
+DELETE /api/v1/connect/ext/:id/accounts/:label  # SuslikKit/Extensions.swift:545 <- ConnectExtensions.swift:364
+POST /api/v1/connect/ext/:id/run/:run  # SuslikKit/Extensions.swift:550 <- ConnectExtensions.swift:372
+DELETE /api/v1/connect/ext/:id/signin  # SuslikKit/Extensions.swift:528 <- ConnectExtensions.swift:334
+POST /api/v1/connect/ext/:id/signin  # SuslikKit/Extensions.swift:518 <- ConnectExtensions.swift:314, :415, :432
+POST /api/v1/connect/ext/:id/signin/input  # SuslikKit/Extensions.swift:533 <- ConnectExtensions.swift:326
+POST /api/v1/connect/ext/:id/signin/setup/:check  # SuslikKit/Extensions.swift:539 <- ConnectExtensions.swift:398
+POST /api/v1/connect/google/check                             # Sources/SuslikKit/GoogleSetup.swift:850 (GoogleSetupFlow.runCheck) <- Sources/SuslikUI/ConnectionsGoogle.swift
+POST /api/v1/connect/google/code                              # Sources/SuslikKit/Connections.swift:486 <- GoogleSetup.swift:742
+POST /api/v1/connect/google/redirects                         # Sources/SuslikKit/GoogleSetup.swift:665 (GoogleSetupFlow.checkRedirects)
+GET /api/v1/connect/google/setup                              # Sources/SuslikKit/GoogleSetup.swift:521 (GoogleSetupFlow.reload)
+DELETE /api/v1/connect/more/:id                               # Sources/SuslikKit/ConnectMore.swift:375 <- ConnectMore.swift:505 <- Sources/SuslikUI/ConnectionsMore.swift:174, :535, GoogleSetup.swift:821
+POST /api/v1/connect/more/:id                                 # Sources/SuslikKit/ConnectMore.swift:363 <- ConnectMore.swift:489 <- Sources/SuslikUI/ConnectionsMore.swift:724
+PUT /api/v1/connect/more/:id                                  # Sources/SuslikKit/ConnectMore.swift:402, ConnectMore.swift:413 <- ConnectMore.swift:563, :576 <- Sources/SuslikUI/ConnectionsMore.swift:684, Sources/SuslikUI/MemoryParts.swift:162
+POST /api/v1/connect/more/:id/oauth                           # Sources/SuslikKit/ConnectMore.swift:392 <- ConnectMore.swift:547 <- Sources/SuslikUI/ConnectionsMore.swift:609, GoogleSetup.swift:819
+POST /api/v1/connect/more/:id/token                           # Sources/SuslikKit/ConnectMore.swift:370 <- ConnectMore.swift:487 <- Sources/SuslikUI/ConnectionsMore.swift:724
+POST /api/v1/connect/proposals                                # Sources/SuslikKit/BackupCopies.swift:178 <- Backups.swift:49 (addCopy) <- Sources/SuslikUI/BackupsSettings.swift
+DELETE /api/v1/connect/proposals/:id                          # Sources/SuslikKit/ConnectMore.swift:423 <- ConnectorApproval.swift:283 <- Sources/SuslikUI/ConnectionsApproval.swift:27
+GET /api/v1/connect/proposals/:id                             # Sources/SuslikKit/ConnectMore.swift:418 <- ConnectorApproval.swift:243 <- Sources/SuslikUI/ConnectionsApproval.swift:27
+POST /api/v1/connect/telegram/password                        # Sources/SuslikKit/Connections.swift:504 <- HistoryImport.swift:185
+POST /api/v1/connect/whatsapp/phone                           # Sources/SuslikKit/Connections.swift:497 <- Connections.swift:764 <- Sources/SuslikUI/ConnectionsSettings.swift:526, :577
+POST /api/v1/connect/whatsapp/token                           # Sources/SuslikKit/Connections.swift:491 <- HistoryImport.swift:309
+GET /api/v1/devices                                           # Sources/SuslikKit/GatewayAccount.swift:6 <- Sources/Suslik/SettingsView.swift:478
+DELETE /api/v1/devices/:id                                    # Sources/SuslikKit/GatewayAccount.swift:8 <- Sources/Suslik/SettingsView.swift:483
+POST /api/v1/devices/diagnostics                              # Sources/SuslikKit/GatewayAccount.swift:45 <- Sources/Suslik/SystemServices.swift:214, :225
+POST /api/v1/discussions                                      # Sources/SuslikKit/Sections/SectionsBackend.swift:86 <- Sources/Suslik/Sections/SectionsModel.swift:350, Store.swift:624
+DELETE /api/v1/drafts/:chatId                                 # Sources/SuslikKit/Gateway.swift:724 <- DraftSync.swift:247 (pushDraft)
+PUT /api/v1/drafts/:chatId                                    # Sources/SuslikKit/Gateway.swift:720 <- DraftSync.swift:248 (pushDraft)
+GET /api/v1/events                                            # Sources/SuslikKit/Gateway.swift:778 <- Store.swift:306 (runEvents)
+GET /api/v1/favourites                                        # Sources/SuslikKit/Gateway.swift:728 <- Store.swift:1014 <- Sources/Suslik/PickersView.swift:148, Store.catchUp
+GET /api/v1/files                                             # Sources/SuslikKit/Gateway.swift:739 <- Store.swift:1169 (FilesModel.reload)
+GET /api/v1/files/:id                                         # Sources/SuslikKit/Gateway.swift:661 <- Sources/SuslikUI/FileCache.swift:42
+GET /api/v1/find                                              # Sources/SuslikKit/Find.swift:186 <- Store.swift:1199 (FilesModel.search <- Sources/Suslik/FilesView.swift:247), SearchPaletteModel.swift:144
+POST /api/v1/find/opened                                      # Sources/SuslikKit/Find.swift:191 <- SearchPaletteModel.swift:145
+GET /api/v1/folders                                           # Sources/SuslikKit/Gateway.swift:444 <- Store.swift:216 (Store.refresh)
+POST /api/v1/folders                                          # Sources/SuslikKit/Gateway.swift:449 <- Store.swift:688 <- Sources/Suslik/FoldersUI.swift:120, SuggestionReview.swift:140, SuggestionBatch.swift:277
+DELETE /api/v1/folders/:id                                    # Sources/SuslikKit/Gateway.swift:461 <- Store.swift:711 <- Sources/Suslik/SidebarView.swift:222
+PATCH /api/v1/folders/:id                                     # Sources/SuslikKit/Gateway.swift:457 <- Store.swift:704 <- Sources/Suslik/FoldersUI.swift:122
+DELETE /api/v1/folders/:id/chats/:chatId                      # Sources/SuslikKit/Gateway.swift:473 <- Store.swift:750 <- Sources/Suslik/FoldersUI.swift:187
+PUT /api/v1/folders/:id/chats/:chatId                         # Sources/SuslikKit/Gateway.swift:469 <- Store.swift:741, SuggestionReview.swift:123, SuggestionBatch.swift:173 <- Sources/Suslik/ChatSelectionUI.swift:216
+POST /api/v1/folders/:id/similar                              # Sources/SuslikKit/Gateway.swift:486 <- SuggestionReview.swift:161 <- Sources/Suslik/SidebarView.swift:185
+POST /api/v1/folders/order                                    # Sources/SuslikKit/Gateway.swift:465 <- Store.swift:729 <- Sources/Suslik/SidebarView.swift:194
+POST /api/v1/folders/suggestions/:id/accept                   # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:86, SuggestionBatch.swift:170 <- Sources/Suslik/FoldersUI.swift:160
+POST /api/v1/folders/suggestions/:id/dismiss                  # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:94, SuggestionBatch.swift:171 <- Sources/Suslik/FoldersUI.swift:162
+GET /api/v1/graphs                                            # Sources/SuslikKit/Sections/Graphs.swift:1116 <- Sources/Suslik/Sections/GraphsModel.swift:128
+PUT /api/v1/graphs/circles/:key/name                          # Sources/SuslikKit/Sections/Graphs.swift:1134 <- Sources/Suslik/Sections/GraphsModel.swift:423
+POST /api/v1/graphs/facts/:uuid/:action                       # Sources/SuslikKit/Sections/Graphs.swift:1165 (graphFix; server-given path, Graphs.swift:898) <- Sources/Suslik/Sections/GraphsModel.swift:376, Sources/SuslikUI/MemoryReview.swift:80
+GET /api/v1/graphs/health                                     # Sources/SuslikKit/Sections/Graphs.swift:1145 <- Sources/Suslik/Sections/GraphsModel.swift:181
+GET /api/v1/graphs/issues                                     # Sources/SuslikKit/Sections/Graphs.swift:1149 <- Sources/Suslik/Sections/GraphsModel.swift:193, Sources/SuslikUI/MemoryReview.swift:41
+GET /api/v1/graphs/meetings                                   # Sources/SuslikKit/Sections/Graphs.swift:1090 <- Sources/Suslik/Sections/GraphsModel.swift:160
+GET /api/v1/graphs/network                                    # Sources/SuslikKit/Sections/Graphs.swift:1087 <- Sources/Suslik/Sections/GraphsModel.swift:150
+GET /api/v1/graphs/path                                       # Sources/SuslikKit/Sections/Graphs.swift:1089 <- Sources/Suslik/Sections/GraphsModel.swift:157
+GET /api/v1/graphs/person/:id                                 # Sources/SuslikKit/Sections/Graphs.swift:1088 <- Sources/Suslik/Sections/GraphsModel.swift:153
+GET /api/v1/graphs/pulse                                      # Sources/SuslikKit/Sections/Graphs.swift:1139 <- Sources/Suslik/Sections/GraphsModel.swift:165
+GET /api/v1/inbox                                             # Sources/SuslikKit/Sections/SectionsBackend.swift:56 <- Sources/Suslik/Sections/SectionsModel.swift:148
+GET /api/v1/inbox/:id                                         # Sources/SuslikKit/Sections/SectionsBackend.swift:58 <- Sources/Suslik/Sections/SectionsModel.swift:171, Sources/Suslik/Notifier.swift:160
+POST /api/v1/inbox/:id/action                                 # Sources/SuslikKit/Sections/SectionsBackend.swift:71 <- Sources/Suslik/Sections/SectionsModel.swift:252, Sources/Suslik/Notifier.swift:262
+POST /api/v1/inbox/:id/dismiss                                # Sources/SuslikKit/Sections/SectionsBackend.swift:60 <- Offline/ActionQueue.swift:68 <- Sources/Suslik/Sections/SectionsModel.swift:211
+POST /api/v1/inbox/:id/open                                   # Sources/SuslikKit/Sections/SectionsBackend.swift:62 <- Sources/Suslik/Sections/SectionsModel.swift:220, Sources/Suslik/Notifier.swift:267
+POST /api/v1/inbox/:id/read                                   # Sources/SuslikKit/Sections/SectionsBackend.swift:59 <- Offline/ActionQueue.swift:67 <- Sources/Suslik/Sections/SectionsModel.swift:181, Sources/Suslik/Notifier.swift:261
+POST /api/v1/inbox/:id/reply                                  # Sources/SuslikKit/Sections/SectionsBackend.swift:68 <- Sources/Suslik/Sections/SectionsModel.swift:242, Sources/Suslik/Notifier.swift:260
+GET /api/v1/live                                              # Sources/SuslikKit/Live/LiveClient.swift:28 (websocket) <- Sources/Suslik/Live/LiveController.swift:185, Sources/Suslik/SuslikApp.swift:183
+GET /api/v1/me                                                # Sources/SuslikKit/Gateway.swift:431 <- LocalTools/LocalToolsBridge.swift:197 <- Sources/Suslik/LocalTools.swift:27
+GET /api/v1/meetings/v1/people                                # Sources/SuslikKit/Sections/SectionsBackend.swift:141 <- Sources/Suslik/Sections/MeetingsView.swift:604, Sources/Suslik/Sections/GraphsView.swift:125
+GET /api/v1/meetings/v1/people/:pid                           # Sources/SuslikKit/Sections/SectionsBackend.swift:146 <- Sources/Suslik/Sections/PeopleView.swift:177, :392
+POST /api/v1/meetings/v1/people/:pid/alias                    # Sources/SuslikKit/Sections/SectionsBackend.swift:151 <- Sources/Suslik/Sections/PeopleView.swift:500
+POST /api/v1/meetings/v1/people/:pid/different                # Sources/SuslikKit/Sections/Graphs.swift:1165 (graphFix; allowed Graphs.swift:892) <- Sources/Suslik/Sections/GraphsModel.swift:376, Sources/SuslikUI/MemoryReview.swift:80
+POST /api/v1/meetings/v1/people/:pid/not-person               # Sources/SuslikKit/Sections/Graphs.swift:1165 (graphFix; allowed Graphs.swift:892) <- Sources/Suslik/Sections/GraphsModel.swift:376, Sources/SuslikUI/MemoryReview.swift:80
+POST /api/v1/meetings/v1/people/:pid/rename                   # Sources/SuslikKit/Sections/SectionsBackend.swift:148 <- Sources/Suslik/Sections/PeopleView.swift:512; Sections/Graphs.swift:1165 (graphFix) <- Sources/SuslikUI/MemoryReview.swift:80
+POST /api/v1/meetings/v1/people/:pid/same                     # Sources/SuslikKit/Sections/Graphs.swift:1165 (graphFix; allowed Graphs.swift:892) <- Sources/Suslik/Sections/GraphsModel.swift:376, Sources/SuslikUI/MemoryReview.swift:80
+GET /api/v1/meetings/v1/recordings                            # Sources/SuslikKit/Sections/SectionsBackend.swift:77 <- Sources/Suslik/Sections/SectionsModel.swift:311, SectionsBackend.swift:286 (transcriptFiles)
+GET /api/v1/meetings/v1/recordings/:job_id/audio              # Sources/SuslikKit/Sections/SectionsBackend.swift:82 -> :263 (AudioSource URL for the player) <- Sources/Suslik/Sections/MeetingsView.swift:290
+GET /api/v1/meetings/v1/recordings/:job_id/detail             # Sources/SuslikKit/Sections/SectionsBackend.swift:80, Gateway.swift:749 <- Sources/Suslik/Sections/SectionsModel.swift:333, Sources/Suslik/InspectorView.swift:184, Sources/SuslikUI/FileCache.swift:41
+POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name  # Sources/SuslikKit/Sections/VoiceNaming.swift:220 via SectionsBackend.swift:107 <- VoiceNaming.swift:470 (NamingActivity) <- Sources/Suslik/Sections/MeetingsView.swift:626, Sources/Suslik/Sections/SectionsModel.swift:471; Change… (SpeakerChange.request) <- MeetingsView.swift RecordingPage.pick
+POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/not   # Sources/SuslikKit/Sections/VoiceNaming.swift:221 via SectionsBackend.swift:107 <- Sources/Suslik/Sections/MeetingsView.swift:496, VoiceNaming.swift:421 (undo)
+POST /api/v1/meetings/v1/uploads                              # Sources/SuslikKit/Sections/MeetingUpload.swift:89 <- MeetingUpload.swift:212 <- Sources/Suslik/Sections/MeetingsView.swift:101
+HEAD /api/v1/meetings/v1/uploads/:sha                         # MeetingUpload.swift (how much of an upload the server has)
+PATCH /api/v1/meetings/v1/uploads/:sha                        # Sources/SuslikKit/Sections/MeetingUpload.swift:106 (path from Location, MeetingUpload.swift:58) <- MeetingUpload.swift:212 <- Sources/Suslik/Sections/SectionsModel.swift:88
+GET /api/v1/meetings/v1/voices                                # Sources/SuslikKit/Sections/SectionsBackend.swift:127 (people()) <- Sources/Suslik/Sections/SectionsModel.swift:370
+GET /api/v1/meetings/v1/voices/:pid                           # Sources/SuslikKit/Sections/SectionsBackend.swift:126 <- Sources/Suslik/Sections/MeetingsView.swift:614
+POST /api/v1/meetings/v1/voices/:pid/merge                    # Sources/SuslikKit/Sections/VoiceNaming.swift:224 <- VoiceNaming.swift:435 (NamingActivity.answer) <- Sources/Suslik/Sections/NamingUI.swift:265
+POST /api/v1/meetings/v1/voices/:pid/name                     # Sources/SuslikKit/Sections/VoiceNaming.swift:222 <- Sources/Suslik/Sections/MeetingsView.swift:628, Sources/Suslik/Sections/SectionsModel.swift:468
+POST /api/v1/meetings/v1/voices/:pid/not                      # Sources/SuslikKit/Sections/VoiceNaming.swift:223 <- VoiceNaming.swift:435 <- Sources/Suslik/Sections/NamingUI.swift:267
+POST /api/v1/meetings/v1/voices/:pid/skip                     # Sources/SuslikKit/Sections/SectionsBackend.swift:125 <- Sources/Suslik/Sections/PeopleView.swift:98, Sources/Suslik/Sections/MeetingsView.swift:637
+GET /api/v1/meetings/v1/voices/tasks                          # Sources/SuslikKit/Sections/SectionsBackend.swift:110 <- VoiceNaming.swift:448 (NamingActivity.adopt)
+GET /api/v1/meetings/v1/voices/tasks/:tid                     # Sources/SuslikKit/Sections/SectionsBackend.swift:109 <- VoiceNaming.swift:490, :510
+GET /api/v1/meetings/v1/voices/unknown                        # Sources/SuslikKit/Sections/SectionsBackend.swift:128 <- Sources/Suslik/Sections/SectionsModel.swift:371
+GET /api/v1/memory-import                                     # Sources/SuslikKit/GatewayAccount.swift:86 <- Sources/SuslikUI/MemoryImportView.swift:497, :526 <- Sources/Suslik/RootView.swift:79
+GET /api/v1/memory-import/cap                                 # Sources/SuslikKit/GatewayAccount.swift:92 <- Sources/SuslikUI/MemoryImportView.swift:529
+PUT /api/v1/memory-import/cap                                 # Sources/SuslikKit/GatewayAccount.swift:97 <- Sources/Suslik/Sections/MemoryView.swift:144
+GET /api/v1/memory/sources                                    # Sources/SuslikKit/MemorySources.swift:525 <- MemorySourceQueue.swift:334 <- Sources/SuslikUI/MemoryImportView.swift:519
+GET /api/v1/memory/sources/:id                                # Sources/SuslikKit/MemorySources.swift:530 <- MemorySources.swift:639 <- Sources/Suslik/Sections/MemoryView.swift:278
+PUT /api/v1/memory/sources/:id                                # Sources/SuslikKit/MemorySources.swift:534, MemorySourceQueue.swift:464 <- MemorySources.swift:587 <- Sources/Suslik/Sections/MemoryView.swift:278
+POST /api/v1/memory/sources/:id/:action                       # Sources/SuslikKit/MemorySources.swift:543, MemorySourceQueue.swift:469 <- MemorySources.swift:620
+GET /api/v1/mentions                                          # Sources/SuslikKit/Mentions.swift:131 <- Mentions.swift:407 <- Sources/Suslik/ChatView.swift:79
+GET /api/v1/notes                                             # Sources/SuslikKit/Sections/SectionsBackend.swift:182 <- Sources/Suslik/Sections/NotesView.swift:100, :146
+GET /api/v1/notes/daily                                       # Sources/SuslikKit/Sections/SectionsBackend.swift:204 <- Sources/Suslik/Sections/NotesView.swift:100
+GET /api/v1/notes/meeting/:id                                 # Sources/SuslikKit/Sections/SectionsBackend.swift:207 <- Sources/Suslik/Sections/MeetingsView.swift:299
+GET /api/v1/notes/note                                        # Sources/SuslikKit/Sections/SectionsBackend.swift:186 <- Sources/Suslik/Sections/NotesView.swift:106, :341
+GET /api/v1/notes/person/:id                                  # Sources/SuslikKit/Sections/SectionsBackend.swift:210 <- Sources/Suslik/Sections/PeopleView.swift:434
+GET /api/v1/notes/search                                      # Sources/SuslikKit/Sections/SectionsBackend.swift:184 <- Sources/Suslik/Sections/NotesView.swift:66
+GET /api/v1/notes/workspace                                   # Sources/SuslikKit/Sections/SectionsBackend.swift:194 <- Sources/Suslik/Sections/NotesView.swift:341, Sections/WorkspaceFiles.swift:27
+GET /api/v1/notes/workspace/file                              # Sources/SuslikKit/Sections/SectionsBackend.swift:199 <- Sections/WorkspaceFiles.swift:19 <- Sources/Suslik/Sections/NotesView.swift:430, :490
+GET /api/v1/organiser                                         # Sources/SuslikKit/Organiser.swift:225 <- Organiser.swift:317 (Store.refresh)
+POST /api/v1/organiser/approve                                # Sources/SuslikKit/Organiser.swift:229 <- Organiser.swift:363 <- Sources/SuslikUI/OrganiserViews.swift:41, :188
+DELETE /api/v1/organiser/keep/:chatId                         # Sources/SuslikKit/Organiser.swift:237 <- Organiser.swift:477 <- Sources/Suslik/SidebarView.swift:96
+PUT /api/v1/organiser/keep/:chatId                            # Sources/SuslikKit/Organiser.swift:237 <- Organiser.swift:477 <- Sources/Suslik/SidebarView.swift:96
+PUT /api/v1/organiser/level                                   # Sources/SuslikKit/Organiser.swift:251 <- Organiser.swift:463 <- Sources/SuslikUI/OrganiserViews.swift:292
+POST /api/v1/organiser/tidy                                   # Sources/SuslikKit/Organiser.swift:242 <- Organiser.swift:415 <- Sources/Suslik/RootView.swift:542
+POST /api/v1/organiser/undo                                   # Sources/SuslikKit/Organiser.swift:233, Organiser.swift:246 <- Organiser.swift:384, :440 <- Sources/SuslikUI/OrganiserViews.swift:32, :270
+POST /api/v1/pair                                             # Sources/SuslikKit/Setup/Pairing.swift:64 <- Pairing.swift:47 <- Sources/Suslik/SuslikApp.swift:72
+POST /api/v1/pair/codes                                       # Sources/SuslikKit/Setup/Pairing.swift:71 <- Sources/Suslik/SettingsView.swift:445, Sources/Suslik/Setup/SetupDoneView.swift:33
+GET /api/v1/passkeys                                          # Sources/SuslikKit/GatewayAccount.swift:10 <- Sources/Suslik/SettingsView.swift:251
+DELETE /api/v1/passkeys/:id                                   # Sources/SuslikKit/GatewayAccount.swift:14 <- Sources/Suslik/SettingsView.swift:256
+GET /api/v1/people/:pid/dossier                               # Sources/SuslikKit/Sections/SectionsBackend.swift:155, Gateway.swift:745 <- Sources/Suslik/Sections/PeopleView.swift:393, :409, Sources/Suslik/InspectorView.swift:117
+POST /api/v1/people/:pid/dossier/exclude                      # Sources/SuslikKit/Sections/SectionsBackend.swift:161 <- Sources/Suslik/Sections/PeopleView.swift:451
+POST /api/v1/people/:pid/dossier/reject                       # Sources/SuslikKit/Sections/SectionsBackend.swift:158 <- Sources/Suslik/Sections/PeopleView.swift:446
+PUT /api/v1/pins/:chatId                                      # Sources/SuslikKit/Gateway.swift:708 <- PinsSync.swift:118, PinsSync.swift:232 <- Sources/Suslik/RootView.swift:586
+GET /api/v1/search                                            # Sources/SuslikKit/Gateway.swift:621 <- ChatActions.swift:189 (in-chat find); Sections/SectionsBackend.swift:166 <- SectionsBackend.swift:175 personChats <- Sources/Suslik/Sections/PeopleView.swift:432
+GET /api/v1/secrets                                           # Sources/SuslikKit/Secrets.swift:584 <- Secrets.swift:760, :899 <- Sources/Suslik/SettingsView.swift:114
+POST /api/v1/secrets/changes                                  # Sources/SuslikKit/Secrets.swift:604, Secrets.swift:615 <- Secrets.swift:847, :849 (SecretsModel)
+GET /api/v1/secrets/changes/:id                               # Sources/SuslikKit/Secrets.swift:608, Secrets.swift:614 <- Secrets.swift:854, :912
+GET /api/v1/secrets/payments                                  # Sources/SuslikKit/Secrets.swift:585 <- Secrets.swift:769, :776
+GET /api/v1/secrets/selfadmin                                 # Sources/SuslikKit/Secrets.swift:586 <- Secrets.swift:770, :777
+GET /api/v1/secrets/selfadmin/:id/:x                          # Sources/SuslikKit/Secrets.swift:590 (diff), Secrets.swift:595 (shot) <- Sources/SuslikUI/SecretsSettings.swift:739, :790
+GET /api/v1/settings                                          # Sources/SuslikKit/GatewayAccount.swift:17 <- Sources/Suslik/SettingsView.swift:316
+PATCH /api/v1/settings                                        # Sources/SuslikKit/GatewayAccount.swift:20 <- Sources/Suslik/SettingsView.swift:328
+GET /api/v1/skills/:name                                      # Sources/SuslikKit/Sections/SectionsBackend.swift:219 <- Sources/Suslik/Sections/SkillView.swift:50
+GET /api/v1/tidy                                              # Sources/SuslikKit/Gateway.swift:555 <- Tidy.swift:734 (Store.refresh, runTidyPoll)
+POST /api/v1/tidy/combine-all                                 # Sources/SuslikKit/Tidy.swift:433, Gateway.swift:574 <- Tidy.swift:787 <- Sources/SuslikUI/TidyViews.swift:300
+POST /api/v1/tidy/combines/:id/undo                           # Sources/SuslikKit/Gateway.swift:597 <- Tidy.swift:918 <- Sources/SuslikUI/TidyViews.swift:360, :363
+POST /api/v1/tidy/groups/:id/combine                          # Sources/SuslikKit/Tidy.swift:378, Gateway.swift:560 <- Tidy.swift:769, :806 <- Sources/SuslikUI/TidyViews.swift:285
+POST /api/v1/tidy/groups/:id/dismiss                          # Sources/SuslikKit/Gateway.swift:593 <- Tidy.swift:907 <- Sources/SuslikUI/TidyViews.swift:229
+POST /api/v1/tidy/hints/:chatId/continue                      # Sources/SuslikKit/Gateway.swift:602 <- Tidy.swift:944 <- Sources/SuslikUI/TidyViews.swift:453
+POST /api/v1/tidy/hints/:chatId/dismiss                       # Sources/SuslikKit/Gateway.swift:607 <- Tidy.swift:962 <- Sources/SuslikUI/TidyViews.swift:448
+POST /api/v1/tidy/jobs/:id/dismiss                            # Sources/SuslikKit/Gateway.swift:589 <- Tidy.swift:846 <- Sources/SuslikUI/TidyViews.swift:265, :345
+POST /api/v1/tidy/jobs/:id/retry                              # Sources/SuslikKit/Gateway.swift:585 <- Tidy.swift:830 <- Sources/SuslikUI/TidyViews.swift:304
+POST /api/v1/tts                                              # Sources/SuslikKit/GatewayAccount.swift:32 <- Sources/Suslik/ReadAloud.swift:57
+POST /api/v1/tts/preview                                      # Sources/SuslikKit/GatewayAccount.swift:26 <- Sources/Suslik/SettingsView.swift:656
+GET /api/v1/tts/voices                                        # Sources/SuslikKit/GatewayAccount.swift:23 <- Sources/Suslik/SettingsView.swift:657, :667
+GET /api/v1/updates                                           # Sources/SuslikKit/GatewayAccount.swift:69 <- Sources/Suslik/Updates.swift:300, Sources/SuslikUI/UpdatesSettings.swift:108
+PUT /api/v1/updates/channel                                   # Sources/SuslikKit/GatewayAccount.swift:81 <- Sources/SuslikUI/UpdatesSettings.swift:409
+POST /api/v1/updates/local/:id                                # Sources/SuslikKit/GatewayAccount.swift:76 <- Sources/SuslikUI/UpdatesSettings.swift:578
+POST /api/v1/uploads                                          # Sources/SuslikKit/Gateway.swift:638 <- Store.swift:894 (outbox files), Sources/Suslik/Sections/MemoryView.swift:283 (Timeline export)
+PATCH /api/v1/uploads/:id                                     # Sources/SuslikKit/Gateway.swift:648 <- Store.swift:894
+GET /app/mac/appcast.xml                                      # Sources/SuslikKit/SessionStore.swift:103 (feedURL) <- Sources/Suslik/Updates.swift:203 (Sparkle feed)

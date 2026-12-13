@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: chat.cards
 /// How much of a card the chat shows, as the Android app's CardFold (owner: "this must be extended in the
 /// chat, not a popup"). A card is part of its message at full height: no inner scroll, no faded last row. A long open
 /// checklist shows its first `shown` rows and "Show all 24", which unfolds the rest inside the card; a list only a

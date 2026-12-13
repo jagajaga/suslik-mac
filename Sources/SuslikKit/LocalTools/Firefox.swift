@@ -1,7 +1,6 @@
 import Foundation
 import Network
 
-// feature: local_mcp.firefox
 /// Firefox on this Mac: its profiles, its app, and whether it is open for remote control (Marionette + the Remote
 /// Agent, both needed by firefox-mcp `--connect-existing`).
 public enum Firefox {
@@ -102,7 +101,6 @@ public enum Firefox {
   }
 }
 
-// feature: local_mcp.firefox
 /// What the app does to his Firefox (the app uses NSWorkspace/NSRunningApplication; SuslikCheck and tests their own).
 public protocol FirefoxControl: Sendable {
   /// Firefox is running (any profile).

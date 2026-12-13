@@ -71,7 +71,6 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: chat.reply
 public struct ReplyTo: Codable, Hashable, Sendable {
   public var messageId: Int64
   public var quote: String?
@@ -101,7 +100,6 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
   public var widget: JSONValue?
   /// The owner's @-mentions in [text] (gateway docs/MENTIONS.md).
   public var mentions: [Mention] = []
-  // feature: local_mcp.activity
   /// What the bot ran on the owner's Mac during this reply's turn (shown as a small card under it).
   public var localTools: [LocalToolRun] = []
 
@@ -155,10 +153,8 @@ public struct Chat: Codable, Hashable, Sendable, Identifiable {
   public var avatar: Avatar = Avatar()
   /// Tasks the bot is running in the background for this chat ("working in background…").
   public var backgroundRunning: Int = 0
-  // feature: chats.tidy.hint
   /// "This looks like “Golvik hotel” from 2 days ago. Continue there?": a new chat that starts what a recent one covers.
   public var continueHint: ContinueHint?
-  // feature: chats.folders.tidy.background
   /// A chat a combine is still making ("summarising…" under its name in the list, instead of its last message).
   public var combining: ChatCombining?
 
@@ -195,7 +191,6 @@ public struct Chat: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: chats.folders
 public struct Folder: Codable, Hashable, Sendable, Identifiable {
   public var id: Int64
   public var title: String
@@ -217,7 +212,6 @@ public struct Folder: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: chats.folders.suggestions
 /// Something the AI proposes for the folders (GET /api/v1/folders "suggestions"): a new folder with some chats,
 /// chats to add to a folder, or one folder merged into another. The owner accepts or dismisses it.
 public struct FolderSuggestion: Codable, Hashable, Sendable, Identifiable {
@@ -376,7 +370,6 @@ public enum LiveEvent: Sendable, Equatable {
   case tidy(TidyView)
   /// The chat organiser's whole view, whenever it changes (Organiser.swift).
   case organiser(OrganiserView)
-  // feature: local_mcp.relay
   /// The gateway takes this Mac's local tools (owner's devices only); a call from the bot; a call it gave up on.
   case mcpHello
   case mcpCall(LocalToolCall)

@@ -5,6 +5,7 @@ import Testing
 /// "Change…" on a meeting's speaker (feature: meetings.speaker_change): what the picker offers, the one request every
 /// choice makes (this speaker of this meeting, never the voice everywhere, never a merge: those add a name to someone's
 /// aliases), and what the row shows while Meeting Sync relabels.
+// feature: meetings.speaker_change
 @MainActor @Suite struct SpeakerChangeTests {
   static let named = MeetingDetail.Speaker(speaker: 1, label: "Marcus Fairweather", person: "p_marcus", named: true, owner: false, voice: "v_marcus")
   static let owner = MeetingDetail.Speaker(speaker: 0, label: "Alex", person: "owner", named: true, owner: true)

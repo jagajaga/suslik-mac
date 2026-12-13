@@ -101,7 +101,6 @@ public extension SectionsBackend {
     try await finish(try await startNaming(.nameVoice(voice: voice, name: name, personId: personId)))
   }
 
-  // feature: meetings.voice_naming_progress
   func startNaming(_ request: NamingRequest) async throws -> VoiceTask {
     guard let p = request.post else { throw GatewayError(status: 400, message: "Not something this app asks") }
     return VoiceTask.answer(try await post(p.path, p.body, query: ["async": "true"]))
@@ -184,7 +183,6 @@ public extension SectionsBackend {
     try await get("api/v1/notes/search", ["q": q, "limit": String(limit)])["notes"].array.map(NoteRow.init)
   }
   func note(path: String) async throws -> Note { try Note.parse(try await sectionsData("GET", "api/v1/notes/note", query: [URLQueryItem(name: "path", value: path)], body: nil)) }
-  // feature: notes
   /// A note, or a document of the assistant's workspace: what a suslik://note or suslik://workspace link opens. The
   /// path goes to the server as the link had it; the answer's `source` says which it is.
   func note(_ target: NoteTarget) async throws -> Note {
@@ -235,7 +233,6 @@ extension GatewayClient: SectionsBackend {
       r.setValue("application/json", forHTTPHeaderField: "Content-Type")
       r.httpBody = body
     }
-    // feature: connect.list
     // A connector's Connect and his own MCP server's Add wait, silent, while the server reaches it (up to about two
     // minutes): a limit of their own, still bounded, with no byte expected before the answer.
     if method == "POST", path.hasPrefix("api/v1/connect/more/") || path == "api/v1/connect/custom" {
@@ -264,7 +261,6 @@ extension GatewayClient: SectionsBackend {
     return AudioSource(url: url, headers: token.map { ["Authorization": "Bearer \($0)"] } ?? [:])
   }
 
-  // feature: meetings.upload
   public func meetingsUpload(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> UploadReply {
     let p = path.hasPrefix("/") ? String(path.dropFirst()) : path
     guard let url = URL(string: base.absoluteString + "/api/v1/meetings/" + p) else { throw GatewayError(status: 400, message: "Bad path") }

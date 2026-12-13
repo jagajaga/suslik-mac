@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: deeplinks
 /// Suslik's deep links (the Android app's SusLink grammar), from other apps, notifications and the bot's inbox:
 ///
 ///     suslik://chats                          the chat list
@@ -83,7 +82,6 @@ public enum DeepLink: Hashable, Sendable {
     case "person": guard let id = single(path) else { return nil }; self = .person(id: id, tab: tab())
     case "notes": guard path.isEmpty else { return nil }; self = .notes
     case "note", "workspace":
-      // feature: notes
       // Not refused for "..", a leading "/" or an absolute path: the server normalises what the bot got wrong and
       // refuses what it must (CONTRACT: workspace documents). Only what cannot be a path at all is refused here.
       guard let p = DeepLink.documentPath(path) else { return nil }

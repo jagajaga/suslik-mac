@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: settings.backups
 /// Settings ▸ Backups, worked out from the server's `BackupSummary` and nothing else (the gateway's docs/API.md
 /// "BackupSummary"; the design's "Revision 3: build spec", whose words these are, the same as the Android app's): the
 /// banner, the status lines, where backups go, Back up now and the backup key. Pure: the page draws what this says,

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: live.session
 /// Which processes' sound is "the call". Core Audio lists every process that has audio (with its bundle id and
 /// whether it is playing now); the call apps' processes that play are tapped, so music elsewhere mostly stays out. A
 /// browser counts (Meet, Teams and Zoom on the web). Every call app or browser playing is tapped together: hearing a

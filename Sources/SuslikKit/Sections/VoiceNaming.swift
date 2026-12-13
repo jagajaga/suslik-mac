@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: meetings.voice_naming_progress
 /// A voice change Meeting Sync works through after a name is picked (or a "not them", two voices joined, a sample split
 /// off): `POST …?async=true` answers 202 with it at once, `GET /api/v1/meetings/v1/voices/tasks/<id>` shows it as it is
 /// now (meeting-sync `voice_tasks.py`; the gateway adds `asked`). Steps in order: saving → learning (N samples) →
@@ -310,7 +309,6 @@ public struct NamingJob: Identifiable, Hashable, Sendable {
   public var person: String? { task?.result?.person ?? task?.voice ?? request.voice ?? request.person }
   public var isMe: Bool { request.name == "me" }
   /// "Someone Else / Unknown" on a meeting's speaker (an empty name): it goes back to an unnamed voice.
-  /// feature: meetings.speaker_change
   public var isUnknown: Bool { if case .nameSpeaker(_, _, let n, _) = request { n.isEmpty } else { false } }
   /// The name it was given: Meeting Sync's once done, else what was picked.
   public var who: String {

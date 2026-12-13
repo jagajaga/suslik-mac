@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: memory.page
 /// The memory import's cap as the owner sets it from the app (GET/PUT /api/v1/memory-import/cap, docs/API.md "The cap"):
 /// on a subscription a share of the weekly limit, on an API key whole dollars a day or a month. A server that cannot
 /// write it answers 501 and the app shows the cap read-only.

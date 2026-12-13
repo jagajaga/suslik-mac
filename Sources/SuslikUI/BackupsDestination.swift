@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: settings.backups
+// feature: settings.backups, settings.backups.destination
 /// Change where backups go (Set up backups when there is no place yet): the one form of the Mac and the iPhone, opened
 /// from Settings ▸ Backups. A choice of three storages, where to make the keys (with a link to that page) and what it
 /// costs, the fields, then Check and save: the signed change `backup.destination` (BackupDestinationFlow, SuslikKit),

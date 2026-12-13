@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: live.meeting
 /// One question asked during a live call or meeting and its answer as it streams in: the Mac's panel and the iPhone's
 /// room show the same card for it (SuslikUI's LiveAnswerCard).
 public struct LiveAnswer: Identifiable, Equatable, Sendable {

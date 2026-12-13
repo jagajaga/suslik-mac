@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chat.cards
 /// An interactive card on a bot reply (API.md "Interactive cards"): buttons, a single choice, a checklist, a short
 /// form or a confirmation. Answered once; then frozen with the answer on every device.
 public struct Card: Codable, Hashable, Sendable, Identifiable {
@@ -275,7 +274,6 @@ public struct FileItem: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: chat.favourites
 /// A starred message (GET /api/v1/favourites).
 public struct Favourite: Codable, Hashable, Sendable, Identifiable {
   public var chatId: Int64

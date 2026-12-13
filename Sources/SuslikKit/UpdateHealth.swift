@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: updates
 /// Whether an app keeps up with its releases. An app that stops updating says nothing by itself (a Mac could sit on one
 /// build for dozens of releases without anyone noticing), so the server judges each signed-in device on what it last
 /// reported (`devices` of GET /api/v1/updates, src/update-health.js) and this app adds what only it knows: what its

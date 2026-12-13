@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: auth.pair
 /// A pairing link: the app link `suslik://pair?server=<https URL>&code=<code>` or the landing link
 /// `https://<host>/pair?code=<code>` that the QR encodes (setup contract §4, §5).
 public struct PairLink: Hashable, Sendable {

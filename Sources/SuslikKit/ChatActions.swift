@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: chats.actions
 /// What PATCH /api/v1/chats/:id changes; nil fields are left as they are.
 public struct ChatPatch: Hashable, Sendable, Codable {
   public var title: String?
@@ -72,7 +71,6 @@ public struct ChatDraft: Codable, Hashable, Sendable {
   }
 }
 
-// feature: chat.drafts
 /// Drafts per chat, kept on this Mac (Application Support/Suslik/drafts.json; nil url keeps them in memory) and the same
 /// on every device through the gateway (DraftSync.swift: the Store hears each edit through [onEdit]).
 @MainActor @Observable
@@ -124,7 +122,6 @@ public final class Drafts {
 
 // MARK: search
 
-// feature: chats.search
 public enum Search {
   /// GET /api/v1/search → {"messages": [message…]}, newest first.
   public static func parse(_ data: Data) throws -> [Message] {
@@ -160,7 +157,6 @@ public enum Search {
   }
 }
 
-// feature: chat.find
 /// ⌘F in a chat: every message that matches, oldest first, and which one is shown (it starts at the newest).
 @MainActor @Observable
 public final class FindModel {
@@ -236,7 +232,6 @@ public extension Merge {
 // MARK: actions
 
 public extension Store {
-  // feature: chat.stream
   /// The chat's newest held messages fetched again, what differs applied.
   /// [catchingUp]: a reply it finds finished is still announced by its event (Store.unannounced).
   func recheck(_ chatId: Int64, catchingUp: Bool = false) async {
@@ -259,14 +254,12 @@ public extension Store {
   func update(_ chatId: Int64, _ patch: ChatPatch) async {
     guard let before = chat(chatId) else { return }
     replace(patch.applied(to: before))
-    // feature: offline.cache
     // Offline it waits (shown done, pending mark) and goes out when the server is back; refused, it is put back.
     if !(await perform(.chatPatch(chatId: chatId, patch: patch))), let now = chat(chatId), now == patch.applied(to: before) { replace(before) }
   }
 
   func rename(_ chatId: Int64, to title: String) async { await update(chatId, ChatPatch(title: title)) }
 
-  // feature: chats.auto_rename
   /// Space in the chat list (owner): a name of only spaces, or several chats at once, means "name it
   /// yourself from the conversation". His own name is dropped (so the server's namer may name it again) and the namer
   /// runs now; the chat event brings the new title. Several chats go together; a refusal is reported once.
@@ -287,7 +280,6 @@ public extension Store {
     return t.isEmpty ? .automatic : .title(t)
   }
   func setMuted(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(muted: on)) }
-  // feature: chats.archive
   func setArchived(_ chatId: Int64, _ on: Bool) async { await update(chatId, ChatPatch(archived: on)) }
 
   /// Mark as Unread (the unread dot until he opens it) or as Read (everything in it read).
@@ -343,7 +335,6 @@ public extension Store {
     return messages[chatId]?.contains(where: { $0.id == messageId }) == true
   }
 
-  // feature: chat.forward
   /// Several messages forwarded in their order (each a copy of its text and files).
   func forward(_ list: [Message], to chatIds: [Int64]) {
     let now = Date().timeIntervalSince1970
@@ -364,7 +355,6 @@ public extension Store {
   }
 
   // MARK: several chats at once
-  // feature: chats.multiselect
 
   /// A change to several selected chats: all shown at once, the server asked for each together, and each one it
   /// refuses put back (the others keep the change).
@@ -389,7 +379,6 @@ public extension Store {
       switch r {
       case .success(let after): apply(.chat(after))
       case .failure(let e) where ActionQueue.outcome(e) == .later:
-        // feature: offline.cache
         // No answer: it waits, shown done, and goes out when the server is back.
         actions.add(.chatPatch(chatId: id, patch: patch))
       case .failure(let e):
@@ -420,7 +409,6 @@ public extension Store {
       for await r in g { out.append(r) }
       return out
     }
-    // feature: offline.cache
     // No answer: read here now, sent when the server is back; only a refusal is put back.
     for (id, e) in results where e.map({ ActionQueue.outcome($0) == .later }) == true {
       if let last = byMessage.first(where: { $0.id == id })?.lastMessage?.id { actions.add(.markRead(chatId: id, messageId: last)) }
@@ -480,7 +468,6 @@ public extension Store {
   }
 }
 
-// feature: chats.multiselect
 /// What several selected chats have in common, for the labels of the actions on them (Mail's rule: Pin pins them all
 /// unless every one is pinned already, and so on).
 public struct ChatSelection: Sendable {

@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: search.universal
 /// One line of the ⌘K palette.
 public enum FindRow: Hashable, Sendable, Identifiable {
   case topHit(FindItem)

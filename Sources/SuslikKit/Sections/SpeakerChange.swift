@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: meetings.speaker_change
 /// "Change…" on a meeting's speaker: who that speaker really is. The picker offers the people found by a search, You,
 /// a new name, and Someone else / unknown; every choice is one `nameSpeaker` request for this speaker of this meeting
 /// (Meeting Sync's POST /v1/recordings/<id>/speakers/<n>/name), which relabels the transcript, the summary's

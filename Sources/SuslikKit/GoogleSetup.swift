@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: connect.google_setup
 /// The guided Google setup (docs/API.md "Google setup", jagajaga/suslik): a new owner makes his own Google OAuth
 /// client, gives it to his server, links his accounts and checks them, without reading docs. Each step opens the exact
 /// Google Cloud page (the server names them, so a page Google moves is fixed on the server), and checks what can be
@@ -309,7 +308,6 @@ public struct GoogleLinkBody: Equatable, Sendable {
   }
 }
 
-// feature: connect.google_setup
 /// What a linked account lets Suslik do, one row each on the Google page, with Add and Remove. Gmail, Calendar,
 /// Contacts and drafts are changed by linking the account again with the new set (Google asks exactly what is sent);
 /// Google Drive has its own sign-in (`google-drive` among the connectors) and its own Remove.

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: meetings
 /// A recording in Meeting Sync's list (GET /api/v1/meetings/v1/recordings), newest first.
 public struct Recording: Hashable, Sendable, Identifiable {
   public struct Place: Hashable, Sendable {
@@ -136,7 +135,6 @@ public enum MeetingLook {
   public static func color(_ emoji: String?, id: String) -> String { colors[accent(emoji, id: id)] }
 }
 
-// feature: people.voices
 /// A voice Meeting Sync knows (GET /v1/voices, /v1/voices/unknown, /v1/voices/:id).
 public struct VoiceInfo: Hashable, Sendable, Identifiable {
   public struct Suggestion: Hashable, Sendable {
@@ -230,7 +228,6 @@ public struct PersonEntry: Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: people
 public enum PeopleBook {
   /// Letter sections as in Contacts: A, B, …, then "#" for names that do not start with a letter.
   public static func sections(_ people: [PersonEntry]) -> [(letter: String, people: [PersonEntry])] {
@@ -249,7 +246,6 @@ public enum PeopleBook {
   }
 
   /// A person page's line under the name: "4 meetings · last Oct 22 · Updated 2 hours ago · 12 sources · Also Mark".
-  /// feature: people.person
   public static func meta(entry: PersonEntry?, dossier: PersonDossier?, aliases: [String]) -> String {
     var parts: [String] = []
     if let e = entry { parts.append(e.subtitle) }
@@ -287,7 +283,6 @@ public enum PeopleBook {
   }
 }
 
-// feature: meetings.map
 /// Meetings on a map (Android MapPlaces): recordings with a place, grouped into places, newest first.
 public enum MapPlaces {
   public struct Point: Hashable, Sendable, Identifiable {

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chats.new_thread
 // "Continue in New Chat" on a message (gateway docs/API.md "New threads: continue in a new chat", src/new-thread.js):
 // that message and what follows it continue in a new chat. The server makes the chat (the source chat's folders, a
 // digest as its first bot message, linked back), adds "→ Continued in …" to the source chat (a normal `message` event)

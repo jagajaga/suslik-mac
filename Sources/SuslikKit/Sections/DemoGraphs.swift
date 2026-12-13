@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: graphs
 /// The demo's Graphs answers, in the gateway's JSON (so the app's parsing is the one the real server meets): a made-up
 /// network of six circles around the demo's people, the meetings of the demo's recordings, a pulse, a health report
 /// with the Telegram import stalled (as it was on 2026-11-11), and one or more issues of every kind, whose fixes work.
@@ -114,7 +113,6 @@ struct DemoGraphs {
 
   // MARK: views
 
-  // feature: graphs.circles.zoom
   /// A world of his as the circles answer has it since 2026-11-19 late (worlds of people,
   /// ranked, with their ties and names): the model's name, the anchor place's raw title, what it is, its lasting key, the chats
   /// folded into it and why, its newest meeting.
@@ -258,7 +256,6 @@ struct DemoGraphs {
     }
   }
 
-  // feature: graphs.circles.names
   /// PUT …/graphs/circles/<key>/name {name}: his name sticks; null or "" gives back the generated one.
   mutating func renameCircle(_ key: String, name raw: String?) throws -> [String: Any] {
     guard let w = Self.worlds.first(where: { $0.key == key }) else { throw GatewayError(status: 404, message: "No such circle") }

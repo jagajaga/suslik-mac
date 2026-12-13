@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: memory.page
 /// The Memory page and its sidebar badge, from the three answers it gathers: the memory import
 /// (GET /api/v1/memory-import), the connections' history and missing keys (GET /api/v1/connect) and each source's
 /// freshness in the graph (GET /api/v1/graphs/health). Any of them may be missing (an older server, an account that is

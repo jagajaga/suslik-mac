@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: connect.google_setup
 /// The demo's Google setup (docs/API.md "Google setup"): the server's answer computed from the demo's state as the
 /// gateway computes it, the redirect check and the live check without Google, and "Link account" answered by itself a
 /// few looks after the consent page opened (the demo has no Google account to approve with).

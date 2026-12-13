@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chats.folders.tidy
 // Tidy up (gateway docs/API.md "Tidy up: similar chats", src/tidy.js): chats in a folder about one matter ("These 4
 // chats are all about the Golvik trip"), combined into one chat when the owner says so. The server works out the groups
 // in the background and words everything shown (headlines, reasons, what holds a chat back, the questions to confirm,
@@ -62,7 +61,6 @@ public struct TidyGroup: Codable, Hashable, Sendable, Identifiable {
   public var reason: String = ""
   public var score: Double = 0
   public var chats: [TidyChat] = []
-  // feature: chats.folders.tidy.background
   /// Its newest combine while it runs, for a while after it is done ("Combined into …", the group shown as it was when
   /// Combine was pressed) and once it failed (the group as it is now, with why and Retry); nil when none.
   public var job: TidyJob?
@@ -97,7 +95,6 @@ public struct TidyGroup: Codable, Hashable, Sendable, Identifiable {
   public func picked(_ checked: Set<Int64>) -> [TidyChat] { chats.filter { checked.contains($0.id) && $0.selectable } }
 }
 
-// feature: chats.folders.tidy.background
 /// One group's combine on the server (`tidy_jobs`): queued, running its steps (the digests, the automations, the
 /// originals archived), done (Undo with `combine`) or failed (nothing lost; Retry). `text` is the server's line for it.
 public struct TidyJob: Codable, Hashable, Sendable, Identifiable {
@@ -256,7 +253,6 @@ public struct TidyView: Codable, Hashable, Sendable {
   public var recent: [TidyCombine] = []
   public var computedAt: TimeInterval = 0
   public var computing = false
-  // feature: chats.folders.tidy.background
   /// Every combine the sheet shows: under way, failed, or done a moment ago.
   public var jobs: [TidyJob] = []
   /// What the indicator says while the sheet is closed; nil when nothing.
@@ -299,7 +295,6 @@ public struct TidyView: Codable, Hashable, Sendable {
   public static func decode(_ data: Data) -> TidyView? { try? JSONDecoder().decode(TidyView.self, from: data) }
 }
 
-// feature: chats.tidy.hint
 /// "This looks like “Golvik hotel” from 2 days ago. Continue there?" on a new chat whose first message matches a
 /// recent one (Chat.continueHint).
 public struct ContinueHint: Codable, Hashable, Sendable {
@@ -386,7 +381,6 @@ public struct TidyCombineRequest: Sendable, Equatable {
   }
 }
 
-// feature: chats.folders.tidy.combine_all
 /// POST /api/v1/tidy/combine-all: every group listed that waits for him, each with its ticks (a group with fewer than two
 /// ticked is left out), the folder, what he agreed to (for all of them) and one key per tap.
 public struct TidyCombineAllRequest: Sendable, Equatable {
@@ -451,7 +445,6 @@ public struct TidyCombineResult: Sendable, Equatable {
   public init(combine: TidyCombine, chat: Chat) { self.combine = combine; self.chat = chat }
 }
 
-// feature: chats.folders.tidy.background
 /// A combine (or a Retry) answered: the job and the view at once (`background`), or, from an older server that waited
 /// until it was done, the combine and its new chat.
 public struct TidyStart: Sendable, Equatable {
@@ -472,7 +465,6 @@ public struct TidyStart: Sendable, Equatable {
   }
 }
 
-// feature: chats.folders.tidy.combine_all
 /// Combine all answered: one job per group, the groups skipped (decided meanwhile on another device), the view.
 public struct TidyAllStart: Sendable, Equatable {
   public struct Skipped: Codable, Sendable, Equatable {
@@ -582,7 +574,6 @@ public enum TidyOutcome: Sendable, Equatable {
   case failed(String)
 }
 
-// feature: chats.folders.tidy.background
 /// When to ask GET /api/v1/tidy again: while a combine is under way, every 3 s if the live connection is down (its
 /// events are how progress comes), every 15 s as a safety net while it is up; never when nothing runs.
 public enum TidyPoll {
@@ -668,7 +659,6 @@ extension Store {
     return tidy.recent.filter { here.contains($0.chatId) || !anywhere.contains($0.chatId) }
   }
 
-  // feature: chats.folders.tidy.background
   /// What the small indicator says while the sheet is closed; a "done" with nothing else goes after a few seconds.
   public var tidyActivity: TidyActivity? {
     guard let a = tidy.activity, !a.text.isEmpty else { return nil }
@@ -773,7 +763,6 @@ extension Store {
     }
   }
 
-  // feature: chats.folders.tidy.combine_all
   /// Combine all: every group of [groups] that waits for him, each with its ticks ([checked], else the server's), one
   /// job each; one question for everything to confirm (409). An older server without it: one group after another.
   public func combineAll(_ groups: [TidyGroup], checked: [Int64: Set<Int64>], folderId: Int64?, confirmed: Set<String>) async -> TidyOutcome {

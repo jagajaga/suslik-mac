@@ -56,6 +56,7 @@ struct ChatsActionItem: Identifiable {
     ]
   }
 
+  // feature: chats.merge
   static func merge(_ sel: ChatSelection) -> ChatsActionItem {
     ChatsActionItem(kind: .merge, title: String(localized: "New Chat About These"), icon: "bubble.left.and.text.bubble.right",
                     enabled: sel.canMerge, help: sel.canMerge ? String(localized: "A new chat that has read these chats")

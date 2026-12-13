@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import Observation
 
-// feature: meetings.upload
 /// One answer of the meetings proxy's resumable uploads (tus 1.0.0): its status and headers (names lowercased).
 public struct UploadReply: Sendable, Equatable {
   public var status: Int

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chats.folders.suggestions.multiselect
 // Several rows of the Suggestions page selected together (⌘-click, ⇧-click, ⌘A) and decided at once, as Mail acts on
 // several messages: Accept All, Move to Folder, New Folder with These, Dismiss, and a drag onto a folder.
 

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: search.universal
 /// Universal search (`GET /api/v1/find`, docs/API.md "Find (universal search)" in suslik-gateway): people, folders,
 /// chats, meetings, files, notes, inbox items, messages and the app's own actions, grouped, with a top hit.
 

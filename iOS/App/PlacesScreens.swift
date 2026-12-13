@@ -492,7 +492,7 @@ struct InboxScreen: View {
   }
 }
 
-// feature: chat.favourites
+// feature: chat.favourites, chats.sync.pins_favourites
 // iOS only: the iPhone's Favourites list (the Mac's is a place in its sidebar with its AppKit rows).
 struct FavouritesScreen: View {
   @Bindable var store: Store

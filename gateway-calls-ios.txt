@@ -1,0 +1,141 @@
+# The gateway routes the iPhone app (iOS/App and what it opens) calls, as features.yml names them (METHOD /path, :name for a parameter; the meetings
+# service behind the gateway's proxy is /api/v1/meetings/<its path>). scripts/check-features.sh checks it against the
+# registry: each is a gateway route; none belongs only to features missing here; every feature done here calls one.
+# Add the route when the app starts calling it, remove it when it stops. The comment says where.
+POST /api/v1/auth/login                              # PhoneApp.swift:109 (Sources/SuslikKit/Gateway.swift:417)
+POST /api/v1/auth/logout                             # PhoneApp.swift:135, PhoneApp.swift:163 (Sources/SuslikKit/GatewayAccount.swift:4)
+GET /api/v1/background                               # PhoneApp.swift:96 store.start -> Store.catchUp -> Store.swift:532 (Sources/SuslikKit/Gateway.swift:496)
+GET /api/v1/chats                                    # PhoneApp.swift:96 store.start -> Store.refresh -> Store.swift:226
+POST /api/v1/chats                                   # ChatsScreen.swift:188 store.newChat -> Store.swift:640
+DELETE /api/v1/chats/:id                             # ChatsScreen.swift:160 store.deleteChat -> ChatActions.swift:311
+PATCH /api/v1/chats/:id                              # ChatsScreen.swift:45/48/52/152 (setUnread/setMuted/setArchived/rename) -> ActionQueue.swift:65; ChatsScreen.swift:153 autoRename -> ChatActions.swift:277
+POST /api/v1/chats/:id/avatar/regenerate             # ChatsScreen.swift:153 store.autoRename -> ChatActions.swift:278 retitleChat (Sources/SuslikKit/GatewayAccount.swift:60)
+GET /api/v1/chats/:id/background                     # ChatScreen.swift:98 store.open -> Store.swift:519/538
+POST /api/v1/chats/:id/cards/:cardId/answer          # ChatScreen.swift:324 -> CardView (CardView.swift:297) -> Store.swift:995
+POST /api/v1/chats/:id/continue                      # ChatScreen.swift:363 store.startNewThread -> NewThread.swift:178
+POST /api/v1/chats/:id/continue/automations          # ChatScreen.swift:70 -> ChatTidyBars -> NewThreadBars (NewThreadViews.swift:81) -> NewThread.swift:205
+GET /api/v1/chats/:id/messages                       # ChatScreen.swift:98 store.open, ChatScreen.swift:42 loadOlder; Store.catchUp (Store.swift:371)
+POST /api/v1/chats/:id/messages                      # ChatScreen.swift:253 store.send -> outbox Store.swift:975
+POST /api/v1/chats/:id/read                          # ChatScreen.swift:98 store.open(markRead) -> Store.markRead -> ActionQueue.swift:66
+GET /api/v1/connect                                  # SettingsScreen.swift:74 backend.connections(); SettingsScreen.swift:81 -> ConnectionsSettings; MemoryScreen.swift:76 -> MemoryImportFeed.follow
+DELETE /api/v1/connect/:id/login                     # SettingsScreen.swift:81 -> ConnectionsSettings -> BotConnectSheet/GoogleSetupSheet/HistoryImportSheet -> Connections.swift:734
+GET /api/v1/connect/:id/login                        # SettingsScreen.swift:81 -> ConnectionsSettings -> ConnectionsModel.follow (Connections.swift:701)
+POST /api/v1/connect/:id/login                       # SettingsScreen.swift:81 -> ConnectionsSettings (ConnectionsSettings.swift:229, GoogleSetupSheet, HistoryImportSheet); MemoryScreen.swift:60 -> MemorySources -> HistoryImportSheet
+PUT /api/v1/connect/:id/module                       # SettingsScreen.swift:81 -> ConnectionsSettings (ConnectionsSettings.swift:231)
+POST /api/v1/connect/:id/restart                     # SettingsScreen.swift:81 -> ConnectionsSettings -> MoreConnectorSheet (ConnectionsMore.swift:540)
+GET /api/v1/connect/backup/copies/:id                # SettingsScreen.swift:81 -> ConnectionsSettings -> AddonDetails (ConnectionsMore.swift:467) -> CopySetup.load
+PUT /api/v1/connect/backup/copies/:id                # SettingsScreen.swift:81 -> ConnectionsSettings -> Addons (ConnectionsAddons.swift:181) -> CopySetup.resume
+POST /api/v1/connect/backup/copies/:id/now           # SettingsScreen.swift:81 -> ConnectionsSettings -> AddonDetails -> CopySetupPart (ConnectionsAddons.swift:406)
+DELETE /api/v1/connect/backup/copies/:id/signin      # SettingsScreen.swift:81 -> ConnectionsSettings -> AddonDetails -> CopySetupPart (ConnectionsAddons.swift:402)
+POST /api/v1/connect/backup/copies/:id/signin        # SettingsScreen.swift:81 -> ConnectionsSettings -> AddonDetails -> CopySetupPart -> CopySetup.signIn
+POST /api/v1/connect/backup/copies/:id/signin/input  # SettingsScreen.swift:81 -> ConnectionsSettings -> AddonDetails -> CopySetupPart -> CopySetup.send
+POST /api/v1/connect/backup/now                      # SettingsScreen.swift:90 -> BackupsSettings (BackupsSettings.swift:242)
+POST /api/v1/connect/custom                          # SettingsScreen.swift:81 -> ConnectionsSettings -> MoreSheet (ConnectionsMore.swift:942)
+DELETE /api/v1/connect/custom/:id                    # SettingsScreen.swift:81 -> ConnectionsSettings -> ConnectionsMore.swift:261
+GET /api/v1/connect/ext/:id  # SuslikKit/Extensions.swift:504 <- ConnectExtensions.swift:305, :335 (ExtensionSheetModel)
+PUT /api/v1/connect/ext/:id  # SuslikKit/Extensions.swift:509 <- ConnectExtensions.swift:344, :351, :358; SuslikKit/ConnectMore.swift:408 (setConnectorSwitch) <- ConnectMore.swift:598 <- SuslikUI/ConnectionsMore.swift:491
+DELETE /api/v1/connect/ext/:id/accounts/:label  # SuslikKit/Extensions.swift:545 <- ConnectExtensions.swift:364
+POST /api/v1/connect/ext/:id/run/:run  # SuslikKit/Extensions.swift:550 <- ConnectExtensions.swift:372
+DELETE /api/v1/connect/ext/:id/signin  # SuslikKit/Extensions.swift:528 <- ConnectExtensions.swift:334
+POST /api/v1/connect/ext/:id/signin  # SuslikKit/Extensions.swift:518 <- ConnectExtensions.swift:314, :415, :432
+POST /api/v1/connect/ext/:id/signin/input  # SuslikKit/Extensions.swift:533 <- ConnectExtensions.swift:326
+POST /api/v1/connect/ext/:id/signin/setup/:check  # SuslikKit/Extensions.swift:539 <- ConnectExtensions.swift:398
+POST /api/v1/connect/google/check                    # SettingsScreen.swift:81 -> ConnectionsSettings -> GoogleSetupSheet (ConnectionsSettings.swift:132); PhoneApp.swift:192/PhoneRoot.swift:152 GoogleSetupRouter
+POST /api/v1/connect/google/code                     # SettingsScreen.swift:81 -> ConnectionsSettings -> GoogleSetupSheet -> GoogleSetupFlow.linkHere
+POST /api/v1/connect/google/redirects                # SettingsScreen.swift:81 -> ConnectionsSettings -> GoogleSetupSheet
+GET /api/v1/connect/google/setup                     # SettingsScreen.swift:81 -> ConnectionsSettings -> GoogleSetupSheet
+DELETE /api/v1/connect/more/:id                      # SettingsScreen.swift:81 -> ConnectionsSettings -> MoreConnectorRow/MoreConnectorSheet (ConnectionsMore.swift:174, :535)
+POST /api/v1/connect/more/:id                        # SettingsScreen.swift:81 -> ConnectionsSettings -> MoreConnectorSheet (ConnectionsMore.swift:724)
+PUT /api/v1/connect/more/:id                         # SettingsScreen.swift:81 -> ConnectionsSettings (ConnectionsMore.swift:684, :502); MemoryScreen.swift:60 -> MemorySources (MemoryParts.swift:162)
+POST /api/v1/connect/more/:id/oauth                  # SettingsScreen.swift:81 -> ConnectionsSettings -> MoreConnectorSheet (ConnectionsMore.swift:609) / GoogleSetupSheet
+POST /api/v1/connect/more/:id/token                  # SettingsScreen.swift:81 -> ConnectionsSettings -> MoreConnectorSheet (ConnectionsMore.swift:724)
+POST /api/v1/connect/proposals                       # SettingsScreen.swift:90 -> BackupsSettings (model.addCopy) -> Backups.swift:49
+DELETE /api/v1/connect/proposals/:id                 # SettingsScreen.swift:81 -> ConnectionsSettings -> ConnectorApprovalSheet (ConnectionsMore.swift:70)
+GET /api/v1/connect/proposals/:id                    # SettingsScreen.swift:81 -> ConnectionsSettings -> ConnectorApprovalSheet (ConnectionsMore.swift:70)
+POST /api/v1/connect/telegram/password               # SettingsScreen.swift:81 -> ConnectionsSettings -> HistoryImportEntry (ConnectionsSettings.swift:88) -> HistoryImportSheet; MemoryScreen.swift:60 -> MemorySources (MemoryParts.swift:152)
+POST /api/v1/connect/whatsapp/phone                  # SettingsScreen.swift:81 -> ConnectionsSettings (ConnectionsSettings.swift:526, :577)
+POST /api/v1/connect/whatsapp/token                  # SettingsScreen.swift:81 -> ConnectionsSettings -> HistoryImportSheet (ConnectionsSettings.swift:487); MemoryScreen.swift:60 -> MemorySources -> HistoryImportSheet
+GET /api/v1/devices                                  # SettingsScreen.swift:261 (DevicesScreen)
+DELETE /api/v1/devices/:id                           # SettingsScreen.swift:244 (DevicesScreen)
+POST /api/v1/discussions                             # PeopleScreen.swift:362 store.chatAbout -> Store.swift:624
+DELETE /api/v1/drafts/:chatId                        # ChatScreen.swift:114/251 store.drafts edits -> Store.draftEdited -> DraftSync.swift:247
+PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 store.drafts.set -> Store.draftEdited -> DraftSync.swift:248; MemoryScreen.swift:98
+GET /api/v1/events                                   # PhoneApp.swift:96 store.start -> Store.runEvents (Store.swift:306)
+GET /api/v1/favourites                               # PlacesScreens.swift:378 store.loadFavourites; Store.catchUp
+GET /api/v1/files                                    # PlacesScreens.swift:19/53 FilesModel.reload -> Store.swift:1169
+GET /api/v1/files/:id                                # ChatScreen.swift:567 FileCache.url (FileCache.swift:42); PlacesScreens.swift:15 QuickLookRequests
+GET /api/v1/folders                                  # PhoneApp.swift:96 store.start -> Store.refresh (Store.swift:216)
+GET /api/v1/graphs                                   # GraphsScreen.swift:138
+POST /api/v1/graphs/facts/:uuid/:action              # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
+GET /api/v1/graphs/health                            # MemoryScreen.swift:111, MemoryScreen.swift:155
+GET /api/v1/graphs/issues                            # MemoryScreen.swift:114; MemoryScreen.swift:174 -> MemoryReviewView (MemoryReview.swift:41)
+GET /api/v1/graphs/network                           # GraphsScreen.swift:140
+GET /api/v1/graphs/pulse                             # GraphsScreen.swift:141
+GET /api/v1/inbox                                    # PlacesScreens.swift:350 (InboxScreen)
+POST /api/v1/inbox/:id/dismiss                       # PlacesScreens.swift:333 (InboxScreen)
+POST /api/v1/inbox/:id/read                          # PlacesScreens.swift:330 (InboxScreen)
+GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport (Sources/SuslikKit/Live/LiveClient.swift:28)
+GET /api/v1/meetings/v1/people                       # PlacesScreens.swift:323 SpeakerChangePicker search -> SectionsBackend.swift:140 searchPeople
+GET /api/v1/meetings/v1/people/:pid                  # PeopleScreen.swift:314
+POST /api/v1/meetings/v1/people/:pid/different       # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
+POST /api/v1/meetings/v1/people/:pid/not-person      # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
+POST /api/v1/meetings/v1/people/:pid/rename          # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
+POST /api/v1/meetings/v1/people/:pid/same            # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
+GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186
+GET /api/v1/meetings/v1/recordings/:job_id/audio     # PlacesScreens.swift:386 SpeakerSample -> SectionsBackend.swift:82 recordingAudio
+GET /api/v1/meetings/v1/recordings/:job_id/detail    # PlacesScreens.swift:244, :298, PeopleScreen.swift:353; ChatScreen.swift:567 FileCache (transcript files)
+POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # PlacesScreens.swift:397 nameSpeaker (Change…) -> SectionsBackend.swift:94
+POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:89
+HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
+PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106
+GET /api/v1/meetings/v1/voices                       # PeopleScreen.swift:67 backend.people() -> SectionsBackend.swift:134
+GET /api/v1/meetings/v1/voices/tasks/:tid            # PlacesScreens.swift:397 nameSpeaker waits for the task -> SectionsBackend.swift:108
+GET /api/v1/memory-import                            # MemoryScreen.swift:76 feed.follow, MemoryScreen.swift:80 feed.watch (MemoryImportView.swift:497, :526)
+GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529
+PUT /api/v1/memory-import/cap                        # MemoryScreen.swift:92, MemoryScreen.swift:145
+GET /api/v1/memory/sources                           # MemoryScreen.swift:115; MemoryScreen.swift:76 feed.follow -> MemorySourceCache.refresh
+GET /api/v1/memory/sources/:id                       # MemorySourceScreen.swift:37; MemorySourceScreen.swift:89 e.reload
+PUT /api/v1/memory/sources/:id                       # MemorySourceScreen.swift:96 e.set -> MemorySources.swift:587 (no queue on the phone)
+POST /api/v1/memory/sources/:id/:action              # MemorySourceScreen.swift:70 e.fix, :114 e.act -> MemorySources.swift:620
+GET /api/v1/notes                                    # NotesScreen.swift:66, NotesScreen.swift:109
+GET /api/v1/notes/daily                              # NotesScreen.swift:67
+GET /api/v1/notes/note                               # NotesScreen.swift:72, NotesScreen.swift:215
+GET /api/v1/notes/person/:id                         # PeopleScreen.swift:344
+GET /api/v1/notes/search                             # NotesScreen.swift:50
+GET /api/v1/notes/workspace                          # PhoneApp.swift:195/212 suslik://workspace link -> WorkspaceFiles.localCopy (WorkspaceFiles.swift:117); NotesScreen.swift:215
+GET /api/v1/notes/workspace/file                     # PhoneApp.swift:212 WorkspaceFiles.localCopy -> WorkspaceFiles.swift:118 -> :19
+GET /api/v1/organiser                                # PhoneApp.swift:96 store.start -> Store.refresh -> Organiser.swift:317
+POST /api/v1/organiser/approve                       # ChatsScreen.swift:135 -> OrganiserReview (OrganiserViews.swift:188); ChatsScreen.swift:70 -> OrganiserEntry (OrganiserViews.swift:41)
+DELETE /api/v1/organiser/keep/:chatId                # ChatsScreen.swift:57 store.setKeepVisible
+PUT /api/v1/organiser/keep/:chatId                   # ChatsScreen.swift:57 store.setKeepVisible
+PUT /api/v1/organiser/level                          # SettingsScreen.swift:95 -> AutoArchiveLevelSection (OrganiserViews.swift:292)
+POST /api/v1/organiser/tidy                          # ChatsScreen.swift:179 store.tidyChatsNow
+POST /api/v1/organiser/undo                          # ChatsScreen.swift:70 -> OrganiserEntry (OrganiserViews.swift:32); ChatsScreen.swift:140 -> TidyNowUndoNotice (OrganiserViews.swift:270)
+POST /api/v1/pair                                    # PhoneApp.swift:122 (PairConfirmSheet PhoneApp.swift:242)
+GET /api/v1/people/:pid/dossier                      # PeopleScreen.swift:325
+POST /api/v1/people/:pid/dossier/exclude             # PeopleScreen.swift:379
+POST /api/v1/people/:pid/dossier/reject              # PeopleScreen.swift:374
+PUT /api/v1/pins/:chatId                             # ChatsScreen.swift:42 store.setPinned -> PinsSync.swift:118
+GET /api/v1/push                                     # PhonePush.swift:75 (Sources/SuslikKit/GatewayAccount.swift:36)
+PUT /api/v1/push/apns                                # PhonePush.swift:107 (Sources/SuslikKit/GatewayAccount.swift:39)
+GET /api/v1/search                                   # PeopleScreen.swift:342 personChats -> SectionsBackend.swift:175 -> :166
+GET /api/v1/secrets                                  # SettingsScreen.swift:70; SettingsScreen.swift:88 -> SecretsSettings (Secrets.swift:760)
+POST /api/v1/secrets/changes                         # SettingsScreen.swift:88 -> SecretsSettings; SettingsScreen.swift:81/90 -> Connections/Backups signed changes (ConnectorChanges -> SecretsModel)
+GET /api/v1/secrets/changes/:id                      # SettingsScreen.swift:88 -> SecretsSettings (and the signed changes above)
+GET /api/v1/secrets/payments                         # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
+GET /api/v1/secrets/selfadmin                        # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
+GET /api/v1/secrets/selfadmin/:id/:x                 # SettingsScreen.swift:88 -> SecretsSettings -> DiffSheet/ShotSheet (SecretsSettings.swift:502, :503)
+GET /api/v1/tidy                                     # PhoneApp.swift:96 store.start -> Store.refresh/runTidyPoll -> Tidy.swift:734
+POST /api/v1/tidy/combine-all                        # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:300)
+POST /api/v1/tidy/combines/:id/undo                  # ChatsScreen.swift:143 -> TidySheet; ChatScreen.swift:70 -> ChatTidyBars (tidyUndo, TidyViews.swift:360)
+POST /api/v1/tidy/groups/:id/combine                 # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:285)
+POST /api/v1/tidy/groups/:id/dismiss                 # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:229)
+POST /api/v1/tidy/hints/:chatId/continue             # ChatScreen.swift:70 -> ChatTidyBars -> ContinueHintBar (TidyViews.swift:453)
+POST /api/v1/tidy/hints/:chatId/dismiss              # ChatScreen.swift:70 -> ChatTidyBars -> ContinueHintBar (TidyViews.swift:448)
+POST /api/v1/tidy/jobs/:id/dismiss                   # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:265)
+POST /api/v1/tidy/jobs/:id/retry                     # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:304)
+GET /api/v1/updates                                  # SettingsScreen.swift:98 -> UpdatesSettings (UpdatesSettings.swift:108)
+PUT /api/v1/updates/channel                          # SettingsScreen.swift:98 -> UpdatesSettings -> UpdateChannelRow (UpdatesSettings.swift:409)
+POST /api/v1/updates/local/:id                       # SettingsScreen.swift:98 -> UpdatesSettings -> LocalChangesRows (UpdatesSettings.swift:578)
+POST /api/v1/uploads                                 # ChatScreen.swift:253 store.send(files:) -> Store.swift:894
+PATCH /api/v1/uploads/:id                            # ChatScreen.swift:253 store.send(files:) -> Store.swift:894

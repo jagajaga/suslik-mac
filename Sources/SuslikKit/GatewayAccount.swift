@@ -32,7 +32,6 @@ extension GatewayClient {
     return try await call(try request("api/v1/tts", method: "POST", json: body), limit: timeouts.transfer)
   }
 
-  // feature: notify.push
   public func pushStatus() async throws -> PushStatus { try decode(PushStatus.self, try await call(try request("api/v1/push"))) }
 
   public func registerApplePush(token: String) async throws {
@@ -64,30 +63,25 @@ extension GatewayClient {
     _ = try await call(try request("api/v1/chats/\(chatId)/avatar/emoji", method: "POST", json: [String: Any]()))
   }
 
-  // feature: updates
   public func updates() async throws -> UpdatesInfo? {
     try await UpdatesInfo.read { try await call(try request("api/v1/updates")) }
   }
 
-  // feature: updates
   public func localChange(id: String, action: UpdatesInfo.Local.Action) async throws {
     var safe = CharacterSet.urlPathAllowed; safe.remove("/")
     let path = id.addingPercentEncoding(withAllowedCharacters: safe) ?? id
     _ = try await call(try request("api/v1/updates/local/\(path)", method: "POST", json: ["action": action.rawValue]))
   }
 
-  // feature: updates
   public func setUpdateChannel(_ channel: UpdatesInfo.Channel) async throws -> UpdatesInfo.Channel {
     try UpdatesInfo.Channel.parse(try await call(try request("api/v1/updates/channel", method: "PUT", json: channel.body)))
   }
 
-  // feature: memory.page
   public func memoryImport() async throws -> MemoryImport? {
     do { return try MemoryImport.parse(try await call(try request("api/v1/memory-import"))) }
     catch let e as GatewayError where e.status == 404 || e.status == 501 { return nil }
   }
 
-  // feature: memory.page
   public func memoryImportCap() async throws -> MemoryCap? {
     do { return try MemoryCap.parse(try await call(try request("api/v1/memory-import/cap"))) }
     catch let e as GatewayError where [403, 404, 501].contains(e.status) { return nil }

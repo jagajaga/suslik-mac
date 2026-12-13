@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import Observation
 
-// feature: settings.backups
 /// Settings ▸ Backups ▸ Change where backups go (or Set up backups): the three kinds of storage the form offers, the
 /// rules its fields keep before anything is sent (the server checks them again), and the signed change
 /// `backup.destination`. The secret key goes beside the signed payload, which holds only its SHA-256, as a connector's

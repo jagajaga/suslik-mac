@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: notes
 /// A workspace document's file, downloaded through the gateway (GET /api/v1/notes/workspace/file) into the app's file
 /// cache: Caches/Suslik/files/workspace-<hash of path, time and size>/<name>. A changed file is fetched again, the same
 /// one is not. The Mac's document page (its preview, Show in Finder, Open in…) and the iPhone's Quick Look use it.
@@ -29,7 +28,6 @@ public enum WorkspaceFiles {
   }
 }
 
-// feature: notes
 /// A CSV or TSV document as a table (the bot keeps logs and exports so: "supplier-calls.csv"). The first row is the
 /// header; quoted fields may hold the separator, quotes ("") and line breaks; short rows are padded, long ones cut to the
 /// header's width.

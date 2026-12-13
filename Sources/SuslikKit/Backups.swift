@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: settings.backups
 /// Settings ▸ Backups' data: the server's `BackupSummary` (GET /api/v1/connect) and Back up now. What the page says is
 /// `page` (BackupPage), worked out from the summary alone.
 @MainActor @Observable

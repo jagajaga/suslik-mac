@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: live.session
 /// Calls this Mac still has to hand over: their journals (LiveJournal) outlived the run that made them (the app quit or
 /// crashed mid-call, or Stop came while the gateway was away and the app was closed before it came back, or the
 /// gateway's save failed). Each is resumed on its session, given what the gateway lacks and ended, one client each,

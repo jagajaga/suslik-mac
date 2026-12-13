@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: connect.list
 /// "Import my history": one choice of the sources whose chats go into Suslik's memory (Telegram, WhatsApp), offered in
 /// Settings ▸ Connections, at the end of the first run and in the memory import's section. Signing a source in is the
 /// opt-in: the server starts its first import at once and says so in the inbox when it is done, so there is no "start

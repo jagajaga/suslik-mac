@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chat.background_work
 /// Work the bot runs in the background for a chat: a sub-agent it started ("it's running, I'll send the file"), as the
 /// gateway reports it (API.md "Background work"). Only items without a parent are shown: their status, step and steps
 /// already include their helpers'.
