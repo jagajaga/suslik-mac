@@ -66,7 +66,7 @@ POST /api/v1/connect/whatsapp/phone                           # Sources/SuslikKi
 POST /api/v1/connect/whatsapp/token                           # Sources/SuslikKit/Connections.swift:491 <- HistoryImport.swift:309
 GET /api/v1/devices                                           # Sources/SuslikKit/GatewayAccount.swift:6 <- Sources/Suslik/SettingsView.swift:478
 DELETE /api/v1/devices/:id                                    # Sources/SuslikKit/GatewayAccount.swift:8 <- Sources/Suslik/SettingsView.swift:483
-POST /api/v1/devices/diagnostics                              # Sources/SuslikKit/GatewayAccount.swift:45 <- Sources/Suslik/SystemServices.swift:214, :225
+POST /api/v1/devices/diagnostics                              # Sources/SuslikKit/GatewayAccount.swift:45 <- Sources/Suslik/SystemServices.swift (DiagnosticsReporter) -> DiagnosticsSender (Account.swift)
 POST /api/v1/discussions                                      # Sources/SuslikKit/Sections/SectionsBackend.swift:86 <- Sources/Suslik/Sections/SectionsModel.swift:350, Store.swift:624
 DELETE /api/v1/drafts/:chatId                                 # Sources/SuslikKit/Gateway.swift:724 <- DraftSync.swift:247 (pushDraft)
 PUT /api/v1/drafts/:chatId                                    # Sources/SuslikKit/Gateway.swift:720 <- DraftSync.swift:248 (pushDraft)
@@ -153,9 +153,9 @@ PUT /api/v1/organiser/level                                   # Sources/SuslikKi
 POST /api/v1/organiser/tidy                                   # Sources/SuslikKit/Organiser.swift:242 <- Organiser.swift:415 <- Sources/Suslik/RootView.swift:542
 POST /api/v1/organiser/undo                                   # Sources/SuslikKit/Organiser.swift:233, Organiser.swift:246 <- Organiser.swift:384, :440 <- Sources/SuslikUI/OrganiserViews.swift:32, :270
 POST /api/v1/pair                                             # Sources/SuslikKit/Setup/Pairing.swift:64 <- Pairing.swift:47 <- Sources/Suslik/SuslikApp.swift:72
-POST /api/v1/pair/codes                                       # Sources/SuslikKit/Setup/Pairing.swift:71 <- Sources/Suslik/SettingsView.swift:445, Sources/Suslik/Setup/SetupDoneView.swift:33
-GET /api/v1/passkeys                                          # Sources/SuslikKit/GatewayAccount.swift:10 <- Sources/Suslik/SettingsView.swift:251
-DELETE /api/v1/passkeys/:id                                   # Sources/SuslikKit/GatewayAccount.swift:14 <- Sources/Suslik/SettingsView.swift:256
+POST /api/v1/pair/codes                                       # Sources/SuslikKit/Setup/Pairing.swift:71 <- Sources/SuslikUI/SettingsSections.swift (DevicesSections), Sources/Suslik/Setup/SetupDoneView.swift:33
+GET /api/v1/passkeys                                          # Sources/SuslikKit/GatewayAccount.swift:10 <- Sources/SuslikUI/SettingsSections.swift (PasskeysSection)
+DELETE /api/v1/passkeys/:id                                   # Sources/SuslikKit/GatewayAccount.swift:14 <- Sources/SuslikUI/SettingsSections.swift (PasskeysSection)
 GET /api/v1/people/:pid/dossier                               # Sources/SuslikKit/Sections/SectionsBackend.swift:155, Gateway.swift:745 <- Sources/Suslik/Sections/PeopleView.swift:393, :409, Sources/Suslik/InspectorView.swift:117
 POST /api/v1/people/:pid/dossier/exclude                      # Sources/SuslikKit/Sections/SectionsBackend.swift:161 <- Sources/Suslik/Sections/PeopleView.swift:451
 POST /api/v1/people/:pid/dossier/reject                       # Sources/SuslikKit/Sections/SectionsBackend.swift:158 <- Sources/Suslik/Sections/PeopleView.swift:446
@@ -167,8 +167,8 @@ GET /api/v1/secrets/changes/:id                               # Sources/SuslikKi
 GET /api/v1/secrets/payments                                  # Sources/SuslikKit/Secrets.swift:585 <- Secrets.swift:769, :776
 GET /api/v1/secrets/selfadmin                                 # Sources/SuslikKit/Secrets.swift:586 <- Secrets.swift:770, :777
 GET /api/v1/secrets/selfadmin/:id/:x                          # Sources/SuslikKit/Secrets.swift:590 (diff), Secrets.swift:595 (shot) <- Sources/SuslikUI/SecretsSettings.swift:739, :790
-GET /api/v1/settings                                          # Sources/SuslikKit/GatewayAccount.swift:17 <- Sources/Suslik/SettingsView.swift:316
-PATCH /api/v1/settings                                        # Sources/SuslikKit/GatewayAccount.swift:20 <- Sources/Suslik/SettingsView.swift:328
+GET /api/v1/settings                                          # Sources/SuslikKit/GatewayAccount.swift:17 <- Sources/SuslikUI/SettingsSections.swift (TelegramMirrorSection)
+PATCH /api/v1/settings                                        # Sources/SuslikKit/GatewayAccount.swift:20 <- Sources/SuslikUI/SettingsSections.swift (TelegramMirrorSection)
 GET /api/v1/skills/:name                                      # Sources/SuslikKit/Sections/SectionsBackend.swift:219 <- Sources/Suslik/Sections/SkillView.swift:50
 GET /api/v1/tidy                                              # Sources/SuslikKit/Gateway.swift:555 <- Tidy.swift:734 (Store.refresh, runTidyPoll)
 POST /api/v1/tidy/combine-all                                 # Sources/SuslikKit/Tidy.swift:433, Gateway.swift:574 <- Tidy.swift:787 <- Sources/SuslikUI/TidyViews.swift:300

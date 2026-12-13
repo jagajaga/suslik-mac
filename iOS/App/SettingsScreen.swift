@@ -105,7 +105,7 @@ struct SettingsScreen: View {
         SecretsSettings(backend: store.backend).id(store.session.token)
       case .backups:
         BackupsSettings(backend: store.backend).navigationTitle("Backups").navigationBarTitleDisplayMode(.inline)
-      // feature: settings.devices, auth.pair
+      // feature: settings.devices, auth.pair.show_code
       case .devices:
         Form { DevicesSections(backend: store.backend, server: store.session.server) }.navigationTitle("Devices").navigationBarTitleDisplayMode(.inline)
       // feature: auth.passkeys

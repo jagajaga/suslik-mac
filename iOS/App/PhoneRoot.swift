@@ -61,7 +61,7 @@ struct PhoneRoot: View {
     // The captures' Settings ▸ Chats (feature: chats.auto_archive_level).
     let chatsSettings = screen == "settings-chats"
     // The captures' other Settings pages: "settings-<page>" (passkeys, devices, notifications, appearance, storage,
-    // diagnostics), and "settings-connect-device" Devices with Connect a Device open (feature: auth.pair).
+    // diagnostics), and "settings-connect-device" Devices with Connect a Device open (feature: auth.pair.show_code).
     let settingsPage: SettingsPage? = switch screen {
     case "settings-passkeys": .passkeys
     case "settings-devices", "settings-connect-device": .devices

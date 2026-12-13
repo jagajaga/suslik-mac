@@ -255,8 +255,7 @@ public struct DiagnosticsGate: Sendable {
   public mutating func sent(_ d: Diagnostics, at now: Date = Date()) { lastBody = d.body; lastAt = now }
 }
 
-// feature: settings.diagnostics
-/// Sends this install's report (each app collects its own: the Mac's model and update check, the iPhone's push): on
+/// Sends this install's report (settings.diagnostics) (each app collects its own: the Mac's model and update check, the iPhone's push): on
 /// launch and activation when it changed or is due again (`report`), or now from Settings (`sendNow`).
 @MainActor public enum DiagnosticsSender {
   private static var gate = DiagnosticsGate()

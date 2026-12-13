@@ -136,7 +136,7 @@ public struct DevicesSections: View {
       Text("Signing a device out ends its session at once; it signs in again with your password and code.")
         .font(.caption).foregroundStyle(.secondary)
     }
-    // feature: auth.pair
+    // feature: auth.pair.show_code
     Section {
       Button("Connect a Device…") { connecting = true }
     } footer: {
@@ -186,7 +186,7 @@ public struct DevicesSections: View {
   }
 }
 
-// feature: auth.pair
+// feature: auth.pair.show_code
 /// "Connect a Device": a new pairing code from this signed-in device, as a QR code for a phone's camera and as a link.
 public struct ConnectDeviceSheet: View {
   let server: String

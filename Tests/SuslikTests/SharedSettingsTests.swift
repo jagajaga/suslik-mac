@@ -38,7 +38,7 @@ import UserNotifications
   /// Passkeys, devices, Connect a Device, notifications, storage, the Telegram mirror, the look and diagnostics are
   /// SuslikUI's on both apps: neither app defines its own again (the Mac's Settings window and the iPhone's pages only
   /// put them in place).
-  // feature: auth.passkeys, auth.pair, settings.storage, settings.telegram_mirror, settings.diagnostics
+  // feature: auth.passkeys, auth.pair.show_code, settings.storage, settings.telegram_mirror, settings.diagnostics
   @Test func bothAppsUseTheSharedPages() throws {
     let mac = try String(contentsOf: Self.root.appendingPathComponent("Sources/Suslik/SettingsView.swift"), encoding: .utf8)
     let phone = try String(contentsOf: Self.root.appendingPathComponent("iOS/App/SettingsScreen.swift"), encoding: .utf8)

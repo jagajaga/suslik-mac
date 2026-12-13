@@ -158,7 +158,7 @@ import Testing
   }
 }
 
-// feature: auth.pair
+// feature: auth.pair.show_code
 /// Connect a Device in the demo shows a code another device could read, for an example server (the demo's is none).
 @Suite struct DemoPairCodeTests {
   @Test func theDemoMintsAReadableCode() async throws {

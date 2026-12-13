@@ -1,7 +1,6 @@
 import Foundation
 
-// feature: settings.storage
-/// Caches/Suslik (the Mac's ~/Library/Caches/Suslik, the iPhone's app container): downloaded files and pictures (chats and messages live on the server).
+/// Settings ▸ Storage's numbers: Caches/Suslik (the Mac's ~/Library/Caches/Suslik, the iPhone's app container): downloaded files and pictures (chats and messages live on the server).
 public enum CacheInfo {
   public static var root: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik", isDirectory: true)
