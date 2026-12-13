@@ -190,19 +190,15 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 178 | 1 | 2 | 2 |
-| iPhone | 163 | 4 | 2 | 14 |
+| Mac | 178 | 1 | 0 | 4 |
+| iPhone | 163 | 4 | 0 | 16 |
 
-**Mac: 3 gaps**, each with its issue:
+**Mac: 1 gap**, each with its issue:
 
-- `auth.passkey_sign_in` missing (jagajaga/suslik-mac#40)
-- `auth.passkeys.add` missing (jagajaga/suslik-mac#40)
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 
-**iPhone: 6 gaps**, each with its issue:
+**iPhone: 4 gaps**, each with its issue:
 
-- `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
-- `auth.passkeys.add` missing (jagajaga/suslik-mac#34)
 - `connect.extensions` partial (jagajaga/suslik-mac#34)
 - `graphs` partial (jagajaga/suslik-mac#33)
 - `live.control` partial (jagajaga/suslik-mac#35)
@@ -210,6 +206,8 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 
 App-specific on purpose (not gaps):
 
+- `auth.passkey_sign_in` (not on Mac or iPhone): Android-only by owner decision: passkeys on Apple need an associated domain on each self-hosted server
+- `auth.passkeys.add` (not on Mac or iPhone): Android-only by owner decision: passkeys on Apple need an associated domain on each self-hosted server
 - `chat.newline_key` (not on Android or iPhone): A hardware keyboard's Shift-Return; a phone's on-screen Enter already makes a new line
 - `meetings.upload.settings` (not on Mac or iPhone): Android's own recorder app writes to a folder the app watches; the Mac and the iPhone upload a picked file
 - `updates.self` (not on iPhone): The App Store and TestFlight update the iPhone app
