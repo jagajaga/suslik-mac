@@ -66,7 +66,7 @@ import SuslikUI
       "Sources/Suslik/Sections/GraphsView.swift": 1,
       "Sources/Suslik/Sections/MapView.swift": 1,
       "Sources/Suslik/Sections/MeetingsView.swift": 5,  // Open Their Page on a speaker row, a speaker tapped in the transcript
-      "Sources/Suslik/Sections/NamingUI.swift": 1,
+      "Sources/Suslik/Sections/NamingAdapters.swift": 2,  // the progress sheet's and Voices to Name's Open
       "Sources/Suslik/Sections/NotesView.swift": 4,
       "Sources/Suslik/Sections/PeopleView.swift": 4,
       // follow, suslikLinks, chatAbout (N2) and showChat without a click (Discuss in a Chat).
