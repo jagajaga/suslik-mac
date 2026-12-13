@@ -89,7 +89,14 @@ POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 u
 HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
 PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106
 GET /api/v1/meetings/v1/voices                       # PeopleScreen.swift:67 backend.people() -> SectionsBackend.swift:134
-GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108
+GET /api/v1/meetings/v1/voices/tasks                 # PhoneApp.swift PhoneNaming -> NamingActivity.adopt -> SectionsBackend.voiceTasks
+GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108; PhoneNaming -> NamingActivity (follows a naming) -> SectionsBackend.voiceTask
+POST /api/v1/meetings/v1/voices/:pid/merge           # VoicesToName -> .namingProgress (NamingUI.swift, Same Person) -> NamingActivity.answer -> VoiceNaming.swift:223
+POST /api/v1/meetings/v1/voices/:pid/name            # PeopleScreen.swift VoicesScreen -> VoicesToName pick -> NamingActivity.start -> VoiceNaming.swift:221; NamingUI Undo
+POST /api/v1/meetings/v1/voices/:pid/not             # VoicesToName -> .namingProgress (NamingUI.swift, Not Them) -> NamingActivity.answer -> VoiceNaming.swift:222
+GET /api/v1/meetings/v1/voices/:pid/sample           # PeopleScreen.swift VoicesScreen -> VoicesToName Hear -> SectionsBackend.voiceSample (?format=m4a)
+POST /api/v1/meetings/v1/voices/:pid/skip            # PeopleScreen.swift VoicesScreen -> VoicesToName Skip -> SectionsBackend.skipVoice
+GET /api/v1/meetings/v1/voices/unknown               # PeopleScreen.swift load, VoicesScreen reload -> SectionsBackend.unknownVoices
 GET /api/v1/memory-import                            # MemoryScreen.swift:76 feed.follow, MemoryScreen.swift:80 feed.watch (MemoryImportView.swift:497, :526)
 GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529
 PUT /api/v1/memory-import/cap                        # MemoryScreen.swift:92, MemoryScreen.swift:145

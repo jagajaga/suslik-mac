@@ -3,9 +3,9 @@ import Testing
 @testable import SuslikKit
 @testable import SuslikUI
 
-/// The meeting page is one set of components on the Mac and the iPhone (feature: meetings.recording): one transcript
-/// (MeetingTranscript), one player (AudioPlayer and PlayerBar, which also plays a speaker's sample) and one speaker
-/// picker (SpeakerChangePicker). Neither app builds its own copy.
+/// The meeting page and Voices to Name are one set of components on the Mac and the iPhone (feature: meetings.recording):
+/// one transcript (MeetingTranscript), one player (AudioPlayer and PlayerBar, which also plays a speaker's sample), one
+/// speaker picker (SpeakerChangePicker) and one Voices to Name list. Neither app builds its own copy.
 @Suite struct MeetingPageGuardTests {
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -36,7 +36,11 @@ import Testing
       // Recordings and samples play through the one AudioPlayer.
       #expect(!text.contains("AVPlayer("), "\(file) plays audio with its own player: use AudioPlayer")
       #expect(!text.contains("struct TranscriptTab") && !text.contains("struct RecordingScreen") && !text.contains("enum SpeakerTalk") && !text.contains("struct SpeakerSample"), "\(file) keeps its own copy of a shared view")
+      #expect(!text.contains("struct VoicesToName"), "\(file) keeps its own Voices to Name: use SuslikUI's")
     }
+    // feature: people.voices.to_name
+    #expect(apps.values.contains { $0.contains("VoicesToName(sections:") }, "the Mac's People shows no shared Voices to Name")
+    #expect(apps["iOS/App/PeopleScreen.swift"]?.contains("VoicesToName(") == true, "the iPhone's People shows no shared Voices to Name")
   }
 
   // feature: meetings.transcript
@@ -64,5 +68,17 @@ import Testing
                                         guess: .init(name: "Jan", confidence: 0.82, evidence: nil, personId: nil))
     #expect(d.speakerLine(guessed) == "Spoke 5:49 · 37% · 82% sure")
     #expect(RecordingTab.allCases.map(\.title) == ["Summary", "Transcript", "People", "Notes"])
+  }
+
+  /// Naming a voice of Voices to Name names it everywhere (`/v1/voices/<id>/name`), never one meeting's speaker.
+  // feature: people.voices.to_name
+  @Test func aVoicesPickNamesTheVoice() {
+    #expect(VoicesToName.request(voice: "v_7", choice: .person(id: "p_jan", name: "Jan Novak"))
+              == .nameVoice(voice: "v_7", name: "Jan Novak", personId: "p_jan"))
+    #expect(VoicesToName.request(voice: "v_7", choice: .person(id: "v_anna", name: "Anna Kovacs"))
+              == .nameVoice(voice: "v_7", name: "Anna Kovacs", personId: nil), "a named voice is found by its name")
+    #expect(VoicesToName.request(voice: "v_7", choice: .me) == .nameVoice(voice: "v_7", name: "me", personId: nil))
+    #expect(VoicesToName.request(voice: "v_7", choice: .newName("  Person   C ")) == .nameVoice(voice: "v_7", name: "Person C", personId: nil))
+    #expect(VoicesToName.request(voice: "v_7", choice: .unknown) == nil)
   }
 }

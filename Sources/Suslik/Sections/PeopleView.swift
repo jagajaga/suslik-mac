@@ -57,68 +57,6 @@ struct PeopleList: View {
   }
 }
 
-// feature: people.voices.to_name
-/// The voices Meeting Sync heard but nobody named: who they might be, Name… and Skip.
-struct VoicesToName: View {
-  let sections: Sections
-  @State private var naming: NamingTarget?
-
-  /// Finished namings of voices from this list (their rows are gone): what changed. Running and failed ones show in
-  /// their rows. feature: meetings.voice_naming_progress
-  private var finished: [NamingJob] { sections.naming.shownVoiceWide.filter { $0.isDone || $0.isLost } }
-
-  var body: some View {
-    VStack(spacing: 0) {
-      if !finished.isEmpty {
-        NamingBanners(sections: sections, jobs: finished).padding(.horizontal, 16).padding(.vertical, 12)
-        Divider()
-      }
-      List {
-        ForEach(sections.unknownVoices) { v in
-          let change = sections.naming.job(voice: v.id)
-          let working = change?.isRunning == true
-          HStack(spacing: 12) {
-            Badge(text: working ? PeopleBook.initials(change?.optimistic ?? "?") : "?", color: working ? Badge.color(v.id) : "#8E8E93", size: 36)
-            VStack(alignment: .leading, spacing: 2) {
-              // While it is being named: the new name, and Meeting Sync's step under it.
-              Text(working ? change?.optimistic ?? v.label : v.label).font(.headline).lineLimit(1)
-              if let change, change.isRunning || change.isFailed {
-                NamingRowStatus(job: change) { sections.namingSheet = NamingSheetTarget(id: change.id) }
-              } else {
-                Text(subtitle(v)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-              }
-            }
-            Spacer()
-            if let change, change.isFailed, change.canRetry {
-              Button("Try Again") { sections.naming.retry(change.id) }
-            }
-            // Nothing to ask while Meeting Sync works on it: the room goes to its step (cut to "Сравниваю…" beside the
-            // disabled buttons at 900 pt: Looks run 44150251012, 53-naming-voices).
-            if !working {
-              Button("Name…") { naming = NamingTarget(voice: v.id, label: v.label) }
-              Button("Skip") { Task { try? await sections.backend.skipVoice(v.id); await sections.loadPeople(force: true) } }
-            }
-          }
-          .padding(.vertical, 6)
-        }
-      }
-      .overlay { if sections.unknownVoices.isEmpty { ContentUnavailableView("All voices are named", systemImage: "checkmark.circle") } }
-    }
-    .navigationTitle("Voices to Name")
-    .sheet(item: $naming) { t in NamingSheet(sections: sections, target: t) { Task { await sections.loadPeople(force: true) } } }
-    .namingProgress(sections)
-    .onChange(of: sections.naming.revision) { _, _ in Task { await sections.loadPeople(force: true) } }
-  }
-
-  private func subtitle(_ v: VoiceInfo) -> String {
-    var parts = [String(localized: "Heard in \(v.meetings) meetings")]
-    if let s = v.suggestions.first {
-      parts.append(String(localized: "Maybe \(s.name)") + (s.score.map { " · \(Int(($0 * 100).rounded()))%" } ?? ""))
-    }
-    return parts.joined(separator: " · ")
-  }
-}
-
 // feature: people.person
 /// A person: what Суслик knows (the dossier, with Not Right / Not Them), their meetings, chats and notes.
 struct PersonPage: View {
