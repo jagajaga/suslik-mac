@@ -42,9 +42,10 @@ import SuslikKit
   }
 
   /// The Settings pages the Mac has, by the names the server's links and Find use (suslik://settings/<page>).
-  // feature: auth.passkeys, settings.notifications, settings.appearance, settings.storage, settings.diagnostics, settings.telegram_mirror
+  // feature: auth.passkeys, auth.pair.show_code, settings.notifications, settings.appearance, settings.storage, settings.diagnostics, settings.telegram_mirror
   @Test func everySettingsPageHasItsLink() {
     #expect(SettingsRequest(page: "passkeys").settingsPage == .passkeys)
+    #expect(SettingsRequest(page: "devices").settingsPage == .devices, "Connect a Device is on Devices")
     #expect(SettingsRequest(page: "notifications").settingsPage == .notifications)
     #expect(SettingsRequest(page: "appearance").settingsPage == .appearance)
     #expect(SettingsRequest(page: "themes").settingsPage == .appearance)
