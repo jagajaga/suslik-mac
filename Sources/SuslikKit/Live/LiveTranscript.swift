@@ -30,6 +30,16 @@ public enum LiveRouter {
       return micMuted ? .drop : .transcript(.me)
     }
   }
+
+  /// In the room (an in-person meeting): the microphone is everyone at the table, one speaker, and never a question
+  /// (the question is typed: speaking it would put it in the meeting's transcript). Without `room`, as above.
+  public static func route(_ channel: LiveChannel, dictatingQuestion: Bool, micMuted: Bool, room: Bool) -> LiveRoute {
+    guard room else { return route(channel, dictatingQuestion: dictatingQuestion, micMuted: micMuted) }
+    switch channel {
+    case .call: return .drop
+    case .mic: return micMuted ? .drop : .transcript(.room)
+    }
+  }
 }
 
 /// A recognizer result: times in seconds from the start of the call.
