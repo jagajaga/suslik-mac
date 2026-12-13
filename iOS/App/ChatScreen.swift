@@ -468,7 +468,7 @@ struct MessageRow: View {
         Task { if let id = await store.startNewThread(from: m) { open(id) } }
       }
     }
-    // feature: chat.outbox
+    // feature: chat.outbox.delete_failed
     // A message the server refused: given up on, out of the outbox and the chat (Store.discard), as the Mac's Delete.
     if message.delivery == "failed", let id = message.clientId {
       Divider()
@@ -487,7 +487,7 @@ struct MessageRow: View {
           .font(.caption2).foregroundStyle(SecretsBadge.badText)
         if let id = message.clientId {
           Button("Resend") { store.retry(clientId: id) }.font(.caption2.weight(.semibold))
-          // feature: chat.outbox
+          // feature: chat.outbox.delete_failed
           Button("Delete", role: .destructive) { store.discard(clientId: id) }.font(.caption2.weight(.semibold))
         }
       }

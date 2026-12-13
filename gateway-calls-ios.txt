@@ -9,13 +9,17 @@ GET /api/v1/chats                                    # PhoneApp.swift:96 store.s
 POST /api/v1/chats                                   # ChatsScreen.swift:188 store.newChat -> Store.swift:640
 DELETE /api/v1/chats/:id                             # ChatsScreen.swift:160 store.deleteChat -> ChatActions.swift:311
 PATCH /api/v1/chats/:id                              # ChatsScreen.swift:45/48/52/152 (setUnread/setMuted/setArchived/rename) -> ActionQueue.swift:65; ChatsScreen.swift:153 autoRename -> ChatActions.swift:277
-POST /api/v1/chats/:id/avatar/regenerate             # ChatsScreen.swift:153 store.autoRename -> ChatActions.swift:278 retitleChat (Sources/SuslikKit/GatewayAccount.swift:60)
+POST /api/v1/chats/:id/avatar/emoji                  # ChatScreen.swift:109 ChatToolButtons Use Emoji Only -> Sources/SuslikUI/ChatTools.swift:38 (GatewayAccount.swift:63)
+POST /api/v1/chats/:id/avatar/regenerate             # ChatsScreen.swift:153 store.autoRename -> ChatActions.swift:278 retitleChat; ChatScreen.swift:109 New Picture -> Sources/SuslikUI/ChatTools.swift:33 (GatewayAccount.swift:60)
 GET /api/v1/chats/:id/background                     # ChatScreen.swift:98 store.open -> Store.swift:519/538
 POST /api/v1/chats/:id/cards/:cardId/answer          # ChatScreen.swift:324 -> CardView (CardView.swift:297) -> Store.swift:995
 POST /api/v1/chats/:id/continue                      # ChatScreen.swift:363 store.startNewThread -> NewThread.swift:178
 POST /api/v1/chats/:id/continue/automations          # ChatScreen.swift:70 -> ChatTidyBars -> NewThreadBars (NewThreadViews.swift:81) -> NewThread.swift:205
+GET /api/v1/chats/:id/export                         # ChatScreen.swift:164 -> Sources/SuslikUI/ChatTools.swift:24 (GatewayAccount.swift:51)
 GET /api/v1/chats/:id/messages                       # ChatScreen.swift:98 store.open, ChatScreen.swift:42 loadOlder; Store.catchUp (Store.swift:371)
 POST /api/v1/chats/:id/messages                      # ChatScreen.swift:253 store.send -> outbox Store.swift:975
+DELETE /api/v1/chats/:id/messages/:mid/favourite     # ChatScreen.swift:460, PlacesScreens.swift:383/388 store.setFavourite -> PinsSync (Gateway.swift:677)
+POST /api/v1/chats/:id/messages/:mid/favourite       # ChatScreen.swift:460 store.setFavourite -> PinsSync (Gateway.swift:677)
 POST /api/v1/chats/:id/read                          # ChatScreen.swift:98 store.open(markRead) -> Store.markRead -> ActionQueue.swift:66
 GET /api/v1/connect                                  # SettingsScreen.swift:74 backend.connections(); SettingsScreen.swift:81 -> ConnectionsSettings; MemoryScreen.swift:76 -> MemoryImportFeed.follow
 DELETE /api/v1/connect/:id/login                     # SettingsScreen.swift:81 -> ConnectionsSettings -> BotConnectSheet/GoogleSetupSheet/HistoryImportSheet -> Connections.swift:734
@@ -118,7 +122,7 @@ POST /api/v1/people/:pid/dossier/reject              # PeopleScreen.swift:374
 PUT /api/v1/pins/:chatId                             # ChatsScreen.swift:42 store.setPinned -> PinsSync.swift:118
 GET /api/v1/push                                     # PhonePush.swift:75 (Sources/SuslikKit/GatewayAccount.swift:36)
 PUT /api/v1/push/apns                                # PhonePush.swift:107 (Sources/SuslikKit/GatewayAccount.swift:39)
-GET /api/v1/search                                   # PeopleScreen.swift:342 personChats -> SectionsBackend.swift:175 -> :166
+GET /api/v1/search                                   # PeopleScreen.swift:342 personChats -> SectionsBackend.swift:175 -> :166; ChatsScreen.swift:199 message search
 GET /api/v1/secrets                                  # SettingsScreen.swift:70; SettingsScreen.swift:88 -> SecretsSettings (Secrets.swift:760)
 POST /api/v1/secrets/changes                         # SettingsScreen.swift:88 -> SecretsSettings; SettingsScreen.swift:81/90 -> Connections/Backups signed changes (ConnectorChanges -> SecretsModel)
 GET /api/v1/secrets/changes/:id                      # SettingsScreen.swift:88 -> SecretsSettings (and the signed changes above)
@@ -134,6 +138,7 @@ POST /api/v1/tidy/hints/:chatId/continue             # ChatScreen.swift:70 -> Ch
 POST /api/v1/tidy/hints/:chatId/dismiss              # ChatScreen.swift:70 -> ChatTidyBars -> ContinueHintBar (TidyViews.swift:448)
 POST /api/v1/tidy/jobs/:id/dismiss                   # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:265)
 POST /api/v1/tidy/jobs/:id/retry                     # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:304)
+POST /api/v1/tts                                     # ChatScreen.swift:405/450 ReadAloud -> Sources/SuslikUI/ReadAloud.swift:57 (GatewayAccount.swift:32)
 GET /api/v1/updates                                  # SettingsScreen.swift:98 -> UpdatesSettings (UpdatesSettings.swift:108)
 PUT /api/v1/updates/channel                          # SettingsScreen.swift:98 -> UpdatesSettings -> UpdateChannelRow (UpdatesSettings.swift:409)
 POST /api/v1/updates/local/:id                       # SettingsScreen.swift:98 -> UpdatesSettings -> LocalChangesRows (UpdatesSettings.swift:578)

@@ -10,13 +10,13 @@ GET /api/v1/chats                                             # Sources/SuslikKi
 POST /api/v1/chats                                            # Sources/SuslikKit/Gateway.swift:550 <- Store.swift:640 (newChat), Sources/Suslik/LiveDiagnosticsSend.swift:20
 DELETE /api/v1/chats/:id                                      # Sources/SuslikKit/Gateway.swift:615 <- ChatActions.swift:311, ChatActions.swift:451 <- Sources/Suslik/RootView.swift:611
 PATCH /api/v1/chats/:id                                       # Sources/SuslikKit/Gateway.swift:611 <- Offline/ActionQueue.swift:65, ChatActions.swift:277, ChatActions.swift:379
-POST /api/v1/chats/:id/avatar/emoji                           # Sources/SuslikKit/GatewayAccount.swift:64 <- Sources/Suslik/SystemServices.swift:319
-POST /api/v1/chats/:id/avatar/regenerate                      # Sources/SuslikKit/GatewayAccount.swift:56, GatewayAccount.swift:60 <- Sources/Suslik/SystemServices.swift:312, ChatActions.swift:278
+POST /api/v1/chats/:id/avatar/emoji                           # Sources/SuslikKit/GatewayAccount.swift:64 <- Sources/SuslikUI/ChatTools.swift:38 <- Sources/Suslik/SystemServices.swift:286
+POST /api/v1/chats/:id/avatar/regenerate                      # Sources/SuslikKit/GatewayAccount.swift:56, GatewayAccount.swift:60 <- Sources/SuslikUI/ChatTools.swift:33 <- Sources/Suslik/SystemServices.swift:285; ChatActions.swift:278
 GET /api/v1/chats/:id/background                              # Sources/SuslikKit/Gateway.swift:500 <- Store.swift:538 (Store.open)
 POST /api/v1/chats/:id/cards/:cardId/answer                   # Sources/SuslikKit/Gateway.swift:685 <- Store.swift:995 <- Sources/SuslikUI/CardView.swift:297
 POST /api/v1/chats/:id/continue                               # Sources/SuslikKit/NewThread.swift:38, Gateway.swift:760 <- NewThread.swift:178 <- Sources/Suslik/ChatList/ChatListController.swift:935
 POST /api/v1/chats/:id/continue/automations                   # Sources/SuslikKit/Gateway.swift:771 <- NewThread.swift:205 <- Sources/SuslikUI/NewThreadViews.swift:81
-GET /api/v1/chats/:id/export                                  # Sources/SuslikKit/GatewayAccount.swift:52 <- Sources/Suslik/SystemServices.swift:299
+GET /api/v1/chats/:id/export                                  # Sources/SuslikKit/GatewayAccount.swift:52 <- Sources/SuslikUI/ChatTools.swift:24 <- Sources/Suslik/SystemServices.swift:297
 GET /api/v1/chats/:id/messages                                # Sources/SuslikKit/Gateway.swift:510, Gateway.swift:516 <- Store.swift:371, Store.swift:490, Store.swift:590
 POST /api/v1/chats/:id/messages                               # Sources/SuslikKit/Gateway.swift:539 <- Store.swift:975 (outbox)
 DELETE /api/v1/chats/:id/messages/:mid/favourite              # Sources/SuslikKit/Gateway.swift:701 <- PinsSync.swift:179, PinsSync.swift:236 <- Sources/Suslik/AnswerRow.swift:56, Sources/Suslik/PickersView.swift:131
@@ -179,7 +179,7 @@ POST /api/v1/tidy/hints/:chatId/continue                      # Sources/SuslikKi
 POST /api/v1/tidy/hints/:chatId/dismiss                       # Sources/SuslikKit/Gateway.swift:607 <- Tidy.swift:962 <- Sources/SuslikUI/TidyViews.swift:448
 POST /api/v1/tidy/jobs/:id/dismiss                            # Sources/SuslikKit/Gateway.swift:589 <- Tidy.swift:846 <- Sources/SuslikUI/TidyViews.swift:265, :345
 POST /api/v1/tidy/jobs/:id/retry                              # Sources/SuslikKit/Gateway.swift:585 <- Tidy.swift:830 <- Sources/SuslikUI/TidyViews.swift:304
-POST /api/v1/tts                                              # Sources/SuslikKit/GatewayAccount.swift:32 <- Sources/Suslik/ReadAloud.swift:57
+POST /api/v1/tts                                              # Sources/SuslikKit/GatewayAccount.swift:32 <- Sources/SuslikUI/ReadAloud.swift:57
 POST /api/v1/tts/preview                                      # Sources/SuslikKit/GatewayAccount.swift:26 <- Sources/Suslik/SettingsView.swift:656
 GET /api/v1/tts/voices                                        # Sources/SuslikKit/GatewayAccount.swift:23 <- Sources/Suslik/SettingsView.swift:657, :667
 GET /api/v1/updates                                           # Sources/SuslikKit/GatewayAccount.swift:69 <- Sources/Suslik/Updates.swift:300, Sources/SuslikUI/UpdatesSettings.swift:108

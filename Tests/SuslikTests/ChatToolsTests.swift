@@ -10,7 +10,7 @@ import SuslikKit
     Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: b, outbox: Outbox(url: nil))
   }
 
-  /// feature: chat.export
+  // feature: chat.export
   @Test func exportIsTheServersMarkdownInAFileOfItsOwn() async throws {
     let b = DemoBackend(wordDelay: 0)
     let url = try await ChatTools.exportFile(b, chatId: 101)
@@ -24,13 +24,13 @@ import SuslikKit
     #expect(again.deletingLastPathComponent() != url.deletingLastPathComponent())
   }
 
-  /// feature: chat.export
+  // feature: chat.export
   @Test func anExportTheServerRefusesSaysWhy() async {
     do { _ = try await ChatTools.exportFile(DemoBackend(wordDelay: 0), chatId: 999_999); Issue.record("exported a chat that does not exist") }
     catch { #expect(ChatTools.exportFailure(error).title == String(localized: "The chat could not be exported")) }
   }
 
-  /// feature: chats.picture
+  // feature: chats.picture
   @Test func newPictureAndEmojiOnly() async throws {
     let b = DemoBackend(wordDelay: 0)
     #expect(await ChatTools.newPicture(b, chatId: 101) == nil)
@@ -47,7 +47,9 @@ import SuslikKit
     #expect(await ChatTools.newPicture(b, chatId: 999_999)?.title == String(localized: "No new picture"))
   }
 
-  /// A message the server refused is given up on: out of the chat and the outbox. feature: chat.outbox
+  /// A message the server refused is given up on: out of the chat and the outbox.
+
+  // feature: chat.outbox.delete_failed
   @Test func aFailedMessageIsDeleted() async throws {
     let b = DemoBackend(wordDelay: 0)
     let s = store(b)
@@ -63,7 +65,9 @@ import SuslikKit
     #expect(s.outbox.all.isEmpty)
   }
 
-  /// Starred from a message's menu, in Favourites; and its row's words. feature: chat.favourites
+  /// Starred from a message's menu, in Favourites; and its row's words.
+
+  // feature: chat.favourites
   @Test func starringPutsItInFavourites() async throws {
     let s = store()
     await s.refresh()
@@ -79,7 +83,8 @@ import SuslikKit
     #expect(!s.favourites.contains { $0.chatId == 102 && $0.message.id == m.id })
   }
 
-  /// The chat list's message search asks the server for every chat (feature: chats.search).
+  /// The chat list's message search asks the server for every chat.
+  // feature: chats.search
   @Test func messageSearchFindsEveryChat() async throws {
     let hits = try await DemoBackend(wordDelay: 0).search(query: "scale", chatId: nil, limit: 50)
     #expect(!hits.isEmpty && hits.allSatisfy { Search.matches($0.text, "scale") })

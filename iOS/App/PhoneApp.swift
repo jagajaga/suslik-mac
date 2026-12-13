@@ -176,6 +176,12 @@ final class PhoneModel: SignInModel {
   var openProblem: String?
   /// A chat a link opened (PhoneRoot shows it in Chats).
   var chatRequest: Int64?
+  /// A chat opened at one of its messages (a Favourites row; feature: chat.favourites): Chats shows the chat, and the
+  /// chat scrolls to the message and marks it for a moment (ChatScreen.focus).
+  func openMessage(chatId: Int64, messageId: Int64) {
+    ChatScreen.focus[chatId] = messageId
+    chatRequest = chatId
+  }
   /// A vault note a link opened (PhoneRoot shows it in a sheet).
   var noteRequest: NoteRequest?
   /// A person a link opened (PhoneRoot shows their page in People).

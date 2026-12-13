@@ -41,7 +41,8 @@ struct ChatsScreen: View {
   }
 
   /// The query as the server's search takes it: two letters at least (one finds everything), not in the archive.
-  private var searchWords: String {
+  private var searchWords: String { Self.searchWords(query, archived: archived) }
+  static func searchWords(_ query: String, archived: Bool) -> String {
     let q = query.trimmingCharacters(in: .whitespaces)
     return q.count >= 2 && !archived ? q : ""
   }

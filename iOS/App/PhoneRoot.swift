@@ -343,10 +343,7 @@ struct PhoneMenu: View {
       }, openChat: { id in model.chatRequest = id }) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
     case .inbox: InboxScreen(store: store)
     case .favourites:
-      FavouritesScreen(store: store) { f in
-        ChatScreen.focus[f.chatId] = f.message.id
-        model.chatRequest = f.chatId
-      }
+      FavouritesScreen(store: store) { f in model.openMessage(chatId: f.chatId, messageId: f.message.id) }
     case .settings: SettingsScreen(model: model, store: store)
     case .notes: NotesScreen(store: store)
     case .people: PeopleScreen(store: store)
