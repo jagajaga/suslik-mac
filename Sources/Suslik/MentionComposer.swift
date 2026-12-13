@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // The composer's text field with @-mentions (gateway docs/MENTIONS.md): an NSTextView whose mentions are tokens
 // (MentionToken over "@label": tinted, the caret steps over them, one Backspace removes one), and the @ picker above it.

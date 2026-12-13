@@ -64,6 +64,8 @@ GET /api/v1/events                                   # PhoneApp.swift:96 store.s
 GET /api/v1/favourites                               # PlacesScreens.swift:378 store.loadFavourites; Store.catchUp
 GET /api/v1/files                                    # PlacesScreens.swift:19/53 FilesModel.reload -> Store.swift:1169
 GET /api/v1/files/:id                                # ChatScreen.swift:567 FileCache.url (FileCache.swift:42); PlacesScreens.swift:15 QuickLookRequests
+GET /api/v1/find                                     # SearchScreen.swift -> SearchPaletteModel.swift:144 (Find.swift:186); FindResultsList Show more -> loadMore
+POST /api/v1/find/opened                             # PhoneRoot.swift openFound -> SearchPaletteModel.opened -> Find.swift:191
 GET /api/v1/folders                                  # PhoneApp.swift:96 store.start -> Store.refresh (Store.swift:216)
 GET /api/v1/graphs                                   # GraphsScreen.swift:138
 POST /api/v1/graphs/facts/:uuid/:action              # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)

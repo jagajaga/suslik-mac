@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 71 | 24 | 74 | 14 |
+| iPhone | 72 | 24 | 73 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 98 gaps**, each with its issue:
+**iPhone: 97 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
@@ -283,7 +283,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `people.voices.tap_speaker` missing (jagajaga/suslik-mac#32)
 - `people.voices.to_name` missing (jagajaga/suslik-mac#32)
 - `people.voices.undo` missing (jagajaga/suslik-mac#32)
-- `search.universal` missing (jagajaga/suslik-mac#27)
 - `settings.appearance` missing (jagajaga/suslik-mac#34)
 - `settings.diagnostics` missing (jagajaga/suslik-mac#34)
 - `settings.notifications` missing (jagajaga/suslik-mac#34)

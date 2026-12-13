@@ -4,7 +4,7 @@ import SuslikKit
 import SuslikUI
 
 /// The iPhone's bottom row: Chats, Files, Meetings (the owner's). Everything else is one tap away in the menu.
-enum PhoneTab: String, Hashable { case chats, files, meetings }
+enum PhoneTab: String, Hashable { case chats, files, meetings, search }
 
 /// Every other place, as Android's side menu lists them; the menu opens from Суслик's picture at the top left of every
 /// tab (feature: settings.root).
@@ -22,12 +22,21 @@ struct PhoneRoot: View {
   @State private var chatPath: [Int64] = []
   @State private var menu: Bool
   @State private var menuPath = NavigationPath()
+  /// The Search tab: its results (feature: search.universal) and what it opened.
+  @State private var finder: SearchPaletteModel
+  @State private var searchPath = NavigationPath()
 
   init(model: PhoneModel, store: Store) {
     self.model = model
     self.store = store
     let screen = PhoneLaunch.current.screen ?? ""
-    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings : .chats)
+    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings
+                 : screen.hasPrefix("search") ? .search : .chats)
+    let finder = SearchPaletteModel(backend: store.backend, presentation: .list)
+    finder.localChats = { [store] q in LocalChatFind.items(store.chats + store.archived, query: q) }
+    // The captures' search: "search-<words>" typed in.
+    if screen.hasPrefix("search-") { finder.query = String(screen.dropFirst("search-".count)).replacingOccurrences(of: "_", with: " ") }
+    _finder = State(initialValue: finder)
     let connections = screen == "connections" || screen == "google-setup" || screen.hasPrefix("connections-module") || screen == "connections-phones"
       || screen.hasPrefix("connections-addon")
     // The captures' module sheets: one of his own modules that stopped answering, with Restart, and one that leaks
@@ -98,6 +107,19 @@ struct PhoneRoot: View {
       }
       Tab("Meetings", systemImage: "waveform", value: PhoneTab.meetings) {
         NavigationStack { MeetingsScreen(store: store).toolbar { menuButton } }
+      }
+      // feature: search.universal
+      Tab(value: PhoneTab.search, role: .search) {
+        NavigationStack(path: $searchPath) {
+          SearchScreen(store: store, model: finder) { item, moment in openFound(item, moment: moment) }
+            .toolbar { menuButton }
+            .navigationDestination(for: PersonRoute.self) { r in PersonScreen(store: store, route: r) }
+            .navigationDestination(for: NoteTarget.self) { t in NoteScreen(store: store, target: t) { searchPath.append($0) } }
+            .navigationDestination(for: MeetingRoute.self) { r in MeetingLoader(store: store, route: r) }
+            .navigationDestination(for: PhonePlace.self) { p in
+              if p == .inbox { InboxScreen(store: store) }
+            }
+        }
       }
     }
     .sheet(isPresented: $menu) {
@@ -236,6 +258,39 @@ struct PhoneRoot: View {
       try? await Task.sleep(for: .seconds(0.8))
       chatPath = [trip]
     default: break
+    }
+  }
+
+  /// A search result opened (feature: search.universal): remembered and told to the server (its ranking), as the Mac's
+  /// SearchPalette.open does, then shown where it lives on the iPhone: a person, note, meeting or the inbox in the Search
+  /// tab itself, a chat in Chats, a file or workspace document in Quick Look, a place in the menu.
+  private func openFound(_ item: FindItem, moment: Bool) {
+    finder.opened(item)
+    guard let link = moment ? item.momentLink ?? item.link : item.link else { return }
+    switch link {
+    case .chat(let id, _): model.chatRequest = id
+    case .person(let id): searchPath.append(PersonRoute(id: id, name: item.title))
+    case .meeting(let id, let t): searchPath.append(MeetingRoute(id: id, moment: t != nil))
+    case .note(let p): searchPath.append(NoteTarget.vault(p))
+    case .inbox: searchPath.append(PhonePlace.inbox)
+    case .workspace(let p): model.openDocument(.workspace(p), backend: store.backend)
+    case .file(let id):
+      model.opening = item.title
+      Task {
+        defer { model.opening = nil }
+        do { model.preview = try await FileCache.shared.url(fileId: id, name: item.title, backend: store.backend) }
+        catch { model.openProblem = PlainReason.of(error) }
+      }
+    case .folder, .chats: tab = .chats
+    case .newChat:
+      Task { if let c = await store.newChat() { model.chatRequest = c.id } }
+    case .meetings: tab = .meetings
+    case .files: tab = .files
+    case .people: menuPath = NavigationPath([PhonePlace.people]); menu = true
+    case .notes: menuPath = NavigationPath([PhonePlace.notes]); menu = true
+    case .memory: menuPath = NavigationPath([PhonePlace.memory]); menu = true
+    case .settings(let page): model.settingsRequest = SettingsRequest(page: page)
+    case .skill, .newFolder: break
     }
   }
 

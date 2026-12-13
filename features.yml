@@ -89,11 +89,11 @@ features:
     title: "Universal search: people, folders, chats, meetings (summaries and transcript moments), files, notes, inbox, messages, actions; fuzzy, top hit, filter chips"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/find, POST /api/v1/find/opened"
     android_notes: "chat list header search (ui/SusFind, core/Find): top hit, groups with Show all, highlights, why hint, chips, recents; Telegram X's results when offline"
     mac_notes: "Cmd-K floating panel (SearchPalette): top hit, groups with Show all, Cmd-1..9, highlights, why hint, removable chips, meeting moments, recents; Cmd-F stays find in chat"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    ios_notes: "the Search tab (iOS's search tab): the Mac's results list (FindResultsList, ResultRow, chips, recents) and model; a moment opens the meeting's transcript"
   - id: chats.archive
     title: "Archive and unarchive chats; archived list"
     android: done
@@ -693,12 +693,10 @@ features:
     gateway: "GET /api/v1/meetings/v1/recordings/:job_id/detail, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample"
   - id: meetings.speaker_change
     title: "Change who a meeting's speaker is (Change… on a speaker in People, and on a line's speaker in the transcript): one of your people, you, a new name, or someone else / unknown, with a sample to hear; the meeting's transcript, summary attributions and talk time follow, swapping two speakers works, and no name becomes anyone's alias"
-    android: partial
+    android: done
     mac: done
     ios: done
     gateway: "POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample, GET /api/v1/meetings/v1/recordings/:job_id/audio, GET /api/v1/meetings/v1/voices/tasks/:tid"
-    android_notes: "a named speaker's options: Name this voice differently (the voice naming sheet) and Not <name>; no Change on the owner's row, no someone else / unknown"
-    android_deferred: "jagajaga/suslik-android#28 Android: change a meeting's speaker"
   - id: meetings.notes
     title: "The meeting's notes"
     android: done
