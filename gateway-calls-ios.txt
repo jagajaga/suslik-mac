@@ -77,9 +77,10 @@ POST /api/v1/inbox/:id/read                          # PlacesScreens.swift:330 (
 GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport (Sources/SuslikKit/Live/LiveClient.swift:28)
 GET /api/v1/meetings/v1/people                       # PlacesScreens.swift:323 SpeakerChangePicker search -> SectionsBackend.swift:140 searchPeople
 GET /api/v1/meetings/v1/people/:pid                  # PeopleScreen.swift:314
+POST /api/v1/meetings/v1/people/:pid/alias           # PeopleScreen.swift PersonScreen Edit -> PersonEditor.swift alias -> SectionsBackend.setAlias
 POST /api/v1/meetings/v1/people/:pid/different       # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 POST /api/v1/meetings/v1/people/:pid/not-person      # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
-POST /api/v1/meetings/v1/people/:pid/rename          # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
+POST /api/v1/meetings/v1/people/:pid/rename          # PeopleScreen.swift PersonScreen Edit -> PersonEditor.swift save -> SectionsBackend.renamePerson; MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 POST /api/v1/meetings/v1/people/:pid/same            # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186
 GET /api/v1/meetings/v1/recordings/:job_id/audio     # MeetingScreen.swift load -> SectionsBackend.recordingAudio (AudioSource URL for the shared AudioPlayer)

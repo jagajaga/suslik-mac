@@ -406,3 +406,18 @@ public enum SuslikLink: Hashable, Sendable {
     }
   }
 }
+
+/// Editing a person (feature: people.rename): what the editor sends for a name or an alias typed.
+public enum PersonEdit {
+  /// The name as sent: trimmed, and nothing for a blank one.
+  public static func clean(_ text: String) -> String? {
+    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty ? nil : t
+  }
+
+  /// The new name to send for [card], or nothing when it is blank or unchanged (Save then only closes the sheet).
+  public static func rename(_ card: PersonCard, to text: String) -> String? {
+    guard let t = clean(text), t != card.name else { return nil }
+    return t
+  }
+}
