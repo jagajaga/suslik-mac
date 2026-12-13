@@ -143,10 +143,9 @@ features:
     title: "Select 2-10 chats and start a chat about them"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/chats/merge"
     notes: "Mac: Shift-Cmd-N"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
   - id: chats.telegram
     title: "Telegram-origin chats appear (marked) and are writable from the app"
     android: done
@@ -268,8 +267,7 @@ features:
     title: "Select several chats: chat about these, read/unread, pin, mute, folder, archive, delete"
     android: done
     mac: done
-    ios: missing
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    ios: done
   - id: inbox.multiselect
     title: "Select several Inbox notifications: mark read, dismiss; mark all as read"
     android: done

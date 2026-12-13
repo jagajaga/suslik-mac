@@ -9,6 +9,7 @@ GET /api/v1/chats                                    # PhoneApp.swift:96 store.s
 POST /api/v1/chats                                   # ChatsScreen.swift:188 store.newChat -> Store.swift:640
 DELETE /api/v1/chats/:id                             # ChatsScreen.swift:160 store.deleteChat -> ChatActions.swift:311
 PATCH /api/v1/chats/:id                              # ChatsScreen.swift:45/48/52/152 (setUnread/setMuted/setArchived/rename) -> ActionQueue.swift:65; ChatsScreen.swift:153 autoRename -> ChatActions.swift:277
+POST /api/v1/chats/merge                             # ChatsScreen.swift Select ▸ New Chat About These -> ChatsAction.perform -> Store.merge
 POST /api/v1/chats/:id/avatar/regenerate             # ChatsScreen.swift:153 store.autoRename -> ChatActions.swift:278 retitleChat (Sources/SuslikKit/GatewayAccount.swift:60)
 GET /api/v1/chats/:id/background                     # ChatScreen.swift:98 store.open -> Store.swift:519/538
 POST /api/v1/chats/:id/cards/:cardId/answer          # ChatScreen.swift:324 -> CardView (CardView.swift:297) -> Store.swift:995
