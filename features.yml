@@ -165,11 +165,10 @@ features:
     title: "Make, rename, reorder and delete folders; move chats between them"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/folders, PATCH /api/v1/folders/:id, DELETE /api/v1/folders/:id, POST /api/v1/folders/order, PUT /api/v1/folders/:id/chats/:chatId, DELETE /api/v1/folders/:id/chats/:chatId"
     android_notes: "Telegram X folder screens + folder sheet"
     mac_notes: "folder sheet with emoji, drag to reorder, drop chats on a folder"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
   - id: chats.folders.shortcuts
     title: "Quick switching between folders"
     android: done
@@ -184,9 +183,8 @@ features:
     title: "Folder suggestions: banner / place listing the server's suggested moves, accept or dismiss a whole suggestion"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/folders/suggestions, POST /api/v1/folders/suggestions/:id/accept, POST /api/v1/folders/suggestions/:id/dismiss"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
   - id: chats.folders.suggestions.review
     title: "Review a suggestion chat by chat: open the chat, accept or dismiss one chat, choose another folder, make a new folder"
     android: done
@@ -693,12 +691,10 @@ features:
     gateway: "GET /api/v1/meetings/v1/recordings/:job_id/detail, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample"
   - id: meetings.speaker_change
     title: "Change who a meeting's speaker is (Change… on a speaker in People, and on a line's speaker in the transcript): one of your people, you, a new name, or someone else / unknown, with a sample to hear; the meeting's transcript, summary attributions and talk time follow, swapping two speakers works, and no name becomes anyone's alias"
-    android: partial
+    android: done
     mac: done
     ios: done
     gateway: "POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name, GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample, GET /api/v1/meetings/v1/recordings/:job_id/audio, GET /api/v1/meetings/v1/voices/tasks/:tid"
-    android_notes: "a named speaker's options: Name this voice differently (the voice naming sheet) and Not <name>; no Change on the owner's row, no someone else / unknown"
-    android_deferred: "jagajaga/suslik-android#28 Android: change a meeting's speaker"
   - id: meetings.notes
     title: "The meeting's notes"
     android: done

@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 71 | 24 | 74 | 14 |
+| iPhone | 73 | 24 | 72 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 98 gaps**, each with its issue:
+**iPhone: 96 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
@@ -243,10 +243,8 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `chat.text_size` missing (jagajaga/suslik-mac#28)
 - `chat.voice` missing (jagajaga/suslik-mac#28)
 - `chat.widgets` missing (jagajaga/suslik-mac#29)
-- `chats.folders.manage` missing (jagajaga/suslik-mac#27)
 - `chats.folders.rebuild` missing (jagajaga/suslik-mac#27)
 - `chats.folders.similar` missing (jagajaga/suslik-mac#27)
-- `chats.folders.suggestions` missing (jagajaga/suslik-mac#27)
 - `chats.folders.suggestions.multiselect` missing (jagajaga/suslik-mac#27)
 - `chats.folders.suggestions.review` missing (jagajaga/suslik-mac#27)
 - `chats.merge` missing (jagajaga/suslik-mac#27)

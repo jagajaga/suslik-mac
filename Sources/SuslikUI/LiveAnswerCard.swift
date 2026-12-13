@@ -80,7 +80,7 @@ private struct LiveQuoteRow: View {
   }
 }
 
-private extension View {
+extension View {
   /// A tinted word, as a link: the Mac's link style, the iPhone's borderless button.
   @ViewBuilder func linkLike() -> some View {
     #if os(macOS)

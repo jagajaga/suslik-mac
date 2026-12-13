@@ -63,6 +63,22 @@ public enum Platform {
     #endif
   }
 
+  /// The system's emoji picker over the focused field: the Mac's Emoji & Symbols palette. The iPhone has none of its
+  /// own (its keyboard has the emoji), so a sheet offers the button only where this says so.
+  public static var hasEmojiPalette: Bool {
+    #if os(macOS)
+    true
+    #else
+    false
+    #endif
+  }
+
+  @MainActor public static func showEmojiPalette() {
+    #if os(macOS)
+    DispatchQueue.main.async { NSApp.orderFrontCharacterPalette(nil) }
+    #endif
+  }
+
   /// [text] on the pasteboard, replacing what was there.
   @MainActor public static func copy(_ text: String) {
     #if os(macOS)
