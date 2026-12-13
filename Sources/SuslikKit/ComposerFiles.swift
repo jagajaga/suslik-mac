@@ -29,7 +29,7 @@ public struct ComposerFiles: Sendable {
   }
 
   public static let standard = ComposerFiles(
-    caches: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik", isDirectory: true))
+    caches: AppIdentity.current.cachesDirectory)
 
   /// A new empty folder for one file (or one promise's files).
   public func newFolder() throws -> URL {

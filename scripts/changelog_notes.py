@@ -6,7 +6,8 @@ A paragraph starts at a line `Changelog: <words>` and goes on until a blank line
 `Changelog: none` (internal work) is left out, as is a line said twice. At most 40 notes of at most 300 characters
 each, the limits a server takes them with from sparkle.json. The words are kept as written (any language).
 
-    changelog_notes.py [REV]        REV: the build's commit (default HEAD)
+    changelog_notes.py [REV] [--exp]   REV: the build's commit (default HEAD); --exp: a build of Suslik Exp, whose
+                                       previous release is the previous exp-<version> tag (docs/EXPERIMENTAL.md)
 """
 from __future__ import annotations
 
@@ -71,11 +72,11 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
 
-def previous_tag(rev: str) -> str | None:
+def previous_tag(rev: str, match: str = "v[0-9]*") -> str | None:
     """The newest release tag before REV (a tag on REV itself is this build's own)."""
     for base in (rev, rev + "^"):
         try:
-            tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", base).strip()
+            tag = git("describe", "--tags", "--abbrev=0", "--match", match, base).strip()
         except subprocess.CalledProcessError:
             return None
         if git("rev-list", "-n1", tag).strip() != git("rev-parse", rev).strip():
@@ -83,17 +84,18 @@ def previous_tag(rev: str) -> str | None:
     return None
 
 
-def messages(rev: str) -> list[str]:
-    tag = previous_tag(rev)
+def messages(rev: str, match: str = "v[0-9]*") -> list[str]:
+    tag = previous_tag(rev, match)
     rng = [f"{tag}..{rev}"] if tag else [f"--since={FALLBACK}", rev]
     out = git("log", f"--format=%B{SEP}", *rng)
     return [m for m in out.split(SEP) if m.strip()]
 
 
 def main(argv: list[str]) -> int:
-    rev = argv[1] if len(argv) > 1 else "HEAD"
+    args = [a for a in argv[1:] if a != "--exp"]
+    rev = args[0] if args else "HEAD"
     try:
-        found = collect(messages(rev))
+        found = collect(messages(rev, "exp-[0-9]*" if "--exp" in argv[1:] else "v[0-9]*"))
     except (subprocess.CalledProcessError, OSError) as e:
         print(f"changelog_notes: {e}", file=sys.stderr)
         found = []

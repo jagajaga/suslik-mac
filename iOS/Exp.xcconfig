@@ -1,0 +1,9 @@
+// Suslik Exp on the iPhone: the experimental channel's app, installed beside Suslik (docs/EXPERIMENTAL.md). The same
+// project and code with the app target's identity swapped; SuslikKit's AppIdentity reads the `.exp` bundle id.
+//   xcodebuild -project iOS/Suslik.xcodeproj -scheme Suslik -xcconfig iOS/Exp.xcconfig ...
+// Only the app target reads these (the tests and flows targets keep their ids). Its distribution (an App ID with push,
+// TestFlight) is the owner's to set up: docs/EXPERIMENTAL.md.
+SUSLIK_BUNDLE_SUFFIX = .exp
+SUSLIK_DISPLAY_NAME = Suslik Exp
+SUSLIK_APP_ICON = AppIconExp
+SUSLIK_LINK_SCHEME = suslik-exp

@@ -49,7 +49,7 @@ public struct GoogleSetupSheet: View {
 
   /// The last answer of this server, for this account (no secret in it): Application Support/Suslik.
   public static func cache(_ backend: SectionsBackend) -> GoogleSetupCache {
-    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik", isDirectory: true)
+    let dir = AppIdentity.current.supportDirectory
     let key = (backend as? GatewayClient)?.base.absoluteString ?? "server"
     return GoogleSetupCache(url: dir.appendingPathComponent("google-setup.json"), key: key)
   }

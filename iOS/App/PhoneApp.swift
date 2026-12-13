@@ -52,7 +52,7 @@ final class PhoneModel: SignInModel {
   var currentServer: String? { store?.session.server }
 
   static var support: URL {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
+    AppIdentity.current.supportDirectory
   }
 
   init() {
@@ -362,7 +362,7 @@ struct SuslikPhoneApp: App {
             .environment(\.openSecret) { key in model.sourcesStep = nil; model.settingsRequest = SettingsRequest(page: "secrets-key-\(key)") }
         }
       }
-      .onOpenURL { model.handle($0) }
+      .onOpenURL { model.handle(AppIdentity.current.internalLink($0)) }
       // feature: settings.appearance
       // The captures' `-appearance` first, then Settings ▸ Appearance's choice.
       .preferredColorScheme(PhoneLaunch.current.appearance == "dark" ? .dark : PhoneLaunch.current.appearance == "light" ? .light

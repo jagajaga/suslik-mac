@@ -44,7 +44,7 @@ public final class LiveJournal: @unchecked Sendable {
 
   /// Application Support/Suslik/Live.
   public static var directory: URL {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/Live", isDirectory: true)
+    AppIdentity.current.supportDirectory.appendingPathComponent("Live", isDirectory: true)
   }
 
   /// Files of calls the gateway has not saved yet, oldest first.

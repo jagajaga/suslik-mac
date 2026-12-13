@@ -133,7 +133,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
   /// The chat's picture as a notification attachment: its image once downloaded, else its emoji on its colour.
   static func picture(for chat: Chat, backend: Backend) async -> UNNotificationAttachment? {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("suslik-notify", isDirectory: true)
+    let dir = AppIdentity.current.temporary("suslik-notify")
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let dest = dir.appendingPathComponent("\(chat.id)-\(chat.avatar.version)-\(UUID().uuidString.prefix(6)).png")
     var png: Data?

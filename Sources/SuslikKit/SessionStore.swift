@@ -3,7 +3,7 @@ import Security
 
 /// The signed-in session: the device token in the Keychain, the rest in UserDefaults.
 public enum SessionStore {
-  static let service = "me.jagajaga.suslik.mac"
+  static let service = AppIdentity.current.keychainService("me.jagajaga.suslik.mac")
   static let account = "device-token"
   static let metaKey = "suslik.session.meta"
   /// The server of the last session, kept after signing out (the sign-in form's and the update feed's server).

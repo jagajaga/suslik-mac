@@ -1,0 +1,182 @@
+name: Experimental
+# Suslik Exp, the experimental channel's app (docs/EXPERIMENTAL.md). Every push to the `experimental` branch (main plus
+# the experimental features, merged up from main by experimental-sync.yml) is tested, built as Suslik Exp
+# (scripts/bundle.sh SUSLIK_EXP=1: its own bundle id, name and icon around the same code), Developer ID signed,
+# notarized and stapled as main's build is (scripts/notarize.sh), and published to this repository's GitHub releases
+# as the prerelease exp-<version>, never the latest, with sparkle-exp.json and never sparkle.json
+# (scripts/publish.sh SUSLIK_EXP=1): only a server on the experimental channel serves it; stable and upstream servers
+# and promote.yml never take it. Its build number is the moment of its build, so it grows with every exp build, and
+# publish.sh refuses one that does not compare higher than the last exp release (scripts/update_path.py --channel exp).
+# On the Mac builder's self-hosted runners only, as ci.yml (never GitHub-hosted ones): the heavy runners' compile
+# slots after main's and the pull requests' tests (scripts/runner/slot.py priorities 6 and 8), a light runner to
+# publish. A push to main is published by ci.yml exactly as before: nothing here runs for it.
+on:
+  push:
+    branches: [experimental]
+  # experimental-sync.yml starts it after it merges main in (a push with the job's token starts no workflow).
+  workflow_dispatch:
+permissions:
+  contents: read
+# One at a time, never cancelled: a newer push waits (GitHub drops an older waiting one, whose commit it contains).
+concurrency:
+  group: experimental
+  cancel-in-progress: false
+jobs:
+  plan:
+    name: what to run
+    runs-on: [self-hosted, suslik-light]
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/experimental'
+    timeout-minutes: 5
+    outputs:
+      test: ${{ steps.plan.outputs.test }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
+      # Everything runs, except the tests of a tree that passed them already (a merge of main that brought nothing
+      # else: main's tree). No kept release is reused: those are Suslik's.
+      - id: plan
+        run: |
+          cache="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}"
+          python3 scripts/ci-changes.py --event push --passed "$cache/passed" --summary "$GITHUB_STEP_SUMMARY" \
+            | grep -E '^(test|tree)=' | tee -a "$GITHUB_OUTPUT"
+
+  # The job ids mac-test and mac-release tell the runners' job hook that these jobs take their slots step by step
+  # (scripts/runner/job-hook.sh), as ci.yml's do.
+  mac-test:
+    name: swift test (Mac)
+    needs: plan
+    runs-on: [self-hosted, suslik-heavy]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.plan.outputs.test == 'true'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Build directory (kept on this runner)
+        run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      - name: Wait for a compile slot (after main's and the pull requests' tests)
+        run: scripts/runner/slot.py take cpu --prio 6 >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          set -o pipefail
+          swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" ${SUSLIK_BUILD_JOBS:+-j "$SUSLIK_BUILD_JOBS"} 2>&1 \
+            | tee "$RUNNER_TEMP/build.log" | tail -5 \
+            || { echo "--- errors:"; perl -pe 's/\e\[[0-9;]*m//g' "$RUNNER_TEMP/build.log" | grep -E -A3 ": error: " | head -120; exit 1; }
+      - name: Test (three processes at once, scripts/ci-test.sh)
+        env:
+          SHRINK_BASE: ${{ github.event.before }}
+        run: scripts/ci-test.sh 3
+      - name: Give the compile slot back
+        if: always()
+        run: scripts/runner/slot.py give cpu
+      - name: Remember the tree passed
+        env:
+          TREE: ${{ needs.plan.outputs.tree }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$TREE" ] || exit 0
+          d="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/passed"; mkdir -p "$d"
+          echo "$RUN" > "$d/test-$TREE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: exp-test-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test.*.log
+          retention-days: 7
+
+  mac-release:
+    name: Suslik Exp.app (Mac)
+    needs: plan
+    runs-on: [self-hosted, suslik-heavy]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.plan.result == 'success'
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # the release number reads the tags
+      - name: Build directory (kept on this runner)
+        run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
+      - name: Wait for a compile slot (after the pull requests' release builds)
+        run: scripts/runner/slot.py take cpu --prio 8 >> "$GITHUB_ENV"
+      - name: Bundle Suslik Exp
+        env:
+          # scripts/next-version.sh reads the GitHub releases.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Its release number: one above the last exp- release, never below Suslik's next (scripts/next-version.sh
+          # exp); its build number: this moment, so every exp build is newer than the one before.
+          export SUSLIK_EXP=1 SUSLIK_NEXT_VERSION=1 SUSLIK_BUILD_NOW=1
+          SWIFT_BUILD_FLAGS="${SUSLIK_BUILD_JOBS:+-j $SUSLIK_BUILD_JOBS}" scripts/bundle.sh
+          # No builder's home in the binary, as ci.yml checks Suslik's (its "Bundle" step: the same scan).
+          home_paths() { LC_ALL=C grep -a -o -E '/Users/[^/[:space:][:cntrl:]]+/[[:print:]]*' "$1" | grep -v '^/Users/Shared/' || true; }
+          printf 'x\0/Users/someone/build/a.o\0y' > "$RUNNER_TEMP/home-probe"
+          [ -n "$(home_paths "$RUNNER_TEMP/home-probe")" ] || { echo "::error::The /Users/ check missed its planted path"; exit 1; }
+          leaks=$(home_paths "out/Suslik Exp.app/Contents/MacOS/Suslik")
+          if [ -n "$leaks" ]; then
+            echo "::error::The app binary contains $(printf '%s\n' "$leaks" | wc -l | tr -d ' ') absolute /Users/ paths (a builder's home)"
+            printf '%s\n' "$leaks" | sed -E 's#^/Users/[^/]+/#/Users/<account>/#' | head -20
+            exit 1
+          fi
+          plist() { /usr/libexec/PlistBuddy -c "Print :$1" "out/Suslik Exp.app/Contents/Info.plist"; }
+          echo "Suslik Exp $(plist CFBundleShortVersionString) (build $(plist CFBundleVersion)), $(plist CFBundleIdentifier)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Give the compile slot back
+        if: always()
+        run: scripts/runner/slot.py give cpu
+      - name: Sign and notarize
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: scripts/notarize.sh "out/Suslik Exp.app"
+      # The publish job runs on this Mac too: it takes the zip from here (a copy is the artifact, for the record).
+      - name: Hand the release to the publish job
+        run: |
+          cd out && ditto -c -k --keepParent "Suslik Exp.app" SuslikExp.zip && cd ..
+          d="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff/exp-${{ github.run_id }}"
+          mkdir -p "$d"; cp out/SuslikExp.zip "$d/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SuslikExp-${{ github.sha }}
+          path: out/SuslikExp.zip
+          retention-days: 7
+
+  publish:
+    name: publish Suslik Exp (exp- prerelease)
+    needs: [plan, mac-test, mac-release]
+    runs-on: [self-hosted, suslik-light]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    # The tests passed in this run, or for this very tree in an earlier one (the plan then skips them).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.ref == 'refs/heads/experimental' && !cancelled() && needs.plan.result == 'success' && needs.mac-release.result == 'success' && (needs.mac-test.result == 'success' || (needs.mac-test.result == 'skipped' && needs.plan.outputs.test == 'false'))
+    timeout-minutes: 15
+    # publish.sh creates the GitHub release with the job's token; no other job gets write access.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # the notes read the commits since the last exp- tag
+      - name: The release (from this Mac's hand-off)
+        id: local
+        run: |
+          z="${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff/exp-${{ github.run_id }}/SuslikExp.zip"
+          if [ -f "$z" ]; then mkdir -p out && cp "$z" out/ && echo found=true >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v8
+        if: steps.local.outputs.found != 'true'
+        with:
+          name: SuslikExp-${{ github.sha }}
+          path: out
+      - name: Unzip
+        run: |
+          rm -rf "out/Suslik Exp.app"
+          cd out && ditto -x -k SuslikExp.zip . && rm SuslikExp.zip && codesign --verify --deep --strict "Suslik Exp.app"
+      # The Sparkle-signed zip, sparkle-exp.json and SHA256SUMS, to the GitHub prerelease exp-<version> only.
+      - name: Publish (GitHub prerelease exp-<version>)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUSLIK_EXP: "1"
+          SUSLIK_REQUIRE_NOTARIZED: "1"
+        run: |
+          set -o pipefail
+          scripts/publish.sh | tee "$RUNNER_TEMP/publish.log"
+          grep -E '^published Suslik Exp ' "$RUNNER_TEMP/publish.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean up the hand-off
+        if: always()
+        run: rm -rf "${SUSLIK_CI_CACHE:-$HOME/Library/Caches/suslik-mac-ci}/handoff/exp-${{ github.run_id }}"

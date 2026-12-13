@@ -88,7 +88,7 @@ public final class WidgetDocuments {
 
   private init() {
     state = WidgetState(url: AppRun.demo ? nil
-      : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/widgets.json"))
+      : AppIdentity.current.supportDirectory.appendingPathComponent("widgets.json"))
   }
 
   public func html(chatId: Int64, widgetId: String, backend: Backend) async throws -> String {

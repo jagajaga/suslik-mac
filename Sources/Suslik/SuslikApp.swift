@@ -76,7 +76,7 @@ final class AppModel {
 
   // feature: offline.cache
   /// Where the app keeps its files (Application Support/Suslik).
-  static var supportDir: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik") }
+  static var supportDir: URL { AppIdentity.current.supportDirectory }
 
   /// The gateway of a signed-in session, its answers kept in the account's folder on this Mac (AccountFiles).
   static func gateway(for s: Session) -> GatewayClient {
@@ -148,7 +148,7 @@ final class AppModel {
   }
 
   func open(_ s: Session, backend: Backend, persistOutbox: Bool) {
-    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
+    let dir = AppModel.supportDir
     let store = Store(session: s, backend: backend, outbox: Outbox(url: persistOutbox ? dir.appendingPathComponent("outbox.json") : nil),
                       finishedRuns: FinishedRuns(url: persistOutbox ? dir.appendingPathComponent("thinking-steps.json") : nil))
     store.drafts = Drafts(url: persistOutbox ? dir.appendingPathComponent("drafts.json") : nil)
@@ -381,7 +381,8 @@ struct SuslikApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
   var body: some Scene {
-    WindowGroup("Suslik", id: "main") {
+    // Suslik Exp names its windows so (AppIdentity), the experimental app beside Suslik.
+    WindowGroup(AppIdentity.current.name, id: "main") {
       MainContent(model: model)
       .frame(minWidth: 720, minHeight: 480)
       .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) { PairConfirmSheet(model: model) }
@@ -529,6 +530,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     HotKey.pressed = { QuickAsk.shared.toggle(store: AppModel.shared?.store) }
     HotKey.livePressed = { LivePanel.shared.toggle() }
     NSApp.servicesProvider = self
+    // AppKit registers the provider under the process name, "Suslik" in Suslik Exp too: that app's Services go to
+    // its own port (scripts/bundle.sh, NSPortName), or the system hands them to whichever app took "Suslik" first.
+    if let port = (Bundle.main.infoDictionary?["NSServices"] as? [[String: Any]])?.first?["NSPortName"] as? String,
+       port != ProcessInfo.processInfo.processName {
+      NSRegisterServicesProvider(self, NSServiceProviderName(port))
+    }
     NSUpdateDynamicServices()
     if LaunchOptions.current.screenshotDir == nil { HotKey.register() }
     if let dir = LaunchOptions.current.screenshotDir, LaunchOptions.current.captureDisplay {
@@ -554,7 +561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// files dropped on the Dock icon or opened with Suslik (Finder ▸ Open With) make a new chat with them in its composer.
   /// Only here: the scene takes no URL events (SuslikApp), or SwiftUI opens one more main window for each.
   @MainActor func application(_ application: NSApplication, open urls: [URL]) {
-    for u in urls where Platform.isOwnLink(u) { DeepLinks.open(u) }
+    for u in urls where Platform.isOwnLink(u) { DeepLinks.open(AppIdentity.current.internalLink(u)) }
     SharedIn.post(files: urls.filter(\.isFileURL), text: "")
   }
 

@@ -64,7 +64,7 @@ public struct ConnectCache: Sendable {
 
   /// ~/Library/Caches/<the app>/Suslik.
   public static var directory: URL {
-    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik", isDirectory: true)
+    AppIdentity.current.cachesDirectory
   }
 
   public func read() -> Data? { try? Data(contentsOf: file) }

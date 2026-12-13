@@ -72,14 +72,18 @@ LINUX_FILES = {".gitleaks.toml", "features.yml", "gateway-calls-mac.txt", "gatew
                 "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_ios_signing.py", "scripts/test_ios_testflight.py",
                 "scripts/test_update_path.py", "scripts/test_dmg_layout.py", ".gitignore",
                 "scripts/test_changelog_notes.py", "scripts/check_plain_words.py", "scripts/test_check_plain_words.py",
-                "scripts/plain-words-allow.txt", "scripts/test_release_channel.py", "scripts/test_slots.py"}
+                "scripts/plain-words-allow.txt", "scripts/test_release_channel.py", "scripts/test_slots.py",
+                "scripts/test_exp_app.py", "scripts/test_experimental_sync.py"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/ios-nightly.yml", "scripts/ios-shots.sh",
                 "scripts/runner/setup.sh", "scripts/runner/job-hook.sh", "scripts/runner/watchdog.sh", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
                 ".github/workflows/local-setup.yml", ".github/workflows/ios-testflight.yml", "scripts/ios-testflight.sh", "scripts/ios-signing.py", "scripts/log-mask.sh",
                 "scripts/looks.sh", "scripts/screen-session.sh",
                 ".github/workflows/cancel-closed.yml",
-                ".github/workflows/promote.yml", "scripts/promote.sh"}   # promote to stable: GitHub's API only, no build   # runs nothing: it only cancels a closed pull request's runs
+                ".github/workflows/promote.yml", "scripts/promote.sh",
+                # Suslik Exp's build and the experimental branch's sync: only on the experimental branch, on a schedule
+                # or by hand (docs/EXPERIMENTAL.md); their scripts' tests run in the guards.
+                ".github/workflows/experimental.yml", ".github/workflows/experimental-sync.yml", "scripts/experimental-sync.sh"}   # promote to stable: GitHub's API only, no build   # runs nothing: it only cancels a closed pull request's runs
 TEST_PREFIXES = ("Sources/", "Tests/", "Vendor/", "Package.swift", "Package.resolved")
 IOS_PREFIXES = ("iOS/", "Sources/SuslikKit/", "Sources/SuslikUI/", "Package.swift", "Package.resolved",
                 "Sources/Suslik/Resources/Localizable.xcstrings", "Resources/suslik-avatar.jpg",
@@ -91,7 +95,7 @@ BUNDLE_PREFIXES = ("Package.swift", "Package.resolved", "Vendor/", "Resources/",
                    "scripts/update_path.py", "scripts/changelog_notes.py",
                    "scripts/sign-lib.sh", "scripts/notarize.sh", "scripts/github-release.sh",
                    "scripts/make-dmg.sh", "scripts/dmg_layout.py", "scripts/dmg-background.swift",
-                   "scripts/make-icon.swift", "VERSION")
+                   "scripts/make-icon.swift", "scripts/exp_app.py", "VERSION")
 
 
 def area(path: str) -> str:
