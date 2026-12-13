@@ -33,7 +33,7 @@ struct PhoneRoot: View {
     self.store = store
     _inbox = State(initialValue: InboxModel(store: store))
     let screen = PhoneLaunch.current.screen ?? ""
-    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings
+    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen == "map" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings
                  : screen.hasPrefix("search") ? .search : .chats)
     let finder = SearchPaletteModel(backend: store.backend, presentation: .list)
     finder.recentsWhenEmpty = true
@@ -131,7 +131,8 @@ struct PhoneRoot: View {
       }
       Tab("Meetings", systemImage: "waveform", value: PhoneTab.meetings) {
         NavigationStack {
-          MeetingsScreen(store: store, request: Binding(get: { model.meetingRequest }, set: { model.meetingRequest = $0 })).toolbar { menuButton }
+          MeetingsScreen(store: store, request: Binding(get: { model.meetingRequest }, set: { model.meetingRequest = $0 }),
+                         mapRequest: Binding(get: { model.mapRequest }, set: { model.mapRequest = $0 })).toolbar { menuButton }
         }
       }
       // feature: search.universal

@@ -696,9 +696,9 @@ features:
   - id: meetings.share_summary
     title: "Share a meeting's summary as text"
     android: done
-    mac: missing
+    mac: done
     ios: done
-    mac_deferred: "jagajaga/suslik-mac#38 Mac: chat and meeting gaps"
+    mac_notes: "Share Summary as Text… on a meeting's menu, and Share as Text in the meeting page's Share sheet: the system's share menu, the same text as the iPhone's"
   - id: meetings.discuss
     title: "Discuss meetings in a chat"
     android: done
@@ -724,17 +724,18 @@ features:
   - id: meetings.speedtest
     title: "Speed test of the upload to the server"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/meetings/v1/speedtest/link"
-    mac_deferred: "jagajaga/suslik-mac#38 Mac: chat and meeting gaps"
-    ios_deferred: "jagajaga/suslik-mac#31 iPhone: the meeting page"
+    mac_notes: "Test Upload Speed at the foot of Meetings, beside Upload Recording…: the server's speed test page in the browser"
+    ios_notes: "Test Upload Speed at the end of the Meetings tab: the server's speed test page in the browser"
   - id: meetings.map
     title: "Map of meetings and places"
     android: done
     mac: done
-    ios: missing
+    ios: partial
     gateway: "GET /api/v1/graphs/meetings"
+    ios_notes: "Map in the Meetings tab: the shared map, pins clustered, the picked place's meetings in a card; it reads the meetings' places (GET /api/v1/meetings/v1/recordings), not the route named here, which the iPhone calls once its Graphs has Meetings"
     ios_deferred: "jagajaga/suslik-mac#31 iPhone: the meeting page"
   - id: people
     title: "People list"
@@ -1219,9 +1220,8 @@ features:
     title: "suslik:// links open chats, meetings, people, notes, inbox items, skills"
     android: done
     mac: done
-    ios: partial
-    ios_notes: "every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, workspace files, the inbox and an item, memory, skills, settings pages, pairing; not the map (no map on iPhone yet)"
-    ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
+    ios: done
+    ios_notes: "every place the iPhone has: chats, files, meetings and a meeting, the map (all, a person's, a meeting's place), people and a person, notes, workspace files, the inbox and an item, memory, skills, settings pages, pairing"
   - id: updates
     title: "Updates: the server's version and notes, channel, local changes, the devices' versions"
     android: done

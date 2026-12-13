@@ -753,6 +753,10 @@ public actor DemoSections {
       }
       guard let c = card(rest[1]) else { throw GatewayError(status: 404, message: "not found") }
       return c
+    // The upload speed test's day-long link, as the gateway rewrites it (meetings.speedtest).
+    case ("POST", "speedtest") where rest.count == 2 && rest[1] == "link":
+      let expires = Int(Date().timeIntervalSince1970) + 24 * 3600
+      return ["url": "\(DemoBackend.pairServer)/api/v1/meetings/speedtest?k=\(expires).demo", "expires": expires] as [String: Any]
     default:
       throw GatewayError(status: 404, message: "not found")
     }

@@ -440,6 +440,12 @@ final class Sections {
       meetingSelection = [p[0]]
       speakerChange = SpeakerChangeTarget(recording: p[0], speaker: n)
       return .meetings
+    case "share-summary" where LaunchOptions.current.demo:
+      // "share-summary:<recording>": its Share sheet on the summary as text (the demo captures). feature: meetings.share_summary
+      guard let rest else { return nil }
+      meetingSelection = [rest]
+      MeetingExportUI.shareSummary(rest, sections: self)
+      return .meetings
     case "naming-sheet":
       // The progress sheet of the meeting's newest naming (the demo captures).
       let shown = naming.jobs.filter { !$0.dismissed }
@@ -458,7 +464,8 @@ final class Sections {
       if let rest { openNote(.workspace(rest), fromLink: false) }
       return .notes
     case "map":
-      if let rest { mapPlace = rest }
+      // "map:<place or meeting id>", or a link's "map:meeting:<id>" (DeepLink.showTarget): that meeting's place.
+      if let rest { mapPlace = rest.hasPrefix("meeting:") ? String(rest.dropFirst("meeting:".count)) : rest }
       return .map
     // feature: memory.page
     case "memory":

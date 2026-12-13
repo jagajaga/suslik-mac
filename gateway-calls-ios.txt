@@ -113,6 +113,7 @@ GET /api/v1/meetings/v1/recordings/:job_id/detail    # MeetingScreen.swift load,
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # MeetingScreen.swift pick (Name…/Change…) -> PhoneNaming.start -> NamingActivity -> VoiceNaming.swift (SpeakerChange.request)
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/not # MeetingScreen.swift not (Not X / Not Me) -> NamingActivity.start -> VoiceNaming.swift
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/match # MeetingScreen.swift match (Match Speakers) -> SectionsBackend.matchSpeakers
+POST /api/v1/meetings/v1/speedtest/link                    # PlacesScreens.swift MeetingsScreen Test Upload Speed -> SpeedTestButton.swift -> UploadSpeedTest.swift speedTestLink
 POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:89
 HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
 PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106

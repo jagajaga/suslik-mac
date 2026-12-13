@@ -11,6 +11,8 @@ struct MeetingsList: View {
   @State private var search = ""
   @FocusState private var searchFocused: Bool
   @State private var dropping = false
+  /// Test Upload Speed at the foot. feature: meetings.speedtest
+  @State private var speedTest = UploadSpeedTest()
 
   private var visible: [Recording] { sections.recordings.filter { $0.matches(search, summary: sections.summaries[$0.id]) } }
 
@@ -37,6 +39,10 @@ struct MeetingsList: View {
             Button(ids.count > 1 ? String(localized: "Share \(ids.count) Meetings…") : String(localized: "Share Meeting…")) {
               MeetingExportUI.share(ids, sections: sections)
             }
+            // feature: meetings.share_summary
+            if ids.count == 1, r.done {
+              Button("Share Summary as Text…") { MeetingExportUI.shareSummary(r.id, sections: sections) }
+            }
             if r.place?.lat != nil {
               Button("Show on Map") { sections.mapPlace = nil; NotificationCenter.default.post(name: .suslikShow, object: "map:\(r.id)") }
             }
@@ -52,10 +58,20 @@ struct MeetingsList: View {
           .buttonStyle(.borderless)
           .foregroundStyle(.secondary)
           .help("Send an audio or video recording from this Mac to your meetings")
+          .layoutPriority(1)
         Spacer()
+        // feature: meetings.speedtest
+        // Its words where they fit beside Upload Recording…, else its symbol (the column is 240 points at its narrowest).
+        ViewThatFits(in: .horizontal) {
+          SpeedTestButton(test: speedTest, backend: sections.backend).lineLimit(1).fixedSize()
+          SpeedTestButton(test: speedTest, backend: sections.backend).labelStyle(.iconOnly)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
       }
       .padding(.horizontal, 14).padding(.vertical, 10)
     }
+    .speedTestProblem(speedTest)
     .dropDestination(for: URL.self) { urls, _ in sections.uploads.add(urls.filter(\.isFileURL)) > 0 } isTargeted: { dropping = $0 }
     .overlay {
       if dropping {
@@ -283,7 +299,7 @@ struct RecordingPage: View {
         if compact { Label("Share", systemImage: "square.and.arrow.up").labelStyle(.iconOnly) } else { Label("Share", systemImage: "square.and.arrow.up") }
       }
       .controlSize(.large)
-      .help("Share this meeting's summary and transcript as a Markdown file")
+      .help("Share this meeting as a Markdown file, or its summary as text")
       // feature: meetings.discuss
       Button { Task { await sections.discuss([id]) } } label: {
         if compact { Label("Discuss in a Chat", systemImage: "bubble.left.and.text.bubble.right").labelStyle(.iconOnly) }

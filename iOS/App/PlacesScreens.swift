@@ -108,6 +108,12 @@ struct MeetingsScreen: View {
   let store: Store
   /// A meeting a link asked for (suslik://meeting/<id>): opened once the list has it. feature: deeplinks
   @Binding var request: String?
+  /// The map a link asked for (suslik://map[/person/<id>|/meeting/<id>]). feature: meetings.map, deeplinks
+  @Binding var mapRequest: MeetingsMapRoute?
+  /// The map, shown (the toolbar's Map, or a link). feature: meetings.map
+  @State private var mapShown: MeetingsMapRoute?
+  /// Test Upload Speed at the end of the list. feature: meetings.speedtest
+  @State private var speedTest = UploadSpeedTest()
   @State private var recordings: [Recording]?
   @State private var summaries: [String: String] = [:]
   @State private var problem: String?
@@ -116,9 +122,10 @@ struct MeetingsScreen: View {
   @State private var uploads: MeetingUploads
   @State private var picking = false
 
-  init(store: Store, request: Binding<String?> = .constant(nil)) {
+  init(store: Store, request: Binding<String?> = .constant(nil), mapRequest: Binding<MeetingsMapRoute?> = .constant(nil)) {
     self.store = store
     _request = request
+    _mapRequest = mapRequest
     _uploads = State(initialValue: MeetingUploads { [weak store] in store?.backend })
   }
 
@@ -143,13 +150,37 @@ struct MeetingsScreen: View {
         }
         .task { await summary(r) }
       }
+      // feature: meetings.speedtest
+      // Under the meetings, as Android has it under Sent from this phone: uploads slow, the server's own test.
+      if recordings != nil, query.isEmpty {
+        SpeedTestButton(test: speedTest, backend: store.backend)
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 8)
+          .listRowSeparator(.hidden)
+      }
     }
     .listStyle(.plain)
+    .speedTestProblem(speedTest)
     // feature: meetings.upload
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
         Button { picking = true } label: { Label("Upload Recording", systemImage: "square.and.arrow.up") }
       }
+    }
+    // feature: meetings.map
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button { mapShown = MeetingsMapRoute() } label: { Label("Map", systemImage: "map") }
+          .accessibilityIdentifier("meetings.map")
+      }
+    }
+    .navigationDestination(item: $mapShown) { MeetingsMapScreen(store: store, route: $0) }
+    .task(id: mapRequest) {
+      guard let r = mapRequest else { return }
+      mapRequest = nil
+      mapShown = r
     }
     .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .movie, .audiovisualContent], allowsMultipleSelection: true) { r in
       if case .success(let urls) = r { uploads.add(urls) }
@@ -191,6 +222,12 @@ struct MeetingsScreen: View {
     .navigationDestination(item: $opened) { MeetingScreen(store: store, recording: $0, tab: MeetingScreen.demoTab) }
     .task { await demoLive() }
     .task { await demoMeeting() }
+    // The captures' map (`-screen map`, demo only): the coffee meeting's place picked, its card over the map.
+    .task {
+      guard PhoneLaunch.current.screen == "map", store.backend is DemoBackend, mapShown == nil else { return }
+      for _ in 0..<50 where recordings == nil { try? await Task.sleep(for: .milliseconds(100)) }
+      mapShown = MeetingsMapRoute(meeting: "rec_coffee")
+    }
     .task(id: request) {
       guard let id = request else { return }
       if recordings?.contains(where: { $0.id == id }) != true { await load() }
