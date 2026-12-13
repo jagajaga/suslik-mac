@@ -65,7 +65,7 @@ import SuslikUI
       "Sources/Suslik/Sections/GraphsModel.swift": 1,
       "Sources/Suslik/Sections/GraphsView.swift": 1,
       "Sources/Suslik/Sections/MapView.swift": 1,
-      "Sources/Suslik/Sections/MeetingsView.swift": 3,
+      "Sources/Suslik/Sections/MeetingsView.swift": 4,  // incl. Open Their Page on a speaker row
       "Sources/Suslik/Sections/NamingUI.swift": 1,
       "Sources/Suslik/Sections/NotesView.swift": 4,
       "Sources/Suslik/Sections/PeopleView.swift": 4,
@@ -73,7 +73,7 @@ import SuslikUI
       "Sources/Suslik/Sections/SectionsModel.swift": 4,
       "Sources/Suslik/Sections/SkillView.swift": 1,
       "Sources/Suslik/SidebarView.swift": 1,
-      "Sources/Suslik/Support.swift": 54,  // the screenshot runs
+      "Sources/Suslik/Support.swift": 57,  // the screenshot runs
       "Sources/Suslik/SuslikApp.swift": 11,  // the Go menu and Chat About Chats
     ]
     var found: [String: Int] = [:]
