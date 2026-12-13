@@ -338,16 +338,14 @@ features:
     title: "Code blocks in monospace at the real width, plus a code viewer"
     android: done
     mac: done
-    ios: partial
-    ios_notes: "wrapped; no code viewer"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios: done
+    ios_notes: "lines at their real width, scrolled sideways, with Copy; the shared code viewer in a sheet: Copy, Share"
   - id: chat.tables
     title: "Tables at the bubble's real width, plus a full table viewer"
     android: done
     mac: done
-    ios: partial
-    ios_notes: "drawn; no table viewer"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios: done
+    ios_notes: "columns when they fit, else rows stacked; the shared table viewer in a sheet: sort by a column, copy, share"
   - id: chat.long_messages
     title: "A long message (up to 100k characters) is one message, wrapped at the right height"
     android: done
@@ -359,19 +357,17 @@ features:
     title: "Pictures in messages whole and sharp; open full size"
     android: done
     mac: done
-    ios: partial
+    ios: done
     android_screen_in_fork: "data/MediaWrapper.java"
     gateway: "GET /api/v1/files/:id"
-    ios_notes: "whole; not full size"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "a tap opens Quick Look: full size, pinch to zoom, the message's other pictures beside it, Save Image and Share"
   - id: chat.files
     title: "Bot files in chats: file rows with type icons; open, save, share"
     android: done
     mac: done
-    ios: partial
+    ios: done
     gateway: "GET /api/v1/files/:id"
-    ios_notes: "rows; no open or share"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "rows with the kind's icon and size; a tap opens Quick Look; the menu has Open, Share and Save to Files"
   - id: chat.attach
     title: "Send files and pictures; several files as one message with a caption"
     android: done
@@ -455,17 +451,16 @@ features:
     title: "Select text inside a message: handles, word snap, copy / share / select all"
     android: done
     mac: done
-    ios: partial
-    ios_notes: "the system's selection in his messages"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios: done
+    ios_notes: "Select Text in a message's menu, his or the bot's: the iPhone's handles, a double tap for a word, Copy, Share, Select All"
   - id: chat.selection.document
     title: "Select across a whole message as one document (all parts, pictures included)"
     android: partial
     mac: done
-    ios: missing
+    ios: done
     android_notes: "selection stays inside one text block; no cross-part or picture selection"
     android_deferred: "jagajaga/suslik-android#26 Android: chat: select across a message, the chat's skill"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "Select Text shows the whole message as one text: pictures, lists, quotes, code and tables; Copy keeps the pictures"
   - id: chat.message_actions
     title: "Message menu: copy, forward, favourite, select several"
     android: done

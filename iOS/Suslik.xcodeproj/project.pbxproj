@@ -331,6 +331,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing QR code that another signed-in device shows.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Confirm changes to your secrets and payments.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Suslik records a voice message when you tap or hold the microphone in a chat, listens when you talk to it, and writes down a meeting in the room while you ask it to. A meeting's sound is never recorded or sent: only the words go to your server.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Suslik saves a picture from a chat to your photos when you choose Save Image.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Suslik writes down what is said in a meeting you ask it to listen to, on this iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -370,6 +371,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing QR code that another signed-in device shows.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Confirm changes to your secrets and payments.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Suslik records a voice message when you tap or hold the microphone in a chat, listens when you talk to it, and writes down a meeting in the room while you ask it to. A meeting's sound is never recorded or sent: only the words go to your server.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Suslik saves a picture from a chat to your photos when you choose Save Image.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Suslik writes down what is said in a meeting you ask it to listen to, on this iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

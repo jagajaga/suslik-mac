@@ -72,7 +72,7 @@ PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 stor
 GET /api/v1/events                                   # PhoneApp.swift:96 store.start -> Store.runEvents (Store.swift:306)
 GET /api/v1/favourites                               # PlacesScreens.swift:378 store.loadFavourites; Store.catchUp
 GET /api/v1/files                                    # PlacesScreens.swift:19/53 FilesModel.reload -> Store.swift:1169
-GET /api/v1/files/:id                                # ChatScreen.swift:567 FileCache.url (FileCache.swift:42); PlacesScreens.swift:15 QuickLookRequests
+GET /api/v1/files/:id                                # ChatScreen.swift:567 FileCache.url (FileCache.swift:42); ChatFiles.swift OpensMessageFiles (QuickLookPick.load, share, Save to Files), MessageSelectSheet.swift pictures; PlacesScreens.swift:15 QuickLookRequests
 GET /api/v1/find                                     # SearchScreen.swift -> SearchPaletteModel.swift:144 (Find.swift:186); FindResultsList Show more -> loadMore
 POST /api/v1/find/opened                             # PhoneRoot.swift openFound -> SearchPaletteModel.opened -> Find.swift:191
 GET /api/v1/folders                                  # PhoneApp.swift:96 store.start -> Store.refresh (Store.swift:216)

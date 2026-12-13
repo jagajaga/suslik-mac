@@ -54,10 +54,7 @@ enum DocumentLinks {
   }
 
   /// Long enough that wrapping in the chat loses its shape.
-  static func isLong(_ code: String) -> Bool {
-    let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
-    return lines.count > 30 || lines.contains { $0.count > 72 }
-  }
+  static func isLong(_ code: String) -> Bool { CodeBlockInfo.isLong(code) }
 
   /// A small link line under a block: "⧉ Open Table" in the accent colour.
   static func linkLine(_ title: String, symbol: String, url: URL, font: NSFont) -> NSAttributedString {
