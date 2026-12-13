@@ -48,7 +48,7 @@ import SuslikKit
     m.notSample(d.samples[1], name: "Marcus")
     m.split(d.samples[2], name: "Marcus")
     await Self.until { naming.jobs.count == 2 && naming.jobs.allSatisfy { !$0.isRunning } }
-    #expect(naming.jobs.allSatisfy(\.isDone))
+    #expect(naming.jobs.allSatisfy { $0.isDone })
     await m.changed()
     #expect(m.detail?.samples.map(\.source) == ["meeting:rec_kickoff:1"])
     await Self.until { page.steps.count == 2 }
@@ -75,7 +75,7 @@ import SuslikKit
     await Self.until { naming.jobs.count == 2 && naming.jobs.allSatisfy { !$0.isRunning } }
     #expect(naming.jobs.map(\.request) == [.split(source: sample.source, from: "v_marcus", into: "v_anna"),
                                           .notVoice(voice: "v_marcus", person: "v_anna")])
-    #expect(naming.jobs.allSatisfy(\.isDone))
+    #expect(naming.jobs.allSatisfy { $0.isDone })
     await m.changed()
     #expect(page.opened.isEmpty)
     #expect(m.detail?.samples.contains { $0.source == sample.source } == false, "the moved sample left Marcus")

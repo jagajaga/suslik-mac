@@ -80,7 +80,7 @@ import SuslikKit
     for m in replies where !m.favourite { await s.setFavourite(m, true) }
     let ids = Set(replies.map(\.id))
     try await Self.until { s.timeline(101).filter { ids.contains($0.id) }.allSatisfy(\.favourite) }
-    #expect(s.timeline(101).filter { ids.contains($0.id) }.allSatisfy(\.favourite))
+    #expect(s.timeline(101).filter { ids.contains($0.id) }.allSatisfy { $0.favourite })
     await s.deleteMessages(chatId: 101, ids: Array(ids))
     try await Self.until { !s.timeline(101).contains { ids.contains($0.id) } }
     #expect(!s.timeline(101).contains { ids.contains($0.id) })
