@@ -23,18 +23,3 @@ struct SkillScreen: View {
       .navigationBarTitleDisplayMode(.inline)
   }
 }
-
-// iOS only: the iPhone's sheet with its Done button (the Mac has no such sheet; its panel sits beside the chat).
-/// The skill's page over whatever was on screen, when the menu is not open (in the menu it is pushed there).
-struct SkillSheet: View {
-  let store: Store
-  let route: SkillRoute
-  @Environment(\.dismiss) private var dismiss
-
-  var body: some View {
-    NavigationStack {
-      SkillScreen(store: store, route: route)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-    }
-  }
-}

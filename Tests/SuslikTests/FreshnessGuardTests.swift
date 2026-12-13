@@ -77,8 +77,8 @@ import Testing
   /// with Try Again (never "Loading…" for good), and a freshness that is not loaded through `load` (whose last load is
   /// its retry) is told what its retry is.
   @Test func everyRetryDoesSomething() throws {
-    // The Mac's Settings window and the pages both apps share (SuslikUI's SettingsSections).
-    let settings = try ["Sources/Suslik/SettingsView.swift", "Sources/SuslikUI/SettingsSections.swift"]
+    // The Mac's Settings window and the pages both apps share (SuslikUI's SettingsSections, ReadAloudSettings).
+    let settings = try ["Sources/Suslik/SettingsView.swift", "Sources/SuslikUI/SettingsSections.swift", "Sources/SuslikUI/ReadAloudSettings.swift"]
       .map { try String(contentsOf: Self.root.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
     let states = settings.components(separatedBy: "LoadState(loading:").count - 1
     let retried = try Regex(#"LoadState\(loading:[^\n]*\) \{ await load\(\) \}"#)

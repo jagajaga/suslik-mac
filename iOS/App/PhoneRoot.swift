@@ -174,7 +174,11 @@ struct PhoneRoot: View {
     // feature: skills, deeplinks
     // suslik://skill/<name> (a "Learned" notice): the skill's page over the screen; in the menu, pushed there.
     .sheet(item: Binding(get: { menu ? nil : model.skillRequest }, set: { model.skillRequest = $0 })) { r in
-      SkillSheet(store: store, route: r)
+      // The skill's page with its Done button (the Mac has no such sheet; its panel sits beside the chat).
+      NavigationStack {
+        SkillScreen(store: store, route: r)
+          .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.skillRequest = nil } } }
+      }
     }
     .onChange(of: model.skillRequest) { _, r in
       guard let r, menu else { return }
