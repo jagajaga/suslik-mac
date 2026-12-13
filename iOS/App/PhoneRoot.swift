@@ -141,6 +141,7 @@ struct PhoneRoot: View {
             .navigationDestination(for: PersonRoute.self) { r in PersonScreen(store: store, route: r) }
             .navigationDestination(for: NoteTarget.self) { t in NoteScreen(store: store, target: t) { searchPath.append($0) } }
             .navigationDestination(for: MeetingRoute.self) { r in MeetingLoader(store: store, route: r) }
+            .navigationDestination(for: SkillRoute.self) { r in SkillScreen(store: store, route: r) }
             .navigationDestination(for: PhonePlace.self) { p in
               if p == .inbox { InboxScreen(inbox: inbox) }
             }
@@ -168,6 +169,16 @@ struct PhoneRoot: View {
     } message: { Text(model.openProblem ?? "") }
     .sheet(item: Binding(get: { menu ? nil : model.noteRequest }, set: { model.noteRequest = $0 })) { r in
       NoteSheet(store: store, request: r)
+    }
+    // feature: skills, deeplinks
+    // suslik://skill/<name> (a "Learned" notice): the skill's page over the screen; in the menu, pushed there.
+    .sheet(item: Binding(get: { menu ? nil : model.skillRequest }, set: { model.skillRequest = $0 })) { r in
+      SkillSheet(store: store, route: r)
+    }
+    .onChange(of: model.skillRequest) { _, r in
+      guard let r, menu else { return }
+      model.skillRequest = nil
+      menuPath.append(r)
     }
     .onChange(of: model.settingsRequest, initial: true) { _, r in
       guard let r else { return }
@@ -354,7 +365,8 @@ struct PhoneRoot: View {
     case .notes: menuPath = NavigationPath([PhonePlace.notes]); menu = true
     case .memory: menuPath = NavigationPath([PhonePlace.memory]); menu = true
     case .settings(let page): model.settingsRequest = SettingsRequest(page: page)
-    case .skill, .newFolder: break
+    case .skill(let name, let at): searchPath.append(SkillRoute(name: name, at: at))
+    case .newFolder: break
     }
   }
 
@@ -418,6 +430,8 @@ struct PhoneMenu: View {
       .navigationDestination(for: NoteTarget.self) { t in NoteScreen(store: store, target: t) { path.append($0) } }
       // feature: people.person
       .navigationDestination(for: PersonRoute.self) { r in PersonScreen(store: store, route: r) }
+      // feature: skills
+      .navigationDestination(for: SkillRoute.self) { r in SkillScreen(store: store, route: r) }
       // feature: inbox.open, inbox.reply
       .navigationDestination(for: InboxItemRoute.self) { r in InboxItemScreen(inbox: inbox, id: r.id) { model.chatRequest = $0 } }
       // feature: memory.sources

@@ -971,9 +971,8 @@ features:
     title: "Skill pages: what changed and the whole skill (suslik://skill)"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/skills/:name"
-    ios_deferred: "jagajaga/suslik-mac#33 iPhone: People, Memory and Graphs"
   - id: settings
     title: "Settings: account, server, sign out, one place for the rest"
     android: done
@@ -1229,7 +1228,7 @@ features:
     android: done
     mac: done
     ios: partial
-    ios_notes: "every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, workspace files, the inbox and an item, memory, settings pages, pairing; not skills or the map (no such screens on iPhone yet)"
+    ios_notes: "every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, workspace files, the inbox and an item, memory, skills, settings pages, pairing; not the map (no map on iPhone yet)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
   - id: updates
     title: "Updates: the server's version and notes, channel, local changes, the devices' versions"

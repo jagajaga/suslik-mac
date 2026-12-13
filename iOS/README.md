@@ -137,7 +137,7 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 - ✅ `memory.page` import progress, backlog, cap (Your Cap), pauses, sources with Import…, from the server's precomputed status · ◐ `cache.offline` (the outbox; the shared cache comes with suslik-mac #29–#33)
 - ◐ `graphs.debug` (each source's freshness and counts, warnings; not the issues list and its fixes)
 - ◐ `files` and `files.sort_search` (every file by date, search, the kind filter, Quick Look; no sort, chat filter, share or zip) · ◐ `meetings` and `meetings.recording` (the shared MeetingRow, search, a meeting's summary, key points, decisions, action items, the shared transcript (tap a line to play from it) and player (speed, skip), people with samples, the meeting's notes, Discuss in a Chat, and sharing it as Markdown; no naming yet) · ✅ `inbox` (list, unread, swipe to read or dismiss, search) · ✅ `inbox.open`, `inbox.reply` (the shared item page: Open, the bot's buttons, Reply; an add-on's Review and Approve opens its approval sheet) · ✅ `inbox.multiselect` (Edit: read or dismiss several, Mark All as Read)
-- ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills`
+- ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ✅ `skills` a skill's page from its link or a search result (the Mac's SkillView, shared)
 
 **Settings**
 - ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `connect.setup` the first run's Connect Your Sources after a sign-in or pairing, once per server (the Mac's sheet) · ✅ `settings.devices` list, sign a device out, and Connect a Device (a code and its QR, `auth.pair`) · ◐ `auth.passkeys` list and remove (adding one is Android's)
@@ -148,6 +148,6 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 
 **System**
 - ✅ `look.glass` (iOS 26's own Liquid Glass bars and tab bar)
-- ◐ `deeplinks` (every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, the inbox and an item, memory, settings pages, pairing; not skills or the map)
+- ◐ `deeplinks` (every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, the inbox and an item, memory, skills, settings pages, pairing; not the map)
 - ☐ `notify.push` and `notify.actions` (needs APNs on the gateway: a push route and the team's key) · ☐ `app.badge` · ☐ `share_in` (a share extension) · ☐ `updates` (TestFlight does it)
 - ☐ Live assistant: `live.session`, `live.ask`, `live.quick`, `live.panel` (on iPhone: a Live Activity and the Dynamic Island instead of a floating panel), `live.meeting`, `live.room` (the phone on the table), `live.companion`

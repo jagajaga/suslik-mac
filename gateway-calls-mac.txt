@@ -170,7 +170,7 @@ GET /api/v1/secrets/selfadmin                                 # Sources/SuslikKi
 GET /api/v1/secrets/selfadmin/:id/:x                          # Sources/SuslikKit/Secrets.swift:590 (diff), Secrets.swift:595 (shot) <- Sources/SuslikUI/SecretsSettings.swift:739, :790
 GET /api/v1/settings                                          # Sources/SuslikKit/GatewayAccount.swift:17 <- Sources/SuslikUI/SettingsSections.swift (TelegramMirrorSection)
 PATCH /api/v1/settings                                        # Sources/SuslikKit/GatewayAccount.swift:20 <- Sources/SuslikUI/SettingsSections.swift (TelegramMirrorSection)
-GET /api/v1/skills/:name                                      # Sources/SuslikKit/Sections/SectionsBackend.swift:219 <- Sources/Suslik/Sections/SkillView.swift:50
+GET /api/v1/skills/:name                                      # Sources/SuslikKit/Sections/SectionsBackend.swift:219 <- Sources/SuslikUI/SkillView.swift (InspectorView)
 GET /api/v1/tidy                                              # Sources/SuslikKit/Gateway.swift:555 <- Tidy.swift:734 (Store.refresh, runTidyPoll)
 POST /api/v1/tidy/combine-all                                 # Sources/SuslikKit/Tidy.swift:433, Gateway.swift:574 <- Tidy.swift:787 <- Sources/SuslikUI/TidyViews.swift:300
 POST /api/v1/tidy/combines/:id/undo                           # Sources/SuslikKit/Gateway.swift:597 <- Tidy.swift:918 <- Sources/SuslikUI/TidyViews.swift:360, :363

@@ -71,7 +71,7 @@ import SuslikUI
       "Sources/Suslik/Sections/PeopleView.swift": 4,
       // follow, suslikLinks, chatAbout (N2) and showChat without a click (Discuss in a Chat).
       "Sources/Suslik/Sections/SectionsModel.swift": 4,
-      "Sources/Suslik/Sections/SkillView.swift": 1,
+      "Sources/Suslik/Sections/ChatContextBar.swift": 1,
       "Sources/Suslik/SidebarView.swift": 1,
       "Sources/Suslik/Support.swift": 57,  // the screenshot runs
       "Sources/Suslik/SuslikApp.swift": 11,  // the Go menu and Chat About Chats

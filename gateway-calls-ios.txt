@@ -156,6 +156,7 @@ GET /api/v1/secrets/changes/:id                      # SettingsScreen.swift:88 -
 GET /api/v1/secrets/payments                         # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
 GET /api/v1/secrets/selfadmin                        # SettingsScreen.swift:88 -> SecretsSettings -> SecretsModel.load
 GET /api/v1/secrets/selfadmin/:id/:x                 # SettingsScreen.swift:88 -> SecretsSettings -> DiffSheet/ShotSheet (SecretsSettings.swift:502, :503)
+GET /api/v1/skills/:name                             # SkillScreen.swift -> SuslikUI/SkillView.swift -> SectionsBackend.skill
 GET /api/v1/tidy                                     # PhoneApp.swift:96 store.start -> Store.refresh/runTidyPoll -> Tidy.swift:734
 POST /api/v1/tidy/combine-all                        # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:300)
 POST /api/v1/tidy/combines/:id/undo                  # ChatsScreen.swift:143 -> TidySheet; ChatScreen.swift:70 -> ChatTidyBars (tidyUndo, TidyViews.swift:360)

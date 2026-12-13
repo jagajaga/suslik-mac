@@ -266,7 +266,7 @@ struct InspectorPanel: View {
       switch target {
       case .person(let pid): PersonInspector(store: store, pid: pid)
       case .meeting(let id): MeetingInspector(store: store, id: id) { inspector = .person($0) }
-      case .skill(let name, let at): SkillView(backend: store.backend, name: name, at: at)
+      case .skill(let name, let at): SkillView(backend: store.backend, name: name, at: at, words: { Sections.message($0) }) { MarkdownView(text: $0) }
       default: FilesBrowser(store: store, model: files, compact: true)
       }
     }

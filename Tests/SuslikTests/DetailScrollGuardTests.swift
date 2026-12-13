@@ -12,7 +12,6 @@ import Testing
     "MapView.swift": (1, "the place card, under its own header"),
     "PeopleView.swift": (1, "Overview, under the person's header, tabs and divider"),
     "MeetingsView.swift": (2, "Summary and People, under the meeting's header, tabs and divider (the transcript is SuslikUI's)"),
-    "SkillView.swift": (1, "the inspector, beside the chat"),
   ]
 
   static func sections() throws -> [(String, String)] {

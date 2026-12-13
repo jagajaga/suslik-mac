@@ -26,5 +26,7 @@ import SuslikKit
     #expect(m.placeRequest == .notes)
     m.handle(URL(string: "suslik://inbox/n_mail")!)
     #expect(m.inboxRequest == InboxRequest(id: "n_mail"))
+    m.handle(URL(string: "suslik://skill/gmail-bulk-triage")!)
+    #expect(m.skillRequest?.name == "gmail-bulk-triage")
   }
 }

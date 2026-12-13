@@ -7,7 +7,7 @@ import SuslikUI
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
 /// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|settings-chats|settings-passkeys|settings-devices|
 /// settings-connect-device|settings-notifications|settings-appearance|settings-storage|settings-diagnostics|settings-read-aloud|chats-search|chat-failed|
-/// chat-reading|chat-picture|chat-export|favourites|favourite-open|inbox|inbox-item|inbox-proposal|inbox-approve|sources>`
+/// chat-reading|chat-picture|chat-export|favourites|favourite-open|inbox|inbox-item|inbox-proposal|inbox-approve|sources|skill>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import
 /// <state>` puts the demo's memory import in that state (MemoryImport.Demo).
 struct PhoneLaunch {
@@ -38,7 +38,7 @@ final class PhoneModel: SignInModel {
   var store: Store? {
     didSet {
       guard store?.instance != oldValue?.instance else { return }
-      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil; sourcesStep = nil
+      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil; sourcesStep = nil; skillRequest = nil
       tabRequest = nil; meetingRequest = nil; placeRequest = nil
     }
   }
@@ -61,6 +61,8 @@ final class PhoneModel: SignInModel {
     if PhoneLaunch.current.demo {
       if PhoneLaunch.current.screen != "login" { openDemo() }
       // The captures' first run (feature: connect.setup): the step as it is offered after a sign-in.
+      // The captures' skill page (feature: skills).
+      if PhoneLaunch.current.screen == "skill" { skillRequest = SkillRoute(name: "gmail-bulk-triage", at: nil) }
       if PhoneLaunch.current.screen == "sources", let d = UserDefaults(suiteName: "suslik.captures.sources") {
         d.removePersistentDomain(forName: "suslik.captures.sources")
         Task { await offerSources(memory: SourcesStepMemory(defaults: d)) }
@@ -231,6 +233,8 @@ final class PhoneModel: SignInModel {
   var meetingRequest: String?
   /// A place of the menu a link opened (suslik://memory, people, notes).
   var placeRequest: PhonePlace?
+  /// A learned skill's page a link opened (suslik://skill/<name>).
+  var skillRequest: SkillRoute?
 
   /// A suslik:// or https://…/pair link: opened from outside (the camera, Safari, Messages) or tapped in the app
   /// (Platform.open). A workspace file opens here in Quick Look (CSV as a table), downloaded once into the cache it
@@ -252,8 +256,8 @@ final class PhoneModel: SignInModel {
     // feature: inbox.open
     case .inbox(let id)?: inboxRequest = InboxRequest(id: id)
     // feature: deeplinks
-    // The bottom row's places, a meeting in Meetings, and the menu's places (as the Mac's sidebar opens them). A skill's
-    // page and the map are not on the iPhone yet: those links do nothing.
+    // The bottom row's places, a meeting in Meetings, and the menu's places (as the Mac's sidebar opens them). The map is
+    // not on the iPhone yet: its links do nothing.
     case .chats?: tabRequest = .chats
     case .files?: tabRequest = .files
     case .meetings?: tabRequest = .meetings
@@ -261,6 +265,8 @@ final class PhoneModel: SignInModel {
     case .memory?: placeRequest = .memory
     case .people?: placeRequest = .people
     case .notes?: placeRequest = .notes
+    // feature: skills
+    case .skill(let name, let at)?: skillRequest = SkillRoute(name: name, at: at)
     // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu
     // (feature: deeplinks). google-setup is handled above.
     case .settings(let page)? where page?.lowercased() != "google-setup": settingsRequest = SettingsRequest(page: page)
