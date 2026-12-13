@@ -87,95 +87,17 @@ struct InboxList: View {
   }
 }
 
-struct InboxRow: View {
-  let item: InboxItem
-  /// Read or dismissed offline, waiting for the server (feature: offline.cache).
-  var pending = false
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 6) {
-      Circle().fill(item.read ? Color.clear : Color.accentColor).frame(width: 8, height: 8).padding(.top, 14)
-        .accessibilityLabel(item.read ? "" : "Unread")
-      Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 36, emoji: true).padding(.trailing, 4)
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(alignment: .firstTextBaseline) {
-          Text(item.title).font(.headline.weight(item.read ? .semibold : .bold)).lineLimit(1)
-          Spacer(minLength: 4)
-          if pending { PendingMark() }
-          Text(Dates.short(item.createdAt)).font(.caption).foregroundStyle(.secondary)
-        }
-        if !item.preview.isEmpty {
-          Text(item.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-        }
-      }
-    }
-    .padding(.vertical, 4)
-  }
-}
-
-/// One notification: the whole text, its buttons, Open (its link or its chat), and Reply.
+/// One notification beside the list: the shared page (SuslikUI's InboxItemPage, as the iPhone shows it), its text in
+/// the Mac's Markdown reader.
 struct InboxDetail: View {
   let sections: Sections
   let item: InboxItem
-  @State private var reply = ""
-  @State private var busy = false
-
-  private func when(full: Bool) -> some View {
-    Text(When.dateTime(Date(timeIntervalSince1970: item.createdAt), full: full)).lineLimit(1)
-  }
-
-  @ViewBuilder private func important(dot: Bool) -> some View {
-    if item.high {
-      if dot { Text("·") }
-      Label("Important", systemImage: "exclamationmark.circle.fill").foregroundStyle(.red).lineLimit(1)
-    }
-  }
 
   var body: some View {
     DetailScroll {
-      VStack(alignment: .leading, spacing: 18) {
-        HStack(alignment: .top, spacing: 14) {
-          Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 52, emoji: true)
-          VStack(alignment: .leading, spacing: 4) {
-            Text(item.title).font(.title2.weight(.semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            // The whole date where it fits on one line, a shorter one where not, and "Important" under it last: wrapped,
-            // the date took two lines and left the dot alone between them (Looks run 43967703110, 25-inbox at 900,
-            // English and Russian).
-            ViewThatFits(in: .horizontal) {
-              HStack(spacing: 6) { when(full: true); important(dot: true) }
-              HStack(spacing: 6) { when(full: false); important(dot: true) }
-              VStack(alignment: .leading, spacing: 2) { when(full: false); important(dot: false) }
-            }
-            .font(.callout).foregroundStyle(.secondary)
-          }
-        }
-        if !item.body.isEmpty { MarkdownView(text: item.body) }
-        // feature: inbox.open
-        // On a second row where they do not fit side by side: never cut ("Open Me…", "Remind in 10…" at 900 wide,
-        // Looks run 43961059552, 25-inbox).
-        FlowRow(spacing: 8) {
-          Button { Task { busy = true; await sections.open(item); busy = false } } label: { Label(openTitle, systemImage: openIcon) }
-            .buttonStyle(.borderedProminent)
-          ForEach(item.actions) { a in
-            Button(a.label) { Task { busy = true; await sections.act(item, a); busy = false } }
-          }
-          if busy { ProgressView().controlSize(.small) }
-        }
-        .disabled(busy)
-        .controlSize(.large)
-        Divider()
-        // feature: inbox.reply
-        VStack(alignment: .leading, spacing: 6) {
-          Text("Reply").font(.headline)
-          HStack(alignment: .bottom, spacing: 8) {
-            TextField("Write to Суслик about this…", text: $reply, axis: .vertical)
-              .textFieldStyle(.roundedBorder).lineLimit(1...5)
-              .onSubmit(send)
-            Button("Send", action: send).disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
-              .keyboardShortcut(.return, modifiers: .command)
-          }
-          Text("Your reply opens a chat about this with Суслик.").font(.caption).foregroundStyle(.secondary)
-        }
+      InboxItemPage(item: item, open: { await sections.open(item) }, act: { await sections.act(item, $0) },
+                    reply: { await sections.reply(item, text: $0) }) {
+        MarkdownView(text: item.body)
       }
       .padding(28)
       .frame(maxWidth: 760, alignment: .leading)
@@ -184,40 +106,6 @@ struct InboxDetail: View {
     .suslikLinks()
     .navigationTitle(item.title)
     .task(id: item.id) { sections.markRead(item.id) }
-  }
-
-  private func send() {
-    let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { return }
-    Task {
-      busy = true
-      if await sections.reply(item, text: text) { reply = "" }
-      busy = false
-    }
-  }
-
-  private var openTitle: String {
-    guard let t = item.target, let url = URL(string: t) else { return String(localized: "Open Chat") }
-    switch SuslikLink(url) {
-    case .meeting: return String(localized: "Open Meeting")
-    case .person: return String(localized: "Open Person")
-    case .note: return String(localized: "Open Note")
-    case .workspace: return String(localized: "Open Document")
-    case .chat: return String(localized: "Open Chat")
-    case .skill: return String(localized: "Open Skill")
-    default: return url.scheme?.hasPrefix("http") == true ? String(localized: "Open Link") : String(localized: "Open")
-    }
-  }
-
-  private var openIcon: String {
-    guard let t = item.target, let url = URL(string: t) else { return "bubble.left.and.bubble.right" }
-    switch SuslikLink(url) {
-    case .meeting: return "waveform"
-    case .person: return "person.crop.circle"
-    case .note: return "note.text"
-    case .workspace: return "doc.text"
-    default: return url.scheme?.hasPrefix("http") == true ? "safari" : "arrow.up.forward.square"
-    }
   }
 }
 
@@ -230,7 +118,7 @@ struct InboxSelection: View {
     let picked = sections.inbox.filter { ids.contains($0.id) }
     SelectionSummary(title: String(localized: "\(picked.count) Notifications Selected"), lines: picked.map(\.title)) {
       ForEach(picked.prefix(5)) { item in
-        Badge(text: item.emoji, color: item.high ? "#E5574F" : "#5B8DEF", size: 54, emoji: true).selectionStackIcon(in: Badge.tile(54))
+        Badge(text: item.emoji, color: InboxLook.color(item), size: 54, emoji: true).selectionStackIcon(in: Badge.tile(54))
       }
     } actions: {
       HStack(spacing: 10) {

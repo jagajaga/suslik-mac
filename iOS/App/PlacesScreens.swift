@@ -256,54 +256,160 @@ struct MeetingsScreen: View {
   }
 }
 
-// feature: inbox
-// iOS only: the iPhone's Inbox list (the Mac's InboxView sits in its sections' columns with a Markdown reader built
-// on AppKit's text view); swipe to mark read or dismiss.
+// feature: inbox, inbox.multiselect
+// iOS only: the iPhone's Inbox list, as Mail on iPhone lists mail (the Mac's InboxList is a column of its sections'
+// split view); the rows, the model and the item's page are the shared ones (InboxRow, InboxModel, InboxItemPage).
+// Swipe to read or dismiss, Edit to pick several and read or dismiss them, or read them all.
 struct InboxScreen: View {
-  let store: Store
-  @State private var items: [InboxItem]?
-  @State private var problem: String?
+  @Bindable var inbox: InboxModel
+  @State private var query = ""
+  @State private var chosen: Set<String> = []
+  @State private var editMode: EditMode = .inactive
+
+  private var shown: [InboxItem] { inbox.items.filter { $0.matches(query) } }
+  private var editing: Bool { editMode.isEditing }
 
   var body: some View {
-    List {
-      ForEach(items ?? []) { i in
-        HStack(alignment: .top, spacing: 12) {
-          Text(i.emoji).font(.title2).frame(width: 40, height: 40)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.12)))
-          VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-              Text(i.title).font(.headline.weight(i.read ? .regular : .semibold)).lineLimit(2)
-              Spacer(minLength: 4)
-              Text(Dates.short(i.createdAt)).font(.caption).foregroundStyle(.secondary)
+    List(selection: $chosen) {
+      ForEach(shown) { item in
+        NavigationLink(value: InboxItemRoute(id: item.id)) { InboxRow(item: item, pending: inbox.pending.contains(item.id)) }
+          .swipeActions(edge: .leading) {
+            if !item.read {
+              Button { inbox.markRead(item.id) } label: { Label("Read", systemImage: "envelope.open") }.tint(.accentColor)
             }
-            Text(Markdown.inline(i.body)).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
           }
-          if !i.read { Circle().fill(Color.accentColor).frame(width: 8, height: 8).padding(.top, 6) }
-        }
-        .padding(.vertical, 2)
-        .swipeActions(edge: .leading) {
-          if !i.read { Button { Task { try? await store.backend.inboxRead(i.id); await load() } } label: { Label("Read", systemImage: "envelope.open") }.tint(.blue) }
-        }
-        .swipeActions(edge: .trailing) {
-          Button(role: .destructive) { Task { try? await store.backend.inboxDismiss(i.id); await load() } } label: { Label("Dismiss", systemImage: "xmark") }
-        }
+          .swipeActions(edge: .trailing) {
+            Button(role: .destructive) { inbox.dismiss([item.id]) } label: { Label("Dismiss", systemImage: "xmark") }
+          }
+          .contextMenu {
+            if !item.read { Button { inbox.markRead(item.id) } label: { Label("Mark as Read", systemImage: "envelope.open") } }
+            Button(role: .destructive) { inbox.dismiss([item.id]) } label: { Label("Dismiss", systemImage: "xmark") }
+          }
       }
     }
     .listStyle(.plain)
+    .environment(\.editMode, $editMode)
     .overlay {
-      if items == nil, problem == nil { ProgressView() }
-      else if let problem, items == nil { ContentUnavailableView("Inbox", systemImage: "tray", description: Text(problem)) }
-      else if items?.isEmpty == true { ContentUnavailableView("Nothing in Your Inbox", systemImage: "tray", description: Text("What Suslik tells you on its own shows here.")) }
+      if shown.isEmpty {
+        if inbox.fresh.problem != nil, inbox.items.isEmpty {
+          LoadProblemView(freshness: inbox.fresh, title: "Can't load the inbox", icon: "tray")
+        } else if inbox.fresh.loading && !inbox.fresh.hasData {
+          ProgressView()
+        } else if query.isEmpty {
+          ContentUnavailableView("Nothing New", systemImage: "tray", description: Text("Reminders, briefs and alerts from Суслик show up here."))
+        } else {
+          ContentUnavailableView.search(text: query)
+        }
+      }
     }
+    .searchable(text: $query, prompt: Text("Search Inbox"))
     .navigationTitle("Inbox")
     .navigationBarTitleDisplayMode(.inline)
-    .refreshable { await load() }
-    .task { await load() }
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button(editing ? "Done" : "Edit") {
+          withAnimation { editMode = editing ? .inactive : .active }
+          if !editing { chosen = [] }
+        }
+        .disabled(inbox.items.isEmpty && !editing)
+      }
+      // Mail's bottom bar while editing: read what is picked (or everything), dismiss what is picked.
+      if editing {
+        ToolbarItem(placement: .bottomBar) {
+          if chosen.isEmpty {
+            Button("Mark All as Read") { Task { await inbox.markAllRead(); done() } }.disabled(inbox.unread == 0)
+          } else {
+            Button("Mark as Read") { Task { await inbox.markRead(chosen); done() } }
+              .disabled(inbox.items.allSatisfy { !chosen.contains($0.id) || $0.read })
+          }
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          Button("Dismiss", role: .destructive) { inbox.dismiss(chosen); done() }.disabled(chosen.isEmpty)
+        }
+      }
+    }
+    .refreshable { await inbox.load() }
+    .task { await inbox.load() }
   }
 
-  private func load() async {
-    do { items = try await store.backend.inbox(); problem = nil }
-    catch { problem = PlainReason.of(error) }
+  private func done() {
+    chosen = []
+    withAnimation { editMode = .inactive }
+  }
+}
+
+/// One Inbox item, by id (a row's tap, a suslik://inbox/<id> link).
+struct InboxItemRoute: Hashable { let id: String }
+
+// feature: inbox.open, inbox.reply, connect.proposals
+// iOS only: the item as a page of the menu's stack; its content is the shared InboxItemPage, with the text in the
+// iPhone's Markdown. Open follows its link in the app (a chat, a page; an add-on's approval sheet in Settings ▸
+// Connections) or opens the chat it starts; a reply or a button opens the chat it went to.
+struct InboxItemScreen: View {
+  let inbox: InboxModel
+  let id: String
+  /// Opens a chat in Chats.
+  let openChat: (Int64) -> Void
+  @State private var problem: String?
+  @State private var fetched: InboxItem?
+
+  private var item: InboxItem? { inbox.items.first { $0.id == id } ?? fetched }
+
+  var body: some View {
+    Group {
+      if let item {
+        ScrollView {
+          InboxItemPage(item: item, open: { await open(item) }, act: { a in await go { try await inbox.act(item, a) } },
+                        reply: { t in await go { try await inbox.reply(item, text: t) } }) {
+            PhoneMarkdown(text: item.body)
+          }
+          .padding(20)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+      } else if let problem {
+        ContentUnavailableView("Inbox", systemImage: "tray", description: Text(problem))
+      } else {
+        ProgressView()
+      }
+    }
+    // The page's own heading is the title: none in the bar (as Mail's message), so it is not said twice.
+    .navigationTitle("")
+    .navigationBarTitleDisplayMode(.inline)
+    .alert("Can't do this", isPresented: Binding(get: { problem != nil && item != nil }, set: { if !$0 { problem = nil } })) {
+      Button("OK") { problem = nil }
+    } message: { Text(problem ?? "") }
+    .task(id: id) {
+      // A link to an item the list has not loaded (or has dismissed): fetched on its own.
+      if inbox.items.first(where: { $0.id == id }) == nil {
+        do { fetched = try await inbox.store.backend.inboxItem(id) } catch { problem = PlainReason.of(error) }
+      }
+      inbox.markRead(id)
+    }
+  }
+
+  private func open(_ item: InboxItem) async {
+    do {
+      switch try await inbox.open(item) {
+      case .target(let t):
+        if let url = URL(string: t) { Platform.open(url) }
+      case .chat(let chat): await show(chat)
+      }
+    } catch { problem = PlainReason.of(error) }
+  }
+
+  /// A reply or a button: the chat it went to; false (the text stays) when the server refused.
+  private func go(_ send: () async throws -> Int64) async -> Bool {
+    do { await show(try await send()); return true } catch { problem = PlainReason.of(error); return false }
+  }
+
+  /// A chat the server may have just made: in the list first, then opened.
+  private func show(_ chat: Int64) async {
+    let store = inbox.store
+    if store.chat(chat) == nil { await store.refresh() }
+    for _ in 0..<15 where store.chat(chat) == nil { try? await Task.sleep(for: .milliseconds(200)) }
+    openChat(chat)
   }
 }
 

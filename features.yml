@@ -276,9 +276,8 @@ features:
     title: "Select several Inbox notifications: mark read, dismiss; mark all as read"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/inbox/:id/read, POST /api/v1/inbox/:id/dismiss"
-    ios_deferred: "jagajaga/suslik-mac#30 iPhone: Inbox"
   - id: connect.proposals
     title: "Approve or reject a connector or add-on the bot proposes"
     android: done
@@ -653,19 +652,16 @@ features:
     title: "Open an Inbox item: its chat, meeting or page"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/inbox/:id/open, GET /api/v1/inbox/:id"
-    ios_notes: "tapping a row does nothing"
-    ios_deferred: "jagajaga/suslik-mac#30 iPhone: Inbox"
   - id: inbox.reply
     title: "Reply to an Inbox item, and press the bot's buttons on it"
     android: partial
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/inbox/:id/reply, POST /api/v1/inbox/:id/action"
     android_notes: "from the notification only, not in the Inbox screen"
     android_deferred: "jagajaga/suslik-android#24 Android: Inbox reply and buttons in the app"
-    ios_deferred: "jagajaga/suslik-mac#30 iPhone: Inbox"
   - id: meetings
     title: "Meetings list (recordings) with summaries"
     android: done

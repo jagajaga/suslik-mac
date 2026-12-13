@@ -355,6 +355,11 @@ public enum SuslikLink: Hashable, Sendable {
       guard rest.count == 1, let n = Int64(first) else { return nil }
       self = .folder(n)
     case "settings": guard rest.count == 1 else { return nil }; self = .settings(first)
+    // A connector or add-on the assistant proposed (its Inbox item): Settings ▸ Connections opens its approval sheet,
+    // as Android's link does (letters, digits, - and _ only).
+    case "connector-proposal":
+      guard rest.count == 1, first.range(of: #"^[A-Za-z0-9_-]{1,64}$"#, options: .regularExpression) != nil else { return nil }
+      self = .settings("connections-\(first)")
     case "skill":
       guard rest.count == 1, SkillNotice.validName(first) else { return nil }
       self = .skill(name: first, at: param("at").flatMap { Int64($0) }.flatMap { $0 > 0 ? $0 : nil })

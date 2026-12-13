@@ -6,7 +6,7 @@
 #   scripts/ios-shots.sh OUT_DIR            (on a Mac with Xcode and the iOS simulator runtime; CI: the Mac builder)
 #
 # Env: IOS_DERIVED (build directory, default $OUT_DIR/../ios-derived), IOS_SCREENS (default: the list below),
-# IOS_DEVICES ("SE:<device type id> MAX:<device type id>"). Its simulators are its own, one per size and runner
+# IOS_DEVICES ("SE:<device type id> MAX:<device type id>"), IOS_LOOKS (default "light dark"). Its simulators are its own, one per size and runner
 # (suslik-<size>-<runner>), kept between runs (a new one's first boot keeps the Mac busy for minutes: Spotlight and the
 # simulator's own setup) and shut down on any exit: the Mac is shared with the Mac app's CI.
 set -euo pipefail
@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu memory notes note people person graphs graphs-pulse settings settings-chats tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chat files meetings menu inbox inbox-item inbox-approve memory notes note people person graphs graphs-pulse settings settings-chats tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -64,7 +64,7 @@ for d in $DEVICES; do
     for _ in $(seq 1 100); do [ -s "$data/Documents/first-content-ms" ] && break; sleep 0.1; done
     echo "$size cold start $i: $(cat "$data/Documents/first-content-ms" 2>/dev/null || echo '?') ms to first content" | tee -a "$summary"
   done
-  for look in light dark; do
+  for look in ${IOS_LOOKS:-light dark}; do
     xcrun simctl ui "$udid" appearance "$look" || true
     for s in $SCREENS; do
       xcrun simctl terminate "$udid" "$BUNDLE" >/dev/null 2>&1 || true
@@ -76,6 +76,9 @@ for d in $DEVICES; do
       if [ "$s" = google-setup ] || [ "$s" = secrets-key ] || [ "$s" = backups-key ] || [ "$s" = connections-module ] || [ "$s" = connections-module-care ] || [ "$s" = connections-phones ] || [ "${s#connections-addon}" != "$s" ]; then sleep 2; fi
       # Voices to Name opens after People's list is in, then its picker slides up over it.
       case "$s" in voices*) sleep 7;; esac
+      # Review and Approve pressed: Settings ▸ Connections opens, then the approval sheet slides up over it.
+      # An Inbox item's page: the menu's sheet slides up with two pages in its stack (slow on the small iPhone).
+      case "$s" in inbox-item|inbox-proposal) sleep 2;; inbox-approve) sleep 4;; esac
       # A source's page reads the demo server's sources with its graph's numbers first.
       if [ "$s" = memory-source ]; then sleep 6; fi
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.

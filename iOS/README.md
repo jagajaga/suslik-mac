@@ -124,7 +124,7 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 - ✅ `auth.sign_in` sign in (server, user, password, code); demo · ✅ pairing links (`suslik://pair`, landing link) with the question first
 - ✅ `chats.list` list, previews, times, unread dots, badge on the tab · ✅ the bottom row Chats · Files · Meetings, the menu for the rest · ✅ `chats.new` · ✅ `chats.telegram` marked, writable
 - ◐ `chats.search` (titles and last messages; not the server's message search) · ✅ `chats.actions` touch and hold: pin, read/unread, mute, rename (empty: Suslik names it), archive, delete; swipes for the usual ones · ✅ `chats.archive` with the archived list · ◐ `chats.picture` (shown; not regenerated)
-- ☐ `search.universal` · ☐ `chats.merge` · ☐ `chats.folders` and its suggestions, review, similar, multiselect · ☐ `chats.multiselect` · ☐ `inbox.multiselect` · ☐ `auth.passkeys`
+- ☐ `search.universal` · ☐ `chats.merge` · ☐ `chats.folders` and its suggestions, review, similar, multiselect · ☐ `chats.multiselect` · ☐ `auth.passkeys`
 
 **In a chat**
 - ✅ `chat.stream` live replies, catch-up, recheck · ✅ `chat.outbox` sending / failed / Resend, offline · ✅ `chat.markdown` · ✅ `chat.cards` (the shared CardView) · ✅ `chat.long_messages` · ✅ `connection.status`
@@ -136,7 +136,7 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 **Memory, data, sections**
 - ✅ `memory.page` import progress, backlog, cap (Your Cap), pauses, sources with Import…, from the server's precomputed status · ◐ `cache.offline` (the outbox; the shared cache comes with suslik-mac #29–#33)
 - ◐ `graphs.debug` (each source's freshness and counts, warnings; not the issues list and its fixes)
-- ◐ `files` and `files.sort_search` (every file by date, search, the kind filter, Quick Look; no sort, chat filter, share or zip) · ◐ `meetings` and `meetings.recording` (the shared MeetingRow, search, a meeting's summary, key points, decisions, action items, the shared transcript (tap a line to play from it) and player (speed, skip), people with samples, the meeting's notes, Discuss in a Chat, and sharing it as Markdown; no naming yet) · ◐ `inbox` (list, unread, swipe to read or dismiss; no reply or buttons) · ◐ `chat.favourites` (the list)
+- ◐ `files` and `files.sort_search` (every file by date, search, the kind filter, Quick Look; no sort, chat filter, share or zip) · ◐ `meetings` and `meetings.recording` (the shared MeetingRow, search, a meeting's summary, key points, decisions, action items, the shared transcript (tap a line to play from it) and player (speed, skip), people with samples, the meeting's notes, Discuss in a Chat, and sharing it as Markdown; no naming yet) · ✅ `inbox` (list, unread, swipe to read or dismiss, search) · ✅ `inbox.open`, `inbox.reply` (the shared item page: Open, the bot's buttons, Reply; an add-on's Review and Approve opens its approval sheet) · ✅ `inbox.multiselect` (Edit: read or dismiss several, Mark All as Read) · ◐ `chat.favourites` (the list)
 - ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills`
 
 **Settings**
