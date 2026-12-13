@@ -19,7 +19,10 @@ LOG="${RUNNER_TEMP:-/tmp}/ios-test.log"
 jobs=(); [ -n "${SUSLIK_BUILD_JOBS:-}" ] && jobs=(-jobs "$SUSLIK_BUILD_JOBS")
 set -o pipefail
 if [ "${1:-}" = --build-only ]; then
-  schemes=(Suslik); [ "${2:-}" = --flows ] && schemes+=(SuslikFlows)
+  # The flows first: each scheme's build relinks Suslik.app, and the unit tests' bundle loads only into the app the
+  # Suslik scheme built (built after it, the flows' app made SuslikTests.xctest fail to load). The flows drive the
+  # app by its bundle id, so either build serves them.
+  schemes=(Suslik); [ "${2:-}" = --flows ] && schemes=(SuslikFlows Suslik)
   : > "$LOG"
   for s in "${schemes[@]}"; do
     xcodebuild -project "$ROOT/iOS/Suslik.xcodeproj" -scheme "$s" -destination 'generic/platform=iOS Simulator' \

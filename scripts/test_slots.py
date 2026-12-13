@@ -218,6 +218,26 @@ exit 0
         self.assertEqual(nice(outside.pid), 15, out)
         self.assertLess(nice(slotted), 15, "a build in a slot was lowered")
 
+    def test_a_simulator_booted_by_hand_is_lowered_and_a_ci_one_is_not(self):
+        hand, ci = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+        self.tool("xcrun", f"""#!/bin/sh
+echo '{{"devices": {{"rt": [{{"name": "suslik-test-someagent", "udid": "{hand}"}}, {{"name": "suslik-ci-sim-1", "udid": "{ci}"}}]}}}}'
+""")
+        sims = {}
+        for u in (hand, ci):
+            # launchd_sim <path of the device's bootstrap plist>, as ps shows a booted simulator's
+            p = subprocess.Popen(["bash", "-c", f'exec -a launchd_sim bash -c "sleep 300; :" /x/Devices/{u}/data/launchd.plist'])
+            self.procs.append(p)
+            sims[u] = p
+        end = time.monotonic() + 10
+        while time.monotonic() < end and not all("Devices" in subprocess.run(["ps", "-o", "command=", "-p", str(p.pid)],
+                capture_output=True, text=True).stdout for p in sims.values()):
+            time.sleep(0.05)
+        out, _ = self.done(self.start("nice-strays"))
+        nice = lambda pid: int(subprocess.run(["ps", "-o", "nice=", "-p", str(pid)], capture_output=True, text=True).stdout)
+        self.assertEqual(nice(sims[hand].pid), 15, out)
+        self.assertLess(nice(sims[ci].pid), 15, "CI's own simulator was lowered")
+
     def test_the_job_hook_gives_the_step_slotted_jobs_no_whole_job_slot(self):
         lock = subprocess.Popen([sys.executable, "-c", "import fcntl,os,sys,time; os.makedirs(sys.argv[1], exist_ok=True);"
                                  "f=open(sys.argv[1]+'/slot.1','a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True);"

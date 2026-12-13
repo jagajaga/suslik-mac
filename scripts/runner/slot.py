@@ -38,7 +38,7 @@ import sys
 import time
 
 SIM_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
-COMPILERS = ("swift-frontend", "swift-build", "swift-driver", "xcodebuild", "clang", "ld", "SWBBuildService",
+COMPILERS = ("swift-frontend", "swift-build", "swift-package", "swift-driver", "xcodebuild", "clang", "ld", "SWBBuildService",
              "swift-test", "XCBBuildService")
 
 
@@ -425,6 +425,36 @@ def nice_strays() -> int:
             except OSError:
                 continue
             print(f"nice 15: {comm} {pid} (no CI job and no slot above it)")
+    # Simulators booted by hand (any device but the slots' suslik-ci-sim-N and the runners' suslik-<what>-<runner>):
+    # their launchd_sim and everything under it (a booting simulator is a hundred busy processes).
+    names = {}
+    try:
+        for ds in json.loads(simctl("list", "devices", "-j") or "{}").get("devices", {}).values():
+            for dv in ds:
+                names[dv.get("udid", "")] = dv.get("name", "")
+    except (OSError, ValueError):
+        names = {}
+    ci = re.compile(r"^suslik-(ci-sim-\d+|.+-suslik-(pr|main|light)-\d+)$")
+    kids = {}
+    for pid, (ppid, *_rest) in procs.items():
+        kids.setdefault(ppid, []).append(pid)
+    for pid, (_, nice, comm, command) in procs.items():
+        sim = "launchd_sim" in (comm, os.path.basename(command.split()[0]))
+        m = re.search(r"/Devices/([0-9A-F-]{36})/", command) if sim else None
+        if not m or ci.match(names.get(m.group(1), "")) or not names.get(m.group(1)):
+            continue
+        todo, lowered = [pid], 0
+        while todo:
+            q = todo.pop()
+            todo += kids.get(q, [])
+            if procs[q][1] < 15:
+                try:
+                    os.setpriority(os.PRIO_PROCESS, q, 15)
+                    lowered += 1
+                except OSError:
+                    pass
+        if lowered:
+            print(f"nice 15: simulator {names[m.group(1)]} ({lowered} processes; booted by hand, not CI)")
     return 0
 
 
