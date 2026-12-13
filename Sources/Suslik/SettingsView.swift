@@ -280,7 +280,7 @@ struct GeneralSettings: View {
       }
       UpdateSettingsSection()
       // feature: settings.telegram_mirror
-      if let backend = model.store?.backend { TelegramMirrorSection(backend: backend).id(model.store?.session.token) }
+      TelegramMirrorSection(backend: model.store?.backend).id(model.store?.session.token)
     }
   }
 }

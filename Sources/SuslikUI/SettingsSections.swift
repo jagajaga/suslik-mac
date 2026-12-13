@@ -365,12 +365,13 @@ public struct StorageSettings: View {
 /// "Copy chats to Telegram": shown once the server says it can (kept, so the switch is there as soon as the page
 /// opens), switched on the server.
 public struct TelegramMirrorSection: View {
-  let backend: Backend
+  /// nil: not signed in (the switch shows as last heard, and changes nothing).
+  let backend: Backend?
   @AppStorage("server.telegramMirror.available") private var available = false
   @AppStorage("server.telegramMirror.enabled") private var on = true
   @State private var error: String?
 
-  public init(backend: Backend) { self.backend = backend }
+  public init(backend: Backend?) { self.backend = backend }
 
   /// Whether the server offers the mirror (as last heard; the section reads it again when it shows).
   public static var available: Bool { UserDefaults.standard.bool(forKey: "server.telegramMirror.available") }
@@ -390,13 +391,14 @@ public struct TelegramMirrorSection: View {
       }
     }
     .task {
-      guard let s = try? await backend.serverSettings() else { return }
+      guard let s = try? await backend?.serverSettings() else { return }
       available = s.telegramMirror.available
       on = s.telegramMirror.enabled
     }
   }
 
   private func set(_ v: Bool) async {
+    guard let backend else { return }
     let before = on
     on = v
     do {
@@ -453,7 +455,7 @@ public struct AppearanceLookSection: View {
       }
       .pickerStyle(.segmented)
     } footer: {
-      Text("Automatic follows your \(Platform.deviceKind): light by day and dark at night when your \(Platform.deviceKind) changes by itself.")
+      Text("Automatic follows this \(Platform.deviceKind)'s own setting: light by day and dark at night when it changes by itself.")
         .font(.caption).foregroundStyle(.secondary)
     }
     .onChange(of: look) { _, new in changed(new) }
