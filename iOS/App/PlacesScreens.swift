@@ -180,6 +180,8 @@ struct MeetingsScreen: View {
         .accessibilityIdentifier("meetings.live")
       }
     }
+    // Start Live from the system (feature: live.control): the Live screen opens and starts listening.
+    .onChange(of: live.startRequested, initial: true) { _, asked in if asked { liveShown = true } }
     .sheet(isPresented: $liveShown) {
       LiveRoomScreen(live: live, store: store) { id in
         Task {
@@ -214,8 +216,10 @@ struct MeetingsScreen: View {
     // A sheet asked for while the tab is still appearing can be dropped: once the list is up.
     for _ in 0..<50 where recordings == nil { try? await Task.sleep(for: .milliseconds(100)) }
     try? await Task.sleep(for: .milliseconds(300))
+    // `-screen live-follow` (feature: live.companion): the demo's Mac has a call going, followed on this screen.
+    if screen == "live-follow" { DemoLive.following = "call" }
     liveShown = true
-    guard screen != "live" else { return }
+    guard screen != "live", screen != "live-follow" else { return }
     live.start(store: store, speed: screen == "live-listening" || screen == "live-answers" ? 2 : screen == "live-short" ? 1 : 8)
     switch screen {
     case "live-listening":

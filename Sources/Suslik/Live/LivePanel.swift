@@ -16,6 +16,7 @@ final class LivePanelWindow: NSPanel {
   override func cancelOperation(_ sender: Any?) {
     orderOut(nil)
     LiveController.shared.clearFinished()
+    LiveFollower.shared.leave()
   }
 
   static func make(size: CGSize) -> LivePanelWindow {
@@ -47,7 +48,7 @@ final class LivePanel {
     if window == nil {
       let w = LivePanelWindow.make(size: Self.size)
       // The window takes the view's size: tall while listening, just the text before and after.
-      w.contentView = NSHostingView(rootView: LivePanelView(live: LiveController.shared, close: { [weak w] in w?.orderOut(nil) })
+      w.contentView = NSHostingView(rootView: LivePanelView(live: LiveController.shared, close: { [weak w] in w?.orderOut(nil); LiveFollower.shared.leave() })
         .preferredColorScheme(LaunchOptions.current.appearance == "dark" ? .dark : LaunchOptions.current.appearance == "light" ? .light : nil))
       // The card 12 points from the screen's top right corner (its window reaches past it by the shadow's space).
       if let screen = NSScreen.main?.visibleFrame {
@@ -66,6 +67,7 @@ final class LivePanel {
       window = w
     }
     window?.orderFrontRegardless()
+    follow()
     if focusAsk {
       window?.makeKey()
       // After SwiftUI has put the view up (on the first show it subscribes only now).
@@ -76,7 +78,15 @@ final class LivePanel {
   /// ⌥⇧Space: hides the panel while it is in front; else opens it (a new call after a finished one).
   func toggle() {
     let live = LiveController.shared
-    if let w = window, w.isVisible, w.isKeyWindow, !live.finished { w.orderOut(nil) } else { live.open(store: AppModel.shared?.store, focusAsk: true) }
+    if let w = window, w.isVisible, w.isKeyWindow, !live.finished { w.orderOut(nil); LiveFollower.shared.leave() } else { live.open(store: AppModel.shared?.store, focusAsk: true) }
+  }
+
+  // feature: live.companion
+  /// While the panel is up and this Mac has no call of its own, it follows the owner's other devices: a meeting in
+  /// the room on his iPhone (or a call on another Mac) shows here, and he can ask from here. Hiding the panel stops it.
+  private func follow() {
+    guard !LiveController.shared.active, let store = AppModel.shared?.store, store.session.server != "demo" else { return }
+    LiveFollower.shared.follow(transport: GatewayLiveTransport(server: store.session.server, token: store.session.token))
   }
 }
 
@@ -89,6 +99,8 @@ extension Notification.Name {
 struct LivePanelView: View {
   @Bindable var live: LiveController
   let close: () -> Void
+  /// Another device's call, followed while this Mac has none (feature: live.companion).
+  @State private var follow = LiveFollower.shared
   @AppStorage("liveTranscriptOpen") private var transcriptOpen = true
   @FocusState private var askFocused: Bool
   static let minWidth: CGFloat = 320
@@ -111,7 +123,10 @@ struct LivePanelView: View {
 
   /// A call going on or finishing, and a finished call with questions: its answers stay on the card (2026-12-07: the
   /// answers went when the call ended).
-  private var tall: Bool { live.phase == .listening || live.phase == .ending || live.finished && !live.answers.isEmpty }
+  private var tall: Bool { live.phase == .listening || live.phase == .ending || live.finished && !live.answers.isEmpty || following }
+
+  /// Nothing of its own on this Mac, and a call followed from another device to show (feature: live.companion).
+  private var following: Bool { live.phase == .idle && follow.state.showing }
 
   // MARK: header
 
@@ -184,7 +199,8 @@ struct LivePanelView: View {
 
   /// "Hearing Zoom · Northwind pilot": what it hears and the calendar event.
   private var callLine: String {
-    [live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"), live.event?.title].compactMap { $0 }.joined(separator: " · ")
+    if live.room { return [String(localized: "Listening to the room"), live.event?.title].compactMap { $0 }.joined(separator: " · ") }
+    return [live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"), live.event?.title].compactMap { $0 }.joined(separator: " · ")
   }
 
   private var title: String {
@@ -207,7 +223,15 @@ struct LivePanelView: View {
 
   @ViewBuilder private var content: some View {
     switch live.phase {
-    case .idle: idle
+    case .idle:
+      if following {
+        LiveFollowView(follower: follow) { meeting in
+          close()
+          DeepLinks.open(meeting.link)
+        }
+      } else {
+        idle
+      }
     case .failed(let message): failed(message); finishedAnswers
     case .preparing: VStack { ProgressView().controlSize(.small) }.frame(maxWidth: .infinity, minHeight: 80)
     case .listening, .ending: listening
@@ -230,8 +254,12 @@ struct LivePanelView: View {
     }
   }
 
+  private var consentText: LocalizedStringKey {
+    live.room ? "Tell the others that you are transcribing this meeting." : "Tell the others that you are transcribing this call."
+  }
+
   private var consent: some View {
-    Label("Tell the others that you are transcribing this call.", systemImage: "hand.raised")
+    Label(consentText, systemImage: "hand.raised")
       .font(.caption).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
   }
@@ -246,6 +274,16 @@ struct LivePanelView: View {
           .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         Spacer()
       }
+      // feature: live.room
+      Divider().opacity(0.5)
+      Text("A meeting in person, without a call: this Mac listens to the room with its microphone. Everyone is in one transcript.")
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Button { live.start(store: AppModel.shared?.store, room: true) } label: { Label("Listen to the Room", systemImage: "person.3.sequence") }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("live.room.start")
+        Spacer()
+      }
     }
     .padding(16)
   }
@@ -253,7 +291,7 @@ struct LivePanelView: View {
   private func failed(_ message: String) -> some View {
     VStack(alignment: .leading, spacing: 12) {
       Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-      Button("Try Again") { live.start(store: AppModel.shared?.store) }
+      Button("Try Again") { live.start(store: AppModel.shared?.store, room: live.room) }
     }
     .padding(16)
   }
@@ -368,10 +406,16 @@ private struct SoundLevels: View {
   let live: LiveController
   var body: some View {
     HStack(spacing: 14) {
-      side("Others", level: live.callLevel, off: false)
-        .help(live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"))
-      side("You", level: live.micLevel, off: live.micOff)
-        .help(live.micOff ? String(localized: "The microphone is off") : String(localized: "Your microphone"))
+      if live.room {
+        // In the room one microphone hears everyone.
+        side("Room", level: live.micLevel, off: live.micOff)
+          .help(String(localized: "This Mac's microphone"))
+      } else {
+        side("Others", level: live.callLevel, off: false)
+          .help(live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"))
+        side("You", level: live.micLevel, off: live.micOff)
+          .help(live.micOff ? String(localized: "The microphone is off") : String(localized: "Your microphone"))
+      }
     }
   }
 
@@ -496,7 +540,7 @@ private struct AskField: View {
       Button { live.toggleDictation() } label: {
         Image(systemName: live.dictating ? "mic.fill" : "mic").foregroundStyle(live.dictating ? Color.red : .secondary)
       }
-      .buttonStyle(.borderless).disabled(live.micOff || !live.listening)
+      .buttonStyle(.borderless).disabled(live.micOff || !live.listening || live.room)
       .help(live.dictating ? "Stop dictating: your words go back to the transcript" : "Say the question instead of typing it")
       Button { live.ask() } label: { Image(systemName: "arrow.up.circle.fill").font(.title3) }
         .buttonStyle(.borderless)
@@ -510,6 +554,7 @@ private struct AskField: View {
 
   private var placeholder: LocalizedStringKey {
     if !live.listening { return "No more questions" }
+    if live.room { return "Ask about the meeting…" }
     return live.dictating ? "Speak your question…" : "Ask about the call…"
   }
 }
@@ -675,7 +720,7 @@ private struct TranscriptSection: View {
           Text("Nothing said yet.").font(.callout).foregroundStyle(.tertiary)
         }
         ForEach(live.lines.suffix(200)) { TranscriptLine(speaker: $0.speaker, t: $0.t0, text: $0.text, partial: false) }
-        ForEach([LiveSpeaker.them, .me], id: \.self) { s in
+        ForEach([LiveSpeaker.them, .me, .room], id: \.self) { s in
           if let p = live.partial[s], !p.isEmpty { TranscriptLine(speaker: s, t: nil, text: p, partial: true) }
         }
       }
@@ -692,8 +737,11 @@ private struct TranscriptLine: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(t.map(LiveController.clock) ?? "").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 38, alignment: .leading)
-      Text(speaker == .me ? "Me" : "Them").font(.caption.weight(.semibold))
-        .foregroundStyle(speaker == .me ? Color.accentColor : .orange).frame(width: 40, alignment: .leading)
+      // In the room nobody is told apart: no speaker column.
+      if speaker != .room {
+        Text(speaker == .me ? "Me" : "Them").font(.caption.weight(.semibold))
+          .foregroundStyle(speaker == .me ? Color.accentColor : .orange).frame(width: 40, alignment: .leading)
+      }
       Text(text).font(.callout).foregroundStyle(partial ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
     }
   }
