@@ -89,7 +89,7 @@ POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 u
 HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
 PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106
 GET /api/v1/meetings/v1/voices                       # PeopleScreen.swift:67 backend.people() -> SectionsBackend.swift:134
-GET /api/v1/meetings/v1/voices/tasks/:tid            # PlacesScreens.swift:397 nameSpeaker waits for the task -> SectionsBackend.swift:108
+GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108
 GET /api/v1/memory-import                            # MemoryScreen.swift:76 feed.follow, MemoryScreen.swift:80 feed.watch (MemoryImportView.swift:497, :526)
 GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529
 PUT /api/v1/memory-import/cap                        # MemoryScreen.swift:92, MemoryScreen.swift:145
