@@ -7,13 +7,22 @@ import SuslikKit
 /// selection); the blocks and the inline styles are SuslikKit's Markdown, the same on both.
 public struct MarkdownBlocks: View {
   let text: String
+  /// A code block and a table drawn by the caller instead (the iPhone's, which open whole in their viewers); nil draws
+  /// them here, as the exported picture does.
+  let code: ((String, String) -> AnyView)?
+  let table: ((MarkdownTable) -> AnyView)?
 
-  public init(text: String) { self.text = text }
+  public init(text: String, code: ((_ language: String, _ code: String) -> AnyView)? = nil, table: ((MarkdownTable) -> AnyView)? = nil) {
+    self.text = text
+    self.code = code
+    self.table = table
+  }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       // feature: chat.code, chat.tables, chat.long_messages
-      // Every block of a reply, however long, in one message: code wrapped in monospace, tables drawn (no viewers yet).
+      // Every block of a reply, however long, in one message: code wrapped in monospace and tables drawn,
+      // or the caller's blocks for them.
       ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, b in block(b) }
     }
     // feature: chat.selection.text
@@ -26,6 +35,10 @@ public struct MarkdownBlocks: View {
       Text(Markdown.inline(s)).fixedSize(horizontal: false, vertical: true)
     case .heading(let level, let s):
       Text(Markdown.inline(s)).font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
+    case .code(let language, let text) where code != nil:
+      code?(language, text)
+    case .table(let t) where table != nil:
+      table?(t)
     case .code(_, let code):
       // Wrapped, not scrolled sideways: no line is cut at the screen's edge.
       Text(code).font(.system(.footnote, design: .monospaced)).fixedSize(horizontal: false, vertical: true)

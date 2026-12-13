@@ -718,3 +718,14 @@ enum GraphFonts {
     #endif
   }
 }
+
+extension Color {
+  /// The page a document is read on (a code block opened whole): AppKit's text background, UIKit's system background.
+  static var textPage: Color {
+    #if os(macOS)
+    Color(nsColor: .textBackgroundColor)
+    #else
+    Color(uiColor: .systemBackground)
+    #endif
+  }
+}

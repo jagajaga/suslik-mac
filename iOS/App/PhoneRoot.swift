@@ -281,6 +281,12 @@ struct PhoneRoot: View {
         for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         if let first = store.chats.first { chatPath = [first.id] }
       }
+      // "reply-<part>" (feature: chat.code, chat.tables, chat.images, chat.files, chat.selection.document): the demo chat
+      // with that part; ChatViewers and OpensMessageFiles open it.
+      if let chat = ChatViewers.demoChat(PhoneLaunch.current.screen) {
+        for _ in 0..<50 where store.chat(chat) == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        chatPath = [chat]
+      }
       // "favourite-open": the demo's starred reply opened from Favourites, at the message (feature: chat.favourites).
       if PhoneLaunch.current.screen == "favourite-open" {
         for _ in 0..<50 where store.favourites.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }

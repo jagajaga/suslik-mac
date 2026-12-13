@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: chat.tables
 /// A Markdown table in a reply (owner: "fix monospace things, they always поехавшие"): real columns, aligned
@@ -142,96 +143,25 @@ enum AuxWindow {
 }
 
 // feature: chat.tables
-/// The whole table: a real Table (columns sized by hand, sorted by a click on a header), Copy as Markdown in the toolbar.
-struct TableWindow: View {
-  let table: MarkdownTable
-  @State private var order: [KeyPathComparator<TableRow>] = []
-  @State private var selection = Set<Int>()
-
-  struct TableRow: Identifiable {
-    let id: Int
-    let cells: [String]
-    subscript(c: Int) -> String { c < cells.count ? cells[c] : "" }
-    /// Sort key of a column: numbers by value ("€18,000", "31", "12%"), words by the Finder's order.
-    func key(_ c: Int) -> SortKey { SortKey(Markdown.plain(self[c])) }
-  }
-
-  struct SortKey: Comparable {
-    let text: String
-    let number: Double?
-    init(_ s: String) {
-      text = s
-      let digits = s.filter { $0.isNumber || $0 == "." || $0 == "-" || $0 == "−" }.replacingOccurrences(of: "−", with: "-")
-      number = s.contains(where: \.isNumber) ? Double(digits) : nil
-    }
-    static func < (a: SortKey, b: SortKey) -> Bool {
-      if let x = a.number, let y = b.number { return x < y }
-      if (a.number == nil) != (b.number == nil) { return a.number != nil }
-      return a.text.localizedStandardCompare(b.text) == .orderedAscending
-    }
-  }
-
+/// The whole table in a window of its own: SuslikUI's TableViewer (a real Table, columns sized by hand, sorted by a
+/// click on a header, Copy as Markdown in the toolbar), the same viewer the iPhone opens in a sheet.
+@MainActor
+enum TableWindow {
   static func open(_ table: MarkdownTable) {
     let rows = String(localized: "\(table.rows.count) rows")
     let width = min(1100, max(480, CGFloat(table.columns) * 170))
     let height = min(720, max(260, CGFloat(table.rows.count) * 24 + 120))
     AuxWindow.show(title: Markdown.plain(table.header.first ?? "Table"), subtitle: rows, size: CGSize(width: width, height: height)) {
-      TableWindow(table: table)
+      TableViewer(table: table)
     }
   }
-
-  private var rows: [TableRow] {
-    let all = table.rows.enumerated().map { TableRow(id: $0.offset, cells: $0.element) }
-    return order.isEmpty ? all : all.sorted(using: order)
-  }
-
-  var body: some View {
-    Table(rows, selection: $selection, sortOrder: $order) {
-      TableColumnForEach(0..<table.columns, id: \.self) { c in
-        TableColumn(Markdown.plain(table.header[c]), sortUsing: KeyPathComparator(\TableRow.[sortKey: c])) { row in
-          Text(Markdown.inline(row[c]))
-            .monospacedDigit()
-            .frame(maxWidth: .infinity, alignment: alignment(c))
-            .help(Markdown.plain(row[c]))
-        }
-      }
-    }
-    .contextMenu(forSelectionType: Int.self) { ids in
-      if !ids.isEmpty {
-        Button(ids.count == 1 ? "Copy Row" : "Copy \(ids.count) Rows") {
-          Pasteboard.copy(table.rows.enumerated().filter { ids.contains($0.offset) }.map { $0.element.map(Markdown.plain).joined(separator: "\t") }.joined(separator: "\n"))
-        }
-      }
-    }
-    .toolbar {
-      ToolbarItemGroup {
-        Button { Pasteboard.copy(table.markdown) } label: { Label("Copy as Markdown", systemImage: "doc.on.doc") }
-          .help("Copy the table as Markdown")
-        Button { Pasteboard.copy(table.tsv) } label: { Label("Copy as Text", systemImage: "tablecells") }
-          .help("Copy as tab-separated text, for Numbers or Excel")
-      }
-    }
-    .frame(minWidth: 360, minHeight: 200)
-  }
-
-  private func alignment(_ c: Int) -> Alignment {
-    let a = c < table.alignments.count ? table.alignments[c] : .none
-    return a == .right ? .trailing : a == .center ? .center : .leading
-  }
-}
-
-extension TableWindow.TableRow {
-  subscript(sortKey c: Int) -> TableWindow.SortKey { key(c) }
 }
 
 // feature: chat.code
-/// A code block whole, as written: monospaced, never wrapped, scrolled sideways, with Copy (code lines that wrap in the
-/// chat lose their shape; this is where they keep it).
-struct CodeWindow: View {
-  let language: String
-  let code: String
-  @State private var copied = false
-
+/// A code block whole, in a window of its own: SuslikUI's CodeViewer (monospaced, never wrapped, scrolled sideways,
+/// Copy and Share), the same viewer the iPhone opens in a sheet.
+@MainActor
+enum CodeWindow {
   static func open(language: String, code: String) {
     let lines = code.components(separatedBy: "\n")
     let longest = lines.map(\.count).max() ?? 40
@@ -239,28 +169,8 @@ struct CodeWindow: View {
     let h = min(760, max(220, CGFloat(lines.count) * 17 + 100))
     AuxWindow.show(title: language.isEmpty ? "Code" : language.capitalized,
                    subtitle: String(localized: "\(lines.count) lines"), size: CGSize(width: w, height: h)) {
-      CodeWindow(language: language, code: code)
+      CodeViewer(language: language, code: code)
+        .frame(minWidth: 320, minHeight: 160)
     }
-  }
-
-  var body: some View {
-    ScrollView([.horizontal, .vertical]) {
-      Text(code)
-        .font(.system(size: 12.5, design: .monospaced))
-        .textSelection(.enabled)
-        .fixedSize()
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-    .background(Color(nsColor: .textBackgroundColor))
-    .toolbar {
-      ToolbarItem {
-        Button { Pasteboard.copy(code); copied = true } label: {
-          Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-        }
-        .help("Copy the code")
-      }
-    }
-    .frame(minWidth: 320, minHeight: 160)
   }
 }

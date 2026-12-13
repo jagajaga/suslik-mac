@@ -131,6 +131,8 @@ struct ChatScreen: View {
       .onChange(of: firstUnread) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
       .onChange(of: focused) { _, id in if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
       .onChange(of: store.isThinking(chatId)) { _, on in if on { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+      // feature: chat.code, chat.tables, chat.selection.document
+      .modifier(ChatViewers(store: store, chatId: chatId))
     }
     .safeAreaInset(edge: .bottom) {
       // feature: chat.message_actions
@@ -916,6 +918,7 @@ struct MessageRow: View {
   var act = MessageActs()
   /// A finished turn's steps shown (feature: chat.thinking).
   @State private var stepsOpen = false
+  @Environment(\.openViewer) private var openViewer
 
   /// Voice messages: their own player (feature: chat.voice). The other files: the strip or the bubble.
   private var voices: [Attachment] { message.attachments.filter(MessageBubble.isVoice) }
@@ -951,7 +954,8 @@ struct MessageRow: View {
           replyHeader
           ForEach(voices) { a in VoiceAttachmentView(attachment: a, backend: store.backend, onAccent: true) }
           if MessageBubble.applies(message) {
-            OneBubble(message: message)
+            // feature: chat.images, chat.files
+            OneBubble(message: message).modifier(OpensMessageFiles(attachments: message.attachments.filter { !MessageBubble.isVoice($0) }))
           } else {
             if !others.isEmpty { AttachmentStrip(attachments: others) }
             if !message.text.isEmpty {
@@ -996,6 +1000,11 @@ struct MessageRow: View {
     Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) }
     if message.id > 0 {
       Button("Select Messages", systemImage: "checkmark.circle") { act.select(message) }
+    }
+    // feature: chat.selection.text, chat.selection.document
+    // The whole message as one document (its pictures too), to select any part of it.
+    if !message.text.isEmpty || message.attachments.contains(where: \.isImage), let openViewer {
+      Button("Select Text", systemImage: "selection.pin.in.out") { openViewer(.text(message)) }
     }
     // feature: chat.comments.selection
     if message.id > 0 && !message.text.isEmpty {
@@ -1092,8 +1101,11 @@ struct ShareSheet: UIViewControllerRepresentable {
   func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-// A bot reply's Markdown: SuslikUI's MarkdownBlocks (shared with the Mac's message pictures), by its old name here.
-typealias PhoneMarkdown = MarkdownBlocks
+// A bot reply's Markdown: SuslikUI's MarkdownBlocks (shared with the Mac's message pictures), with the iPhone's code
+// and table blocks that open whole in their viewers (ReplyBlocks).
+@MainActor func PhoneMarkdown(text: String) -> MarkdownBlocks {
+  MarkdownBlocks(text: text, code: { AnyView(ReplyCodeBlock(language: $0, code: $1)) }, table: { AnyView(ReplyTable(table: $0)) })
+}
 
 // iOS only: a message's files on the iPhone (pictures through the shared FileCache; the Mac uses Quick Look).
 struct AttachmentStrip: View {
@@ -1104,13 +1116,11 @@ struct AttachmentStrip: View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(attachments) { a in
         if a.isImage { PictureTile(attachment: a) }
-        else {
-          Label(a.name, systemImage: "doc").font(.subheadline).lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
-        }
+        // feature: chat.files
+        else { ChatFileRow(attachment: a) }
       }
     }
+    .modifier(OpensMessageFiles(attachments: attachments))
   }
 }
 
@@ -1119,6 +1129,7 @@ struct AttachmentStrip: View {
 // on top (one at its own shape, more as a grid of thumbnails), the files as rows, the text last; the time under it.
 struct OneBubble: View {
   let message: Message
+  @Environment(\.openMessageFile) private var openFile
 
   var body: some View {
     let pictures = MessageBubble.pictures(message)
@@ -1146,6 +1157,8 @@ struct OneBubble: View {
         .padding(.horizontal, 8)
         .frame(width: MessageBubble.innerWidth, height: MessageBubble.fileRow, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous).fill(.white.opacity(0.16)))
+        // feature: chat.files
+        .contentShape(Rectangle()).onTapGesture { openFile?(a, .open) }
       }
       if !message.text.isEmpty {
         Text(Markdown.inline(message.text))
@@ -1171,6 +1184,8 @@ struct PictureTile: View {
   var cell: CGSize? = nil
   @Environment(\.backend) private var backend
   @State private var image: UIImage?
+  /// A tap opens it full size (feature: chat.images).
+  @Environment(\.openMessageFile) private var openFile
 
   private var ratio: CGFloat {
     attachment.width > 0 && attachment.height > 0 ? CGFloat(attachment.width) / CGFloat(attachment.height) : 4 / 3
@@ -1185,6 +1200,7 @@ struct PictureTile: View {
       .frame(width: cell.width, height: cell.height)
       .clipShape(RoundedRectangle(cornerRadius: MessageBubble.innerRadius, style: .continuous))
       .task(id: attachment.fileId) { await load() }
+      .onTapGesture { openFile?(attachment, .open) }
     } else {
       whole
     }
@@ -1206,5 +1222,6 @@ struct PictureTile: View {
       guard let backend, let u = try? await FileCache.shared.url(for: attachment, backend: backend) else { return }
       image = UIImage(contentsOfFile: u.path)
     }
+    .onTapGesture { openFile?(attachment, .open) }
   }
 }
