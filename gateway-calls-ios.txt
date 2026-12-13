@@ -88,7 +88,9 @@ POST /api/v1/meetings/v1/people/:pid/same            # MemoryScreen.swift:174 ->
 GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186
 GET /api/v1/meetings/v1/recordings/:job_id/audio     # MeetingScreen.swift load -> SectionsBackend.recordingAudio (AudioSource URL for the shared AudioPlayer)
 GET /api/v1/meetings/v1/recordings/:job_id/detail    # MeetingScreen.swift load, PlacesScreens.swift:244, PeopleScreen.swift:353; ChatScreen.swift:567 FileCache (transcript files)
-POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # MeetingScreen.swift pick (Name…/Change…) -> SectionsBackend.nameSpeaker
+POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # MeetingScreen.swift pick (Name…/Change…) -> PhoneNaming.start -> NamingActivity -> VoiceNaming.swift (SpeakerChange.request)
+POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/not # MeetingScreen.swift not (Not X / Not Me) -> NamingActivity.start -> VoiceNaming.swift
+POST /api/v1/meetings/v1/recordings/:job_id/speakers/match # MeetingScreen.swift match (Match Speakers) -> SectionsBackend.matchSpeakers
 POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:89
 HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
 PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106
@@ -152,3 +154,9 @@ PUT /api/v1/updates/channel                          # SettingsScreen.swift:98 -
 POST /api/v1/updates/local/:id                       # SettingsScreen.swift:98 -> UpdatesSettings -> LocalChangesRows (UpdatesSettings.swift:578)
 POST /api/v1/uploads                                 # ChatScreen.swift:253 store.send(files:) -> Store.swift:894
 PATCH /api/v1/uploads/:id                            # ChatScreen.swift:253 store.send(files:) -> Store.swift:894
+GET /api/v1/passkeys                                 # SettingsScreen.swift (Passkeys) -> PasskeysSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift:10)
+DELETE /api/v1/passkeys/:id                          # SettingsScreen.swift (Passkeys) -> PasskeysSection remove (Sources/SuslikKit/GatewayAccount.swift)
+POST /api/v1/pair/codes                              # SettingsScreen.swift (Devices) -> DevicesSections -> ConnectDeviceSheet (Sources/SuslikKit/Setup/Pairing.swift:70)
+POST /api/v1/devices/diagnostics                     # PhoneApp.swift open/activation and SettingsPages.swift Send Now -> DiagnosticsSender (Sources/SuslikKit/GatewayAccount.swift:44)
+GET /api/v1/settings                                 # SettingsScreen.swift (Chats) -> TelegramMirrorSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
+PATCH /api/v1/settings                               # SettingsScreen.swift (Chats) -> TelegramMirrorSection switch (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)

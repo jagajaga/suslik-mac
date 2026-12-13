@@ -5,10 +5,12 @@ import SuslikUI
 // feature: meetings.recording
 // iOS only: one meeting on the iPhone, its tabs (Summary, Transcript, People, Notes) as a segmented control over the
 // page and the player as a bar under it (the Mac's RecordingPage is a pane of its window, with a toolbar and menus).
-// The transcript, the player, the speaker picker, the notes' rows and the Markdown export are the shared ones.
+// The transcript, the player, the speaker picker, the naming banners and progress, the notes' rows and the Markdown
+// export are the shared ones.
 struct MeetingScreen: View {
   let store: Store
   let recording: Recording
+  @Environment(PhoneNaming.self) private var naming
   @State private var tab: RecordingTab
   @State private var detail: MeetingDetail?
   @State private var problem: String?
@@ -17,9 +19,10 @@ struct MeetingScreen: View {
   @State private var person: PersonRoute?
   /// The speaker whose picker is open. feature: meetings.speaker_change
   @State private var changing: MeetingDetail.Speaker?
-  /// Speakers Meeting Sync is relabelling, with the name picked (shown at once).
-  @State private var working: [Int: String] = [:]
-  @State private var failed: String?
+  /// When the detail was fetched: a naming that finished after it still shows its name until the page reloads.
+  @State private var loadedAt = Date.distantPast
+  /// Match Speakers is asking. feature: people.voices.match_speakers
+  @State private var matching = false
 
   /// The vault's notes about this meeting (the Notes tab).
   @State private var notes: [NoteRow]?
@@ -34,13 +37,28 @@ struct MeetingScreen: View {
     _tab = State(initialValue: tab)
   }
 
+  // feature: meetings.voice_naming_progress
+  /// The meeting as it will be once the namings under way are made (the new name at once, in the rows and the
+  /// transcript).
+  private var shown: MeetingDetail? { detail?.showing(naming.activity.jobs, loadedAt: loadedAt) }
+
+  /// The namings of this meeting's speakers and voices, over its tabs on every tab.
+  private var changes: [NamingJob] {
+    naming.activity.shown(recording: recording.id, voices: Set(detail?.speakers.compactMap(\.voice) ?? []))
+  }
+
   var body: some View {
+    @Bindable var naming = naming
     VStack(spacing: 0) {
       if recording.done {
         Picker("Show", selection: $tab) { ForEach(RecordingTab.allCases) { Text($0.title).tag($0) } }
           .pickerStyle(.segmented)
           .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
           .accessibilityIdentifier("meeting.tabs")
+      }
+      if !changes.isEmpty {
+        NamingBanners(naming: naming.activity, jobs: changes) { naming.sheet = NamingSheetTarget(id: $0) }
+          .padding(.horizontal, 16).padding(.bottom, 8)
       }
       content.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -58,16 +76,19 @@ struct MeetingScreen: View {
     .toolbar { toolbar }
     .navigationDestination(item: $person) { PersonScreen(store: store, route: $0) }
     .sheet(item: $changing) { s in picker(s) }
+    .namingProgress(naming.activity, sheet: $naming.sheet) { open($0) }
     .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") { notice = nil } }
     .task(id: recording.id) {
       await load()
       await demo()
     }
+    // A naming finished (here or anywhere): the transcript and the speakers again, in place.
+    .onChange(of: naming.activity.revision) { _, _ in Task { await reload() } }
     .onDisappear { player.stop() }
   }
 
   @ViewBuilder private var content: some View {
-    if let d = detail {
+    if let d = shown {
       switch tab {
       case .summary: summary(d)
       case .transcript:
@@ -139,23 +160,37 @@ struct MeetingScreen: View {
       Section {
         ForEach(d.speakers) { s in speakerRow(d, s) }
       } footer: {
-        if let failed { Text(failed).foregroundStyle(SecretsBadge.badText) }
-        else if d.matching { Label("Working out who the other voices are…", systemImage: "hourglass") }
+        if d.matching { Label("Working out who the other voices are…", systemImage: "hourglass") }
+      }
+      // feature: people.voices.match_speakers
+      if d.speakers.contains(where: \.unnamed) {
+        Section {
+          Button { match() } label: {
+            Label(matching ? String(localized: "Matching Speakers…") : String(localized: "Match Speakers from the Transcript"),
+                  systemImage: "text.magnifyingglass")
+          }
+          .disabled(matching || d.matching)
+          .accessibilityIdentifier("meeting.match")
+        } footer: {
+          Text("Suslik reads the transcript again for names and introductions, and suggests who the unnamed voices are.")
+        }
       }
     }
   }
 
   private func speakerRow(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) -> some View {
-    let busy = working[s.speaker]
+    // The naming under way on this row (its new name is already in `d`). feature: meetings.voice_naming_progress
+    let change = naming.activity.job(recording: d.id, speaker: s.speaker, voice: s.voice)
+    let busy = change?.isRunning == true
     // Narrow enough for the smallest iPhone: the name keeps the room, the sample and Name…/Change… in one column on
     // every row; the transcript's guess at an unnamed voice on a line of its own.
     return HStack(spacing: 10) {
-      Badge(text: s.owner && busy == nil ? String(localized: "You").prefix(1).uppercased() : PeopleBook.initials(s.unnamed && busy == nil ? "?" : busy ?? s.label),
-            color: s.unnamed && busy == nil ? "#8E8E93" : Badge.color(s.voice ?? s.label), size: 34)
+      Badge(text: s.owner ? String(localized: "You").prefix(1).uppercased() : PeopleBook.initials(s.unnamed ? "?" : s.label),
+            color: s.unnamed ? "#8E8E93" : Badge.color(s.voice ?? s.label), size: 34)
       VStack(alignment: .leading, spacing: 2) {
-        Text(busy ?? (s.owner ? String(localized: "You") : s.label)).font(.body.weight(.semibold)).lineLimit(2)
-        if busy != nil {
-          Label("Updating the meeting…", systemImage: "hourglass").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        Text(s.owner ? String(localized: "You") : s.label).font(.body.weight(.semibold)).lineLimit(2)
+        if let change, change.isRunning || change.isFailed {
+          NamingRowStatus(job: change) { naming.sheet = NamingSheetTarget(id: change.id) }
         } else {
           Text(d.talkLine(s.speaker)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
           if s.unnamed, let g = s.guess {
@@ -174,17 +209,36 @@ struct MeetingScreen: View {
         Button { player.sample(d, speaker: s.speaker) } label: { Image(systemName: "play.circle").font(.title2) }
           .buttonStyle(.borderless).accessibilityLabel("Play a sample of this voice")
       }
-      // feature: meetings.speaker_change
-      ZStack(alignment: .trailing) {
-        Text("Change…").hidden()
-        Text("Name…").hidden()
-        Button(s.unnamed ? "Name…" : "Change…") { changing = s }
-          .buttonStyle(.borderless).disabled(busy != nil)
+      if let change, change.isFailed, change.canRetry {
+        Button("Try Again") { naming.activity.retry(change.id) }.buttonStyle(.borderless).fixedSize()
+      } else {
+        // feature: meetings.speaker_change
+        ZStack(alignment: .trailing) {
+          Text("Change…").hidden()
+          Text("Name…").hidden()
+          Button(s.unnamed ? "Name…" : "Change…") { changing = s }
+            .buttonStyle(.borderless).disabled(busy)
+        }
+        .fixedSize()
       }
-      .fixedSize()
     }
     .contentShape(Rectangle())
     .onTapGesture { tapped(s.speaker, in: d) }
+    .contextMenu {
+      // feature: people.voices.tap_speaker
+      if !s.owner, !s.unnamed, let p = s.person {
+        Button { person = PersonRoute(id: p, name: s.label) } label: { Label("Open \(s.label)", systemImage: "person.crop.circle") }
+      }
+      Button { changing = s } label: { Label(s.unnamed ? "Name This Voice…" : "Change Who This Is…", systemImage: "person.crop.circle.badge.questionmark") }
+        .disabled(busy)
+      // feature: people.voices.not_speaker
+      if !s.unnamed {
+        Button(role: .destructive) { not(d, s) } label: {
+          Label(s.owner ? String(localized: "Not Me") : String(localized: "Not \(s.label)"), systemImage: "person.crop.circle.badge.xmark")
+        }
+        .disabled(busy)
+      }
+    }
   }
 
   /// "Likely Jan Novak · 82%".
@@ -232,6 +286,11 @@ struct MeetingScreen: View {
           if let d = detail {
             ShareLink(item: MeetingExport.markdown(d, content: .summary)) { Label("Share the Summary as Text", systemImage: "text.alignleft") }
           }
+          // feature: people.voices.match_speakers
+          if detail?.speakers.contains(where: \.unnamed) == true {
+            Button { match() } label: { Label("Match Speakers from the Transcript", systemImage: "text.magnifyingglass") }
+              .disabled(matching || detail?.matching == true)
+          }
         } label: {
           if discussing { ProgressView() } else { Label("More", systemImage: "ellipsis") }
         }
@@ -252,17 +311,19 @@ struct MeetingScreen: View {
     }
   }
 
-  /// A speaker's name tapped (in the transcript or People): who they are when nobody said (the picker), their page
-  /// when they are someone.
+  // feature: people.voices.tap_speaker
+  /// A speaker's name tapped (in the transcript or People): the steps while Meeting Sync is still changing them, who
+  /// they are when nobody said (the picker), their page when they are someone.
   private func tapped(_ n: Int, in d: MeetingDetail) {
-    guard let s = d.speakers.first(where: { $0.speaker == n }), working[n] == nil else { return }
+    guard let s = d.speakers.first(where: { $0.speaker == n }) else { return }
+    if let j = naming.activity.job(recording: d.id, speaker: n, voice: s.voice), j.isRunning { naming.sheet = NamingSheetTarget(id: j.id); return }
     if !s.owner, !s.unnamed, let p = s.person { person = PersonRoute(id: p, name: s.label); return }
     changing = s
   }
 
   /// The speaker picker (shared with the Mac): this speaker of this meeting only. feature: meetings.speaker_change
   @ViewBuilder private func picker(_ s: MeetingDetail.Speaker) -> some View {
-    if let d = detail {
+    if let d = shown {
       SpeakerChangePicker(speaker: s, talk: d.talkLine(s.speaker), search: { [backend = store.backend] q in (try? await backend.searchPeople(q)) ?? [] },
                           play: d.audio == nil ? nil : { player.sample(d, speaker: s.speaker) }, playing: player.playing,
                           pick: { c in pick(d, s, c) }, cancel: { changing = nil })
@@ -270,19 +331,41 @@ struct MeetingScreen: View {
     }
   }
 
-  /// The row says the new name at once; the page reloads when Meeting Sync is done.
+  /// The pick: this speaker of this meeting only, shown at once, followed like any naming (as on the Mac).
+  /// feature: people.voices.name_speaker
   private func pick(_ d: MeetingDetail, _ s: MeetingDetail.Speaker, _ choice: SpeakerChange.Choice) {
     changing = nil
     player.pause()
-    failed = nil
-    working[s.speaker] = SpeakerChange.shownAs(choice, speaker: s.speaker)
-    guard case .nameSpeaker(let r, let n, let name, let person) = SpeakerChange.request(recording: d.id, speaker: s.speaker, choice: choice) else { return }
+    naming.start(SpeakerChange.request(recording: d.id, speaker: s.speaker, choice: choice),
+                 label: s.owner ? String(localized: "You") : s.label, optimistic: SpeakerChange.shownAs(choice, speaker: s.speaker))
+  }
+
+  /// "Not <name>": followed like a naming, the row unnamed again at once. feature: people.voices.not_speaker
+  private func not(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) {
+    naming.activity.start(.notSpeaker(recording: d.id, speaker: s.speaker, person: s.owner ? "me" : s.person ?? s.label),
+                          label: s.owner ? String(localized: "You") : s.label, optimistic: String(localized: "Speaker \(s.speaker + 1)"))
+  }
+
+  /// Meeting Sync guesses again who the unnamed speakers are; People shows its guesses.
+  /// feature: people.voices.match_speakers
+  private func match() {
+    matching = true
+    tab = .people
     Task {
-      do { try await store.backend.nameSpeaker(recording: r, speaker: n, name: name, personId: person) }
-      catch { failed = String(localized: "Couldn't change \(s.owner ? String(localized: "You") : s.label): \(PlainReason.of(error))") }
-      working[s.speaker] = nil
-      if let d = try? await store.backend.recording(recording.id) { detail = d }
+      defer { matching = false }
+      do {
+        let n = try await store.backend.matchSpeakers(recording.id)
+        await reload()
+        if n == 0 { notice = String(localized: "No one to match from the transcript.") }
+        await follow()
+      } catch { notice = PlainReason.of(error) }
     }
+  }
+
+  /// A person from the progress sheet (a similar voice's page); anything else stays here.
+  private func open(_ target: String) {
+    let p = target.split(separator: ":").map(String.init)
+    if p.first == "person", p.count > 1 { person = PersonRoute(id: p[1]) }
   }
 
   // MARK: captures
@@ -316,7 +399,7 @@ struct MeetingScreen: View {
 
   private func load() async {
     guard recording.done else { return }
-    do { detail = try await store.backend.recording(recording.id); problem = nil }
+    do { detail = try await store.backend.recording(recording.id); loadedAt = Date(); problem = nil }
     catch { problem = PlainReason.of(error); return }
     guard let d = detail else { return }
     if d.audio != nil, player.player == nil {
@@ -331,8 +414,12 @@ struct MeetingScreen: View {
   private func follow() async {
     for _ in 0..<12 where detail?.matching == true {
       try? await Task.sleep(nanoseconds: 5_000_000_000)
-      if let d = try? await store.backend.recording(recording.id) { detail = d; exports = MeetingScreen.write(d) }
+      await reload()
     }
+  }
+
+  private func reload() async {
+    if let d = try? await store.backend.recording(recording.id) { detail = d; loadedAt = Date(); exports = MeetingScreen.write(d) }
   }
 
   /// The meeting as the three Markdown files the share menu offers (summary and transcript, summary, transcript), each

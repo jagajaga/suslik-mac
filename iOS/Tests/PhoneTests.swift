@@ -41,6 +41,21 @@ import SuslikKit
     #expect(SettingsRequest(page: nil).settingsPage == nil)
   }
 
+  /// The Settings pages the Mac has, by the names the server's links and Find use (suslik://settings/<page>).
+  // feature: auth.passkeys, auth.pair.show_code, settings.notifications, settings.appearance, settings.storage, settings.diagnostics, settings.telegram_mirror
+  @Test func everySettingsPageHasItsLink() {
+    #expect(SettingsRequest(page: "passkeys").settingsPage == .passkeys)
+    #expect(SettingsRequest(page: "devices").settingsPage == .devices, "Connect a Device is on Devices")
+    #expect(SettingsRequest(page: "notifications").settingsPage == .notifications)
+    #expect(SettingsRequest(page: "appearance").settingsPage == .appearance)
+    #expect(SettingsRequest(page: "themes").settingsPage == .appearance)
+    #expect(SettingsRequest(page: "storage").settingsPage == .storage)
+    #expect(SettingsRequest(page: "diagnostics").settingsPage == .diagnostics)
+    #expect(SettingsRequest(page: "advanced").settingsPage == .diagnostics)
+    #expect(SettingsRequest(page: "telegram-mirror").settingsPage == .chats)
+    #expect(SettingsRequest(page: "read-aloud").settingsPage == nil, "not on the iPhone: Settings itself")
+  }
+
   /// A vault note link from a reply opens the note viewer (feature: notes), not Quick Look.
   @Test func aNoteLinkOpensTheViewer() async throws {
     let m = PhoneModel()

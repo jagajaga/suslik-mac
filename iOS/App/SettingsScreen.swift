@@ -14,6 +14,8 @@ struct SettingsScreen: View {
   @State private var secretKey: String?
   /// The Backups row's few words (the page's banner); nil: the server has no Backups page for this account.
   @State private var backups: String?
+  /// The server can copy chats to Telegram (as last heard): Settings ▸ Chats has its switch.
+  @State private var mirror = TelegramMirrorSection.available
 
   var body: some View {
     List {
@@ -27,12 +29,17 @@ struct SettingsScreen: View {
         }
         .padding(.vertical, 4)
       }
-      // feature: chats.auto_archive_level
-      // On a server whose organiser has levels.
-      if !store.organiser.levels.isEmpty {
+      // feature: chats.auto_archive_level, settings.telegram_mirror
+      // On a server whose organiser has levels, or that can copy chats to Telegram.
+      if !store.organiser.levels.isEmpty || mirror {
         Section {
           NavigationLink(value: SettingsPage.chats) { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
         }
+      }
+      // feature: settings.notifications, settings.appearance
+      Section {
+        NavigationLink(value: SettingsPage.notifications) { Label("Notifications", systemImage: "bell.badge") }
+        NavigationLink(value: SettingsPage.appearance) { Label("Appearance", systemImage: "paintpalette") }
       }
       Section {
         NavigationLink(value: SettingsPage.connections) { Label("Connections", systemImage: "link") }
@@ -52,7 +59,14 @@ struct SettingsScreen: View {
           }
         }
         NavigationLink(value: SettingsPage.devices) { Label("Devices", systemImage: "iphone.and.arrow.forward") }
+        // feature: auth.passkeys
+        NavigationLink(value: SettingsPage.passkeys) { Label("Passkeys", systemImage: "person.badge.key") }
         NavigationLink(value: SettingsPage.updates) { Label("Updates", systemImage: "arrow.down.circle") }
+      }
+      // feature: settings.storage, settings.diagnostics
+      Section {
+        NavigationLink(value: SettingsPage.storage) { Label("Storage", systemImage: "internaldrive") }
+        NavigationLink(value: SettingsPage.diagnostics) { Label("Diagnostics", systemImage: "stethoscope") }
       }
       Section {
         LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -69,6 +83,9 @@ struct SettingsScreen: View {
     .task(id: store.session.token) {
       do { _ = try await store.backend.secretsOverview(); secretsShown = true }
       catch { secretsShown = SecretsProblem(error) != .unavailable }
+    }
+    .task(id: store.session.token) {
+      if let s = try? await store.backend.serverSettings() { mirror = s.telegramMirror.available }
     }
     .task(id: store.session.token) {
       backups = (try? await store.backend.connections().extensions?.backup).map { BackupPage.banner($0).short }
@@ -88,11 +105,31 @@ struct SettingsScreen: View {
         SecretsSettings(backend: store.backend).id(store.session.token)
       case .backups:
         BackupsSettings(backend: store.backend).navigationTitle("Backups").navigationBarTitleDisplayMode(.inline)
+      // feature: settings.devices, auth.pair.show_code
       case .devices:
-        DevicesScreen(backend: store.backend)
-      // feature: chats.auto_archive_level
+        Form { DevicesSections(backend: store.backend, server: store.session.server) }.navigationTitle("Devices").navigationBarTitleDisplayMode(.inline)
+      // feature: auth.passkeys
+      case .passkeys:
+        Form { PasskeysSection(backend: store.backend) }.navigationTitle("Passkeys").navigationBarTitleDisplayMode(.inline)
+      // feature: chats.auto_archive_level, settings.telegram_mirror
       case .chats:
-        List { AutoArchiveLevelSection(store: store) }.navigationTitle("Chats").navigationBarTitleDisplayMode(.inline)
+        Form {
+          if !store.organiser.levels.isEmpty { AutoArchiveLevelSection(store: store) }
+          TelegramMirrorSection(backend: store.backend)
+        }
+        .navigationTitle("Chats").navigationBarTitleDisplayMode(.inline)
+      // feature: settings.notifications
+      case .notifications:
+        PushNotificationsPage().navigationTitle("Notifications").navigationBarTitleDisplayMode(.inline)
+      // feature: settings.appearance
+      case .appearance:
+        Form { AppearanceLookSection() }.navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+      // feature: settings.storage
+      case .storage:
+        StorageSettings(autoDownload: false).navigationTitle("Storage").navigationBarTitleDisplayMode(.inline)
+      // feature: settings.diagnostics
+      case .diagnostics:
+        DiagnosticsPage(store: store).navigationTitle("Diagnostics").navigationBarTitleDisplayMode(.inline)
       // feature: updates
       case .updates:
         UpdatesSettings(backend: store.backend, appSymbol: "iphone",
@@ -104,11 +141,11 @@ struct SettingsScreen: View {
   }
 }
 
-enum SettingsPage: Hashable { case chats, connections, secrets, backups, devices, updates }
+enum SettingsPage: Hashable { case chats, connections, secrets, backups, devices, passkeys, notifications, appearance, storage, diagnostics, updates }
 
 /// A suslik://settings/<page> link, read as the Mac's SettingsTab(page:) reads it: the page the iPhone has, the
 /// connection to show for ext-<id>, connector-<id> and connections-<id>, and the Secrets page or key for secrets-<page>
-/// and secrets-key-<KEY>. Pages the iPhone does not have yet (notifications, …) open Settings itself.
+/// and secrets-key-<KEY>. Pages the iPhone does not have (read aloud, the Mac's tools, …) open Settings itself.
 struct SettingsRequest: Hashable {
   let page: String?
   var settingsPage: SettingsPage? {
@@ -117,7 +154,12 @@ struct SettingsRequest: Hashable {
     case let p? where p.hasPrefix("ext-") || p.hasPrefix("connector-") || p.hasPrefix("connections-"): .connections
     case let p? where p.hasPrefix("secrets") || p.hasPrefix("secure"): .secrets
     case "devices": .devices
-    case "auto-archive", "organiser": .chats
+    case "passkeys", "account": .passkeys
+    case "notifications": .notifications
+    case "themes", "appearance", "text-size": .appearance
+    case "storage": .storage
+    case "advanced", "diagnostics": .diagnostics
+    case "auto-archive", "organiser", "chats", "telegram-mirror": .chats
     case "backups": .backups
     case "updates": .updates
     default: nil
@@ -215,50 +257,5 @@ struct SecretKeyScreen: View {
         model.wantsEnrollment = false
       }
     }
-  }
-}
-
-// feature: settings.devices
-// iOS only: the account's signed-in devices in an iOS list (the Mac's Devices tab is its Settings window's).
-struct DevicesScreen: View {
-  let backend: Backend
-  @State private var devices: [DeviceInfo]?
-  @State private var problem: String?
-
-  var body: some View {
-    List {
-      if let devices {
-        ForEach(devices) { d in
-          VStack(alignment: .leading, spacing: 2) {
-            HStack {
-              Text(d.name.isEmpty ? String(localized: "Device") : d.name).font(.body)
-              if d.current { Text("This iPhone").font(.caption).foregroundStyle(.secondary) }
-            }
-            if let seen = d.lastSeenAt {
-              Text("Last seen \(When.relative(seen))")
-                .font(.caption).foregroundStyle(SecretsBadge.quietText)
-            }
-          }
-          .swipeActions {
-            if !d.current {
-              Button("Sign Out", role: .destructive) { Task { try? await backend.revokeDevice(id: d.id); await load() } }
-            }
-          }
-        }
-      } else if let problem {
-        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText)
-      } else {
-        ProgressView()
-      }
-    }
-    .navigationTitle("Devices")
-    .navigationBarTitleDisplayMode(.inline)
-    .refreshable { await load() }
-    .task { await load() }
-  }
-
-  private func load() async {
-    do { devices = try await backend.devices(); problem = nil }
-    catch { problem = PlainReason.of(error) }
   }
 }

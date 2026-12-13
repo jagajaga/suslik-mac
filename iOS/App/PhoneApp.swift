@@ -5,8 +5,9 @@ import SuslikUI
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
 /// <chats|chat|memory|settings|connections|connections-addons|connections-addon|connections-addon-failed|connections-addon-proposal|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
-/// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|chats-search|chat-failed|chat-reading|chat-picture|
-/// chat-export|favourites|favourite-open>`
+/// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|settings-chats|settings-passkeys|settings-devices|
+/// settings-connect-device|settings-notifications|settings-appearance|settings-storage|settings-diagnostics|chats-search|chat-failed|
+/// chat-reading|chat-picture|chat-export|favourites|favourite-open>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import
 /// <state>` puts the demo's memory import in that state (MemoryImport.Demo).
 struct PhoneLaunch {
@@ -103,7 +104,11 @@ final class PhoneModel: SignInModel {
     LaunchTiming.mark("store")
     // feature: notify.push
     PhonePush.shared.model = self
-    Task { await PhonePush.shared.refresh() }
+    Task {
+      await PhonePush.shared.refresh()
+      // feature: settings.diagnostics
+      if persist { PhoneDiagnostics.report(store) }
+    }
   }
 
   func signIn(server: String, username: String, password: String, totp: String) async {
@@ -144,7 +149,7 @@ final class PhoneModel: SignInModel {
       pendingPair = nil
       open(s, backend: backendFor(s), persist: persists)
     } catch PairError.invalid {
-      error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a device that is signed in (Settings ▸ Devices ▸ Connect a Device).")
+      error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a Mac or iPhone that is signed in (Settings ▸ Devices ▸ Connect a Device).")
     } catch PairError.tooManyTries(let seconds) {
       error = String(localized: "Too many tries. Wait \(max(1, seconds / 60)) minutes and try again.")
     } catch {
@@ -236,6 +241,7 @@ struct SuslikPhoneApp: App {
   @UIApplicationDelegateAdaptor(PhoneAppDelegate.self) private var appDelegate
   @State private var model = PhoneModel()
   @Environment(\.scenePhase) private var phase
+  @AppStorage(AppAppearance.key) private var look = AppAppearance.system.rawValue
 
   var body: some Scene {
     WindowGroup {
@@ -252,13 +258,19 @@ struct SuslikPhoneApp: App {
         PairConfirmSheet(model: model)
       }
       .onOpenURL { model.handle($0) }
-      .preferredColorScheme(PhoneLaunch.current.appearance == "dark" ? .dark : PhoneLaunch.current.appearance == "light" ? .light : nil)
+      // feature: settings.appearance
+      // The captures' `-appearance` first, then Settings ▸ Appearance's choice.
+      .preferredColorScheme(PhoneLaunch.current.appearance == "dark" ? .dark : PhoneLaunch.current.appearance == "light" ? .light
+                            : AppAppearance(rawValue: look)?.scheme)
     }
     .onChange(of: phase) { _, p in
       model.store?.appActive = p == .active
       if p == .active {
         model.store?.checkLive()
-        Task { await PhonePush.shared.refresh() }
+        Task {
+          await PhonePush.shared.refresh()
+          if !model.demo { PhoneDiagnostics.report(model.store) }
+        }
       }
     }
   }
