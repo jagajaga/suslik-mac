@@ -304,11 +304,10 @@ features:
     title: "Per-chat drafts kept when leaving a chat (text, files, reply)"
     android: done
     mac: done
-    ios: partial
+    ios: done
     android_screen_in_fork: "ui/MessagesController.java"
     gateway: "GET /api/v1/drafts/:chatId, PUT /api/v1/drafts/:chatId, DELETE /api/v1/drafts/:chatId"
-    ios_notes: "text only"
-    ios_deferred: "jagajaga/suslik-mac#28 iPhone: the message box"
+    ios_notes: "the words with their mentions, the files picked (while the iPhone still has them) and the reply, kept per chat as he types and back when the chat opens"
   - id: chat.reading_position
     title: "Open at the first unread; unread separator; new text does not pull the view while reading above"
     android: done
@@ -383,9 +382,8 @@ features:
     title: "Paste pictures and files into the composer"
     android: done
     mac: done
-    ios: partial
-    ios_notes: "Paste in the + menu; not from the text field's own Paste"
-    ios_deferred: "jagajaga/suslik-mac#28 iPhone: the message box"
+    ios: done
+    ios_notes: "the message box's own Paste (long press, or Cmd-V on a keyboard) and Paste in the + menu: a copied picture or file goes into the composer; words paste as words"
   - id: chat.voice
     title: "Record and send voice messages (ogg/opus); play voice"
     android: done
@@ -527,13 +525,12 @@ features:
     title: "What is typed but not sent (text with @-mentions, reply/quote, pending comments) is the same on every device, live; sending or clearing on one clears it everywhere"
     android: done
     mac: done
-    ios: partial
+    ios: done
     gateway: "GET /api/v1/drafts, PUT /api/v1/drafts/:chatId, DELETE /api/v1/drafts/:chatId"
     notes: "Gateway: drafts table, GET /api/v1/drafts, PUT/DELETE /api/v1/drafts/:chatId, events draft + drafts snapshot on connect, newest change wins per chat (at); picked files stay on their device (names only)"
     android_notes: "Picked files are not kept in Android drafts, so they stay on the phone and are not listed"
     mac_notes: "Picked files stay on the Mac (their names are not sent); another device's draft keeps the Mac's own files"
-    ios_notes: "the text"
-    ios_deferred: "jagajaga/suslik-mac#28 iPhone: the message box"
+    ios_notes: "the words with @-mentions, the reply and its quote and the pending comments go to the other devices as he types (at once when the box loses the keyboard or the chat closes); another device's draft comes into the open box unless he is typing there; picked files stay on the iPhone"
   - id: chat.export
     title: "Export a chat or a message as text or picture"
     android: done
@@ -547,11 +544,11 @@ features:
     title: "Change the chat text size"
     android: done
     mac: done
-    ios: missing
+    ios: done
     android_screen_in_fork: "v/MessagesRecyclerView.java"
     android_notes: "two-finger pinch"
     mac_notes: "Cmd-+ / Cmd-- / Cmd-0"
-    ios_deferred: "jagajaga/suslik-mac#28 iPhone: the message box"
+    ios_notes: "two-finger pinch in the chat and a slider in Settings > Appearance, kept on the iPhone; the Mac's steps, drawn at the nearest iPhone text size"
   - id: chat.skill_notices
     title: "\"Learned\" notices with tappable skill names"
     android: done

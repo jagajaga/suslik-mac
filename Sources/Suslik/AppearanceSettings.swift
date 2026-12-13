@@ -30,25 +30,12 @@ struct AppearanceSettings: View {
 
   @AppStorage(TextSize.key) private var scale = 1.0
 
-  /// The slider's notch for the scale (a pinch may leave it between two: the nearest).
-  private var step: Binding<Double> {
-    Binding(get: { Double(TextSize.steps.indices.min { abs(TextSize.steps[$0] - scale) < abs(TextSize.steps[$1] - scale) } ?? 2) },
-            set: { scale = TextSize.steps[max(0, min(TextSize.steps.count - 1, Int($0.rounded())))] })
-  }
-
   var body: some View {
     Form {
       AppearanceLookSection { AppAppearance.apply($0) }
       Section {
         LabeledContent("Text size") {
-          HStack(spacing: 8) {
-            Image(systemName: "textformat.size.smaller").foregroundStyle(.secondary).accessibilityHidden(true)
-            Slider(value: step, in: 0...Double(TextSize.steps.count - 1), step: 1)
-              .frame(width: 200)
-              .accessibilityValue(Text(scale.formatted(.percent.precision(.fractionLength(0)))))
-            Image(systemName: "textformat.size.larger").foregroundStyle(.secondary).accessibilityHidden(true)
-            Button("Actual Size") { scale = 1 }.disabled(scale == 1)
-          }
+          TextSizeSlider(width: 200)
         }
         ChatSample(scale: scale)
       } header: {
