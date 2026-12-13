@@ -194,6 +194,7 @@ struct MeetingScreen: View {
 
   // MARK: notes
 
+  // feature: meetings.notes
   /// The vault's notes about this meeting; a tap opens the note.
   private var notesList: some View {
     let rows: [NoteRow] = notes ?? []
@@ -216,7 +217,7 @@ struct MeetingScreen: View {
     if recording.done {
       ToolbarItem(placement: .primaryAction) {
         Menu {
-          // feature: chat.meeting_context
+          // feature: meetings.discuss
           Button { discuss() } label: { Label("Discuss in a Chat", systemImage: "bubble.left.and.text.bubble.right") }
             .disabled(discussing)
           // feature: meetings.export
@@ -227,6 +228,7 @@ struct MeetingScreen: View {
               }
             }
           }
+          // feature: meetings.share_summary
           if let d = detail {
             ShareLink(item: MeetingExport.markdown(d, content: .summary)) { Label("Share the Summary as Text", systemImage: "text.alignleft") }
           }

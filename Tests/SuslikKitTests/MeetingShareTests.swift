@@ -4,6 +4,7 @@ import Testing
 
 /// Sharing a meeting as Markdown files, on the Mac and the iPhone (feature: meetings.export).
 @Suite struct MeetingShareTests {
+  // feature: meetings.export
   @Test func theChoicesAsTheySayThem() {
     #expect(MeetingExport.Content.allCases.map(\.title) == ["Summary and transcript", "Summary only", "Transcript only"])
   }

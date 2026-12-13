@@ -57,7 +57,7 @@ POST /api/v1/connect/whatsapp/phone                  # SettingsScreen.swift:81 -
 POST /api/v1/connect/whatsapp/token                  # SettingsScreen.swift:81 -> ConnectionsSettings -> HistoryImportSheet (ConnectionsSettings.swift:487); MemoryScreen.swift:60 -> MemorySources -> HistoryImportSheet
 GET /api/v1/devices                                  # SettingsScreen.swift:261 (DevicesScreen)
 DELETE /api/v1/devices/:id                           # SettingsScreen.swift:244 (DevicesScreen)
-POST /api/v1/discussions                             # PeopleScreen.swift:362 store.chatAbout -> Store.swift:624
+POST /api/v1/discussions                             # PeopleScreen.swift:362 store.chatAbout -> Store.swift:624; MeetingScreen.swift discuss -> Store.discuss(meetings:)
 DELETE /api/v1/drafts/:chatId                        # ChatScreen.swift:114/251 store.drafts edits -> Store.draftEdited -> DraftSync.swift:247
 PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 store.drafts.set -> Store.draftEdited -> DraftSync.swift:248; MemoryScreen.swift:98
 GET /api/v1/events                                   # PhoneApp.swift:96 store.start -> Store.runEvents (Store.swift:306)
@@ -99,6 +99,7 @@ PUT /api/v1/memory/sources/:id                       # MemorySourceScreen.swift:
 POST /api/v1/memory/sources/:id/:action              # MemorySourceScreen.swift:70 e.fix, :114 e.act -> MemorySources.swift:620
 GET /api/v1/notes                                    # NotesScreen.swift:66, NotesScreen.swift:109
 GET /api/v1/notes/daily                              # NotesScreen.swift:67
+GET /api/v1/notes/meeting/:id                        # MeetingScreen.swift load -> SectionsBackend.meetingNotes
 GET /api/v1/notes/note                               # NotesScreen.swift:72, NotesScreen.swift:215
 GET /api/v1/notes/person/:id                         # PeopleScreen.swift:344
 GET /api/v1/notes/search                             # NotesScreen.swift:50
