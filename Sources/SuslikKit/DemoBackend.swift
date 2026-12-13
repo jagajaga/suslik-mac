@@ -343,7 +343,41 @@ public actor DemoBackend: Backend {
       if v.kind == .create && v.why == Self.createWhy(s.chatIds.count) { v.why = "" }
       return Self.describe(v, chats: chatList, folders: folderList)
     }
-    return FolderView(folders: folderList.sorted { $0.position < $1.position }, suggestions: live)
+    return FolderView(folders: folderList.sorted { $0.position < $1.position }, suggestions: live, building: foldersBuilding)
+  }
+
+  /// Re-sort chats with AI (POST /api/v1/folders/rebuild) is sorting (feature: chats.folders.rebuild).
+  private var foldersBuilding = false
+  /// Tests and captures: the sort waits while this is true.
+  private var rebuildHeld = false
+  public func holdFoldersRebuild(_ on: Bool) { rebuildHeld = on }
+
+  /// As the gateway: the answer at once, `building`; then, a moment later, the chats in no folder suggested for the
+  /// first folder (the gateway asks a model) and `folders` says it is done.
+  public func rebuildFolders() async throws -> FolderView {
+    if unreachable { throw GatewayError(status: 0, message: "The server cannot be reached") }
+    guard !foldersBuilding else { return folderView }
+    foldersBuilding = true
+    emitFolders()
+    let answer = folderView
+    Task { await self.finishRebuild() }
+    return answer
+  }
+
+  private func finishRebuild() async {
+    try? await Task.sleep(nanoseconds: UInt64(max(wordDelay * 20, 0.05) * 1e9))
+    while rebuildHeld { try? await Task.sleep(nanoseconds: 50_000_000) }
+    let filed = Set(folderList.flatMap(\.chatIds)), pending = Set(suggestionList.flatMap(\.chatIds)), held = organiserHeld
+    let loose = chatList.filter { !$0.archived && !filed.contains($0.id) && !pending.contains($0.id) && !held.contains($0.id) }
+      .sorted { $0.updatedAt > $1.updatedAt }.prefix(3)
+    if let f = folderList.sorted(by: { $0.position < $1.position }).first(where: { $0.id > 0 }), !loose.isEmpty {
+      nextSuggestionId += 1
+      suggestionList.append(Self.describe(FolderSuggestion(id: nextSuggestionId, kind: .add, folderId: f.id, chatIds: loose.map(\.id),
+                                                           why: "Sorted again: these chats were in no folder"),
+                                          chats: chatList, folders: folderList))
+    }
+    foldersBuilding = false
+    emitFolders()
   }
 
   /// The chats the demo organiser is putting away (DemoOrganiser.held); none when it is off.
@@ -678,6 +712,22 @@ public actor DemoBackend: Backend {
       let rank = order.firstIndex(of: chatList[j].id).map { $0 + 1 } ?? 0
       guard chatList[j].pinned != (rank > 0) || chatList[j].pinOrder != rank else { continue }
       chatList[j].pinned = rank > 0
+      chatList[j].pinOrder = rank
+      emit(.chat(chatList[j]))
+    }
+    emit(.pins(order))
+    return order
+  }
+
+  /// As the gateway's PUT /api/v1/pins: the pinned chats among [chatIds] on top in that order (PinOrder.merge); never
+  /// pins or unpins; every device hears `chat` and `pins` (feature: chats.pins.reorder).
+  public func reorderPins(chatIds: [Int64], at: Int64) async throws -> [Int64]? {
+    if unreachable { throw GatewayError(status: 0, message: "The server cannot be reached") }
+    let now = chatList.filter(\.pinned).sorted { ($0.pinRank.0, $0.pinRank.1, -$0.updatedAt) < ($1.pinRank.0, $1.pinRank.1, -$1.updatedAt) }.map(\.id)
+    let order = PinOrder.merge(chatIds, into: now)
+    guard order != now else { return order }
+    for j in chatList.indices {
+      guard let rank = order.firstIndex(of: chatList[j].id).map({ $0 + 1 }), chatList[j].pinOrder != rank else { continue }
       chatList[j].pinOrder = rank
       emit(.chat(chatList[j]))
     }

@@ -270,15 +270,20 @@ public struct FolderSuggestion: Codable, Hashable, Sendable, Identifiable {
 public struct FolderView: Sendable, Equatable {
   public var folders: [Folder]
   public var suggestions: [FolderSuggestion]
-  public init(folders: [Folder], suggestions: [FolderSuggestion] = []) { self.folders = folders; self.suggestions = suggestions }
+  /// The server is sorting every chat into folders again (Re-sort chats with AI; FoldersRebuild.swift).
+  public var building = false
+  public init(folders: [Folder], suggestions: [FolderSuggestion] = [], building: Bool = false) {
+    self.folders = folders; self.suggestions = suggestions; self.building = building
+  }
 
-  /// `{"folders": [...], "suggestions": [...]}`; a missing or malformed part is empty.
+  /// `{"folders": [...], "suggestions": [...], "building": bool}`; a missing or malformed part is empty.
   public static func decode(_ obj: [String: Any]) -> FolderView {
     func sub<T: Decodable>(_ key: String, _ t: T.Type) -> T? {
       guard let v = obj[key], let d = try? JSONSerialization.data(withJSONObject: v) else { return nil }
       return try? JSONDecoder().decode(T.self, from: d)
     }
-    return FolderView(folders: sub("folders", [Folder].self) ?? [], suggestions: sub("suggestions", [FolderSuggestion].self) ?? [])
+    return FolderView(folders: sub("folders", [Folder].self) ?? [], suggestions: sub("suggestions", [FolderSuggestion].self) ?? [],
+                      building: obj["building"] as? Bool ?? false)
   }
 }
 

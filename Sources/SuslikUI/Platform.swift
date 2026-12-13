@@ -256,6 +256,26 @@ extension Color {
     #endif
   }
 
+  /// A quiet fill behind a block of a reply (code, a table): UIKit's secondary background on the iPhone; on the Mac a
+  /// faint tint of the text colour, which also holds in a picture drawn in the light look (MessagePicture).
+  static var quietFill: Color {
+    #if os(macOS)
+    Color.primary.opacity(0.06)
+    #else
+    Color(uiColor: .secondarySystemBackground)
+    #endif
+  }
+
+  /// The page under a message drawn as a picture (MessagePicture): the iPhone's background; white on the Mac, whose
+  /// picture is always drawn in the light look.
+  static var pictureBackground: Color {
+    #if os(macOS)
+    Color.white
+    #else
+    Color(uiColor: .systemBackground)
+    #endif
+  }
+
   /// The system's second-rank text colour.
   static var secondaryText: Color {
     #if os(macOS)

@@ -83,6 +83,7 @@ DELETE /api/v1/folders/:id/chats/:chatId             # ChatsScreen.swift chat me
 PUT /api/v1/folders/:id/chats/:chatId                # ChatsScreen.swift chat menu -> FoldersUI.swift ChatFolderMenu -> Store.toggle
 POST /api/v1/folders/:id/similar                    # FoldersScreen.swift Find Similar Chats -> ChatsScreen.swift -> SuggestionReview.swift findSimilar
 POST /api/v1/folders/order                           # FoldersScreen.swift onMove -> Store.moveFolders
+POST /api/v1/folders/rebuild                         # ChatsScreen.swift folder menu -> FoldersRebuildViews.swift FoldersRebuildButton -> FoldersRebuild.swift Store.rebuildFolders
 POST /api/v1/folders/suggestions/:id/accept          # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 POST /api/v1/folders/suggestions/:id/dismiss         # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 GET /api/v1/graphs                                   # GraphsScreen.swift:228
@@ -153,6 +154,7 @@ POST /api/v1/pair                                    # PhoneApp.swift:122 (PairC
 GET /api/v1/people/:pid/dossier                      # PeopleScreen.swift:325
 POST /api/v1/people/:pid/dossier/exclude             # PeopleScreen.swift:379
 POST /api/v1/people/:pid/dossier/reject              # PeopleScreen.swift:374
+PUT /api/v1/pins                                     # ChatsScreen.swift Select mode onMove (movePins) -> PinOrder.swift Store.reorderPins
 PUT /api/v1/pins/:chatId                             # ChatsScreen.swift:42 store.setPinned -> PinsSync.swift:118
 GET /api/v1/push                                     # PhonePush.swift:75 (Sources/SuslikKit/GatewayAccount.swift:36)
 PUT /api/v1/push/apns                                # PhonePush.swift:107 (Sources/SuslikKit/GatewayAccount.swift:39)
