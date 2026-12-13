@@ -80,7 +80,7 @@ for d in $DEVICES; do
       # An Inbox item's page: the menu's sheet slides up with two pages in its stack (slow on the small iPhone).
       case "$s" in inbox-item|inbox-proposal|sources) sleep 2;; inbox-approve) sleep 4;; esac
       # A source's page reads the demo server's sources with its graph's numbers first.
-      if [ "$s" = memory-source ]; then sleep 6; fi
+      case "$s" in memory-source*) sleep 6;; esac
       # The chat tools' captures: the server's export, then the share sheet sliding up; a favourite's chat scrolled to it.
       case "$s" in chat-export|chat-reading|favourite-open|chats-search) sleep 2;; esac
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.

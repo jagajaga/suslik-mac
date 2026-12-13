@@ -112,9 +112,9 @@ GET /api/v1/memory-import                            # MemoryScreen.swift:76 fee
 GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529
 PUT /api/v1/memory-import/cap                        # MemoryScreen.swift:92, MemoryScreen.swift:145
 GET /api/v1/memory/sources                           # MemoryScreen.swift:115; MemoryScreen.swift:76 feed.follow -> MemorySourceCache.refresh
-GET /api/v1/memory/sources/:id                       # MemorySourceScreen.swift:37; MemorySourceScreen.swift:89 e.reload
-PUT /api/v1/memory/sources/:id                       # MemorySourceScreen.swift:96 e.set -> MemorySources.swift:587 (no queue on the phone)
-POST /api/v1/memory/sources/:id/:action              # MemorySourceScreen.swift:70 e.fix, :114 e.act -> MemorySources.swift:620
+GET /api/v1/memory/sources/:id                       # MemorySourceScreen.swift load; SuslikUI MemorySourceSheet.swift (pushed) e.follow/e.reload
+PUT /api/v1/memory/sources/:id                       # MemorySourceScreen.swift -> MemorySourceSheet.swift e.set (feeding, from-date, priority, backup) -> MemorySources.swift:587 (no queue on the phone)
+POST /api/v1/memory/sources/:id/:action              # MemorySourceScreen.swift -> MemorySourceSheet.swift e.fix, e.act (feed-now, backup-now, remove) -> MemorySources.swift:620
 GET /api/v1/notes                                    # NotesScreen.swift:66, NotesScreen.swift:109
 GET /api/v1/notes/daily                              # NotesScreen.swift:67
 GET /api/v1/notes/meeting/:id                        # MeetingScreen.swift load -> SectionsBackend.meetingNotes
@@ -157,7 +157,7 @@ POST /api/v1/tts                                     # ChatScreen.swift:405/450 
 GET /api/v1/updates                                  # SettingsScreen.swift:98 -> UpdatesSettings (UpdatesSettings.swift:108)
 PUT /api/v1/updates/channel                          # SettingsScreen.swift:98 -> UpdatesSettings -> UpdateChannelRow (UpdatesSettings.swift:409)
 POST /api/v1/updates/local/:id                       # SettingsScreen.swift:98 -> UpdatesSettings -> LocalChangesRows (UpdatesSettings.swift:578)
-POST /api/v1/uploads                                 # ChatScreen.swift:253 store.send(files:) -> Store.swift:894
+POST /api/v1/uploads                                 # ChatScreen.swift:253 store.send(files:) -> Store.swift:894; MemorySourceScreen.swift upload (Timeline export)
 PATCH /api/v1/uploads/:id                            # ChatScreen.swift:253 store.send(files:) -> Store.swift:894
 GET /api/v1/passkeys                                 # SettingsScreen.swift (Passkeys) -> PasskeysSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift:10)
 DELETE /api/v1/passkeys/:id                          # SettingsScreen.swift (Passkeys) -> PasskeysSection remove (Sources/SuslikKit/GatewayAccount.swift)

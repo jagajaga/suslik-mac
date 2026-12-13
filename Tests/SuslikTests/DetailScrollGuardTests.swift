@@ -10,7 +10,6 @@ import Testing
   static let elsewhere: [String: (count: Int, why: String)] = [
     "GraphsView.swift": (3, "How You Know's words under the drawing, a floating panel's overflow, a circle's sheet"),
     "MapView.swift": (1, "the place card, under its own header"),
-    "MemorySourceSheet.swift": (1, "a source's setup, a sheet"),
     "PeopleView.swift": (1, "Overview, under the person's header, tabs and divider"),
     "MeetingsView.swift": (2, "Summary and People, under the meeting's header, tabs and divider (the transcript is SuslikUI's)"),
     "SkillView.swift": (1, "the inspector, beside the chat"),
