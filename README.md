@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 76 | 25 | 68 | 14 |
+| iPhone | 79 | 25 | 65 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 93 gaps**, each with its issue:
+**iPhone: 90 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
@@ -256,9 +256,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `graphs.circles.lines` missing (jagajaga/suslik-mac#33)
 - `graphs.circles.names` missing (jagajaga/suslik-mac#33)
 - `graphs.circles.zoom` missing (jagajaga/suslik-mac#33)
-- `inbox.multiselect` missing (jagajaga/suslik-mac#30)
-- `inbox.open` missing (jagajaga/suslik-mac#30)
-- `inbox.reply` missing (jagajaga/suslik-mac#30)
 - `live.companion` missing (jagajaga/suslik-mac#35)
 - `live.control` missing (jagajaga/suslik-mac#35)
 - `meetings.map` missing (jagajaga/suslik-mac#31)
