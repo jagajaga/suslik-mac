@@ -26,7 +26,8 @@ import Testing
     if case .offline? = s.chatsFreshness.indicator { Issue.record("said Offline while the live stream was up") }
     // The connection is fine again: the list comes without Retry and without another hello.
     await backend.setChatsUnreachable(false)
-    try await untilOrStop("the list asked for again", timeout: .seconds(20)) { s.chatsFreshness.state == .fresh }
+    // By itself, at the backoff's next try (ChatsRevive: up to 60 s after a failed one; a busy Mac fails more first).
+    try await untilOrStop("the list asked for again", timeout: .seconds(120)) { s.chatsFreshness.state == .fresh }
     #expect(s.chatsFreshness.indicator == nil)
   }
 
@@ -44,7 +45,8 @@ import Testing
     defer { s.stop() }
     try await untilOrStop("live") { s.live }
     await backend.setChatsUnreachable(false)
-    try await untilOrStop("no longer offline", timeout: .seconds(20)) { s.chatsFreshness.state == .fresh }
+    // By itself, at the backoff's next try (ChatsRevive: up to 60 s after a failed one; a busy Mac fails more first).
+    try await untilOrStop("no longer offline", timeout: .seconds(120)) { s.chatsFreshness.state == .fresh }
     #expect(s.chatsFreshness.indicator == nil)
     #expect(s.chatsFreshness.savedAt.map { Date().timeIntervalSince($0) < 60 } == true, "the age is the new list's")
   }
