@@ -15,6 +15,11 @@ import SuslikKit
     return s
   }
 
+  /// The demo's change events arrive after each call returns, each with the state as it was then: wait for the last.
+  static func until(_ what: () -> Bool) async throws {
+    for _ in 0..<150 where !what() { try await Task.sleep(for: .milliseconds(20)) }
+  }
+
   // feature: chats.multiselect
   /// Pin, mute, mark read and archive several chats at once, with Mail's rule for the words of a mixed selection.
   @Test func actOnSeveral() async throws {
@@ -25,13 +30,17 @@ import SuslikKit
     #expect(words.contains("Delete 3 Chats…"))
 
     await ChatsAction(ids: ids, kind: .pin).perform(on: s)
+    try await Self.until { ids.allSatisfy { s.chat($0)?.pinned == true } }
     #expect(ids.allSatisfy { s.chat($0)?.pinned == true })
     #expect(ChatsActionItem.all(ChatSelection(ids.compactMap { s.chat($0) })).contains { $0.kind == .unpin }, "all pinned: Unpin")
     await ChatsAction(ids: ids, kind: .mute).perform(on: s)
+    try await Self.until { ids.allSatisfy { s.chat($0)?.muted == true } }
     #expect(ids.allSatisfy { s.chat($0)?.muted == true })
     await ChatsAction(ids: ids, kind: .read).perform(on: s)
+    try await Self.until { ids.allSatisfy { (s.chat($0)?.unreadCount ?? 0) == 0 && s.chat($0)?.markedUnread != true } }
     #expect(ids.allSatisfy { (s.chat($0)?.unreadCount ?? 0) == 0 && s.chat($0)?.markedUnread != true })
     await ChatsAction(ids: ids, kind: .archive).perform(on: s)
+    try await Self.until { ids.allSatisfy { id in s.archived.contains { $0.id == id } && !s.chats.contains { $0.id == id } } }
     #expect(ids.allSatisfy { id in s.archived.contains { $0.id == id } && !s.chats.contains { $0.id == id } })
   }
 

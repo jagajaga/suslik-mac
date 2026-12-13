@@ -15,6 +15,11 @@ import SuslikKit
     return s
   }
 
+  /// The demo's change events arrive after each call returns, each with the state as it was then: wait for the last.
+  static func until(_ what: () -> Bool) async throws {
+    for _ in 0..<150 where !what() { try await Task.sleep(for: .milliseconds(20)) }
+  }
+
   // feature: chats.folders.manage
   /// New Folder with a chat (FolderSheet), rename it, put another chat in and take it out (ChatFolderMenu), move it to
   /// the top (the Folders page's drag), delete it.
@@ -26,18 +31,23 @@ import SuslikKit
     #expect(f.title == "Trips" && s.folders.last?.id == f.id && s.chats(inFolder: f.id).map(\.id) == [chats[0]])
 
     await s.updateFolder(f.id, title: "Travel", emoji: "🧳")
+    try await Self.until { s.folders.first { $0.id == f.id }?.title == "Travel" }
     #expect(s.folders.first { $0.id == f.id }.map { "\($0.emoji) \($0.title)" } == "🧳 Travel")
 
     await s.toggle(chats[1], in: f.id)
+    try await Self.until { s.folders.first { $0.id == f.id }?.chatIds.contains(chats[1]) == true }
     #expect(s.folders.first { $0.id == f.id }?.chatIds.contains(chats[1]) == true)
     await s.toggle(chats[1], in: f.id)
+    try await Self.until { s.folders.first { $0.id == f.id }?.chatIds.contains(chats[1]) == false }
     #expect(s.folders.first { $0.id == f.id }?.chatIds.contains(chats[1]) == false)
 
     let last = try #require(s.folders.firstIndex { $0.id == f.id })
     await s.moveFolders(from: IndexSet(integer: last), to: 0)
+    try await Self.until { s.folders.first?.id == f.id }
     #expect(s.folders.first?.id == f.id)
 
     await s.deleteFolder(f.id)
+    try await Self.until { !s.folders.contains { $0.id == f.id } }
     #expect(!s.folders.contains { $0.id == f.id } && s.folderError == nil)
   }
 
