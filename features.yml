@@ -88,11 +88,11 @@ features:
     title: "Universal search: people, folders, chats, meetings (summaries and transcript moments), files, notes, inbox, messages, actions; fuzzy, top hit, filter chips"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/find, POST /api/v1/find/opened"
     android_notes: "chat list header search (ui/SusFind, core/Find): top hit, groups with Show all, highlights, why hint, chips, recents; Telegram X's results when offline"
     mac_notes: "Cmd-K floating panel (SearchPalette): top hit, groups with Show all, Cmd-1..9, highlights, why hint, removable chips, meeting moments, recents; Cmd-F stays find in chat"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    ios_notes: "the Search tab (iOS's search tab): the Mac's results list (FindResultsList, ResultRow, chips, recents) and model; a moment opens the meeting's transcript"
   - id: chats.archive
     title: "Archive and unarchive chats; archived list"
     android: done
