@@ -163,11 +163,10 @@ features:
     title: "Make, rename, reorder and delete folders; move chats between them"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/folders, PATCH /api/v1/folders/:id, DELETE /api/v1/folders/:id, POST /api/v1/folders/order, PUT /api/v1/folders/:id/chats/:chatId, DELETE /api/v1/folders/:id/chats/:chatId"
     android_notes: "Telegram X folder screens + folder sheet"
     mac_notes: "folder sheet with emoji, drag to reorder, drop chats on a folder"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
   - id: chats.folders.shortcuts
     title: "Quick switching between folders"
     android: done
@@ -182,9 +181,8 @@ features:
     title: "Folder suggestions: banner / place listing the server's suggested moves, accept or dismiss a whole suggestion"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/folders/suggestions, POST /api/v1/folders/suggestions/:id/accept, POST /api/v1/folders/suggestions/:id/dismiss"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
   - id: chats.folders.suggestions.review
     title: "Review a suggestion chat by chat: open the chat, accept or dismiss one chat, choose another folder, make a new folder"
     android: done

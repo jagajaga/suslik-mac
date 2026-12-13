@@ -77,15 +77,15 @@ GET /api/v1/files/:id                                         # Sources/SuslikKi
 GET /api/v1/find                                              # Sources/SuslikKit/Find.swift:186 <- Store.swift:1199 (FilesModel.search <- Sources/Suslik/FilesView.swift:247), SearchPaletteModel.swift:144
 POST /api/v1/find/opened                                      # Sources/SuslikKit/Find.swift:191 <- SearchPaletteModel.swift:145
 GET /api/v1/folders                                           # Sources/SuslikKit/Gateway.swift:444 <- Store.swift:216 (Store.refresh)
-POST /api/v1/folders                                          # Sources/SuslikKit/Gateway.swift:449 <- Store.swift:688 <- Sources/Suslik/FoldersUI.swift:120, SuggestionReview.swift:140, SuggestionBatch.swift:277
+POST /api/v1/folders                                          # Sources/SuslikKit/Gateway.swift:449 <- Store.swift:688 <- Sources/SuslikUI/FoldersUI.swift:120, SuggestionReview.swift:140, SuggestionBatch.swift:277
 DELETE /api/v1/folders/:id                                    # Sources/SuslikKit/Gateway.swift:461 <- Store.swift:711 <- Sources/Suslik/SidebarView.swift:222
-PATCH /api/v1/folders/:id                                     # Sources/SuslikKit/Gateway.swift:457 <- Store.swift:704 <- Sources/Suslik/FoldersUI.swift:122
-DELETE /api/v1/folders/:id/chats/:chatId                      # Sources/SuslikKit/Gateway.swift:473 <- Store.swift:750 <- Sources/Suslik/FoldersUI.swift:187
+PATCH /api/v1/folders/:id                                     # Sources/SuslikKit/Gateway.swift:457 <- Store.swift:704 <- Sources/SuslikUI/FoldersUI.swift:122
+DELETE /api/v1/folders/:id/chats/:chatId                      # Sources/SuslikKit/Gateway.swift:473 <- Store.swift:750 <- Sources/SuslikUI/FoldersUI.swift:187
 PUT /api/v1/folders/:id/chats/:chatId                         # Sources/SuslikKit/Gateway.swift:469 <- Store.swift:741, SuggestionReview.swift:123, SuggestionBatch.swift:173 <- Sources/Suslik/ChatSelectionUI.swift:216
 POST /api/v1/folders/:id/similar                              # Sources/SuslikKit/Gateway.swift:486 <- SuggestionReview.swift:161 <- Sources/Suslik/SidebarView.swift:185
 POST /api/v1/folders/order                                    # Sources/SuslikKit/Gateway.swift:465 <- Store.swift:729 <- Sources/Suslik/SidebarView.swift:194
-POST /api/v1/folders/suggestions/:id/accept                   # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:86, SuggestionBatch.swift:170 <- Sources/Suslik/FoldersUI.swift:160
-POST /api/v1/folders/suggestions/:id/dismiss                  # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:94, SuggestionBatch.swift:171 <- Sources/Suslik/FoldersUI.swift:162
+POST /api/v1/folders/suggestions/:id/accept                   # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:86, SuggestionBatch.swift:170 <- Sources/SuslikUI/FoldersUI.swift:160
+POST /api/v1/folders/suggestions/:id/dismiss                  # Sources/SuslikKit/Gateway.swift:482 <- Store.swift:763, SuggestionReview.swift:94, SuggestionBatch.swift:171 <- Sources/SuslikUI/FoldersUI.swift:162
 GET /api/v1/graphs                                            # Sources/SuslikKit/Sections/Graphs.swift:1116 <- Sources/Suslik/Sections/GraphsModel.swift:128
 PUT /api/v1/graphs/circles/:key/name                          # Sources/SuslikKit/Sections/Graphs.swift:1134 <- Sources/Suslik/Sections/GraphsModel.swift:423
 POST /api/v1/graphs/facts/:uuid/:action                       # Sources/SuslikKit/Sections/Graphs.swift:1165 (graphFix; server-given path, Graphs.swift:898) <- Sources/Suslik/Sections/GraphsModel.swift:376, Sources/SuslikUI/MemoryReview.swift:80

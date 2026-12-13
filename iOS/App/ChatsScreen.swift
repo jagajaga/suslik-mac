@@ -24,6 +24,9 @@ struct ChatsScreen: View {
   /// The server's message search for the query (GET /api/v1/search), newest first; nil while it is asked.
   /// feature: chats.search
   @State private var hits: [Message]?
+  /// The folder sheet (SuslikUI's FolderSheet: New Folder with a chat), and the Folders page (feature: chats.folders.manage).
+  @State private var folderSheet: FolderSheetMode?
+  @State private var editingFolders = false
 
   private var folder: Folder? { folderId.flatMap { id in store.folders.first { $0.id == id } } }
 
@@ -89,6 +92,9 @@ struct ChatsScreen: View {
       chat.muted ? Label("Unmute", systemImage: "bell") : Label("Mute", systemImage: "bell.slash")
     }
     Button { newTitle = chat.title; renaming = chat } label: { Label("Rename…", systemImage: "pencil") }
+    // feature: chats.folders.manage
+    // Its folders, ticked, and New Folder with This Chat…: the Mac's menu (SuslikUI's ChatFolderMenu).
+    ChatFolderMenu(store: store, chat: chat, folderId: folder?.id)
     Button { Task { await store.setArchived(chat.id, !chat.archived) } } label: {
       chat.archived ? Label("Unarchive", systemImage: "tray.and.arrow.up") : Label("Archive", systemImage: "archivebox")
     }
@@ -111,6 +117,15 @@ struct ChatsScreen: View {
         OrganiserEntry(store: store, card: card) { reviewingOrganiser = true }
           .listRowSeparator(.hidden)
           .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+      }
+      // feature: chats.folders.suggestions
+      // What Суслик suggests about this folder, with Accept and Dismiss (the Mac's banner, SuslikUI).
+      if !archived, query.isEmpty, let f = folder?.id {
+        ForEach(store.suggestions(about: f)) { s in
+          FolderSuggestionBanner(store: store, suggestion: s)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        }
       }
       // feature: chats.folders.tidy
       // Groups of similar chats in this folder (from the kept view: offline too), on the folder suggestions' banner; while
@@ -203,6 +218,12 @@ struct ChatsScreen: View {
     }
     .navigationTitle(title)
     .sheet(isPresented: $reviewingOrganiser) { OrganiserReview(store: store) { reviewingOrganiser = false } }
+    .sheet(item: $folderSheet) { mode in FolderSheet(store: store, mode: mode) { f in folderId = f.id } }
+    .sheet(isPresented: $editingFolders) { FoldersScreen(store: store) { folderId = $0 } }
+    .onReceive(NotificationCenter.default.publisher(for: .suslikNewFolder)) { n in
+      guard !archived else { return }
+      folderSheet = .new(chatIds: n.object as? [Int64] ?? [])
+    }
     // feature: chats.tidy_now
     // Tidy Chats Now's sheet, and "Archived N chats" with Undo over the list's foot after its Archive.
     .tidyNowSheet(store)
@@ -234,11 +255,16 @@ struct ChatsScreen: View {
       // feature: chats.folders, chats.folders.shortcuts
       // The title is the folder's; this menu picks another (a title menu shows no mark on a large title: nothing said
       // it could be tapped).
-      if !archived, !store.folders.isEmpty { ToolbarItem(placement: .topBarTrailing) {
+      if !archived { ToolbarItem(placement: .topBarTrailing) {
         Menu {
           Picker("Folder", selection: $folderId) {
             Label("All Chats", systemImage: "bubble.left.and.bubble.right").tag(Int64?.none)
             ForEach(store.folders) { f in Text("\(f.emoji) \(f.title)").tag(Int64?.some(f.id)) }
+          }
+          // feature: chats.folders.manage
+          Section {
+            Button("New Folder…", systemImage: "folder.badge.plus") { folderSheet = .new(chatIds: []) }
+            if !store.folders.isEmpty { Button("Edit Folders…", systemImage: "pencil") { editingFolders = true } }
           }
         } label: { Image(systemName: "folder") }
           .accessibilityLabel("Folder")
