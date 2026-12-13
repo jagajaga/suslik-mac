@@ -102,6 +102,8 @@ for d in $DEVICES; do
       if [ "$s" = map ]; then sleep 4; fi
       # Memory's parts answer one by one (the import, the sources, data health, the problems): all of them in.
       case "$s" in memory|memory-details|memory-review-*) sleep 4;; esac
+      # Contours: the demo set to the screen's state and the page read, then the screen pushed (and a search typed).
+      case "$s" in memory-contour*) sleep 4;; esac
       # The Backups key sheet opens once the page has read the demo and its push has settled, then signs (no prompt in the demo).
       # So does Change where backups go ("backups-dest-<picture>"), sent first for the checking and refused pictures.
       case "$s" in backups-key|backups-dest-*|backups-copies) sleep 3;; esac

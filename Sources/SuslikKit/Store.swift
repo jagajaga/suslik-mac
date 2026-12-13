@@ -151,6 +151,20 @@ public final class Store {
   /// Memory sources as last read and the changes made to them, waiting for the server (MemorySourceQueue.swift): the
   /// app makes it with the session, in the account's folder, talking to this store's server only. feature: memory.sources
   @ObservationIgnored public var memorySources: MemorySourceCache?
+  /// Memory ▸ Contours for this account (ContoursModel.swift): its changes wait in the account's folder when the app
+  /// gave it one (`useContours`), in memory otherwise (the demo, tests).
+  public var contours: ContoursModel {
+    if let c = contoursModel { return c }
+    let c = ContoursModel(backend: backend)
+    contoursModel = c
+    return c
+  }
+  @ObservationIgnored private var contoursModel: ContoursModel?
+  /// Contours' changes kept in [url] (nil: in memory only), sent to this store's server only.
+  public func useContours(url: URL?) {
+    contoursModel?.queue.close()
+    contoursModel = ContoursModel(backend: backend, queue: ContourQueue(url: url))
+  }
   @ObservationIgnored var flushingActions = false
   /// A waiting change the server refused (the Inbox puts its items back).
   @ObservationIgnored public var onActionRefused: ((QueuedAction, GatewayError) -> Void)?

@@ -93,6 +93,18 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures contours` (feature: contours.review, contours.edit, contours.floors, contours.quote, statements.edit):
+      // every screen of Memory ▸ Contours, each first-run state of its page and its sheets, in the run's look, at the run's
+      // size and at 900x640 (captureContours).
+      if LaunchOptions.current.captures == "contours" {
+        let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
+        for s in [size, CGSize(width: 900, height: 640)] {
+          w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+          await captureContours(model: model, into: dir, look: look, size: s)
+        }
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures memory-queue` (feature: memory.sources): Gmail's sheet with a choice held (changed elsewhere) and a
       // Feed Now that may have started, at the run's size.
       if LaunchOptions.current.captures == "memory-queue" {
@@ -787,6 +799,56 @@ enum Screenshots {
     await capture(to: "\(dir)/99-memory-source-gmail-unconfirmed-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
     NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
     try? await Task.sleep(nanoseconds: 800_000_000)
+  }
+
+  /// Memory ▸ Contours on the demo server (feature: contours.review): the page in each first-run state, the proposal, the
+  /// floors, a contour, its review queue, the items not sorted yet, Find items to quote with a search typed, the
+  /// statements, a Delete…'s preview and a statement refused for naming someone else.
+  static func captureContours(model: AppModel, into dir: String, look: String, size: CGSize) async {
+    guard let store = model.store, let demo = store.backend as? DemoBackend else { log("contours: not the demo"); return }
+    func shot(_ name: String, sheet: Bool = false) async {
+      await capture(to: "\(dir)/\(name)-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: sheet)
+    }
+    func show(_ state: ContoursPage.State, _ target: String, wait: Double = 2.5) async {
+      await demo.showContours(state)
+      await store.contours.load()
+      NotificationCenter.default.post(name: .suslikShow, object: "memory:overview")
+      try? await Task.sleep(nanoseconds: 300_000_000)
+      NotificationCenter.default.post(name: .suslikShow, object: target)
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+    }
+    for (state, name) in [(ContoursPage.State.start, "60-contours-start"), (.proposing, "61-contours-proposing"), (.proposal, "62-contours-proposal-ready"),
+                          (.floors, "63-contours-floors-step"), (.labelling, "64-contours-labelling"), (.ready, "65-contours-ready")] {
+      await show(state, "memory:contours")
+      await shot(name)
+    }
+    await show(.proposal, "memory:contours-proposal")
+    await shot("66-contours-proposal")
+    await show(.floors, "memory:contours-floors")
+    await shot("67-contours-floors")
+    await show(.ready, "memory:contour-ct_mn2r5wpa")
+    await shot("68-contour")
+    await show(.ready, "memory:contour-review-ct_mn2r5wpa")
+    await shot("69-contour-review")
+    await show(.ready, "memory:contour-review-unsorted")
+    await shot("70-contour-unsorted")
+    ContoursPlace.captureFirst = "query:Alex"
+    await show(.ready, "memory:contour-quote-ct_ts5v4nby", wait: 3)
+    await shot("71-contour-quote")
+    await show(.ready, "memory:contours-statements")
+    await shot("72-statements")
+    await show(.ready, "memory:overview")
+    await shot("73-memory-with-contours")
+    ContoursPlace.captureFirst = "preview:delete"
+    await show(.ready, "memory:contour-ct_lg3p6dre", wait: 3)
+    await shot("74-contour-delete-preview", sheet: true)
+    NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
+    ContoursPlace.captureFirst = "statement:Marcus Fairweather knows my flat's door code."
+    await show(.ready, "memory:contours-statements", wait: 3)
+    await shot("75-statement-refused", sheet: true)
+    // Away from the screens: their sheets close with them (a sheet left open kept the app from quitting).
+    NotificationCenter.default.post(name: .suslikShow, object: "memory:overview")
+    try? await Task.sleep(nanoseconds: 1_000_000_000)
   }
 
   static func captureMemory(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {

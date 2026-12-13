@@ -65,6 +65,8 @@ struct MemoryScreen: View {
             .environment(\.openConnections, openConnections)
           }
         }
+        // Contours, where the server has them (feature: contours.review).
+        ContoursEntry(model: store.contours) { open(.contours($0)) }
         if let p = healthProblem {
           Label(p, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(SecretsBadge.quietText)
         }
@@ -80,6 +82,7 @@ struct MemoryScreen: View {
     .refreshable { await feed.refresh(store.backend); await loadHealth() }
     .task { await feed.follow(store.backend, account: store.session.server + store.session.token) }
     .task { await followHealth() }
+    .task { await store.contours.load() }
     .task(id: phase == .background) {
       guard phase != .background else { return }
       await feed.watch(store.backend)
@@ -132,6 +135,51 @@ struct MemoryScreen: View {
 enum AnyMemoryRoute {
   case memory(MemoryRoute)
   case source(MemorySourceRoute)
+  case contours(ContourRoute)
+}
+
+// iOS only: the Mac shows Contours in its Memory detail column (MemoryView.swift); the phone pushes each of its screens.
+// feature: contours.review, contours.edit, contours.floors, contours.quote, statements.edit
+/// A screen of Memory ▸ Contours on the phone: the shared ContoursPlace, scrolling under its title, with the one
+/// freshness indicator for what it shows.
+struct ContourScreen: View {
+  let store: Store
+  let route: ContourRoute
+  var open: (ContourRoute) -> Void = { _ in }
+  var back: () -> Void = {}
+
+  var body: some View {
+    let model = store.contours
+    ScrollView {
+      ContoursPlace(model: model, route: route, open: open, back: back).padding(16)
+    }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .navigationTitle(ContoursPlace.title(route, model))
+    .navigationBarTitleDisplayMode(.inline)
+    .freshness([ContourScreen.freshness(route, model)])
+    .refreshable { await ContourScreen.reload(route, model) }
+  }
+
+  /// What the screen shows comes from this one.
+  static func freshness(_ r: ContourRoute, _ m: ContoursModel) -> Freshness {
+    switch r {
+    case .page, .contour: m.fresh
+    case .proposal: m.proposalFresh
+    case .floors: m.floorsFresh
+    case .statements: m.statementsFresh
+    case .review, .quote: m.itemsFresh
+    }
+  }
+
+  static func reload(_ r: ContourRoute, _ m: ContoursModel) async {
+    switch r {
+    case .page, .contour: await m.load()
+    case .proposal: await m.loadProposal()
+    case .floors: await m.loadFloors()
+    case .statements: await m.loadStatements()
+    case .review, .quote: await m.reloadItems()
+    }
+  }
 }
 
 // iOS only: the Mac shows Details in its detail column (MemoryView.swift); the phone pushes it as a screen.
