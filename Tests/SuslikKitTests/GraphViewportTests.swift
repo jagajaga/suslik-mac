@@ -18,6 +18,26 @@ import Testing
     return (a, GraphLayout.make(a))
   }
 
+  /// The demo's people twice over (each copy in the same circle, tied like the original): about 250, the most
+  /// circles ever ask for.
+  static func crowd() async throws -> (GraphAnswer, GraphLayout) {
+    var (a, _) = try await circles()
+    let people = Set(a.nodes.filter { $0.kind == .person }.map(\.id))
+    let copies = a.nodes.filter { people.contains($0.id) }.map { n -> GraphNode in
+      var c = n
+      c.id = n.id + "~2"; c.label = n.label + " II"; c.name = n.name + " II"; c.focus = false; c.pin = nil
+      return c
+    }
+    let ties = a.edges.filter { people.contains($0.source) && people.contains($0.target) }.map { e -> GraphEdge in
+      var c = e
+      c.source = e.source + "~2"; c.target = e.target + "~2"
+      return c
+    }
+    a.nodes += copies
+    a.edges += ties
+    return (a, GraphLayout.make(a))
+  }
+
   static func viewport(_ a: GraphAnswer, _ l: GraphLayout, _ size: CGSize, slack: GraphSlack = .pointer) -> GraphViewport {
     var v = GraphViewport()
     v.slack = slack
@@ -130,14 +150,26 @@ import Testing
   /// A fingertip reaches a small dot from a little way off; the pointer needs to be on it.
   @Test func aFingerIsMoreForgivingThanAPointer() async throws {
     let (a, l) = try await Self.circles()
-    let finger = Self.viewport(a, l, CGSize(width: 375, height: 560), slack: .finger)
-    let pointer = Self.viewport(a, l, CGSize(width: 375, height: 560), slack: .pointer)
-    let dots = GraphScene.build(finger).dots
-    // A dot with nobody else within 30 points: 10 points past its edge.
-    let lone = try #require(dots.first { d in dots.allSatisfy { $0.id == d.id || hypot($0.centre.x - d.centre.x, $0.centre.y - d.centre.y) > 30 } && finger.bounds.insetBy(dx: 30, dy: 30).contains(d.centre) })
-    let p = CGPoint(x: lone.centre.x + lone.radius + 10, y: lone.centre.y)
-    #expect(finger.node(at: p)?.id == lone.id)
-    #expect(pointer.node(at: p) == nil)
+    var tried = 0
+    for z in Self.zooms {
+      var finger = Self.viewport(a, l, CGSize(width: 375, height: 560), slack: .finger)
+      var pointer = Self.viewport(a, l, CGSize(width: 375, height: 560), slack: .pointer)
+      finger.zoom(toLevel: z)
+      pointer.zoom(toLevel: z)
+      let dots = GraphScene.build(finger).dots
+      // A point 10 points past a dot's edge, with no other dot (nor its finger's reach) anywhere near it.
+      for d in dots {
+        for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+          let p = CGPoint(x: d.centre.x + dx * (d.radius + 10), y: d.centre.y + dy * (d.radius + 10))
+          guard finger.bounds.insetBy(dx: 20, dy: 20).contains(p),
+                dots.allSatisfy({ $0.id == d.id || hypot($0.centre.x - p.x, $0.centre.y - p.y) > $0.radius + 30 }) else { continue }
+          tried += 1
+          #expect(finger.node(at: p)?.id == d.id, "zoom \(z): a finger 10 points off \(d.id) misses it")
+          #expect(pointer.node(at: p) == nil, "zoom \(z): a pointer 10 points off \(d.id) hits \(pointer.node(at: p)?.id ?? "")")
+        }
+      }
+    }
+    #expect(tried > 0, "no dot stood alone at any zoom")
   }
 
   // MARK: zoom and the pointer
@@ -338,8 +370,8 @@ import Testing
   /// of a pinch in the background: the canvas never waits for it on the main thread, but a slow build would show
   /// stale names for long. On the Mac builder, debug build: well under a frame budget's few times.
   @Test func aSceneOf250PeopleIsQuick() async throws {
-    let (a, l) = try await Self.circles()
-    #expect(a.nodes.count >= 200, "\(a.nodes.count) people")
+    let (a, l) = try await Self.crowd()
+    #expect(a.nodes.count >= 250, "\(a.nodes.count) people")
     var worst = 0.0
     for size in Self.sizes {
       var v = Self.viewport(a, l, size)

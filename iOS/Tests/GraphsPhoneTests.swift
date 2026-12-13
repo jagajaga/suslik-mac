@@ -9,7 +9,7 @@ import SuslikKit
 /// canvas, fitted and zoomed in.
 @MainActor @Suite struct GraphsPhoneTests {
   /// The canvas under the bars of the iPhone SE and the Pro Max.
-  static let sizes = [CGSize(width: 375, height: 560), CGSize(width: 430, height: 800)]
+  nonisolated static let sizes = [CGSize(width: 375, height: 560), CGSize(width: 430, height: 800)]
 
   static func circles() async throws -> (GraphAnswer, GraphLayout) {
     let a = try await DemoBackend(wordDelay: 0).graph(.network(limit: GraphQuery.networkLimit))
