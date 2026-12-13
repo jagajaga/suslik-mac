@@ -152,7 +152,7 @@ jobs:
         run: |
           set -o pipefail
           swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -5 \
-            || { echo "--- errors:"; grep -E ": error: " "$RUNNER_TEMP/build.log" | head -80; exit 1; }
+            || { echo "--- errors:"; perl -pe 's/\e\[[0-9;]*m//g' "$RUNNER_TEMP/build.log" | grep -E -A3 ": error: " | head -120; exit 1; }
       - name: Test (three processes at once, scripts/ci-test.sh)
         env:
           # The shrink-only guards compare with this commit (ExtensionStandardGuardTests: no sheet of its own beyond
