@@ -3,9 +3,9 @@ import SuslikKit
 import SuslikUI
 
 // feature: meetings.recording
-// iOS only: one meeting on the iPhone, its tabs (Summary, Transcript, People) as a segmented control over the
+// iOS only: one meeting on the iPhone, its tabs (Summary, Transcript, People, Notes) as a segmented control over the
 // page and the player as a bar under it (the Mac's RecordingPage is a pane of its window, with a toolbar and menus).
-// The transcript, the player and the speaker picker are the shared ones.
+// The transcript, the player, the speaker picker, the notes' rows and the Markdown export are the shared ones.
 struct MeetingScreen: View {
   let store: Store
   let recording: Recording
@@ -21,8 +21,12 @@ struct MeetingScreen: View {
   @State private var working: [Int: String] = [:]
   @State private var failed: String?
 
-  /// The tabs this page has so far (the Notes tab comes with the notes, export and discuss).
-  static let tabs: [RecordingTab] = [.summary, .transcript, .people]
+  /// The vault's notes about this meeting (the Notes tab).
+  @State private var notes: [NoteRow]?
+  /// The Markdown files to share, one per choice (written when the meeting is in). feature: meetings.export
+  @State private var exports: [MeetingExport.Content: URL] = [:]
+  @State private var discussing = false
+  @State private var notice: String?
 
   init(store: Store, recording: Recording, tab: RecordingTab = .summary) {
     self.store = store
@@ -33,7 +37,7 @@ struct MeetingScreen: View {
   var body: some View {
     VStack(spacing: 0) {
       if recording.done {
-        Picker("Show", selection: $tab) { ForEach(MeetingScreen.tabs) { Text($0.title).tag($0) } }
+        Picker("Show", selection: $tab) { ForEach(RecordingTab.allCases) { Text($0.title).tag($0) } }
           .pickerStyle(.segmented)
           .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
           .accessibilityIdentifier("meeting.tabs")
@@ -51,8 +55,10 @@ struct MeetingScreen: View {
     }
     .navigationTitle(detail?.title ?? recording.displayTitle)
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar { toolbar }
     .navigationDestination(item: $person) { PersonScreen(store: store, route: $0) }
     .sheet(item: $changing) { s in picker(s) }
+    .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") { notice = nil } }
     .task(id: recording.id) {
       await load()
       await demo()
@@ -68,7 +74,7 @@ struct MeetingScreen: View {
         // feature: meetings.transcript
         MeetingTranscript(detail: d, player: player, speaker: { tapped($0, in: d) }, change: { n in changing = d.speakers.first { $0.speaker == n } })
       case .people: people(d)
-      case .notes: EmptyView()
+      case .notes: notesList
       }
     } else if let problem {
       ContentUnavailableView(recording.failed ? String(localized: "Processing failed") : String(localized: "Can't show this meeting"),
@@ -186,7 +192,65 @@ struct MeetingScreen: View {
     String(localized: "Likely \(g.name)") + (score ? g.confidence.map { " · \(Int(($0 * 100).rounded()))%" } ?? "" : "")
   }
 
+  // MARK: notes
+
+  // feature: meetings.notes
+  /// The vault's notes about this meeting; a tap opens the note.
+  private var notesList: some View {
+    let rows: [NoteRow] = notes ?? []
+    return List {
+      ForEach(rows) { n in
+        Button { if let u = URL(string: SuslikLink.noteURL(n.path)) { Platform.open(u) } } label: { NoteResultRow(note: n) }
+          .buttonStyle(.plain)
+      }
+    }
+    .overlay {
+      if notes == nil { ProgressView() } else if notes?.isEmpty == true {
+        ContentUnavailableView("No Notes", systemImage: "note.text", description: Text("Notes in the vault about this meeting show up here."))
+      }
+    }
+  }
+
+  // MARK: toolbar
+
+  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    if recording.done {
+      ToolbarItem(placement: .primaryAction) {
+        Menu {
+          // feature: meetings.discuss
+          Button { discuss() } label: { Label("Discuss in a Chat", systemImage: "bubble.left.and.text.bubble.right") }
+            .disabled(discussing)
+          // feature: meetings.export
+          if !exports.isEmpty {
+            Section("Share as a Markdown File") {
+              ForEach(MeetingExport.Content.allCases) { c in
+                if let url = exports[c] { ShareLink(item: url) { Label(c.title, systemImage: c == .transcript ? "text.quote" : "doc.text") } }
+              }
+            }
+          }
+          // feature: meetings.share_summary
+          if let d = detail {
+            ShareLink(item: MeetingExport.markdown(d, content: .summary)) { Label("Share the Summary as Text", systemImage: "text.alignleft") }
+          }
+        } label: {
+          if discussing { ProgressView() } else { Label("More", systemImage: "ellipsis") }
+        }
+        .accessibilityIdentifier("meeting.more")
+      }
+    }
+  }
+
   // MARK: actions
+
+  /// A new chat that has read this meeting, opened in Chats.
+  private func discuss() {
+    discussing = true
+    Task {
+      defer { discussing = false }
+      do { Platform.open(URL(string: "suslik://chat/\(try await store.discuss(meetings: [recording.id]))")!) }
+      catch { notice = PlainReason.of(error) }
+    }
+  }
 
   /// A speaker's name tapped (in the transcript or People): who they are when nobody said (the picker), their page
   /// when they are someone.
@@ -227,6 +291,7 @@ struct MeetingScreen: View {
   static var demoTab: RecordingTab {
     switch PhoneLaunch.current.screen {
     case "meeting-people", "meeting-speaker-change": .people
+    case "meeting-notes": .notes
     case "meeting-transcript": .transcript
     default: .summary
     }
@@ -257,6 +322,8 @@ struct MeetingScreen: View {
     if d.audio != nil, player.player == nil {
       player.load(await store.backend.recordingAudio(recording.id), fallbackDuration: d.duration ?? d.turns.last?.end)
     }
+    exports = MeetingScreen.write(d)
+    notes = (try? await store.backend.meetingNotes(recording.id)) ?? []
     await follow()
   }
 
@@ -264,7 +331,15 @@ struct MeetingScreen: View {
   private func follow() async {
     for _ in 0..<12 where detail?.matching == true {
       try? await Task.sleep(nanoseconds: 5_000_000_000)
-      if let d = try? await store.backend.recording(recording.id) { detail = d }
+      if let d = try? await store.backend.recording(recording.id) { detail = d; exports = MeetingScreen.write(d) }
     }
+  }
+
+  /// The meeting as the three Markdown files the share menu offers (summary and transcript, summary, transcript), each
+  /// in a folder of its own (the shared MeetingExport, named as the Mac and Android name them).
+  static func write(_ d: MeetingDetail) -> [MeetingExport.Content: URL] {
+    let contents = MeetingExport.Content.allCases
+    guard let urls = try? MeetingExport.temporary(contents.map { MeetingExport.files([d], content: $0, layout: .perMeeting) }) else { return [:] }
+    return Dictionary(uniqueKeysWithValues: zip(contents, urls).compactMap { c, u in u.first.map { (c, $0) } })
   }
 }

@@ -599,6 +599,14 @@ public final class Store {
     return c
   }
 
+  /// "Ask Суслик" / "Discuss in a Chat" about meetings (Mac and iPhone): a new chat that has read them (the same
+  /// meetings twice give the same chat), in the list at once. The chat's id.
+  public func discuss(meetings ids: [String]) async throws -> Int64 {
+    let c = try await backend.discuss(recordingIds: ids, clientKey: "meetings-" + ids.sorted().joined(separator: "-").prefix(50))
+    apply(.chat(c))
+    return c.id
+  }
+
   /// A person page's "Chat About This Person": a chat that has read their meetings (the same meetings twice give the
   /// same chat), or a new chat when there are none. The chat's id; nil when none could be started.
   public func chatAbout(personId: String, meetings: [String]) async throws -> Int64? {

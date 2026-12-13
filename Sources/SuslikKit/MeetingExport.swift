@@ -13,6 +13,14 @@ public enum MeetingExport {
   public enum Content: String, CaseIterable, Identifiable, Sendable {
     case both, summary, transcript
     public var id: String { rawValue }
+    /// As the save and share choices say it (Mac and iPhone).
+    public var title: String {
+      switch self {
+      case .both: String(localized: "Summary and transcript")
+      case .summary: String(localized: "Summary only")
+      case .transcript: String(localized: "Transcript only")
+      }
+    }
   }
 
   /// Several meetings: a file each, or one file with all of them (oldest first).
@@ -133,5 +141,21 @@ public enum MeetingExport {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = zone; f.dateFormat = pattern
     return f.string(from: date)
+  }
+
+  /// Files to share (the Mac's share menu, the iPhone's), each group in a fresh folder of its own under the temporary
+  /// directory's "Suslik Share" (earlier shares' folders go): their URLs, group by group.
+  public static func temporary(_ groups: [[File]], root: URL = FileManager.default.temporaryDirectory) throws -> [[URL]] {
+    let base = root.appendingPathComponent("Suslik Share", isDirectory: true)
+    try? FileManager.default.removeItem(at: base)
+    return try groups.map { files in
+      let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      return try files.map { f in
+        let url = dir.appendingPathComponent(f.name)
+        try f.text.write(to: url, atomically: true, encoding: .utf8)
+        return url
+      }
+    }
   }
 }
