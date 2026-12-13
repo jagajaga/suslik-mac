@@ -335,9 +335,7 @@ final class Sections {
   func discuss(_ ids: [String]) async {
     guard !ids.isEmpty else { return }
     do {
-      let c = try await backend.discuss(recordingIds: ids, clientKey: "meetings-" + ids.sorted().joined(separator: "-").prefix(50))
-      store.apply(.chat(c))
-      await showChat(c.id)
+      await showChat(try await store.discuss(meetings: ids))
     } catch { meetingsError = Sections.message(error); NSSound.beep() }
   }
 

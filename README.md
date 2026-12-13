@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 74 | 24 | 71 | 14 |
+| iPhone | 78 | 24 | 67 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 95 gaps**, each with its issue:
+**iPhone: 91 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
@@ -259,11 +259,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `inbox.reply` missing (jagajaga/suslik-mac#30)
 - `live.companion` missing (jagajaga/suslik-mac#35)
 - `live.control` missing (jagajaga/suslik-mac#35)
-- `meetings.discuss` missing (jagajaga/suslik-mac#31)
-- `meetings.export` missing (jagajaga/suslik-mac#31)
 - `meetings.map` missing (jagajaga/suslik-mac#31)
-- `meetings.notes` missing (jagajaga/suslik-mac#31)
-- `meetings.share_summary` missing (jagajaga/suslik-mac#31)
 - `meetings.speedtest` missing (jagajaga/suslik-mac#31)
 - `meetings.voice_naming_progress` missing (jagajaga/suslik-mac#32)
 - `memory.sources.settings` missing (jagajaga/suslik-mac#33)

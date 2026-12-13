@@ -62,17 +62,7 @@ import SuslikKit
   }
 
   /// The files in a fresh folder under the temporary directory, for the share menu (earlier shares' folders go).
-  static func temporary(_ files: [MeetingExport.File]) throws -> [URL] {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("Suslik Share", isDirectory: true)
-    try? FileManager.default.removeItem(at: root)
-    let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    return try files.map { f in
-      let url = dir.appendingPathComponent(f.name)
-      try f.text.write(to: url, atomically: true, encoding: .utf8)
-      return url
-    }
-  }
+  static func temporary(_ files: [MeetingExport.File]) throws -> [URL] { try MeetingExport.temporary([files])[0] }
 }
 
 extension View {
@@ -156,13 +146,7 @@ struct MeetingExportSheet: View {
     .frame(width: 380)
   }
 
-  static func label(_ c: MeetingExport.Content) -> String {
-    switch c {
-    case .both: String(localized: "Summary and transcript")
-    case .summary: String(localized: "Summary only")
-    case .transcript: String(localized: "Transcript only")
-    }
-  }
+  static func label(_ c: MeetingExport.Content) -> String { c.title }
 
   static func label(_ l: MeetingExport.Layout) -> String {
     switch l {
