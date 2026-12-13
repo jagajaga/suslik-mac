@@ -109,7 +109,7 @@ jobs:
       # Graphs (feature: graphs.circles.zoom, graphs.circles.lines, graphs.circles.names): the shared circles canvas at
       # 1440x900 and 900x640, light and dark (Screenshots.captureGraphs).
       - name: Graphs
-        if: ${{ !cancelled() && matrix.size == '1180x780' }}
+        if: ${{ !cancelled() && matrix.size == '1728x1000' }}
         run: LOOKS_CAPTURES=graphs scripts/looks.sh ${{ matrix.look }} 1440x900 ${{ matrix.lang }}
       - name: Stress
         if: matrix.size == '900x640' && matrix.lang == 'en'
@@ -121,6 +121,7 @@ jobs:
           until [ -e "$d/log.txt" ] || ! kill -0 $pid 2>/dev/null; do sleep 1; done   # its turn in the screen session
           for t in $(seq 1 240); do kill -0 $pid 2>/dev/null || break; sleep 1; done; pkill -f "$PWD/out/Suslik.app/Contents/MacOS/Suslik" || true
           tail -1 "$d/log.txt"
+          mkdir -p out/screenshots && cp "$d/log.txt" out/screenshots/stress-log.txt 2>/dev/null || true   # in the artifact: how far it got
           grep -q "stress ok" "$d/log.txt" || { echo "::error::The stress run did not finish"; exit 1; }
       - name: Crash reports
         if: always()
