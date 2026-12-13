@@ -144,6 +144,8 @@ import SuslikKit
     let (_, store, _) = demo()
     await store.refresh()
     await store.open(111)
+    // Opening asks for the chat's tasks in a task of its own: waited for here, not raced.
+    await store.loadBackground(chatId: 111)
     #expect(store.runningBackground(111).map(\.id) == ["bg_demo_deck"])
     let entries = Timeline.attach(store.backgroundTasks(111), to: Timeline.entries(store.timeline(111), firstUnread: nil))
     let lines = Set(entries.flatMap(\.background).map(\.id))
