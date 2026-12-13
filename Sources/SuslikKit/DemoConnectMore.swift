@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: connect.list
 /// The demo's More connectors (`more` of `/api/v1/connect` and its routes): the bundled catalog in the contract's demo
 /// states: Slack connected with one workspace, Garmin off (its Connect asks for the code Garmin "emails"), Oura
 /// connected with its memory on (spec §11), Fireflies needing its key, flight prices connected, his own MCP server

@@ -85,7 +85,7 @@ struct ChatPickerSheet: View {
   }
 }
 
-// feature: chat.favourites
+// feature: chat.favourites, chats.sync.pins_favourites
 /// Starred messages, newest star first; picking one opens its chat at that message.
 struct FavouritesList: View {
   let store: Store

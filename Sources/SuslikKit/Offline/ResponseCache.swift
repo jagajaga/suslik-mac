@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import Synchronization
 
-// feature: offline.cache
 // The gateway's answers kept on this device, one folder per account, so every place opens at once from what it showed
 // last time and still opens with the network gone (owner: "all apps must be fast and work offline with
 // cache"). GatewayClient puts each GET's answer here with its ETag, asks again with If-None-Match (a 304 keeps the body

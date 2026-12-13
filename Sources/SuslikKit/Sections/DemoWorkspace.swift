@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: notes
 /// The demo's assistant workspace (the gateway's GET /api/v1/notes/workspace[/file] and the workspace documents that
 /// GET /api/v1/notes/note answers for a note link the bot got wrong): a Markdown report, a PDF opened as a file, a text
 /// file, a CSV log, and a report that is gone.

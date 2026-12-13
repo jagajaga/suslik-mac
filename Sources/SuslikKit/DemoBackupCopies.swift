@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: settings.backups
 /// The demo's copies of the backup (`backup.copies` of GET /api/v1/connect, the routes under
 /// /api/v1/connect/backup/copies and the signed `backup.copy.on` / `backup.copy.pause`), as the server answers them
 /// (scripts/copies_page.py): Dropbox on, its last copy at 04:52 today; Google Drive made by the assistant and waiting for

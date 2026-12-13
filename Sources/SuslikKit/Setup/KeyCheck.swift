@@ -1,8 +1,6 @@
 import Foundation
 import Synchronization
 
-// feature: setup.local_mac
-
 public enum KeyVerdict: Equatable, Sendable { case ok, rejected, unreachable }
 
 /// Asks the provider whether a pasted API key is accepted (a read-only call: the model list). The key travels only in

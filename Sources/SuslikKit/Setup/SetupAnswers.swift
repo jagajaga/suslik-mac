@@ -1,8 +1,6 @@
 import Foundation
 import Security
 
-// feature: setup.local_mac
-
 public enum AIProvider: String, CaseIterable, Sendable {
   case anthropicKey = "anthropic-key", openaiKey = "openai-key"
   case claudeSubscription = "claude-subscription", chatgptSubscription = "chatgpt-subscription"

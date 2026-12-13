@@ -2,6 +2,24 @@
 
 The build, the demo and the checks are in the [README](README.md). This page is the rules the screens keep.
 
+## Every app has every feature
+
+A new user-facing feature lands on all three apps (Android, Mac, iPhone) in the same set of pull requests. When one
+app can't have it yet, `suslik/features.yml` in jagajaga/suslik says so for that app, in one of two ways:
+`platform_specific`, with the reason it belongs to the other apps only (a Mac menu bar item, an Android tile); or
+`missing`/`partial`, with `<app>_deferred:` naming an open issue in the app's repository. The README lists every gap
+by id with its issue, so the count goes down only by landing them. `scripts/check-features.sh` (CI) holds this:
+
+- the vendored registry (`features.yml`, `scripts/features.py`) is jagajaga/suslik's `main`
+  (`scripts/sync-features.sh` refreshes it; a difference fails);
+- a `// feature: <id>` marker on the screen that shows each feature the app has, in screen code only (the Mac's `Sources/Suslik` and `Sources/SuslikUI`, the iPhone's `iOS/App` and the SuslikUI views it opens; not `SuslikKit`);
+- the gateway routes the app calls, listed in `gateway-calls-mac.txt` and `gateway-calls-ios.txt`, agree with the registry: no route of a feature the app
+  lacks, and at least one route of each feature it has;
+- a test tagged `// feature: <id>` for each feature done here (a warning for now, listing the untested ones);
+- every issue a gap here names is open.
+
+Rules: `suslik/docs/FEATURES.md` in jagajaga/suslik.
+
 ## UI truth
 
 The person using Suslik judges it by what the screen says. Two screens that disagree, an action that says "done"

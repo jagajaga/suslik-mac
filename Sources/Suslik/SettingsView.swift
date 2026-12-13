@@ -327,6 +327,7 @@ struct GeneralSettings: View {
 
   var body: some View {
     Form {
+      // feature: keyboard_shortcuts
       Section("Shortcuts") {
         Toggle("Ask Суслик from anywhere", isOn: Binding(get: { quickAsk }, set: { quickAsk = $0; HotKey.enabled = $0 }))
         LabeledContent("Shortcut") { ShortcutRecorder() }
@@ -485,7 +486,7 @@ private struct DevicesSettings: View {
         Text("Signing a device out ends its session at once; it signs in again with your password and code.")
           .font(.caption).foregroundStyle(.secondary)
       }
-      // feature: auth.pair
+      // feature: auth.pair, auth.pair.show_code
       Section {
         Button("Connect a Device…") { connecting = true }.disabled(model.store == nil)
       }
@@ -619,7 +620,7 @@ final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
   }
 }
 
-// feature: chat.read_aloud
+// feature: chat.read_aloud, settings.read_aloud
 private struct ReadAloudSettings: View {
   @Bindable var model: AppModel
   @Bindable private var prefs = Prefs.shared

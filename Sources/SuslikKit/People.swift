@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: people.person
 /// A person's dossier (GET /api/v1/people/:pid/dossier, gateway src/dossier.js): who they are, sourced facts, the last
 /// contact, open threads both ways, contacts. `status` "building" means ask again shortly.
 public struct PersonDossier: Decodable, Hashable, Sendable {
@@ -98,7 +97,6 @@ public struct PersonDossier: Decodable, Hashable, Sendable {
   public func source(_ id: String) -> Source? { sources.first { $0.id == id } }
 }
 
-// feature: people.person
 public extension PersonDossier.Contact {
   /// What a tap on it opens: mail, a call, their Telegram; nil for anything else (it is shown as text).
   var url: URL? {
@@ -116,7 +114,6 @@ public extension PersonDossier.Contact {
   var symbol: String { kind == "email" ? "envelope" : kind == "phone" ? "phone" : "paperplane" }
 }
 
-// feature: meetings.recording
 /// A recording's detail from Meeting Sync (GET /api/v1/meetings/v1/recordings/:id/detail through the gateway's proxy),
 /// read the way the Android app's MeetingData.parseDetail reads it.
 public struct MeetingDetail: Hashable, Sendable {
@@ -267,7 +264,6 @@ public struct MeetingDetail: Hashable, Sendable {
   }
 }
 
-// feature: search.universal
 /// What a suslik:// link points at: in a message, an inbox item, a search result (`GET /api/v1/find`'s `deepLink`):
 ///
 ///     chat/<id>[?message=<mid>]   a chat, scrolled to a message     chat/new     a new chat
@@ -296,7 +292,6 @@ public enum SuslikLink: Hashable, Sendable {
   case folder(Int64)
   case newChat, newFolder
   case chats, meetings, people, notes, files
-  /// feature: memory.page
   case memory
   case settings(String?)
 
@@ -332,7 +327,6 @@ public enum SuslikLink: Hashable, Sendable {
       guard rest.count == 1 else { return nil }
       self = .meeting(first, t: param("t").flatMap { Double($0) }.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil })
     case "note", "workspace":
-      // feature: notes
       // The path as written, decoded once ("..", a leading "/" and absolute paths too): the server normalises what the
       // bot got wrong and refuses what it must. Read from the link's text, as the path components would drop "//".
       var enc = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""

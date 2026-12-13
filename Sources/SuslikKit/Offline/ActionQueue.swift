@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import Synchronization
 
-// feature: offline.cache
 // Changes made while the server cannot be reached (mark read, mute, archive, rename, Inbox read and dismiss): shown
 // done at once with a quiet pending mark, kept on disk, sent when the server answers again with an Idempotency-Key
 // that stays the same on every retry (the gateway answers a retry with the first answer and does nothing twice), and

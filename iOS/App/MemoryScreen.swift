@@ -160,6 +160,7 @@ struct MemoryDetailsScreen: View {
 }
 
 // iOS only: the Mac shows a review in its detail column (MemoryView.swift); the phone pushes it as a screen.
+// feature: memory.review
 /// A review of one kind of problem on the phone (the shared MemoryReviewView).
 struct MemoryReviewScreen: View {
   let store: Store

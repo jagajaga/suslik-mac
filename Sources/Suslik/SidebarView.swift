@@ -39,7 +39,7 @@ struct SidebarView: View {
           UpdateWarningBanner(warning: warning, install: { Updates.shared.installNow() }, download: UpdateHealth.macDownload)
         }
       }
-      // feature: chats.folders.suggestions
+      // feature: chats.organiser
       // The chat organiser above All Chats: its preview to review, then the last run's note with Undo.
       if place == .all, let card = store.organiserCard {
         Section {
@@ -89,7 +89,7 @@ struct SidebarView: View {
         ChatActionButtons(chat: chat)
         Divider()
         ChatFolderMenu(store: store, chat: chat, folderId: place.folderId)
-        // feature: chats.folders.suggestions
+        // feature: chats.organiser
         // The organiser never archives a chat kept visible.
         if store.organiser.enabled {
           Toggle("Keep Visible", isOn: Binding(get: { store.isKeptVisible(chat.id) },
@@ -100,6 +100,7 @@ struct SidebarView: View {
         Button("Files in This Chat") { NotificationCenter.default.post(name: .suslikChatFiles, object: chat.id) }
       }
     }
+    // feature: chats.auto_rename
     // Space renames the selected chat (Finder's Return); with several selected, Суслик names each from its
     // conversation (owner).
     .onKeyPress(.space) {
@@ -109,6 +110,7 @@ struct SidebarView: View {
       ChatAction(chatId: id, kind: .rename).post()
       return .handled
     }
+    // feature: chats.archive
     // ⌫ archives the selected chats, as Mail's ⌫ moves a message out of the inbox (owner). Nothing is lost:
     // they are in Archive. In Archive itself ⌫ does nothing (deleting stays ⌘⌫, which asks first).
     .onDeleteCommand {

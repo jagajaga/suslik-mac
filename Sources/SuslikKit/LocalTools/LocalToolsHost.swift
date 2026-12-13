@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: local_mcp.host
 /// The Mac's MCP host: the local servers he added (Settings ▸ Tools), each started with the app (or by hand), kept
 /// running (a crash restarts it after 1, 2, 4 … 60 s), its tools listed and called for the bot. One switch,
 /// "Local tools off", stops them all and offers the bot nothing. No approvals (owner: local tools run like

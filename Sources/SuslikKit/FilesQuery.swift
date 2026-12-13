@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: files.sort_search
 /// Files as Finder and Google Drive find things (owner: "in files make sort, search etc"): every file is
 /// loaded once, then sorted, filtered, searched and grouped here, on this Mac, so each change answers at once. The
 /// server's search (`GET /api/v1/find?types=file`) adds what only it can match: typos, the other keyboard layout,

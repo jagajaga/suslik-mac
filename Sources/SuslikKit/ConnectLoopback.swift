@@ -1,7 +1,6 @@
 import Foundation
 import Network
 
-// feature: connect.google
 /// Google's redirect back to the app: the request Google sends the browser to, `http://127.0.0.1:<port>/?code=…&state=…`
 /// (or `?error=…`), read from the HTTP request line. The `state` must be the one of the consent page this sign-in
 /// opened; anything else (another tab's old sign-in, a guess) is refused here before the server sees it.
@@ -149,7 +148,6 @@ public final class LoopbackListener: @unchecked Sendable {
   }
 }
 
-// feature: connect.whatsapp
 /// The WhatsApp backup's sign-in: Google sets the cookie `oauth_token` on accounts.google.com once he signed in on
 /// the EmbeddedSetup page. This picks it from the web view's cookies (and nothing else).
 public enum WhatsAppSignIn {
@@ -163,7 +161,6 @@ public enum WhatsAppSignIn {
   }
 }
 
-// feature: connect.extensions
 /// A sign-in in the in-app, non-persistent web view (GoogleSignInView): the one cookie it waits for, set by the page's
 /// own host (or a parent domain of it, as hosts set them), and nothing else. An extension's embedded-web sign-in names
 /// its cookie (login.input); the WhatsApp backup's sign-in keeps its own stricter rule above.

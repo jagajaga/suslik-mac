@@ -101,6 +101,8 @@ def platform(root: str) -> str:
 
 
 def gen_features(root: str) -> str:
+    """Where this repository's apps stand (features.py table): the counts, every gap by id with its issue, and the
+    features that belong to some apps only."""
     sys.dont_write_bytecode = True
     sys.path.insert(0, os.path.join(root, "scripts"))
     try:
@@ -108,20 +110,8 @@ def gen_features(root: str) -> str:
     finally:
         sys.path.pop(0)
     feats, _ = reg.parse(os.path.join(root, "features.yml"))
-    me = platform(root)
-    other = "android" if me == "mac" else "mac"
-    counts: dict = {}
-    for f in feats:
-        counts[f.get(me, "?")] = counts.get(f.get(me, "?"), 0) + 1
-    order = ["done", "partial", "missing", "n/a"]
-    rows = ["| Status on this app | Features |", "|---|---|"]
-    rows += ["| %s | %d |" % (s, counts[s]) for s in order + sorted(set(counts) - set(order)) if s in counts]
-    behind = sorted(f["id"] for f in feats if f.get(me) == "missing" and f.get(other) in ("done", "partial"))
-    text = "\n".join(rows) + "\n\n%d features in the registry. " % len(feats)
-    text += ("Missing here, present on the %s app: %s.\n" % ("Mac" if other == "mac" else "Android",
-                                                            ", ".join("`%s`" % i for i in behind))
-             if behind else "Nothing the other app has is missing here.\n")
-    return text
+    apps = ["mac", "ios"] if platform(root) == "mac" else ["android"]
+    return reg.table(feats, apps)
 
 
 GENERATORS = {"workflows": gen_workflows, "features": gen_features}

@@ -1,7 +1,5 @@
 import Foundation
 
-// feature: secrets.keys
-// feature: connect.list
 /// What the owner reads for a server key: never its variable name (`WHATSAPP_DECRYPTION_KEY`), always what the apps call
 /// it ("WhatsApp backup key"). The server sends a `label` (Secrets, Connections' `needsKeys`); the web panel's server
 /// sends "", and then the name is this app's own for the key, else the first part of its description, else its words.

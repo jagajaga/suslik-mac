@@ -28,6 +28,7 @@ struct ChatsScreen: View {
     return folder.map { "\($0.emoji) \($0.title)" } ?? String(localized: "Chats")
   }
 
+  // feature: chats.search
   private var shown: [Chat] {
     let q = query.trimmingCharacters(in: .whitespaces).lowercased()
     let all = archived ? store.archived : store.chats(inFolder: folder?.id)
@@ -39,6 +40,7 @@ struct ChatsScreen: View {
   /// The chat's menu (touch and hold): as the Mac's and Android's.
   @ViewBuilder private func menu(_ chat: Chat) -> some View {
     let unread = chat.unreadCount > 0 || chat.markedUnread
+    // feature: chats.sync.pins_favourites
     Button { Task { await store.setPinned(chat.id, !chat.pinned) } } label: {
       chat.pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
     }
@@ -65,6 +67,7 @@ struct ChatsScreen: View {
   var body: some View {
     ScrollViewReader { proxy in
     List {
+      // feature: chats.organiser
       // The chat organiser above all the chats: its preview to review, then the last run's note with Undo.
       if !archived, query.isEmpty, folder == nil, let card = store.organiserCard {
         OrganiserEntry(store: store, card: card) { reviewingOrganiser = true }
@@ -81,6 +84,8 @@ struct ChatsScreen: View {
       }
       ForEach(shown) { chat in
         NavigationLink(value: chat.id) {
+          // feature: chat.background_work
+          // The row says when its chat works in the background (no live cards in the chat on the iPhone).
           ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.isThinking(chat.id),
                   background: store.isWorkingInBackground(chat.id), draft: store.drafts[chat.id].flatMap { $0.isEmpty ? nil : $0 },
                   combining: store.combiningText(chat), reason: archived ? store.organiserReason(chat.id) : nil)
@@ -106,6 +111,7 @@ struct ChatsScreen: View {
           .tint(.orange)
         }
       }
+      // feature: chats.archive
       if !archived && !store.archived.isEmpty && query.isEmpty {
         NavigationLink {
           ChatsScreen(store: store, path: $path, archived: true)
@@ -143,6 +149,7 @@ struct ChatsScreen: View {
       TidySheet(store: store, folderId: t.id, close: { tidying = nil }) { path = [$0] }
     }
     .task { await pressForCaptures() }
+    // feature: chats.auto_rename
     .alert("Rename Chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Name", text: $newTitle)
       Button("Cancel", role: .cancel) { renaming = nil }

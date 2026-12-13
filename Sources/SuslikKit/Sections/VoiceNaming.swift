@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: meetings.voice_naming_progress
 /// A voice change Meeting Sync works through after a name is picked (or a "not them", two voices joined, a sample split
 /// off): `POST …?async=true` answers 202 with it at once, `GET /api/v1/meetings/v1/voices/tasks/<id>` shows it as it is
 /// now (meeting-sync `voice_tasks.py`; the gateway adds `asked`). Steps in order: saving → learning (N samples) →

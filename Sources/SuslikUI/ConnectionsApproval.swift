@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: connect.list
+// feature: connect.list, connect.proposals
 /// The approval sheet of a connector proposed for him (SuslikKit ConnectorApproval.swift, spec §5): what it fetches,
 /// from where, how often, what it stores and what it needs, all in the server's words built from the definition (never
 /// the assistant's), the definition and its script one click away, the token it needs in a secure field, and Approve

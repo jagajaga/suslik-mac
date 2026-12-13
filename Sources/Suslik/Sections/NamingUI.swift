@@ -65,6 +65,7 @@ struct NamingBanner: View {
         .buttonStyle(.borderless).foregroundStyle(.secondary)
         .help("Every step, and the similar voices Meeting Sync found")
         .accessibilityLabel("Details…")
+      // feature: people.voices.undo
       if job.canUndo {
         Button("Undo") { sections.naming.undo(job.id) }
           .help("This speaker is not \(job.who): take the name off again")
@@ -241,6 +242,7 @@ struct NamingProgressSheet: View {
     .frame(minHeight: 46)
   }
 
+  // feature: people.voices.similar
   private func match(_ m: VoiceTask.Match, _ job: NamingJob) -> some View {
     let answer = job.answers[m.id]
     return HStack(spacing: 10) {

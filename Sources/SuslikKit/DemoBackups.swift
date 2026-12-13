@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: settings.backups
 /// The page states the demo can show on Settings ▸ Backups (`DemoBackend.demoBackups`): each banner, each line's
 /// variants and the old server. Invented data only.
 public enum DemoBackupState: String, CaseIterable, Sendable {

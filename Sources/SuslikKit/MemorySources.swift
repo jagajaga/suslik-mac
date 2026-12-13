@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: memory.sources
 /// Each data source's setup, as the Memory page's Data health opens it (GET /api/v1/memory/sources, docs/API.md "Memory
 /// sources"): feed it into memory or not, from when, its priority; its backup on or not; what it includes (view only);
 /// why it is behind and the one fix; its sign-in; removing it from memory. A source shows only what it says it offers:

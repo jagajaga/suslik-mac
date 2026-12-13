@@ -63,7 +63,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI_FILES = {".github/workflows/ci.yml", "scripts/ci-changes.py", "scripts/ci-scratch.sh", "scripts/ci-test.sh"}
 DOCS_FILES = {"LICENSE", "NOTICE"}
 # Run on Linux in the guards job, whatever the pull request touches.
-LINUX_FILES = {".gitleaks.toml", "features.yml", "scripts/features.py", "scripts/check-features.sh",
+LINUX_FILES = {".gitleaks.toml", "features.yml", "gateway-calls-mac.txt", "gateway-calls-ios.txt", "scripts/features.py", "scripts/check-features.sh",
                "scripts/sync-features.sh", "scripts/check_workflows.py", "scripts/test_check_workflows.py", "scripts/check_hosts.py",
                "scripts/test_check_hosts.py", "scripts/test_ci_changes.py", "scripts/check_shared_ui.py",
                 "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_ios_signing.py", "scripts/test_ios_testflight.py",

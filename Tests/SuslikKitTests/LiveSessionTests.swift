@@ -20,7 +20,8 @@ import Testing
     #expect(long.count < 2200)
   }
 
-  /// feature: live.quick. A quick action is a live.ask with its action; the question is the label the card shows.
+  /// feature: live.quick
+  /// A quick action is a live.ask with its action; the question is the label the card shows.
   @Test func quickActionsAreAsksWithTheirAction() throws {
     #expect(LiveQuickAction.allCases.map(\.rawValue) == ["questions", "catchup", "summary", "actions"])
     #expect(LiveOutFrame.quick(id: "q2", session: "S", action: .catchup, question: "Catch up (last 1 min)").json()

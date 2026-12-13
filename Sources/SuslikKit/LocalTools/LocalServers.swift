@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: local_mcp.host
 /// One local MCP server the bot can use through this Mac (Settings ▸ Tools). stdio (`command` + `args`, `env`,
 /// `directory`) unless `url` is set (streamable HTTP on this Mac). The Firefox preset keeps its choices in `firefox`
 /// and its command line is made from them.
@@ -67,7 +66,6 @@ public struct LocalServerConfig: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
-// feature: local_mcp.firefox
 /// The Firefox preset: which profile, which of firefox-mcp's tool presets, headless (separate profile only).
 public struct FirefoxSettings: Codable, Hashable, Sendable {
   /// His own Firefox profile (an absolute path), driven in the Firefox he has open; nil = a separate profile of
@@ -108,7 +106,6 @@ public struct FirefoxSettings: Codable, Hashable, Sendable {
   }
 }
 
-// feature: local_mcp.host
 /// Servers from Claude Desktop's config (`~/Library/Application Support/Claude/claude_desktop_config.json`,
 /// `mcpServers`): stdio ones as they are, HTTP ones only when they are on this Mac.
 public enum ClaudeDesktopImport {
@@ -156,7 +153,6 @@ public enum ClaudeDesktopImport {
   }
 }
 
-// feature: local_mcp.host
 /// Where programs are. A Mac app started from the Dock does not get the shell's PATH (no Homebrew, nvm, volta…), so
 /// the login shell is asked once, and the usual places are added after it.
 public struct ToolPaths: Sendable, Equatable {

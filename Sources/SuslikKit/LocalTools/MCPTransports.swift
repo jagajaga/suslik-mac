@@ -1,7 +1,6 @@
 import Foundation
 import Synchronization
 
-// feature: local_mcp.host
 /// A local server as a child process speaking MCP on stdin/stdout (stderr is its log). It runs in a process group of
 /// its own, so stopping it also stops what it started (`npx` runs node, which runs geckodriver…): SIGTERM to the
 /// group, SIGKILL after `graceSeconds`.
@@ -206,7 +205,6 @@ public final class StdioTransport: MCPTransport, @unchecked Sendable {
   }
 }
 
-// feature: local_mcp.host
 /// A local server over streamable HTTP (MCP 2025-06-18): every message is a POST; the answer is JSON or an SSE
 /// stream; the server's session id is sent back on every request. Only this Mac's own addresses.
 public final class HTTPTransport: MCPTransport, @unchecked Sendable {

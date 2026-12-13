@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-// feature: chat.attach
 /// Files put in a composer (dropped, pasted, picked, shared in) are copied into this Mac's own folder the moment they
 /// come, each in a folder of its own under its own name (spaces and all), and the copy is what the composer lists, the
 /// waiting bubble draws, Quick Look opens and the upload reads. What was dropped is often another app's temporary

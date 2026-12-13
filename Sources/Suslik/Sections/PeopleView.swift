@@ -57,6 +57,7 @@ struct PeopleList: View {
   }
 }
 
+// feature: people.voices.to_name
 /// The voices Meeting Sync heard but nobody named: who they might be, Name… and Skip.
 struct VoicesToName: View {
   let sections: Sections
@@ -436,6 +437,7 @@ struct PersonPage: View {
     }
   }
 
+  // feature: people.dossier_feedback
   private func reject(_ text: String) {
     guard var d = dossier, var body = d.dossier else { return }
     body.facts.removeAll { $0.text == text }
@@ -452,6 +454,7 @@ struct PersonPage: View {
   }
 }
 
+// feature: people.rename
 /// Rename a person and edit the other names they go by.
 struct PersonEditor: View {
   let sections: Sections

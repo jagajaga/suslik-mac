@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: search.universal
 /// The demo's `GET /api/v1/find`: the demo's chats, messages, folders and files, a few people, meetings (with their
 /// summaries and transcript moments), notes, inbox items and the app's actions, searched the way the gateway does it in
 /// small: prefix on the last word, typos, Cyrillic⇄Latin spelling, the wrong keyboard layout, from:/in:/type:/has:file

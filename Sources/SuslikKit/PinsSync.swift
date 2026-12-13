@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chats.sync.pins_favourites
 // Pins (in their order) and favourites are the server's, the same on every device at once (owner: "pins
 // and favourites must be synced between devices"). A change shows here at once and goes to the gateway with the time
 // it was made; the gateway keeps the newest change of each chat and message and tells every device (`pins`,

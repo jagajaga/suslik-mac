@@ -154,6 +154,7 @@ struct ChatView: View {
         if !previewOnly, !readingPart, let c = store.chat(chat.id), c.unreadCount > 0 || c.markedUnread { await store.setUnread(chat.id, false) }
       }
     }
+    // feature: chat.drafts
     .onChange(of: currentDraft) { _, d in store.drafts.set(d, for: chat.id) }
     // feature: chats.sync.drafts
     // Another device's draft for this chat (the store took it only because he is not typing here): the composer shows it.
@@ -175,6 +176,7 @@ struct ChatView: View {
         if store.comments[chat.id]?.contains(where: { $0.id == c.id }) == true { store.updateComment(saved) } else { store.addComment(saved) }
       }
     }
+    // feature: chat.delete
     .confirmationDialog(confirmingDelete?.count == 1 ? "Delete this message?" : "Delete \(confirmingDelete?.count ?? 0) messages?",
                         isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
                         presenting: confirmingDelete) { ids in
@@ -470,6 +472,7 @@ struct Meta: View {
       switch message.delivery {
       case "sending": Image(systemName: "clock")
       case "waiting": Label("waiting for the bot", systemImage: "hourglass")
+      // feature: chat.outbox, chat.outbox.delete_failed
       case "failed":
         Label(message.deliveryError?.error ?? String(localized: "Not sent"), systemImage: "exclamationmark.circle").foregroundStyle(.red)
         if let cid = message.clientId {
@@ -516,6 +519,7 @@ struct ReplyHeader: View {
   }
 }
 
+// feature: chat.stream
 struct StreamingCaret: View {
   @State private var on = false
   var body: some View {
@@ -697,6 +701,7 @@ struct Composer: View {
         if recorder.state != .idle {
           RecordingBar(send: sendVoice)
         } else {
+          // feature: chat.edit_last
           ComposerField(text: $text, mentions: $mentions, height: $fieldHeight, anchor: $anchor,
                         placeholder: readOnly ? String(localized: "This chat is read-only") : String(localized: "Message"),
                         enabled: !readOnly, chatId: chatId, picker: picker, control: control, revision: revision, submit: sendIfReady,

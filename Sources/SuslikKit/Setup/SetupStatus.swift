@@ -1,7 +1,5 @@
 import Foundation
 
-// feature: setup.local_mac
-
 public struct SetupStep: Hashable, Sendable, Decodable {
   public enum State: String, Sendable, Decodable { case pending, running, done, failed }
   public var id: String

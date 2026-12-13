@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-// feature: offline.cache
 // The chats as this device last saw them, kept on disk per account: a cold start shows the chat list, the folders, the
 // favourites and each recently opened chat's newest messages at once, then refreshes and catches up (Store.refresh,
 // the live stream's catch-up, ChatActions.recheck) as before. Offline, they are what the app shows.

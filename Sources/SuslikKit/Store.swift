@@ -28,7 +28,6 @@ public final class Store {
   @ObservationIgnored var tidyURL: URL?
   /// The combine just made here: its new chat says "Combined 3 chats into …" with Undo until he closes it.
   public internal(set) var tidyJustCombined: TidyCombine?
-  // feature: chats.folders.tidy.background
   /// Groups whose Combine (or Combine all, or Retry) is on its way to the server: their rows say "Combining…" at once.
   public internal(set) var tidyStarting: Set<Int64> = []
   /// A "Combined 3 groups" indicator that has been shown long enough.
@@ -39,7 +38,6 @@ public final class Store {
   /// When the tidy view was last fresh (an answer or a live event): the poll asks again only after its interval.
   @ObservationIgnored var tidyFreshAt = Date()
   @ObservationIgnored private var tidyPollTask: Task<Void, Never>?
-  // feature: chats.folders.suggestions
   /// The chat organiser's view as the server last said (Organiser.swift): the card above All Chats, the Archive's
   /// reasons, Keep Visible.
   public internal(set) var organiser = OrganiserView()
@@ -55,16 +53,13 @@ public final class Store {
   @ObservationIgnored var archiveHoldNotice: String?
   /// That request, until the server has it: Undo after a Tidy waits for it (Organiser.swift undoTidy).
   @ObservationIgnored var organiserApproveTask: Task<Void, Never>?
-  // feature: chats.tidy_now
   /// Tidy Chats Now's sheet: looking, the chats to review, nothing to tidy, or why it could not; nil when closed.
   public internal(set) var tidyNow: TidyNowState?
   /// "Archived N chats" with Undo, for a few seconds after a Tidy's Archive; nil when gone.
   public internal(set) var tidyNowUndo: TidyNowUndo?
   @ObservationIgnored var tidyNowUndoNumber = 0
-  // feature: chats.auto_archive_level
   /// Why the auto-archive level he picked could not be set (shown under the choice until the next pick).
   public internal(set) var organiserLevelProblem: String?
-  // feature: chats.new_thread
   /// Chats whose "Continue in New Chat" is with the server now (the chat shows its progress).
   public internal(set) var newThreadStarting: Set<Int64> = []
   /// New chats with automations of the old chat still to ask about or to mention, by new chat (NewThread.swift).
@@ -136,7 +131,6 @@ public final class Store {
   /// The largest file the server takes, once a 413 has said it (bytes); checked before uploading the next ones.
   public private(set) var maxUploadBytes: Int64?
 
-  // feature: offline.cache
   /// How fresh the chats are (the chat list's and a chat's indicator): kept ones until the server's list comes.
   public let chatsFreshness = Freshness()
   /// Where the chats are kept between launches (StoreCache.swift), and what was kept there.
@@ -172,7 +166,6 @@ public final class Store {
     self.outbox = outbox
     self.finishedRuns = finishedRuns
     hookDrafts()
-    // feature: offline.cache
     // "Offline" only when the server is not answering this app: not while the live stream is up or requests succeed.
     chatsFreshness.serverAnswers = { [weak self] in self.map { $0.live || $0.backend.answeredLately } ?? false }
   }
@@ -197,7 +190,6 @@ public final class Store {
     Task { await refresh() }
     eventsTask = Task { await runEvents() }
     outboxTask = Task { await runOutbox() }
-    // feature: chats.folders.tidy.background
     tidyPollTask = Task { await runTidyPoll() }
     reviveTask = Task { await runRevive() }
   }
@@ -214,7 +206,6 @@ public final class Store {
     await chatsFreshness.refresh { try await refreshChats() }
     // The server found away just now: the folders as kept, not a second wait (GatewayClient.awayNow).
     if let v = try? await CacheRead.$mode.withValue(.fallBack, operation: { try await backend.folders() }) { apply(.folders(v)) }
-    // feature: chats.folders.tidy
     // Not a second wait when the server was found away just now: the kept view stays (tidy.json) until it answers.
     if (backend as? GatewayClient)?.awayNow == nil { await loadTidy(); await loadOrganiser() }
   }
@@ -239,7 +230,6 @@ public final class Store {
       localNew.subtract(listed)
       place(list.map { heldFromServer($0, actions.applied(to: withPendingPin($0))) })
       // The organiser's job has ended: this list settles its hold.
-      // feature: chats.folders.suggestions
       if archiveHold.isSettling { releaseHold(archiveHold.settled()) } else { releaseHoldIfConfirmed() }
       lastConfirmed = Date()
       if lastError != archiveHoldNotice { lastError = nil } // the organiser's "couldn't be archived" stays until read
@@ -277,8 +267,6 @@ public final class Store {
   /// New chats made on this Mac that the server does not list yet (it lists a chat from its first message on).
   @ObservationIgnored var localNew: Set<Int64> = []
 
-  // feature: chat.stream
-  // feature: offline.cache
   @ObservationIgnored private var reviveTask: Task<Void, Never>?
 
   /// The chat list said offline (or not updated) while the server answers again: asked for again at once, then less
@@ -307,7 +295,6 @@ public final class Store {
       let connection = backend.liveConnection
       do {
         for try await ev in events {
-          // feature: local_mcp.relay
           // This Mac's local tools hear their calls at once (not after a catch-up).
           switch ev {
           case .mcpHello, .mcpCall, .mcpCancel: onLocalTools?(ev, self, connection); continue
@@ -319,7 +306,6 @@ public final class Store {
       } catch {}
       live = false
       onLocalTools?(.status(connected: false), self, connection)
-      // feature: offline.cache
       // Not back within a few seconds: the chats say they are as of the moment it dropped.
       let dropped = Date()
       Task { [weak self] in
@@ -355,11 +341,9 @@ public final class Store {
     // Pins and stars made while offline first, so the lists fetched next already have them; then the other changes.
     await sendPendingChanges()
     await flushActions()
-    // feature: chats.sync.drafts
     // Drafts changed while offline too (the `drafts` snapshot that follows `hello` merges the rest).
     await sendPendingDrafts()
     await refresh()
-    // feature: chats.sync.pins_favourites
     await loadFavourites()
     await loadBackground()
     // The open chat's newest messages again: one can change after a newer one exists (files added to an earlier reply).
@@ -605,7 +589,6 @@ public final class Store {
   /// the chat they opened, unsent: the owner adds his words and sends (owner: share files into a new chat).
   public var incoming: [Int64: (files: [URL], text: String)] = [:]
 
-  // feature: share_in
   /// A new chat with [files] and [text] put in its composer. The files are copied first (ComposerFiles, off the main
   /// thread): a screenshot's thumbnail or another app's temporary file can be gone by the time he presses Send.
   public func shareIntoNewChat(files: [URL], text: String = "") async -> Chat? {
@@ -616,7 +599,6 @@ public final class Store {
     return c
   }
 
-  // feature: people.person
   /// A person page's "Chat About This Person": a chat that has read their meetings (the same meetings twice give the
   /// same chat), or a new chat when there are none. The chat's id; nil when none could be started.
   public func chatAbout(personId: String, meetings: [String]) async throws -> Int64? {
@@ -626,7 +608,6 @@ public final class Store {
     return c.id
   }
 
-  // feature: chats.new
   /// [folderId]: started from that folder's list: the chat goes into it, and the server matches its first message
   /// against the folder's recent chats (feature: chats.tidy.hint).
   public func newChat(folderId: Int64? = nil) async -> Chat? {
@@ -835,7 +816,6 @@ public final class Store {
       said = MentionText.moved(said, note: note, into: trimmed)
       comments[chatId] = nil; saveComments()
     }
-    // feature: chats.sync.drafts
     // The gateway clears the chat's draft as of this send (draftAt) on every device. A text sent empties the draft here
     // too (whoever sent it), so the words just sent are never offered back as a newer draft; a voice note or files alone
     // leave the typed text. What the composer holds after it follows after the typing pause.
@@ -934,7 +914,6 @@ public final class Store {
   /// Every file a composer's draft holds.
   private func draftPaths() -> Set<String> { Set(drafts.all.values.flatMap { $0.files.map(\.path) }) }
 
-  // feature: chat.attach
   /// He took [file] out of a composer: its copy goes, unless a send or another draft still has it.
   public func releaseComposerFile(_ file: URL) {
     guard !outboxPaths().contains(file.path) else { return }
@@ -1033,7 +1012,6 @@ public final class Store {
     return c
   }
 
-  // feature: chats.merge
   /// "Chat about these": one new chat that knows the chosen chats. The same choice twice gives the same chat.
   public func merge(_ chatIds: [Int64]) async -> Chat? {
     let key = "merge-" + chatIds.sorted().map(String.init).joined(separator: "-")
@@ -1044,7 +1022,6 @@ public final class Store {
     } catch { lastError = PlainReason.of(error); return nil }
   }
 
-  // feature: chat.edit_last
   /// ↑ in an empty composer: the owner's last message back into the composer. One still waiting in this Mac's
   /// outbox (not yet with the server, or failed) is taken back for real; one the server has is copied (the gateway
   /// has no editing, so the corrected text goes as a new message).
@@ -1089,8 +1066,6 @@ public final class Store {
   }
 }
 
-// feature: files
-// feature: files.sort_search
 /// Files: every file in the owner's chats, or one chat's. All of them are loaded (a few hundred), then searched,
 /// filtered, sorted and grouped on this Mac (FilesQuery), so each change answers at once; the server's search adds
 /// typo, layout and spelling matches and the files' text while he types.
@@ -1240,7 +1215,6 @@ public enum Mime {
   }
 }
 
-// feature: offline.cache
 /// When the chat list that could not update is asked for again: at once once the server answers, then after 5, 10, 20,
 /// 40 and at most 60 s while it still fails (a server that answers everything but the list is not asked every second).
 struct ChatsRevive: Equatable {

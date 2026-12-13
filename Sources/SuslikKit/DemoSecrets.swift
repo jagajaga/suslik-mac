@@ -3,7 +3,6 @@ import CryptoKit
 import Foundation
 import ImageIO
 
-// feature: secrets.keys
 /// The demo's Settings ▸ Secrets: the gateway's `/api/v1/secrets` routes in memory, checking changes the way the
 /// gateway does (a real P-256 signature over the payload, this device, 5 minutes, one nonce, a set-up key) so that
 /// `--demo` and the tests meet the same refusals as the live server. Values are never kept: a set key keeps its last 4.
@@ -71,7 +70,6 @@ public struct DemoSecrets: @unchecked Sendable {
       Key(key: "TG_API_ID", description: "MODULE telegram — your own Telegram application, for the backup (my.telegram.org → API development tools).", set: false),
       Key(key: "WHATSAPP_DECRYPTION_KEY", description: "MODULE whatsapp — the 64-character key that unlocks your WhatsApp end-to-end encrypted backup (WhatsApp ▸ Settings ▸ Chats ▸ Chat backup ▸ End-to-end encrypted backup ▸ “Use 64-digit encryption key instead”).",
           set: false, hint: ConnectFormat.whatsAppKeyHint, pattern: ConnectFormat.whatsAppKeyPattern),
-      // feature: connect.whatsapp
       // Each further WhatsApp phone's own backup key (DemoConnections' phones), by its number's last four digits.
       Key(key: "WHATSAPP_DECRYPTION_KEY_447700900456", label: "WhatsApp backup key (+0456)",
           description: "MODULE whatsapp — the 64-character key that unlocks the backup of your WhatsApp number ending in 0456.", set: true, last4: "3307",

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: memory.sources
 /// A source's memory state (MemorySource.FeedState: GET /api/v1/memory/sources `state`, else its one fallback), as
 /// every screen reads it: on, feed, count and unit, freshness, schedule. (CONTRIBUTING.md "UI truth";
 /// OneSourceGuardTests.)

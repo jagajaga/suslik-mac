@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: graphs.circles.zoom
 /// Semantic zoom of the circles (owner: "show lines, make it more interactive and if I zoom in show more
 /// people"; Android `sus/GraphReveal.java`). The server sends every
 /// member of his circles with a reveal rank. The fitted picture shows the first [base] of them (each circle's two leads
@@ -44,7 +43,6 @@ public enum GraphReveal {
     Set(revealAt.filter { $0.value <= zoom * 1.0001 }.keys).union(forced.filter { revealAt[$0] != nil })
   }
 
-  // feature: graphs.circles.lines
   /// Lines each person keeps at [zoom]: 2 fitted, 3 once zoomed, 4 from 3× (all of them made a close-up a hairball).
   public static func linesPerPerson(_ zoom: Double) -> Int { zoom < 1.6 ? 2 : zoom < 3 ? 3 : 4 }
 

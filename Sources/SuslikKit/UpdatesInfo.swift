@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: updates
 /// Settings ▸ Updates: what the server runs, the newest release, what each release brought, and the apps' newest
 /// builds (GET /api/v1/updates, owner only). A server older than the call answers 404: `UpdatesInfo.read` gives nil and
 /// the page says the server doesn't report updates yet, still showing the app's own version. A `server` of null (a
@@ -17,7 +16,6 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
     self.server = server; self.apps = apps; self.devices = devices; self.channel = channel
   }
 
-  // feature: updates
   /// The server's update channel (`channel`; PUT /api/v1/updates/channel): stable takes the tested releases, upstream
   /// every new build as soon as it is published. The apps follow their server (it builds their update feed).
   public enum Channel: String, Codable, Sendable, CaseIterable, Identifiable {
@@ -184,7 +182,6 @@ public struct UpdatesInfo: Codable, Equatable, Sendable {
     }
   }
 
-  // feature: updates
   /// The install's local code changes (`server.local`): the declared list, in patch order, applied again on every
   /// update; the update a change holds back (`waiting`); and whether the code was changed outside the list (`drift`).
   public struct Local: Codable, Equatable, Sendable {
@@ -501,7 +498,6 @@ public extension UpdatesInfo {
             "Read answers aloud in the voice you choose"],
       fixed: ["Long tables in answers scroll instead of being cut off"])
 
-    // feature: updates
     /// The demo install's own changes: one live, one the release has taken in, and one that holds v1.3.0 back.
     public static let local = Local(
       changes: [

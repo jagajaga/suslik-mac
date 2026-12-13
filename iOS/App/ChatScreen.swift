@@ -92,6 +92,7 @@ struct ChatScreen: View {
       }
     }
     .task(id: chatId) {
+      // feature: chats.sync.drafts
       text = store.drafts[chatId]?.text ?? ""
       let lastRead = chat?.lastReadId ?? 0
       let unread = (chat?.unreadCount ?? 0) > 0
@@ -127,6 +128,7 @@ struct ChatScreen: View {
       Menu {
         Button { choosingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
         Button { choosingFiles = true } label: { Label("Files", systemImage: "folder") }
+        // feature: chat.paste
         // A picture or file copied in another app: into the composer, sent with the text as one message.
         if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
           Button { files += Self.pasted() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
@@ -387,6 +389,7 @@ struct MessageRow: View {
   }
 }
 
+// feature: chat.thinking
 // iOS only: the bot at work under the last message (the Mac shows its steps in its AppKit list).
 struct ThinkingRow: View {
   let activity: Activity?
@@ -537,6 +540,7 @@ struct OneBubble: View {
   }
 }
 
+// feature: chat.images
 // iOS only: one picture in a message, whole (never cropped), from the shared FileCache.
 struct PictureTile: View {
   let attachment: Attachment

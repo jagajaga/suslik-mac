@@ -150,6 +150,7 @@ struct InboxDetail: View {
           }
         }
         if !item.body.isEmpty { MarkdownView(text: item.body) }
+        // feature: inbox.open
         // On a second row where they do not fit side by side: never cut ("Open Me…", "Remind in 10…" at 900 wide,
         // Looks run 43961059552, 25-inbox).
         FlowRow(spacing: 8) {
@@ -163,6 +164,7 @@ struct InboxDetail: View {
         .disabled(busy)
         .controlSize(.large)
         Divider()
+        // feature: inbox.reply
         VStack(alignment: .leading, spacing: 6) {
           Text("Reply").font(.headline)
           HStack(alignment: .bottom, spacing: 8) {

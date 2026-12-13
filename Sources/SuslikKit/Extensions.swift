@@ -2,7 +2,6 @@
 import Foundation
 import Synchronization
 
-// feature: connect.list
 /// The one extension standard's model (docs/API.md "Extensions", jagajaga/suslik; spec §6 and §7): every service is an
 /// extension, drawn by one row and one sheet chosen by its kinds (the sign-in kind, facets, state, run role), never by
 /// its id. GET /api/v1/connect adds `extensions[]`, `accounts[]`, `destinations[]` and `backup`; an older server sends

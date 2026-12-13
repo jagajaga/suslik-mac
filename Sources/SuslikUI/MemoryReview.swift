@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: memory.page
+// feature: memory.page, memory.review
 /// One kind of data problem to answer (Memory ▸ Needs you ▸ a row): its problems, the answers he gave, the ones waiting
 /// for the server. An answer takes its card away at once and is queued (kept in the defaults, sent again while there is
 /// no network or no server); a refused one brings its card back with the server's reason. Mac and iPhone share it.

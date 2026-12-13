@@ -2,7 +2,6 @@
 import CoreAudioTypes
 import Foundation
 
-// feature: live.session
 /// The call's sound as the tap's aggregate device hands it over, made into one channel for the recognizers.
 ///
 /// The aggregate's input can hold more than the tap: a 16" MacBook Pro's speakers bring a 6-channel 44.1 kHz stream of

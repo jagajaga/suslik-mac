@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: live.session
 /// The demo's live assistant: a scripted gateway behind the real LiveClient (start, acks, streamed answers, the end
 /// with the gateway's rule that under 20 words make no meeting) and a scripted in-person meeting to transcribe. Nothing
 /// leaves the device and no microphone is used: the demo works without a server, and the captures show a transcript.

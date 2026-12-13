@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: search.universal
 /// Keyboard layouts as key positions: what each key types in each layout, so a word typed with the wrong layout on
 /// ("ghbdtn" for "привет") can be read back in the layout the user meant. The demo's search reads through them.
 /// The layouts are the OS's own (US, Russian, German), read once from its layout data by scripts/keyboard-layouts.swift

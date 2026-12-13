@@ -2,7 +2,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// feature: local_mcp.relay
 /// A call from the bot, as the gateway forwards it on the live socket (`mcp.call`).
 public struct LocalToolCall: Hashable, Sendable {
   public var callId: String
@@ -25,7 +24,6 @@ public struct LocalToolCall: Hashable, Sendable {
   }
 }
 
-// feature: local_mcp.activity
 /// What ran, under the bot's reply (the gateway's `localTools` on a message).
 public struct LocalToolRun: Codable, Hashable, Sendable {
   public var server: String
@@ -48,7 +46,6 @@ public struct LocalToolRun: Codable, Hashable, Sendable {
   }
 }
 
-// feature: local_mcp.activity
 /// Every call, one JSON line each, in the calling account's log (Application Support/Suslik/LocalTools/Accounts/
 /// <hash>/calls.jsonl, its folder his only): when, which chat, which tool, a short summary of its arguments and of the
 /// answer, how long, ok or not. Never the whole answer or a picture. Kept under 5 MB (the older half moves to
@@ -102,7 +99,6 @@ public struct CallLog: Sendable {
   }
 }
 
-// feature: local_mcp.relay
 /// The host and the gateway, over the app's live socket: the tools on offer are announced (on every connect and
 /// change), the bot's calls run here and their answers go back with a one-line summary for the chat card. A call, its
 /// cancel and its answer belong to the connection the call came on. Pictures are made smaller first (the socket takes

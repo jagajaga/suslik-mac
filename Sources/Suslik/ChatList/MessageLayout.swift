@@ -95,6 +95,7 @@ final class TextLayout: @unchecked Sendable {
     if spec.fromBot {
       var loaded: [String: NSImage] = [:]
       for id in spec.loaded { loaded[id] = images[id] }
+      // feature: chat.skill_notices
       return MessageDocument.build(text: SkillNotice.linkify(spec.text, dateSec: spec.date), images: spec.images, loaded: loaded,
                                    color: .labelColor, width: width, scale: spec.scale)
     }

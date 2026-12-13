@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 
-// feature: connect.list
 /// The demo's extensions (docs/API.md "Extensions"): GET /api/v1/connect's `extensions[]` built from the catalogue
 /// this app ships (Resources/connect/catalog.json), and the /api/v1/connect/ext/:id routes, answered by one state
 /// machine per sign-in kind (`SignIn.Kind`), never by id, as the Android app's demo does:

@@ -1,7 +1,5 @@
 import Foundation
 
-// feature: setup.local_mac
-
 public enum VMState: Sendable, Equatable { case missing, stopped, running }
 
 /// Suslik's Linux VM: one Colima profile, driven through the pinned `colima` the app installed.

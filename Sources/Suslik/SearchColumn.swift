@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import SuslikKit
 
-// feature: search.universal
+// feature: search.universal, chats.search
 /// The toolbar field's results in the middle column, as Mail and Notes search: live as he types, the chats here whose
 /// titles match first (at once), then what the server finds everywhere, grouped. ↓ (or ⏎) from the field goes down into
 /// them, ↑ ↓ move, ⏎ opens, esc clears; the detail column shows the row picked (FindPreview). The list, its rows and

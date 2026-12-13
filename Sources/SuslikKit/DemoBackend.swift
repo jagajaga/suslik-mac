@@ -4,7 +4,6 @@ import Synchronization
 import ImageIO
 import UniformTypeIdentifiers
 
-// feature: auth.sign_in
 /// An in-process stand-in for the gateway (`--demo` launches, screenshots, UI tests): a few chats and folders,
 /// replies that stream word by word with thinking steps, like the Android app's FakeBackend.
 public actor DemoBackend: Backend {
@@ -266,14 +265,12 @@ public actor DemoBackend: Backend {
                      result: BackgroundResult(summary: "Checked all 18 pages: three numbers are out of date and the contacts page misses Jan.",
                                               files: [BackgroundFile(name: "October notes summary.md")])),
     ]
-    // feature: chats.folders.tidy
     if tidy {
       let seeded = DemoTidy.seed(now: t)
       chatList += seeded.chats
       for (id, list) in seeded.messages { msgs[id] = list }
       folderList += seeded.folders
       tidyDemo = seeded.state
-      // feature: chats.folders.tidy.background
       // Combines take a few seconds a step in the apps' demo; in tests the steps follow one another at once.
       tidyDemo.pace = wordDelay > 0 ? 1 : 0
     }
@@ -644,7 +641,6 @@ public actor DemoBackend: Backend {
     try await setFavourite(chatId: chatId, messageId: messageId, on: on, at: Int64(Date().timeIntervalSince1970 * 1000))
   }
 
-  // feature: chats.sync.pins_favourites
   /// As the gateway: the newest change of a star wins; every device hears `message` and `favourite`.
   public func setFavourite(chatId: Int64, messageId: Int64, on: Bool, at: Int64) async throws -> Message {
     if unreachable { throw GatewayError(status: 0, message: "The server cannot be reached") }
@@ -684,7 +680,6 @@ public actor DemoBackend: Backend {
     return order
   }
 
-  // feature: chats.sync.drafts
   public func drafts() async throws -> [RemoteDraft] {
     if unreachable { throw GatewayError(status: 0, message: "The server cannot be reached") }
     return draftList.values.sorted { $0.updatedAt > $1.updatedAt }
@@ -839,7 +834,6 @@ public actor DemoBackend: Backend {
     if offline { c.finish(throwing: GatewayError(status: 0, message: "The server cannot be reached")); return }
     listeners[id] = c
     c.yield(.hello(connected: true))
-    // feature: chats.sync.drafts
     c.yield(.drafts(draftList.values.sorted { $0.updatedAt > $1.updatedAt }))
     // A turn that finished before the app connected: its steps stay above the reply ("Thought for 14 s ›").
     for a in DemoBackend.finishedTurns(now: Date().timeIntervalSince1970) { c.yield(.activity(a)) }

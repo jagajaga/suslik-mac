@@ -77,7 +77,6 @@ public struct MarkdownTable: Hashable, Sendable {
   }
 }
 
-// feature: chat.markdown
 public enum Markdown {
   public static func blocks(_ source: String) -> [MarkdownBlock] {
     var out: [MarkdownBlock] = []

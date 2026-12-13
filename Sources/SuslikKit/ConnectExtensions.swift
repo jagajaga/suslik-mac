@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 
-// feature: connect.extensions
 /// What one extension's row and sheet show (spec §7; docs/API.md "Extensions", jagajaga/suslik), decided from the
 /// `Extension` model alone, per kind and never per service: the sheet's sections in their one order, each only when the
 /// model has it; one sign-in block per way, with the state of each (a 501 not_enabled from the server is that block's

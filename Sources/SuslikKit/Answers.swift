@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chat.sources
 /// A source the bot read for a reply: one of its suslik:// links to a meeting, a mail (inbox), a note or a person
 /// (Android SusSources), or a document in the assistant's workspace. Shown as chips under the reply and counted in its action row.
 public struct SourceLink: Hashable, Sendable, Identifiable {
@@ -119,7 +118,6 @@ public struct FinishedRun: Codable, Hashable, Sendable {
   public var stepsCount: String { String(localized: "\(steps.count) steps") }
 }
 
-// feature: chat.thinking
 /// Finished runs on disk (Application Support/Suslik/thinking-steps.json), the newest [keep].
 public final class FinishedRuns: @unchecked Sendable {
   public static let keep = 300

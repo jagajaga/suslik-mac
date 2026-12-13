@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chats.folders.suggestions
 /// The demo's chat organiser (the gateway's src/organiser.js, in memory): a first run's preview of three of the demo's
 /// chats with the server's kind of reasons, the archived Book club with its reason, approve (minus the unticked, which
 /// become Keep visible), a note with Undo for the run, and Keep visible. The wording is the server's.
@@ -62,7 +61,6 @@ public struct DemoOrganiser {
     OrganiserLevel(id: "aggressive", title: "Aggressive", detail: "Feeds after 2 days unopened, one-offs after 5 days, fading chats soon"),
   ]
 
-  // feature: chats.tidy_now
   /// What a Tidy at [level] offers of the demo's chats (the gateway's planRules, in a few lines): at Gentle the clearly
   /// done ones; from Normal also a chat gone quiet for its rhythm and one he keeps to look things up in (a Tidy he asks
   /// for may offer it, marked Reference). Never an archived chat, one kept visible or one the folder demo offers a folder
@@ -230,7 +228,6 @@ extension DemoBackend {
     return v
   }
 
-  // feature: chats.tidy_now
   /// As the gateway's POST /organiser/tidy: a fresh preview at his level (nil: nothing to tidy); nothing archived yet.
   /// Takes a moment, as the server does, so the sheet's "Looking…" shows.
   public func tidyOrganiser() async throws -> OrganiserView {
@@ -275,7 +272,6 @@ extension DemoBackend {
     }
   }
 
-  // feature: chats.auto_archive_level
   /// As the gateway's PUT /organiser/level: 400 for a level it does not know.
   public func setOrganiserLevel(_ level: String) async throws -> OrganiserView {
     organiserLevelSets.append(level)

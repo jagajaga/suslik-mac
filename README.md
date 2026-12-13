@@ -178,30 +178,169 @@ SUSLIK_TOKEN_FILE=~/.suslik-owner-token swift run SuslikCheck --readonly   # own
 
 ## Same features as the Android app
 
-**A feature lands on every app (Android, Mac, iPhone), or the registry says why not.** The registry is `suslik/features.yml` in
-jagajaga/suslik, next to the server (not public yet; rules: its `suslik/docs/FEATURES.md`); this repo keeps a copy
-(`features.yml`, `scripts/features.py`) so CI and outside contributors work without it.
+**Every app (Android, Mac, iPhone) has every feature.** Only two things may differ: a feature that belongs to some
+apps on purpose (`platform_specific` in the registry, with the reason; listed below the gaps), and a gap that is being
+worked on, with its open issue. The registry is `suslik/features.yml` in jagajaga/suslik, next to the server (rules:
+its `suslik/docs/FEATURES.md`); this repo keeps a copy (`features.yml`, `scripts/features.py`) that CI holds to
+jagajaga/suslik's `main`. The rules for a change are in [CONTRIBUTING.md](CONTRIBUTING.md#every-app-has-every-feature);
+`scripts/check-features.sh` is the check and `scripts/parity-report` prints the gaps.
 
-- Mark the code that implements a feature with a comment `// feature: <id>` (the id from `features.yml`).
-- `scripts/check-features.sh` (CI) checks the Mac app (`Sources`) and the iPhone app (`iOS/App` plus the shared
-  `Sources/SuslikUI` and `Sources/SuslikKit`, where a marker serves either Apple app). It fails when a feature that is
-  done/partial on that app has no marker, a marker names an unknown id or one the registry does not list as
-  done/partial there, or a feature is `missing` on an app while another has it, without `<app>_deferred: <work item>`
-  or `<app>_by_design: <reason>`. Set `ios: done` only when the iPhone really shows it.
-- New or changed feature: update `suslik/features.yml` in jagajaga/suslik first, then `scripts/sync-features.sh` here
-  (`SUSLIK_SERVER_DIR=<jagajaga/suslik checkout>` to sync from a local branch), add the markers, commit both.
-- `scripts/parity-report` prints what each app lacks.
-
-Where this app stands (generated from `features.yml` by `scripts/docs_check.py --write`):
+Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/docs_check.py --write`):
 
 <!-- generated:features -->
-| Status on this app | Features |
-|---|---|
-| done | 130 |
-| partial | 4 |
-| missing | 2 |
+| App | done | partial | missing | not here on purpose |
+|---|---|---|---|---|
+| Mac | 161 | 3 | 17 | 2 |
+| iPhone | 64 | 24 | 81 | 14 |
 
-136 features in the registry. Missing here, present on the Android app: `live.companion`, `live.room`.
+**Mac: 20 gaps**, each with its issue:
+
+- `auth.passkey_sign_in` missing (jagajaga/suslik-mac#40)
+- `auth.passkeys.add` missing (jagajaga/suslik-mac#40)
+- `chats.folders.rebuild` missing (jagajaga/suslik-mac#38)
+- `chats.pins.reorder` missing (jagajaga/suslik-mac#38)
+- `live.companion` missing (jagajaga/suslik-mac#39)
+- `live.room` missing (jagajaga/suslik-mac#39)
+- `meetings.share_summary` missing (jagajaga/suslik-mac#38)
+- `meetings.speedtest` missing (jagajaga/suslik-mac#38)
+- `people.voices.match_speakers` missing (jagajaga/suslik-mac#37)
+- `people.voices.merge` missing (jagajaga/suslik-mac#37)
+- `people.voices.not_same` missing (jagajaga/suslik-mac#37)
+- `people.voices.person_name` missing (jagajaga/suslik-mac#37)
+- `people.voices.sample_move` missing (jagajaga/suslik-mac#37)
+- `people.voices.sample_not` missing (jagajaga/suslik-mac#37)
+- `people.voices.sample_split` missing (jagajaga/suslik-mac#37)
+- `people.voices.samples` missing (jagajaga/suslik-mac#37)
+- `people.voices.tap_speaker` missing (jagajaga/suslik-mac#37)
+- `chat.export` partial (jagajaga/suslik-mac#38)
+- `connect.extensions` partial (jagajaga/suslik-mac#40)
+- `people.voices.hear` partial (jagajaga/suslik-mac#37)
+
+**iPhone: 105 gaps**, each with its issue:
+
+- `app.badge` missing (jagajaga/suslik-mac#36)
+- `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
+- `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
+- `auth.passkeys` missing (jagajaga/suslik-mac#34)
+- `auth.passkeys.add` missing (jagajaga/suslik-mac#34)
+- `cache.offline` missing (jagajaga/suslik-mac#36)
+- `chat.answer_row` missing (jagajaga/suslik-mac#29)
+- `chat.comments.selection` missing (jagajaga/suslik-mac#28)
+- `chat.delete` missing (jagajaga/suslik-mac#29)
+- `chat.edit_last` missing (jagajaga/suslik-mac#28)
+- `chat.export` missing (jagajaga/suslik-mac#29)
+- `chat.find` missing (jagajaga/suslik-mac#29)
+- `chat.forward` missing (jagajaga/suslik-mac#29)
+- `chat.inspector` missing (jagajaga/suslik-mac#29)
+- `chat.meeting_context` missing (jagajaga/suslik-mac#29)
+- `chat.mentions` missing (jagajaga/suslik-mac#28)
+- `chat.outbox.delete_failed` missing (jagajaga/suslik-mac#29)
+- `chat.read_aloud` missing (jagajaga/suslik-mac#29)
+- `chat.reply` missing (jagajaga/suslik-mac#28)
+- `chat.selection.document` missing (jagajaga/suslik-mac#29)
+- `chat.skill_notices` missing (jagajaga/suslik-mac#29)
+- `chat.sources` missing (jagajaga/suslik-mac#29)
+- `chat.text_size` missing (jagajaga/suslik-mac#28)
+- `chat.voice` missing (jagajaga/suslik-mac#28)
+- `chat.widgets` missing (jagajaga/suslik-mac#29)
+- `chats.folders.manage` missing (jagajaga/suslik-mac#27)
+- `chats.folders.rebuild` missing (jagajaga/suslik-mac#27)
+- `chats.folders.similar` missing (jagajaga/suslik-mac#27)
+- `chats.folders.suggestions` missing (jagajaga/suslik-mac#27)
+- `chats.folders.suggestions.multiselect` missing (jagajaga/suslik-mac#27)
+- `chats.folders.suggestions.review` missing (jagajaga/suslik-mac#27)
+- `chats.merge` missing (jagajaga/suslik-mac#27)
+- `chats.multiselect` missing (jagajaga/suslik-mac#27)
+- `chats.pins.reorder` missing (jagajaga/suslik-mac#27)
+- `connect.setup` missing (jagajaga/suslik-mac#34)
+- `graphs.circles.lines` missing (jagajaga/suslik-mac#33)
+- `graphs.circles.names` missing (jagajaga/suslik-mac#33)
+- `graphs.circles.zoom` missing (jagajaga/suslik-mac#33)
+- `inbox.multiselect` missing (jagajaga/suslik-mac#30)
+- `inbox.open` missing (jagajaga/suslik-mac#30)
+- `inbox.reply` missing (jagajaga/suslik-mac#30)
+- `live.companion` missing (jagajaga/suslik-mac#35)
+- `live.control` missing (jagajaga/suslik-mac#35)
+- `meetings.discuss` missing (jagajaga/suslik-mac#31)
+- `meetings.export` missing (jagajaga/suslik-mac#31)
+- `meetings.map` missing (jagajaga/suslik-mac#31)
+- `meetings.notes` missing (jagajaga/suslik-mac#31)
+- `meetings.people` missing (jagajaga/suslik-mac#31)
+- `meetings.share_summary` missing (jagajaga/suslik-mac#31)
+- `meetings.speaker_change` missing (jagajaga/suslik-mac#32)
+- `meetings.speedtest` missing (jagajaga/suslik-mac#31)
+- `meetings.transcript` missing (jagajaga/suslik-mac#31)
+- `meetings.voice_naming_progress` missing (jagajaga/suslik-mac#32)
+- `memory.sources.settings` missing (jagajaga/suslik-mac#33)
+- `offline.cache` missing (jagajaga/suslik-mac#36)
+- `people.rename` missing (jagajaga/suslik-mac#33)
+- `people.voices.hear` missing (jagajaga/suslik-mac#32)
+- `people.voices.match_speakers` missing (jagajaga/suslik-mac#32)
+- `people.voices.merge` missing (jagajaga/suslik-mac#32)
+- `people.voices.name_speaker` missing (jagajaga/suslik-mac#32)
+- `people.voices.not_same` missing (jagajaga/suslik-mac#32)
+- `people.voices.not_speaker` missing (jagajaga/suslik-mac#32)
+- `people.voices.person_name` missing (jagajaga/suslik-mac#32)
+- `people.voices.sample_move` missing (jagajaga/suslik-mac#32)
+- `people.voices.sample_not` missing (jagajaga/suslik-mac#32)
+- `people.voices.sample_split` missing (jagajaga/suslik-mac#32)
+- `people.voices.samples` missing (jagajaga/suslik-mac#32)
+- `people.voices.similar` missing (jagajaga/suslik-mac#32)
+- `people.voices.skip` missing (jagajaga/suslik-mac#32)
+- `people.voices.tap_speaker` missing (jagajaga/suslik-mac#32)
+- `people.voices.to_name` missing (jagajaga/suslik-mac#32)
+- `people.voices.undo` missing (jagajaga/suslik-mac#32)
+- `search.universal` missing (jagajaga/suslik-mac#27)
+- `settings.appearance` missing (jagajaga/suslik-mac#34)
+- `settings.diagnostics` missing (jagajaga/suslik-mac#34)
+- `settings.notifications` missing (jagajaga/suslik-mac#34)
+- `settings.read_aloud` missing (jagajaga/suslik-mac#34)
+- `settings.storage` missing (jagajaga/suslik-mac#34)
+- `settings.telegram_mirror` missing (jagajaga/suslik-mac#34)
+- `share_in` missing (jagajaga/suslik-mac#36)
+- `skills` missing (jagajaga/suslik-mac#33)
+- `chat.background_work` partial (jagajaga/suslik-mac#29)
+- `chat.code` partial (jagajaga/suslik-mac#29)
+- `chat.drafts` partial (jagajaga/suslik-mac#28)
+- `chat.favourites` partial (jagajaga/suslik-mac#29)
+- `chat.files` partial (jagajaga/suslik-mac#29)
+- `chat.images` partial (jagajaga/suslik-mac#29)
+- `chat.message_actions` partial (jagajaga/suslik-mac#29)
+- `chat.paste` partial (jagajaga/suslik-mac#28)
+- `chat.selection.text` partial (jagajaga/suslik-mac#29)
+- `chat.tables` partial (jagajaga/suslik-mac#29)
+- `chat.thinking` partial (jagajaga/suslik-mac#29)
+- `chats.auto_rename` partial (jagajaga/suslik-mac#27)
+- `chats.folders.shortcuts` partial (jagajaga/suslik-mac#27)
+- `chats.picture` partial (jagajaga/suslik-mac#27)
+- `chats.search` partial (jagajaga/suslik-mac#27)
+- `chats.sync.drafts` partial (jagajaga/suslik-mac#28)
+- `connect.extensions` partial (jagajaga/suslik-mac#34)
+- `connect.google` partial (jagajaga/suslik-mac#34)
+- `deeplinks` partial (jagajaga/suslik-mac#36)
+- `files` partial (jagajaga/suslik-mac#36)
+- `files.sort_search` partial (jagajaga/suslik-mac#36)
+- `graphs` partial (jagajaga/suslik-mac#33)
+- `graphs.debug` partial (jagajaga/suslik-mac#33)
+- `settings` partial (jagajaga/suslik-mac#34)
+
+App-specific on purpose (not gaps):
+
+- `chat.newline_key` (not on Android or iPhone): A hardware keyboard's Shift-Return; a phone's on-screen Enter already makes a new line
+- `meetings.upload.settings` (not on Mac or iPhone): Android's own recorder app writes to a folder the app watches; the Mac and the iPhone upload a picked file
+- `updates.self` (not on iPhone): The App Store and TestFlight update the iPhone app
+- `quick_ask` (not on Android or iPhone): A global keyboard shortcut and a floating panel over every app are a desktop thing
+- `menu_bar` (not on Android or iPhone): The menu bar exists only on the Mac
+- `keyboard_shortcuts` (not on Android or iPhone): The Mac is used with a keyboard; the phones are touch first
+- `live.call_audio` (not on Android or iPhone): Android and iOS give no app another app's call sound; phones follow a Mac's call (live.companion) or listen to the room (live.room)
+- `live.panel` (not on Android or iPhone): A floating window over every app is a desktop thing; the phones show the live screen and live.control
+- `live.control` (not on Mac): The Mac starts and stops it from its menu bar (menu_bar, live.panel)
+- `live.diagnostics` (not on Android or iPhone): It reports the Mac's capture of a call's sound (live.call_audio), which the phones don't do
+- `local_mcp.host` (not on Android or iPhone): Local MCP servers and the browser they drive run on a desktop computer
+- `local_mcp.firefox` (not on Android or iPhone): Local MCP servers and the browser they drive run on a desktop computer
+- `local_mcp.relay` (not on Android or iPhone): Local MCP servers and the browser they drive run on a desktop computer
+- `local_mcp.activity` (not on Android or iPhone): Local MCP servers and the browser they drive run on a desktop computer
+- `setup.local_mac` (not on Android or iPhone): The Suslik server runs on a computer, not a phone
 <!-- /generated:features -->
 
 ## Docs follow the code

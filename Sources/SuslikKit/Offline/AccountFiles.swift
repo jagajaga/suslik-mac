@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: offline.cache
 /// The files an account keeps on this device, in one folder (ResponseCache.accountDir): gone when it signs out.
 public struct AccountFiles: Sendable {
   public let dir: URL

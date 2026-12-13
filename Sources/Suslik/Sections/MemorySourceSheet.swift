@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import SuslikKit
 import SuslikUI
 
-// feature: memory.sources
+// feature: memory.sources, memory.sources.settings
 /// Memory ▸ Data health ▸ a source: its setup, from GET /api/v1/memory/sources (docs/API.md "Memory sources"). Only what
 /// the source says it offers is drawn: why it is behind and the one fix; feeding it into memory, from when, its priority,
 /// Feed Now; its backup or sync, Back Up Now, its phones or accounts; what it includes (view only; Gmail's mail filter as

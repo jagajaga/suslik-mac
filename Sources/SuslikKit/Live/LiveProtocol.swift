@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: live.session
 // The live meeting assistant's frames on the gateway's /api/v1/live socket (gateway docs/API.md "Live meeting
 // assistant"). Text only, by construction: no frame the app sends has a Data, buffer or sample field, and
 // LiveNoAudioGuardTests fails the build if one appears. The gateway also refuses binary frames and sound-like fields.
@@ -113,7 +112,6 @@ public struct LiveSegment: Codable, Sendable, Hashable, Identifiable {
   }
 }
 
-// feature: live.quick
 /// The live panel's one-tap asks (like Fireflies' Live Assist). The gateway turns each into its own instruction for
 /// the bot; for catch-up it takes the last minute of the transcript by the segments' timestamps.
 public enum LiveQuickAction: String, CaseIterable, Sendable, Codable, Hashable {

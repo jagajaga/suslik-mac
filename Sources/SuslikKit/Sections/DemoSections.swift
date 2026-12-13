@@ -494,7 +494,6 @@ public actor DemoSections {
     if path == "api/v1/find" || path.hasPrefix("api/v1/find/") {
       return try await demo.findData(method, path.split(separator: "/").dropFirst(2).map(String.init), query: query, body: body)
     }
-    // feature: notes
     if method == "GET", path == "api/v1/notes/workspace/file" {
       let raw = query.first { $0.name == "path" }?.value ?? ""
       let p = DemoWorkspace.normalise(raw).path
@@ -579,7 +578,6 @@ public actor DemoSections {
       }
       switch p[1] {
       case "workspace":
-        // feature: notes
         let (_, path) = DemoWorkspace.normalise(q("path") ?? "")
         guard !path.isEmpty else { throw DemoWorkspace.badPath() }
         guard let d = DemoWorkspace.docs(now: now.timeIntervalSince1970)[path] else { throw DemoWorkspace.gone(path) }
@@ -633,13 +631,11 @@ public actor DemoSections {
     case ("GET", "graphs"):
       return try graphs.route(p, q: q, off: await demo.graphSourcesOff())
 
-    // feature: memory.page
     // A fact answered from the review of dates: gone from the issues.
     case ("POST", "graphs") where p.count == 4 && p[1] == "facts" && ["date", "remove", "fine"].contains(p[3]):
       graphs.factsDone.insert(p[2])
       return ["ok": true, "uuid": p[2], "action": p[3]]
 
-    // feature: graphs.circles.names
     case ("PUT", "graphs") where p.count == 4 && p[1] == "circles" && p[3] == "name":
       return try graphs.renameCircle(p[2], name: b["name"].str)
 
@@ -715,12 +711,10 @@ public actor DemoSections {
       guard let c = card(rest[1]) else { throw GatewayError(status: 404, message: "not found") }
       return c
     case ("POST", "people") where rest.count == 3 && (rest[2] == "same" || rest[2] == "different"):
-      // feature: graphs.debug
       guard let other = body["other"].str, other != rest[1] else { throw GatewayError(status: 400, message: "other required") }
       graphs.decide(rest[1], other: other, same: rest[2] == "same")
       return ["ok": true, "id": rest[1], "other": other]
     case ("POST", "people") where rest.count == 3 && rest[2] == "not-person" && graphs.knows(rest[1]):
-      // feature: graphs.debug
       graphs.notPeople.insert(rest[1])
       return ["id": rest[1], "name": graphs.name(rest[1]), "notPerson": body["what"].str ?? "junk"]
     case ("POST", "people") where rest.count == 3 && rest[2] == "rename" && card(rest[1]) == nil && graphs.knows(rest[1]):
@@ -762,7 +756,6 @@ public actor DemoSections {
 
   func duration(_ id: String) -> Double? { recs.first { $0.id == id }?.duration }
 
-  // feature: meetings.upload
   /// Meeting Sync's tus endpoint as the demo answers it: create (a file already sent is a duplicate), HEAD, PATCH at
   /// the right offset; the last byte makes a recording that is processing.
   func tus(_ method: String, _ path: String, headers: [String: String], body: Data?) -> UploadReply {
@@ -821,7 +814,6 @@ extension DemoBackend {
   public nonisolated func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     if path == "api/v1/secrets" || path.hasPrefix("api/v1/secrets/") { return try await secretsData(method, path, body: body) }
     if path == "api/v1/connect" || path.hasPrefix("api/v1/connect/") { return try await connectData(method, path, query: query, body: body) }
-    // feature: memory.sources
     if path == "api/v1/memory/sources" || path.hasPrefix("api/v1/memory/sources/") { return try await memorySourcesData(method, path, body: body) }
     let data = try await sections.handle(method, path, query: query, body: body, demo: self)
     return path == "api/v1/graphs/health" ? await healthWithCatalog(data) : data

@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: settings.backups
 // (Its own file, not the extension model's: these are the Backups page's kinds, not ones ExtensionSheet draws.)
 public extension Extensions {
   /// The Backups page's summary (docs/API.md `BackupSummary`): #74's backup proof (`problem`, `verified`, `vaultKey`)

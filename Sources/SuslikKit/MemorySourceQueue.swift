@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import Observation
 
-// feature: memory.sources
 // MARK: offline (the owner: "all apps must be fast and work offline with cache")
 //
 // Every change and action of a source's sheet is an item here: saved, then sent with an Idempotency-Key that stays the

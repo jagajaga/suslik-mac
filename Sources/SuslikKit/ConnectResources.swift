@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 
-// feature: connect.list
 /// The files this app ships for Connections (Resources/connect: the server's generated extension catalogue and its
 /// kinds, copied by scripts/sync-catalog.sh). Read from wherever the build put them, never through `Bundle.module`
 /// (whose accessor keeps the builder's path in the binary and stops the app when the bundle is missing):
