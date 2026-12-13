@@ -173,7 +173,7 @@ struct ChatScreen: View {
           }
         }
         // feature: chat.inspector
-        // The title opens what the chat is about (ChatInspectorSheet).
+        // The title opens what the chat is about (ChatInspectorPage).
         .contentShape(Rectangle())
         .onTapGesture { inspecting = true }
         .accessibilityAddTraits(.isButton)

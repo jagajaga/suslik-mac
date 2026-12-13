@@ -469,14 +469,14 @@ struct PersonVoiceSheetView: View {
           #endif
       }
     case .pick(let purpose):
-      VoicePickerSheet(model: model, purpose: purpose, name: name)
+      VoicePickerPage(model: model, purpose: purpose, name: name)
     }
   }
 }
 
 /// A voice to join this one with, tell apart from it, or move a sample to (Android's SusVoicePickerController): the
 /// ones that sound alike first, then you and everyone named; the pick is confirmed before anything changes.
-struct VoicePickerSheet: View {
+struct VoicePickerPage: View {
   let model: PersonVoiceModel
   let purpose: VoicePurpose
   let name: String

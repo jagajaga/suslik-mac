@@ -34,7 +34,7 @@ struct ChatViewers: ViewModifier {
           .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { shown = nil } } }
       }
     case .text(let m):
-      MessageTextSheet(message: m, backend: store.backend, selectAll: PhoneLaunch.current.screen == "reply-select")
+      MessageTextReader(message: m, backend: store.backend, selectAll: PhoneLaunch.current.screen == "reply-select")
     }
   }
 

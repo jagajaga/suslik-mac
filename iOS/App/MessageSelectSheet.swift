@@ -9,7 +9,7 @@ import SuslikUI
 // its AppKit text right in the chat): its pictures and every block (headings, lists, quotes, code, tables) in a single
 // UIKit text view, so a selection runs across all of them, with the iPhone's handles, a double tap for a word, the
 // system's Copy, Share and Select All over the selection, and the same three in the toolbar.
-struct MessageTextSheet: View {
+struct MessageTextReader: View {
   let message: Message
   let backend: Backend
   /// Everything selected as it opens (the capture).
@@ -76,7 +76,7 @@ struct MessageTextSheet: View {
   }
 }
 
-// iOS only: UIKit's read-only text view under a MessageTextSheet (SwiftUI's Text selection says nothing of what is
+// iOS only: UIKit's read-only text view under a MessageTextReader (SwiftUI's Text selection says nothing of what is
 // selected and cannot run across pictures); the Mac's is its own AppKit text view, MessageTextView.
 struct WholeMessageText: UIViewRepresentable {
   let document: NSAttributedString

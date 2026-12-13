@@ -122,6 +122,47 @@ struct ChatsScreen: View {
     Task { await store.reorderPins(order) }
   }
 
+  /// A chat's row in the list, with its swipe actions and menu (split out of `body`: one expression the type checker can
+  /// read in time).
+  @ViewBuilder private func listRow(_ chat: Chat) -> some View {
+    NavigationLink(value: chat.id) {
+      // feature: chat.background_work
+      // The row says when its chat works in the background (no live cards in the chat on the iPhone).
+      ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.isThinking(chat.id),
+              background: store.isWorkingInBackground(chat.id), draft: store.drafts[chat.id].flatMap { $0.isEmpty ? nil : $0 },
+              combining: store.combiningText(chat), reason: archived ? store.organiserReason(chat.id) : nil)
+    }
+    .swipeActions(edge: .leading) {
+      // feature: chats.actions
+      Button {
+        Task { await store.setUnread(chat.id, !(chat.unreadCount > 0 || chat.markedUnread)) }
+      } label: {
+        chat.unreadCount > 0 || chat.markedUnread ? Label("Read", systemImage: "envelope.open") : Label("Unread", systemImage: "envelope.badge")
+      }
+      .tint(.blue)
+    }
+    .contextMenu { menu(chat) }
+    .swipeActions(edge: .trailing) {
+      Button { Task { await store.setArchived(chat.id, !archived) } } label: {
+        archived ? Label("Unarchive", systemImage: "tray.and.arrow.up") : Label("Archive", systemImage: "archivebox")
+      }
+      .tint(.gray)
+      Button { Task { await store.setPinned(chat.id, !chat.pinned) } } label: {
+        chat.pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+      }
+      .tint(.orange)
+    }
+    // feature: chats.pins.reorder
+    // In Select mode a pinned chat has its handle: dragged among the pinned ones, the order is every device's.
+    .moveDisabled(!chat.pinned)
+  }
+
+  /// Moving rows: the pinned chats in Select mode, in the whole list (no search, not the archive); else none.
+  private var pinMove: ((IndexSet, Int) -> Void)? {
+    guard selecting, !archived, query.isEmpty else { return nil }
+    return { from, to in movePins(from, to) }
+  }
+
   /// The chats ticked, in the list's order.
   private var selection: ChatSelection { ChatSelection(shown.filter { chosen.contains($0.id) }) }
 
@@ -179,39 +220,8 @@ struct ChatsScreen: View {
           .listRowSeparator(.hidden)
           .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
       }
-      ForEach(shown) { chat in
-        NavigationLink(value: chat.id) {
-          // feature: chat.background_work
-          // The row says when its chat works in the background (no live cards in the chat on the iPhone).
-          ChatRow(chat: chat, typing: store.typing.contains(chat.id), thinking: store.isThinking(chat.id),
-                  background: store.isWorkingInBackground(chat.id), draft: store.drafts[chat.id].flatMap { $0.isEmpty ? nil : $0 },
-                  combining: store.combiningText(chat), reason: archived ? store.organiserReason(chat.id) : nil)
-        }
-        .swipeActions(edge: .leading) {
-          // feature: chats.actions
-          Button {
-            Task { await store.setUnread(chat.id, !(chat.unreadCount > 0 || chat.markedUnread)) }
-          } label: {
-            chat.unreadCount > 0 || chat.markedUnread ? Label("Read", systemImage: "envelope.open") : Label("Unread", systemImage: "envelope.badge")
-          }
-          .tint(.blue)
-        }
-        .contextMenu { menu(chat) }
-        .swipeActions(edge: .trailing) {
-          Button { Task { await store.setArchived(chat.id, !archived) } } label: {
-            archived ? Label("Unarchive", systemImage: "tray.and.arrow.up") : Label("Archive", systemImage: "archivebox")
-          }
-          .tint(.gray)
-          Button { Task { await store.setPinned(chat.id, !chat.pinned) } } label: {
-            chat.pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
-          }
-          .tint(.orange)
-        }
-        // feature: chats.pins.reorder
-        // In Select mode a pinned chat has its handle: dragged among the pinned ones, the order is every device's.
-        .moveDisabled(!chat.pinned)
-      }
-      .onMove(perform: selecting && !archived && query.isEmpty ? movePins : nil)
+      ForEach(shown) { chat in listRow(chat) }
+      .onMove(perform: pinMove)
       // feature: chats.search
       // Every message on the server with the words, under the chats whose titles or last messages have them: a tap opens
       // the chat at the message (Android's and the Mac's search find them too).

@@ -26,7 +26,7 @@ import Testing
     #expect(s.room, "a meeting in the room: nobody told apart")
     #expect(s.session?.app == "iPhone (in person)")
     #expect(s.lines.map(\.seq) == [1, 2])
-    #expect(s.words == 6)
+    #expect(s.words == 5, "Hello. + The pilot ships Friday.")
     let a = try #require(s.answers.first)
     #expect(a.id == "q1" && a.question == "When?" && a.state == "done" && a.text == "Friday [00:03]." && a.quotes.count == 1)
     #expect(abs(a.askedAt - 30) < 0.01, "asked 30 s into the meeting")

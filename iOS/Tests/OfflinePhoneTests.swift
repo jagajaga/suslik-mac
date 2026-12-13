@@ -6,7 +6,7 @@ import SuslikKit
 @testable import SuslikUI
 
 /// The demo's places behind a real GatewayClient (URLSession and the iPhone's ResponseCache), or no server at all.
-final class PhoneDemoServer: URLProtocol, @unchecked Sendable {
+nonisolated final class PhoneDemoServer: URLProtocol, @unchecked Sendable {
   private static let away = Mutex(false)
   static let demo = DemoBackend(wordDelay: 0)
   static func offline(_ on: Bool) { away.withLock { $0 = on } }

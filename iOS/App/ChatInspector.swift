@@ -7,7 +7,7 @@ import SuslikUI
 // shows one of these at a time; Android's chat info page opens from its header the same way): the meetings it is
 // about, the chats it was made from, the people its replies name, the skills it taught and its files. Each opens the
 // iPhone's own page for it (MeetingScreen, PersonScreen, SkillScreen, FilesScreen) inside the sheet.
-struct ChatInspectorSheet: View {
+struct ChatInspectorPage: View {
   let store: Store
   let chat: Chat
   /// Opens another chat (one this chat was made from); the sheet closes first.
@@ -133,7 +133,7 @@ struct ChatAboutSheets: ViewModifier {
     content
       .sheet(isPresented: $inspecting) {
         if let chat = store.chat(chatId) {
-          ChatInspectorSheet(store: store, chat: chat) { id in open(id) }
+          ChatInspectorPage(store: store, chat: chat) { id in open(id) }
         }
       }
       .task(id: chatId) { await demo() }
