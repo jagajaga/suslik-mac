@@ -197,6 +197,20 @@ public struct MeetingDetail: Hashable, Sendable {
     return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
   }
 
+  /// A speaker's talk time in this meeting: "Spoke 10:01 · 63%" (the People tab, the speaker picker).
+  public func talkLine(_ speaker: Int) -> String {
+    let total = max(1, talk.values.reduce(0, +))
+    let t = talk[speaker] ?? 0
+    return [String(localized: "Spoke \(MeetingDetail.clock(t))"), "\(Int((t / total * 100).rounded()))%"].joined(separator: " · ")
+  }
+
+  /// A speaker's row line (the People tabs): their talk time, and for one nobody named how sure the transcript's
+  /// guess is: "Spoke 0:10 · 22% · 82% sure".
+  public func speakerLine(_ s: Speaker) -> String {
+    guard s.unnamed, let c = s.guess?.confidence else { return talkLine(s.speaker) }
+    return talkLine(s.speaker) + " · " + String(localized: "\(Int((c * 100).rounded()))% sure")
+  }
+
   /// `zone`: the one a time without an offset is read in (tests pin it).
   public static func parse(_ data: Data, zone: TimeZone = .current) throws -> MeetingDetail {
     guard let o = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw GatewayError(status: 500, message: "Not a meeting") }

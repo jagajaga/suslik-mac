@@ -65,7 +65,7 @@ import SuslikUI
       "Sources/Suslik/Sections/GraphsModel.swift": 1,
       "Sources/Suslik/Sections/GraphsView.swift": 1,
       "Sources/Suslik/Sections/MapView.swift": 1,
-      "Sources/Suslik/Sections/MeetingsView.swift": 4,  // incl. Open Their Page on a speaker row
+      "Sources/Suslik/Sections/MeetingsView.swift": 5,  // Open Their Page on a speaker row, a speaker tapped in the transcript
       "Sources/Suslik/Sections/NamingUI.swift": 1,
       "Sources/Suslik/Sections/NotesView.swift": 4,
       "Sources/Suslik/Sections/PeopleView.swift": 4,

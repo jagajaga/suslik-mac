@@ -82,14 +82,14 @@ POST /api/v1/meetings/v1/people/:pid/not-person      # MemoryScreen.swift:174 ->
 POST /api/v1/meetings/v1/people/:pid/rename          # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 POST /api/v1/meetings/v1/people/:pid/same            # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186
-GET /api/v1/meetings/v1/recordings/:job_id/audio     # PlacesScreens.swift:386 SpeakerSample -> SectionsBackend.swift:82 recordingAudio
-GET /api/v1/meetings/v1/recordings/:job_id/detail    # PlacesScreens.swift:244, :298, PeopleScreen.swift:353; ChatScreen.swift:567 FileCache (transcript files)
-POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # PlacesScreens.swift:397 nameSpeaker (Change…) -> SectionsBackend.swift:94
+GET /api/v1/meetings/v1/recordings/:job_id/audio     # MeetingScreen.swift load -> SectionsBackend.recordingAudio (AudioSource URL for the shared AudioPlayer)
+GET /api/v1/meetings/v1/recordings/:job_id/detail    # MeetingScreen.swift load, PlacesScreens.swift:244, PeopleScreen.swift:353; ChatScreen.swift:567 FileCache (transcript files)
+POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # MeetingScreen.swift pick (Name…/Change…) -> SectionsBackend.nameSpeaker
 POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:89
 HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
 PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106
 GET /api/v1/meetings/v1/voices                       # PeopleScreen.swift:67 backend.people() -> SectionsBackend.swift:134
-GET /api/v1/meetings/v1/voices/tasks/:tid            # PlacesScreens.swift:397 nameSpeaker waits for the task -> SectionsBackend.swift:108
+GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108
 GET /api/v1/memory-import                            # MemoryScreen.swift:76 feed.follow, MemoryScreen.swift:80 feed.watch (MemoryImportView.swift:497, :526)
 GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529
 PUT /api/v1/memory-import/cap                        # MemoryScreen.swift:92, MemoryScreen.swift:145
