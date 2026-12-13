@@ -67,7 +67,7 @@ struct GraphThreadAxis: View {
       }
     }
     .frame(height: 22)
-    .background(Color(nsColor: GraphCanvasView.background).opacity(0.92))
+    .background(Color(nsColor: .textBackgroundColor).opacity(0.92))
   }
 
   static func month(_ iso: String) -> String {

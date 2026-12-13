@@ -499,6 +499,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The app's own links, wherever they are clicked or opened, go to DeepLinks (feature: deeplinks).
   @MainActor func applicationWillFinishLaunching(_ notification: Notification) {
     Platform.openOwnLink = { DeepLinks.open($0) }
+    // A graph's links (a tie's chat, a circle's meetings) go where the Graphs section always sent them.
+    GraphLinks.follow = { Sections.follow($0) }
     // feature: deeplinks, notify.actions
     // Before anything can end the launch early (the offer to move to Applications): a notification click that
     // started the app reaches it, and his typing and clicks in the window count from the first.

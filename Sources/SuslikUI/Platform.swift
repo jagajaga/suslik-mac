@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 import SuslikKit
 #if os(macOS)
 import AppKit
@@ -599,3 +600,101 @@ extension SignInBrowser: ASWebAuthenticationPresentationContextProviding {
   }
 }
 #endif
+
+// MARK: the graph canvas (GraphCanvas)
+
+/// The graph canvas's colours and fonts: the system's, resolved for the light or the dark look. The Mac's are the ones
+/// its AppKit canvas drew with (the text background, the control accent, AppKit's system font); the iPhone's their
+/// UIKit counterparts.
+@MainActor enum GraphPlatform {
+  static let slots: [PlatformColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPink, .systemPurple, .systemTeal, .systemYellow, .systemBrown]
+
+  private static var resolved: [String: CGColor] = [:]
+
+  /// [ink] as a colour in the look, sRGB.
+  static func color(_ ink: GraphInk, dark: Bool) -> CGColor {
+    let key = "\(ink)|\(dark)"
+    if let c = resolved[key] { return c }
+    let c: CGColor
+    switch ink {
+    case .mix(let a, let b, let f):
+      let x = rgba(color(a, dark: dark)), y = rgba(color(b, dark: dark))
+      let k = CGFloat(f)
+      c = CGColor(srgbRed: x[0] * (1 - k) + y[0] * k, green: x[1] * (1 - k) + y[1] * k, blue: x[2] * (1 - k) + y[2] * k, alpha: x[3] * (1 - k) + y[3] * k)
+    default:
+      c = resolve(base(ink), dark: dark)
+    }
+    if resolved.count > 400 { resolved = [:] }
+    resolved[key] = c
+    return c
+  }
+
+  private static func base(_ ink: GraphInk) -> PlatformColor {
+    switch ink {
+    case .slot(let i): return slots.indices.contains(i) ? slots[i] : .systemGray
+    #if os(macOS)
+    case .background: return .textBackgroundColor
+    case .label: return .labelColor
+    case .secondary: return .secondaryLabelColor
+    case .tertiary: return .tertiaryLabelColor
+    case .accent: return .controlAccentColor
+    case .link: return .linkColor
+    case .card: return .windowBackgroundColor
+    case .separator: return .separatorColor
+    #else
+    case .background: return .systemBackground
+    case .label: return .label
+    case .secondary: return .secondaryLabel
+    case .tertiary: return .tertiaryLabel
+    case .accent: return .tintColor
+    case .link: return .link
+    case .card: return .secondarySystemBackground
+    case .separator: return .separator
+    #endif
+    case .mix: return .systemGray
+    }
+  }
+
+  private static func resolve(_ c: PlatformColor, dark: Bool) -> CGColor {
+    #if os(macOS)
+    var out = c.cgColor
+    NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+      out = (c.usingColorSpace(.sRGB) ?? c).cgColor
+    }
+    return out
+    #else
+    return c.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).cgColor
+    #endif
+  }
+
+  private static func rgba(_ c: CGColor) -> [CGFloat] {
+    let s = c.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil) ?? c
+    let p = s.components ?? [0, 0, 0, 1]
+    return p.count >= 4 ? Array(p.prefix(4)) : p.count == 2 ? [p[0], p[0], p[0], p[1]] : [0, 0, 0, 1]
+  }
+}
+
+/// The canvas's fonts as CoreText fonts (measured and drawn off the same objects). Thread-safe: fonts are immutable.
+enum GraphFonts {
+  nonisolated(unsafe) static let label = make(11, semibold: false)
+  nonisolated(unsafe) static let strong = make(12, semibold: true)
+
+  static func font(_ f: GraphFont) -> CTFont {
+    switch f {
+    case .label, .caption: label
+    case .strong, .title: strong
+    }
+  }
+
+  private static func make(_ size: CGFloat, semibold: Bool) -> CTFont {
+    #if os(macOS)
+    return NSFont.systemFont(ofSize: size, weight: semibold ? .semibold : .regular) as CTFont
+    #else
+    let base = CTFontCreateUIFontForLanguage(.system, size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+    guard semibold else { return base }
+    let traits = [kCTFontTraitsAttribute as String: [kCTFontWeightTrait as String: UIFont.Weight.semibold.rawValue]] as CFDictionary
+    let d = CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(base), traits)
+    return CTFontCreateWithFontDescriptor(d, size, nil)
+    #endif
+  }
+}
