@@ -226,8 +226,9 @@ echo '{{"devices": {{"rt": [{{"name": "suslik-test-someagent", "udid": "{hand}"}
         sims = {}
         for u in (hand, ci):
             # launchd_sim <path of the device's bootstrap plist>, as ps shows a booted simulator's
-            p = subprocess.Popen(["bash", "-c", f'exec -a launchd_sim bash -c "sleep 300; :" /x/Devices/{u}/data/launchd.plist'])
-            self.procs.append(p)
+            p = subprocess.Popen(["bash", "-c", f'exec -a launchd_sim bash -c "sleep 300; :" /x/Devices/{u}/data/launchd.plist'],
+                                 start_new_session=True)
+            self.addCleanup(lambda p=p: subprocess.run(["kill", "-9", f"-{p.pid}"], capture_output=True))
             sims[u] = p
         end = time.monotonic() + 10
         while time.monotonic() < end and not all("Devices" in subprocess.run(["ps", "-o", "command=", "-p", str(p.pid)],

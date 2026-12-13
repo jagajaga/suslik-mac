@@ -119,7 +119,7 @@ def tickets(d: str) -> list[tuple[int, int, int, str]]:
     return sorted(out)
 
 
-def acquire(b: str, pool: str, prio: int, who: str) -> tuple[int, int]:
+def acquire(b: str, pool: str, prio: int, who: str, owner: int = 0) -> tuple[int, int]:
     """Waits at its place in the queue, then takes a free slot: (slot number, open fd holding its lock)."""
     d = pool_dir(b, pool)
     os.makedirs(os.path.join(d, "queue"), exist_ok=True)
@@ -140,7 +140,7 @@ def acquire(b: str, pool: str, prio: int, who: str) -> tuple[int, int]:
                         continue
                     waited = int(time.monotonic() - start)
                     with open(os.path.join(d, f"slot.{i}.holder"), "w") as f:
-                        f.write(f"{who}\n")
+                        f.write(f"{owner or os.getpid()} {who}\n")      # the pid it lives as long as
                     say(f"{pool} slot {i} of {n} (waited {waited} s)")
                     return i, fd
             if not said:
@@ -263,7 +263,7 @@ def take(pool: str, prio: int) -> int:
     give(pool, quiet=True)      # one this runner's last job left
     job = job_pid()
     i, fd = acquire(b, pool, prio, f"{os.environ.get('RUNNER_NAME', 'local')} {os.environ.get('GITHUB_JOB', '')} "
-                                   f"{os.environ.get('GITHUB_RUN_ID', '')}")
+                                   f"{os.environ.get('GITHUB_RUN_ID', '')}", job)
     d = pool_dir(b, pool)
     udid = sim_ready(d, i) if pool == "sim" else ""
     # The holder: this script again, holding the lock's fd, until `give` (SIGTERM) or the job's end.
@@ -359,7 +359,10 @@ def status() -> int:
                 fcntl.flock(fd, fcntl.LOCK_UN)
                 print(f"  slot {i}: free")
             except BlockingIOError:
-                who = open(path + ".holder").read().strip() if os.path.exists(path + ".holder") else ""
+                who = ""
+                if os.path.exists(path + ".holder"):
+                    pid, _, rest = open(path + ".holder").read().strip().partition(" ")
+                    who = rest if pid.isdigit() and alive(int(pid)) else ""    # else left by an earlier holder
                 print(f"  slot {i}: held by {who or 'a whole job (the job hook)'}")
             finally:
                 os.close(fd)
