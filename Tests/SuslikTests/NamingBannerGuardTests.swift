@@ -24,12 +24,13 @@ import Testing
               "\(name) builds its own naming strip: use NamingBanners")
     }
     let pages = Dictionary(all.map { ($0.name, $0.text) }, uniquingKeysWith: { a, b in a + b })
-    // The Mac's meeting and person pages, and the shared Voices to Name (feature: meetings.voice_naming_progress).
-    for page in ["MeetingsView.swift", "PeopleView.swift", "VoicesToName.swift"] {
+    // The Mac's meeting and person pages, the shared Voices to Name and the iPhone's meeting page
+    // (feature: meetings.voice_naming_progress).
+    for page in ["MeetingsView.swift", "PeopleView.swift", "VoicesToName.swift", "MeetingScreen.swift"] {
       #expect(pages[page]?.contains("NamingBanners(") == true, "\(page) shows no naming banner")
       #expect(pages[page]?.contains(".namingProgress(") == true, "\(page) cannot open the progress sheet")
     }
-    for page in ["MeetingsView.swift", "VoicesToName.swift"] {
+    for page in ["MeetingsView.swift", "VoicesToName.swift", "MeetingScreen.swift"] {
       #expect(pages[page]?.contains("NamingRowStatus(") == true, "\(page) shows no naming progress in its rows")
     }
   }

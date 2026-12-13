@@ -84,6 +84,11 @@ public extension SectionsBackend {
   /// AAC in MP4 (`?format=m4a`), which AVPlayer plays (its default, Ogg Opus, it cannot).
   func voiceSample(_ voice: String) async -> AudioSource? { await audioSource("/v1/voices/\(Self.seg(voice))/sample?format=m4a") }
 
+  /// "Match Speakers": Meeting Sync guesses again, now, who the unnamed speakers are from what was said (names used,
+  /// introductions); the guesses arrive in the detail (`guess`) while `matching` is true. How many it matched at once.
+  func matchSpeakers(_ id: String) async throws -> Int {
+    try await post("api/v1/meetings/v1/recordings/\(Self.seg(id))/speakers/match")["matches"].object.count
+  }
 
   /// "Ask Суслик" about these meetings: a new chat that has read them (the same choice twice gives the same chat).
   func discuss(recordingIds: [String], clientKey: String) async throws -> Chat {
