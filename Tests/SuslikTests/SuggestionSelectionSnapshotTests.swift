@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit
+@testable import SuslikUI
 
 /// `SUSLIK_SNAPSHOTS=DIR swift test --filter suggestionSelectionSnapshots`: the "N Suggestions Selected" panel, the
 /// list's rows and the drag preview drawn offscreen (ImageRenderer: no window server, so menus and glass are not as on

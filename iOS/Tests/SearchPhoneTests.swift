@@ -13,6 +13,7 @@ import SuslikKit
     let demo = DemoBackend(wordDelay: 0)
     let m = SearchPaletteModel(backend: demo, history: nil, presentation: .list)
     m.debounce = 1_000_000
+    m.recentsWhenEmpty = true
     m.query = "Marcus"
     await m.settleAll()
     let items = m.rows.compactMap(\.item)

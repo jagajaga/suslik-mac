@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit
+@testable import SuslikUI
 
 /// A suggestion's reason is readable in full (the owner: nothing cut off): in a narrow list column it wraps onto more
 /// lines and the row grows, rather than ending in "…". Measured with AppKit's own layout (NSHostingView.fittingSize).

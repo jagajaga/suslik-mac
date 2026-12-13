@@ -36,6 +36,7 @@ struct PhoneRoot: View {
     _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings
                  : screen.hasPrefix("search") ? .search : .chats)
     let finder = SearchPaletteModel(backend: store.backend, presentation: .list)
+    finder.recentsWhenEmpty = true
     finder.localChats = { [store] q in LocalChatFind.items(store.chats + store.archived, query: q) }
     // The captures' search: "search-<words>" typed in.
     if screen.hasPrefix("search-") { finder.query = String(screen.dropFirst("search-".count)).replacingOccurrences(of: "_", with: " ") }
