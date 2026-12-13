@@ -24,7 +24,7 @@ import Testing
               "\(name) builds its own naming strip: use NamingBanners")
     }
     let pages = Dictionary(all.map { ($0.name, $0.text) }, uniquingKeysWith: { a, b in a + b })
-    // The Mac's meeting and person pages, and the shared Voices to Name (feature: people.voices).
+    // The Mac's meeting and person pages, and the shared Voices to Name (feature: meetings.voice_naming_progress).
     for page in ["MeetingsView.swift", "PeopleView.swift", "VoicesToName.swift"] {
       #expect(pages[page]?.contains("NamingBanners(") == true, "\(page) shows no naming banner")
       #expect(pages[page]?.contains(".namingProgress(") == true, "\(page) cannot open the progress sheet")

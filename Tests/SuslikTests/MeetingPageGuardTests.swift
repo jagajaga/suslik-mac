@@ -38,7 +38,7 @@ import Testing
       #expect(!text.contains("struct TranscriptTab") && !text.contains("struct RecordingScreen") && !text.contains("enum SpeakerTalk") && !text.contains("struct SpeakerSample"), "\(file) keeps its own copy of a shared view")
       #expect(!text.contains("struct VoicesToName"), "\(file) keeps its own Voices to Name: use SuslikUI's")
     }
-    // feature: people.voices
+    // feature: people.voices.to_name
     #expect(apps.values.contains { $0.contains("VoicesToName(sections:") }, "the Mac's People shows no shared Voices to Name")
     #expect(apps["iOS/App/PeopleScreen.swift"]?.contains("VoicesToName(") == true, "the iPhone's People shows no shared Voices to Name")
   }
@@ -71,7 +71,7 @@ import Testing
   }
 
   /// Naming a voice of Voices to Name names it everywhere (`/v1/voices/<id>/name`), never one meeting's speaker.
-  /// feature: people.voices
+  // feature: people.voices.to_name
   @Test func aVoicesPickNamesTheVoice() {
     #expect(VoicesToName.request(voice: "v_7", choice: .person(id: "p_jan", name: "Jan Novak"))
               == .nameVoice(voice: "v_7", name: "Jan Novak", personId: "p_jan"))

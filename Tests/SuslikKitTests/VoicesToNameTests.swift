@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-/// Voices to Name on the Mac and the iPhone (feature: people.voices): a voice's sample made playable, and a voice as
+/// Voices to Name on the Mac and the iPhone: a voice's sample made playable, and a voice as
 /// the speaker picker's speaker.
 @Suite struct VoicesToNameTests {
   static func folder() throws -> URL {
@@ -11,7 +11,8 @@ import Testing
     return dir
   }
 
-  // MARK: voice samples (feature: people.voices)
+  // MARK: voice samples
+  // feature: people.voices.hear
 
   @Test func tellsTheSampleFormatByItsHeader() {
     #expect(VoiceClip.isOgg(Data("OggS\u{0}\u{2}".utf8)))

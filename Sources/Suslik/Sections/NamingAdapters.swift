@@ -21,7 +21,7 @@ extension View {
   }
 }
 
-// feature: people.voices
+// feature: people.voices.to_name
 extension VoicesToName {
   /// People ▸ Voices to Name on the Mac: the Sections' voices, activity and progress sheet.
   init(sections: Sections) {
