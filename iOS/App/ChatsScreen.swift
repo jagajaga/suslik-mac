@@ -27,6 +27,10 @@ struct ChatsScreen: View {
   /// The folder sheet (SuslikUI's FolderSheet: New Folder with a chat), and the Folders page (feature: chats.folders.manage).
   @State private var folderSheet: FolderSheetMode?
   @State private var editingFolders = false
+  /// Select mode (feature: chats.multiselect): the chats ticked, acted on together; Delete asks first.
+  @State private var selecting = PhoneLaunch.current.screen?.hasPrefix("chats-select") == true
+  @State private var chosen: Set<Int64> = []
+  @State private var deletingChosen: [Int64]?
 
   private var folder: Folder? { folderId.flatMap { id in store.folders.first { $0.id == id } } }
 
@@ -104,13 +108,17 @@ struct ChatsScreen: View {
         store.isKeptVisible(chat.id) ? Label("Stop Keeping Visible", systemImage: "eye.slash") : Label("Keep Visible", systemImage: "eye")
       }
     }
+    Button { chosen = [chat.id]; selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
     Divider()
     Button(role: .destructive) { deleting = chat } label: { Label("Delete…", systemImage: "trash") }
   }
 
+  /// The chats ticked, in the list's order.
+  private var selection: ChatSelection { ChatSelection(shown.filter { chosen.contains($0.id) }) }
+
   var body: some View {
     ScrollViewReader { proxy in
-    List {
+    List(selection: $chosen) {
       // feature: chats.organiser
       // The chat organiser above all the chats: its preview to review, then the last run's note with Undo.
       if !archived, query.isEmpty, folder == nil, let card = store.organiserCard {
@@ -187,6 +195,25 @@ struct ChatsScreen: View {
       }
     }
     .listStyle(.plain)
+    // feature: chats.multiselect
+    // Select: a tick on each row, the actions in the bottom bar (the Mac's menu of them, SuslikUI's ChatsActionButtons).
+    .environment(\.editMode, .constant(selecting ? .active : .inactive))
+    .onChange(of: selecting) { _, on in if !on { chosen = [] } }
+    .onReceive(NotificationCenter.default.publisher(for: .suslikChatsAction)) { n in
+      guard selecting, let a = n.object as? ChatsAction, !a.ids.isEmpty else { return }
+      act(a)
+    }
+    .confirmationDialog(deletingChosen.map { String(localized: "Delete \($0.count) chats?") } ?? "",
+                        isPresented: Binding(get: { deletingChosen != nil }, set: { if !$0 { deletingChosen = nil } }),
+                        titleVisibility: .visible, presenting: deletingChosen) { ids in
+      Button(String(localized: "Delete \(ids.count) Chats"), role: .destructive) {
+        selecting = false
+        Task { await ChatsAction(ids: ids, kind: .delete).perform(on: store) }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("The chats and their messages are deleted on all your devices. This cannot be undone.")
+    }
     // Rows scrolled under the bars are veiled, not read through their glass; the last one rests clear above the tab bar.
     .scrollEdgeEffectStyle(.hard, for: .all)
     .task {
@@ -252,6 +279,57 @@ struct ChatsScreen: View {
       Button("Delete", role: .destructive) { if let c = deleting { Task { await store.deleteChat(c.id) } }; deleting = nil }
     } message: { Text("It is deleted on every device.") }
     .toolbar {
+      if selecting { selectToolbar } else { listToolbar }
+    }
+    .navigationBarBackButtonHidden(selecting)
+    }
+    .refreshable { await store.refresh() }
+    .onChange(of: store.chats.isEmpty, initial: true) { _, empty in
+      if !empty { DispatchQueue.main.async { LaunchTiming.firstContent() } }
+    }
+  }
+
+  // feature: chats.multiselect, chats.merge
+  /// While selecting: Cancel and Select All at the top; New Chat About These and the other actions at the bottom.
+  @ToolbarContentBuilder private var selectToolbar: some ToolbarContent {
+    ToolbarItem(placement: .topBarLeading) { Button("Cancel") { selecting = false } }
+    ToolbarItem(placement: .principal) {
+      Text(chosen.isEmpty ? String(localized: "Select Chats") : String(localized: "\(chosen.count) Selected")).font(.headline)
+    }
+    ToolbarItem(placement: .topBarTrailing) {
+      Button(chosen.count == shown.count ? "Deselect All" : "Select All") {
+        chosen = chosen.count == shown.count ? [] : Set(shown.map(\.id))
+      }
+    }
+    ToolbarItemGroup(placement: .bottomBar) {
+      let sel = selection
+      let merge = ChatsActionItem.merge(sel)
+      Button { act(ChatsAction(ids: sel.ids, kind: .merge)) } label: { Label(merge.title, systemImage: merge.icon).labelStyle(.titleAndIcon) }
+        .disabled(!merge.enabled)
+        .accessibilityHint(merge.help ?? "")
+      Spacer()
+      Menu { ChatsActionButtons(store: store, selection: sel) } label: { Label("Actions", systemImage: "ellipsis.circle") }
+        .disabled(sel.count == 0)
+        .accessibilityIdentifier("chats-selection-menu")
+    }
+  }
+
+  /// One action on the chats ticked: as the Mac does them (ChatsAction.perform), then out of Select mode; a merge opens
+  /// the new chat, Delete asks first, New Folder opens its sheet with them.
+  private func act(_ a: ChatsAction) {
+    switch a.kind {
+    case .delete: deletingChosen = a.ids
+    case .newFolder: selecting = false; folderSheet = .new(chatIds: a.ids)
+    case .merge:
+      selecting = false
+      Task { if let c = await a.perform(on: store) { path = [c.id] } }
+    default:
+      selecting = false
+      Task { await a.perform(on: store) }
+    }
+  }
+
+  @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
       // feature: chats.folders, chats.folders.shortcuts
       // The title is the folder's; this menu picks another (a title menu shows no mark on a large title: nothing said
       // it could be tapped).
@@ -269,15 +347,18 @@ struct ChatsScreen: View {
         } label: { Image(systemName: "folder") }
           .accessibilityLabel("Folder")
       } }
-      // feature: chats.tidy_now
-      // The list's ⋯ menu: Tidy Chats Now, on a server with the organiser.
-      if !archived, store.organiser.enabled { ToolbarItem(placement: .topBarTrailing) {
+      // feature: chats.tidy_now, chats.multiselect
+      // The list's ⋯ menu: Select Chats, and Tidy Chats Now on a server with the organiser.
+      ToolbarItem(placement: .topBarTrailing) {
         Menu {
-          Button("Tidy Chats Now", systemImage: "archivebox") { store.tidyChatsNow() }
+          Button("Select Chats", systemImage: "checkmark.circle") { selecting = true }.disabled(shown.isEmpty)
+          if !archived, store.organiser.enabled {
+            Button("Tidy Chats Now", systemImage: "archivebox") { store.tidyChatsNow() }
+          }
         } label: { Image(systemName: "ellipsis.circle") }
           .accessibilityLabel("More")
           .accessibilityIdentifier("chat-list-menu")
-      } }
+      }
       if !archived { ToolbarItem(placement: .topBarTrailing) {
         // feature: chats.new
         // Started in a folder: the chat goes into it, and its first message is matched against the folder's recent chats
@@ -285,12 +366,6 @@ struct ChatsScreen: View {
         Button { Task { if let c = await store.newChat(folderId: folder?.id) { path = [c.id] } } } label: { Image(systemName: "square.and.pencil") }
           .accessibilityLabel("New Chat")
       } }
-    }
-    }
-    .refreshable { await store.refresh() }
-    .onChange(of: store.chats.isEmpty, initial: true) { _, empty in
-      if !empty { DispatchQueue.main.async { LaunchTiming.firstContent() } }
-    }
   }
 
   /// The captures' Tidy up screens (`-screen tidy…`, `-folder <id>`): the sheet open, then its buttons pressed as a
