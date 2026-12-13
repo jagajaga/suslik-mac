@@ -127,6 +127,13 @@ public actor DemoSections {
     ]
   }
 
+  /// What Match Speakers finds for an unnamed voice that has no guess yet (invented).
+  static var guesses: [String: [String: Any]] {
+    ["v_x": ["name": "Person C", "confidence": 0.74, "evidence": "Introduced as Person C at 00:04"]]
+  }
+  /// The recordings Match Speakers was asked for.
+  private var matched: Set<String> = []
+
   static let voiceNames: [String: String] = [
     "v_marcus": "Marcus Fairweather", "v_anna": "Anna Kovacs", "v_ravi": "Person A", "v_bea": "Person B",
   ]
@@ -181,6 +188,8 @@ public actor DemoSections {
       if !isNamed, v == "v_jan" {
         s["guess"] = ["name": "Jan Novak", "confidence": 0.82, "evidence": "Addressed as Jan at 00:21", "person_id": "p_jan"]
       }
+      // Asked to match again (Match Speakers): the transcript's guess for one that had none.
+      if !isNamed, matched.contains(r.id), s["guess"] == nil, let g = DemoSections.guesses[v] { s["guess"] = g }
       return s
     }
     o["audio"] = "/v1/recordings/\(r.id)/audio"
@@ -679,6 +688,13 @@ public actor DemoSections {
                            "person": DemoSections.orNull(body["person_id"].str ?? body["person"].str ?? body["into"].str),
                            "name": DemoSections.orNull(rest[2] == "name" ? name : nil)],
                    speaker: nil)
+    case ("POST", "recordings") where rest.count == 4 && rest[2] == "speakers" && rest[3] == "match":
+      // Meeting Sync's guesses from the transcript for the unnamed speakers that had none (the demo's Voice 9).
+      guard let r = recs.first(where: { $0.id == rest[1] }), r.status == "done" else { throw GatewayError(status: 404, message: "not found") }
+      matched.insert(r.id)
+      var found: [String: Any] = [:]
+      for (n, v) in r.speakers where v != "v_owner" && voiceName(v) == nil { if let g = DemoSections.guesses[v] { found[String(n)] = g } }
+      return ["matches": found]
     case ("GET", "recordings") where rest.count == 1:
       let person = q("person")
       let list = recs.filter { person == nil || $0.speakers.values.contains(person!) || (person == "p_marcus" && $0.speakers.values.contains("v_marcus")) }
