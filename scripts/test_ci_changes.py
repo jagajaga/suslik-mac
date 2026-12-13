@@ -41,8 +41,12 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan("README.md", "docs/PUBLISHING.md", "Vendor/TelegramUI/README.md", "LICENSE"),
                          {"test": False, "bundle": False})
 
-    def test_sources_run_the_tests_not_the_bundle(self):
-        self.assertEqual(plan("Sources/SuslikKit/Store.swift"), {"test": True, "bundle": False})
+    def test_the_mac_apps_code_runs_the_tests_and_its_release(self):
+        # A pull request builds the release main will publish when it changes the Mac app (shared code included).
+        for f in ("Sources/SuslikKit/Store.swift", "Sources/SuslikUI/ChatRow.swift", "Sources/Suslik/ChatView.swift"):
+            self.assertEqual(plan(f), {"test": True, "bundle": True}, f)
+
+    def test_the_tests_alone_build_no_release(self):
         self.assertEqual(plan("Tests/SuslikTests/ChatListTests.swift"), {"test": True, "bundle": False})
 
     def test_the_app_resources_run_the_bundle(self):
@@ -69,8 +73,8 @@ class Plan(unittest.TestCase):
             self.assertEqual(plan(f), {"test": False, "bundle": False}, f)
 
     def test_an_unknown_file_runs_the_tests(self):
-        self.assertEqual(plan("scripts/strings.sh"), {"test": True, "bundle": False})
-        self.assertEqual(plan("something-new.txt"), {"test": True, "bundle": False})
+        self.assertEqual(plan("scripts/strings.sh"), {"test": True, "bundle": True})
+        self.assertEqual(plan("something-new.txt"), {"test": True, "bundle": True})
 
     def test_the_iphone_app_alone_runs_only_its_job(self):
         for f in ("iOS/App/ChatScreen.swift", "iOS/Suslik.xcodeproj/project.pbxproj", "scripts/ios-test.sh"):
@@ -248,11 +252,17 @@ class Kept(unittest.TestCase):
         self.assertEqual((p["bundle"], p["release"]), ("true", ""))
         self.assertEqual(self.run_plan("--version", "2.1.9", "--no-reuse")["bundle"], "true")
 
-    def test_every_pull_request_builds_its_release(self):
+    def test_a_pull_request_builds_its_release_only_when_it_changes_the_mac_app(self):
+        # Docs, the guards, the iPhone app alone: no release build on any push of it (main builds it once merged).
         base = self.git("rev-parse", "HEAD")
         self.commit("docs/NOTES.md", "notes\n")
+        self.commit("features.yml", "features: []\n")
+        self.commit("iOS/App/Screen.swift", "// the iPhone's\n")
         p = self.run_plan("--base", base, "--version", "2.1.9", event="pull_request")
-        self.assertEqual((p["bundle"], p["test"]), ("true", "false"))
+        self.assertEqual((p["bundle"], p["test"], p["ios"]), ("false", "false", "true"))
+        self.commit("Sources/Suslik/ChatView.swift", "// the Mac's\n")
+        p = self.run_plan("--base", base, "--version", "2.1.9", event="pull_request")
+        self.assertEqual((p["bundle"], p["test"]), ("true", "true"))
 
 
 if __name__ == "__main__":

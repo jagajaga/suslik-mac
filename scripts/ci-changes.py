@@ -39,8 +39,10 @@ commit tree and the same compiler, in any run, so a pull request's merge result 
 run them again: test is false and the summary names the run that passed. Nor does a commit that changes nothing the
 tests read on top of a parent whose tree passed (the plan writes its mark).
 
-Every merge to main is published, so every pull request builds, signs and notarizes the release of its merge result
-(bundle is true for any pull request), kept by the bundle job under `--releases DIR/<tree>` with its version. A run
+Every merge to main is published, so a pull request that changes the Mac app (any code of it, Sources/ shared with
+the iPhone included, but not Tests/, not iOS/, not docs or guards) builds, signs and notarizes the release of its merge
+result, kept by the release job under `--releases DIR/<tree>` with its version; for any other pull request main builds
+it once, after the merge, instead of every push of it. A run
 whose tree has a kept release of the next version (`--version`, scripts/next-version.sh mac) does not build it again:
 bundle is false and `release` names the folder, which main's publish job uploads. `--no-reuse` (a clean run) builds
 and tests anyway.
@@ -60,7 +62,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # CI's own plumbing: a change to it runs every job, so the change is tested by the jobs it moves.
-CI_FILES = {".github/workflows/ci.yml", "scripts/ci-changes.py", "scripts/ci-scratch.sh", "scripts/ci-test.sh"}
+CI_FILES = {".github/workflows/ci.yml", "scripts/ci-changes.py", "scripts/ci-scratch.sh", "scripts/ci-test.sh",
+            "scripts/runner/slot.py"}
 DOCS_FILES = {"LICENSE", "NOTICE"}
 # Run on Linux in the guards job, whatever the pull request touches.
 LINUX_FILES = {".gitleaks.toml", "features.yml", "gateway-calls-mac.txt", "gateway-calls-ios.txt", "scripts/features.py", "scripts/check-features.sh",
@@ -69,7 +72,7 @@ LINUX_FILES = {".gitleaks.toml", "features.yml", "gateway-calls-mac.txt", "gatew
                 "scripts/test_check_shared_ui.py", "scripts/test_log_mask.py", "scripts/test_ios_signing.py", "scripts/test_ios_testflight.py",
                 "scripts/test_update_path.py", "scripts/test_dmg_layout.py", ".gitignore",
                 "scripts/test_changelog_notes.py", "scripts/check_plain_words.py", "scripts/test_check_plain_words.py",
-                "scripts/plain-words-allow.txt", "scripts/test_release_channel.py"}
+                "scripts/plain-words-allow.txt", "scripts/test_release_channel.py", "scripts/test_slots.py"}
 # Only the manual workflows use these (on demand: Actions > Looks / Build / Crash hunt / Local setup).
 MANUAL_FILES = {".github/workflows/looks.yml", ".github/workflows/ios-nightly.yml", "scripts/ios-shots.sh",
                 "scripts/runner/setup.sh", "scripts/runner/job-hook.sh", "scripts/runner/watchdog.sh", ".github/workflows/build.yml", ".github/workflows/crash-hunt.yml",
@@ -122,7 +125,9 @@ def plan(changed: list[str] | None, event: str = "pull_request") -> dict:
     return {
         # An unknown file (a new script, a new top-level file) runs the tests: cheaper than a miss.
         "test": ci or any(p.startswith(TEST_PREFIXES) or not p.startswith(known) for p in code),
-        "bundle": ci or any(p.startswith(BUNDLE_PREFIXES) for p in code),
+        # Main publishes every merge: a pull request builds the release when the app it changes is the Mac's.
+        "bundle": ci or any(p.startswith(BUNDLE_PREFIXES) for p in code)
+                  or (event == "pull_request" and any(not p.startswith("Tests/") for p in code)),
         "ios": ios,
         "ios_test": ci or any(p.startswith(IOS_TEST) for p in changed),
         "ios_flows": ci or any(p.startswith(IOS_TEST + IOS_FLOWS) for p in changed),
@@ -187,9 +192,6 @@ def main(argv: list[str]) -> int:
             print(f"ci-changes: cannot read the base {a.base} ({e.stderr.strip()}); running everything", file=sys.stderr)
     p = plan(changed, a.event)
     notes = []
-    # Every merge to main is published, so a pull request builds (and signs) the release of its merge result.
-    if a.event == "pull_request":
-        p["bundle"] = True
     key = tree_key() if a.passed or a.releases else ""
     reuse = key and not a.no_reuse
     if reuse and a.passed and p["test"]:
