@@ -121,8 +121,15 @@ struct GraphsScreen: View {
 
   /// What is drawn of how much, and how many are on screen at this zoom.
   private func stats(_ a: GraphAnswer) -> some View {
-    let line = [GraphText.stats(a), shownCount.map { GraphText.shown($0, of: a.nodes.count) }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    return Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+    let shown = shownCount.map { GraphText.shown($0, of: a.nodes.count) }
+    let line = [GraphText.stats(a), shown].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    // The whole line where it fits; on a narrow phone how many are on screen (what zooming changes) is what stays.
+    return ViewThatFits(in: .horizontal) {
+      Text(line).lineLimit(1)
+      Text(shown ?? line).lineLimit(1)
+      Text(shown ?? line).lineLimit(1).minimumScaleFactor(0.8)
+    }
+    .font(.footnote).foregroundStyle(.secondary)
       .padding(.horizontal, 12).padding(.vertical, 6)
       .glassEffect(.regular, in: .capsule)
       .padding(.top, 4)
@@ -379,12 +386,18 @@ struct GraphPickCard: View {
       detail
       let actions = GraphPhoneAction.actions(for: pick, in: answer).filter(\.isButton)
       if !actions.isEmpty {
-        ScrollView(.horizontal, showsIndicators: false) {
+        // All the buttons in a row where they fit; otherwise the first and the rest under More.
+        ViewThatFits(in: .horizontal) {
           HStack(spacing: 8) {
-            if case .group(let id) = pick, let g = answer.circle(id) {
-              NavigationLink { CircleScreen(answer: answer, group: g) } label: { Text("Who Is in It") }.buttonStyle(.bordered)
-            }
+            members
             ForEach(actions, id: \.self) { a in Button(a.title) { act(a) }.buttonStyle(.bordered) }
+          }
+          HStack(spacing: 8) {
+            members
+            Menu {
+              ForEach(actions, id: \.self) { a in Button(a.title) { act(a) } }
+            } label: { Label("More", systemImage: "ellipsis") }
+              .buttonStyle(.bordered)
           }
         }
         .controlSize(.small)
@@ -393,6 +406,12 @@ struct GraphPickCard: View {
     .padding(14)
     .frame(maxWidth: 560, alignment: .leading)
     .glassEffect(.regular, in: .rect(cornerRadius: 20))
+  }
+
+  @ViewBuilder private var members: some View {
+    if case .group(let id) = pick, let g = answer.circle(id) {
+      NavigationLink { CircleScreen(answer: answer, group: g) } label: { Text("Who Is in It") }.buttonStyle(.bordered)
+    }
   }
 
   @ViewBuilder private var dot: some View {
@@ -416,18 +435,23 @@ struct GraphPickCard: View {
 
   @ViewBuilder private var detail: some View {
     if case .edge(let id) = pick, let e = answer.edges.first(where: { $0.id == id }) {
-      ScrollView {
-        if e.evidence.isEmpty {
-          VStack(alignment: .leading, spacing: 4) {
-            ForEach(GraphText.evidence(e), id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-          GraphEvidenceList(evidence: e.evidence)
-        }
+      // As tall as what it says (the tie stays in sight above the card), scrolling past 200 points.
+      ViewThatFits(in: .vertical) {
+        why(e)
+        ScrollView { why(e) }.scrollBounceBehavior(.basedOnSize)
       }
-      .scrollBounceBehavior(.basedOnSize)
       .frame(maxHeight: 200)
+    }
+  }
+
+  @ViewBuilder private func why(_ e: GraphEdge) -> some View {
+    if e.evidence.isEmpty {
+      VStack(alignment: .leading, spacing: 4) {
+        ForEach(GraphText.evidence(e), id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      GraphEvidenceList(evidence: e.evidence)
     }
   }
 }

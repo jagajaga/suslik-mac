@@ -103,7 +103,14 @@ public struct GraphViewport: Sendable {
   public private(set) var size: CGSize = .zero
   public private(set) var insets = GraphInsets()
   /// What the details panel covers while something is picked: a dot picked under it is moved out from under it.
-  public var cover: GraphCover?
+  public var cover: GraphCover? {
+    // The panel came, went or changed its size (the iPhone's card measures itself after it shows): what is picked
+    // moves out from under it again.
+    didSet {
+      guard cover != oldValue, cover != nil, let p = selection else { return }
+      if case .group(let g) = p, focusedGroup == g { focus(on: g, animated: true) } else { keepPickedInSight() }
+    }
+  }
   public private(set) var selection: GraphPick?
   /// Circles: the circle zoomed to (its people all shown and named); kept while one of them is picked.
   public private(set) var focusedGroup: Int?

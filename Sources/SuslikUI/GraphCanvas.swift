@@ -147,7 +147,9 @@ import SuslikKit
       Task { @MainActor [weak self] in self?.onShown(n) }
     }
     if viewport.glide != nil, glideTimer == nil {
-      let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.glideStep() } }
+      let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
+        MainActor.assumeIsolated { if let self { self.glideStep() } else { t.invalidate() } }
+      }
       RunLoop.main.add(t, forMode: .common)
       glideTimer = t
     }

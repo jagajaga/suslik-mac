@@ -389,8 +389,10 @@ extension GraphScene {
       requests.append(.init(id: n.id, anchor: c, radius: v.radius(n) + (n.isBridge ? 4 : 0) + (n.id == sel || n.focus ? 4 : 0),
                             size: CGSize(width: ceil(size.width) + 2 + 2 * air, height: ceil(size.height)), must: must, priority: priority))
     }
-    // Names stay clear of the details panel over the canvas.
+    // Names stay clear of the details panel over the canvas, and of what floats along its top (the Mac's bar, the
+    // iPhone's count): a name under it could not be read.
     var area = v.bounds.insetBy(dx: 3, dy: 3)
+    if v.insets.top > area.minY, v.insets.top < area.maxY - 40 { area = CGRect(x: area.minX, y: v.insets.top, width: area.width, height: area.maxY - v.insets.top) }
     switch v.cover {
     case .trailing(let w)? where v.selection != nil: area.size.width = max(40, area.width - w)
     case .bottom(let h)? where v.selection != nil: area.size.height = max(40, area.height - h)

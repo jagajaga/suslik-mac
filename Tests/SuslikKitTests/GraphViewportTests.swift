@@ -274,6 +274,30 @@ import Testing
     #expect(v.focusedGroup == nil && v.zoomLevel == 1)
   }
 
+  /// The iPhone's card measures itself after it shows: as it grows, what is picked moves out from under it (a circle
+  /// is framed again above it, a tie or a person moves up).
+  @Test func whatIsPickedStaysClearOfACardThatGrows() async throws {
+    let (a, l) = try await Self.circles()
+    let size = CGSize(width: 375, height: 560)
+    var v = Self.viewport(a, l, size, slack: .finger)
+    let g = try #require(a.groups.max { a.ownMembers(of: $0.circleId).count < a.ownMembers(of: $1.circleId).count })
+    v.cover = .bottom(12)
+    v.select(.group(g.circleId))
+    v.cover = .bottom(240)
+    for id in a.ownMembers(of: g.circleId) {
+      let p = try #require(v.screen(id))
+      #expect(p.y <= size.height - 240, "\(id) at \(p) is under the card")
+    }
+    // The lowest person picked with a small card, then the card grows.
+    var w = Self.viewport(a, l, size, slack: .finger)
+    let low = try #require(a.nodes.filter { w.isShown($0.id) }.max { (w.screen($0.id)?.y ?? 0) < (w.screen($1.id)?.y ?? 0) })
+    w.cover = .bottom(12)
+    w.select(.node(low.id))
+    w.cover = .bottom(300)
+    let p = try #require(w.screen(low.id))
+    #expect(p.y <= size.height - 300, "\(low.id) at \(p) is under the card")
+  }
+
   // MARK: names
 
   /// Names never overlap, leave the canvas or cover a dot, at every size and zoom; more of them as he zooms in.
