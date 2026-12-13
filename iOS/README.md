@@ -32,7 +32,7 @@ What is still per platform, and why: the conversation and the chat list (the Mac
 its own selection and row layouts; the iPhone's are SwiftUI over the same `Store`, `Timeline` and `Markdown`), the
 top level (sidebar and windows vs. tab bar), and the session model's platform duties (windows, updater, local tools
 on the Mac). Next to move: `DataHealthSection`, `MemoryPage` and the rest of the Memory page once the Memory branches
-in flight have landed, then the Settings pages (devices, passkeys, notifications), then Inbox, People and Meetings.
+in flight have landed, then Inbox, People and Meetings.
 
 ## Navigation
 
@@ -124,7 +124,7 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 - ✅ `auth.sign_in` sign in (server, user, password, code); demo · ✅ pairing links (`suslik://pair`, landing link) with the question first
 - ✅ `chats.list` list, previews, times, unread dots, badge on the tab · ✅ the bottom row Chats · Files · Meetings, the menu for the rest · ✅ `chats.new` · ✅ `chats.telegram` marked, writable
 - ◐ `chats.search` (titles and last messages; not the server's message search) · ✅ `chats.actions` touch and hold: pin, read/unread, mute, rename (empty: Suslik names it), archive, delete; swipes for the usual ones · ✅ `chats.archive` with the archived list · ◐ `chats.picture` (shown; not regenerated)
-- ☐ `search.universal` · ☐ `chats.merge` · ☐ `chats.folders` and its suggestions, review, similar, multiselect · ☐ `chats.multiselect` · ☐ `auth.passkeys`
+- ☐ `search.universal` · ☐ `chats.merge` · ☐ `chats.folders` and its suggestions, review, similar, multiselect · ☐ `chats.multiselect`
 
 **In a chat**
 - ✅ `chat.stream` live replies, catch-up, recheck · ✅ `chat.outbox` sending / failed / Resend, offline · ✅ `chat.markdown` · ✅ `chat.cards` (the shared CardView) · ✅ `chat.long_messages` · ✅ `connection.status`
@@ -140,10 +140,10 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 - ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills`
 
 **Settings**
-- ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `settings.devices` list and sign a device out
+- ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `settings.devices` list, sign a device out, and Connect a Device (a code and its QR, `auth.pair`) · ◐ `auth.passkeys` list and remove (adding one is Android's)
 - ◐ `connect.google`, `connect.whatsapp`, `connect.telegram`, `connect.bot`, `connect.modules`: the Mac's sheets, shared; not yet tried on a phone against the server (Google's loopback sign-in needs the app in front while Safari is)
 - ◐ `settings` (account, server, Connections, Devices, version, sign out)
-- ☐ `settings.notifications` · ☐ `settings.appearance` · ☐ `settings.storage` · ☐ `settings.diagnostics` · ☐ `settings.telegram_mirror` · ☐ `settings.secrets` and `secrets.*` (the shared device key, `MacKey`, works on iPhone; the pages are not moved yet)
+- ✅ `settings.notifications` (allowed, the server's push, the system's settings) · ✅ `settings.appearance` (light, dark, automatic) · ✅ `settings.storage` (cache, Clear Cache) · ✅ `settings.diagnostics` (sent by itself, Send Now) · ✅ `settings.telegram_mirror` (Settings ▸ Chats): the Mac's pages, shared in SuslikUI's SettingsSections · ☐ `settings.secrets` and `secrets.*` (the shared device key, `MacKey`, works on iPhone; the pages are not moved yet)
 
 **System**
 - ✅ `look.glass` (iOS 26's own Liquid Glass bars and tab bar)

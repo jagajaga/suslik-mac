@@ -153,3 +153,9 @@ PUT /api/v1/updates/channel                          # SettingsScreen.swift:98 -
 POST /api/v1/updates/local/:id                       # SettingsScreen.swift:98 -> UpdatesSettings -> LocalChangesRows (UpdatesSettings.swift:578)
 POST /api/v1/uploads                                 # ChatScreen.swift:253 store.send(files:) -> Store.swift:894
 PATCH /api/v1/uploads/:id                            # ChatScreen.swift:253 store.send(files:) -> Store.swift:894
+GET /api/v1/passkeys                                 # SettingsScreen.swift (Passkeys) -> PasskeysSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift:10)
+DELETE /api/v1/passkeys/:id                          # SettingsScreen.swift (Passkeys) -> PasskeysSection remove (Sources/SuslikKit/GatewayAccount.swift)
+POST /api/v1/pair/codes                              # SettingsScreen.swift (Devices) -> DevicesSections -> ConnectDeviceSheet (Sources/SuslikKit/Setup/Pairing.swift:70)
+POST /api/v1/devices/diagnostics                     # PhoneApp.swift open/activation and SettingsPages.swift Send Now -> DiagnosticsSender (Sources/SuslikKit/GatewayAccount.swift:44)
+GET /api/v1/settings                                 # SettingsScreen.swift (Chats) -> TelegramMirrorSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
+PATCH /api/v1/settings                               # SettingsScreen.swift (Chats) -> TelegramMirrorSection switch (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)

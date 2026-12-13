@@ -49,6 +49,8 @@ final class PhonePush: NSObject, UNUserNotificationCenterDelegate {
   private(set) var authorization: UNAuthorizationStatus = .notDetermined
   /// The token last handed to the server, so a launch that gets the same one does not send it again.
   private var sentToken: String?
+  /// The server has this iPhone's push token (feature: settings.diagnostics).
+  var registered: Bool { sentToken != nil }
   private var asked = false
 
   private var demo: Bool { model?.demo ?? true }
