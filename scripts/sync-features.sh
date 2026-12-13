@@ -4,8 +4,10 @@
 # Commit the result with the change that needs it.
 #   scripts/sync-features.sh            fetch from jagajaga/suslik's main and write the vendored copy
 #   scripts/sync-features.sh --check    only compare; exit 1 when the copy differs from jagajaga/suslik's main,
-#                                       2 when jagajaga/suslik cannot be reached (check-features.sh fails then too,
-#                                       unless SUSLIK_FEATURES_STRICT=0)
+#                                       2 when jagajaga/suslik cannot be reached
+#   scripts/sync-features.sh --fetch D  only fetch main's features.yml and features.py into directory D (exit 2 when
+#                                       unreachable); check-features.sh compares them with `features.py vendored`
+# An app pull request that lands a feature syncs first, then flips the feature's row here (suslik/docs/FEATURES.md).
 # Source, first that works: $SUSLIK_SERVER_DIR (a local jagajaga/suslik checkout, its working tree; the old name
 # $SUSLIK_GATEWAY_DIR is read too), `gh api`, curl with $GITHUB_TOKEN / $GH_TOKEN, or curl without a token. Ref: $SUSLIK_FEATURES_REF
 # (default main).
@@ -15,6 +17,7 @@ REPO=jagajaga/suslik
 REF=${SUSLIK_FEATURES_REF:-main}
 DIR=${SUSLIK_SERVER_DIR:-${SUSLIK_GATEWAY_DIR:-}}
 check=0; [ "${1:-}" = "--check" ] && check=1
+out=; [ "${1:-}" = "--fetch" ] && out=${2:?--fetch needs a directory}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 fetch() { # <path in jagajaga/suslik> <out>
@@ -30,6 +33,9 @@ fetch() { # <path in jagajaga/suslik> <out>
 fetch suslik/features.yml "$tmp/features.yml" && fetch suslik/scripts/features.py "$tmp/features.py" || {
   echo "sync-features: cannot fetch suslik/features.yml from $REPO@$REF (offline, no access, or not on that ref yet)"; exit 2; }
 
+if [ -n "$out" ]; then
+  cp "$tmp/features.yml" "$tmp/features.py" "$out/"; exit 0
+fi
 if [ $check = 1 ]; then
   if cmp -s "$tmp/features.yml" features.yml && cmp -s "$tmp/features.py" scripts/features.py; then
     echo "sync-features: vendored registry matches $REPO@$REF"; exit 0
