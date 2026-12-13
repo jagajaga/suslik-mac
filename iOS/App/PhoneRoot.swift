@@ -60,7 +60,7 @@ struct PhoneRoot: View {
     let backups = screen.hasPrefix("backups")
     // The captures' Settings ▸ Chats (feature: chats.auto_archive_level).
     let chatsSettings = screen == "settings-chats"
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings ? "settings" : screen == "note" ? "notes" : screen == "person" ? "people"
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings ? "settings" : screen == "note" ? "notes" : screen == "person" || screen.hasPrefix("voices") ? "people"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()

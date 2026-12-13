@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export favourites favourite-open files meetings menu memory notes note people person graphs graphs-pulse settings settings-chats tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export favourites favourite-open files meetings menu memory notes note people person graphs graphs-pulse settings settings-chats tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -74,6 +74,8 @@ for d in $DEVICES; do
       sleep 4
       # A sheet the screen opens by itself (the guided Google setup) is still sliding up after 4 s on the small iPhone.
       if [ "$s" = google-setup ] || [ "$s" = secrets-key ] || [ "$s" = backups-key ] || [ "$s" = connections-module ] || [ "$s" = connections-module-care ] || [ "$s" = connections-phones ] || [ "${s#connections-addon}" != "$s" ]; then sleep 2; fi
+      # Voices to Name opens after People's list is in, then its picker slides up over it.
+      case "$s" in voices*) sleep 7;; esac
       # A source's page reads the demo server's sources with its graph's numbers first.
       if [ "$s" = memory-source ]; then sleep 6; fi
       # The chat tools' captures: the server's export, then the share sheet sliding up; a favourite's chat scrolled to it.

@@ -61,7 +61,7 @@ POST /api/v1/connect/whatsapp/phone                  # SettingsScreen.swift:81 -
 POST /api/v1/connect/whatsapp/token                  # SettingsScreen.swift:81 -> ConnectionsSettings -> HistoryImportSheet (ConnectionsSettings.swift:487); MemoryScreen.swift:60 -> MemorySources -> HistoryImportSheet
 GET /api/v1/devices                                  # SettingsScreen.swift:261 (DevicesScreen)
 DELETE /api/v1/devices/:id                           # SettingsScreen.swift:244 (DevicesScreen)
-POST /api/v1/discussions                             # PeopleScreen.swift:362 store.chatAbout -> Store.swift:624
+POST /api/v1/discussions                             # PeopleScreen.swift:362 store.chatAbout -> Store.swift:624; MeetingScreen.swift discuss -> Store.discuss(meetings:)
 DELETE /api/v1/drafts/:chatId                        # ChatScreen.swift:114/251 store.drafts edits -> Store.draftEdited -> DraftSync.swift:247
 PUT /api/v1/drafts/:chatId                           # ChatScreen.swift:114 store.drafts.set -> Store.draftEdited -> DraftSync.swift:248; MemoryScreen.swift:98
 GET /api/v1/events                                   # PhoneApp.swift:96 store.start -> Store.runEvents (Store.swift:306)
@@ -93,7 +93,14 @@ POST /api/v1/meetings/v1/uploads                     # PlacesScreens.swift:152 u
 HEAD /api/v1/meetings/v1/uploads/:sha                # PlacesScreens.swift uploads.add -> MeetingUpload.swift
 PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 uploads.add -> MeetingUpload.swift:212 -> :106
 GET /api/v1/meetings/v1/voices                       # PeopleScreen.swift:67 backend.people() -> SectionsBackend.swift:134
-GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108
+GET /api/v1/meetings/v1/voices/tasks                 # PhoneApp.swift PhoneNaming -> NamingActivity.adopt -> SectionsBackend.voiceTasks
+GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108; PhoneNaming -> NamingActivity (follows a naming) -> SectionsBackend.voiceTask
+POST /api/v1/meetings/v1/voices/:pid/merge           # VoicesToName -> .namingProgress (NamingUI.swift, Same Person) -> NamingActivity.answer -> VoiceNaming.swift:223
+POST /api/v1/meetings/v1/voices/:pid/name            # PeopleScreen.swift VoicesScreen -> VoicesToName pick -> NamingActivity.start -> VoiceNaming.swift:221; NamingUI Undo
+POST /api/v1/meetings/v1/voices/:pid/not             # VoicesToName -> .namingProgress (NamingUI.swift, Not Them) -> NamingActivity.answer -> VoiceNaming.swift:222
+GET /api/v1/meetings/v1/voices/:pid/sample           # PeopleScreen.swift VoicesScreen -> VoicesToName Hear -> SectionsBackend.voiceSample (?format=m4a)
+POST /api/v1/meetings/v1/voices/:pid/skip            # PeopleScreen.swift VoicesScreen -> VoicesToName Skip -> SectionsBackend.skipVoice
+GET /api/v1/meetings/v1/voices/unknown               # PeopleScreen.swift load, VoicesScreen reload -> SectionsBackend.unknownVoices
 GET /api/v1/memory-import                            # MemoryScreen.swift:76 feed.follow, MemoryScreen.swift:80 feed.watch (MemoryImportView.swift:497, :526)
 GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529
 PUT /api/v1/memory-import/cap                        # MemoryScreen.swift:92, MemoryScreen.swift:145
@@ -103,6 +110,7 @@ PUT /api/v1/memory/sources/:id                       # MemorySourceScreen.swift:
 POST /api/v1/memory/sources/:id/:action              # MemorySourceScreen.swift:70 e.fix, :114 e.act -> MemorySources.swift:620
 GET /api/v1/notes                                    # NotesScreen.swift:66, NotesScreen.swift:109
 GET /api/v1/notes/daily                              # NotesScreen.swift:67
+GET /api/v1/notes/meeting/:id                        # MeetingScreen.swift load -> SectionsBackend.meetingNotes
 GET /api/v1/notes/note                               # NotesScreen.swift:72, NotesScreen.swift:215
 GET /api/v1/notes/person/:id                         # PeopleScreen.swift:344
 GET /api/v1/notes/search                             # NotesScreen.swift:50

@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 72 | 22 | 75 | 14 |
+| iPhone | 81 | 23 | 65 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 97 gaps**, each with its issue:
+**iPhone: 88 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.pair.show_code` missing (jagajaga/suslik-mac#34)
@@ -258,17 +258,11 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `inbox.reply` missing (jagajaga/suslik-mac#30)
 - `live.companion` missing (jagajaga/suslik-mac#35)
 - `live.control` missing (jagajaga/suslik-mac#35)
-- `meetings.discuss` missing (jagajaga/suslik-mac#31)
-- `meetings.export` missing (jagajaga/suslik-mac#31)
 - `meetings.map` missing (jagajaga/suslik-mac#31)
-- `meetings.notes` missing (jagajaga/suslik-mac#31)
-- `meetings.share_summary` missing (jagajaga/suslik-mac#31)
 - `meetings.speedtest` missing (jagajaga/suslik-mac#31)
-- `meetings.voice_naming_progress` missing (jagajaga/suslik-mac#32)
 - `memory.sources.settings` missing (jagajaga/suslik-mac#33)
 - `offline.cache` missing (jagajaga/suslik-mac#36)
 - `people.rename` missing (jagajaga/suslik-mac#33)
-- `people.voices.hear` missing (jagajaga/suslik-mac#32)
 - `people.voices.match_speakers` missing (jagajaga/suslik-mac#32)
 - `people.voices.merge` missing (jagajaga/suslik-mac#32)
 - `people.voices.name_speaker` missing (jagajaga/suslik-mac#32)
@@ -279,11 +273,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `people.voices.sample_not` missing (jagajaga/suslik-mac#32)
 - `people.voices.sample_split` missing (jagajaga/suslik-mac#32)
 - `people.voices.samples` missing (jagajaga/suslik-mac#32)
-- `people.voices.similar` missing (jagajaga/suslik-mac#32)
-- `people.voices.skip` missing (jagajaga/suslik-mac#32)
 - `people.voices.tap_speaker` missing (jagajaga/suslik-mac#32)
-- `people.voices.to_name` missing (jagajaga/suslik-mac#32)
-- `people.voices.undo` missing (jagajaga/suslik-mac#32)
 - `search.universal` missing (jagajaga/suslik-mac#27)
 - `settings.appearance` missing (jagajaga/suslik-mac#34)
 - `settings.diagnostics` missing (jagajaga/suslik-mac#34)
@@ -314,6 +304,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `files.sort_search` partial (jagajaga/suslik-mac#36)
 - `graphs` partial (jagajaga/suslik-mac#33)
 - `graphs.debug` partial (jagajaga/suslik-mac#33)
+- `meetings.voice_naming_progress` partial (jagajaga/suslik-mac#32)
 - `settings` partial (jagajaga/suslik-mac#34)
 
 App-specific on purpose (not gaps):

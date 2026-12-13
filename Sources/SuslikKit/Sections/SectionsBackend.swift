@@ -80,6 +80,10 @@ public extension SectionsBackend {
     try MeetingDetail.parse(try await sectionsData("GET", "api/v1/meetings/v1/recordings/\(Self.seg(id))/detail", query: [], body: nil))
   }
   func recordingAudio(_ id: String) async -> AudioSource? { await audioSource("/v1/recordings/\(Self.seg(id))/audio") }
+  /// A few seconds of one voice (Voices to Name, a voice heard in several meetings): Meeting Sync's stitched clips, as
+  /// AAC in MP4 (`?format=m4a`), which AVPlayer plays (its default, Ogg Opus, it cannot).
+  func voiceSample(_ voice: String) async -> AudioSource? { await audioSource("/v1/voices/\(Self.seg(voice))/sample?format=m4a") }
+
 
   /// "Ask Суслик" about these meetings: a new chat that has read them (the same choice twice gives the same chat).
   func discuss(recordingIds: [String], clientKey: String) async throws -> Chat {
