@@ -514,7 +514,7 @@ public enum ContoursHome {
   /// An item's source and when it is from, in this device's zone: "Telegram groups · 14:05".
   public static func itemLine(_ i: ContourItems.Item, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
                               locale: Locale = .autoupdatingCurrent) -> String {
-    [i.source, i.at.map { When.clock($0, now: now, calendar: calendar, locale: locale) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    [i.source, i.at.map { When.unbreakable(When.clock($0, now: now, calendar: calendar, locale: locale)) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
   /// An item's contours with how sure the labeller was: "Money 55% · Home and logistics 41%" (a floor's or his own
@@ -534,6 +534,6 @@ public enum ContoursHome {
   /// A statement's line under it: its contours, and when it was last changed in this device's zone.
   public static func statementLine(_ s: Statements.Statement, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
                                    locale: Locale = .autoupdatingCurrent) -> String {
-    [s.line, s.updated.map { When.clock($0, now: now, calendar: calendar, locale: locale) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    [s.line, s.updated.map { When.unbreakable(When.clock($0, now: now, calendar: calendar, locale: locale)) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 }

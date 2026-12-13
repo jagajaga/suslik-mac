@@ -55,7 +55,9 @@ public struct MemoryRow: View {
             .contrastProbe("\(probe) tags")
         }
       }
-      Spacer(minLength: 4)
+      // All the width there is for its words: a spacer beside them took a share of it, and a phone's card wrapped
+      // "Bots, channels or services listed / as people" with room to spare.
+      .frame(maxWidth: .infinity, alignment: .leading)
       if opens {
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).padding(.top, 6)
           .accessibilityHidden(true)

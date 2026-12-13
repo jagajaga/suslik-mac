@@ -120,7 +120,7 @@ public struct DemoContours: Sendable {
     "save": "Save", "cancel": "Cancel", "rename": "Rename", "merge": "Merge Into…", "split": "Split in Two", "delete": "Delete…",
     "right": "Right", "moveTo": "Move to…", "also": "Also…", "quote": "May Be Quoted", "unquote": "Not Quotable", "addContour": "Add a Contour",
     "name": "Name", "description": "Description", "needsServer": "This needs a connection to your server. Try again when you are online.",
-    "confirm": "Confirm", "add": "Add", "edit": "Edit", "search": "Search this contour's facts", "pending": "Not sent yet",
+    "confirm": "Confirm", "add": "Add", "search": "Search this contour's facts",
     "neverOut": "Never leaves", "quotableOk": "Facts may be quoted", "byFloor": "By source", "byModel": "By Suslik", "byOwner": "By you",
     "statement": "Something people may know about you",
   ]

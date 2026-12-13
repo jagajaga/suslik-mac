@@ -74,6 +74,13 @@ final class ContourServer: SectionsBackend, @unchecked Sendable {
     #expect(odd.state == .ready && odd.contours.isEmpty && odd.title.isEmpty && odd.words.map.isEmpty)
   }
 
+  /// Every key the screens read is one the demo server sends (the list the server is asked to send too).
+  @Test func theDemoSaysEveryWordTheScreensRead() async throws {
+    let (_, m) = await ready()
+    let words = try #require(m.page?.words)
+    #expect(ContourWords.keys.filter { words[$0].isEmpty }.isEmpty, "\(ContourWords.keys.filter { words[$0].isEmpty })")
+  }
+
   @Test func aServerWithoutCirclesHasNoEntry() async throws {
     for status in [404, 403, 501] {
       let s = ContourServer()
@@ -222,14 +229,15 @@ final class ContourServer: SectionsBackend, @unchecked Sendable {
   }
 
   @Test func aConflictDrawsTheContourAsItIsNow() async throws {
-    let (_, m) = await ready()
-    var c = try #require(m.contour(Self.money))
-    let now = c
-    c.version -= 1
-    c.name = "Old name"
-    await m.rename(c, to: "Finances")
+    let (s, m) = await ready()
+    let seen = try #require(m.contour(Self.money))
+    // Another device gives it a new description meanwhile (its version goes up); this one still shows the old.
+    _ = try await s.demo.sectionsData("PATCH", "api/v1/contours/\(Self.money)", query: [],
+                                      body: JSONBody.data(["version": seen.version, "description": "Bills and savings"]))
+    await m.rename(seen, to: "Finances")
     #expect(m.notice?.bad == true && m.notice?.text.isEmpty == false)
-    #expect(m.contour(Self.money) == now, "as the server has it")
+    let now = try #require(m.contour(Self.money))
+    #expect(now.description == "Bills and savings" && now.version == seen.version + 1 && now.name == "Money", "as the server has it")
     // Merge, with the version it saw.
     let into = try #require(m.contour(Self.papers))
     #expect(await m.apply(.merge(now, into: into)))

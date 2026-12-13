@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import SuslikKit
 
 // feature: contours.review
 // feature: contours.edit
@@ -29,6 +30,19 @@ import Testing
       }
     }
     #expect(own.isEmpty, "Words of the app's own on a Contours screen (take them from the answer's `words`):\n\(own.joined(separator: "\n"))")
+  }
+
+  /// Every key a screen reads from `words` is in ContourWords.keys, the list the server is asked to send (and the demo
+  /// does, ContoursTests).
+  @Test func everyKeyReadIsListed() throws {
+    let key = try Regex(#"words\["([A-Za-z]+)"\]|\bw\["([A-Za-z]+)"\]"#)
+    var read = Set<String>()
+    for f in Self.files {
+      let text = try String(contentsOf: Self.root.appendingPathComponent(f), encoding: .utf8)
+      for m in text.matches(of: key) { if let k = (m.output[1].substring ?? m.output[2].substring) { read.insert(String(k)) } }
+    }
+    #expect(read.count > 15, "the scan found \(read.count) keys")
+    #expect(read.subtracting(ContourWords.keys).isEmpty, "Not in ContourWords.keys: \(read.subtracting(ContourWords.keys).sorted())")
   }
 
   /// The guard sees what it is for.

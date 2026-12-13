@@ -20,7 +20,7 @@ public struct ContourWords: Equatable, Sendable, Codable {
 
   /// The keys these screens read (docs/API.md lists the first of them; the report to the server names the rest).
   public static let keys = ["save", "cancel", "rename", "merge", "split", "delete", "right", "moveTo", "also", "quote", "unquote",
-                            "addContour", "name", "description", "needsServer", "confirm", "add", "edit", "search", "pending",
+                            "addContour", "name", "description", "needsServer", "confirm", "add", "search",
                             "neverOut", "quotableOk", "byFloor", "byModel", "byOwner", "statement"]
 }
 

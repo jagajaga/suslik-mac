@@ -290,13 +290,13 @@ struct ContourItemCard: View {
               Menu {
                 ForEach(others) { c in Button(c.name) { Task { await model.answer(item, .move, contour: c.id) } } }
               } label: { ContourButtonLabel(text: w["moveTo"], symbol: "arrow.right") }
-              .menuIndicator(.hidden).fixedSize()
+              .menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
               let more = others.filter { c in !item.contours.contains { $0.id == c.id } }
               if !more.isEmpty {
                 Menu {
                   ForEach(more) { c in Button(c.name) { Task { await model.answer(item, .also, contour: c.id) } } }
                 } label: { ContourButtonLabel(text: w["also"], symbol: "plus") }
-                .menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
               }
             }
             if let q = item.quote, q.can {
