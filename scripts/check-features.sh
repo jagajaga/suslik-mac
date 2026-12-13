@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 rc=0
 tests=(); [ "${SUSLIK_FEATURES_STRICT_TESTS:-0}" = 1 ] && tests=(--strict-tests)
 for PLATFORM in mac ios; do
-  python3 scripts/features.py check --platform "$PLATFORM" --registry features.yml --calls "gateway-calls-$PLATFORM.txt" "${tests[@]}" || rc=1
+  python3 scripts/features.py check --platform "$PLATFORM" --registry features.yml --calls "gateway-calls-$PLATFORM.txt" ${tests[@]+"${tests[@]}"} || rc=1
 done
 python3 scripts/features.py issues --platform mac --platform ios --registry features.yml || rc=1
 scripts/sync-features.sh --check >/tmp/sync-features.$$ 2>&1; s=$?
