@@ -140,7 +140,7 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 - ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills`
 
 **Settings**
-- ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `settings.devices` list and sign a device out
+- ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `connect.setup` the first run's Connect Your Sources after a sign-in or pairing, once per server (the Mac's sheet) · ✅ `settings.devices` list and sign a device out
 - ◐ `connect.google`, `connect.whatsapp`, `connect.telegram`, `connect.bot`, `connect.modules`: the Mac's sheets, shared; not yet tried on a phone against the server (Google's loopback sign-in needs the app in front while Safari is)
 - ◐ `settings` (account, server, Connections, Devices, version, sign out)
 - ☐ `settings.notifications` · ☐ `settings.appearance` · ☐ `settings.storage` · ☐ `settings.diagnostics` · ☐ `settings.telegram_mirror` · ☐ `settings.secrets` and `secrets.*` (the shared device key, `MacKey`, works on iPhone; the pages are not moved yet)

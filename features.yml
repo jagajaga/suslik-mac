@@ -1199,9 +1199,8 @@ features:
     title: "First run: Connect your sources"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/connect"
-    ios_deferred: "jagajaga/suslik-mac#34 iPhone: Settings"
   - id: memory.page
     title: "Memory: its own item in the left navigation with the memory import's progress, backlog, cap and pauses, each import source with its opt-in, data health per source and a way to Connections; a badge when something needs attention"
     android: done

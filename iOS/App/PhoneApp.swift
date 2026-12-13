@@ -5,7 +5,7 @@ import SuslikUI
 /// Launch options (the simulator's captures and UI checks): `-demo` runs on the in-process demo server, `-screen
 /// <chats|chat|memory|settings|connections|connections-addons|connections-addon|connections-addon-failed|connections-addon-proposal|google-setup|login|file-link-message|file-link|tidy|tidy-confirm|tidy-all-confirm|
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
-/// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|inbox|inbox-item|inbox-proposal|inbox-approve>`
+/// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|inbox|inbox-item|inbox-proposal|inbox-approve|sources>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import
 /// <state>` puts the demo's memory import in that state (MemoryImport.Demo).
 struct PhoneLaunch {
@@ -36,7 +36,7 @@ final class PhoneModel: SignInModel {
   var store: Store? {
     didSet {
       guard store?.instance != oldValue?.instance else { return }
-      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil
+      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil; sourcesStep = nil
     }
   }
   var signingIn = false
@@ -55,6 +55,11 @@ final class PhoneModel: SignInModel {
     Platform.openOwnLink = { [weak self] in self?.handle($0) }
     if PhoneLaunch.current.demo {
       if PhoneLaunch.current.screen != "login" { openDemo() }
+      // The captures' first run (feature: connect.setup): the step as it is offered after a sign-in.
+      if PhoneLaunch.current.screen == "sources", let d = UserDefaults(suiteName: "suslik.captures.sources") {
+        d.removePersistentDomain(forName: "suslik.captures.sources")
+        Task { await offerSources(memory: SourcesStepMemory(defaults: d)) }
+      }
     } else if let s = SessionStore.load() {
       open(s, backend: Self.gateway(s), persist: true)
     }
@@ -109,6 +114,7 @@ final class PhoneModel: SignInModel {
       let s = try await GatewayClient(server: server, token: nil).login(username: username, password: password, totp: totp, deviceName: Platform.deviceName)
       SessionStore.save(s)
       open(s, backend: Self.gateway(s), persist: true)
+      await offerSources()
     } catch {
       self.error = PlainReason.of(error)
     }
@@ -139,6 +145,7 @@ final class PhoneModel: SignInModel {
       if persists { PhonePush.shared.signedOut(); SessionStore.save(s) }
       pendingPair = nil
       open(s, backend: backendFor(s), persist: persists)
+      if persists { await offerSources() }
     } catch PairError.invalid {
       error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a device that is signed in (Settings ▸ Devices ▸ Connect a Device).")
     } catch PairError.tooManyTries(let seconds) {
@@ -166,6 +173,26 @@ final class PhoneModel: SignInModel {
       SessionStore.clear()
       PhonePush.shared.signedOut()
     }
+  }
+
+  // feature: connect.setup
+  /// The first run's optional "Connect your sources" (the Mac's ConnectSourcesSheet), offered after a sign-in or a
+  /// pairing: once per server on this iPhone (SourcesStepMemory), and only when the server answers Connections (its
+  /// owner, with the connector); otherwise nothing is said. The answer seeds the sheet.
+  var sourcesStep: SourcesStep?
+
+  func offerSources(memory: SourcesStepMemory = SourcesStepMemory()) async {
+    guard let store else { return }
+    let server = store.session.server
+    guard !memory.offered(server), let list = try? await store.backend.connections(), self.store === store else { return }
+    memory.markOffered(server)
+    sourcesStep = SourcesStep(server: server, seed: list)
+  }
+
+  struct SourcesStep: Identifiable {
+    let server: String
+    let seed: Connections
+    var id: String { server }
   }
 
   /// A file a link opened (feature: notes): downloaded, then shown in Quick Look over whatever is on screen.
@@ -247,6 +274,14 @@ struct SuslikPhoneApp: App {
       }
       .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) {
         PairConfirmSheet(model: model)
+      }
+      // feature: connect.setup
+      .sheet(item: Binding(get: { model.sourcesStep }, set: { model.sourcesStep = $0 })) { step in
+        if let store = model.store {
+          ConnectSourcesSheet(backend: store.backend, server: step.server, seed: step.seed) { model.sourcesStep = nil }
+            // A key it needs opens Settings ▸ Secrets at that key, over the chats.
+            .environment(\.openSecret) { key in model.sourcesStep = nil; model.settingsRequest = SettingsRequest(page: "secrets-key-\(key)") }
+        }
       }
       .onOpenURL { model.handle($0) }
       .preferredColorScheme(PhoneLaunch.current.appearance == "dark" ? .dark : PhoneLaunch.current.appearance == "light" ? .light : nil)

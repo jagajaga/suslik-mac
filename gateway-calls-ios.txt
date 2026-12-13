@@ -17,7 +17,7 @@ POST /api/v1/chats/:id/continue/automations          # ChatScreen.swift:70 -> Ch
 GET /api/v1/chats/:id/messages                       # ChatScreen.swift:98 store.open, ChatScreen.swift:42 loadOlder; Store.catchUp (Store.swift:371)
 POST /api/v1/chats/:id/messages                      # ChatScreen.swift:253 store.send -> outbox Store.swift:975
 POST /api/v1/chats/:id/read                          # ChatScreen.swift:98 store.open(markRead) -> Store.markRead -> ActionQueue.swift:66
-GET /api/v1/connect                                  # SettingsScreen.swift:74 backend.connections(); SettingsScreen.swift:81 -> ConnectionsSettings; MemoryScreen.swift:76 -> MemoryImportFeed.follow
+GET /api/v1/connect                                  # SettingsScreen.swift:74 backend.connections(); SettingsScreen.swift:81 -> ConnectionsSettings; MemoryScreen.swift:76 -> MemoryImportFeed.follow; PhoneApp.swift offerSources -> ConnectSourcesSheet (first run)
 DELETE /api/v1/connect/:id/login                     # SettingsScreen.swift:81 -> ConnectionsSettings -> BotConnectSheet/GoogleSetupSheet/HistoryImportSheet -> Connections.swift:734
 GET /api/v1/connect/:id/login                        # SettingsScreen.swift:81 -> ConnectionsSettings -> ConnectionsModel.follow (Connections.swift:701)
 POST /api/v1/connect/:id/login                       # SettingsScreen.swift:81 -> ConnectionsSettings (ConnectionsSettings.swift:229, GoogleSetupSheet, HistoryImportSheet); MemoryScreen.swift:60 -> MemorySources -> HistoryImportSheet
