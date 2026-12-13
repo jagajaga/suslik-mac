@@ -7,7 +7,7 @@ import SuslikUI
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
 /// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|settings-chats|settings-passkeys|settings-devices|
 /// settings-connect-device|settings-notifications|settings-appearance|settings-storage|settings-diagnostics|chats-search|chat-failed|
-/// chat-reading|chat-picture|chat-export|favourites|favourite-open|inbox|inbox-item|inbox-proposal|inbox-approve>`
+/// chat-reading|chat-picture|chat-export|favourites|favourite-open|inbox|inbox-item|inbox-proposal|inbox-approve|sources>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import
 /// <state>` puts the demo's memory import in that state (MemoryImport.Demo).
 struct PhoneLaunch {
@@ -38,7 +38,8 @@ final class PhoneModel: SignInModel {
   var store: Store? {
     didSet {
       guard store?.instance != oldValue?.instance else { return }
-      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil
+      chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil; sourcesStep = nil
+      tabRequest = nil; meetingRequest = nil; placeRequest = nil
     }
   }
   /// The account's voice changes, app-wide (feature: meetings.voice_naming_progress): set with `store`.
@@ -59,6 +60,11 @@ final class PhoneModel: SignInModel {
     Platform.openOwnLink = { [weak self] in self?.handle($0) }
     if PhoneLaunch.current.demo {
       if PhoneLaunch.current.screen != "login" { openDemo() }
+      // The captures' first run (feature: connect.setup): the step as it is offered after a sign-in.
+      if PhoneLaunch.current.screen == "sources", let d = UserDefaults(suiteName: "suslik.captures.sources") {
+        d.removePersistentDomain(forName: "suslik.captures.sources")
+        Task { await offerSources(memory: SourcesStepMemory(defaults: d)) }
+      }
     } else if let s = SessionStore.load() {
       open(s, backend: Self.gateway(s), persist: true)
     }
@@ -118,6 +124,7 @@ final class PhoneModel: SignInModel {
       let s = try await GatewayClient(server: server, token: nil).login(username: username, password: password, totp: totp, deviceName: Platform.deviceName)
       SessionStore.save(s)
       open(s, backend: Self.gateway(s), persist: true)
+      await offerSources()
     } catch {
       self.error = PlainReason.of(error)
     }
@@ -148,6 +155,7 @@ final class PhoneModel: SignInModel {
       if persists { PhonePush.shared.signedOut(); SessionStore.save(s) }
       pendingPair = nil
       open(s, backend: backendFor(s), persist: persists)
+      if persists { await offerSources() }
     } catch PairError.invalid {
       error = String(localized: "This setup link has expired or was already used. Show a new code in Suslik on a Mac or iPhone that is signed in (Settings ▸ Devices ▸ Connect a Device).")
     } catch PairError.tooManyTries(let seconds) {
@@ -177,6 +185,26 @@ final class PhoneModel: SignInModel {
     }
   }
 
+  // feature: connect.setup
+  /// The first run's optional "Connect your sources" (the Mac's ConnectSourcesSheet), offered after a sign-in or a
+  /// pairing: once per server on this iPhone (SourcesStepMemory), and only when the server answers Connections (its
+  /// owner, with the connector); otherwise nothing is said. The answer seeds the sheet.
+  var sourcesStep: SourcesStep?
+
+  func offerSources(memory: SourcesStepMemory = SourcesStepMemory()) async {
+    guard let store else { return }
+    let server = store.session.server
+    guard !memory.offered(server), let list = try? await store.backend.connections(), self.store === store else { return }
+    memory.markOffered(server)
+    sourcesStep = SourcesStep(server: server, seed: list)
+  }
+
+  struct SourcesStep: Identifiable {
+    let server: String
+    let seed: Connections
+    var id: String { server }
+  }
+
   /// A file a link opened (feature: notes): downloaded, then shown in Quick Look over whatever is on screen.
   var preview: URL?
   /// The file's name while it downloads; why it did not open.
@@ -198,6 +226,11 @@ final class PhoneModel: SignInModel {
   var settingsRequest: SettingsRequest?
   /// The Inbox, or one item, a link opened (PhoneRoot shows it in the menu).
   var inboxRequest: InboxRequest?
+  /// A tab a link opened (suslik://chats, files, meetings), and the meeting it opens there (suslik://meeting/<id>).
+  var tabRequest: PhoneTab?
+  var meetingRequest: String?
+  /// A place of the menu a link opened (suslik://memory, people, notes).
+  var placeRequest: PhonePlace?
 
   /// A suslik:// or https://…/pair link: opened from outside (the camera, Safari, Messages) or tapped in the app
   /// (Platform.open). A workspace file opens here in Quick Look (CSV as a table), downloaded once into the cache it
@@ -212,11 +245,22 @@ final class PhoneModel: SignInModel {
     case .workspace(let p)?: openDocument(.workspace(p), backend: store.backend)
     // A vault note opens in the note viewer (feature: notes); the assistant's workspace files in Quick Look.
     case .note(let p)?: noteRequest = NoteRequest(target: .vault(p))
-    case .chat(let id, _)?: chatRequest = id
+    // A chat, at the message the link names (feature: deeplinks).
+    case .chat(let id, let m)?: if let m { openMessage(chatId: id, messageId: m) } else { chatRequest = id }
     // feature: people.person
     case .person(let id)?: personRequest = PersonRoute(id: id)
     // feature: inbox.open
     case .inbox(let id)?: inboxRequest = InboxRequest(id: id)
+    // feature: deeplinks
+    // The bottom row's places, a meeting in Meetings, and the menu's places (as the Mac's sidebar opens them). A skill's
+    // page and the map are not on the iPhone yet: those links do nothing.
+    case .chats?: tabRequest = .chats
+    case .files?: tabRequest = .files
+    case .meetings?: tabRequest = .meetings
+    case .meeting(let id, _)?: tabRequest = .meetings; meetingRequest = id
+    case .memory?: placeRequest = .memory
+    case .people?: placeRequest = .people
+    case .notes?: placeRequest = .notes
     // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu
     // (feature: deeplinks). google-setup is handled above.
     case .settings(let page)? where page?.lowercased() != "google-setup": settingsRequest = SettingsRequest(page: page)
@@ -263,6 +307,14 @@ struct SuslikPhoneApp: App {
       }
       .sheet(isPresented: Binding(get: { model.pendingPair != nil }, set: { if !$0 { model.pendingPair = nil } })) {
         PairConfirmSheet(model: model)
+      }
+      // feature: connect.setup
+      .sheet(item: Binding(get: { model.sourcesStep }, set: { model.sourcesStep = $0 })) { step in
+        if let store = model.store {
+          ConnectSourcesSheet(backend: store.backend, server: step.server, seed: step.seed) { model.sourcesStep = nil }
+            // A key it needs opens Settings ▸ Secrets at that key, over the chats.
+            .environment(\.openSecret) { key in model.sourcesStep = nil; model.settingsRequest = SettingsRequest(page: "secrets-key-\(key)") }
+        }
       }
       .onOpenURL { model.handle($0) }
       // feature: settings.appearance

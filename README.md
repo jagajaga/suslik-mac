@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 96 | 22 | 51 | 14 |
+| iPhone | 97 | 22 | 50 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 73 gaps**, each with its issue:
+**iPhone: 72 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
@@ -247,7 +247,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `chats.merge` missing (jagajaga/suslik-mac#27)
 - `chats.multiselect` missing (jagajaga/suslik-mac#27)
 - `chats.pins.reorder` missing (jagajaga/suslik-mac#27)
-- `connect.setup` missing (jagajaga/suslik-mac#34)
 - `graphs.circles.lines` missing (jagajaga/suslik-mac#33)
 - `graphs.circles.names` missing (jagajaga/suslik-mac#33)
 - `graphs.circles.zoom` missing (jagajaga/suslik-mac#33)

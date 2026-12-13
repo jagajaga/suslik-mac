@@ -140,13 +140,13 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 - ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ☐ `skills`
 
 **Settings**
-- ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `settings.devices` list, sign a device out, and Connect a Device (a code and its QR, `auth.pair`) · ◐ `auth.passkeys` list and remove (adding one is Android's)
+- ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `connect.setup` the first run's Connect Your Sources after a sign-in or pairing, once per server (the Mac's sheet) · ✅ `settings.devices` list, sign a device out, and Connect a Device (a code and its QR, `auth.pair`) · ◐ `auth.passkeys` list and remove (adding one is Android's)
 - ◐ `connect.google`, `connect.whatsapp`, `connect.telegram`, `connect.bot`, `connect.modules`: the Mac's sheets, shared; not yet tried on a phone against the server (Google's loopback sign-in needs the app in front while Safari is)
 - ◐ `settings` (account, server, Connections, Devices, version, sign out)
 - ✅ `settings.notifications` (allowed, the server's push, the system's settings) · ✅ `settings.appearance` (light, dark, automatic) · ✅ `settings.storage` (cache, Clear Cache) · ✅ `settings.diagnostics` (sent by itself, Send Now) · ✅ `settings.telegram_mirror` (Settings ▸ Chats): the Mac's pages, shared in SuslikUI's SettingsSections · ☐ `settings.secrets` and `secrets.*` (the shared device key, `MacKey`, works on iPhone; the pages are not moved yet)
 
 **System**
 - ✅ `look.glass` (iOS 26's own Liquid Glass bars and tab bar)
-- ◐ `deeplinks` (pairing only)
+- ◐ `deeplinks` (every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, the inbox and an item, memory, settings pages, pairing; not skills or the map)
 - ☐ `notify.push` and `notify.actions` (needs APNs on the gateway: a push route and the team's key) · ☐ `app.badge` · ☐ `share_in` (a share extension) · ☐ `updates` (TestFlight does it)
 - ☐ Live assistant: `live.session`, `live.ask`, `live.quick`, `live.panel` (on iPhone: a Live Activity and the Dynamic Island instead of a floating panel), `live.meeting`, `live.room` (the phone on the table), `live.companion`

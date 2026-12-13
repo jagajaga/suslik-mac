@@ -21,7 +21,7 @@ POST /api/v1/chats/:id/messages                      # ChatScreen.swift:253 stor
 DELETE /api/v1/chats/:id/messages/:mid/favourite     # ChatScreen.swift:460, PlacesScreens.swift:383/388 store.setFavourite -> PinsSync (Gateway.swift:677)
 POST /api/v1/chats/:id/messages/:mid/favourite       # ChatScreen.swift:460 store.setFavourite -> PinsSync (Gateway.swift:677)
 POST /api/v1/chats/:id/read                          # ChatScreen.swift:98 store.open(markRead) -> Store.markRead -> ActionQueue.swift:66
-GET /api/v1/connect                                  # SettingsScreen.swift:74 backend.connections(); SettingsScreen.swift:81 -> ConnectionsSettings; MemoryScreen.swift:76 -> MemoryImportFeed.follow
+GET /api/v1/connect                                  # SettingsScreen.swift:74 backend.connections(); SettingsScreen.swift:81 -> ConnectionsSettings; MemoryScreen.swift:76 -> MemoryImportFeed.follow; PhoneApp.swift offerSources -> ConnectSourcesSheet (first run)
 DELETE /api/v1/connect/:id/login                     # SettingsScreen.swift:81 -> ConnectionsSettings -> BotConnectSheet/GoogleSetupSheet/HistoryImportSheet -> Connections.swift:734
 GET /api/v1/connect/:id/login                        # SettingsScreen.swift:81 -> ConnectionsSettings -> ConnectionsModel.follow (Connections.swift:701)
 POST /api/v1/connect/:id/login                       # SettingsScreen.swift:81 -> ConnectionsSettings (ConnectionsSettings.swift:229, GoogleSetupSheet, HistoryImportSheet); MemoryScreen.swift:60 -> MemorySources -> HistoryImportSheet

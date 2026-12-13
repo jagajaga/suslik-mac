@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export favourites favourite-open files meetings menu inbox inbox-item inbox-approve memory notes note people person graphs graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export favourites favourite-open files meetings menu inbox inbox-item inbox-approve sources memory notes note people person graphs graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -78,7 +78,7 @@ for d in $DEVICES; do
       case "$s" in voices*) sleep 7;; esac
       # Review and Approve pressed: Settings ▸ Connections opens, then the approval sheet slides up over it.
       # An Inbox item's page: the menu's sheet slides up with two pages in its stack (slow on the small iPhone).
-      case "$s" in inbox-item|inbox-proposal) sleep 2;; inbox-approve) sleep 4;; esac
+      case "$s" in inbox-item|inbox-proposal|sources) sleep 2;; inbox-approve) sleep 4;; esac
       # A source's page reads the demo server's sources with its graph's numbers first.
       if [ "$s" = memory-source ]; then sleep 6; fi
       # The chat tools' captures: the server's export, then the share sheet sliding up; a favourite's chat scrolled to it.

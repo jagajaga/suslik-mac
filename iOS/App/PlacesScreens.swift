@@ -106,6 +106,8 @@ struct FileRowView: View {
 // MeetingRow, and a meeting opens its page (MeetingScreen).
 struct MeetingsScreen: View {
   let store: Store
+  /// A meeting a link asked for (suslik://meeting/<id>): opened once the list has it. feature: deeplinks
+  @Binding var request: String?
   @State private var recordings: [Recording]?
   @State private var summaries: [String: String] = [:]
   @State private var problem: String?
@@ -114,8 +116,9 @@ struct MeetingsScreen: View {
   @State private var uploads: MeetingUploads
   @State private var picking = false
 
-  init(store: Store) {
+  init(store: Store, request: Binding<String?> = .constant(nil)) {
     self.store = store
+    _request = request
     _uploads = State(initialValue: MeetingUploads { [weak store] in store?.backend })
   }
 
@@ -188,6 +191,12 @@ struct MeetingsScreen: View {
     .navigationDestination(item: $opened) { MeetingScreen(store: store, recording: $0, tab: MeetingScreen.demoTab) }
     .task { await demoLive() }
     .task { await demoMeeting() }
+    .task(id: request) {
+      guard let id = request else { return }
+      if recordings?.contains(where: { $0.id == id }) != true { await load() }
+      request = nil
+      if let r = recordings?.first(where: { $0.id == id }) { opened = r }
+    }
   }
 
   /// The captures' meeting page (`-screen meeting-<people|speaker-change|transcript|naming>`, demo only): its People or

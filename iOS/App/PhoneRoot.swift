@@ -119,7 +119,9 @@ struct PhoneRoot: View {
         NavigationStack { FilesScreen(store: store).toolbar { menuButton } }
       }
       Tab("Meetings", systemImage: "waveform", value: PhoneTab.meetings) {
-        NavigationStack { MeetingsScreen(store: store).toolbar { menuButton } }
+        NavigationStack {
+          MeetingsScreen(store: store, request: Binding(get: { model.meetingRequest }, set: { model.meetingRequest = $0 })).toolbar { menuButton }
+        }
       }
     }
     .sheet(isPresented: $menu) {
@@ -152,6 +154,19 @@ struct PhoneRoot: View {
       p.append(PhonePlace.settings)
       PhoneRoot.append(r, to: &p)
       menuPath = p; menu = true
+    }
+    // suslik://chats, files, meetings, meeting/<id> (feature: deeplinks): that tab, over whatever was open.
+    .onChange(of: model.tabRequest, initial: true) { _, t in
+      guard let t else { return }
+      model.tabRequest = nil; menu = false; tab = t
+    }
+    // suslik://memory, people, notes (feature: deeplinks): that place in the menu.
+    .onChange(of: model.placeRequest, initial: true) { _, p in
+      guard let p else { return }
+      model.placeRequest = nil
+      var path = NavigationPath()
+      path.append(p)
+      menuPath = path; menu = true
     }
     // suslik://inbox[/<id>] (feature: inbox.open, deeplinks): the Inbox, or that item's page.
     .onChange(of: model.inboxRequest, initial: true) { _, r in
