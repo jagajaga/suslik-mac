@@ -68,7 +68,7 @@ import Testing
     let (f, rec, opened) = await Self.flow(drive: ["work": "full"])
     #expect(f.step == .link && f.canChangeAccess)
     await f.change(.contacts, on: false, account: "work")
-    await GoogleSetupTests.until { !f.linkRunning && account(f, "work")?.parts == [.gmail, .calendar] }
+    await until("the work account's parts changed") { !f.linkRunning && account(f, "work")?.parts == [.gmail, .calendar] }
     let start = try #require(rec.calls.first { $0.hasPrefix("POST api/v1/connect/google/login") })
     #expect(start.contains(#""label":"work""#) && start.contains(#""parts":["gmail","calendar"]"#) && !start.contains("drive"))
     #expect(opened.urls.count == 1, "Google's page opened once")

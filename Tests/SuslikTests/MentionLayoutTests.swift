@@ -233,7 +233,6 @@ import Testing
     let log = FileManager.default.temporaryDirectory.appendingPathComponent("mention-chatview-\(UUID().uuidString).txt")
     Screenshots.logURL = log
     defer { Screenshots.logURL = nil }
-    MentionPickerHost.lastFrame = nil
     let store = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))
     await store.refresh()
     let chat = try #require(store.chat(104))
@@ -244,17 +243,17 @@ import Testing
     let host = NSHostingView(rootView: view)
     w.contentView = host
     w.makeKeyAndOrderFront(nil)
-    MentionPickerHost.lastAnswer = (nil, [])
     await until("the composer in the window") { Self.composerReady(host) }
+    let picker = try #require(Self.picker(in: host))
     NotificationCenter.default.post(name: .suslikDemoType, object: "Prep me for @fairw")
     // Typed letter by letter, then searched: open with its rows takes about 2 s, longer while the Mac is busy with the
     // other runner's build (2.2 s of sleep was red so). Until the whole query is answered and it shows two rows.
     let rows = 36 + 30 + 2 * MentionPicker.rowHeight
-    await until("the picker's answer for fairw") { MentionPickerHost.lastAnswer.query == "|fairw" && !MentionPickerHost.lastAnswer.refs.isEmpty }
-    await until("the picker shows two rows") { (MentionPickerHost.lastFrame?.height ?? 0) >= rows }
+    await until("the picker's answer for fairw") { picker.answered == "|fairw" && !picker.items.isEmpty }
+    await until("the picker shows two rows") { (MentionPickerHost.frame(of: picker)?.height ?? 0) >= rows }
     let lines = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
     let at = try #require(lines.split(separator: "\n").last { $0.contains("mention: picker at") }.map(String.init), "never laid out")
-    let f = try #require(MentionPickerHost.lastFrame)
+    let f = try #require(MentionPickerHost.frame(of: picker))
     // What he sees: the picker whole inside the chat, standing over the composer (not covering it), its rows showing.
     #expect(f.minY >= 0, "\(size): cut off at the top: \(at)")
     #expect(f.minX >= 0 && f.maxX <= size.width, "\(size): \(at)")
@@ -289,13 +288,13 @@ import Testing
       try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/mention-\(name)-\(Int(size.width)).png"))
     }
     await until("the composer in the window") { Self.composerReady(host) }
+    let picker = try #require(Self.picker(in: host))
     // Return picks the row he sees: each query is typed, then Return once its rows are shown (a fixed 1.5 s was red
     // while the Mac was busy: the Return came before the rows and "@fairw" went out as typed).
-    MentionPickerHost.lastAnswer = (nil, [])
     for (typed, query, ref) in [("Prep me for @fairw", "|fairw", "person:p_marcus"), ("⏎and the @kick", "|kick", "meeting:rec_kickoff")] {
       NotificationCenter.default.post(name: .suslikDemoType, object: typed)
-      await until("\(query) answered") { MentionPickerHost.lastAnswer.query == query && MentionPickerHost.lastAnswer.refs.first == ref }
-      #expect(MentionPickerHost.lastAnswer.refs.first == ref, "\(typed): \(MentionPickerHost.lastAnswer)")
+      await until("\(query) answered") { picker.answered == query && picker.items.first?.ref == ref }
+      #expect(picker.items.first?.ref == ref, "\(typed): \(picker.answered ?? "-") \(picker.items.map(\.ref))")
     }
     NotificationCenter.default.post(name: .suslikDemoType, object: "⏎")
     try? await Task.sleep(nanoseconds: 600_000_000)
@@ -336,7 +335,8 @@ import Testing
     let shown = try await chatWindow(CGSize(width: 760, height: 560))
     NotificationCenter.default.post(name: .suslikDemoType, object: "Prep me for @fairw")
     await until("typed into the chat shown") { shown.store.drafts[104]?.text == "Prep me for @fairw" }
-    await until("its picker's answer") { MentionPickerHost.lastAnswer.query == "|fairw" }
+    let picker = try #require(Self.picker(in: shown.host))
+    await until("its picker's answer") { picker.answered == "|fairw" }
     // Typed a key per turn of the run loop into both alike: by now the closed one would have it all.
     #expect((closed.store.drafts[104]?.text ?? "") == "", "the closed chat took the typing")
     NotificationCenter.default.post(name: .suslikDemoType, object: "⏎")
@@ -353,7 +353,6 @@ import Testing
     let log = FileManager.default.temporaryDirectory.appendingPathComponent("mention-root-\(UUID().uuidString).txt")
     Screenshots.logURL = log
     defer { Screenshots.logURL = nil }
-    MentionPickerHost.lastFrame = nil
     let store = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: DemoBackend(wordDelay: 0.005), outbox: Outbox(url: nil))
     store.start()
     let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -363,7 +362,6 @@ import Testing
     w.contentView = host
     w.setContentSize(size)
     w.makeKeyAndOrderFront(nil)
-    MentionPickerHost.lastAnswer = (nil, [])
     // Asked for until it is open, not once after 2 s: on a busy Mac the window had not loaded its chats (or listened)
     // by then, the one request went nowhere, and the composer never came (2026-12-05, 900×640). Open is its composer
     // in the window and its history in (a composer alone may be another chat's). Showing a chat again is that chat.
@@ -387,7 +385,8 @@ import Testing
     }
     NotificationCenter.default.post(name: .suslikDemoType, object: "Prep me for @fairw")
     // Typed and searched before the next key, as he would (2.2 s of sleep before; on a busy Mac the "x" came first).
-    await until("the picker's answer for fairw") { MentionPickerHost.lastAnswer.query == "|fairw" && !MentionPickerHost.lastAnswer.refs.isEmpty }
+    let picker = try #require(Self.picker(in: host))
+    await until("the picker's answer for fairw") { picker.answered == "|fairw" && !picker.items.isEmpty }
     NotificationCenter.default.post(name: .suslikDemoType, object: "x")
     func logged() -> String { (try? String(contentsOf: log, encoding: .utf8)) ?? "" }
     await until("the x typed") { logged().contains("typed x ") }
@@ -435,6 +434,13 @@ import Testing
 extension MentionLayoutTests {
   /// The composer's field is in the window and takes keys: what the demo's typing needs (before it, the keys go
   /// nowhere).
+  /// The @ picker of the composer in [host]: what this window's picker answered and where it stands. Not the process's
+  /// last (as it was), which the chat views of other suites' windows also wrote: they hear the demo typing too, and
+  /// one that answered later wrote over this one's (run 48833976597: waited 60 s for "|fairw" that had come).
+  static func picker(in host: NSView) -> MentionPickerModel? {
+    (GraphPageTests.find(ComposerTextView.self, in: host)?.delegate as? ComposerField.Coordinator)?.parent.picker
+  }
+
   static func composerReady(_ host: NSView) -> Bool {
     GraphPageTests.find(ComposerTextView.self, in: host).map { $0.window != nil && $0.isEditable } ?? false
   }

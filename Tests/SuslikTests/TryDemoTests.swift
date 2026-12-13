@@ -16,7 +16,7 @@ import Testing
     #expect(m.demo && AppRun.demo)
     #expect(store.backend is DemoBackend, "every answer is the in-process demo's")
     #expect(store.session.server == AppModel.demoSession.server)
-    for _ in 0..<50 where store.chats.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+    await until("the demo's chats") { !store.chats.isEmpty }
     #expect(!store.chats.isEmpty, "its chats load")
 
     // A second tap (or a stray one while it opens) does not open a second demo over the first.
