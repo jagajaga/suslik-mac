@@ -5,7 +5,7 @@ import SuslikUI
 // feature: meetings.recording
 // iOS only: one meeting on the iPhone, its tabs (Summary, Transcript, People) as a segmented control over the
 // page and the player as a bar under it (the Mac's RecordingPage is a pane of its window, with a toolbar and menus).
-// The transcript and the player are the shared ones.
+// The transcript, the player and the speaker picker are the shared ones.
 struct MeetingScreen: View {
   let store: Store
   let recording: Recording
@@ -15,6 +15,11 @@ struct MeetingScreen: View {
   @State private var player = AudioPlayer()
   /// A named speaker's page, from the transcript or People. feature: people.person
   @State private var person: PersonRoute?
+  /// The speaker whose picker is open. feature: meetings.speaker_change
+  @State private var changing: MeetingDetail.Speaker?
+  /// Speakers Meeting Sync is relabelling, with the name picked (shown at once).
+  @State private var working: [Int: String] = [:]
+  @State private var failed: String?
 
   /// The tabs this page has so far (the Notes tab comes with the notes, export and discuss).
   static let tabs: [RecordingTab] = [.summary, .transcript, .people]
@@ -47,6 +52,7 @@ struct MeetingScreen: View {
     .navigationTitle(detail?.title ?? recording.displayTitle)
     .navigationBarTitleDisplayMode(.inline)
     .navigationDestination(item: $person) { PersonScreen(store: store, route: $0) }
+    .sheet(item: $changing) { s in picker(s) }
     .task(id: recording.id) {
       await load()
       await demo()
@@ -60,7 +66,7 @@ struct MeetingScreen: View {
       case .summary: summary(d)
       case .transcript:
         // feature: meetings.transcript
-        MeetingTranscript(detail: d, player: player, speaker: { tapped($0, in: d) })
+        MeetingTranscript(detail: d, player: player, speaker: { tapped($0, in: d) }, change: { n in changing = d.speakers.first { $0.speaker == n } })
       case .people: people(d)
       case .notes: EmptyView()
       }
@@ -127,65 +133,118 @@ struct MeetingScreen: View {
       Section {
         ForEach(d.speakers) { s in speakerRow(d, s) }
       } footer: {
-        if d.matching { Label("Working out who the other voices are…", systemImage: "hourglass") }
+        if let failed { Text(failed).foregroundStyle(SecretsBadge.badText) }
+        else if d.matching { Label("Working out who the other voices are…", systemImage: "hourglass") }
       }
     }
   }
 
   private func speakerRow(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) -> some View {
-    HStack(spacing: 12) {
-      Badge(text: s.owner ? String(localized: "You").prefix(1).uppercased() : PeopleBook.initials(s.unnamed ? "?" : s.label),
-            color: s.unnamed ? "#8E8E93" : Badge.color(s.voice ?? s.label), size: 36)
+    let busy = working[s.speaker]
+    // Narrow enough for the smallest iPhone: the name keeps the room, the sample and Name…/Change… in one column on
+    // every row; the transcript's guess at an unnamed voice on a line of its own.
+    return HStack(spacing: 10) {
+      Badge(text: s.owner && busy == nil ? String(localized: "You").prefix(1).uppercased() : PeopleBook.initials(s.unnamed && busy == nil ? "?" : busy ?? s.label),
+            color: s.unnamed && busy == nil ? "#8E8E93" : Badge.color(s.voice ?? s.label), size: 34)
       VStack(alignment: .leading, spacing: 2) {
-        Text(title(s)).font(.headline).lineLimit(1)
-        Text(talk(d, s)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        Text(busy ?? (s.owner ? String(localized: "You") : s.label)).font(.body.weight(.semibold)).lineLimit(2)
+        if busy != nil {
+          Label("Updating the meeting…", systemImage: "hourglass").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        } else {
+          Text(d.talkLine(s.speaker)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+          if s.unnamed, let g = s.guess {
+            // With its score where it fits, else the name alone (the SE).
+            ViewThatFits(in: .horizontal) {
+              Text(guess(g))
+              Text(guess(g, score: false))
+            }
+            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+          }
+        }
       }
+      .layoutPriority(1)
       Spacer(minLength: 4)
       if d.audio != nil {
         Button { player.sample(d, speaker: s.speaker) } label: { Image(systemName: "play.circle").font(.title2) }
           .buttonStyle(.borderless).accessibilityLabel("Play a sample of this voice")
       }
+      // feature: meetings.speaker_change
+      ZStack(alignment: .trailing) {
+        Text("Change…").hidden()
+        Text("Name…").hidden()
+        Button(s.unnamed ? "Name…" : "Change…") { changing = s }
+          .buttonStyle(.borderless).disabled(busy != nil)
+      }
+      .fixedSize()
     }
     .contentShape(Rectangle())
     .onTapGesture { tapped(s.speaker, in: d) }
   }
 
-  private func title(_ s: MeetingDetail.Speaker) -> String {
-    if s.owner { return String(localized: "You") }
-    guard s.unnamed else { return s.label }
-    return s.guess.map { String(localized: "\(s.label) · Likely \($0.name)") } ?? s.label
-  }
-
-  /// "Spoke 10:01 · 63%", and how sure a guess is for an unnamed speaker.
-  private func talk(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) -> String {
-    guard s.unnamed, let c = s.guess?.confidence else { return d.talkLine(s.speaker) }
-    return d.talkLine(s.speaker) + " · " + String(localized: "\(Int((c * 100).rounded()))% sure")
+  /// "Likely Jan Novak · 82%".
+  private func guess(_ g: MeetingDetail.Guess, score: Bool = true) -> String {
+    String(localized: "Likely \(g.name)") + (score ? g.confidence.map { " · \(Int(($0 * 100).rounded()))%" } ?? "" : "")
   }
 
   // MARK: actions
 
-  /// A speaker's name tapped (in the transcript or People): their page when they are someone.
+  /// A speaker's name tapped (in the transcript or People): who they are when nobody said (the picker), their page
+  /// when they are someone.
   private func tapped(_ n: Int, in d: MeetingDetail) {
-    guard let s = d.speakers.first(where: { $0.speaker == n }), !s.owner, !s.unnamed, let p = s.person else { return }
-    person = PersonRoute(id: p, name: s.label)
+    guard let s = d.speakers.first(where: { $0.speaker == n }), working[n] == nil else { return }
+    if !s.owner, !s.unnamed, let p = s.person { person = PersonRoute(id: p, name: s.label); return }
+    changing = s
+  }
+
+  /// The speaker picker (shared with the Mac): this speaker of this meeting only. feature: meetings.speaker_change
+  @ViewBuilder private func picker(_ s: MeetingDetail.Speaker) -> some View {
+    if let d = detail {
+      SpeakerChangePicker(speaker: s, talk: d.talkLine(s.speaker), search: { [backend = store.backend] q in (try? await backend.searchPeople(q)) ?? [] },
+                          play: d.audio == nil ? nil : { player.sample(d, speaker: s.speaker) }, playing: player.playing,
+                          pick: { c in pick(d, s, c) }, cancel: { changing = nil })
+        .presentationDetents([.large])
+    }
+  }
+
+  /// The row says the new name at once; the page reloads when Meeting Sync is done.
+  private func pick(_ d: MeetingDetail, _ s: MeetingDetail.Speaker, _ choice: SpeakerChange.Choice) {
+    changing = nil
+    player.pause()
+    failed = nil
+    working[s.speaker] = SpeakerChange.shownAs(choice, speaker: s.speaker)
+    guard case .nameSpeaker(let r, let n, let name, let person) = SpeakerChange.request(recording: d.id, speaker: s.speaker, choice: choice) else { return }
+    Task {
+      do { try await store.backend.nameSpeaker(recording: r, speaker: n, name: name, personId: person) }
+      catch { failed = String(localized: "Couldn't change \(s.owner ? String(localized: "You") : s.label): \(PlainReason.of(error))") }
+      working[s.speaker] = nil
+      if let d = try? await store.backend.recording(recording.id) { detail = d }
+    }
   }
 
   // MARK: captures
 
-  /// The tab a capture opens on (`-screen meeting-<people|transcript>`, demo only).
+  /// The tab a capture opens on (`-screen meeting-<people|speaker-change|transcript>`, demo only).
   static var demoTab: RecordingTab {
     switch PhoneLaunch.current.screen {
-    case "meeting-people": .people
+    case "meeting-people", "meeting-speaker-change": .people
     case "meeting-transcript": .transcript
     default: .summary
     }
   }
 
-  /// The captures: the transcript with the player part-way at 1.5× (its fourth line marked).
+  /// The captures: the transcript with the player part-way at 1.5× (its fourth line marked), and the speaker picker
+  /// over People for a named speaker.
   private func demo() async {
-    guard PhoneLaunch.current.screen == "meeting-transcript", store.backend is DemoBackend, let d = detail else { return }
-    player.rate = 1.5
-    if d.turns.count > 3 { player.seek(d.turns[3].start + 0.5) }
+    guard let screen = PhoneLaunch.current.screen, store.backend is DemoBackend, let d = detail else { return }
+    switch screen {
+    case "meeting-transcript":
+      player.rate = 1.5
+      if d.turns.count > 3 { player.seek(d.turns[3].start + 0.5) }
+    case "meeting-speaker-change":
+      try? await Task.sleep(for: .milliseconds(400))
+      changing = d.speakers.first { !$0.owner && !$0.unnamed }
+    default: break
+    }
   }
 
   // MARK: loading

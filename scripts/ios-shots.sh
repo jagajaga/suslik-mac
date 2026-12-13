@@ -74,8 +74,6 @@ for d in $DEVICES; do
       sleep 4
       # A sheet the screen opens by itself (the guided Google setup) is still sliding up after 4 s on the small iPhone.
       if [ "$s" = google-setup ] || [ "$s" = secrets-key ] || [ "$s" = backups-key ] || [ "$s" = connections-module ] || [ "$s" = connections-module-care ] || [ "$s" = connections-phones ] || [ "${s#connections-addon}" != "$s" ]; then sleep 2; fi
-      # A meeting's page opens after the list is in.
-      case "$s" in meeting-*) sleep 3;; esac
       # A source's page reads the demo server's sources with its graph's numbers first.
       if [ "$s" = memory-source ]; then sleep 6; fi
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.

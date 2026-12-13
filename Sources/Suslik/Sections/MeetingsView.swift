@@ -211,8 +211,8 @@ struct RecordingPage: View {
     // feature: meetings.speaker_change
     .sheet(item: Binding(get: { sections.speakerChange.flatMap { $0.recording == id ? $0 : nil } }, set: { sections.speakerChange = $0 })) { t in
       if let d = shown, let s = d.speakers.first(where: { $0.speaker == t.speaker }) {
-        SpeakerChangePicker(speaker: s, talk: SpeakerTalk.line(d, s), search: { [backend = sections.backend] q in (try? await backend.searchPeople(q)) ?? [] },
-                            play: d.audio == nil ? nil : { SpeakerTalk.sample(d, s, player: player) }, playing: player.playing,
+        SpeakerChangePicker(speaker: s, talk: d.talkLine(s.speaker), search: { [backend = sections.backend] q in (try? await backend.searchPeople(q)) ?? [] },
+                            play: d.audio == nil ? nil : { player.sample(d, speaker: s.speaker) }, playing: player.playing,
                             pick: { c in pick(d, s, c) }, cancel: { sections.speakerChange = nil })
           .frame(width: 460, height: 580)
       }
@@ -403,7 +403,7 @@ private struct SpeakersTab: View {
           }
           Spacer(minLength: 8)
           // feature: people.voices.hear
-          Button { SpeakerTalk.sample(detail, s, player: player) } label: { Image(systemName: "play.circle") }
+          Button { player.sample(detail, speaker: s.speaker) } label: { Image(systemName: "play.circle") }
             .buttonStyle(.borderless).font(.title3).help("Play a sample of this voice")
           // As wide as the widest action on every row: the buttons in one column (they followed each row's own
           // button, or none: Looks run 43967703110, 27-recording-people).
@@ -459,32 +459,12 @@ private struct SpeakersTab: View {
     return s.guess.map { String(localized: "\(s.label) · Likely \($0.name)") } ?? String(localized: "\(s.label) · Name this voice")
   }
 
-  private func subtitle(_ s: MeetingDetail.Speaker) -> String {
-    var line = SpeakerTalk.line(detail, s)
-    if s.unnamed, let c = s.guess?.confidence { line += " · " + String(localized: "\(Int((c * 100).rounded()))% sure") }
-    return line
-  }
+  private func subtitle(_ s: MeetingDetail.Speaker) -> String { detail.speakerLine(s) }
 
   /// "Not <name>": followed like a naming, the row unnamed again at once.
   private func not(_ s: MeetingDetail.Speaker) {
     sections.naming.start(.notSpeaker(recording: detail.id, speaker: s.speaker, person: s.owner ? "me" : s.person ?? s.label),
                           label: s.owner ? String(localized: "You") : s.label, optimistic: String(localized: "Speaker \(s.speaker + 1)"))
-  }
-}
-
-/// A speaker's talk and sample, for its row and its picker.
-enum SpeakerTalk {
-  /// "Spoke 10:01 · 63%".
-  static func line(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) -> String {
-    let total = max(1, d.talk.values.reduce(0, +))
-    let talk = d.talk[s.speaker] ?? 0
-    return [String(localized: "Spoke \(MeetingDetail.clock(talk))"), "\(Int((talk / total * 100).rounded()))%"].joined(separator: " · ")
-  }
-
-  /// The voice's longest line, played from the recording itself.
-  @MainActor static func sample(_ d: MeetingDetail, _ s: MeetingDetail.Speaker, player: AudioPlayer) {
-    guard let t = d.turns.filter({ $0.speaker == s.speaker }).max(by: { $0.end - $0.start < $1.end - $1.start }) else { NSSound.beep(); return }
-    player.play(from: t.start, until: min(t.end, t.start + 12))
   }
 }
 

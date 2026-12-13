@@ -4,7 +4,8 @@ import Testing
 @testable import SuslikUI
 
 /// The meeting page is one set of components on the Mac and the iPhone (feature: meetings.recording): one transcript
-/// (MeetingTranscript) and one player (AudioPlayer and PlayerBar). Neither app builds its own copy.
+/// (MeetingTranscript), one player (AudioPlayer and PlayerBar, which also plays a speaker's sample) and one speaker
+/// picker (SpeakerChangePicker). Neither app builds its own copy.
 @Suite struct MeetingPageGuardTests {
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -27,13 +28,14 @@ import Testing
     for (name, page) in [("the Mac's meeting page", mac), ("the iPhone's meeting page", phone)] {
       #expect(page.contains("MeetingTranscript("), "\(name) draws no shared transcript")
       #expect(page.contains("PlayerBar("), "\(name) has no shared player")
+      #expect(page.contains("SpeakerChangePicker("), "\(name) asks who a speaker is with its own sheet")
     }
     for (file, text) in apps {
       // A transcript is drawn from its turns in one place only.
       #expect(!text.contains("ForEach(detail.turns)") && !text.contains("ForEach(d.turns)"), "\(file) draws its own transcript: use MeetingTranscript")
       // Recordings and samples play through the one AudioPlayer.
       #expect(!text.contains("AVPlayer("), "\(file) plays audio with its own player: use AudioPlayer")
-      #expect(!text.contains("struct TranscriptTab") && !text.contains("struct RecordingScreen"), "\(file) keeps its own copy of a shared view")
+      #expect(!text.contains("struct TranscriptTab") && !text.contains("struct RecordingScreen") && !text.contains("enum SpeakerTalk") && !text.contains("struct SpeakerSample"), "\(file) keeps its own copy of a shared view")
     }
   }
 
@@ -58,6 +60,9 @@ import Testing
                           speakers: [], place: nil, talk: [0: 601, 1: 349])
     #expect(d.talkLine(0) == "Spoke 10:01 · 63%")
     #expect(d.talkLine(2) == "Spoke 0:00 · 0%")
+    let guessed = MeetingDetail.Speaker(speaker: 1, label: "Speaker 2", person: nil, named: false, owner: false,
+                                        guess: .init(name: "Jan", confidence: 0.82, evidence: nil, personId: nil))
+    #expect(d.speakerLine(guessed) == "Spoke 5:49 · 37% · 82% sure")
     #expect(RecordingTab.allCases.map(\.title) == ["Summary", "Transcript", "People", "Notes"])
   }
 }
