@@ -177,6 +177,21 @@ exit 0
         self.assertEqual(calls[:4], [["simctl", "shutdown"], ["simctl", "erase"], ["simctl", "boot"], ["simctl", "bootstatus"]],
                          "the next job got the simulator before it was erased and booted")
 
+    def test_the_watchdog_shuts_an_idle_simulator_down_and_creates_none(self):
+        (self.base / "heavy-sim").mkdir()
+        (self.base / "heavy-sim" / "slot.1").write_text("")
+        self.done(self.start("idle-sims"))
+        self.assertNotIn("simctl create", self.calls.read_text() if self.calls.exists() else "")
+        a = self.job()
+        self.done(self.start("take", "sim", job=a))
+        self.done(self.start("give", "sim", job=a))
+        end = time.monotonic() + 60
+        while "bootstatus" not in self.calls.read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.calls.write_text("")
+        self.done(self.start("idle-sims", SUSLIK_SIM_IDLE_MIN="0"))
+        self.assertIn("simctl shutdown U1", self.calls.read_text())
+
     def test_run_holds_a_slot_while_its_command_runs(self):
         p = self.start("run", "cpu", "--", "sh", "-c", "echo ran with $SUSLIK_BUILD_JOBS jobs in $SUSLIK_SLOT")
         out, err = self.done(p)
@@ -198,7 +213,7 @@ exit 0
             time.sleep(0.05)
         slotted = int(kids()[0])
         self.addCleanup(lambda: subprocess.run(["kill", "-9", str(slotted)], capture_output=True))
-        out, _ = self.done(self.start("nice-strays"))
+        out, _ = self.done(self.start("nice-strays", SUSLIK_STRAY_ROOT=str(os.getpid())))
         nice = lambda pid: int(subprocess.run(["ps", "-o", "nice=", "-p", str(pid)], capture_output=True, text=True).stdout)
         self.assertEqual(nice(outside.pid), 15, out)
         self.assertLess(nice(slotted), 15, "a build in a slot was lowered")

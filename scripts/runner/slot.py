@@ -160,13 +160,15 @@ def simctl(*args: str, check: bool = False) -> str:
     return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, check=check).stdout
 
 
-def sim_udid(i: int) -> str:
+def sim_udid(i: int, create: bool = True) -> str:
     name = f"suslik-ci-sim-{i}"
     devs = json.loads(simctl("list", "devices", "-j") or "{}").get("devices", {})
     for ds in devs.values():
         for dv in ds:
             if dv.get("name") == name and dv.get("isAvailable"):
                 return dv["udid"]
+    if not create:
+        return ""
     runtimes = [r for r in json.loads(simctl("list", "runtimes", "-j") or "{}").get("runtimes", [])
                 if r.get("platform") == "iOS" and r.get("isAvailable")]
     if not runtimes:
@@ -267,9 +269,11 @@ def take(pool: str, prio: int) -> int:
     # The holder: this script again, holding the lock's fd, until `give` (SIGTERM) or the job's end.
     env = {k: v for k, v in os.environ.items() if k != "RUNNER_TRACKING_ID"}
     holder = subprocess.Popen([sys.executable, os.path.abspath(__file__), "_hold", pool, str(i), str(fd), str(job)],
-                              cwd="/", env=env, pass_fds=(fd,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              cwd="/", env=env, pass_fds=(fd,), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, start_new_session=True)
     os.close(fd)
+    holder.stdout.readline()      # its signal handler is set: a `give` right away still erases the simulator
+    holder.stdout.close()
     os.makedirs(os.path.dirname(state_file(b, pool)), exist_ok=True)
     with open(state_file(b, pool), "w") as f:
         f.write(f"{holder.pid} {i}\n")
@@ -281,6 +285,12 @@ def hold(pool: str, i: int, fd: int, job: int) -> int:
     done = []
     signal.signal(signal.SIGTERM, lambda *_: done.append(1))
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+    try:
+        print("ready", flush=True)
+        sys.stdout.close()
+    except OSError:
+        pass
     while not done and alive(job):
         time.sleep(2)
     used(pool, i)
@@ -377,8 +387,8 @@ def idle_sims() -> int:
         try:
             last = os.path.getmtime(path + ".holder") if os.path.exists(path + ".holder") else 0
             if time.time() - last > idle:
-                udid = sim_udid(i)
-                if sim_state(udid) == "Booted":
+                udid = sim_udid(i, create=False)      # only one a job made: the watchdog creates none
+                if udid and sim_state(udid) == "Booted":
                     simctl("shutdown", udid)
                     print(f"shut down suslik-ci-sim-{i} (unused for {int((time.time() - last) / 60)} min)")
         finally:
@@ -397,12 +407,14 @@ def nice_strays() -> int:
             continue
         pid, ppid, nice, comm, command = int(parts[0]), int(parts[1]), parts[2], parts[3], parts[4]
         procs[pid] = (ppid, int(nice) if nice.lstrip("-").isdigit() else 0, os.path.basename(comm), command)
+    # SUSLIK_STRAY_ROOT: where the look upwards stops (the tests, themselves run by a CI job).
+    root = int(os.environ.get("SUSLIK_STRAY_ROOT", "0") or 0)
     slotted = lambda c: "Runner.Worker" in c or re.search(r"slot\.py\s+run\s", c) is not None
     for pid, (ppid, nice, comm, command) in procs.items():
         if (comm not in COMPILERS and os.path.basename(command.split()[0]) not in COMPILERS) or nice >= 15:
             continue
         p, ok = ppid, False
-        while p in procs and p > 1:
+        while p in procs and p > 1 and p != root:
             if slotted(procs[p][3]):
                 ok = True
                 break
