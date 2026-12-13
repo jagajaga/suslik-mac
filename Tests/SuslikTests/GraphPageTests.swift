@@ -5,8 +5,8 @@ import Testing
 @testable import SuslikKit
 import SuslikUI
 
-/// The Graphs section drawn offscreen (AppKit's own drawing): what the pointer hits, which labels are drawn and where,
-/// and pictures to look at. feature: graphs
+/// The Graphs section on the shared canvas (SuslikUI's GraphCanvas, the Mac's pointer view over it): what the pointer
+/// hits, which labels are drawn and where, and pictures to look at. feature: graphs
 @MainActor @Suite struct GraphPageTests {
   static func demo() async -> (Store, Sections) {
     let store = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))
@@ -19,30 +19,45 @@ import SuslikUI
     return LaidOut(answer: a, layout: GraphLayout.make(a))
   }
 
-  /// The canvas alone in a window of [size], fitted, drawn once.
-  static func canvas(_ laid: LaidOut, size: NSSize, look: NSAppearance.Name = .aqua) -> (NSWindow, GraphCanvasView) {
+  /// The canvas's model in a window of [size] with the Mac's pointer view over it (clicks arrive as AppKit events, in the
+  /// window's coordinates), fitted, its scene built.
+  static func canvas(_ laid: LaidOut, size: NSSize, look: NSAppearance.Name = .aqua) -> (NSWindow, GraphCanvasModel) {
     _ = NSApplication.shared
     let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
     w.appearance = NSAppearance(named: look)
-    let v = GraphCanvasView(frame: NSRect(origin: .zero, size: size))
-    w.contentView = v
-    v.labelFor = GraphText.label
-    v.shortLabelFor = GraphText.shortLabel
-    v.answer = laid.answer
-    v.layout = laid.layout
-    v.fit(animated: false)
-    let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
-    v.cacheDisplay(in: v.bounds, to: rep)
-    return (w, v)
+    let m = GraphCanvasModel()
+    m.animates = false
+    let pointer = GraphPointerView(model: m)
+    pointer.frame = NSRect(origin: .zero, size: size)
+    w.contentView = pointer
+    Pointers.views[ObjectIdentifier(m)] = pointer
+    m.setDark(look == .darkAqua)
+    m.resize(size)
+    m.apply(answer: laid.answer, layout: laid.layout, insets: GraphInsets(), cover: nil, selection: nil, highlightGroup: nil)
+    m.fit(animated: false)
+    m.buildNow()
+    return (w, m)
   }
 
-  static func click(_ v: GraphCanvasView, at p: CGPoint, count: Int = 1) {
+  /// A click (or a double-click) at canvas point [p], as AppKit delivers it to the pointer view over the canvas.
+  static func click(_ m: GraphCanvasModel, at p: CGPoint, count: Int = 1) {
+    let v = Pointers.views[ObjectIdentifier(m)]!
     let inWindow = v.convert(p, to: nil)
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       let e = NSEvent.mouseEvent(with: type, location: inWindow, modifierFlags: [], timestamp: 0, windowNumber: v.window!.windowNumber,
                                  context: nil, eventNumber: 0, clickCount: count, pressure: 1)!
       if type == .leftMouseDown { v.mouseDown(with: e) } else { v.mouseUp(with: e) }
     }
+  }
+
+  /// The canvas drawn as the app draws it (the shared SwiftUI view), offscreen.
+  static func picture(_ m: GraphCanvasModel, _ laid: LaidOut, size: NSSize, look: NSAppearance.Name) async -> NSBitmapImageRep? {
+    m.buildNow()
+    let view = GraphCanvas(answer: laid.answer, layout: laid.layout, selection: m.selection, insets: m.viewport.insets, cover: m.cover, model: m,
+                           pick: { _ in }, open: { _ in })
+    let rep = await Offscreen.draw(view, size: size, look: look, settle: 0.4)
+    m.animates = false
+    return rep
   }
 
   /// A click on a dot's centre picks that dot; between dots on a tie picks the tie; on nothing clears. Measured through
@@ -140,10 +155,8 @@ import SuslikUI
     }
   }
 
-  static func draw(_ v: NSView) {
-    let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
-    v.cacheDisplay(in: v.bounds, to: rep)
-  }
+  /// The scene for the picture now (as the canvas's next frame draws it).
+  static func draw(_ m: GraphCanvasModel) { m.buildNow() }
 
   /// With room, every dot is named: the circles at 1300 and the path at 900 leave no dot without its label.
   @Test func withRoomEveryDotIsNamed() async throws {
@@ -214,16 +227,16 @@ import SuslikUI
     host.layoutSubtreeIfNeeded()
     await until("the canvas laid out at width \(width)") {
       host.layoutSubtreeIfNeeded()
-      return Self.find(GraphCanvasView.self, in: host).map { c in !c.bounds.isEmpty && sections.graphs.intro.value?.answer.nodes.contains { c.screen($0.id) != nil } == true } ?? false
+      return Self.find(GraphPointerView.self, in: host).map { c in !c.bounds.isEmpty && sections.graphs.intro.value?.answer.nodes.contains { c.model.screen($0.id) != nil } == true } ?? false
     }
     // (And its panels' entrance over.)
     try? await Task.sleep(nanoseconds: 800_000_000)
     host.layoutSubtreeIfNeeded()
-    let canvas = try #require(Self.find(GraphCanvasView.self, in: host))
+    let canvas = try #require(Self.find(GraphPointerView.self, in: host))
     let answer = try #require(sections.graphs.intro.value?.answer)
     var reached = 0
     for n in answer.nodes {
-      guard let c = canvas.screen(n.id), canvas.bounds.insetBy(dx: 2, dy: 2).contains(c) else { continue }
+      guard let c = canvas.model.screen(n.id), canvas.bounds.insetBy(dx: 2, dy: 2).contains(c) else { continue }
       // hitTest takes a point in the superview's coordinates (the window's frame view: the window's own).
       let hit = host.hitTest(Self.inSuperview(host, canvas.convert(c, to: nil)))
       if hit === canvas { reached += 1 } else {
@@ -232,15 +245,18 @@ import SuslikUI
     }
     #expect(reached >= 2, "width \(width): \(reached) dots reachable")
     // The dot furthest right, picked: the details panel opens beside it, not over it.
-    let right = try #require(answer.nodes.max { (canvas.screen($0.id)?.x ?? 0) < (canvas.screen($1.id)?.x ?? 0) })
+    let right = try #require(answer.nodes.max { (canvas.model.screen($0.id)?.x ?? 0) < (canvas.model.screen($1.id)?.x ?? 0) })
     sections.graphs.picked[.intro] = .node(right.id)
     host.layoutSubtreeIfNeeded()
     try? await Task.sleep(nanoseconds: 500_000_000)
     host.layoutSubtreeIfNeeded()
-    let c = try #require(canvas.screen(right.id))
+    let c = try #require(canvas.model.screen(right.id))
     let hit = host.hitTest(Self.inSuperview(host, canvas.convert(c, to: nil)))
     #expect(hit === canvas, "width \(width): the picked \(right.id) at \(c) is under \(hit.map { String(describing: type(of: $0)) } ?? "nothing")")
   }
+
+  /// The pointer view under the canvas a test made (its clicks' way in).
+  @MainActor enum Pointers { static var views: [ObjectIdentifier: GraphPointerView] = [:] }
 
   static func inSuperview(_ v: NSView, _ windowPoint: CGPoint) -> CGPoint { v.superview?.convert(windowPoint, from: nil) ?? windowPoint }
 
@@ -304,9 +320,7 @@ import SuslikUI
       let ms = Int(Date().timeIntervalSince(started) * 1000)
       for size in [NSSize(width: 900, height: 640), NSSize(width: 520, height: 560)] {
         let (_, v) = Self.canvas(laid, size: size, look: .darkAqua)
-        let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
-        v.cacheDisplay(in: v.bounds, to: rep)
-        try Offscreen.write(rep, "\(dir)/canvas-\(name)-\(Int(size.width)).png")
+        try Offscreen.write(await Self.picture(v, laid, size: size, look: .darkAqua), "\(dir)/canvas-\(name)-\(Int(size.width)).png")
         print("canvas \(name) \(Int(size.width)): layout \(ms) ms, \(v.drawnLabels.count)/\(a.nodes.count) labelled")
       }
     }

@@ -39,8 +39,8 @@ in flight have landed, then Inbox, People and Meetings.
 The bottom row is Chats · Files · Meetings. Every other place Android's side menu lists (Memory, Inbox, Favourites,
 People, Graphs, Notes, Settings) is in the menu that Суслик's picture opens, at the top left of every tab: one tap
 from anywhere, a sheet with the account at its top, as Android's menu has it. People opens a person's page (summary,
-meetings, chats and notes about them; `suslik://person/<id>` opens it too); Graphs shows the circles and Pulse as
-lists of cards (the Mac's canvas needs a pointer and a wide window); naming voices is still on the Mac and Android.
+meetings, chats and notes about them; `suslik://person/<id>` opens it too); Graphs shows the circles on the Mac's
+own canvas (SuslikUI's `GraphCanvas`: pinch, pan, tap, long-press) and Pulse; naming voices is still on the Mac and Android.
 The brand is Суслик's own picture (`BrandMark`, from
 `Resources/suslik-avatar.jpg`, the Android launcher's and the Mac icon's source) on the sign-in, the menu and Settings,
 on both Apple apps; `scripts/check_shared_ui.py` fails when an emoji stands in for it.
@@ -135,9 +135,9 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 
 **Memory, data, sections**
 - ✅ `memory.page` import progress, backlog, cap (Your Cap), pauses, sources with Import…, from the server's precomputed status · ◐ `cache.offline` (the outbox; the shared cache comes with suslik-mac #29–#33)
-- ◐ `graphs.debug` (each source's freshness and counts, warnings; not the issues list and its fixes)
+- ✅ `graphs.debug` (each source's freshness and counts, warnings, and the review of the data's problems with their fixes: the Mac's, shared)
 - ◐ `files` and `files.sort_search` (every file by date, search, the kind filter, Quick Look; no sort, chat filter, share or zip) · ◐ `meetings` and `meetings.recording` (the shared MeetingRow, search, a meeting's summary, key points, decisions, action items, the shared transcript (tap a line to play from it) and player (speed, skip), people with samples, the meeting's notes, Discuss in a Chat, and sharing it as Markdown; no naming yet) · ✅ `inbox` (list, unread, swipe to read or dismiss, search) · ✅ `inbox.open`, `inbox.reply` (the shared item page: Open, the bot's buttons, Reply; an add-on's Review and Approve opens its approval sheet) · ✅ `inbox.multiselect` (Edit: read or dismiss several, Mark All as Read)
-- ☐ `graphs` and the circles · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ✅ `skills` a skill's page from its link or a search result (the Mac's SkillView, shared)
+- ◐ `graphs`: ✅ the circles on the Mac's own canvas (shared GraphCanvas: pinch, pan, tap a person to open them, tap a circle or a line, long-press for actions, rename) and Pulse; ☐ Person, How You Know, Meetings · ☐ meetings' export, map, upload, voice naming · ☐ `people`, person page, voices · ☐ `notes` · ✅ `skills` a skill's page from its link or a search result (the Mac's SkillView, shared)
 
 **Settings**
 - ✅ `connect.list` Settings ▸ Connections (shared with the Mac) · ✅ `connect.setup` the first run's Connect Your Sources after a sign-in or pairing, once per server (the Mac's sheet) · ✅ `settings.devices` list, sign a device out, and Connect a Device (a code and its QR, `auth.pair`) · ◐ `auth.passkeys` list and remove (adding one is Android's)

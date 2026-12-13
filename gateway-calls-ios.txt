@@ -85,12 +85,13 @@ POST /api/v1/folders/:id/similar                    # FoldersScreen.swift Find S
 POST /api/v1/folders/order                           # FoldersScreen.swift onMove -> Store.moveFolders
 POST /api/v1/folders/suggestions/:id/accept          # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
 POST /api/v1/folders/suggestions/:id/dismiss         # ChatsScreen.swift -> FoldersUI.swift FolderSuggestionBanner -> Store.decide; SuggestionsScreen.swift swipe, Select, SuggestionsUI.swift DecisionBar
-GET /api/v1/graphs                                   # GraphsScreen.swift:138
+GET /api/v1/graphs                                   # GraphsScreen.swift:221
 POST /api/v1/graphs/facts/:uuid/:action              # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 GET /api/v1/graphs/health                            # MemoryScreen.swift:111, MemoryScreen.swift:155
 GET /api/v1/graphs/issues                            # MemoryScreen.swift:114; MemoryScreen.swift:174 -> MemoryReviewView (MemoryReview.swift:41)
-GET /api/v1/graphs/network                           # GraphsScreen.swift:140
-GET /api/v1/graphs/pulse                             # GraphsScreen.swift:141
+GET /api/v1/graphs/network                           # GraphsScreen.swift:225 (limit 250: the canvas reveals them as he zooms in)
+GET /api/v1/graphs/pulse                             # GraphsScreen.swift:230
+PUT /api/v1/graphs/circles/:key/name                 # GraphsScreen.swift:294 PhoneCircleNamer <- the shared CircleRenameSheet (GraphSheets.swift) -> Graphs.swift renameCircle
 GET /api/v1/inbox                                    # PhoneRoot.swift InboxModel.load (Sources/SuslikKit/Sections/InboxModel.swift) -> SectionsBackend.swift:56
 GET /api/v1/inbox/:id                                # PlacesScreens.swift InboxItemScreen (a linked item); PhoneRoot.swift store.onInbox -> InboxModel.arrived
 POST /api/v1/inbox/:id/action                        # PlacesScreens.swift InboxItemScreen -> InboxModel.act

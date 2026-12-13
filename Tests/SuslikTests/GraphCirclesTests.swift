@@ -5,7 +5,7 @@ import Testing
 @testable import SuslikKit
 import SuslikUI
 
-/// The circles drawn offscreen with semantic zoom (AppKit's own drawing, measured through the window's coordinates):
+/// The circles on the shared canvas with semantic zoom (clicks through the Mac's pointer view, in the window's coordinates):
 /// who is on screen at which zoom, what a click hits, what a circle's focus shows, which names are drawn, and pictures
 /// of the demo's and the live answer at three widths, light and dark, three zooms.
 /// feature: graphs.circles.zoom, graphs.circles.lines, graphs.circles.names
@@ -17,15 +17,15 @@ import SuslikUI
     return LaidOut(answer: a, layout: GraphLayout.make(a))
   }
 
-  static func canvas(_ laid: LaidOut, size: NSSize, look: NSAppearance.Name = .aqua) -> (NSWindow, GraphCanvasView) {
+  static func canvas(_ laid: LaidOut, size: NSSize, look: NSAppearance.Name = .aqua) -> (NSWindow, GraphCanvasModel) {
     let (w, v) = GraphPageTests.canvas(laid, size: size, look: look)
-    v.animateFocus = false
+    v.animates = false
     v.tooltipFor = { GraphText.tooltip($0, in: laid.answer) }
     return (w, v)
   }
 
   /// A point inside the view where nothing is drawn: no dot, no line, no title, no label, no region.
-  static func empty(_ v: GraphCanvasView) -> CGPoint? {
+  static func empty(_ v: GraphCanvasModel) -> CGPoint? {
     for y in stride(from: 6, to: v.bounds.height - 6, by: 7) {
       for x in stride(from: 6, to: v.bounds.width - 6, by: 7) {
         let p = CGPoint(x: x, y: y)
@@ -194,15 +194,10 @@ import SuslikUI
     let g = try #require(laid.answer.groups.first)
     ref.cover = .trailing(324)
     ref.selection = .group(g.circleId)
-    let v = GraphCanvasView(frame: .zero)
-    v.animateFocus = false
-    v.answer = laid.answer
-    v.layout = laid.layout
-    v.cover = .trailing(324)
-    v.selection = .group(g.circleId)
-    let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-    w.contentView = v
-    v.setFrameSize(size)
+    let v = GraphCanvasModel()
+    v.animates = false
+    v.apply(answer: laid.answer, layout: laid.layout, insets: GraphInsets(), cover: .trailing(324), selection: .group(g.circleId), highlightGroup: nil)
+    v.resize(size)
     let id = try #require(laid.answer.ownMembers(of: g.circleId).first)
     let a = try #require(v.screen(id)), b = try #require(ref.screen(id))
     #expect(abs(v.zoomLevel - ref.zoomLevel) < 0.01 && hypot(a.x - b.x, a.y - b.y) < 1, "\(a) vs \(b), zoom \(v.zoomLevel) vs \(ref.zoomLevel)")
@@ -331,27 +326,25 @@ import SuslikUI
       for (look, lname) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
         for size in Self.sizes {
           let (_, v) = Self.canvas(laid, size: size, look: look)
-          func shoot(_ tag: String) throws {
+          func shoot(_ tag: String) async throws {
             GraphPageTests.draw(v)
-            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
-            v.cacheDisplay(in: v.bounds, to: rep)
-            try Offscreen.write(rep, "\(dir)/circles-\(name)-\(tag)-\(Int(size.width))-\(lname).png")
+            try Offscreen.write(await GraphPageTests.picture(v, laid, size: size, look: look), "\(dir)/circles-\(name)-\(tag)-\(Int(size.width))-\(lname).png")
             print("circles \(name) \(tag) \(Int(size.width)) \(lname): \(v.shown()?.visible.count ?? 0) shown, \(v.shown()?.lines.count ?? 0) lines, \(v.drawnLabels.count) named")
           }
-          try shoot("z1")
+          try await shoot("z1")
           for level in [2.2, 4] as [CGFloat] {
             v.fit(animated: false)
             // About the middle of the biggest circle (where zooming in has people to show).
             if let d = laid.layout.discs[big.circleId] { v.look(at: d.centre, level: level) } else { v.zoom(toLevel: level) }
-            try shoot("z\(level == 4 ? "4" : "2")")
+            try await shoot("z\(level == 4 ? "4" : "2")")
           }
           v.fit(animated: false)
           v.selection = .group(big.circleId)
-          try shoot("focus")
+          try await shoot("focus")
           v.selection = nil
           let person = a.revealOrder.first { !a.neighbours(of: $0).isEmpty } ?? a.revealOrder[0]
           v.selection = .node(person)
-          try shoot("picked")
+          try await shoot("picked")
           v.selection = nil
         }
       }

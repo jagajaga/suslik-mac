@@ -106,6 +106,11 @@ jobs:
       - name: Updates
         if: ${{ !cancelled() && matrix.size == '1180x780' }}
         run: LOOKS_CAPTURES=updates scripts/looks.sh ${{ matrix.look }} ${{ matrix.size }} ${{ matrix.lang }}
+      # Graphs (feature: graphs.circles.zoom, graphs.circles.lines, graphs.circles.names): the shared circles canvas at
+      # 1440x900 and 900x640, light and dark (Screenshots.captureGraphs).
+      - name: Graphs
+        if: ${{ !cancelled() && matrix.size == '1180x780' }}
+        run: LOOKS_CAPTURES=graphs scripts/looks.sh ${{ matrix.look }} 1440x900 ${{ matrix.lang }}
       - name: Stress
         if: matrix.size == '900x640' && matrix.lang == 'en'
         run: |
