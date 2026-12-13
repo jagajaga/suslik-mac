@@ -493,6 +493,8 @@ extension Notification.Name {
   static let suslikForward = Notification.Name("suslik.forward")
   static let suslikMerge = Notification.Name("suslik.merge")
   static let suslikChatFiles = Notification.Name("suslik.chatFiles")
+  /// Open the steps of a reply (object: its message id).
+  static let suslikShowSteps = Notification.Name("suslik.showSteps")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

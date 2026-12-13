@@ -14,6 +14,8 @@ struct ChatView: View {
   /// A message to bring into view and briefly highlight (from Favourites, Files or a search).
   var focus: Int64?
   @Binding var inspector: InspectorTarget?
+  /// The meetings the bar over a meeting chat names (feature: chat.meeting_context).
+  @Environment(Sections.self) private var sections: Sections?
   @State private var highlighted: Int64?
   @State private var draft: String
   /// The @-mentions in [draft].
@@ -195,7 +197,11 @@ struct ChatView: View {
       // A chat made from others, or about meetings: where it came from, one click away.
       .safeAreaInset(edge: .top, spacing: 0) {
         VStack(spacing: 0) {
-          ChatContextBar(store: store, chat: chat, inspector: $inspector)
+          // feature: chat.meeting_context
+          // The meeting opens beside the chat (its one meeting's button closes it again); a source chat in the list.
+          ChatContextBar(store: store, chat: chat, recording: { sections?.recording($0) }, load: { await sections?.loadMeetings() },
+                         openMeeting: { id in inspector = chat.meetingIds.count == 1 && inspector == .meeting(id) ? nil : .meeting(id) },
+                         openChat: { NotificationCenter.default.post(name: .suslikShow, object: "chat:\($0)") })
           // feature: chats.tidy.hint
           // "Continue in …?" over a new chat, and Undo over one a combine just made: the composer stays as it is.
           if !previewOnly, let live = store.chat(chat.id) {

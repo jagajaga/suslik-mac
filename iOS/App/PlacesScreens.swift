@@ -9,14 +9,19 @@ import UniformTypeIdentifiers
 // table and tiles with Quick Look thumbnails in AppKit); search, the kind filter and Quick Look to open.
 struct FilesScreen: View {
   let store: Store
+  /// The chat whose files these are (from its details, feature: chat.inspector), else every chat's.
+  var chat: Chat? = nil
   @State private var model: FilesModel
   @State private var preview: URL?
   @State private var opening: String?
   @State private var requests = QuickLookRequests()
 
-  init(store: Store) {
+  init(store: Store, chat: Chat? = nil) {
     self.store = store
-    _model = State(initialValue: FilesModel(backend: store.backend))
+    self.chat = chat
+    let model = FilesModel(backend: store.backend, chatId: chat?.id)
+    if let chat { model.meetingIds = chat.meetingIds }
+    _model = State(initialValue: model)
   }
 
   var body: some View {
@@ -43,7 +48,7 @@ struct FilesScreen: View {
       }
     }
     .searchable(text: $model.query, prompt: Text("Search files"))
-    .navigationTitle("Files")
+    .navigationTitle(chat == nil ? String(localized: "Files") : String(localized: "Files in This Chat"))
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Menu {

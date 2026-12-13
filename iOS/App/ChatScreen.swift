@@ -62,6 +62,10 @@ struct ChatScreen: View {
   @State private var sheet: ChatSheet?
   // feature: chat.widgets
   @State private var bigWidget: WidgetInfo?
+  // feature: chat.message_actions, chat.inspector
+  /// The messages picked in Select mode (nil when not selecting), and the chat's details sheet (ChatSelection, ChatInspector).
+  @State private var picked: Set<Int64>?
+  @State private var inspecting = false
 
   /// A message to open a chat at, by chat (Favourites, the chat list's message search): ChatScreen takes it when it opens.
   @MainActor static var focus: [Int64: Int64] = [:]
@@ -98,6 +102,7 @@ struct ChatScreen: View {
             MessageRow(message: e.message, chatId: chatId, store: store, open: open, act: act)
               .padding(focused == e.id ? 6 : 0)
               .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(focused == e.id ? 0.14 : 0)))
+              .pickable(e.id, picked: $picked)
               .id(e.id)
             ForEach(e.background) { w in BackgroundLine(work: w) }
           }
@@ -123,13 +128,18 @@ struct ChatScreen: View {
       .onChange(of: focused) { _, id in if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
       .onChange(of: store.isThinking(chatId)) { _, on in if on { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
     }
-    .safeAreaInset(edge: .bottom) { composer }
+    .safeAreaInset(edge: .bottom) {
+      // feature: chat.message_actions
+      if picked != nil { PickedMessagesBar(store: store, chatId: chatId, picked: $picked, forward: { sheet = .forward($0) }, delete: { deleting = $0 }) } else { composer }
+    }
     // feature: chats.tidy.hint
     // "Continue in …?" over a new chat, and Undo over one a combine just made; typing and sending go on under them.
     .safeAreaInset(edge: .top, spacing: 0) {
       VStack(spacing: 0) {
         // feature: chat.find
         if finding { FindBar(find: find, step: step, done: closeFind) }
+        // feature: chat.meeting_context
+        if let chat { ChatMeetingBar(store: store, chat: chat, open: open) }
         if let chat { ChatTidyBars(store: store, chat: chat, open: open, back: back) }
       }
     }
@@ -156,6 +166,12 @@ struct ChatScreen: View {
             Text(working).font(.caption).foregroundStyle(.secondary)
           }
         }
+        // feature: chat.inspector
+        // The title opens what the chat is about (ChatInspectorSheet).
+        .contentShape(Rectangle())
+        .onTapGesture { inspecting = true }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows what this chat is about")
       }
       // feature: chats.picture, chat.export, chat.find, chat.edit_last
       // The chat's picture opens its tools (the Mac's Chat menu): Find in Chat, Edit Last Message, Export as
@@ -185,6 +201,7 @@ struct ChatScreen: View {
   private func dialogs(_ v: some View) -> some View {
     v.sheet(item: $exported) { ShareSheet(items: [$0.url]).ignoresSafeArea() }
     .sheet(item: $sheet) { s in sheetView(s) }
+    .modifier(ChatAboutSheets(store: store, chatId: chatId, inspecting: $inspecting, picked: $picked, open: open))
     // feature: chat.widgets
     .fullScreenCover(item: $bigWidget) { w in
       NavigationStack {
@@ -281,7 +298,8 @@ struct ChatScreen: View {
       showReply: { id in Task { await show(id, fade: true) } },
       widget: { bigWidget = $0 },
       exportMarkdown: { m in share(ChatScreen.markdownFile(m, chat: chat?.displayTitle)) },
-      exportPicture: { m in share(ChatScreen.pictureFile(m)) })
+      exportPicture: { m in share(ChatScreen.pictureFile(m)) },
+      select: { m in typing = false; picked = [m.id] })
   }
 
   @ViewBuilder private func sheetView(_ s: ChatSheet) -> some View {
@@ -725,6 +743,8 @@ struct MessageActs {
   var widget: (WidgetInfo) -> Void = { _ in }
   var exportMarkdown: (Message) -> Void = { _ in }
   var exportPicture: (Message) -> Void = { _ in }
+  /// Select Messages: Select mode with this one picked (feature: chat.message_actions).
+  var select: (Message) -> Void = { _ in }
 }
 
 /// The sheets over the chat, one at a time.
@@ -914,7 +934,9 @@ struct MessageRow: View {
         // "Thought for 14 s ›": the steps of a turn this iPhone saw.
         if message.id > 0, let run = store.finishedRun(chatId: chatId, messageId: message.id) { ThoughtLine(run: run, open: $stepsOpen) }
         replyHeader
-        if !message.text.isEmpty { PhoneMarkdown(text: message.text) }
+        // feature: chat.skill_notices
+        // A "💾 Learned" notice's skill names are links to the skill's page (SkillScreen).
+        if !message.text.isEmpty { PhoneMarkdown(text: SkillNotice.linkify(message.text, dateSec: message.date)) }
         ForEach(voices) { a in VoiceAttachmentView(attachment: a, backend: store.backend) }
         if !others.isEmpty { AttachmentStrip(attachments: others) }
         if let card = message.card { CardView(card: card, chatId: chatId, store: store) }
@@ -922,17 +944,9 @@ struct MessageRow: View {
         if !message.streaming, let w = WidgetInfo(message.widget) {
           WidgetBlock(info: w, chatId: chatId, store: store) { act.widget(w) }
         }
-        HStack(spacing: 10) {
-          Text(When.time(Date(timeIntervalSince1970: message.date)))
-          star
-          // feature: chat.read_aloud
-          // The shared button: play, pause, how far it got; Stop Reading in its menu and the message's.
-          if !message.streaming && !message.text.isEmpty {
-            ReadAloudButton(message: message, backend: store.backend)
-              .frame(width: 32, height: 24).contentShape(Rectangle())
-          }
-        }
-        .font(.caption2).foregroundStyle(.secondary)
+        // feature: chat.sources, chat.answer_row, chat.read_aloud
+        // The sources' chips and the shared answer row (Read Aloud's button with its progress in it).
+        AnswerFooter(message: message, store: store, act: act, stepsOpen: $stepsOpen)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .contextMenu { menu }
@@ -986,6 +1000,9 @@ struct MessageRow: View {
     }
     // feature: chat.message_actions
     Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(message.text)) }
+    if message.id > 0 {
+      Button("Select Messages", systemImage: "checkmark.circle") { act.select(message) }
+    }
     // feature: chat.comments.selection
     if message.id > 0 && !message.text.isEmpty {
       Button("Comment or Quote…", systemImage: "text.bubble") { act.pick(message) }

@@ -406,15 +406,15 @@ features:
     title: "Sources under an answer (discs + list)"
     android: done
     mac: done
-    ios: missing
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios: done
+    ios_notes: "the shared chips under a reply and the answer row's discs with the Based on list; a tap opens each where it lives"
   - id: chat.answer_row
     title: "Action row under bot answers: copy, reply, read aloud, share, favourite, forward, steps, select, delete"
     android: done
     mac: done
-    ios: missing
+    ios: done
     notes: "neither has retry / regenerate"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "the shared answer row under every finished reply: Copy, Reply, Read Aloud, Share; ⋯ Favourites, Forward, Show Steps, Select Messages, Delete"
   - id: chat.cards
     title: "Interactive cards: options, checklists, pay/confirm; answered cards frozen"
     android: done
@@ -470,10 +470,9 @@ features:
     title: "Message menu: copy, forward, favourite, select several"
     android: done
     mac: done
-    ios: partial
+    ios: done
     mac_notes: "context menu, Select mode Shift-Cmd-L, Cmd-click"
-    ios_notes: "Reply, Copy, Comment or Quote, Forward, Read Aloud, Favourites, Continue in New Chat, Export, Delete; no select several"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "Reply, Copy, Select Messages, Comment or Quote, Forward, Read Aloud, Favourites, Continue in New Chat, Export, Delete; Select mode's bar copies, forwards, stars, shares or deletes the picked ones"
   - id: chat.delete
     title: "Delete messages"
     android: done
@@ -556,16 +555,16 @@ features:
     title: "\"Learned\" notices with tappable skill names"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "GET /api/v1/skills/:name"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "the skill names of a Learned notice are links to the skill's page; the chat's details list the skills it taught"
   - id: chat.meeting_context
     title: "Meeting chats: discuss a meeting in a chat, Open the meeting, meeting bar"
     android: done
     mac: done
-    ios: missing
+    ios: done
     gateway: "POST /api/v1/discussions, GET /api/v1/meetings/v1/recordings/:job_id/detail"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "the shared meeting bar over a meeting chat opens the meeting's page (or a source chat); Discuss in a Chat on a meeting's page"
   - id: chat.edit_last
     title: "Edit or take back the last message"
     android: done
@@ -579,11 +578,11 @@ features:
     title: "Panel about the chat: its person, meeting, files, skill"
     android: partial
     mac: done
-    ios: missing
+    ios: done
     android_notes: "chat info page from the header tap: person, meetings, source chats of a merged chat, folders, rename; Files tab; no skill"
     mac_notes: "inspector column (person, meeting, files, skill)"
     android_deferred: "jagajaga/suslik-android#26 Android: chat: select across a message, the chat's skill"
-    ios_deferred: "jagajaga/suslik-mac#29 iPhone: messages in a chat"
+    ios_notes: "the chat's title opens its details: its meetings, the chats it came from, the people its replies name, the skills it taught, its files"
   - id: chat.newline_key
     title: "Shift-Return makes a new line in the message box"
     android: platform_specific
