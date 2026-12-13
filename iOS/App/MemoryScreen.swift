@@ -25,6 +25,8 @@ struct MemoryScreen: View {
   @State private var cap: CapSheet?
   @State private var setup: MemorySourceList?
   @State private var asking = false
+  /// How fresh data health is (what this iPhone kept shows at once); the import's is the feed's (feature: offline.cache).
+  @State private var healthFresh = Freshness()
   @Environment(\.scenePhase) private var phase
   private var feed: MemoryImportFeed { .shared }
 
@@ -71,6 +73,9 @@ struct MemoryScreen: View {
       .padding(16)
     }
     .background(Color(uiColor: .systemGroupedBackground))
+    // feature: offline.cache
+    // The page draws what this iPhone kept at once; the one indicator says when it is not fresh (as the Mac's Memory).
+    .freshness([feed.freshness, healthFresh])
     .navigationTitle("Memory")
     .refreshable { await feed.refresh(store.backend); await loadHealth() }
     .task { await feed.follow(store.backend, account: store.session.server + store.session.token) }
@@ -107,12 +112,19 @@ struct MemoryScreen: View {
   }
 
   private func loadHealth() async {
-    // What the page's top says first (what it knows), then what needs him, then each source's setup.
-    do { health = try await store.backend.graphHealth(); healthProblem = nil }
-    catch let e as GatewayError where [403, 404, 501].contains(e.status) { healthProblem = nil }
-    catch { if health == nil { healthProblem = PlainReason.of(error) } }
-    issues = (try? await store.backend.graphIssues()) ?? issues
-    setup = (try? await store.backend.memorySources()) ?? setup
+    // What the page's top says first (what it knows), then what needs him, then each source's setup: each as this
+    // iPhone kept it at once, then the server's (offline: the kept one).
+    let backend = store.backend
+    healthFresh.keeps = backend.keepsAnswers
+    // A server without data health (not the owner, not set up) says nothing here.
+    healthFresh.words = { e in
+      if let g = e as? GatewayError, [403, 404, 501].contains(g.status) { return "" }
+      return PlainReason.of(e)
+    }
+    await healthFresh.load({ try await backend.graphHealth() }) { health = $0 }
+    if health == nil, let p = healthFresh.problem, !Freshness.text(p).isEmpty { healthProblem = Freshness.text(p) } else { healthProblem = nil }
+    issues = (try? await CacheRead.reading(into: CacheRead.Log()) { try await backend.graphIssues() }) ?? issues
+    setup = (try? await CacheRead.reading(into: CacheRead.Log()) { try await backend.memorySources() }) ?? setup
   }
 }
 

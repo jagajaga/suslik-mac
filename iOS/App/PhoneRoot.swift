@@ -33,7 +33,7 @@ struct PhoneRoot: View {
     self.store = store
     _inbox = State(initialValue: InboxModel(store: store))
     let screen = PhoneLaunch.current.screen ?? ""
-    _tab = State(initialValue: screen == "files" ? .files : screen == "meetings" || screen == "map" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings
+    _tab = State(initialValue: screen == "files" || screen.hasPrefix("files-") ? .files : screen == "meetings" || screen == "map" || screen.hasPrefix("live") || screen.hasPrefix("meeting-") ? .meetings
                  : screen.hasPrefix("search") ? .search : .chats)
     let finder = SearchPaletteModel(backend: store.backend, presentation: .list)
     finder.recentsWhenEmpty = true
@@ -119,15 +119,22 @@ struct PhoneRoot: View {
       Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: PhoneTab.chats) {
         NavigationStack(path: $chatPath) {
           ChatsScreen(store: store, path: $chatPath)
+            // feature: offline.cache
+            // The chats as this iPhone kept them draw at once; the one indicator says when they are not fresh (in a
+            // chat, at its top: the message box is at its foot).
+            .freshness([store.chatsFreshness])
             .navigationDestination(for: Int64.self) { id in
               ChatScreen(store: store, chatId: id, open: { chatPath = [$0] }, back: { chatPath = [] })
+                .freshness([store.chatsFreshness], alignment: .top)
             }
             .toolbar { menuButton }
         }
       }
       .badge(store.unreadChats.count)
       Tab("Files", systemImage: "folder", value: PhoneTab.files) {
-        NavigationStack { FilesScreen(store: store).toolbar { menuButton } }
+        NavigationStack {
+          FilesScreen(store: store) { f in model.openMessage(chatId: f.chatId, messageId: f.messageId) }.toolbar { menuButton }
+        }
       }
       Tab("Meetings", systemImage: "waveform", value: PhoneTab.meetings) {
         NavigationStack {
@@ -230,6 +237,16 @@ struct PhoneRoot: View {
       guard let id else { return }
       model.chatRequest = nil; menu = false; tab = .chats; chatPath = [id]
     }
+    // feature: app.badge
+    // The icon's number: the unread chats, as the Chats tab counts them.
+    .onChange(of: PhonePush.badgeCount(store), initial: true) { _, n in PhonePush.shared.showBadge(n) }
+    // feature: share_in
+    // Files another app opened in Suslik: a new chat with them in its composer, in Chats.
+    .onChange(of: model.sharedIn, initial: true) { _, list in
+      guard !list.isEmpty else { return }
+      model.sharedIn = []
+      Task { if let id = await PhoneShareIn.open(list, in: store) { model.chatRequest = id } }
+    }
     .task {
       // A new item the server announced: at the top of the Inbox, and counted in the menu (feature: inbox).
       store.onInbox = { [inbox] id in Task { await inbox.arrived(id) } }
@@ -286,6 +303,19 @@ struct PhoneRoot: View {
       }
       // Continue in New Chat (feature: chats.new_thread).
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("newthread") { await demoNewThread(screen) }
+      // "chats-offline" (feature: offline.cache): the list as kept, the server gone, and the indicator saying so.
+      if PhoneLaunch.current.screen == "chats-offline", let demo = store.backend as? DemoBackend {
+        for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        await demo.setOffline(true)
+        await demo.setChatsUnreachable(true)
+        for _ in 0..<50 where store.live { try? await Task.sleep(for: .milliseconds(100)) }
+        await store.refresh()
+      }
+      // "share-in" (feature: share_in): a CSV and a text note another app opened in Suslik, in a new chat's composer.
+      if PhoneLaunch.current.screen == "share-in", store.backend is DemoBackend {
+        for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        model.sharedIn = PhoneShareIn.demoFiles()
+      }
       // The captures' source page (feature: memory.sources): Garmin fed but still empty, its Feed Now just done.
       // "memory-source-<id>": that source's page (feature: memory.sources.settings: Telegram's from-date, priority, what
       // it includes and Remove; with -scroll end, its end).

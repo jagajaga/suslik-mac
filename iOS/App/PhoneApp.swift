@@ -7,7 +7,8 @@ import SuslikUI
 /// tidy-combining|tidy-closed|tidy-done|tidy-retry|tidy-combined|tidy-undo|tidy-offline|hint|newthread-menu|newthread-starting|
 /// newthread-move|newthread|newthread-source|newthread-offline|push-ask|push-delivered|settings-chats|settings-passkeys|settings-devices|
 /// settings-connect-device|settings-notifications|settings-appearance|settings-storage|settings-diagnostics|settings-read-aloud|chats-search|chat-failed|
-/// chat-reading|chat-picture|chat-export|favourites|favourite-open|inbox|inbox-item|inbox-proposal|inbox-approve|sources|skill>`
+/// chat-reading|chat-picture|chat-export|favourites|favourite-open|inbox|inbox-item|inbox-proposal|inbox-approve|sources|skill|
+/// files-select|files-sort|chats-offline|share-in>`
 /// opens that screen, `-folder <id>` the chat list's folder, `-appearance light|dark` fixes the look, `-memory-import
 /// <state>` puts the demo's memory import in that state (MemoryImport.Demo).
 struct PhoneLaunch {
@@ -73,10 +74,20 @@ final class PhoneModel: SignInModel {
     }
   }
 
-  /// The gateway for [s]. The account's kept answers (offline first) come with SuslikKit's cache when it lands
-  /// (jagajaga/suslik-mac#29 and on): the iPhone uses the same one as the Mac.
+  // feature: offline.cache
+  /// The gateway for [s], its answers kept in the account's folder on this iPhone (SuslikKit's ResponseCache, as the
+  /// Mac's): every place opens from what it showed last time, and still opens with the network gone.
   static func gateway(_ s: Session) -> GatewayClient {
-    GatewayClient(server: s.server, token: s.token)
+    GatewayClient(server: s.server, token: s.token, cache: ResponseCache(dir: AccountFiles(root: support, session: s).responses))
+  }
+
+  /// What the account keeps in its folder besides the answers (AccountFiles): the chats, folders, favourites and recent
+  /// messages, drawn in the first frame (Store.useKept), and the changes made offline (read, mute, archive, rename,
+  /// Inbox), sent when the server is back. [persist] false keeps nothing (the demo, tests). Called before `start()`.
+  static func keep(_ store: Store, root: URL, persist: Bool) {
+    let files = AccountFiles(root: root, session: store.session)
+    store.useKept(url: persist ? files.store : nil)
+    store.actions = ActionQueue(url: persist ? files.actions : nil)
   }
 
   /// The in-process demo is on screen (the sign-in's "Try the Demo", or `-demo`): nothing of it is kept, and it signs
@@ -108,6 +119,8 @@ final class PhoneModel: SignInModel {
     store.useComments(url: persist ? dir.appendingPathComponent("comments.json") : nil)
     // feature: chats.folders.tidy
     store.useTidyCache(url: persist ? dir.appendingPathComponent("tidy.json") : nil)
+    // feature: offline.cache
+    Self.keep(store, root: dir, persist: persist)
     LaunchTiming.mark("backend")
     store.start()
     if persist { store.sweepComposerFiles() }
@@ -156,6 +169,9 @@ final class PhoneModel: SignInModel {
       if let old = store {
         Task { try? await old.backend.logout() }
         old.stop(); store = nil
+        // feature: offline.cache
+        // What the last account kept on this iPhone (its chats and pages) goes with it.
+        if persists && !demo { AccountFiles(root: Self.support, session: old.session).remove() }
       }
       // The last account's notifications and push token go before the new one registers its own.
       if persists { PhonePush.shared.signedOut(); SessionStore.save(s) }
@@ -180,6 +196,8 @@ final class PhoneModel: SignInModel {
       self.store = nil
       demo = false
       AppRun.demo = PhoneLaunch.current.demo
+      // feature: app.badge
+      PhonePush.shared.showBadge(0)
       return
     }
     Task {
@@ -188,6 +206,9 @@ final class PhoneModel: SignInModel {
       self.store = nil
       SessionStore.clear()
       PhonePush.shared.signedOut()
+      // feature: offline.cache
+      // What this account kept on this iPhone (its chats and pages) goes with it.
+      AccountFiles(root: Self.support, session: store.session).remove()
     }
   }
 
@@ -242,10 +263,17 @@ final class PhoneModel: SignInModel {
   /// A learned skill's page a link opened (suslik://skill/<name>).
   var skillRequest: SkillRoute?
 
+  // feature: share_in
+  /// Files another app gave Suslik (its share sheet's "Open in Suslik" / "Copy to Suslik", Files' Share): PhoneRoot
+  /// opens a new chat with them in its composer (PhoneShareIn). Held until an account is signed in.
+  var sharedIn: [URL] = []
+
   /// A suslik:// or https://…/pair link: opened from outside (the camera, Safari, Messages) or tapped in the app
   /// (Platform.open). A workspace file opens here in Quick Look (CSV as a table), downloaded once into the cache it
-  /// shares with Files; a chat in Chats. Never handed back to the system.
+  /// shares with Files; a chat in Chats. Never handed back to the system. A file (feature: share_in) goes into a new
+  /// chat.
   func handle(_ url: URL) {
+    if url.isFileURL { sharedIn.append(url); return }
     if let link = PairLink(string: url.absoluteString) { receive(link); return }
     // Google's "Back to Suslik" (the server's page after Link account) and suslik://settings/google-setup: the guided
     // setup, which is still open when he comes back from the browser.

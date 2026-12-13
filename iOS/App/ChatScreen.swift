@@ -245,6 +245,15 @@ struct ChatScreen: View {
     // feature: chat.drafts, chats.sync.drafts
     .modifier(ComposerDraftSync(store: store, chatId: chatId, draft: currentDraft, focused: typing,
                                 arrived: { takeServerDraft() }, loaded: { showDraftReply() }))
+    // feature: share_in
+    // Files and a text file's words another app opened in Suslik (PhoneShareIn): into this composer, waiting for his
+    // words. The words are the chat's draft too, so whichever of this and `opened` runs first, they show once.
+    .task(id: store.incoming[chatId]?.files.count ?? -1) {
+      guard let shared = store.incoming[chatId] else { return }
+      store.incoming[chatId] = nil
+      files.append(contentsOf: shared.files)
+      if !shared.text.isEmpty, !text.contains(shared.text) { setText(text.isEmpty ? shared.text : text + "\n" + shared.text) }
+    }
     .onDisappear {
       if store.visibleChatId == chatId { store.visibleChatId = nil }
       VoiceRecorder.shared.cancel()

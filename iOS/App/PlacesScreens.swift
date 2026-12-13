@@ -6,39 +6,69 @@ import UniformTypeIdentifiers
 
 // feature: files, files.sort_search
 // iOS only: Files on the iPhone, one list grouped by date over SuslikKit's FilesModel (the Mac's FilesBrowser is a
-// table and tiles with Quick Look thumbnails in AppKit); search, the kind filter and Quick Look to open.
+// table and tiles with Quick Look thumbnails in AppKit); search (names and chats at once, the files' text a moment
+// later), the kind filter, the Mac's Sort menu (SuslikUI's FilesSortMenu) and Quick Look to open. Touch and hold a file
+// to share it or show it in its chat; Select picks several to share or save as one zip (SuslikKit's FilesZip, as the
+// Mac's Save as Zip), as Photos picks several.
 struct FilesScreen: View {
   let store: Store
   /// The chat whose files these are (from its details, feature: chat.inspector), else every chat's.
   var chat: Chat? = nil
+  /// Opens the chat a file was sent in, at its message (PhoneRoot: Chats).
+  var showInChat: (FileItem) -> Void = { _ in }
   @State private var model: FilesModel
   @State private var preview: URL?
   @State private var opening: String?
   @State private var requests = QuickLookRequests()
+  @State private var chosen: Set<String> = []
+  @State private var editMode: EditMode = .inactive
+  /// The files downloaded for the share sheet.
+  @State private var sharing: SharedFiles?
+  /// The zip made for Save as Zip, while he picks where it goes.
+  @State private var zipped: URL?
+  @State private var savingZip = false
+  /// Downloading the files (or making the zip) for Share and Save as Zip.
+  @State private var busy = false
+  @State private var problem: String?
 
-  init(store: Store, chat: Chat? = nil) {
+  init(store: Store, chat: Chat? = nil, showInChat: @escaping (FileItem) -> Void = { _ in }) {
     self.store = store
     self.chat = chat
-    let model = FilesModel(backend: store.backend, chatId: chat?.id)
+    self.showInChat = showInChat
+    let model = FilesModel(backend: store.backend, chatId: chat?.id, defaults: Self.defaults())
     if let chat { model.meetingIds = chat.meetingIds }
     _model = State(initialValue: model)
   }
 
+  /// Where the order is kept: this iPhone's settings; the captures' (`-demo`) their own, emptied as they start, so one
+  /// capture's order is never the next one's.
+  private static func defaults() -> UserDefaults {
+    guard PhoneLaunch.current.demo, let d = UserDefaults(suiteName: "suslik.captures.files") else { return .standard }
+    d.removePersistentDomain(forName: "suslik.captures.files")
+    return d
+  }
+
+  private var editing: Bool { editMode.isEditing }
+  private var selected: [FileItem] { model.items.filter { chosen.contains($0.id) } }
+
   var body: some View {
-    List {
+    List(selection: $chosen) {
       ForEach(model.groups) { g in
-        Section(g.title) {
-          ForEach(g.rows) { r in
-            Button { open(r.item) } label: { FileRowView(file: r.item, opening: opening == r.item.id) }
-              .buttonStyle(.plain)
-          }
+        if g.title.isEmpty {
+          Section { ForEach(g.rows) { r in row(r) } }
+        } else {
+          Section(g.title) { ForEach(g.rows) { r in row(r) } }
         }
       }
     }
     .listStyle(.plain)
+    .environment(\.editMode, $editMode)
     .scrollEdgeEffectStyle(.hard, for: .all)
     .overlay {
-      if model.loading && model.items.isEmpty { ProgressView() }
+      if model.items.isEmpty, model.freshness.problem != nil, model.query.isEmpty, model.filters.isEmpty {
+        // feature: offline.cache
+        LoadProblemView(freshness: model.freshness, title: "Can't load the files", icon: "folder")
+      } else if model.loading && model.items.isEmpty { ProgressView() }
       else if !model.loading && model.groups.isEmpty {
         if model.query.isEmpty && model.filters.isEmpty {
           ContentUnavailableView("No Files Yet", systemImage: "folder", description: Text("Files you and Suslik send in chats show here."))
@@ -47,24 +77,114 @@ struct FilesScreen: View {
         }
       }
     }
+    // feature: offline.cache
+    // What this iPhone kept shows at once; the one indicator says when it is not fresh.
+    .freshness([model.freshness])
     .searchable(text: $model.query, prompt: Text("Search files"))
     .navigationTitle(chat == nil ? String(localized: "Files") : String(localized: "Files in This Chat"))
+    // Picking several, as in Photos: the actions take the tab bar's place.
+    .toolbar(editing ? .hidden : .visible, for: .tabBar)
     .toolbar {
+      ToolbarItem(placement: .topBarTrailing) { filterMenu }
+      ToolbarItem(placement: .topBarTrailing) { FilesSortMenu(model: model) }
       ToolbarItem(placement: .topBarTrailing) {
-        Menu {
-          Button { model.filters.types = [] } label: { Label("All", systemImage: model.filters.types.isEmpty ? "checkmark" : "") }
-          ForEach(FileType.kinds) { t in
-            Button {
-              if model.filters.types == [t] { model.filters.types = [] } else { model.filters.types = [t] }
-            } label: { Label(t.title, systemImage: model.filters.types == [t] ? "checkmark" : t.symbol) }
-          }
-        } label: { Image(systemName: model.filters.types.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") }
-          .accessibilityLabel("Filter")
+        Button(editing ? "Done" : "Select") {
+          if editing { done() } else { withAnimation { editMode = .active } }
+        }
+          .disabled(model.items.isEmpty && !editing)
+          .accessibilityIdentifier("files.select")
+      }
+      if editing {
+        ToolbarItem(placement: .bottomBar) {
+          Button { share(selected) } label: { Label("Share", systemImage: "square.and.arrow.up") }
+            .disabled(chosen.isEmpty || busy)
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          if busy { ProgressView() } else { Text("\(chosen.count) selected").font(.subheadline).foregroundStyle(.secondary) }
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          Button { saveZip(selected) } label: { Label("Save as Zip", systemImage: "archivebox") }
+            .disabled(chosen.isEmpty || busy)
+        }
       }
     }
     .quickLookPreview($preview)
+    .sheet(item: $sharing) { ShareSheet(items: $0.urls).ignoresSafeArea() }
+    // Save as Zip: he picks where the zip goes (Files, iCloud Drive, another app's folder).
+    .fileMover(isPresented: $savingZip, file: zipped) { r in
+      zipped = nil
+      if case .success = r { done() }
+    }
+    .alert("Can't get these files", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+      Button("OK") { problem = nil }
+    } message: { Text(problem ?? "") }
     .refreshable { await model.reload() }
-    .task { if model.items.isEmpty { await model.reload() } }
+    .task {
+      if model.items.isEmpty { await model.reload() }
+      await demo()
+    }
+    // Back online: what was sent meanwhile.
+    .onChange(of: store.live) { _, live in if live { Task { await model.reload() } } }
+    // Typing: names and chats answer at once; the server's search (the files' text too) once he pauses.
+    .task(id: model.query) {
+      try? await Task.sleep(for: .milliseconds(250))
+      guard !Task.isCancelled else { return }
+      await model.search()
+    }
+    .onChange(of: model.rows) { _, rows in
+      // What the search or a filter hid is no longer picked (Share and Save as Zip act on what he sees).
+      let shown = Set(rows.map(\.id))
+      if !chosen.isSubset(of: shown) { chosen.formIntersection(shown) }
+    }
+  }
+
+  @ViewBuilder private func row(_ r: FileRow) -> some View {
+    let f = r.item
+    Group {
+      if editing {
+        FileRowView(file: f)
+      } else {
+        Button { open(f) } label: { FileRowView(file: f, opening: opening == f.id) }
+          .buttonStyle(.plain)
+      }
+    }
+    .contextMenu {
+      Button("Quick Look", systemImage: "eye") { open(f) }
+      Button("Share…", systemImage: "square.and.arrow.up") { share([f]) }
+      if f.chatId != 0 {
+        Button("Show in Chat", systemImage: "bubble.left") { showInChat(f) }
+      }
+      Divider()
+      Button("Select", systemImage: "checkmark.circle") {
+        withAnimation { editMode = .active }
+        chosen = [f.id]
+      }
+    }
+  }
+
+  private var filterMenu: some View {
+    Menu {
+      Button { model.filters.types = [] } label: { Label("All", systemImage: model.filters.types.isEmpty ? "checkmark" : "") }
+      ForEach(FileType.kinds) { t in
+        Button {
+          if model.filters.types == [t] { model.filters.types = [] } else { model.filters.types = [t] }
+        } label: { Label(t.title, systemImage: model.filters.types == [t] ? "checkmark" : t.symbol) }
+      }
+    } label: { Image(systemName: model.filters.types.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") }
+      .accessibilityLabel("Filter")
+  }
+
+  /// The zip's name: the chat's ("Trip plan files") when the list shows one chat's, else "Suslik files" (as the Mac's).
+  private var zipName: String {
+    if let id = model.chatId, let c = store.chat(id) { return String(localized: "\(c.displayTitle) files") }
+    return String(localized: "Suslik files")
+  }
+
+  private func done() {
+    chosen = []
+    withAnimation { editMode = .inactive }
   }
 
   /// Downloads it once (the shared FileCache), then Quick Look.
@@ -79,6 +199,58 @@ struct FilesScreen: View {
       if let u { preview = u }
     }
   }
+
+  /// The system's share sheet with [files] (AirDrop, Messages, Mail, Save to Files…), each downloaded once first.
+  private func share(_ files: [FileItem]) {
+    guard !files.isEmpty else { return }
+    Task { if let urls = await download(files) { sharing = SharedFiles(urls: urls) } }
+  }
+
+  /// [files] as one zip, saved where he picks.
+  private func saveZip(_ files: [FileItem]) {
+    guard !files.isEmpty else { return }
+    let name = zipName
+    Task {
+      guard let urls = await download(files) else { return }
+      busy = true
+      defer { busy = false }
+      do {
+        zipped = try await Task.detached(priority: .userInitiated) { try FilesZip.zip(urls, suggested: name) }.value
+        savingZip = true
+      } catch {
+        problem = PlainReason.of(error)
+      }
+    }
+  }
+
+  private func download(_ files: [FileItem]) async -> [URL]? {
+    busy = true
+    defer { busy = false }
+    do { return try await FileCache.shared.urls(files, backend: store.backend) } catch {
+      problem = PlainReason.of(error)
+      return nil
+    }
+  }
+
+  /// The captures (`-screen files-select`, `files-sort`, demo only): three files picked, with Share and Save as Zip;
+  /// the list in name order.
+  private func demo() async {
+    guard let screen = PhoneLaunch.current.screen, store.backend is DemoBackend else { return }
+    switch screen {
+    case "files-sort": model.sort = FileSort(.name)
+    case "files-select":
+      for _ in 0..<50 where model.items.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+      editMode = .active
+      chosen = Set(model.items.prefix(3).map(\.id))
+    default: break
+    }
+  }
+}
+
+/// Files ready for the share sheet.
+struct SharedFiles: Identifiable {
+  let id = UUID()
+  let urls: [URL]
 }
 
 // iOS only: a file's row in the iPhone's list (the Mac's are table cells and tiles).
@@ -126,6 +298,8 @@ struct MeetingsScreen: View {
   /// Recordings sent from this iPhone (Files), above the list until the meeting is in it. feature: meetings.upload
   @State private var uploads: MeetingUploads
   @State private var picking = false
+  /// How fresh the list is: what this iPhone kept shows at once, then the server's (feature: cache.offline).
+  @State private var fresh = Freshness()
 
   init(store: Store, request: Binding<String?> = .constant(nil), mapRequest: Binding<MeetingsMapRoute?> = .constant(nil)) {
     self.store = store
@@ -192,13 +366,18 @@ struct MeetingsScreen: View {
     }
     .scrollEdgeEffectStyle(.hard, for: .all)
     .overlay {
-      if recordings == nil, problem == nil { ProgressView() }
+      if recordings == nil, fresh.problem != nil {
+        // feature: cache.offline
+        LoadProblemView(freshness: fresh, title: "Can't load the meetings", icon: "waveform")
+      } else if recordings == nil, problem == nil { ProgressView() }
       else if let problem, recordings == nil {
         ContentUnavailableView("Meetings", systemImage: "waveform", description: Text(problem))
       } else if shown.isEmpty && uploads.shown.isEmpty {
         if query.isEmpty { ContentUnavailableView("No Meetings Yet", systemImage: "waveform") } else { ContentUnavailableView.search(text: query) }
       }
     }
+    // feature: cache.offline
+    .freshness([fresh])
     .searchable(text: $query, prompt: Text("Search meetings"))
     .navigationTitle("Meetings")
     .refreshable { await load() }
@@ -297,15 +476,24 @@ struct MeetingsScreen: View {
   }
 
   private func load() async {
-    do { recordings = try await store.backend.recordings(); problem = nil }
-    catch { problem = PlainReason.of(error) }
+    await Self.load(fresh, backend: store.backend) { recordings = $0 }
+    problem = nil
   }
 
-  /// The row's two lines: the summary's description, fetched once per processed meeting.
+  // feature: cache.offline
+  /// The meetings, as the Mac's list loads them: what this iPhone kept at once (no spinner), then the server's; with
+  /// the server away, the kept ones and "Offline · updated …" (the freshness says so).
+  static func load(_ fresh: Freshness, backend: Backend, show: @escaping ([Recording]) -> Void) async {
+    fresh.keeps = backend.keepsAnswers
+    await fresh.load({ try await backend.recordings() }, show: show)
+  }
+
+  /// The row's two lines: the summary's description, fetched once per processed meeting (offline: as kept).
   private func summary(_ r: Recording) async {
     guard r.done, summaries[r.id] == nil else { return }
     summaries[r.id] = ""
-    if let d = try? await store.backend.recording(r.id) {
+    let backend = store.backend
+    if let d = try? await CacheRead.reading(into: CacheRead.Log(), { try await backend.recording(r.id) }) {
       summaries[r.id] = d.description.isEmpty ? d.keyPoints.first ?? "" : d.description
     }
   }
