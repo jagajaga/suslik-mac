@@ -1126,10 +1126,8 @@ features:
     title: "Connect a Google account for Gmail and Calendar: consent in the system browser, the app catches the loopback redirect"
     android: done
     mac: done
-    ios: partial
+    ios: done
     gateway: "GET /api/v1/connect/:id/login, POST /api/v1/connect/:id/login, DELETE /api/v1/connect/:id/login, POST /api/v1/connect/google/code"
-    ios_notes: "the Mac's shared sheet; Google's loopback sign-in not yet tried on a phone against a server"
-    ios_deferred: "jagajaga/suslik-mac#34 iPhone: Settings"
   - id: connect.google_setup
     title: "Guided Google setup: each Google Cloud page one tap away (Personal mode or External), the OAuth client pasted or its JSON file, accounts linked with labels and parts, Google's answer to this server, a live check"
     android: done

@@ -27,9 +27,13 @@ public struct GoogleSetupSheet: View {
     // the demo has no Google: its pages are not opened (its link answers by itself)
     let opener: @MainActor @Sendable (URL) -> Void
     if demo { opener = { _ in } } else { opener = { u in Platform.open(u) } }
-    _flow = State(initialValue: GoogleSetupFlow(connections: connections, secrets: secrets, start: start, demoSetUpCode: demo ? DemoSecrets.code : nil,
-                                                cache: demo ? nil : GoogleSetupSheet.cache(connections.backend),
-                                                open: opener))
+    let flow = GoogleSetupFlow(connections: connections, secrets: secrets, start: start, demoSetUpCode: demo ? DemoSecrets.code : nil,
+                               cache: demo ? nil : GoogleSetupSheet.cache(connections.backend), open: opener)
+    // feature: connect.google
+    // The iPhone's consent page opens over the app (Safari would put the app, and the listener Google answers, in the
+    // background); the Mac's in the browser.
+    if !demo { flow.signInWindow = SignInBrowser.window() }
+    _flow = State(initialValue: flow)
     self.close = close
   }
 
@@ -354,7 +358,7 @@ public struct GoogleSetupSheet: View {
       if flow.linkRunning {
         Text(s?.via == .server ? "Google sends its answer to your server; this updates by itself." : "This updates by itself once Google answers.")
           .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("link waiting")
-        if let u = flow.consent { Button("Open the Page Again") { flow.openURL(u) } }
+        if flow.consent != nil { Button("Open the Page Again") { flow.openConsent() } }
       }
     }
     if let p = flow.problem { Text(Self.words(p)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }

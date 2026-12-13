@@ -330,7 +330,8 @@ public struct ExtensionSheet: View {
         }
       }
       Button {
-        Task { await model.guidedSignIn(way) { Platform.open($0) } }
+        // The iPhone's page opens over the app, which must stay in front to hear the answer (feature: connect.extensions).
+        Task { await model.guidedSignIn(way, window: SignInBrowser.window()) { Platform.open($0) } }
       } label: {
         Label(way.label.isEmpty ? String(localized: "Sign In") : way.label, systemImage: "arrow.up.forward.app")
       }
@@ -459,7 +460,7 @@ public struct ExtensionSheet: View {
   /// A sign-in under way: the page again (the browser kinds), and Cancel.
   @ViewBuilder private func waitingButtons(_ e: Extension, reopen: URL?) -> some View {
     HStack(spacing: 8) {
-      if let reopen, !model.demo { Button("Open the Page Again") { Platform.open(reopen) } }
+      if let reopen, !model.demo { Button("Open the Page Again") { model.reopenPage(reopen) { Platform.open($0) } } }
       Button("Cancel Sign-In", role: .destructive) { Task { await model.cancel() } }.disabled(connections.offline)
       Spacer()
     }

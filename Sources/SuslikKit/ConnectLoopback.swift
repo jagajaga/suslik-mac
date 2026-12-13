@@ -52,6 +52,18 @@ public enum LoopbackRedirect: Equatable, Sendable {
   }
 }
 
+/// A sign-in page opened over the app, for a sign-in whose answer this device's listener (LoopbackListener) catches:
+/// the iPhone's ASWebAuthenticationSession (SuslikUI's SignInBrowser). `open` shows the page and tells `closed` when he
+/// closed it himself; `close` takes it away once the answer came.
+public struct SignInWindow {
+  public let open: @MainActor (URL, _ closed: @escaping @MainActor () -> Void) -> Void
+  public let close: @MainActor () -> Void
+
+  public init(open: @escaping @MainActor (URL, _ closed: @escaping @MainActor () -> Void) -> Void, close: @escaping @MainActor () -> Void) {
+    self.open = open; self.close = close
+  }
+}
+
 /// A one-shot HTTP listener on 127.0.0.1 at a port the system picks, for Google's redirect (the OAuth client is of
 /// type Desktop, which allows any loopback port). It answers every request: the redirect with the "go back" page,
 /// anything else with 404, and hands over the first redirect of this sign-in. Never logs a request (it carries the code).

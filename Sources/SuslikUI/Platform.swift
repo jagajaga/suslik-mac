@@ -1,4 +1,5 @@
 import SwiftUI
+import SuslikKit
 #if os(macOS)
 import AppKit
 #else
@@ -515,6 +516,17 @@ public enum ScreenshotNotice {
     s.presentationContextProvider = self
     session = s
     s.start()
+    #endif
+  }
+
+  /// A sign-in that this device listens for, opened over the app: the iPhone's window (a new one each time); nil on the
+  /// Mac, whose browser does not stop the app listening.
+  public static func window() -> SignInWindow? {
+    #if os(macOS)
+    nil
+    #else
+    let b = SignInBrowser()
+    return SignInWindow(open: { url, closed in b.open(url, closed: closed) }, close: { b.close() })
     #endif
   }
 
