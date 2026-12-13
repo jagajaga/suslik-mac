@@ -59,7 +59,7 @@ import Testing
   /// Each place loads through its freshness (what was kept first, then the server), and the window shows it.
   @Test func everyPlaceLoadsThroughItsFreshness() throws {
     let uses: [(String, String)] = [
-      ("Sources/Suslik/Sections/SectionsModel.swift", "inboxFresh.load("), ("Sources/Suslik/Sections/SectionsModel.swift", "meetingsFresh.load("),
+      ("Sources/SuslikKit/Sections/InboxModel.swift", "fresh.load("), ("Sources/Suslik/Sections/SectionsModel.swift", "meetingsFresh.load("),
       ("Sources/Suslik/Sections/SectionsModel.swift", "peopleFresh.load("), ("Sources/Suslik/Sections/MeetingsView.swift", "fresh.load("),
       ("Sources/Suslik/Sections/PeopleView.swift", "fresh.load("), ("Sources/Suslik/Sections/NotesView.swift", "notesFresh.load("),
       ("Sources/Suslik/Sections/NotesView.swift", "fresh.load("), ("Sources/Suslik/Sections/GraphsModel.swift", "freshness.began()"),
