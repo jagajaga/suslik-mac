@@ -27,6 +27,8 @@ struct PeopleScreen: View {
   @State private var showVoices = false
   /// The captures open Voices to Name once, not again on coming back.
   @State private var opened = false
+  /// How fresh the list is: what this iPhone kept shows at once, then the server's (feature: cache.offline).
+  @State private var fresh = Freshness()
 
   var body: some View {
     let visible = (people ?? []).filter { $0.matches(search) }
@@ -59,7 +61,10 @@ struct PeopleScreen: View {
     }
     .listStyle(.plain)
     .overlay {
-      if let problem, people == nil {
+      if people == nil, fresh.problem != nil {
+        // feature: cache.offline
+        LoadProblemView(freshness: fresh, title: "Can't load people", icon: "person.2")
+      } else if let problem, people == nil {
         ContentUnavailableView("Can't Load People", systemImage: "person.2", description: Text(problem))
       } else if people == nil {
         ProgressView()
@@ -71,6 +76,8 @@ struct PeopleScreen: View {
         }
       }
     }
+    // feature: cache.offline
+    .freshness([fresh])
     .searchable(text: $search, prompt: "Search People")
     .navigationTitle("People")
     .navigationBarTitleDisplayMode(.inline)
@@ -88,10 +95,20 @@ struct PeopleScreen: View {
   }
 
   private func load() async {
-    do { people = try await store.backend.people(); problem = nil }
-    catch { problem = PlainReason.of(error) }
-    do { voices = try await store.backend.unknownVoices() }
-    catch { NSLog("Suslik: voices to name: %@", "\(error)") }
+    await Self.load(fresh, backend: store.backend) { named, unknown in people = named; voices = unknown }
+    problem = nil
+  }
+
+  // feature: cache.offline
+  /// The people and the voices nobody named yet, as the Mac's list loads them: what this iPhone kept at once, then the
+  /// server's; with the server away, the kept ones and "Offline · updated …" (the freshness says so).
+  static func load(_ fresh: Freshness, backend: Backend, show: @escaping ([PersonEntry], [VoiceInfo]) -> Void) async {
+    fresh.keeps = backend.keepsAnswers
+    await fresh.load({
+      async let named = backend.people()
+      async let unknown = backend.unknownVoices()
+      return (try await named, (try? await unknown) ?? [])
+    }) { (named: [PersonEntry], unknown: [VoiceInfo]) in show(named, unknown) }
   }
 }
 
