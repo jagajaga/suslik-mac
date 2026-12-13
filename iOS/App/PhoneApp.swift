@@ -37,6 +37,7 @@ final class PhoneModel: SignInModel {
     didSet {
       guard store?.instance != oldValue?.instance else { return }
       chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil; sourcesStep = nil
+      tabRequest = nil; meetingRequest = nil; placeRequest = nil
     }
   }
   var signingIn = false
@@ -210,6 +211,11 @@ final class PhoneModel: SignInModel {
   var settingsRequest: SettingsRequest?
   /// The Inbox, or one item, a link opened (PhoneRoot shows it in the menu).
   var inboxRequest: InboxRequest?
+  /// A tab a link opened (suslik://chats, files, meetings), and the meeting it opens there (suslik://meeting/<id>).
+  var tabRequest: PhoneTab?
+  var meetingRequest: String?
+  /// A place of the menu a link opened (suslik://memory, people, notes).
+  var placeRequest: PhonePlace?
 
   /// A suslik:// or https://…/pair link: opened from outside (the camera, Safari, Messages) or tapped in the app
   /// (Platform.open). A workspace file opens here in Quick Look (CSV as a table), downloaded once into the cache it
@@ -229,6 +235,16 @@ final class PhoneModel: SignInModel {
     case .person(let id)?: personRequest = PersonRoute(id: id)
     // feature: inbox.open
     case .inbox(let id)?: inboxRequest = InboxRequest(id: id)
+    // feature: deeplinks
+    // The bottom row's places, a meeting in Meetings, and the menu's places (as the Mac's sidebar opens them). A skill's
+    // page and the map are not on the iPhone yet: those links do nothing.
+    case .chats?: tabRequest = .chats
+    case .files?: tabRequest = .files
+    case .meetings?: tabRequest = .meetings
+    case .meeting(let id, _)?: tabRequest = .meetings; meetingRequest = id
+    case .memory?: placeRequest = .memory
+    case .people?: placeRequest = .people
+    case .notes?: placeRequest = .notes
     // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu
     // (feature: deeplinks). google-setup is handled above.
     case .settings(let page)? where page?.lowercased() != "google-setup": settingsRequest = SettingsRequest(page: page)

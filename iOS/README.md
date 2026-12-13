@@ -147,6 +147,6 @@ below is the earlier hand-made view: ✅ done on iPhone, ◐ partly, ☐ not yet
 
 **System**
 - ✅ `look.glass` (iOS 26's own Liquid Glass bars and tab bar)
-- ◐ `deeplinks` (pairing only)
+- ◐ `deeplinks` (every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, the inbox and an item, memory, settings pages, pairing; not skills or the map)
 - ☐ `notify.push` and `notify.actions` (needs APNs on the gateway: a push route and the team's key) · ☐ `app.badge` · ☐ `share_in` (a share extension) · ☐ `updates` (TestFlight does it)
 - ☐ Live assistant: `live.session`, `live.ask`, `live.quick`, `live.panel` (on iPhone: a Live Activity and the Dynamic Island instead of a floating panel), `live.meeting`, `live.room` (the phone on the table), `live.companion`

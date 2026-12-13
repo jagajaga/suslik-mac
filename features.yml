@@ -1245,7 +1245,7 @@ features:
     android: done
     mac: done
     ios: partial
-    ios_notes: "pairing, chats, notes, workspace files, settings pages; not meetings, people, skills, the map, inbox or memory"
+    ios_notes: "every place the iPhone has: chats, files, meetings and a meeting, people and a person, notes, workspace files, the inbox and an item, memory, settings pages, pairing; not skills or the map (no such screens on iPhone yet)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: Files, links, badge, sharing in and offline"
   - id: updates
     title: "Updates: the server's version and notes, channel, local changes, the devices' versions"
