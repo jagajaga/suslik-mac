@@ -414,28 +414,53 @@ struct InboxItemScreen: View {
 }
 
 // feature: chat.favourites, chats.sync.pins_favourites
-// iOS only: the iPhone's Favourites list (the Mac's is a place in its sidebar with its AppKit rows).
+// iOS only: the iPhone's Favourites place, a List of the shared FavouriteRow (the Mac's is a sidebar place with its
+// detail column). A tap opens the chat at the message; swipe or touch and hold to remove one.
 struct FavouritesScreen: View {
   @Bindable var store: Store
+  /// Opens [f]'s chat at the message (PhoneRoot: Chats, the menu closed).
+  var open: (Favourite) -> Void = { _ in }
+  @State private var query = ""
+
+  private var shown: [Favourite] {
+    let q = query.trimmingCharacters(in: .whitespaces)
+    guard !q.isEmpty else { return store.favourites }
+    return store.favourites.filter { f in
+      f.message.text.localizedCaseInsensitiveContains(q) || f.chatTitle.localizedCaseInsensitiveContains(q)
+        || f.message.attachments.contains { $0.name.localizedCaseInsensitiveContains(q) }
+    }
+  }
 
   var body: some View {
-    List(store.favourites) { f in
-      VStack(alignment: .leading, spacing: 4) {
-        HStack {
-          Text(f.chatTitle.isEmpty ? String(localized: "Chat") : f.chatTitle).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-          Spacer()
-          Text(Dates.short(f.message.date)).font(.caption).foregroundStyle(.secondary)
+    // Read here, so the rows get their chats' pictures when the list arrives after the Favourites (a List builds its rows
+    // outside this body, where the store is not watched).
+    let chats = Dictionary((store.chats + store.archived).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    List(shown) { f in
+      Button { open(f) } label: { FavouriteRow(favourite: f, chat: chats[f.chatId]).contentShape(Rectangle()) }
+        .buttonStyle(.plain)
+        // The line under every row starts at its edge, not at a file's name.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .swipeActions(edge: .trailing) {
+          Button(role: .destructive) { Task { await store.setFavourite(f.message, false) } } label: { Label("Remove", systemImage: "star.slash") }
         }
-        Text(Markdown.inline(f.message.text)).lineLimit(4)
-      }
-      .padding(.vertical, 2)
+        .contextMenu {
+          Button("Open in Chat", systemImage: "bubble.left") { open(f) }
+          Button("Copy", systemImage: "doc.on.doc") { Platform.copy(CardView.plainText(f.message.text)) }
+          Button("Remove from Favourites", systemImage: "star.slash", role: .destructive) { Task { await store.setFavourite(f.message, false) } }
+        }
     }
     .listStyle(.plain)
     .overlay {
-      if store.favourites.isEmpty { ContentUnavailableView("No Favourites", systemImage: "star", description: Text("Messages you star show here.")) }
+      if store.favourites.isEmpty {
+        ContentUnavailableView("No Favourites", systemImage: "star", description: Text("Touch and hold a message and choose Add to Favourites."))
+      } else if shown.isEmpty {
+        ContentUnavailableView.search(text: query)
+      }
     }
+    .searchable(text: $query, prompt: Text("Search Favourites"))
     .navigationTitle("Favourites")
     .navigationBarTitleDisplayMode(.inline)
+    .refreshable { await store.loadFavourites() }
     .task { await store.loadFavourites() }
   }
 }

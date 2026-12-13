@@ -8,7 +8,8 @@ import SuslikUI
 struct ChatsScreen: View {
   @Bindable var store: Store
   @Binding var path: [Int64]
-  @State private var query = ""
+  /// `-screen chats-search` (the captures, feature: chats.search): the demo's chats and messages about "scale".
+  @State private var query = PhoneLaunch.current.screen == "chats-search" ? "scale" : ""
   @State private var renaming: Chat?
   @State private var newTitle = ""
   @State private var deleting: Chat?
@@ -20,6 +21,9 @@ struct ChatsScreen: View {
   @State private var tidying: TidyFolder?
   /// The chat organiser's review sheet is open (OrganiserViews.swift).
   @State private var reviewingOrganiser = false
+  /// The server's message search for the query (GET /api/v1/search), newest first; nil while it is asked.
+  /// feature: chats.search
+  @State private var hits: [Message]?
 
   private var folder: Folder? { folderId.flatMap { id in store.folders.first { $0.id == id } } }
 
@@ -34,6 +38,40 @@ struct ChatsScreen: View {
     let all = archived ? store.archived : store.chats(inFolder: folder?.id)
     guard !q.isEmpty else { return all }
     return all.filter { $0.displayTitle.lowercased().contains(q) || ($0.lastMessage?.text.lowercased().contains(q) ?? false) }
+  }
+
+  /// The query as the server's search takes it: two letters at least (one finds everything), not in the archive.
+  private var searchWords: String { Self.searchWords(query, archived: archived) }
+  static func searchWords(_ query: String, archived: Bool) -> String {
+    let q = query.trimmingCharacters(in: .whitespaces)
+    return q.count >= 2 && !archived ? q : ""
+  }
+
+  // feature: chats.search
+  /// A message the search found: its chat's picture and title, when, and the line around the words.
+  private func hitRow(_ m: Message) -> some View {
+    let chat = store.chat(m.chatId)
+    return HStack(alignment: .top, spacing: 12) {
+      if let chat { AvatarView(avatar: chat.avatar, title: chat.displayTitle, size: 40) }
+      else { Image(systemName: "bubble.left").frame(width: 40, height: 40).foregroundStyle(.secondary) }
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .firstTextBaseline) {
+          Text(chat?.displayTitle ?? String(localized: "Chat")).font(.subheadline.weight(.semibold)).lineLimit(1)
+          Spacer(minLength: 4)
+          Text(Dates.short(m.date)).font(.caption).foregroundStyle(.secondary)
+        }
+        Text((m.fromBot ? "" : String(localized: "You: ")) + Search.snippet(m.text, query: searchWords))
+          .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+      }
+    }
+    .padding(.vertical, 2)
+    .contentShape(Rectangle())
+  }
+
+  /// The hit's chat, opened at the message (ChatScreen.focus).
+  private func openHit(_ m: Message) {
+    ChatScreen.focus[m.chatId] = m.id
+    path = [m.chatId]
   }
 
   // feature: chats.actions
@@ -111,6 +149,19 @@ struct ChatsScreen: View {
           .tint(.orange)
         }
       }
+      // feature: chats.search
+      // Every message on the server with the words, under the chats whose titles or last messages have them: a tap opens
+      // the chat at the message (Android's and the Mac's search find them too).
+      if !searchWords.isEmpty, let hits, !hits.isEmpty {
+        Section {
+          ForEach(hits, id: \.self) { m in
+            Button { openHit(m) } label: { hitRow(m) }
+              .buttonStyle(.plain)
+          }
+        } header: {
+          Text("Messages").font(.subheadline.weight(.semibold))
+        }
+      }
       // feature: chats.archive
       if !archived && !store.archived.isEmpty && query.isEmpty {
         NavigationLink {
@@ -133,10 +184,23 @@ struct ChatsScreen: View {
       if store.chats.isEmpty && store.lastError == nil && query.isEmpty && !archived {
         ProgressView()
       } else if shown.isEmpty {
-        ContentUnavailableView.search(text: query)
+        if !searchWords.isEmpty && hits == nil { ProgressView() }
+        else if hits?.isEmpty ?? true { ContentUnavailableView.search(text: query) }
       }
     }
-    .searchable(text: $query, prompt: Text("Search chats"))
+    .searchable(text: $query, prompt: Text("Search chats and messages"))
+    // feature: chats.search
+    // The server's search a moment after he stops typing (each key would ask it again); the chats above answer at once.
+    .task(id: searchWords) {
+      let q = searchWords
+      hits = nil
+      guard !q.isEmpty else { return }
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      let found = (try? await store.backend.search(query: q, chatId: nil, limit: 50)) ?? []
+      guard !Task.isCancelled else { return }
+      hits = found.filter { !$0.text.isEmpty }
+    }
     .navigationTitle(title)
     .sheet(isPresented: $reviewingOrganiser) { OrganiserReview(store: store) { reviewingOrganiser = false } }
     // feature: chats.tidy_now

@@ -4,6 +4,7 @@ import AppKit
 #else
 import UIKit
 import UniformTypeIdentifiers
+import AVFoundation
 import AuthenticationServices
 #endif
 
@@ -108,6 +109,27 @@ public enum Platform {
     true
     #else
     false
+    #endif
+  }
+
+  /// The Option key is held (a Mac's ⌥-click); never on the iPhone.
+  @MainActor public static var optionKeyDown: Bool {
+    #if os(macOS)
+    NSEvent.modifierFlags.contains(.option)
+    #else
+    false
+    #endif
+  }
+
+  /// Sound is about to play on purpose (Read Aloud): on the iPhone it plays with the silent switch on and over other
+  /// audio, as a spoken answer should; the Mac has nothing to set up.
+  @MainActor public static func startPlayback() {
+    #if os(iOS)
+    // Live listening in the room keeps its own recording session: played through that, not taken from it.
+    let session = AVAudioSession.sharedInstance()
+    guard session.category != .playAndRecord, session.category != .record else { return }
+    try? session.setCategory(.playback, mode: .spokenAudio)
+    try? session.setActive(true)
     #endif
   }
 

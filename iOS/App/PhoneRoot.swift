@@ -204,9 +204,15 @@ struct PhoneRoot: View {
         await PhonePush.shared.ask(options: PhoneLaunch.current.screen == "push-ask" ? [.alert, .sound, .badge] : [.alert, .sound, .provisional])
       }
       // The captures open a chat straight away (the demo's first).
-      if PhoneLaunch.current.screen == "chat" || PhoneLaunch.current.screen?.hasPrefix("chat-attach") == true {
+      // "chat-<tool>" (feature: chats.picture, chat.export, chat.outbox, chat.read_aloud): ChatScreen.demoTools does the rest.
+      if PhoneLaunch.current.screen == "chat" || PhoneLaunch.current.screen?.hasPrefix("chat-") == true {
         for _ in 0..<50 where store.chats.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         if let first = store.chats.first { chatPath = [first.id] }
+      }
+      // "favourite-open": the demo's starred reply opened from Favourites, at the message (feature: chat.favourites).
+      if PhoneLaunch.current.screen == "favourite-open" {
+        for _ in 0..<50 where store.favourites.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        if let f = store.favourites.last { ChatScreen.focus[f.chatId] = f.message.id; chatPath = [f.chatId] }
       }
       // "file-link-message": the demo's reply with a workspace CSV link; "file-link": that link opened, as a tap on it
       // opens it (feature: notes, deeplinks).
@@ -378,7 +384,8 @@ struct PhoneMenu: View {
         }
       }, openChat: { id in model.chatRequest = id }) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
     case .inbox: InboxScreen(inbox: inbox)
-    case .favourites: FavouritesScreen(store: store)
+    case .favourites:
+      FavouritesScreen(store: store) { f in model.openMessage(chatId: f.chatId, messageId: f.message.id) }
     case .settings: SettingsScreen(model: model, store: store)
     case .notes: NotesScreen(store: store)
     case .people: PeopleScreen(store: store)

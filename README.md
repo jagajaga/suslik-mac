@@ -191,7 +191,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
 | Mac | 161 | 3 | 17 | 2 |
-| iPhone | 91 | 24 | 54 | 14 |
+| iPhone | 96 | 22 | 51 | 14 |
 
 **Mac: 20 gaps**, each with its issue:
 
@@ -216,7 +216,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `connect.extensions` partial (jagajaga/suslik-mac#40)
 - `people.voices.hear` partial (jagajaga/suslik-mac#37)
 
-**iPhone: 78 gaps**, each with its issue:
+**iPhone: 73 gaps**, each with its issue:
 
 - `app.badge` missing (jagajaga/suslik-mac#36)
 - `auth.passkey_sign_in` missing (jagajaga/suslik-mac#34)
@@ -226,14 +226,11 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `chat.comments.selection` missing (jagajaga/suslik-mac#28)
 - `chat.delete` missing (jagajaga/suslik-mac#29)
 - `chat.edit_last` missing (jagajaga/suslik-mac#28)
-- `chat.export` missing (jagajaga/suslik-mac#29)
 - `chat.find` missing (jagajaga/suslik-mac#29)
 - `chat.forward` missing (jagajaga/suslik-mac#29)
 - `chat.inspector` missing (jagajaga/suslik-mac#29)
 - `chat.meeting_context` missing (jagajaga/suslik-mac#29)
 - `chat.mentions` missing (jagajaga/suslik-mac#28)
-- `chat.outbox.delete_failed` missing (jagajaga/suslik-mac#29)
-- `chat.read_aloud` missing (jagajaga/suslik-mac#29)
 - `chat.reply` missing (jagajaga/suslik-mac#28)
 - `chat.selection.document` missing (jagajaga/suslik-mac#29)
 - `chat.skill_notices` missing (jagajaga/suslik-mac#29)
@@ -275,7 +272,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `chat.background_work` partial (jagajaga/suslik-mac#29)
 - `chat.code` partial (jagajaga/suslik-mac#29)
 - `chat.drafts` partial (jagajaga/suslik-mac#28)
-- `chat.favourites` partial (jagajaga/suslik-mac#29)
+- `chat.export` partial (jagajaga/suslik-mac#29)
 - `chat.files` partial (jagajaga/suslik-mac#29)
 - `chat.images` partial (jagajaga/suslik-mac#29)
 - `chat.message_actions` partial (jagajaga/suslik-mac#29)
@@ -285,8 +282,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `chat.thinking` partial (jagajaga/suslik-mac#29)
 - `chats.auto_rename` partial (jagajaga/suslik-mac#27)
 - `chats.folders.shortcuts` partial (jagajaga/suslik-mac#27)
-- `chats.picture` partial (jagajaga/suslik-mac#27)
-- `chats.search` partial (jagajaga/suslik-mac#27)
 - `chats.sync.drafts` partial (jagajaga/suslik-mac#28)
 - `connect.extensions` partial (jagajaga/suslik-mac#34)
 - `connect.google` partial (jagajaga/suslik-mac#34)
