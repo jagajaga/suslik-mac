@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
 # Wraps the release build into Suslik.app (unsigned unless SIGN_IDENTITY is set).
+# SUSLIK_EXP=1: the same build as Suslik Exp, the experimental channel's app (docs/EXPERIMENTAL.md), "out/Suslik Exp.app":
+# its own bundle id (Suslik's plus .exp), name, icon (Resources/AppIconExp.icns, the EXP band), link scheme
+# (suslik-exp) and Services port, so it runs beside Suslik and keeps nothing where Suslik does (SuslikKit
+# AppIdentity); the same Sparkle key and Developer ID. Its release number is the experimental channel's
+# (scripts/next-version.sh exp).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ "${SUSLIK_EXP:-}" = 1 ]; then
+  APP_NAME="Suslik Exp" BUNDLE_ID=me.jagajaga.suslik.mac.exp ICON=Resources/AppIconExp.icns
+  LINK_NAME=me.jagajaga.suslik.exp.link LINK_SCHEME=suslik-exp SERVICE_PORT=SuslikExp CHANNEL=exp
+else
+  APP_NAME=Suslik BUNDLE_ID=me.jagajaga.suslik.mac ICON=Resources/AppIcon.icns
+  LINK_NAME=me.jagajaga.suslik.link LINK_SCHEME=suslik SERVICE_PORT=Suslik CHANNEL=mac
+fi
 # BUILD (CFBundleVersion, what Sparkle compares) is the commit's UTC time, YYYYMMDDhhmmss: it grows with every merge to
 # main (squashed, so main's commit count stays far below a branch's), and a branch build installed by hand is older than
 # the next release, so Sparkle still offers it. VERSION is the name people see ("2.1.4"): a release gets its number from
@@ -30,7 +42,7 @@ case "$SCRATCH_ABS/" in
 esac
 swift build -c release --scratch-path "$SCRATCH" --product Suslik "${REMAP[@]}" ${SWIFT_BUILD_FLAGS:-}
 BIN="$(swift build -c release --scratch-path "$SCRATCH" "${REMAP[@]}" ${SWIFT_BUILD_FLAGS:-} --show-bin-path)/Suslik"
-APP=out/Suslik.app
+APP="out/$APP_NAME.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Suslik"
 # The debug map is of no use off the build machine; strip -S removes only it (the symbol table stays, so crash reports
@@ -44,7 +56,7 @@ FW="$(dirname "$BIN")/Sparkle.framework"
 ditto "$FW" "$APP/Contents/Frameworks/Sparkle.framework"
 otool -l "$APP/Contents/MacOS/Suslik" | grep -q '@executable_path/../Frameworks' \
   || install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Suslik"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # made by scripts/make-icon.swift
+cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"   # made by scripts/make-icon.swift
 cp Resources/suslik-avatar.jpg "$APP/Contents/Resources/suslik-avatar.jpg"   # the brand mark (SuslikUI BrandMark)
 # The UI strings: the compiled String Catalog, where Bundle.main looks for them.
 RES="$(dirname "$BIN")/Suslik_Suslik.bundle"
@@ -69,7 +81,7 @@ ls -d "$APP/Contents/Resources/en.lproj" >/dev/null || { echo "no compiled strin
 # meanwhile (another merge) takes the number it would have had, and a pull request's release must be the next one to
 # be published later (.github/workflows/ci.yml). The build number then is this moment too, unless BUILD is given.
 if [ "${SUSLIK_NEXT_VERSION:-}" = 1 ]; then
-  VERSION="$(scripts/next-version.sh mac)"
+  VERSION="$(scripts/next-version.sh "$CHANNEL")"
   [ -n "${SUSLIK_BUILD_NOW:-}" ] && BUILD="$(TZ=UTC date +%Y%m%d%H%M%S)"
 fi
 # The extension catalogue and its kinds (Sources/SuslikKit/Resources/connect, scripts/sync-catalog.sh), where SuslikKit's
@@ -79,9 +91,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Suslik</string>
-  <key>CFBundleDisplayName</key><string>Suslik</string>
-  <key>CFBundleIdentifier</key><string>me.jagajaga.suslik.mac</string>
+  <key>CFBundleName</key><string>${APP_NAME}</string>
+  <key>CFBundleDisplayName</key><string>${APP_NAME}</string>
+  <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
   <key>CFBundleExecutable</key><string>Suslik</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string></array>
@@ -106,11 +118,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <!-- The live assistant (Live/LiveAudio.swift): the call app's sound through a Core Audio process tap. -->
   <key>NSAudioCaptureUsageDescription</key><string>The live assistant transcribes the call app's sound on this Mac while you ask it to listen. Only the transcript is kept, never the sound.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>The live assistant turns the call's speech into text on this Mac.</string>
-  <!-- suslik:// links (chats, meetings, people, notes, settings…) open in the app (SuslikKit DeepLink). -->
+  <!-- suslik:// links (chats, meetings, people, notes, settings…) open in the app (SuslikKit DeepLink); Suslik Exp's are
+       suslik-exp:// (SuslikKit AppIdentity). -->
   <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>me.jagajaga.suslik.link</string>
+    <key>CFBundleURLName</key><string>${LINK_NAME}</string>
     <key>CFBundleTypeRole</key><string>Viewer</string>
-    <key>CFBundleURLSchemes</key><array><string>suslik</string></array>
+    <key>CFBundleURLSchemes</key><array><string>${LINK_SCHEME}</string></array>
   </dict></array>
   <!-- Any file can be opened with Suslik (Finder > Open With, dropped on the Dock icon): a new chat with it attached. -->
   <key>CFBundleDocumentTypes</key><array><dict>
@@ -121,9 +134,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   </dict></array>
   <!-- Services > New Suslik Chat: files from Finder or selected text from any app. -->
   <key>NSServices</key><array><dict>
-    <key>NSMenuItem</key><dict><key>default</key><string>New Suslik Chat</string></dict>
+    <key>NSMenuItem</key><dict><key>default</key><string>New ${APP_NAME} Chat</string></dict>
     <key>NSMessage</key><string>newChatWithSelection</string>
-    <key>NSPortName</key><string>Suslik</string>
+    <key>NSPortName</key><string>${SERVICE_PORT}</string>
     <key>NSSendTypes</key><array><string>public.file-url</string><string>public.utf8-plain-text</string></array>
     <key>NSRequiredContext</key><dict/>
   </dict></array>

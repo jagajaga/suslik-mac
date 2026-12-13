@@ -183,19 +183,20 @@ class MainTests(unittest.TestCase):
             f.write(MSG)
         Stub.seen = []
 
-    def publish(self, releases, assets, new=None):
+    def publish(self, releases, assets, new=None, channel="mac", pages=None):
         with open(os.path.join(self.dir, "Suslik.app", "Contents", "Info.plist"), "wb") as f:
             plistlib.dump(new or info(build="20300112093000", CFBundleShortVersionString="1.4.3"), f)
-        for r in releases:
+        pages = pages or [releases]
+        for r in [r for p in pages for r in p]:
             for a in r["assets"]:
                 a["url"] = f"{self.api}/assets/{a['id']}"
-        Stub.routes = {"/repos/o/r/releases?per_page=100": json.dumps(releases).encode(),
+        Stub.routes = {**{f"/repos/o/r/releases?per_page=100&page={n}": json.dumps(p).encode() for n, p in enumerate(pages, 1)},
                        **{f"/storage/{k}": v for k, v in assets.items()}}
         out, err = io.StringIO(), io.StringIO()
         env = {"GITHUB_TOKEN": "t0ken"}
         with unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = up.main(["--repo", "o/r", "--api", self.api, "--app", os.path.join(self.dir, "Suslik.app"),
-                            "--zip", self.new_zip, "--signature", SIG])
+                            "--zip", self.new_zip, "--signature", SIG, "--channel", channel])
         return code, out.getvalue() + err.getvalue()
 
     @staticmethod
@@ -247,6 +248,52 @@ class MainTests(unittest.TestCase):
 
     def test_nothing_released_yet_passes(self):
         self.assertEqual(self.publish([], {})[0], 0)
+
+    def test_every_page_of_releases_is_read(self):
+        # A hundred newer releases (Suslik Exp's, which do not count) push Suslik's own onto the second page: it is
+        # still found and checked.
+        filler = [{"tag_name": f"exp-1.4.{200 - i}", "prerelease": True, "assets": []} for i in range(100)]
+        releases = [{"tag_name": "v1.4.1", "assets": [{"id": 3, "name": "Suslik.zip"}]}]
+        code, out = self.publish(None, {"3": self.app_zip(build="20300201000000")}, pages=[filler, releases])
+        self.assertEqual(code, 1, out)
+        self.assertIn("v1.4.1, stable) cannot update", out)
+
+    @staticmethod
+    def meta(z: bytes, asset: str, build: int) -> bytes:
+        return json.dumps({"version": "1.4.2", "build": build, "asset": asset, "length": len(z), "edSignature": "x",
+                           "minimumSystemVersion": "26.0", "sha256": hashlib.sha256(z).hexdigest(), "notes": []}).encode()
+
+    def test_suslik_exp_releases_never_count_for_suslik(self):
+        # The newest release is Suslik Exp's, of a build no Suslik could update past: Suslik's own is what is checked.
+        exp = self.app_zip(build="20990101000000")
+        releases = [{"tag_name": "exp-1.4.9", "prerelease": True,
+                     "assets": [{"id": 7, "name": "sparkle-exp.json"}, {"id": 8, "name": "SuslikExp-1.4.9_20990101000000.zip"}]},
+                    {"tag_name": "v1.4.2", "assets": [{"id": 3, "name": "Suslik.zip"}]}]
+        code, out = self.publish(releases, {"7": self.meta(exp, "SuslikExp-1.4.9_20990101000000.zip", 20990101000000),
+                                            "8": exp, "3": self.app_zip()})
+        self.assertEqual(code, 0, out)
+        self.assertIn("v1.4.2, stable) -> 1.4.3", out)
+        self.assertNotIn("exp-", out)
+
+    def test_suslik_exp_checks_only_its_own_releases_by_their_sparkle_exp_json(self):
+        exp = self.app_zip(build="20300110000000")
+        newest_suslik = {"tag_name": "v1.4.5", "prerelease": True, "assets": [{"id": 3, "name": "sparkle.json"}]}
+        exp_release = {"tag_name": "exp-1.4.2", "prerelease": True,
+                       "assets": [{"id": 7, "name": "sparkle-exp.json"}, {"id": 8, "name": "SuslikExp-1.4.2_20300110000000.zip"}]}
+        assets = {"7": self.meta(exp, "SuslikExp-1.4.2_20300110000000.zip", 20300110000000), "8": exp, "3": b"never read"}
+        code, out = self.publish([newest_suslik, exp_release], assets, channel="exp")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1.4.2 (20300110000000, exp-1.4.2, experimental) -> 1.4.3 (20300112093000)", out)
+        self.assertFalse(any(p == "/storage/3" for p, _ in Stub.seen), Stub.seen)
+        # An exp build number that does not grow fails the build.
+        code, out = self.publish([newest_suslik, exp_release], assets, channel="exp",
+                                 new=info(build="20300109000000", CFBundleShortVersionString="1.4.3"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not compare higher", out)
+        # Nothing of Suslik Exp's yet: nothing to check, whatever Suslik has.
+        code, out = self.publish([newest_suslik], {"3": b"never read"}, channel="exp")
+        self.assertEqual(code, 0, out)
+        self.assertIn("no earlier release", out)
 
 
 if __name__ == "__main__":

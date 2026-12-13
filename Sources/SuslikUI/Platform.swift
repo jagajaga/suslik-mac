@@ -33,7 +33,7 @@ public enum Platform {
   }
 
   /// Whether [url] is one of the app's own links (suslik://…, any case).
-  public static func isOwnLink(_ url: URL) -> Bool { url.scheme?.lowercased() == "suslik" }
+  public static func isOwnLink(_ url: URL) -> Bool { AppIdentity.current.isOwnLink(url) }
 
   /// Where the app's own links go: set at launch by each app (the Mac's DeepLinks, the iPhone's model).
   @MainActor public static var openOwnLink: ((URL) -> Void)?

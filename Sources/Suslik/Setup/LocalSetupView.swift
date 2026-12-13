@@ -13,11 +13,11 @@ import SuslikUI
   static var store: LocalSetupStore { parts.store }
 
   static func make() -> (setup: LocalSetup, vm: LocalVM, store: LocalSetupStore) {
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik", isDirectory: true)
+    let support = AppIdentity.current.supportDirectory
     let runner = ProcessRunner()
     // The VM's state under ~/.suslik: its socket paths must stay under macOS's 104 bytes (Runtime.vmHome).
     let runtime = Runtime(root: support.appendingPathComponent("runtime", isDirectory: true), runner: runner, downloader: URLSessionDownloader(),
-                          vmHome: Runtime.vmHome(home: NSHomeDirectory()), colimaCache: Runtime.colimaCache(home: NSHomeDirectory()))
+                          vmHome: Runtime.vmHome(home: NSHomeDirectory(), name: AppIdentity.current.vmHomeName), colimaCache: Runtime.colimaCache(home: NSHomeDirectory()))
     let vm = LocalVM(runtime: runtime, runner: runner)
     let store = LocalSetupStore(dir: support)
     return (LocalSetup(runtime: runtime, vm: vm, funnel: Funnel(vm: vm), status: { SetupStatusClient(publicName: $0, code: $1) },

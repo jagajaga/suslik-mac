@@ -100,8 +100,12 @@ jobs:
         run: python3 scripts/check_hosts.py && python3 scripts/test_check_hosts.py
       - name: The installed release can update to what is published (scripts/update_path.py, run by publish.sh)
         run: python3 scripts/test_update_path.py
-      - name: Every build is published to the upstream channel, promoted to stable by hand (github-release.sh, next-version.sh, promote.sh)
+      - name: Every build is published to the upstream channel, promoted to stable by hand; Suslik Exp's apart (github-release.sh, next-version.sh, promote.sh)
         run: python3 scripts/test_release_channel.py
+      - name: Suslik Exp is another app than Suslik (scripts/exp_app.py, on bundle.sh's own Info.plist)
+        run: python3 scripts/test_exp_app.py
+      - name: experimental takes main in, never forced (scripts/experimental-sync.sh)
+        run: python3 scripts/test_experimental_sync.py
       - name: The notes a published build carries (scripts/changelog_notes.py, run by publish.sh)
         run: python3 scripts/test_changelog_notes.py
       - name: The disk image's window (scripts/dmg_layout.py)
@@ -236,6 +240,15 @@ jobs:
             exit 1
           fi
           echo "no /Users/ path in the app binary"
+      # Suslik Exp (the experimental channel's app, docs/EXPERIMENTAL.md, published from the experimental branch by
+      # experimental.yml) around the same build: nothing compiles again, a few seconds. It must be another app than
+      # Suslik.app (scripts/exp_app.py: bundle id, name, link scheme, Services port, icon) with the same update key.
+      - name: Suslik Exp from the same build (pull request)
+        if: github.event_name == 'pull_request'
+        run: |
+          SUSLIK_EXP=1 SWIFT_BUILD_FLAGS="${SUSLIK_BUILD_JOBS:+-j $SUSLIK_BUILD_JOBS}" scripts/bundle.sh
+          python3 scripts/exp_app.py out/Suslik.app "out/Suslik Exp.app"
+          rm -rf "out/Suslik Exp.app"
       # Signing, notarizing (Apple's service) and the disk image need no compile slot.
       - name: Give the compile slot back
         if: always()

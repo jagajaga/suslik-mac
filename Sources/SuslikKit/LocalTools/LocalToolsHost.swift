@@ -85,10 +85,10 @@ public final class LocalToolsHost {
   }
 
   public static var defaultFolder: URL {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik/LocalTools")
+    AppIdentity.current.supportDirectory.appendingPathComponent("LocalTools", isDirectory: true)
   }
 
-  private var base: URL { folder ?? FileManager.default.temporaryDirectory.appendingPathComponent("Suslik-LocalTools") }
+  private var base: URL { folder ?? AppIdentity.current.temporary("Suslik-LocalTools") }
 
   /// The separate Firefox profile of [config]: its own folder (FirefoxSettings.profileFolder), or "firefox-profile"
   /// for a tool from before.

@@ -11,7 +11,7 @@ import SuslikKit
 /// software key and no prompt.
 @MainActor
 public enum MacKey {
-  private static let service = "me.jagajaga.suslik.mac", account = "secure-key-v1"
+  private static let service = AppIdentity.current.keychainService("me.jagajaga.suslik.mac"), account = "secure-key-v1"
   private static var demoKey: P256.Signing.PrivateKey?
 
   private static var demo: Bool { AppRun.demo }

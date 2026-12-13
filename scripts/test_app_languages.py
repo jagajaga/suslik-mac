@@ -112,7 +112,10 @@ class Case(unittest.TestCase):
             os.remove(self.path("signing-reached"))
         lines = self.lines()
         text = change("\n".join(lines[lines.index(START):lines.index(SIGNING)]))
-        before = 'set -euo pipefail\nBIN="$PWD/build/Suslik"; APP=out/Suslik.app; VERSION=1.0.0; BUILD=1; SU_PUBLIC_KEY=x\n'
+        # Suslik's identity, as bundle.sh's head sets it (SUSLIK_EXP unset).
+        before = ('set -euo pipefail\nBIN="$PWD/build/Suslik"; APP=out/Suslik.app; VERSION=1.0.0; BUILD=1; SU_PUBLIC_KEY=x\n'
+                  'APP_NAME=Suslik BUNDLE_ID=me.jagajaga.suslik.mac LINK_NAME=me.jagajaga.suslik.link LINK_SCHEME=suslik '
+                  'SERVICE_PORT=Suslik CHANNEL=mac\n')
         r = subprocess.run(["/usr/bin/env", "bash", "-c", before + text + '\necho > "$HOME/signing-reached"\n'],
                            cwd=self.root, env={**self.env, **env}, capture_output=True, text=True)
         self.assertFalse(os.path.exists(self.path("forbidden")), "a command that must not run was called")

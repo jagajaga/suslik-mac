@@ -4,12 +4,16 @@
 # scripts/github-release.sh, so the latest stable one is not the highest), and its tags; never below the VERSION file
 # (owner: "normal numbers for versions"; raise the major or minor by editing VERSION).
 #   [GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo] next-version.sh mac
+#   ... next-version.sh exp
+# exp: the next release of Suslik Exp, the experimental channel's app (tag exp-<version>, docs/EXPERIMENTAL.md): one
+# patch above the highest exp-<major>.<minor>.<patch>, and never below what `mac` prints, so its numbers keep up with
+# the upstream channel's. An exp- release never counts for `mac`.
 # CI sets both (the token reads the releases while the repository is private); a local run without them prints VERSION
 # as it is. No release or tag yet: VERSION. GITHUB_API_URL (set by Actions) overrides the endpoint; tests point it at a stub.
 set -eu
 base=$(tr -d ' \n' < "$(dirname "$0")/../VERSION")
 case "$base" in *[!0-9.]*|"") echo "next-version: VERSION must be like 2.1.4, got '$base'" >&2; exit 1;; esac
-[ "${1:-}" = mac ] || { echo "usage: next-version.sh mac" >&2; exit 1; }
+case "${1:-}" in mac|exp) mode=$1 ;; *) echo "usage: next-version.sh mac|exp" >&2; exit 1 ;; esac
 if [ -z "${GITHUB_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then
   echo "$base"; exit 0
 fi
@@ -40,10 +44,17 @@ done
 # The repository's own tags too (the build checks out the full history): a tag whose release is gone still names a
 # version that is taken.
 tags="$tags
-$(git -C "$(dirname "$0")/.." tag -l 'v*' 2>/dev/null || true)"
-pub=$(printf '%s\n' "$tags" | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
-  | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
-[ -n "$pub" ] || { echo "$base"; exit 0; }
-next="${pub%.*}.$(( ${pub##*.} + 1 ))"
-# The higher of the two.
-printf '%s\n%s\n' "$base" "$next" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1
+$(git -C "$(dirname "$0")/.." tag -l 'v*' 'exp-*' 2>/dev/null || true)"
+# highest PATTERN: the highest version among the tags that match the sed pattern (its \1).
+highest() { printf '%s\n' "$tags" | sed -n "s/$1/\\1/p" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
+above() { echo "${1%.*}.$(( ${1##*.} + 1 ))"; }
+higher() { printf '%s\n%s\n' "$1" "$2" | sed '/^$/d' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
+V='\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)'
+pub=$(highest "^v\{0,1\}$V\$")
+next=$base
+[ -z "$pub" ] || next=$(higher "$base" "$(above "$pub")")
+if [ "$mode" = exp ]; then
+  exp=$(highest "^exp-$V\$")
+  [ -z "$exp" ] || next=$(higher "$next" "$(above "$exp")")
+fi
+echo "$next"

@@ -78,7 +78,7 @@ public final class VoiceRecorder: NSObject {
     state = .finishing
     defer { state = .idle; try? FileManager.default.removeItem(at: pcm) }
     guard length >= 0.5 else { return nil }
-    let ogg = FileManager.default.temporaryDirectory.appendingPathComponent("Suslik-voice", isDirectory: true)
+    let ogg = AppIdentity.current.temporary("Suslik-voice")
     try? FileManager.default.createDirectory(at: ogg, withIntermediateDirectories: true)
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"

@@ -181,6 +181,8 @@ Every workflow, generated from its header comment and triggers by `scripts/docs_
 | `cancel-closed.yml` | pull_request | A pull request that is merged or closed stops its CI at once. |
 | `ci.yml` | push, pull_request, workflow_dispatch | Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to wait for). |
 | `crash-hunt.yml` | workflow_dispatch | Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the person and meeting panels, quick ask, the menu bar window) many times and keeps every … |
+| `experimental-sync.yml` | schedule, workflow_dispatch | Keeps the `experimental` branch (Suslik Exp's, docs/EXPERIMENTAL.md) up to date with main: twice a day, or on demand (Actions > Experimental sync), main is merged into it when it merges cleanly, … |
+| `experimental.yml` | push, workflow_dispatch | Suslik Exp, the experimental channel's app (docs/EXPERIMENTAL.md). |
 | `ios-nightly.yml` | schedule, workflow_dispatch | Every night on main, and on demand on any branch: the iPhone app's unit tests on a simulator and its pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark, on the demo backend … |
 | `ios-testflight.yml` | workflow_dispatch | On demand: archives the iPhone app (iOS/) on the Mac builder, signs it for the App Store and uploads it to TestFlight (scripts/ios-testflight.sh). |
 | `local-setup.yml` | workflow_dispatch | "Run Suslik on this Mac" end to end on the Mac builder: the app's own LocalSetup installs the runtime and a Colima VM (profile suslik-e2e) under $RUNNER_TEMP, sets Suslik up with a tagged ephemeral … |
@@ -232,6 +234,10 @@ GitHub's prerelease flag is the channel. Every main build is published as a **pr
 upstream channel. A server on the upstream channel builds its apps' appcast from every release, prereleases included;
 one on the stable channel from full releases only. The apps follow their server: Settings ▸ Updates shows
 the server's channel and lets the owner change it (`channel` of `GET /api/v1/updates`, `PUT /api/v1/updates/channel`).
+
+The experimental channel is another app, Suslik Exp, built from the `experimental` branch and published as the
+prereleases `exp-<version>` with `sparkle-exp.json` instead of `sparkle.json`, which no stable or upstream server reads
+and promote never takes: [EXPERIMENTAL.md](EXPERIMENTAL.md).
 
 **Promote to stable** (Actions > Promote to stable, `.github/workflows/promote.yml`, `scripts/promote.sh`) makes a
 published prerelease a full release and the latest, with no rebuild: the tag given, or the newest prerelease. A missing

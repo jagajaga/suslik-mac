@@ -19,6 +19,10 @@ it offers and installs an update:
 
 Which feed an app reads is not checked: each app reads the appcast of the server it signed in to, and every server
 builds it from these releases. Nothing published yet: nothing to check. Exit 1 with every problem listed.
+
+`--channel exp`: Suslik Exp, the experimental channel's app (docs/EXPERIMENTAL.md). Its releases are the prereleases
+tagged exp-<version>, each with a sparkle-exp.json and no sparkle.json, and only they count: the release installed is
+the newest of them. They never count for Suslik's channels (an exp- release is another app's).
 """
 from __future__ import annotations
 
@@ -130,17 +134,27 @@ def problems(installed: dict, new: dict, zip_path: str, signature: str, verify=v
     return out
 
 
-def previous_release(releases: list[dict], besides_tag: str, stable: bool = False) -> tuple[dict, dict | None, dict | None] | None:
+EXP_TAG = "exp-"
+EXP_JSON = "sparkle-exp.json"
+
+
+def previous_release(releases: list[dict], besides_tag: str, stable: bool = False,
+                     channel: str = "mac") -> tuple[dict, dict | None, dict | None] | None:
     """The release installed today, from the GitHub API's list of releases (newest first): (release, its sparkle.json
     asset, or None and its Suslik.zip asset). The newest published release with a sparkle.json, other than `besides_tag`
     (a re-run of this version); without one anywhere, the newest one's Suslik.zip. Prereleases (the upstream channel)
-    count unless `stable`."""
+    count unless `stable`. Suslik Exp's releases (exp-…) never count; with `channel` "exp" only they do, by their
+    sparkle-exp.json."""
+    exp = channel == "exp"
     published = [r for r in releases if not r.get("draft") and not (stable and r.get("prerelease"))
-                 and r.get("tag_name") != besides_tag]
+                 and r.get("tag_name") != besides_tag and (r.get("tag_name") or "").startswith(EXP_TAG) == exp]
     assets = lambda r: {a.get("name"): a for a in r.get("assets") or []}
+    meta = EXP_JSON if exp else "sparkle.json"
     for r in published:
-        if "sparkle.json" in assets(r):
-            return r, assets(r)["sparkle.json"], None
+        if meta in assets(r):
+            return r, assets(r)[meta], None
+    if exp:
+        return None
     for r in published:
         if "Suslik.zip" in assets(r):
             return r, None, assets(r)["Suslik.zip"]
@@ -163,9 +177,12 @@ def asset_bytes(asset: dict) -> bytes:
     return fetch(asset["url"], accept="application/octet-stream")
 
 
-def installed_releases(releases: list[dict], besides_tag: str) -> list[tuple[dict, dict | None, dict | None]]:
+def installed_releases(releases: list[dict], besides_tag: str, channel: str = "mac") -> list[tuple[dict, dict | None, dict | None]]:
     """The release each channel has installed today: upstream's (the newest, prerelease or not), then stable's when it
-    is another one. Empty when nothing is published yet."""
+    is another one; for Suslik Exp (`channel` "exp") its newest. Empty when nothing is published yet."""
+    if channel == "exp":
+        found = previous_release(releases, besides_tag, channel="exp")
+        return [found] if found else []
     out = []
     for found in (previous_release(releases, besides_tag), previous_release(releases, besides_tag, stable=True)):
         if found is not None and all(found[0].get("tag_name") != o[0].get("tag_name") for o in out):
@@ -181,7 +198,7 @@ def check(found: tuple[dict, dict | None, dict | None], new: dict, zip_path: str
         meta = json.loads(asset_bytes(sparkle_asset))
         named = {x.get("name"): x for x in release.get("assets") or []}
         if meta.get("asset") not in named:
-            raise SystemExit(f"update_path: {release['tag_name']}'s sparkle.json names {meta.get('asset')!r}, "
+            raise SystemExit(f"update_path: {release['tag_name']}'s {sparkle_asset.get('name')} names {meta.get('asset')!r}, "
                              "which the release does not have")
         zip_asset, sha = named[meta["asset"]], meta.get("sha256")
     data = asset_bytes(zip_asset)
@@ -190,7 +207,8 @@ def check(found: tuple[dict, dict | None, dict | None], new: dict, zip_path: str
               file=sys.stderr)
     installed = info_plist_from_zip(data)
     found_problems = problems(installed, new, zip_path, signature)
-    channel = "upstream" if release.get("prerelease") else "stable"
+    channel = ("experimental" if release.get("tag_name", "").startswith(EXP_TAG)
+               else "upstream" if release.get("prerelease") else "stable")
     who = f"{installed.get('CFBundleShortVersionString')} ({installed.get('CFBundleVersion')}, {release['tag_name']}, {channel})"
     if found_problems:
         print(f"update path: the installed release {who} cannot update to this build:", file=sys.stderr)
@@ -202,6 +220,18 @@ def check(found: tuple[dict, dict | None, dict | None], new: dict, zip_path: str
     return True
 
 
+def all_releases(api: str, repo: str, pages: int = 20) -> list[dict]:
+    """Every release, newest first, a page at a time (a page of fewer than 100 is the last): Suslik Exp's prereleases
+    are many, and the newest of Suslik's stable ones may be far down the list."""
+    out: list[dict] = []
+    for page in range(1, pages + 1):
+        got = json.loads(fetch(f"{api.rstrip('/')}/repos/{repo}/releases?per_page=100&page={page}"))
+        out += got
+        if len(got) < 100:
+            break
+    return out
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), help="owner/repo (GITHUB_REPOSITORY)")
@@ -209,13 +239,15 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--app", required=True, help="the new Suslik.app")
     ap.add_argument("--zip", required=True, help="the new zip, as it will be uploaded")
     ap.add_argument("--signature", required=True, help="the zip's EdDSA signature (sign_update)")
+    ap.add_argument("--channel", choices=("mac", "exp"), default="mac", help="exp: Suslik Exp's releases (exp-<version>)")
     a = ap.parse_args(argv)
     if not a.repo:
         raise SystemExit("update_path: no repository (--repo or GITHUB_REPOSITORY)")
     with open(os.path.join(a.app, "Contents", "Info.plist"), "rb") as f:
         new = plistlib.load(f)
-    releases = json.loads(fetch(f"{a.api.rstrip('/')}/repos/{a.repo}/releases?per_page=100"))
-    installed = installed_releases(releases, besides_tag=f"v{new.get('CFBundleShortVersionString')}")
+    releases = all_releases(a.api, a.repo)
+    tag = (EXP_TAG if a.channel == "exp" else "v") + str(new.get("CFBundleShortVersionString"))
+    installed = installed_releases(releases, besides_tag=tag, channel=a.channel)
     if not installed:
         print(f"update path: {a.repo} has no earlier release yet")
         return 0

@@ -30,7 +30,7 @@ public struct PairLink: Hashable, Sendable {
     let items = comps.queryItems ?? []
     func param(_ name: String) -> String? { items.first { $0.name == name }?.value }
     switch scheme {
-    case "suslik":
+    case "suslik", "suslik-exp":   // Suslik Exp's own scheme too (AppIdentity.linkScheme)
       guard comps.host?.lowercased() == "pair", comps.path.isEmpty || comps.path == "/",
             let server = param("server"), let code = param("code") else { return nil }
       self.init(server: server, code: code)

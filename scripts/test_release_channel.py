@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for the release channels: every main build is published as a prerelease (scripts/github-release.sh), the
 next version counts prereleases and tags (scripts/next-version.sh), and promote.sh makes one the stable release.
+Suslik Exp's builds (the experimental channel, docs/EXPERIMENTAL.md) are prereleases exp-<version> that carry
+sparkle-exp.json and never sparkle.json, are never the latest, and are never promoted.
 Each script runs against a local stub of the GitHub API; nothing reaches the network."""
 from __future__ import annotations
 
@@ -83,10 +85,36 @@ class NextVersion(Base):
     def page(self, n, releases):
         Stub.routes[f"GET /repos/o/r/releases?per_page=100&page={n}"] = (200, releases)
 
-    def next(self):
-        r = self.run_script(["sh", self.script, "mac"])
+    def next(self, mode="mac"):
+        r = self.run_script(["sh", self.script, mode])
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
+
+    def test_suslik_exp_releases_never_count_for_suslik(self):
+        self.page(1, [rel("exp-2.1.120", prerelease=True), rel("v2.1.93", prerelease=True)])
+        self.git("tag", "exp-2.1.130")
+        self.assertEqual(self.next(), "2.1.94")
+
+    def test_suslik_exp_counts_its_own_and_keeps_up_with_suslik(self):
+        # One above its own highest...
+        self.page(1, [rel("exp-2.1.120", prerelease=True), rel("exp-2.1.97", prerelease=True), rel("v2.1.93", prerelease=True)])
+        self.assertEqual(self.next("exp"), "2.1.121")
+        # ... a tag without a release too ...
+        self.git("tag", "exp-2.1.125")
+        self.assertEqual(self.next("exp"), "2.1.126")
+        # ... and never below Suslik's next.
+        self.page(1, [rel("exp-2.1.120", prerelease=True), rel("v2.1.200", prerelease=True)])
+        self.assertEqual(self.next("exp"), "2.1.201")
+        # Nothing of its own yet: Suslik's next.
+        self.page(1, [rel("v2.1.93")])
+        self.git("tag", "-d", "exp-2.1.125")
+        self.assertEqual(self.next("exp"), "2.1.94")
+
+    def test_an_unknown_channel_is_refused(self):
+        self.page(1, [])
+        r = self.run_script(["sh", self.script, "beta"])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("usage", r.stderr)
 
     def test_a_prerelease_above_the_latest_stable_counts(self):
         self.page(1, [rel("v2.1.99", draft=True), rel("v2.1.93", prerelease=True), rel("v2.1.92", prerelease=True),
@@ -135,6 +163,83 @@ class GithubRelease(Base):
         self.assertIn("prerelease", r.stdout)
 
 
+class GithubReleaseExp(Base):
+    """Suslik Exp's release (SUSLIK_EXP=1): exp-<version>, a prerelease never the latest, sparkle-exp.json and never
+    sparkle.json (a stable or upstream server builds Suslik's appcast from every release with one)."""
+
+    def setUp(self):
+        super().setUp()
+        self.zip = self.file("SuslikExp-2.1.195_20301201101500.zip", b"zip")
+        # Named sparkle.json on disk on purpose: the release must still get it as sparkle-exp.json.
+        self.meta = self.file("sparkle.json", b"{}")
+        self.sums = self.file("SHA256SUMS", b"ab  SuslikExp-2.1.195_20301201101500.zip\n")
+
+    def file(self, name, data):
+        p = os.path.join(self.dir, name)
+        with open(p, "wb") as f:
+            f.write(data)
+        return p
+
+    def release(self, *extra, zip_path=None, existing=None):
+        Stub.routes = {"GET /repos/o/r/releases/tags/exp-2.1.195": existing or (404, {"message": "Not Found"}),
+                       "POST /repos/o/r/releases": (201, rel("exp-2.1.195", id=7, prerelease=True)),
+                       "GET /repos/o/r/releases/7/assets?per_page=100": (200, [{"id": 70, "name": "sparkle-exp.json"}]),
+                       "DELETE /repos/o/r/releases/assets/70": (204, {})}
+        for name, size in (("SuslikExp-2.1.195_20301201101500.zip", 3), ("SHA256SUMS", 41), ("sparkle-exp.json", 2),
+                           ("Suslik.zip", 3)):
+            Stub.routes[f"POST /repos/o/r/releases/7/assets?name={name}"] = (201, {"size": size})
+        env_script = ["env", "SUSLIK_EXP=1", "bash", os.path.join(HERE, "github-release.sh"), zip_path or self.zip, "2.1.195",
+                      "", self.meta, self.sums, *extra]
+        return self.run_script(env_script)
+
+    def uploads(self):
+        return [p.split("name=", 1)[1] for m, p, _, _ in Stub.seen if m == "POST" and "/assets?name=" in p]
+
+    def test_an_exp_release_is_a_prerelease_never_the_latest_with_sparkle_exp_json_last(self):
+        r = self.release()
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        created = [json.loads(b) for m, p, b, _ in Stub.seen if (m, p) == ("POST", "/repos/o/r/releases")]
+        self.assertEqual(len(created), 1)
+        c = created[0]
+        self.assertEqual((c["tag_name"], c["name"], c["prerelease"], c["make_latest"]),
+                         ("exp-2.1.195", "Suslik Exp 2.1.195", True, "false"))
+        self.assertEqual(self.uploads(), ["SuslikExp-2.1.195_20301201101500.zip", "SHA256SUMS", "sparkle-exp.json"])
+        # The old sparkle-exp.json was taken down before anything was uploaded.
+        deleted = [i for i, (m, *_) in enumerate(Stub.seen) if m == "DELETE"]
+        first_upload = next(i for i, (m, p, *_) in enumerate(Stub.seen) if m == "POST" and "/assets?name=" in p)
+        self.assertTrue(deleted and deleted[0] < first_upload)
+
+    def test_never_an_asset_named_sparkle_json_or_suslik_zip(self):
+        self.assertEqual(self.release().returncode, 0)
+        names = set(self.uploads())
+        self.assertFalse(names & {"sparkle.json", "Suslik.zip", "Suslik.dmg"}, names)
+        self.assertFalse(any(n.startswith("Suslik-") for n in names), names)
+        # A zip under Suslik's name is refused before anything is created or uploaded.
+        Stub.seen = []
+        r = self.release(zip_path=self.file("Suslik.zip", b"zip"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("SuslikExp-", r.stderr)
+        self.assertEqual([x for x in Stub.seen if x[0] != "GET"], [])
+
+    def test_a_zip_name_a_server_would_not_take_is_refused(self):
+        r = self.release(zip_path=self.file("SuslikExp 2.1.195.zip", b"zip"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.uploads(), [])
+
+    def test_an_exp_release_made_a_full_release_is_not_published_to(self):
+        r = self.release(existing=(200, rel("exp-2.1.195", id=7, prerelease=False)))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not a prerelease", r.stderr)
+        self.assertEqual(self.uploads(), [])
+
+    def test_suslik_never_gets_sha256sums_or_an_exp_tag(self):
+        # Without SUSLIK_EXP the same files are Suslik's release v<version>, which takes no SHA256SUMS.
+        r = self.run_script(["bash", os.path.join(HERE, "github-release.sh"), self.zip, "2.1.195", "", self.meta, self.sums])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("SUSLIK_EXP", r.stderr)
+        self.assertEqual(Stub.seen, [])
+
+
 class Promote(Base):
     """promote.sh flips a published prerelease to a full release and the latest; a missing tag or a draft is refused."""
 
@@ -155,7 +260,9 @@ class Promote(Base):
     def test_without_a_tag_the_newest_prerelease_by_version(self):
         Stub.routes = {"GET /repos/o/r/releases?per_page=100&page=1": (200, [
                            rel("v2.1.99", id=9, prerelease=True, draft=True), rel("v2.1.10", id=4, prerelease=True),
-                           rel("v2.1.100", id=5, prerelease=True), rel("v2.1.101", id=6), rel("nightly", id=8, prerelease=True)]),
+                           rel("v2.1.100", id=5, prerelease=True), rel("v2.1.101", id=6), rel("nightly", id=8, prerelease=True),
+                           # Suslik Exp's, of a higher version: never promoted.
+                           rel("exp-2.1.300", id=10, prerelease=True)]),
                        "GET /repos/o/r/releases/tags/v2.1.100": (200, rel("v2.1.100", id=5, prerelease=True)),
                        "PATCH /repos/o/r/releases/5": (200, rel("v2.1.100", id=5))}
         r = self.promote()
@@ -180,6 +287,19 @@ class Promote(Base):
         r = self.promote("v2.1.92; echo hi")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not a tag", r.stderr)
+        # Suslik Exp's release is never made stable or the latest, even when named.
+        Stub.routes = {"GET /repos/o/r/releases/tags/exp-2.1.300": (200, rel("exp-2.1.300", id=10, prerelease=True))}
+        r = self.promote("exp-2.1.300")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not a tag", r.stderr)
+        self.assertEqual(self.patches(), [])
+
+    def test_only_suslik_exp_prereleases_means_nothing_to_promote(self):
+        Stub.routes = {"GET /repos/o/r/releases?per_page=100&page=1": (200, [rel("exp-2.1.300", id=10, prerelease=True),
+                                                                              rel("v2.1.90")])}
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no prerelease", r.stderr)
         self.assertEqual(self.patches(), [])
 
 

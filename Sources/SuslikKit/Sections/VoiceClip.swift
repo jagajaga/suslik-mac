@@ -10,7 +10,7 @@ public enum VoiceClip {
   /// The local file to play for `source`, saved as `key` (a voice id). `fetch` is for tests.
   public static func playable(_ source: AudioSource, key: String, folder: URL? = nil,
                               fetch: @Sendable (AudioSource) async throws -> Data = VoiceClip.download) async throws -> URL {
-    let dir = folder ?? FileManager.default.temporaryDirectory.appendingPathComponent("suslik-voice-samples", isDirectory: true)
+    let dir = folder ?? AppIdentity.current.temporary("suslik-voice-samples")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let safe = String(key.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" }.prefix(80))
     let data = try await fetch(source)

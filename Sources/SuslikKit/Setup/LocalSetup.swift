@@ -44,7 +44,7 @@ public struct KeychainVault: SecretVault {
 /// (`dir` = `~/Library/Application Support/Suslik`); the setup code and the result (owner password, TOTP URI,
 /// pair code) only in the Keychain.
 public struct LocalSetupStore: Sendable {
-  public static let defaultService = "me.jagajaga.suslik.mac.setup"
+  public static let defaultService = AppIdentity.current.keychainService("me.jagajaga.suslik.mac.setup")
   static let codeAccount = "setup-code"
   static let resultAccount = "setup-result"
 

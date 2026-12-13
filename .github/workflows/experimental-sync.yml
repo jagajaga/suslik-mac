@@ -1,0 +1,36 @@
+name: Experimental sync
+# Keeps the `experimental` branch (Suslik Exp's, docs/EXPERIMENTAL.md) up to date with main: twice a day, or on demand
+# (Actions > Experimental sync), main is merged into it when it merges cleanly, pushed without force, and
+# experimental.yml builds and publishes the result; on a conflict nothing is pushed and an issue says what to merge by
+# hand (scripts/experimental-sync.sh). Not on every push to main: each merge is an Exp build on the shared Mac.
+# A light runner (no compiler, git and the GitHub API only) on the Mac builder: the repository has no Linux runner of
+# its own, and its jobs never run on GitHub-hosted ones.
+on:
+  schedule:
+    - cron: "17 3,15 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: experimental-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    name: merge main into experimental
+    runs-on: [self-hosted, suslik-light]
+    # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
+    if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    timeout-minutes: 10
+    permissions:
+      contents: write   # the merge, pushed to experimental
+      issues: write     # the issue when main does not merge cleanly
+      actions: write    # starts experimental.yml: a push with this job's token starts no workflow
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, ref: main }   # full, as every job here: the runners keep their workspaces
+      - name: Merge main into experimental (never forced)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          scripts/experimental-sync.sh 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"

@@ -52,7 +52,7 @@ public struct LoginView<Model: SignInModel, Footer: View>: View {
     PhoneScroll {
       VStack(spacing: 18) {
         BrandMark(size: 84)
-        Text("Suslik").font(.largeTitle.weight(.semibold))
+        Text(verbatim: AppIdentity.current.name).font(.largeTitle.weight(.semibold))
         Text(Self.blurb).foregroundStyle(.secondary).multilineTextAlignment(.center)
         VStack(spacing: 10) {
           TextField("Server", text: $server, prompt: Text("Server")).focused($focus, equals: .server)

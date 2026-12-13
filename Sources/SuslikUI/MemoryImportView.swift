@@ -472,7 +472,7 @@ public final class MemoryImportFeed {
         sourceCache = sources
       } else {
         // The demo keeps nothing on disk; a server's sources are kept for its account (a tag of the token, not the token).
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Suslik")
+        let dir = AppIdentity.current.supportDirectory
         sourceCache = MemorySourceCache(url: backend is DemoBackend ? nil : dir.appendingPathComponent("memory-sources.json"),
                                         account: Self.tag(account), backend: backend as? SectionsBackend)
       }
