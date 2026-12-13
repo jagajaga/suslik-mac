@@ -17,12 +17,10 @@ import Testing
   /// done (the app hears it from live events; here it asks again).
   func archive(_ s: Store, exclude: Set<Int64>) async {
     await s.approveOrganiser(exclude: exclude)?.value
-    for _ in 0..<300 {
+    await until("the demo's archiving finished") {
       await s.refresh()
-      if s.organiser.archiving == nil { return }
-      try? await Task.sleep(for: .milliseconds(10))
+      return s.organiser.archiving == nil
     }
-    Issue.record("the demo's archiving never finished")
   }
 
   @Test func decodesTheGatewaysView() throws {
@@ -172,7 +170,7 @@ import Testing
     #expect(s.chats.contains { $0.id == 105 }, "the kept chat stays")
     // A second press (or the sheet's Archive twice): nothing more is sent.
     #expect(s.approveOrganiser(exclude: []) == nil)
-    for _ in 0..<1000 where await b.organiserApproves == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    await until("the request") { await b.organiserApproves > 0 }
     try await Task.sleep(for: .milliseconds(50))
     #expect(await b.organiserApproves == 1)
     await b.holdOrganiserAnswer(false)

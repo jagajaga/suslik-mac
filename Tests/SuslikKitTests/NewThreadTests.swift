@@ -135,7 +135,9 @@ extension StubbedNetworkTests {
   let trip = Message(id: DemoNewThread.tripMessage, chatId: DemoNewThread.tripChat, role: "user", text: "Find me a hotel in Golvik", date: 0)
 
   func until(_ ok: @MainActor () -> Bool) async {
-    for _ in 0..<200 where !ok() { try? await Task.sleep(nanoseconds: 10_000_000) }
+    // Up to the tests' wait (Eventually.swift), not 2 s: it returns the moment `ok` holds.
+    let end = ContinuousClock.now.advanced(by: waitLimit)
+    while !ok(), ContinuousClock.now < end { try? await Task.sleep(nanoseconds: 10_000_000) }
   }
 
   /// A store with its live connection open (as the apps are when online).

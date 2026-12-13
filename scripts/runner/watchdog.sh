@@ -7,7 +7,10 @@
 #   so a force-cancelled job whose worker hung no longer keeps its runner "busy";
 # - build and test processes of this account older than 40 min that no live job owns (a manual or cancelled
 #   `swift test` whose helper hung): killed;
-# - simulators of a runner with no job running (suslik-<what>-<runner>): shut down.
+# - simulators of a runner with no job running (suslik-<what>-<runner>): shut down;
+# - the slots' simulators (suslik-ci-sim-N, slot.py) unused for 30 min: shut down (kept erased, booted on next use);
+# - compilers of this account that no CI job and no slot runs (a build by hand over ssh): nice 15, so CI keeps the
+#   cores (build by hand with `python3 $SUSLIK_RUNNERS/hooks/slot.py run cpu -- ...` to wait for a slot instead).
 #   watchdog.sh            (SUSLIK_RUNNERS: the runners' folder, default /opt/suslik-runners)
 set -u
 base="${SUSLIK_RUNNERS:-/opt/suslik-runners}"
@@ -59,4 +62,9 @@ for ds in json.load(sys.stdin).get("devices", {}).values():
   say "shutting down simulator of runner $runner (no job running)"
   xcrun simctl shutdown "$u" >/dev/null 2>&1 || true
 done
+hooks="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$hooks/slot.py" ]; then
+  out=$(SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" idle-sims 2>&1; SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" nice-strays 2>&1)
+  [ -n "$out" ] && printf '%s\n' "$out" | while read -r l; do say "$l"; done
+fi
 exit 0

@@ -13,24 +13,36 @@ import Testing
   /// offered, two graph sources behind.
   static func demo() async -> (Store, Sections) {
     let (store, sections) = await GraphPageTests.demo()
+    await sections.graphs.checkAvailable()
+    await sections.graphs.loadHealth()
     // As the window follows it, under the demo's account: a window another test opens (the same account) then keeps it
     // rather than starting it afresh.
     let feed = MemoryImportFeed.shared
     let follow = Task { await feed.follow(store.backend, account: store.session.token) }
+    defer { follow.cancel() }
     // The demo's own answer, not one left by another suite's demo (another importing state) under the same account:
-    // the feed is shared, and its first fresh read replaces what it had a moment after the follow starts.
-    await until("the import status and connections") { feed.status?.state == .importing && feed.connections != nil }
-    follow.cancel()
-    await sections.graphs.checkAvailable()
-    await sections.graphs.loadHealth()
+    // the feed is shared, and the windows of suites running meanwhile follow it under their own accounts and demos,
+    // which empties or replaces what it holds at any moment. A follow reads once a minute, so the wait read nothing
+    // again and ran out (run 49041624359): read the demo's answer again until it is in. Last, with nothing awaited
+    // after it, so the caller gets the feed as it was read.
+    func read() -> Bool { feed.status?.state == .importing && feed.connections != nil }
+    await until("the import status and connections") {
+      if read() { return true }
+      await feed.refresh(store.backend)
+      return read()
+    }
     return (store, sections)
   }
 
   @Test func pagesDrawTheirWords() async throws {
-    let (_, sections) = await Self.demo()
-    #expect(sections.memoryOverview.memoryImport?.state == .importing)
+    let (store, sections) = await Self.demo()
+    // The demo's answers in a feed of this test's own: the shared one is the windows' of other suites too, which may
+    // read their own demo into it at any await (run 49041624359: another state and another order here).
+    let feed = MemoryImportFeed()
+    await feed.refresh(store.backend)
+    #expect(sections.memoryOverview(feed: feed).memoryImport?.state == .importing)
     // The server's order (the import's Gmail first), and Oura, a connector, as a source like the rest.
-    #expect(sections.memoryOverview.sources.map(\.id) == ["gmail", "whatsapp", "telegram", "meetings", "cx-oura", "cx-my-weather"])
+    #expect(sections.memoryOverview(feed: feed).sources.map(\.id) == ["gmail", "whatsapp", "telegram", "meetings", "cx-oura", "cx-my-weather"])
     let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
     if let dir { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
     for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {

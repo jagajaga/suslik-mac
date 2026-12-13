@@ -231,7 +231,7 @@ import Testing
       }
     }, caught: { closed = true })
     #expect(s.catching)
-    for _ in 0..<100 where backend.redirects.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+    await until("the redirect") { !backend.redirects.isEmpty }
     #expect(backend.redirects == ["http://localhost:53682/?state=s1&code=c1"] && closed && !s.catching)
     #expect(backend.calls.prefix(2) == ["POST signin", "POST signin/input"])
     s.close()
@@ -245,12 +245,14 @@ import Testing
     // The real sign-in listens where the copying tool sends the browser: 53682.
     #expect(CopySetup(id: "my-copy-drive", copy: nil, backend: demo, connections: nil, changes: Self.changes(demo), demo: false).port == 53682)
     let s = CopySetup(id: "my-copy-drive", copy: list.backupCopy("my-copy-drive"), backend: demo, connections: nil,
-                      changes: Self.changes(demo), demo: true, every: 0.05, limit: 5)
+                      changes: Self.changes(demo), demo: true, every: 0.05)
     #expect(s.copy?.state == .needsSignin)
     var opened = 0
     await s.signIn(open: { _ in opened += 1 })
     #expect(opened == 0, "the demo opens nothing")
-    for _ in 0..<100 where s.copy?.state != .ready { try await Task.sleep(for: .milliseconds(50)) }
+    // Read every 0.05 s until it is ready, for the app's own 2 minutes: 5 s of the clock were over on a busy Mac before
+    // the demo's check had been read (the watch gave up, and the copy stayed "checking").
+    await until("the copy signed in") { s.copy?.state == .ready }
     #expect(s.copy?.state == .ready && s.copy?.account == "jane.doe@example.org" && s.copy?.head != nil)
     #expect(await s.turnOn())
     #expect(s.copy?.state == .on && s.copy?.running != nil)

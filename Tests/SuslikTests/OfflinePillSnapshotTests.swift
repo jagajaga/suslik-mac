@@ -51,7 +51,10 @@ import Testing
     try await draw(s.chatsFreshness, "2-awake-list-lost")
     // The list's connection works again: it comes by itself, the indicator goes.
     await backend.setChatsUnreachable(false)
-    try await untilOrStop("the list again", timeout: .seconds(20)) { s.chatsFreshness.state == .fresh }
+    // By itself: the next try is the backoff's (ChatsRevive: 5, 10, 20, 40, at most 60 s after the last failed one).
+    // A busy Mac fails more tries before the list's connection is back, and waits longer for the next: 20 s ran out
+    // (run 48833976597). Past the longest backoff, so only a list that never comes back fails.
+    try await untilOrStop("the list again", timeout: .seconds(120)) { s.chatsFreshness.state == .fresh }
     #expect(s.chatsFreshness.indicator == nil)
     try await draw(s.chatsFreshness, "3-list-back")
   }

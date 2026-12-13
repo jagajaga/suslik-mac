@@ -272,6 +272,9 @@ import Testing
 
   @Test func demoBackUpNow() async throws {
     let demo = DemoBackend(wordDelay: 0)
+    // The run goes on for the whole test: its 6 s of the clock were over before the page read it again on a busy Mac
+    // (run 48833976597), and "running" is what this checks.
+    await demo.demoBackupRun(seconds: 3600)
     await demo.demoBackups(.working)
     let m = BackupsModel(backend: demo)
     await m.load()

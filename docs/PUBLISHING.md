@@ -94,8 +94,18 @@ daemons of one account, set up by `scripts/runner/setup.sh`):
 | Label | Runners | What runs there |
 | --- | --- | --- |
 | `suslik-light` | two | `ci.yml`'s plan, guards, publishing and verdict: nothing that compiles, so they never wait behind a build |
-| `suslik-pr` (and `suslik-mac`) | two | pull requests' builds and tests, the nightly iPhone run and the manual workflows; at nice 10 |
-| `suslik-main` | two | the release builds (every pull request's, signed and notarized, and main's own when it needs one) and main's tests |
+| `suslik-heavy` | three (`suslik-pr-1`, `-2`, `suslik-main-1`) | pull requests' builds and tests: `swift test`, the release build when the Mac app changed (signed and notarized), the iPhone app |
+| `suslik-pr` (and `suslik-mac`) | two | the nightly iPhone run and the manual workflows; at nice 10 |
+| `suslik-main` | two | main's release build (when no pull request built its tree's) and main's tests; `suslik-main-2` runs nothing else |
+
+The heavy jobs share the Mac through slots (`scripts/runner/slot.py`), held only while a step compiles or uses a
+simulator: at most two compiles at once (`SUSLIK_HEAVY_SLOTS`, each told to use cores / slots compiler processes, so load
+stays at the core count) and one booted iPhone simulator (`SUSLIK_SIM_SLOTS`; `suslik-ci-sim-N`, kept booted between
+jobs, erased after each, shut down after 30 minutes unused). Waiters queue by priority: main's runs, then pull
+requests' tests, then their release builds, then builds by hand. A build by hand on the Mac builder waits for a slot
+with `python3 /opt/suslik-runners/hooks/slot.py run cpu -- <command>` (`slot.py status` shows who holds and waits);
+one that does not is lowered to nice 15 by the watchdog. Jobs of other workflows (and of an older `ci.yml`) hold a
+compile slot for their whole run, from the job hook.
 
 Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
 cancelled `swift test`'s helper, an xcodebuild) and shuts down its simulators; every minute `scripts/runner/watchdog.sh`

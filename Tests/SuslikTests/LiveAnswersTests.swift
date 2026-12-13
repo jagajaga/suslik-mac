@@ -176,9 +176,13 @@ import Testing
     let live = try await Self.listening(gw)
     Self.ask(live, "Still there?")
     await until("thinking") { gw.st.withLock { $0.asks.count } == 1 }
-    live.expireAnswers(now: Date().addingTimeInterval(LiveController.answerTimeout - 5))
+    // Its time counts from the last word it heard (heardAt), not from this line: on a busy Mac more than 5 s passed
+    // between the two, and "5 s before its time" was already past it (run 49058207954). Read again before each look,
+    // as the gateway's "thinking" may only now have come.
+    let heard = { live.answers[0].heardAt }
+    live.expireAnswers(now: heard().addingTimeInterval(LiveController.answerTimeout - 5))
     #expect(live.answers[0].waiting)
-    live.expireAnswers(now: Date().addingTimeInterval(LiveController.answerTimeout + 5))
+    live.expireAnswers(now: heard().addingTimeInterval(LiveController.answerTimeout + 5))
     #expect(live.answers[0].state == "error" && live.answers[0].error == "No answer came from the server.")
     live.handle(.answer(id: live.answers[0].id, state: "done", text: "Late but here", quotes: [], error: nil))
     #expect(live.answers[0].state == "done" && live.answers[0].text == "Late but here" && live.answers[0].error == nil)

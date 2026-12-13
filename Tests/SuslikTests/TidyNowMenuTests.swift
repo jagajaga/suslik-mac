@@ -57,15 +57,34 @@ import Testing
     w.isReleasedWhenClosed = false
     w.contentView = NSHostingView(rootView: RootView(store: store, requests: requests, signOut: {}))
     defer { w.close() }
-    try await Task.sleep(for: .seconds(1))
-    let toolbarItem = (w.toolbar?.items ?? []).first { $0.label == "Chat List" }
-    let menu = try #require(Self.menu(of: toolbarItem), "the chat list's menu in the toolbar: \((w.toolbar?.items ?? []).map(\.label))")
-    let i = try #require(menu.items.firstIndex { $0.title == "Tidy Chats Now" }, "Tidy Chats Now in it: \(menu.items.map(\.title))")
-    let item = menu.items[i]
-    #expect(item.keyEquivalent.lowercased() == "t")
-    #expect(item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control]) == [.command, .shift])
-    menu.performActionForItem(at: i)
-    for _ in 0..<300 where store.tidyNow != .review { try await Task.sleep(for: .milliseconds(10)) }
+    // The toolbar is SwiftUI's, made once the view is laid out in the window: waited for, not given a second.
+    func item() -> (NSMenu, Int)? {
+      guard let menu = Self.menu(of: (w.toolbar?.items ?? []).first { $0.label == "Chat List" }),
+            let i = menu.items.firstIndex(where: { $0.title == "Tidy Chats Now" }) else { return nil }
+      return (menu, i)
+    }
+    try await untilOrStop("the chat list's menu in the toolbar, with Tidy Chats Now") { item() != nil }
+    let (menu, i) = try #require(item())
+    let found = menu.items[i]
+    #expect(found.keyEquivalent.lowercased() == "t")
+    #expect(found.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control]) == [.command, .shift])
+    // Chosen until the window hears it, each time from the menu as the toolbar has it then. The toolbar is there before
+    // the window listens: the item posts at once and nothing hears it (measured on the Mac builder under load: posted,
+    // never heard in 30 s, 4 of 4). A fixed second was enough only on an idle Mac (runs 48833976597, 49058207954).
+    // Chosen again only after 2 s and 20 turns of the main actor without a Tidy, so a choice heard late is never
+    // doubled: the demo counts the one Tidy.
+    var chosen = ContinuousClock.now - .seconds(10), turns = 0
+    await until("the window to hear Tidy Chats Now") {
+      if store.tidyNow != nil { return true }
+      turns += 1
+      if ContinuousClock.now - chosen > .seconds(2), turns > 20, let (menu, i) = item() {
+        menu.performActionForItem(at: i)
+        chosen = ContinuousClock.now
+        turns = 0
+      }
+      return store.tidyNow != nil
+    }
+    await until("the Tidy to review") { store.tidyNow == .review }
     #expect(await b.organiserTidies == 1)
     #expect(store.tidyNow == .review)
     #expect(store.organiser.preview?.manual == true)

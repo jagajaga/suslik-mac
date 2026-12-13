@@ -29,7 +29,9 @@ import Testing
                            backend: DemoBackend(wordDelay: 0), outbox: Outbox(url: nil))
 
   static func until(_ live: LiveController, _ what: String, _ ok: (LiveController.Phase) -> Bool) async throws {
-    for _ in 0..<200 where !ok(live.phase) { try await Task.sleep(for: .milliseconds(50)) }
+    // Up to the tests' wait (Eventually.swift), not 10 s: it returns the moment the phase holds.
+    let end = ContinuousClock.now.advanced(by: waitLimit)
+    while !ok(live.phase), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
     #expect(ok(live.phase), "never \(what): \(live.phase)")
   }
 

@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""scripts/runner/slot.py: the Mac builder's compile and simulator slots, held step by step.
+
+2026-12-13: with a slot held for a whole job, a pull request's iPhone job held one through five minutes of simulator
+taps and its release build through notarization, pull requests queued 30-40 minutes, and load reached 140. What
+must hold: no more holders than slots; main before pull requests before their release builds; a job that already
+holds a whole-job slot (the job hook's) never waits for a second (two such jobs would wait for each other forever);
+a simulator is erased after each job before the next gets it; the job hook gives the step-slotted jobs none.
+
+Every test has its own runners' folder (SUSLIK_RUNNERS) and a fake xcrun; nothing is timed but by its outcome (a
+waiter is checked once its ticket is in the queue, not after a sleep). Runs on Linux too (flock, ps).
+  python3 scripts/test_slots.py
+"""
+import os
+import pathlib
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+SLOT = HERE / "runner" / "slot.py"
+HOOK = HERE / "runner" / "job-hook.sh"
+
+
+class Slots(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = pathlib.Path(self.tmp.name)
+        self.base = t / "runners"
+        self.base.mkdir()
+        self.bin = t / "bin"
+        self.bin.mkdir()
+        self.calls = t / "xcrun.log"
+        # A fake xcrun: one iPhone runtime, one device once created, every call logged.
+        self.tool("xcrun", f"""#!/bin/sh
+echo "$*" >> {self.calls}
+case "$*" in
+  "simctl list runtimes -j") echo '{{"runtimes": [{{"platform": "iOS", "isAvailable": true, "identifier": "rt"}}]}}' ;;
+  "simctl list devices -j") if [ -f {t}/made ]; then echo '{{"devices": {{"rt": [{{"name": "suslik-ci-sim-1", "udid": "U1", "isAvailable": true, "state": "Booted"}}]}}}}'; else echo '{{"devices": {{}}}}'; fi ;;
+  simctl\\ create*) touch {t}/made; echo U1 ;;
+esac
+exit 0
+""")
+        for tool in ("lsof", "pgrep"):                     # nothing for the job hook's cleanup to find or stop
+            self.tool(tool, "#!/bin/sh\nexit 1\n")
+        self.procs = []
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        self.tmp.cleanup()
+
+    def tool(self, name, text):
+        f = self.bin / name
+        f.write_text(text)
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+
+    def env(self, runner="suslik-pr-1", **extra):
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "SUSLIK_", "RUNNER_"))}
+        e.update(SUSLIK_RUNNERS=str(self.base), RUNNER_NAME=runner, PATH=f"{self.bin}:{os.environ['PATH']}",
+                 SUSLIK_HEAVY_SLOTS="1", SUSLIK_SIM_SLOTS="1")
+        e.update(extra)
+        return e
+
+    def job(self):
+        """A stand-in for a job's Runner.Worker: its slots go when it does."""
+        p = subprocess.Popen(["sleep", "300"])
+        self.procs.append(p)
+        return p
+
+    def start(self, *args, runner="suslik-pr-1", job=None, **extra):
+        env = self.env(runner, **extra)
+        if job:
+            env["SUSLIK_JOB_PID"] = str(job.pid)
+        p = subprocess.Popen([sys.executable, str(SLOT), *args], env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True)
+        self.procs.append(p)
+        return p
+
+    def done(self, p, within=60):
+        try:
+            out, err = p.communicate(timeout=within)
+        except subprocess.TimeoutExpired:
+            self.fail(f"still waiting: {p.args}")
+        self.assertEqual(p.returncode, 0, err)
+        return out, err
+
+    def queued(self, pool="heavy", n=1):
+        """Waits until n waiters are in the pool's queue."""
+        q = self.base / pool / "queue"
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            if q.is_dir() and len(list(q.iterdir())) >= n:
+                return
+            time.sleep(0.05)
+        self.fail(f"{n} waiters never queued")
+
+    def test_a_held_slot_makes_the_next_wait_until_it_is_given_back(self):
+        a = self.job()
+        out, err = self.done(self.start("take", "cpu", job=a))
+        self.assertIn("cpu slot 1 of 1", err)
+        self.assertRegex(out, r"^SUSLIK_BUILD_JOBS=\d+$")
+        b = self.start("take", "cpu", runner="suslik-pr-2", job=self.job())
+        self.queued()
+        self.assertIsNone(b.poll(), "a second holder while the only slot was held")
+        self.done(self.start("give", "cpu", job=a))
+        self.assertIn("cpu slot 1 of 1", self.done(b)[1])
+
+    def test_a_job_that_ends_frees_its_slot(self):
+        a = self.job()
+        self.done(self.start("take", "cpu", job=a))
+        b = self.start("take", "cpu", runner="suslik-pr-2", job=self.job())
+        self.queued()
+        a.kill()                                       # cancelled hard: no give step ran
+        a.wait()
+        self.done(b)
+
+    def test_main_goes_first_then_pull_requests_then_their_release_builds(self):
+        self.done(self.start("take", "cpu", job=(holder := self.job())))
+        release = self.start("take", "cpu", "--prio", "7", runner="suslik-main-1", job=self.job())
+        self.queued(n=1)
+        pr = self.start("take", "cpu", runner="suslik-pr-2", job=self.job(), GITHUB_ACTIONS="true")
+        self.queued(n=2)
+        main = self.start("take", "cpu", runner="suslik-main-2", job=(m := self.job()), GITHUB_ACTIONS="true",
+                          GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.queued(n=3)
+        self.done(self.start("give", "cpu", job=holder))
+        self.done(main)
+        self.assertIsNone(pr.poll(), "a pull request went before main")
+        self.assertIsNone(release.poll())
+        self.done(self.start("give", "cpu", runner="suslik-main-2", job=m))
+        self.done(pr)
+        self.assertIsNone(release.poll(), "a release build went before a pull request's tests")
+
+    def test_a_job_with_a_whole_job_slot_takes_no_second(self):
+        # The job hook holds the only slot for this runner's job (an older ci.yml, or a hook that could not tell).
+        holder = self.job()
+        (self.base / "suslik-pr-1").mkdir()
+        (self.base / "suslik-pr-1" / "heavy-slot").write_text(f"{os.getpid()} {holder.pid}\n")
+        (self.base / "suslik-pr-1" / "heavy-slot.ready").write_text("1\n")
+        lock = subprocess.Popen([sys.executable, "-c", "import fcntl,os,sys,time; os.makedirs(sys.argv[1], exist_ok=True);"
+                                 "f=open(sys.argv[1]+'/slot.1','a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True);"
+                                 "time.sleep(300)", str(self.base / "heavy")], stdout=subprocess.PIPE, text=True)
+        self.procs.append(lock)
+        self.assertEqual(lock.stdout.readline().strip(), "held")
+        out, err = self.done(self.start("take", "cpu", job=self.job()))
+        self.assertIn("for its whole run", err)
+        self.assertIn("SUSLIK_BUILD_JOBS=", out)
+
+    def test_two_compile_slots_get_half_the_cores_each(self):
+        out, _ = self.done(self.start("take", "cpu", job=self.job(), SUSLIK_HEAVY_SLOTS="2"))
+        cores = os.cpu_count() or 8
+        if sys.platform == "darwin":
+            cores = int(subprocess.run(["sysctl", "-n", "hw.ncpu"], capture_output=True, text=True).stdout)
+        self.assertEqual(out.strip(), f"SUSLIK_BUILD_JOBS={max(1, cores // 2)}")
+
+    def test_the_simulator_is_erased_after_a_job_before_the_next_gets_it(self):
+        a = self.job()
+        out, _ = self.done(self.start("take", "sim", job=a))
+        self.assertEqual(out.strip(), "SUSLIK_SIM_UDID=U1")
+        self.calls.write_text("")
+        self.done(self.start("give", "sim", job=a))
+        # Erased and booted again right after the job, not when the next one comes (that would be on its clock).
+        end = time.monotonic() + 60
+        while "bootstatus" not in self.calls.read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertIn("simctl erase", self.calls.read_text(), "the simulator was not erased after the job")
+        b = self.done(self.start("take", "sim", runner="suslik-pr-2", job=self.job()))
+        self.assertEqual(b[0].strip(), "SUSLIK_SIM_UDID=U1")
+        calls = [c.split()[:2] for c in self.calls.read_text().splitlines() if c.startswith("simctl ") and "list" not in c]
+        self.assertEqual(calls[:4], [["simctl", "shutdown"], ["simctl", "erase"], ["simctl", "boot"], ["simctl", "bootstatus"]],
+                         "the next job got the simulator before it was erased and booted")
+
+    def test_the_watchdog_shuts_an_idle_simulator_down_and_creates_none(self):
+        (self.base / "heavy-sim").mkdir()
+        (self.base / "heavy-sim" / "slot.1").write_text("")
+        self.done(self.start("idle-sims"))
+        self.assertNotIn("simctl create", self.calls.read_text() if self.calls.exists() else "")
+        a = self.job()
+        self.done(self.start("take", "sim", job=a))
+        self.done(self.start("give", "sim", job=a))
+        end = time.monotonic() + 60
+        while "bootstatus" not in self.calls.read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.calls.write_text("")
+        self.done(self.start("idle-sims", SUSLIK_SIM_IDLE_MIN="0"))
+        self.assertIn("simctl shutdown U1", self.calls.read_text())
+
+    def test_run_holds_a_slot_while_its_command_runs(self):
+        p = self.start("run", "cpu", "--", "sh", "-c", "echo ran with $SUSLIK_BUILD_JOBS jobs in $SUSLIK_SLOT")
+        out, err = self.done(p)
+        self.assertRegex(out, r"ran with \d+ jobs in cpu\.1")
+        self.assertIn("cpu slot 1 of 1", err)
+
+    def test_a_build_by_hand_outside_a_slot_is_lowered_and_one_in_a_slot_is_not(self):
+        sleep = subprocess.run(["sh", "-c", "command -v sleep"], capture_output=True, text=True).stdout.strip()
+        stray = self.bin / "swift-frontend"     # a compiler by its name (a link: macOS kills a copied system binary)
+        stray.symlink_to(sleep)
+        outside = subprocess.Popen([str(stray), "300"])
+        self.procs.append(outside)
+        inside = self.start("run", "cpu", "--", str(stray), "300")
+        end = time.monotonic() + 30
+        def kids():
+            return subprocess.run(["pgrep", "-P", str(inside.pid)], capture_output=True, text=True,
+                                  env={"PATH": "/usr/bin:/bin"}).stdout.split()
+        while not kids() and time.monotonic() < end:
+            time.sleep(0.05)
+        slotted = int(kids()[0])
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(slotted)], capture_output=True))
+        out, _ = self.done(self.start("nice-strays", SUSLIK_STRAY_ROOT=str(os.getpid())))
+        nice = lambda pid: int(subprocess.run(["ps", "-o", "nice=", "-p", str(pid)], capture_output=True, text=True).stdout)
+        self.assertEqual(nice(outside.pid), 15, out)
+        self.assertLess(nice(slotted), 15, "a build in a slot was lowered")
+
+    def test_a_simulator_booted_by_hand_is_lowered_and_a_ci_one_is_not(self):
+        hand, ci = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+        self.tool("xcrun", f"""#!/bin/sh
+echo '{{"devices": {{"rt": [{{"name": "suslik-test-someagent", "udid": "{hand}"}}, {{"name": "suslik-ci-sim-1", "udid": "{ci}"}}]}}}}'
+""")
+        sims = {}
+        for u in (hand, ci):
+            # launchd_sim <path of the device's bootstrap plist>, as ps shows a booted simulator's
+            p = subprocess.Popen(["bash", "-c", f'exec -a launchd_sim bash -c "sleep 300; :" /x/Devices/{u}/data/launchd.plist'],
+                                 start_new_session=True)
+            self.addCleanup(lambda p=p: subprocess.run(["kill", "-9", f"-{p.pid}"], capture_output=True))
+            sims[u] = p
+        end = time.monotonic() + 10
+        while time.monotonic() < end and not all("Devices" in subprocess.run(["ps", "-o", "command=", "-p", str(p.pid)],
+                capture_output=True, text=True).stdout for p in sims.values()):
+            time.sleep(0.05)
+        out, _ = self.done(self.start("nice-strays"))
+        nice = lambda pid: int(subprocess.run(["ps", "-o", "nice=", "-p", str(pid)], capture_output=True, text=True).stdout)
+        self.assertEqual(nice(sims[hand].pid), 15, out)
+        self.assertLess(nice(sims[ci].pid), 15, "CI's own simulator was lowered")
+
+    def test_the_job_hook_gives_the_step_slotted_jobs_no_whole_job_slot(self):
+        lock = subprocess.Popen([sys.executable, "-c", "import fcntl,os,sys,time; os.makedirs(sys.argv[1], exist_ok=True);"
+                                 "f=open(sys.argv[1]+'/slot.1','a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True);"
+                                 "time.sleep(300)", str(self.base / "heavy")], stdout=subprocess.PIPE, text=True)
+        self.procs.append(lock)
+        self.assertEqual(lock.stdout.readline().strip(), "held")
+        (self.base / "suslik-pr-1").mkdir()
+        for job_id in ("mac-test", "mac-release", "iphone"):
+            env = self.env(GITHUB_JOB=job_id, SUSLIK_JOB_PID=str(self.job().pid))
+            r = subprocess.run(["bash", str(HOOK)], env=env, capture_output=True, text=True, timeout=60)
+            self.assertIn("step by step", r.stdout, job_id)
+            self.assertFalse((self.base / "suslik-pr-1" / "heavy-slot").exists(), job_id)
+        # Any other job (an older ci.yml's) still waits for a whole-job slot.
+        env = self.env(GITHUB_JOB="test", SUSLIK_JOB_PID=str(self.job().pid))
+        p = subprocess.Popen(["bash", str(HOOK)], env=env, stdout=subprocess.PIPE, text=True)
+        self.procs.append(p)
+        mark = self.base / "suslik-pr-1" / "heavy-slot.ready.waiting"
+        end = time.monotonic() + 60
+        while not mark.exists() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue(mark.exists() and p.poll() is None, "an older job's hook did not wait for its slot")
+
+
+if __name__ == "__main__":
+    unittest.main()

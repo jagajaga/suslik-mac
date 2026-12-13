@@ -9,8 +9,10 @@ import Testing
 // long deadline costs a passing run nothing: it only says how long a real failure takes to be reported.
 
 /// How long `until` waits for a condition by default: long enough for a loaded Mac, short enough that a broken test
-/// still ends. SUSLIK_TEST_WAIT (seconds) sets another.
-let waitLimit: Duration = .seconds(ProcessInfo.processInfo.environment["SUSLIK_TEST_WAIT"].flatMap(Double.init) ?? 60)
+/// still ends. SUSLIK_TEST_WAIT (seconds) sets another. 60 s was not enough once the builder was swapping (run
+/// 49068060482): 300 rows laid out off the main thread, a drop's file copied, a 0.05 s timer on the global queue each
+/// came after more than a minute, and those tests ran 90 to 170 s. A passing run never waits this long.
+let waitLimit: Duration = .seconds(ProcessInfo.processInfo.environment["SUSLIK_TEST_WAIT"].flatMap(Double.init) ?? 180)
 
 /// Waits until `ok` holds, looking every 10 ms, for at most `timeout`. On the caller's actor (the main actor for most
 /// suites), so `ok` may read its state; the actor is free between looks. Gives up with an issue naming `what` (and the

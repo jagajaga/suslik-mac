@@ -17,7 +17,7 @@ import Testing
     #expect(closed, "the sheet closed while the server has not answered")
     #expect(s.organiser.archiving?.text == "Archiving 2 chats…")
     // The request goes in the background (a busy CI machine may take a while to run it).
-    for _ in 0..<1000 where await b.organiserApproves == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    await until("the request") { await b.organiserApproves > 0 }
     #expect(await b.organiserApproves == 1, "the request went")
   }
 
@@ -34,7 +34,7 @@ import Testing
     var closed = false
     OrganiserReview.archive(s, kept: [105, 108]) { closed = true }
     #expect(closed)
-    for _ in 0..<1000 where await b.organiserApproves == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    await until("the request") { await b.organiserApproves > 0 }
     #expect(await b.organiserExcludes == [[105, 108]])
     #expect(s.tidyNowUndo?.count == 3, "Archived 3 chats")
   }

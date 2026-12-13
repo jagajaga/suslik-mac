@@ -24,10 +24,6 @@ import Testing
 
   @MainActor final class Opened { var urls: [URL] = [] }
 
-  static func until(_ what: () -> Bool) async {
-    for _ in 0..<400 where !what() { try? await Task.sleep(nanoseconds: 20_000_000) }
-  }
-
   // MARK: the answer and the file
 
   @Test func readsTheServersAnswer() throws {
@@ -123,7 +119,7 @@ import Testing
     #expect(f.step == .link && !f.canGoOn && f.label == "personal" && f.canLink)
     f.parts.remove(.contacts)
     f.link()
-    await Self.until { f.setup?.accounts.isEmpty == false }
+    await until("the account linked") { f.setup?.accounts.isEmpty == false }
     #expect(opened.urls.last?.host() == "accounts.google.com")
     let start = try #require(rec.calls.first { $0.hasPrefix("POST api/v1/connect/google/login") })
     #expect(start.contains(#""via":"server""#) && start.contains(#""parts":["gmail","calendar"]"#) && !start.contains("redirectUri"))
@@ -156,11 +152,11 @@ import Testing
     f.next(); f.next()
     #expect(f.step == .link)
     f.link()
-    await Self.until { f.setup?.accounts.count == 1 }
+    await until("the first account linked") { f.setup?.accounts.count == 1 }
     f.linkAnother()
     #expect(f.adding && f.label == "work")
     f.link()
-    await Self.until { f.setup?.accounts.count == 2 }
+    await until("the second account linked") { f.setup?.accounts.count == 2 }
     #expect(f.setup?.accounts.map(\.email) == ["alex@example.com", "alex@northwind.example"])
     #expect(!f.adding)
     f.back()
@@ -206,10 +202,14 @@ import Testing
     #expect(h.setup == nil && h.loadProblem != nil)
   }
 
-  @Test func everyWaitEnds() async throws {
-    let started = Date()
-    await #expect(throws: GatewayError.self) { try await withDeadline(0.2) { try await Task.sleep(nanoseconds: 5_000_000_000); return 1 } }
-    #expect(Date().timeIntervalSince(started) < 2)
+  /// A wait for work that never ends ends at its deadline, with the server's "did not answer in time". The work takes
+  /// an hour, so ending at all is the proof; the time it took is only checked against that hour (2 s was red on a busy
+  /// Mac, run 48755210005, though the deadline had worked).
+  @Test(.timeLimit(.minutes(2))) func everyWaitEnds() async throws {
+    let clock = ContinuousClock()
+    let started = clock.now
+    await #expect(throws: GatewayError.self) { try await withDeadline(0.2) { try await Task.sleep(for: .seconds(3600)); return 1 } }
+    #expect(clock.now - started < .seconds(60), "ended at its deadline, not with the work")
     #expect(try await withDeadline(1) { 7 } == 7)
   }
 

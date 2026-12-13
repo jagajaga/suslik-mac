@@ -18,6 +18,10 @@ import sys
 import tempfile
 import unittest
 
+# Only a bound on a hung script (they run against fakes, nothing waits): a swapping CI Mac took over 60 s to
+# run a script of this kind (2026-12-13), so it is generous.
+HANG = 600
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "ios-testflight.sh")
 PATH_LINE = 'export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"'
@@ -164,7 +168,7 @@ class TestflightTest(unittest.TestCase):
         env = self.env(out, code)
         self.refuse_unless_sandboxed(env)
         r = subprocess.run([os.path.join(self.bin, "bash"), self.copy, BUILD], env=env, cwd=self.tmp,
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=HANG)
         self.calls = []
         if os.path.exists(self.log):
             with open(self.log) as f:
@@ -239,7 +243,7 @@ class TestflightTest(unittest.TestCase):
         env = self.env(GOOD, 3)
         self.refuse_unless_sandboxed(env)
         r = subprocess.run([os.path.join(self.bin, "bash"), self.copy, BUILD], env=env, cwd=self.tmp,
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=HANG)
         self.assertEqual(r.returncode, 3, r.stderr)
         with open(self.log) as f:
             calls = [json.loads(line) for line in f]
