@@ -15,6 +15,11 @@ struct SettingsView: View {
   /// Hidden until the server says it has them, so a server without them never shows the tab for a moment.
   @State private var connectionsHidden = true
 
+  init(model: AppModel) {
+    self.model = model
+    SettingsOverflow.install()
+  }
+
   var body: some View {
     TabView(selection: $router.tab) {
       Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
@@ -126,6 +131,51 @@ struct SettingsView: View {
   }
 
   private var localInstalled: Bool { LocalMacSetup.shared.installed }
+}
+
+// feature: settings
+/// The tabs that do not fit the Settings window's toolbar go into its » menu. SwiftUI gives each tab there a menu item
+/// with no action, so they were grey and did nothing (macOS 26: Secrets, Backups, Tools, Updates and Advanced at 640).
+/// Each tab's menu item here sends what a click on the tab sends (SwiftUI's own action, from the tab itself), so every
+/// tab can be picked at any window width.
+@MainActor enum SettingsOverflow {
+  /// Mends each toolbar item as it is added (the tabs, and those shown later, once the server answers). Called before
+  /// the Settings window makes its toolbar.
+  static func install() {
+    guard observer == nil else { return }
+    observer = NotificationCenter.default.addObserver(forName: NSToolbar.willAddItemNotification, object: nil, queue: nil) { note in
+      guard let item = note.userInfo?["item"] as? NSToolbarItem else { return }
+      MainActor.assumeIsolated { mend(item) }
+    }
+  }
+  private static var observer: NSObjectProtocol?
+
+  /// An item that does something when clicked, whose menu form does nothing, gets a menu form that clicks it; again
+  /// each time SwiftUI sets a new one (it does on every update of the tabs).
+  static func mend(_ item: NSToolbarItem) {
+    guard item.action != nil, item.target != nil else { return }
+    if objc_getAssociatedObject(item, &watchKey) == nil {
+      let watch = item.observe(\.menuFormRepresentation) { item, _ in MainActor.assumeIsolated { mend(item) } }
+      objc_setAssociatedObject(item, &watchKey, watch, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+    guard item.menuFormRepresentation?.action == nil else { return }
+    let menu = NSMenuItem(title: item.label, action: #selector(Click.click(_:)), keyEquivalent: "")
+    menu.target = Click.shared
+    menu.representedObject = Click.Weak(item)
+    menu.image = item.image
+    item.menuFormRepresentation = menu
+  }
+  nonisolated(unsafe) private static var watchKey: UInt8 = 0
+
+  @MainActor final class Click: NSObject {
+    static let shared = Click()
+    /// The menu item's tab, weakly: the tab holds its menu item.
+    final class Weak: NSObject { weak var item: NSToolbarItem?; init(_ item: NSToolbarItem) { self.item = item } }
+    @objc func click(_ sender: NSMenuItem) {
+      guard let item = (sender.representedObject as? Weak)?.item, let action = item.action else { return }
+      NSApp.sendAction(action, to: item.target, from: item)
+    }
+  }
 }
 
 private extension View {
