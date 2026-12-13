@@ -228,7 +228,10 @@ struct RowPartsView: View {
     case .card(let card):
       CardView(card: card, chatId: model.chat.id, store: store).id(card.id + card.state)
     case .widget:
-      if let w = WidgetInfo(m.widget) { WidgetBlock(info: w, chatId: model.chat.id, store: store) }
+      if let w = WidgetInfo(m.widget) {
+        let chatId = model.chat.id
+        WidgetBlock(info: w, chatId: chatId, store: store) { WidgetWindow.open(info: w, chatId: chatId, store: store) }
+      }
     case .localTools(let runs):
       LocalToolsLines(runs: runs)
     case .sources(let s):

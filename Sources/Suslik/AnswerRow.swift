@@ -1,5 +1,6 @@
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 /// One more thing a reply's ⋯ menu can do, from another part of the app (Delete comes from the chat actions).
 struct MessageAction: Identifiable {
@@ -220,101 +221,6 @@ struct SourcesList: View {
     }
     .padding(10)
     .frame(width: 280)
-  }
-}
-
-/// "Thought for 14 s ›" above a reply whose steps this Mac saw: click for the steps.
-struct ThoughtLine: View {
-  let run: FinishedRun
-  @Binding var open: Bool
-
-  var body: some View {
-    Button { open.toggle() } label: {
-      HStack(spacing: 4) {
-        Text(run.thoughtFor)
-        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-      }
-      .font(.callout)
-      .foregroundStyle(.secondary)
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .help("Show the steps")
-    .popover(isPresented: $open, arrowEdge: .bottom) { StepsList(run: run) }
-  }
-}
-
-/// A finished turn's steps: what the bot did, in order (Android SusThinkingSheet). A finished background task's too,
-/// with what it reported ([note]).
-struct StepsList: View {
-  let title: String
-  let subtitle: String
-  var note: String? = nil
-  let steps: [ActivityStep]
-
-  init(run: FinishedRun) {
-    title = run.thoughtFor
-    subtitle = [run.stepsCount, run.startedAt > 0 ? When.time(Date(timeIntervalSince1970: run.startedAt / 1000)) : nil]
-      .compactMap { $0 }.joined(separator: " · ")
-    steps = run.steps
-  }
-
-  init(title: String, subtitle: String, note: String?, steps: [ActivityStep]) {
-    self.title = title; self.subtitle = subtitle; self.note = note; self.steps = steps
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.headline)
-        Text(subtitle).font(.caption).foregroundStyle(.secondary)
-      }
-      if let note, !note.isEmpty { Text(note).font(.callout).fixedSize(horizontal: false, vertical: true) }
-      Divider()
-      ScrollView {
-        VStack(alignment: .leading, spacing: 8) {
-          ForEach(steps) { s in StepRow(step: s) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .frame(maxHeight: 360)
-      .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(14)
-    .frame(width: 340)
-  }
-}
-
-struct StepRow: View {
-  let step: ActivityStep
-
-  static func symbol(_ kind: String) -> String {
-    switch kind {
-    case "thinking": "brain"
-    case "memory": "clock.arrow.circlepath"
-    case "note": "doc.text"
-    case "command": "terminal"
-    case "browse": "globe"
-    case "agent": "person.2"
-    case "wait": "hourglass"
-    default: "wrench.and.screwdriver"
-    }
-  }
-
-  var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Image(systemName: step.status == "failed" ? "xmark.circle" : StepRow.symbol(step.kind))
-        .foregroundStyle(step.status == "failed" ? Color.red : Color.secondary)
-        .frame(width: 18)
-      VStack(alignment: .leading, spacing: 1) {
-        // A thinking step says what it thought about, when the model gave a summary.
-        Text(step.kind == "thinking" && !(step.summary ?? "").isEmpty ? step.summary! : (step.label.isEmpty ? "Step" : step.label))
-          .fixedSize(horizontal: false, vertical: true)
-        if step.status == "failed" { Text("Didn't work").font(.caption).foregroundStyle(.red) }
-        else if step.kind != "thinking", let s = step.summary, !s.isEmpty { Text(s).font(.caption).foregroundStyle(.secondary) }
-      }
-    }
-    .font(.callout)
   }
 }
 

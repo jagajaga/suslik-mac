@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit
+@testable import SuslikUI
 
 /// `SUSLIK_SNAPSHOTS=DIR swift test --filter paletteSnapshots`: the ⌘K palette drawn offscreen (ImageRenderer: no window
 /// server, so no glass and no live text field) over the demo's answers, light and dark, to look at without a screen

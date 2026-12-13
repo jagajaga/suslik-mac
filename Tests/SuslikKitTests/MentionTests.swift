@@ -111,6 +111,18 @@ import Testing
     #expect(MentionText.valid([greg, overlap], in: text) == [greg])
   }
 
+  // feature: chat.mentions
+  /// The iPhone's plain field: a mention keeps its place when he types before or after it, and goes when he edits it.
+  @Test func mentionsFollowEditsAroundThem() {
+    let text = "Ask @Greg Smith about it"
+    #expect(MentionText.followed([greg], from: text, to: text + " today") == [greg], "typed after it")
+    #expect(MentionText.followed([greg], from: text, to: "Please Ask @Greg Smith about it") == [greg.shifted(by: 7)], "typed before it")
+    #expect(MentionText.followed([greg], from: text, to: "Ask @Greg Smth about it").isEmpty, "a letter of it deleted")
+    #expect(MentionText.followed([greg], from: text, to: "Ask @Greg Smith") == [greg], "the end cut, the mention whole")
+    #expect(MentionText.followed([greg], from: text, to: "").isEmpty)
+    #expect(MentionText.followed([], from: text, to: "x").isEmpty)
+  }
+
   @Test func utf16Offsets() {
     // An emoji and Cyrillic before it: offsets are UTF-16 units, as the server counts them.
     let text = "👋 Привет @Гриша!"

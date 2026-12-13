@@ -1,9 +1,11 @@
 import SwiftUI
+import SuslikKit
 #if os(macOS)
 import AppKit
 #else
 import UIKit
 import UniformTypeIdentifiers
+import AVFoundation
 import AuthenticationServices
 #endif
 
@@ -63,6 +65,22 @@ public enum Platform {
     #endif
   }
 
+  /// The system's emoji picker over the focused field: the Mac's Emoji & Symbols palette. The iPhone has none of its
+  /// own (its keyboard has the emoji), so a sheet offers the button only where this says so.
+  public static var hasEmojiPalette: Bool {
+    #if os(macOS)
+    true
+    #else
+    false
+    #endif
+  }
+
+  @MainActor public static func showEmojiPalette() {
+    #if os(macOS)
+    DispatchQueue.main.async { NSApp.orderFrontCharacterPalette(nil) }
+    #endif
+  }
+
   /// [text] on the pasteboard, replacing what was there.
   @MainActor public static func copy(_ text: String) {
     #if os(macOS)
@@ -108,6 +126,73 @@ public enum Platform {
     true
     #else
     false
+    #endif
+  }
+
+  /// The Option key is held (a Mac's ⌥-click); never on the iPhone.
+  @MainActor public static var optionKeyDown: Bool {
+    #if os(macOS)
+    NSEvent.modifierFlags.contains(.option)
+    #else
+    false
+    #endif
+  }
+
+  /// The Shift key is held (⇧Return steps back in a find bar); never on the iPhone.
+  @MainActor public static var shiftKeyDown: Bool {
+    #if os(macOS)
+    NSEvent.modifierFlags.contains(.shift)
+    #else
+    false
+    #endif
+  }
+
+  /// Sound is about to play on purpose (Read Aloud): on the iPhone it plays with the silent switch on and over other
+  /// audio, as a spoken answer should; the Mac has nothing to set up.
+  @MainActor public static func startPlayback() {
+    #if os(iOS)
+    // Live listening in the room keeps its own recording session: played through that, not taken from it.
+    let session = AVAudioSession.sharedInstance()
+    guard session.category != .playAndRecord, session.category != .record else { return }
+    try? session.setCategory(.playback, mode: .spokenAudio)
+    try? session.setActive(true)
+    #endif
+  }
+
+  /// A voice message is about to be recorded: the iPhone's audio is set up to record and play, unless Live already
+  /// records in the room (the message then records through its session). True when it was set up here, and
+  /// [stopRecording] gives it back afterwards. The Mac has nothing to set up.
+  @MainActor public static func startRecording() -> Bool {
+    #if os(iOS)
+    let session = AVAudioSession.sharedInstance()
+    guard session.category != .playAndRecord, session.category != .record else { return false }
+    do {
+      try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+      try session.setActive(true)
+      return true
+    } catch { return false }
+    #else
+    return false
+    #endif
+  }
+
+  /// The recording [startRecording] set up is over: other apps' sound comes back.
+  @MainActor public static func stopRecording() {
+    #if os(iOS)
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+    #endif
+  }
+
+  /// The accent colour as "#RRGGBB" in sRGB (a widget's theme).
+  @MainActor public static var accentHex: String {
+    #if os(macOS)
+    guard let c = NSColor.controlAccentColor.usingColorSpace(.sRGB) else { return "#007aff" }
+    return String(format: "#%02x%02x%02x", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+    #else
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    guard UIColor.tintColor.resolvedColor(with: UITraitCollection.current).getRed(&r, green: &g, blue: &b, alpha: &a) else { return "#007aff" }
+    return String(format: "#%02x%02x%02x", Int(max(0, min(1, r)) * 255), Int(max(0, min(1, g)) * 255), Int(max(0, min(1, b)) * 255))
     #endif
   }
 
@@ -477,6 +562,17 @@ public enum ScreenshotNotice {
     s.presentationContextProvider = self
     session = s
     s.start()
+    #endif
+  }
+
+  /// A sign-in that this device listens for, opened over the app: the iPhone's window (a new one each time); nil on the
+  /// Mac, whose browser does not stop the app listening.
+  public static func window() -> SignInWindow? {
+    #if os(macOS)
+    nil
+    #else
+    let b = SignInBrowser()
+    return SignInWindow(open: { url, closed in b.open(url, closed: closed) }, close: { b.close() })
     #endif
   }
 

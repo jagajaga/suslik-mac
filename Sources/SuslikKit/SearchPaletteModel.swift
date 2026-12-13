@@ -115,6 +115,9 @@ public final class SearchPaletteModel {
   public var selected: String?
   public private(set) var recentQueries: [String]
   public private(set) var recentItems: [FindItem]
+  /// A list with an empty field shows the recent searches and results (the iPhone's Search tab, where the list is the
+  /// whole screen); the Mac's middle column keeps its hint there instead.
+  @ObservationIgnored public var recentsWhenEmpty = false
 
   @ObservationIgnored let search: Search
   @ObservationIgnored let notifyOpened: @Sendable (String) async -> Void
@@ -174,7 +177,9 @@ public final class SearchPaletteModel {
   /// in a folder its chats and their messages lead. No top hit: the first chat is already on top.
   private var listRows: [FindRow] {
     let q = trimmed
-    guard !q.isEmpty else { return [] }
+    guard !q.isEmpty else {
+      return recentsWhenEmpty ? recentQueries.prefix(5).map(FindRow.recentQuery) + recentItems.prefix(8).map(FindRow.recentItem) : []
+    }
     let server = groups
     var out: [FindRow] = []
     func add(_ g: FindGroup) {

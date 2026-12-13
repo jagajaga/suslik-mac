@@ -308,6 +308,26 @@ public enum MentionText {
     return (t, valid(mentions.map { $0.shifted(by: -lead) }, in: t))
   }
 
+  /// [mentions] of [old] carried over an edit that made [new], in a field that has no tokens of its own (the iPhone's):
+  /// one before the changed part keeps its place, one after it moves by the change's length, one the change touched is
+  /// dropped (its "@label" is no longer whole).
+  public static func followed(_ mentions: [Mention], from old: String, to new: String) -> [Mention] {
+    guard !mentions.isEmpty, old != new else { return mentions }
+    let a = Array(old.utf16), b = Array(new.utf16)
+    var head = 0
+    while head < a.count, head < b.count, a[head] == b[head] { head += 1 }
+    var tail = 0
+    while tail < a.count - head, tail < b.count - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+    let changedEnd = a.count - tail
+    let delta = b.count - a.count
+    let kept = mentions.compactMap { m -> Mention? in
+      if m.offset + m.length <= head { return m }
+      if m.offset >= changedEnd { return m.shifted(by: delta) }
+      return nil
+    }
+    return valid(kept, in: new)
+  }
+
   /// [mentions] of [note] where it ends [display] (the comments' message: the list, then his note).
   public static func moved(_ mentions: [Mention], note: String, into display: String) -> [Mention] {
     guard !mentions.isEmpty, display.hasSuffix(note) else { return [] }

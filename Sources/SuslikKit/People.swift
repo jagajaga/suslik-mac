@@ -355,6 +355,11 @@ public enum SuslikLink: Hashable, Sendable {
       guard rest.count == 1, let n = Int64(first) else { return nil }
       self = .folder(n)
     case "settings": guard rest.count == 1 else { return nil }; self = .settings(first)
+    // A connector or add-on the assistant proposed (its Inbox item): Settings ▸ Connections opens its approval sheet,
+    // as Android's link does (letters, digits, - and _ only).
+    case "connector-proposal":
+      guard rest.count == 1, first.range(of: #"^[A-Za-z0-9_-]{1,64}$"#, options: .regularExpression) != nil else { return nil }
+      self = .settings("connections-\(first)")
     case "skill":
       guard rest.count == 1, SkillNotice.validName(first) else { return nil }
       self = .skill(name: first, at: param("at").flatMap { Int64($0) }.flatMap { $0 > 0 ? $0 : nil })
@@ -404,5 +409,20 @@ public enum SuslikLink: Hashable, Sendable {
     case .memory: "memory"
     case .settings(let p): p.map { "settings:\($0)" } ?? "settings"
     }
+  }
+}
+
+/// Editing a person (feature: people.rename): what the editor sends for a name or an alias typed.
+public enum PersonEdit {
+  /// The name as sent: trimmed, and nothing for a blank one.
+  public static func clean(_ text: String) -> String? {
+    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty ? nil : t
+  }
+
+  /// The new name to send for [card], or nothing when it is blank or unchanged (Save then only closes the sheet).
+  public static func rename(_ card: PersonCard, to text: String) -> String? {
+    guard let t = clean(text), t != card.name else { return nil }
+    return t
   }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit
+@testable import SuslikUI
 
 /// Pages drawn in an offscreen window (AppKit's own drawing: text views and controls as on screen, no glass), to look
 /// at without a screen session and to check that what a page says is drawn at all.

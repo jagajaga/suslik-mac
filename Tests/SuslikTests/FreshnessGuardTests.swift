@@ -17,7 +17,7 @@ import Testing
   /// ConnectCache), and a Memory source's sheet its own line (with its own kept copy, MemorySourceCache), until they
   /// move onto ResponseCache and this indicator; no other file may join them.
   static let notYet: Set<String> = ["Sources/SuslikUI/ConnectionsSetup.swift", "Sources/SuslikUI/ConnectionsSettings.swift",
-                                    "Sources/Suslik/Sections/MemorySourceSheet.swift"]
+                                    "Sources/SuslikUI/MemorySourceSheet.swift"]
   static let words = ["Updating…", "Couldn't update", "Offline ·", "updated just now", "You're offline", "didn't answer in", "\"wifi.slash\"",
                       "Can't reach the server", "Nothing kept"]
 
@@ -59,7 +59,7 @@ import Testing
   /// Each place loads through its freshness (what was kept first, then the server), and the window shows it.
   @Test func everyPlaceLoadsThroughItsFreshness() throws {
     let uses: [(String, String)] = [
-      ("Sources/Suslik/Sections/SectionsModel.swift", "inboxFresh.load("), ("Sources/Suslik/Sections/SectionsModel.swift", "meetingsFresh.load("),
+      ("Sources/SuslikKit/Sections/InboxModel.swift", "fresh.load("), ("Sources/Suslik/Sections/SectionsModel.swift", "meetingsFresh.load("),
       ("Sources/Suslik/Sections/SectionsModel.swift", "peopleFresh.load("), ("Sources/Suslik/Sections/MeetingsView.swift", "fresh.load("),
       ("Sources/Suslik/Sections/PeopleView.swift", "fresh.load("), ("Sources/Suslik/Sections/NotesView.swift", "notesFresh.load("),
       ("Sources/Suslik/Sections/NotesView.swift", "fresh.load("), ("Sources/Suslik/Sections/GraphsModel.swift", "freshness.began()"),
@@ -77,8 +77,8 @@ import Testing
   /// with Try Again (never "Loading…" for good), and a freshness that is not loaded through `load` (whose last load is
   /// its retry) is told what its retry is.
   @Test func everyRetryDoesSomething() throws {
-    // The Mac's Settings window and the pages both apps share (SuslikUI's SettingsSections).
-    let settings = try ["Sources/Suslik/SettingsView.swift", "Sources/SuslikUI/SettingsSections.swift"]
+    // The Mac's Settings window and the pages both apps share (SuslikUI's SettingsSections, ReadAloudSettings).
+    let settings = try ["Sources/Suslik/SettingsView.swift", "Sources/SuslikUI/SettingsSections.swift", "Sources/SuslikUI/ReadAloudSettings.swift"]
       .map { try String(contentsOf: Self.root.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
     let states = settings.components(separatedBy: "LoadState(loading:").count - 1
     let retried = try Regex(#"LoadState\(loading:[^\n]*\) \{ await load\(\) \}"#)

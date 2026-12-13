@@ -218,20 +218,6 @@ private struct SpeakerRow: View {
   }
 }
 
-struct InspectorSection<Content: View>: View {
-  let title: String
-  @ViewBuilder let content: Content
-  init(_ title: LocalizedStringResource, @ViewBuilder content: () -> Content) { self.title = String(localized: title); self.content = content() }
-  /// A title that is data (a skill's name), shown as it is.
-  @_disfavoredOverload init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-      content
-    }
-  }
-}
-
 private struct Bullet: View {
   let text: String
   var body: some View {
@@ -280,7 +266,7 @@ struct InspectorPanel: View {
       switch target {
       case .person(let pid): PersonInspector(store: store, pid: pid)
       case .meeting(let id): MeetingInspector(store: store, id: id) { inspector = .person($0) }
-      case .skill(let name, let at): SkillView(backend: store.backend, name: name, at: at)
+      case .skill(let name, let at): SkillView(backend: store.backend, name: name, at: at, words: { Sections.message($0) }) { MarkdownView(text: $0) }
       default: FilesBrowser(store: store, model: files, compact: true)
       }
     }

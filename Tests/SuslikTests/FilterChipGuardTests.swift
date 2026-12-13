@@ -15,14 +15,14 @@ import Testing
         if l.contains("struct RemovableChip: View") { definitions += 1; continue }
         // The chip's own parts: its capsule and its "Remove this filter" ×.
         if l.contains("Capsule().fill(Color.accentColor.opacity(0.14))") || l.contains("\"Remove this filter\"") {
-          if !(name == "SearchPalette.swift" && Self.insideRemovableChip(lines, i)) { own.append(at) }
+          if !(name == "FindResults.swift" && Self.insideRemovableChip(lines, i)) { own.append(at) }
         }
       }
     }
     #expect(definitions == 1)
     #expect(own.isEmpty, "Use RemovableChip for a removable filter chip:\n\(own.joined(separator: "\n"))")
     // Both places with filter chips use it.
-    for name in ["SearchPalette.swift", "FilesView.swift"] {
+    for name in ["FindResults.swift", "FilesView.swift"] {
       let lines = try #require(files.first { $0.0 == name }?.1)
       #expect(lines.contains { $0.contains("RemovableChip(icon:") }, "\(name) shows its chips with RemovableChip")
     }

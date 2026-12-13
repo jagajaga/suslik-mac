@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SuslikKit
+import SuslikUI
 
 // feature: search.universal, chats.search
 /// The toolbar field's results in the middle column, as Mail and Notes search: live as he types, the chats here whose

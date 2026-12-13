@@ -251,6 +251,9 @@ public final class ExtensionSheetModel {
   /// The demo: no browser, no web page and no listener; the demo server finishes by itself.
   @ObservationIgnored public let demo: Bool
   @ObservationIgnored private var loopback: LoopbackListener?
+  /// The iPhone's sign-in window for the owner client's sign-in (guidedSignIn), and whether it is open.
+  @ObservationIgnored private var window: SignInWindow?
+  @ObservationIgnored private var windowOpen = false
   @ObservationIgnored private var waiting: Task<Void, Never>?
 
   public init(id: String, connections: ConnectionsModel, demo: Bool) {
@@ -407,7 +410,9 @@ public final class ExtensionSheetModel {
   /// The owner client's sign-in: a one-off listener on this device (LoopbackListener) takes the answer; the server
   /// gets its address with the sign-in, then the code with the state it was issued for. The page goes to [open] (the
   /// browser). The demo listens for nothing: its server finishes by itself.
-  public func guidedSignIn(_ way: SignIn.Way, open: @escaping @MainActor (URL) -> Void) async {
+  /// [window]: the iPhone's sign-in window over the app instead (Safari would put the app, and its listener, in the
+  /// background); closed once the answer came, and closing it by hand ends the sign-in.
+  public func guidedSignIn(_ way: SignIn.Way, window: SignInWindow? = nil, open: @escaping @MainActor (URL) -> Void) async {
     stopListening()
     let id = id, backend = backend
     guard !demo else {
@@ -431,9 +436,11 @@ public final class ExtensionSheetModel {
       try await backend.startExtensionSignIn(id, way: way.wire, values: ["redirect_uri": LoopbackListener.redirectURI(port: port)])
     }), let url = e.login?.url else { stopListening(); return }
     expected.value = LoopbackRedirect.state(of: url)
-    open(url)
+    self.window = window
+    openPage(url, fallback: open)
     waiting = Task { [weak self] in
       let r = await l.redirect()
+      self?.closeWindow()
       guard let self, !Task.isCancelled else { return }
       // The listener's work is done; this task is not cancelled (what follows is its answer to the server).
       self.waiting = nil
@@ -441,7 +448,7 @@ public final class ExtensionSheetModel {
       switch r {
       case .code(let code, let state): await self.sendInput(["state": state, "code": code])
       case .denied(let why):
-        self.failure = String(localized: "The sign-in did not give access (\(why)).")
+        self.failure = why == "cancelled" ? String(localized: "The sign-in was cancelled.") : String(localized: "The sign-in did not give access (\(why)).")
         await self.cancel()
       case .stateMismatch, .ignore:
         self.failure = String(localized: "That answer was for another sign-in. Try again.")
@@ -450,7 +457,32 @@ public final class ExtensionSheetModel {
     }
   }
 
+  /// Open the Page Again: in the sign-in window while this device listens and has one, else in the browser.
+  public func reopenPage(_ url: URL, fallback: @escaping @MainActor (URL) -> Void) {
+    guard loopback != nil, window != nil else { fallback(url); return }
+    closeWindow()
+    openPage(url, fallback: fallback)
+  }
+
+  private func openPage(_ url: URL, fallback: @escaping @MainActor (URL) -> Void) {
+    guard let window else { fallback(url); return }
+    windowOpen = true
+    window.open(url) { [weak self] in
+      // He closed the window before the answer came: the listener's wait ends as a refusal.
+      guard let self, self.windowOpen else { return }
+      self.windowOpen = false
+      self.loopback?.stop()
+    }
+  }
+
+  private func closeWindow() {
+    guard windowOpen else { return }
+    windowOpen = false
+    window?.close()
+  }
+
   private func stopListening() {
+    closeWindow()
     waiting?.cancel()
     waiting = nil
     loopback?.stop()

@@ -36,10 +36,11 @@ struct SettingsScreen: View {
           NavigationLink(value: SettingsPage.chats) { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
         }
       }
-      // feature: settings.notifications, settings.appearance
+      // feature: settings.notifications, settings.appearance, settings.read_aloud
       Section {
         NavigationLink(value: SettingsPage.notifications) { Label("Notifications", systemImage: "bell.badge") }
         NavigationLink(value: SettingsPage.appearance) { Label("Appearance", systemImage: "paintpalette") }
+        NavigationLink(value: SettingsPage.readAloud) { Label("Read Aloud", systemImage: "speaker.wave.2") }
       }
       Section {
         NavigationLink(value: SettingsPage.connections) { Label("Connections", systemImage: "link") }
@@ -124,6 +125,10 @@ struct SettingsScreen: View {
       // feature: settings.appearance
       case .appearance:
         Form { AppearanceLookSection() }.navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+      // feature: settings.read_aloud
+      case .readAloud:
+        Form { ReadAloudSettings(backend: store.backend) }.id(store.session.token)
+          .navigationTitle("Read Aloud").navigationBarTitleDisplayMode(.inline)
       // feature: settings.storage
       case .storage:
         StorageSettings(autoDownload: false).navigationTitle("Storage").navigationBarTitleDisplayMode(.inline)
@@ -141,11 +146,11 @@ struct SettingsScreen: View {
   }
 }
 
-enum SettingsPage: Hashable { case chats, connections, secrets, backups, devices, passkeys, notifications, appearance, storage, diagnostics, updates }
+enum SettingsPage: Hashable { case chats, connections, secrets, backups, devices, passkeys, notifications, appearance, readAloud, storage, diagnostics, updates }
 
 /// A suslik://settings/<page> link, read as the Mac's SettingsTab(page:) reads it: the page the iPhone has, the
 /// connection to show for ext-<id>, connector-<id> and connections-<id>, and the Secrets page or key for secrets-<page>
-/// and secrets-key-<KEY>. Pages the iPhone does not have (read aloud, the Mac's tools, …) open Settings itself.
+/// and secrets-key-<KEY>. Pages the iPhone does not have (the Mac's tools, …) open Settings itself.
 struct SettingsRequest: Hashable {
   let page: String?
   var settingsPage: SettingsPage? {
@@ -157,6 +162,7 @@ struct SettingsRequest: Hashable {
     case "passkeys", "account": .passkeys
     case "notifications": .notifications
     case "themes", "appearance", "text-size": .appearance
+    case "read-aloud", "readaloud", "voice": .readAloud
     case "storage": .storage
     case "advanced", "diagnostics": .diagnostics
     case "auto-archive", "organiser", "chats", "telegram-mirror": .chats

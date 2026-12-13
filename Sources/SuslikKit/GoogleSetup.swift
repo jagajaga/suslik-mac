@@ -475,6 +475,12 @@ public final class GoogleSetupFlow {
   @ObservationIgnored private var pendingClient: (id: String, secret: String, type: String?)?
   @ObservationIgnored private var linking: Task<Void, Never>?
   @ObservationIgnored private var listener: LoopbackListener?
+  /// Where a consent page this device listens for opens, when not in the browser (`open`): the iPhone's sign-in window
+  /// over the app. Safari would send the app to the background, and its listener with it, so Google's answer to
+  /// 127.0.0.1 would never be heard; the window keeps the app in front and closes once the answer came. nil on the Mac.
+  @ObservationIgnored public var signInWindow: SignInWindow?
+  /// The sign-in window is open for the link under way (its closing by hand ends the link).
+  @ObservationIgnored private var windowOpen = false
 
   public init(connections: ConnectionsModel, secrets: SecretsModel, start: GoogleSetup.Step? = nil, demoSetUpCode: String? = nil,
               cache: GoogleSetupCache? = nil, callTimeout: Double = 45, linkTimeout: Double = 600, open: @escaping @MainActor (URL) -> Void) {
@@ -585,6 +591,30 @@ public final class GoogleSetupFlow {
   }
 
   public func openURL(_ u: URL) { open(u) }
+
+  /// Open the Page Again: the consent page of the link under way, where it opened the first time.
+  public func openConsent() {
+    guard let u = consent else { return }
+    if listener != nil, signInWindow != nil { closeWindow(); openHere(u) } else { open(u) }
+  }
+
+  /// Google's page in the sign-in window when there is one (the listener on this device waits for its answer), else
+  /// in the browser. He closing the window before Google answered ends the wait: nothing was linked.
+  private func openHere(_ u: URL) {
+    guard let w = signInWindow else { open(u); return }
+    windowOpen = true
+    w.open(u) { [weak self] in
+      guard let self, self.windowOpen else { return }
+      self.windowOpen = false
+      self.listener?.stop()
+    }
+  }
+
+  private func closeWindow() {
+    guard windowOpen else { return }
+    windowOpen = false
+    signInWindow?.close()
+  }
 
   // MARK: the client
 
@@ -722,7 +752,7 @@ public final class GoogleSetupFlow {
       }
     })
     self.listener = listener
-    defer { listener.stop(); self.listener = nil }
+    defer { listener.stop(); self.listener = nil; closeWindow() }
     do {
       let port = try await listener.start()
       var b = body
@@ -733,13 +763,15 @@ public final class GoogleSetupFlow {
       expected.value = LoopbackRedirect.state(of: url)
       consent = url
       working = false
-      open(url)
+      openHere(url)
       let r = await listener.redirect()
+      closeWindow()
       guard !Task.isCancelled else { return }
       switch r {
       case .code(let code, let state): await connections.answer("google") { try await backend.sendGoogleCode(state: state, code: code) }
       case .denied(let why):
-        connections.errors["google"] = why == "access_denied" ? String(localized: "Google sign-in was cancelled. Nothing was linked.")
+        // access_denied: he said no on Google's page; cancelled: he closed the sign-in window first.
+        connections.errors["google"] = why == "access_denied" || why == "cancelled" ? String(localized: "Google sign-in was cancelled. Nothing was linked.")
                                                               : String(localized: "Google did not link the account (\(why)).")
         await connections.cancel("google")
       case .stateMismatch:

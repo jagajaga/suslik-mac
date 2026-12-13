@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import Suslik
 @testable import SuslikKit
+@testable import SuslikUI
 
 /// @-mentions on screen: the composer's tokens behave as one piece, the picker's chips fit its narrowest width (Russian
 /// too), the owner's bubble shows exactly his text with the mentions as links. `SUSLIK_SNAPSHOTS=DIR swift test --filter

@@ -3,22 +3,22 @@ import SwiftUI
 import SuslikKit
 
 // feature: chat.read_aloud
-/// Read aloud (Android SusReadAloud): one reply at a time, in the server's voice (POST /api/v1/tts, MP3), or the Mac's
+/// Read aloud (Android SusReadAloud): one reply at a time, in the server's voice (POST /api/v1/tts, MP3), or the device's
 /// own voice when the server refuses (not the owner, the day's limit, no key, offline). Play, pause, stop, progress.
 @MainActor @Observable
-final class ReadAloud: NSObject {
-  static let shared = ReadAloud()
+public final class ReadAloud: NSObject {
+  public static let shared = ReadAloud()
 
-  enum Phase: Equatable { case idle, loading, playing, paused }
+  public enum Phase: Equatable { case idle, loading, playing, paused }
 
-  private(set) var phase: Phase = .idle
+  public private(set) var phase: Phase = .idle
   /// The reply being read: chat and message id.
-  private(set) var chatId: Int64 = 0
-  private(set) var messageId: Int64 = 0
+  public private(set) var chatId: Int64 = 0
+  public private(set) var messageId: Int64 = 0
   /// How far it got, 0...1.
-  private(set) var progress: Double = 0
-  /// Read by the Mac's voice (the server's was refused): said in the row's help.
-  private(set) var usingSystemVoice = false
+  public private(set) var progress: Double = 0
+  /// Read by the device's own voice (the server's was refused): said in the row's help.
+  public private(set) var usingSystemVoice = false
 
   @ObservationIgnored private var player: AVAudioPlayer?
   @ObservationIgnored private let speech = AVSpeechSynthesizer()
@@ -31,10 +31,10 @@ final class ReadAloud: NSObject {
     speech.delegate = self
   }
 
-  func phase(of m: Message) -> Phase { m.chatId == chatId && m.id == messageId ? phase : .idle }
+  public func phase(of m: Message) -> Phase { m.chatId == chatId && m.id == messageId ? phase : .idle }
 
   /// The button: start, pause, resume (while loading: cancel).
-  func toggle(_ m: Message, backend: Backend) {
+  public func toggle(_ m: Message, backend: Backend) {
     switch phase(of: m) {
     case .idle: start(m, backend: backend)
     case .loading: stop()
@@ -43,13 +43,13 @@ final class ReadAloud: NSObject {
     }
   }
 
-  func start(_ m: Message, backend: Backend) {
+  public func start(_ m: Message, backend: Backend) {
     stop()
     chatId = m.chatId; messageId = m.id
     phase = .loading
     progress = 0
     let text = Markdown.speechText(m.text)
-    // Settings ▸ Read Aloud: the Mac's own voice, or ElevenLabs in the chosen voice.
+    // Settings ▸ Read Aloud: the device's own voice, or ElevenLabs in the chosen voice.
     let choice = Prefs.shared.readAloud
     if choice.engine == .system { speakWithMac(text); return }
     loading = Task {
@@ -58,6 +58,7 @@ final class ReadAloud: NSObject {
         guard !Task.isCancelled, self.messageId == m.id else { return }
         let p = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.mp3.rawValue)
         p.delegate = self
+        Platform.startPlayback()
         p.prepareToPlay()
         player = p
         usingSystemVoice = false
@@ -78,21 +79,22 @@ final class ReadAloud: NSObject {
     let cyrillic = text.unicodeScalars.contains { (0x400...0x4FF).contains($0.value) }
     u.voice = AVSpeechSynthesisVoice(language: cyrillic ? "ru-RU" : nil)
     spokenLength = max(1, (text as NSString).length)
+    Platform.startPlayback()
     speech.speak(u)
     phase = .playing
   }
 
-  func pause() {
+  public func pause() {
     if let player { player.pause() } else { speech.pauseSpeaking(at: .word) }
     phase = .paused
   }
 
-  func resume() {
+  public func resume() {
     if let player { player.play() } else { speech.continueSpeaking() }
     phase = .playing
   }
 
-  func stop() {
+  public func stop() {
     loading?.cancel(); loading = nil
     timer?.invalidate(); timer = nil
     player?.stop(); player = nil
@@ -114,11 +116,11 @@ final class ReadAloud: NSObject {
 }
 
 extension ReadAloud: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
-  nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+  public nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
     Task { @MainActor in ReadAloud.shared.stop() }
   }
 
-  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+  public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
     let end = range.location + range.length
     Task { @MainActor in
       let r = ReadAloud.shared
@@ -126,22 +128,24 @@ extension ReadAloud: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     }
   }
 
-  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+  public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
     Task { @MainActor in if ReadAloud.shared.player == nil, ReadAloud.shared.phase != .loading { ReadAloud.shared.stop() } }
   }
 }
 
 /// The read-aloud button: play / pause, a ring for how far it got (a turning arc while the voice loads), Stop in its
 /// menu and on Option-click.
-struct ReadAloudButton: View {
+public struct ReadAloudButton: View {
   let message: Message
   let backend: Backend
+
+  public init(message: Message, backend: Backend) { self.message = message; self.backend = backend }
   private var reader: ReadAloud { .shared }
 
-  var body: some View {
+  public var body: some View {
     let phase = reader.phase(of: message)
     Button {
-      if NSEvent.modifierFlags.contains(.option), phase != .idle { reader.stop() } else { reader.toggle(message, backend: backend) }
+      if Platform.optionKeyDown, phase != .idle { reader.stop() } else { reader.toggle(message, backend: backend) }
     } label: {
       ZStack {
         if phase != .idle {
@@ -172,7 +176,11 @@ struct ReadAloudButton: View {
     switch phase {
     case .idle: String(localized: "Read Aloud")
     case .loading: String(localized: "Getting the voice… (click to cancel)")
+    #if os(macOS)
     case .playing: (reader.usingSystemVoice ? String(localized: "Reading with the Mac's voice. ") : "") + String(localized: "Pause (⌥-click to stop)")
+    #else
+    case .playing: (reader.usingSystemVoice ? String(localized: "Reading with the iPhone's voice. ") : "") + String(localized: "Pause")
+    #endif
     case .paused: String(localized: "Resume (⌥-click to stop)")
     }
   }
