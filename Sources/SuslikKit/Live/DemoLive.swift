@@ -23,6 +23,28 @@ public enum DemoLive {
   /// one still saving make it longer; set before the meeting starts).
   nonisolated(unsafe) public static var saveTime: Double = 1.2
 
+  /// What the demo's server has live on "another device" for a device that follows (live.join): "call" (a call on the
+  /// Mac), "room" (a meeting in the room on the iPhone), or nil for nothing (the default: the captures of following set it).
+  nonisolated(unsafe) public static var following: String?
+
+  /// The call or meeting going on elsewhere, as live.join answers it: the session, what was said, one question answered.
+  static func joined(_ mode: String) -> [String: Any] {
+    let room = mode == "room"
+    let started = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-754))
+    let session: [String: Any] = ["id": "demo-follow", "startedAt": started, "state": "open", "lang": "en", "mode": mode,
+                                  "app": room ? "iPhone (in person)" : "Zoom", "people": [], "lastSeq": 4, "stored": 4,
+                                  "event": ["title": room ? "Pilot plan" : "Northwind pilot"]]
+    let speakers = room ? ["room", "room", "room", "room"] : ["them", "me", "them", "me"]
+    let segments: [[String: Any]] = script.prefix(4).enumerated().map { i, line in
+      ["seq": i + 1, "speaker": speakers[i], "t0": line.at, "t1": line.at + 3, "text": line.text]
+    }
+    let asked: [String: Any] = ["id": "q-demo-follow", "question": "When does the first batch ship?", "via": "typed", "state": "done",
+                                "at": Date().addingTimeInterval(-700).timeIntervalSince1970 * 1000,
+                                "text": "The supplier confirmed the first batch ships on the twelfth [00:04].",
+                                "quotes": [["t": 4.5, "speaker": speakers[1], "text": script[1].text]]]
+    return ["session": session, "segments": segments, "answers": [asked]]
+  }
+
   /// What the demo answers to any question (the real one comes from the transcript and memory).
   static func answer(_ question: String) -> String {
     "So far: the first batch ships on the twelfth [00:04], Jan sends the order form to finance today [00:08], and the budget stays at forty thousand for the first quarter [00:14]."
@@ -54,6 +76,15 @@ final class DemoLiveConnection: LiveConnection, @unchecked Sendable {
     case "live.start", "live.resume":
       if let l = o["lang"] as? String, l != "auto" { lang = l }
       reply(["type": "live.started", "id": id ?? "", "session": session(state: "open")])
+    case "live.join":
+      // Following (feature: live.companion): what the demo has live elsewhere, or nothing.
+      var joined: [String: Any] = ["type": "live.joined", "id": id ?? ""]
+      if let mode = DemoLive.following {
+        for (k, v) in DemoLive.joined(mode) { joined[k] = v }
+      } else {
+        joined["session"] = NSNull(); joined["segments"] = [Any](); joined["answers"] = [Any]()
+      }
+      reply(joined)
     case "live.segment":
       let w = (o["text"] as? String ?? "").split(whereSeparator: \.isWhitespace).count
       lock.withLock { words += w }

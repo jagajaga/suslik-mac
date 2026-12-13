@@ -99,7 +99,7 @@ POST /api/v1/inbox/:id/dismiss                       # PlacesScreens.swift Inbox
 POST /api/v1/inbox/:id/open                          # PlacesScreens.swift InboxItemScreen -> InboxModel.open
 POST /api/v1/inbox/:id/read                          # PlacesScreens.swift InboxScreen/InboxItemScreen -> InboxModel.markRead -> ActionQueue.swift:67
 POST /api/v1/inbox/:id/reply                         # PlacesScreens.swift InboxItemScreen -> InboxModel.reply
-GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport (Sources/SuslikKit/Live/LiveClient.swift:28)
+GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport, LiveRoomScreen follow (live.join) (Sources/SuslikKit/Live/LiveClient.swift:28)
 GET /api/v1/meetings/v1/people                       # PlacesScreens.swift:323 SpeakerChangePicker search -> SectionsBackend.swift:140 searchPeople
 GET /api/v1/meetings/v1/people/:pid                  # PeopleScreen.swift:314
 POST /api/v1/meetings/v1/people/:pid/alias           # PeopleScreen.swift PersonScreen Edit -> PersonEditor.swift alias -> SectionsBackend.setAlias

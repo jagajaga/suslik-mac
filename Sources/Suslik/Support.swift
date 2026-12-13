@@ -1266,7 +1266,7 @@ enum Screenshots {
             Self.logEdge(name, picture, window: CGRect(x: 40 * scale, y: 40 * scale, width: width * scale, height: size.height * scale).integral, back: colour)
             // The regions below are in the card's points from the window's top left when it had a 12-point margin.
             let (dx, dy) = (FloatingCard.space.leading - 12, FloatingCard.space.top - 12)
-            let ended = state == "saved" || state == "diagnostics"
+            let ended = state == "saved" || state == "diagnostics" || state == "follow"
             var regions: [(String, CGRect)] = state == "waiting"
               ? [("waiting text", CGRect(x: 26 + dx, y: 54 + dy, width: card - 28, height: 30))]
               : ended ? [("title", CGRect(x: 44 + dx, y: 18 + dy, width: 70, height: 22))]
@@ -1707,7 +1707,19 @@ enum LiveCaptureSample {
     let answers = call()
     answers.answers.insert(LiveAnswer(id: "q3", question: "Who signs the contract?", voice: false, state: "error",
                                       error: "The connection to the server was lost before the answer came.", askedAt: 748), at: 0)
-    return [("listening", call()), ("answers", answers), ("reconnecting", reconnecting), ("waiting", waiting), ("saved", saved), ("diagnostics", diagnostics)]
+    // An in-person meeting (feature: live.room): this Mac on the table, one speaker, the room's level.
+    let room = call()
+    room.room = true
+    room.source = nil
+    room.event = nil
+    room.people = []
+    room.lines = DemoLive.script.prefix(4).enumerated().map { i, l in LiveSegment(seq: i + 1, speaker: .room, t0: l.at, t1: l.at + 3, text: l.text) }
+    // Following a meeting in the room on another device (feature: live.companion): the demo's server has one going, and
+    // the panel without a call of its own shows it.
+    DemoLive.following = "room"
+    LiveFollower.shared.follow(transport: DemoLiveTransport())
+    return [("listening", call()), ("answers", answers), ("reconnecting", reconnecting), ("waiting", waiting), ("saved", saved), ("diagnostics", diagnostics),
+            ("room", room), ("follow", LiveController())]
   }
 
   static func call() -> LiveController {

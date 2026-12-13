@@ -37,6 +37,7 @@ import Testing
     Allowed(file: "Sources/SuslikKit/Sections/SectionsBackend.swift", patterns: ["DateFormatter", "dateFormat ="], why: "the daily note's day in a request"),
     Allowed(file: "Sources/SuslikKit/Sections/MeetingUpload.swift", patterns: ["ISO8601DateFormatter"], why: "a recording's time sent with its upload"),
     Allowed(file: "Sources/SuslikKit/TextComments.swift", patterns: ["DateFormatter", "dateFormat ="], why: "the prompt the bot reads, with its UTC offset"),
+    Allowed(file: "Sources/SuslikKit/Live/LiveFollow.swift", patterns: ["ISO8601DateFormatter"], why: "parses a followed live session's start"),
     // Files
     Allowed(file: "Sources/SuslikKit/MeetingExport.swift", patterns: ["DateFormatter", "dateFormat ="], why: "export files (golden files shared with Android)"),
     Allowed(file: "Sources/Suslik/Paste.swift", patterns: ["DateFormatter", "dateFormat ="], why: "a pasted picture's file name stamp"),
@@ -47,6 +48,7 @@ import Testing
     Allowed(file: "Sources/Suslik/Live/LiveController.swift", patterns: ["ISO8601DateFormatter"], why: "a live call's log"),
     // The demo server: stand-in payloads in the real server's formats
     Allowed(file: "Sources/SuslikKit/DemoAccount.swift", patterns: ["DateFormatter", "dateFormat ="], why: "demo server data"),
+    Allowed(file: "Sources/SuslikKit/Live/DemoLive.swift", patterns: ["ISO8601DateFormatter"], why: "demo server data"),
     Allowed(file: "Sources/SuslikKit/DemoMemorySources.swift", patterns: ["DateFormatter", "ISO8601DateFormatter", "dateFormat ="], why: "demo server data"),
     Allowed(file: "Sources/SuslikKit/Sections/DemoGraphs.swift", patterns: ["DateFormatter", "ISO8601DateFormatter", "dateFormat =", "\"HH:mm\""],
             why: "demo server data"),

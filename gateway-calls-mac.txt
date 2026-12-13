@@ -103,7 +103,7 @@ POST /api/v1/inbox/:id/dismiss                                # Sources/SuslikKi
 POST /api/v1/inbox/:id/open                                   # Sources/SuslikKit/Sections/SectionsBackend.swift:62 <- Sources/Suslik/Sections/SectionsModel.swift:220, Sources/Suslik/Notifier.swift:267
 POST /api/v1/inbox/:id/read                                   # Sources/SuslikKit/Sections/SectionsBackend.swift:59 <- Offline/ActionQueue.swift:67 <- Sources/Suslik/Sections/SectionsModel.swift:181, Sources/Suslik/Notifier.swift:261
 POST /api/v1/inbox/:id/reply                                  # Sources/SuslikKit/Sections/SectionsBackend.swift:68 <- Sources/Suslik/Sections/SectionsModel.swift:242, Sources/Suslik/Notifier.swift:260
-GET /api/v1/live                                              # Sources/SuslikKit/Live/LiveClient.swift:28 (websocket) <- Sources/Suslik/Live/LiveController.swift:185, Sources/Suslik/SuslikApp.swift:183
+GET /api/v1/live                                              # Sources/SuslikKit/Live/LiveClient.swift:28 (websocket) <- Sources/Suslik/Live/LiveController.swift:185, Sources/Suslik/SuslikApp.swift:183, Sources/Suslik/Live/LivePanel.swift follow (live.join)
 GET /api/v1/me                                                # Sources/SuslikKit/Gateway.swift:431 <- LocalTools/LocalToolsBridge.swift:197 <- Sources/Suslik/LocalTools.swift:27
 GET /api/v1/meetings/v1/people                                # Sources/SuslikKit/Sections/SectionsBackend.swift:141 <- Sources/Suslik/Sections/MeetingsView.swift:604, Sources/Suslik/Sections/GraphsView.swift:125
 GET /api/v1/meetings/v1/people/:pid                           # Sources/SuslikKit/Sections/SectionsBackend.swift:146 <- Sources/Suslik/Sections/PeopleView.swift:177, :392

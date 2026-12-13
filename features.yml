@@ -1305,8 +1305,9 @@ features:
     title: "Start and stop Live from the system: Quick Settings tile, Control Center control"
     android: done
     mac: platform_specific
-    ios: missing
+    ios: partial
     platform_specific: "the Mac starts and stops it from its menu bar (menu_bar, live.panel)"
+    ios_notes: "Start Live and Stop Live are App Intents (Shortcuts, Siri, Spotlight, the Action Button, Control Center's Shortcut control); a Control Center control of its own needs a widget extension with its own App ID and provisioning profile, made by the owner"
     ios_deferred: "jagajaga/suslik-mac#35 iPhone: Live"
   - id: live.meeting
     title: "After the call: a Meetings entry from the transcript (summary, decisions, action items, people)"
@@ -1320,21 +1321,21 @@ features:
   - id: live.room
     title: "In-person meeting: the phone on the table listens to the room (one microphone, speakers not told apart)"
     android: done
-    mac: missing
+    mac: done
     ios: done
     gateway: "GET /api/v1/live"
     notes: "gateway live.start mode room, speaker room; on-device recognition, the sound fed to the recognizer from memory so restarts lose nothing"
+    mac_notes: "Listen to the Room in the live panel and the File menu: the Mac's microphone alone, everyone in one transcript, typed questions, with the short-call warning"
     ios_notes: "the phone on the table listens to the room, with the short-call warning (suslik-mac#59)"
-    mac_deferred: "jagajaga/suslik-mac#39 Mac: Live in the room and from another device"
   - id: live.companion
     title: "Follow a live call from another device: the same transcript and answers, and ask from it"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "GET /api/v1/live"
     notes: "gateway live.join; questions asked on the phone are answered on the phone"
-    mac_deferred: "jagajaga/suslik-mac#39 Mac: Live in the room and from another device"
-    ios_deferred: "jagajaga/suslik-mac#35 iPhone: Live"
+    mac_notes: "the live panel, while the Mac has no call of its own, follows a meeting in the room on the iPhone (or a call on another Mac) and asks from it"
+    ios_notes: "the Live screen, while the iPhone listens to nothing, follows the Mac's call and asks from it"
   - id: live.diagnostics
     title: "Send live diagnostics: the last call's sound devices, audio processes and taps"
     android: platform_specific
