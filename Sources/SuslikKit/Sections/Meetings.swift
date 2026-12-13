@@ -113,6 +113,20 @@ public struct Recording: Hashable, Sendable, Identifiable {
   }
 }
 
+/// A meeting page's tabs, on the Mac and the iPhone. feature: meetings.recording
+public enum RecordingTab: String, CaseIterable, Identifiable, Sendable {
+  case summary, transcript, people, notes
+  public var id: String { rawValue }
+  public var title: String {
+    switch self {
+    case .summary: String(localized: "Summary")
+    case .transcript: String(localized: "Transcript")
+    case .people: String(localized: "People")
+    case .notes: String(localized: "Notes")
+    }
+  }
+}
+
 /// A meeting's picture: the emoji Meeting Sync's summary chose for it (`emoji`), else 🎙, on one of the accent colours.
 /// Stable: the colour is a hash of the emoji (of the id while there is none), the same on every launch.
 public enum MeetingLook {

@@ -180,7 +180,7 @@ struct RecordingPage: View {
         if let d = shown {
           switch sections.recordingTab {
           case .summary: ScrollView { SummaryTab(detail: d).padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
-          case .transcript: TranscriptTab(detail: d, player: player, moment: moment) { n in change(n) }
+          case .transcript: MeetingTranscript(detail: d, player: player, moment: moment, speaker: { tapped($0, in: d) }, change: { change($0) })
           case .people:
             ScrollView {
               SpeakersTab(sections: sections, detail: d, player: player) { n in change(n) }
@@ -234,6 +234,13 @@ struct RecordingPage: View {
     player.pause()
     sections.startNaming(SpeakerChange.request(recording: d.id, speaker: s.speaker, choice: choice),
                          label: s.owner ? String(localized: "You") : s.label, optimistic: SpeakerChange.shownAs(choice, speaker: s.speaker))
+  }
+
+  /// A speaker's name tapped in the transcript: who they are when nobody said (the picker), else their page.
+  private func tapped(_ n: Int, in d: MeetingDetail) {
+    guard let s = d.speakers.first(where: { $0.speaker == n }) else { return }
+    if !s.owner, !s.unnamed, let p = s.person { NotificationCenter.default.post(name: .suslikShow, object: "person:\(p)"); return }
+    change(n)
   }
 
   /// Opened at a moment (a search hit in the transcript): the player there, the transcript scrolled to its line.
@@ -360,72 +367,6 @@ struct DotLabel: LabelStyle {
       configuration.icon.font(small ? .system(size: 5) : .body).foregroundStyle(Color.accentColor).frame(width: 18)
         .alignmentGuide(.firstTextBaseline) { small ? $0[.bottom] + 4 : $0[.firstTextBaseline] }
       configuration.title.fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-    }
-  }
-}
-
-// feature: meetings.transcript
-/// The transcript as speaker turns with their times; a click plays from that line, the line playing is marked.
-private struct TranscriptTab: View {
-  let detail: MeetingDetail
-  let player: AudioPlayer
-  var moment: Double?
-  /// "Change Speaker…" on a line: who said it. feature: meetings.speaker_change
-  var change: (Int) -> Void = { _ in }
-
-  private var current: Int? {
-    let at = player.time > 0 ? player.time : moment ?? 0
-    guard at > 0 else { return nil }
-    return detail.turns.last { $0.start <= at + 0.01 }?.index
-  }
-
-  var body: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 2) {
-          ForEach(detail.turns) { t in
-            let first = t.index == 0 || detail.turns[t.index - 1].speaker != t.speaker
-            Button { player.play(from: t.start) } label: {
-              HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(MeetingDetail.clock(t.start)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                VStack(alignment: .leading, spacing: 2) {
-                  if first {
-                    Text(detail.name(of: t.speaker)).font(.subheadline.weight(.semibold))
-                      .foregroundStyle(Color(hex: Badge.color("s\(t.speaker)")) ?? .accentColor)
-                  }
-                  Text(t.text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                }
-              }
-              .padding(.vertical, 5).padding(.horizontal, 10)
-              .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(current == t.index ? Color.accentColor.opacity(0.14) : .clear))
-              .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, first && t.index > 0 ? 8 : 0)
-            .help("Play from \(MeetingDetail.clock(t.start))")
-            .contextMenu {
-              Button("Play from Here") { player.play(from: t.start) }
-              Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t.text, forType: .string) }
-              Divider()
-              Button("Change Who “\(detail.name(of: t.speaker))” Is…") { change(t.speaker) }
-            }
-            .id(t.index)
-          }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 16)
-        .frame(maxWidth: 820, alignment: .leading)
-        .frame(maxWidth: .infinity)
-      }
-      .overlay { if detail.turns.isEmpty { ContentUnavailableView("No transcript", systemImage: "text.quote") } }
-      .onChange(of: current) { _, c in
-        if let c, player.playing { withAnimation { proxy.scrollTo(c, anchor: .center) } }
-      }
-      // Opened at a moment: that line in the middle, marked (feature: search.universal).
-      .task(id: moment) {
-        guard moment != nil else { return }
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        if let c = current { withAnimation { proxy.scrollTo(c, anchor: .center) } }
-      }
     }
   }
 }

@@ -1,4 +1,3 @@
-import AVFoundation
 import QuickLook
 import SwiftUI
 import SuslikKit
@@ -104,7 +103,7 @@ struct FileRowView: View {
 
 // feature: meetings, meetings.recording
 // iOS only: the iPhone's list of meetings (the Mac's MeetingsList is a sections column); each row is the shared
-// MeetingRow, and a meeting opens its summary, key points, decisions and action items.
+// MeetingRow, and a meeting opens its page (MeetingScreen).
 struct MeetingsScreen: View {
   let store: Store
   @State private var recordings: [Recording]?
@@ -136,7 +135,7 @@ struct MeetingsScreen: View {
     List {
       ForEach(uploads.shown) { u in UploadRow(item: u, retry: { uploads.retry(u.id) }, cancel: { uploads.cancel(u.id) }) }
       ForEach(shown) { r in
-        NavigationLink { RecordingScreen(store: store, recording: r) } label: {
+        NavigationLink { MeetingScreen(store: store, recording: r) } label: {
           MeetingRow(recording: r, summary: summaries[r.id])
         }
         .task { await summary(r) }
@@ -186,13 +185,13 @@ struct MeetingsScreen: View {
         }
       }
     }
-    .navigationDestination(item: $opened) { RecordingScreen(store: store, recording: $0) }
+    .navigationDestination(item: $opened) { MeetingScreen(store: store, recording: $0, tab: MeetingScreen.demoTab) }
     .task { await demoLive() }
     .task { await demoMeeting() }
   }
 
-  /// The captures' meeting page (`-screen meeting-people`, demo only), and with a speaker's "Who is this?" picker open
-  /// (`-screen meeting-speaker-change`). feature: meetings.speaker_change
+  /// The captures' meeting page (`-screen meeting-<people|speaker-change|transcript|naming>`, demo only): its People or
+  /// Transcript, with a speaker's "Who is this?" picker open (MeetingScreen.demo).
   private func demoMeeting() async {
     guard let screen = PhoneLaunch.current.screen, screen.hasPrefix("meeting-"), store.backend is DemoBackend else { return }
     for _ in 0..<50 where recordings == nil { try? await Task.sleep(for: .milliseconds(100)) }
@@ -254,190 +253,6 @@ struct MeetingsScreen: View {
     if let d = try? await store.backend.recording(r.id) {
       summaries[r.id] = d.description.isEmpty ? d.keyPoints.first ?? "" : d.description
     }
-  }
-}
-
-// iOS only: one meeting on the iPhone, its summary as a page (the Mac's RecordingPage has tabs, a player and the
-// transcript in its window; those come to the iPhone with the page itself, see iOS/README.md). Its people are rows with
-// a sample to hear and Change… (the shared SpeakerChangePicker), as on the Mac's People tab.
-struct RecordingScreen: View {
-  let store: Store
-  let recording: Recording
-  @State private var detail: MeetingDetail?
-  @State private var problem: String?
-  /// feature: meetings.speaker_change
-  @State private var changing: MeetingDetail.Speaker?
-  /// Speakers Meeting Sync is relabelling, with the name picked (shown at once).
-  @State private var working: [Int: String] = [:]
-  @State private var failed: String?
-  @State private var sample = SpeakerSample()
-
-  var body: some View {
-    List {
-      Section {
-        HStack(spacing: 12) {
-          Badge(text: recording.emoji, color: MeetingLook.colors[recording.accent], size: 44, emoji: true)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(recording.displayTitle).font(.headline)
-            Text([When.listTime(recording), recording.length, detail?.place ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-              .font(.subheadline).foregroundStyle(.secondary)
-          }
-        }
-      }
-      if let d = detail {
-        if !d.description.isEmpty { Section("Summary") { Text(d.description).fixedSize(horizontal: false, vertical: true) } }
-        // Who spoke, right under what was said: each with a sample and Change… (feature: meetings.speaker_change).
-        if !d.speakers.isEmpty {
-          Section {
-            ForEach(d.speakers) { s in speakerRow(d, s) }
-          } header: {
-            Text("People")
-          } footer: {
-            if let failed { Text(failed).foregroundStyle(SecretsBadge.badText) }
-          }
-        }
-        if !d.keyPoints.isEmpty { Section("Key Points") { ForEach(d.keyPoints, id: \.self) { Text($0) } } }
-        if !d.decisions.isEmpty { Section("Decisions") { ForEach(d.decisions, id: \.self) { Text($0) } } }
-        if !d.actions.isEmpty {
-          Section("Action Items") {
-            ForEach(Array(d.actions.enumerated()), id: \.offset) { _, a in
-              VStack(alignment: .leading, spacing: 2) {
-                Text(a.task)
-                Text([a.owner, a.due].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-              }
-            }
-          }
-        }
-      } else if let problem {
-        Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(SecretsBadge.quietText) }
-      } else if recording.done {
-        Section { ProgressView().frame(maxWidth: .infinity) }
-      } else {
-        Section { Text(recording.statusText).foregroundStyle(.secondary) }
-      }
-    }
-    .navigationTitle(recording.displayTitle)
-    .navigationBarTitleDisplayMode(.inline)
-    .sheet(item: $changing) { s in
-      if let d = detail {
-        SpeakerChangePicker(speaker: s, talk: talk(d, s), search: { [backend = store.backend] q in (try? await backend.searchPeople(q)) ?? [] },
-                            play: d.audio == nil ? nil : { play(d, s) }, playing: sample.playing,
-                            pick: { c in pick(d, s, c) }, cancel: { changing = nil })
-          .presentationDetents([.large])
-      }
-    }
-    .task {
-      guard recording.done else { return }
-      await load()
-      if PhoneLaunch.current.screen == "meeting-speaker-change", store.backend is DemoBackend {
-        try? await Task.sleep(for: .milliseconds(400))
-        changing = detail?.speakers.first { !$0.owner && !$0.unnamed }
-      }
-    }
-    .onDisappear { sample.stop() }
-  }
-
-  private func load() async {
-    do { detail = try await store.backend.recording(recording.id); problem = nil }
-    catch { problem = PlainReason.of(error) }
-  }
-
-  private func speakerRow(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) -> some View {
-    let busy = working[s.speaker]
-    let name = busy ?? (s.owner ? String(localized: "You") : s.label)
-    // Narrow enough for the smallest iPhone: the name keeps the room, the sample and Change… in one column on every
-    // row (plain buttons, the width of the widest).
-    return HStack(spacing: 10) {
-      Badge(text: s.owner && busy == nil ? String(localized: "You").prefix(1).uppercased() : PeopleBook.initials(s.unnamed && busy == nil ? "?" : name),
-            color: s.unnamed && busy == nil ? "#8E8E93" : Badge.color(s.voice ?? name), size: 34)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(name).font(.body.weight(.semibold)).lineLimit(1)
-        if busy != nil {
-          Label("Updating the meeting…", systemImage: "hourglass").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-        } else {
-          Text(talk(d, s)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-        }
-      }
-      .layoutPriority(1)
-      Spacer(minLength: 4)
-      if d.audio != nil {
-        Button { play(d, s) } label: { Image(systemName: "play.circle").font(.title3) }
-          .buttonStyle(.borderless).accessibilityLabel("Play a sample of this voice")
-      }
-      ZStack(alignment: .trailing) {
-        Text("Change…").hidden()
-        Text("Name…").hidden()
-        Button(s.unnamed ? "Name…" : "Change…") { changing = s }
-          .buttonStyle(.borderless).disabled(busy != nil)
-      }
-      .fixedSize()
-    }
-  }
-
-  /// "Spoke 10:01 · 63%".
-  private func talk(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) -> String {
-    let total = max(1, d.talk.values.reduce(0, +))
-    let t = d.talk[s.speaker] ?? 0
-    return [String(localized: "Spoke \(MeetingDetail.clock(t))"), "\(Int((t / total * 100).rounded()))%"].joined(separator: " · ")
-  }
-
-  private func play(_ d: MeetingDetail, _ s: MeetingDetail.Speaker) {
-    guard let t = d.turns.filter({ $0.speaker == s.speaker }).max(by: { $0.end - $0.start < $1.end - $1.start }) else { return }
-    Task { await sample.play(store.backend, recording: d.id, from: t.start, until: min(t.end, t.start + 12)) }
-  }
-
-  /// This speaker of this meeting only; the row says the new name at once and the page reloads when Meeting Sync is done.
-  private func pick(_ d: MeetingDetail, _ s: MeetingDetail.Speaker, _ choice: SpeakerChange.Choice) {
-    changing = nil
-    sample.stop()
-    failed = nil
-    working[s.speaker] = SpeakerChange.shownAs(choice, speaker: s.speaker)
-    guard case .nameSpeaker(let r, let n, let name, let person) = SpeakerChange.request(recording: d.id, speaker: s.speaker, choice: choice) else { return }
-    Task {
-      do { try await store.backend.nameSpeaker(recording: r, speaker: n, name: name, personId: person) }
-      catch { failed = String(localized: "Couldn't change \(s.owner ? String(localized: "You") : s.label): \(PlainReason.of(error))") }
-      working[s.speaker] = nil
-      await load()
-    }
-  }
-}
-
-/// A speaker's sample on the iPhone: the recording streamed from that line for a few seconds. feature: meetings.speaker_change
-@MainActor @Observable
-final class SpeakerSample {
-  private(set) var playing = false
-  @ObservationIgnored private var player: AVPlayer?
-  @ObservationIgnored private var loaded: String?
-  @ObservationIgnored private var stopper: Any?
-
-  func play(_ backend: Backend, recording: String, from start: Double, until end: Double) async {
-    if loaded != recording || player == nil {
-      guard let src = await backend.recordingAudio(recording) else { return }
-      let asset = AVURLAsset(url: src.url, options: src.headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": src.headers])
-      stop()
-      player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-      loaded = recording
-    }
-    guard let player else { return }
-    try? AVAudioSession.sharedInstance().setCategory(.playback)
-    if let stopper { player.removeTimeObserver(stopper) }
-    stopper = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: end, preferredTimescale: 600))], queue: .main) { [weak self] in
-      MainActor.assumeIsolated { self?.pause() }
-    }
-    await player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    player.play()
-    playing = true
-  }
-
-  func pause() { player?.pause(); playing = false }
-
-  func stop() {
-    if let stopper { player?.removeTimeObserver(stopper) }
-    stopper = nil
-    player?.pause()
-    player = nil
-    loaded = nil
-    playing = false
   }
 }
 

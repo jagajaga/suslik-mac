@@ -32,20 +32,6 @@ enum SectionPlace: String, CaseIterable, Hashable {
   }
 }
 
-/// The recording page's tabs.
-enum RecordingTab: String, CaseIterable, Identifiable {
-  case summary, transcript, people, notes
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .summary: String(localized: "Summary")
-    case .transcript: String(localized: "Transcript")
-    case .people: String(localized: "People")
-    case .notes: String(localized: "Notes")
-    }
-  }
-}
-
 /// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
 /// what is selected in each (kept while the owner goes to his chats and back).
 @MainActor @Observable

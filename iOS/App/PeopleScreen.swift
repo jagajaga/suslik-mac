@@ -72,7 +72,7 @@ struct PeopleScreen: View {
 // feature: people.person
 // iOS only: a person on the iPhone, one scrolling iOS list with the tabs as a segmented control (the Mac's PersonPage
 // has its tabs over panes in its window, a toolbar and right-click menus). The summary, its words and the loading are
-// SuslikKit's and SuslikUI's, the same as the Mac's; a meeting opens RecordingScreen, a note NoteScreen, a chat Chats.
+// SuslikKit's and SuslikUI's, the same as the Mac's; a meeting opens MeetingScreen, a note NoteScreen, a chat Chats.
 struct PersonScreen: View {
   let store: Store
   let route: PersonRoute
@@ -245,7 +245,7 @@ struct PersonScreen: View {
       } else {
         Section {
           ForEach(meetings) { r in
-            NavigationLink { RecordingScreen(store: store, recording: r) } label: { MeetingRow(recording: r, summary: summaries[r.id]) }
+            NavigationLink { MeetingScreen(store: store, recording: r) } label: { MeetingRow(recording: r, summary: summaries[r.id]) }
               .task { await summary(r) }
           }
         }
