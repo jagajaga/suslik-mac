@@ -722,10 +722,9 @@ features:
     title: "Map of meetings and places"
     android: done
     mac: done
-    ios: partial
-    gateway: "GET /api/v1/graphs/meetings"
-    ios_notes: "Map in the Meetings tab: the shared map, pins clustered, the picked place's meetings in a card; it reads the meetings' places (GET /api/v1/meetings/v1/recordings), not the route named here, which the iPhone calls once its Graphs has Meetings"
-    ios_deferred: "jagajaga/suslik-mac#31 iPhone: the meeting page"
+    ios: done
+    gateway: "GET /api/v1/meetings/v1/recordings"
+    ios_notes: "Map in the Meetings tab: the shared map (the Mac's), pins clustered, the picked place's meetings in a card"
   - id: people
     title: "People list"
     android: done

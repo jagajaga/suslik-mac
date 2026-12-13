@@ -108,7 +108,7 @@ POST /api/v1/meetings/v1/people/:pid/different       # MemoryScreen.swift:174 ->
 POST /api/v1/meetings/v1/people/:pid/not-person      # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 POST /api/v1/meetings/v1/people/:pid/rename          # PeopleScreen.swift PersonScreen Edit -> PersonEditor.swift save -> SectionsBackend.renamePerson; MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
 POST /api/v1/meetings/v1/people/:pid/same            # MemoryScreen.swift:174 -> MemoryReviewView -> MemoryReview.swift:80 graphFix (path from the server issue)
-GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186; ChatInspector.swift ChatMeetingBar (ChatContextBar) and ChatInspectorSheet
+GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), MeetingsMapScreen.swift (meetings.map), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186; ChatInspector.swift ChatMeetingBar (ChatContextBar) and ChatInspectorSheet
 GET /api/v1/meetings/v1/recordings/:job_id/audio     # MeetingScreen.swift load -> SectionsBackend.recordingAudio (AudioSource URL for the shared AudioPlayer)
 GET /api/v1/meetings/v1/recordings/:job_id/detail    # MeetingScreen.swift load, PlacesScreens.swift:244, PeopleScreen.swift:353; ChatScreen.swift:567 FileCache (transcript files)
 GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample # PeopleScreen.swift PersonScreen -> PersonVoiceSection (a recording's Listen) -> PersonVoice.swift speakerSample (?format=m4a)

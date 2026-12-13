@@ -1258,6 +1258,28 @@
         }
       }
     },
+    "%lld new folder suggestions": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld new folder suggestion"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld new folder suggestions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld new this week": {
       "localizations": {
         "en": {
