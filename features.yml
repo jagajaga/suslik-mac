@@ -170,12 +170,11 @@ features:
     title: "Quick switching between folders"
     android: done
     mac: done
-    ios: partial
+    ios: done
     android_screen_in_fork: "ui/MainController.java"
     android_notes: "glass dropdown left of search"
     mac_notes: "Cmd-1 All Chats, Cmd-2..9 folders, Cmd-0 stays Actual Size"
-    ios_notes: "the folder button's menu; no swipe between folders"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    ios_notes: "a strip of folder tabs over the chat list (Android's folder strip), and the folder button's menu"
   - id: chats.folders.suggestions
     title: "Folder suggestions: banner / place listing the server's suggested moves, accept or dismiss a whole suggestion"
     android: done
@@ -211,12 +210,12 @@ features:
   - id: chats.folders.rebuild
     title: "Re-sort chats with AI: the server sorts every chat into folders again and suggests the moves"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     gateway: "POST /api/v1/folders/rebuild"
     notes: "gateway POST /api/v1/folders/rebuild"
-    mac_deferred: "jagajaga/suslik-mac#38 Mac: chat and meeting gaps"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    mac_notes: "Re-sort Chats with AI in the chat list's menu and a folder's menu; a banner over the list says it is sorting, then how many new suggestions, with Review…"
+    ios_notes: "Re-sort Chats with AI in the folder button's menu; the same banner over the chat list, Review… opens Suggestions"
   - id: chats.folders.tidy
     title: "Tidy up a folder: groups of similar chats (precomputed by the server), Combine into one chat with a digest per source, Not these, Undo"
     android: done
@@ -256,11 +255,10 @@ features:
     title: "Space renames the selected chat; a name of only spaces, or several chats selected, lets Suslik name them from the conversation"
     android: missing
     mac: done
-    ios: partial
+    ios: done
     gateway: "PATCH /api/v1/chats/:id"
-    ios_notes: "Rename with an empty name lets Suslik name it; one chat at a time"
+    ios_notes: "Rename with an empty name lets Suslik name it; Select ▸ Actions ▸ Let Suslik Name Them for several chats"
     android_deferred: "jagajaga/suslik-android#23 Android: Suslik names a chat"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
   - id: chats.multiselect
     title: "Select several chats: chat about these, read/unread, pin, mute, folder, archive, delete"
     android: done
@@ -516,13 +514,13 @@ features:
   - id: chats.pins.reorder
     title: "Reorder pinned chats; the order is the same on every device"
     android: done
-    mac: missing
-    ios: missing
+    mac: done
+    ios: done
     android_screen_in_fork: "component/dialogs/ChatsAdapter.java"
     gateway: "PUT /api/v1/pins"
     notes: "gateway PUT /api/v1/pins"
-    mac_deferred: "jagajaga/suslik-mac#38 Mac: chat and meeting gaps"
-    ios_deferred: "jagajaga/suslik-mac#27 iPhone: chat list and folders"
+    mac_notes: "drag a pinned chat onto another pinned chat to take its place"
+    ios_notes: "Select mode: a pinned chat's handle drags it among the pinned ones"
   - id: chats.sync.drafts
     title: "What is typed but not sent (text with @-mentions, reply/quote, pending comments) is the same on every device, live; sending or clearing on one clears it everywhere"
     android: done
@@ -537,12 +535,12 @@ features:
   - id: chat.export
     title: "Export a chat or a message as text or picture"
     android: done
-    mac: partial
+    mac: done
     ios: done
     gateway: "GET /api/v1/chats/:id/export"
     notes: "both: whole chat as Markdown; Android: a message's menu Export, as Markdown or as a picture of the bubble; Mac: no single message, no picture"
     ios_notes: "the whole chat as Markdown from the chat picture's menu; a message as Markdown or as a picture from its menu; through the share sheet"
-    mac_deferred: "jagajaga/suslik-mac#38 Mac: chat and meeting gaps"
+    mac_notes: "Chat ▸ Export as Markdown… for the whole chat; a message's menu Export ▸ As Markdown… or As Picture…; through a save panel"
   - id: chat.text_size
     title: "Change the chat text size"
     android: done

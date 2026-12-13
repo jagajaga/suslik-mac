@@ -131,6 +131,8 @@ struct RootView: View {
         ToolbarItem {
           Menu {
             TidyNowButton()
+            // feature: chats.folders.rebuild
+            FoldersRebuildButton(store: store)
           } label: { Label("Chat List", systemImage: "ellipsis.circle") }
             .help("Chat list actions")
             .accessibilityIdentifier("chat-list-menu")

@@ -261,6 +261,8 @@ enum Screenshots {
       }
       NotificationCenter.default.post(name: .suslikShow, object: "dismiss")
       try? await Task.sleep(nanoseconds: 600_000_000)
+      // Re-sort Chats with AI, a pinned chat's drop target, a message's Export (ChatListCaptures.swift).
+      await captureChatList(model: model, into: dir)
       // Step 4: a person and a meeting in the inspector, from the links in a reply.
       for (target, name) in [("inspect:person:p_marcus", "12-person"), ("inspect:meeting:rec_kickoff", "13-meeting")] {
         NotificationCenter.default.post(name: .suslikShow, object: "chat:101")

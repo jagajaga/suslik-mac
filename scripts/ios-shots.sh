@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention favourites favourite-open files meetings menu inbox inbox-item inbox-approve sources memory notes note skill people person graphs graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chats-resort chats-resort-done chats-select-pins chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention favourites favourite-open files meetings menu inbox inbox-item inbox-approve sources memory notes note skill people person graphs graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -83,6 +83,9 @@ for d in $DEVICES; do
       case "$s" in memory-source*) sleep 6;; esac
       # The chat tools' captures: the server's export, then the share sheet sliding up; a favourite's chat scrolled to it.
       case "$s" in chat-export|chat-reading|chat-find|chat-mention|favourite-open|chats-search) sleep 2;; esac
+      # Re-sort Chats with AI asked once the chats are in, then the demo's sort (held for "chats-resort"); a chat pinned
+      # before Select mode shows two pinned chats with their handles.
+      case "$s" in chats-resort|chats-resort-done) sleep 3;; chats-select-pins) sleep 2;; esac
       # The demo sends after the chat opens (a cold start on the small iPhone takes 4.6 s), then follows it to the end.
       if [ "$s" = chat-attach-sent ]; then sleep 4; fi
       # A meeting's page reads its detail after the cold start; its speaker's picker opens once it has.

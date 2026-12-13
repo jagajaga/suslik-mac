@@ -115,12 +115,33 @@ struct ChatsScreen: View {
     Button(role: .destructive) { deleting = chat } label: { Label("Delete…", systemImage: "trash") }
   }
 
+  // feature: chats.pins.reorder
+  /// Pinned chats moved in Select mode: the whole pinned order (PinOrder, the Mac's too), the same on every device.
+  private func movePins(_ from: IndexSet, _ to: Int) {
+    guard let order = PinOrder.moved(shown.map(\.id), pinned: store.pinnedOrder, from: from, to: to) else { return }
+    Task { await store.reorderPins(order) }
+  }
+
   /// The chats ticked, in the list's order.
   private var selection: ChatSelection { ChatSelection(shown.filter { chosen.contains($0.id) }) }
 
   var body: some View {
     ScrollViewReader { proxy in
     List(selection: $chosen) {
+      // feature: chats.folders.shortcuts
+      // The folders as a strip of tabs over the chats (Android's folder strip): one tap switches.
+      if !archived, !selecting, query.isEmpty, !store.folders.isEmpty {
+        FolderStrip(folders: store.folders, folderId: $folderId)
+          .listRowSeparator(.hidden)
+          .listRowInsets(EdgeInsets())
+      }
+      // feature: chats.folders.rebuild
+      // Re-sort Chats with AI running, or how it ended; Review… opens the Suggestions page.
+      if !archived, !selecting, query.isEmpty, store.foldersRebuild != nil {
+        FoldersRebuildBanner(store: store) { reviewingSuggestions = true }
+          .listRowSeparator(.hidden)
+          .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+      }
       // feature: chats.organiser
       // The chat organiser above all the chats: its preview to review, then the last run's note with Undo.
       if !archived, query.isEmpty, folder == nil, let card = store.organiserCard {
@@ -186,7 +207,11 @@ struct ChatsScreen: View {
           }
           .tint(.orange)
         }
+        // feature: chats.pins.reorder
+        // In Select mode a pinned chat has its handle: dragged among the pinned ones, the order is every device's.
+        .moveDisabled(!chat.pinned)
       }
+      .onMove(perform: selecting && !archived && query.isEmpty ? movePins : nil)
       // feature: chats.search
       // Every message on the server with the words, under the chats whose titles or last messages have them: a tap opens
       // the chat at the message (Android's and the Mac's search find them too).
@@ -285,6 +310,7 @@ struct ChatsScreen: View {
       TidySheet(store: store, folderId: t.id, close: { tidying = nil }) { path = [$0] }
     }
     .task { await pressForCaptures() }
+    .task { if !archived { await ChatListPhoneCaptures.run(store) } }
     // feature: chats.auto_rename
     .alert("Rename Chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Name", text: $newTitle)
@@ -370,6 +396,8 @@ struct ChatsScreen: View {
             // feature: chats.folders.suggestions.review
             Button(store.reviewCount > 0 ? String(localized: "Suggestions (\(store.reviewCount))") : String(localized: "Suggestions"),
                    systemImage: "sparkles") { reviewingSuggestions = true }
+            // feature: chats.folders.rebuild
+            FoldersRebuildButton(store: store)
           }
         } label: { Image(systemName: "folder") }
           .accessibilityLabel("Folder")

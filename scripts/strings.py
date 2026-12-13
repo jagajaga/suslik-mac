@@ -43,6 +43,7 @@ EN_ONE = {
  "Delete %lld Chats": "Delete %lld Chat", "Archive %lld Chats": "Archive %lld Chat", "Archived %lld chats": "Archived %lld chat", "Archive %lld chats?": "Archive %lld chat?", "Delete %lld Chats…": "Delete %lld Chat…", "Delete %lld chats?": "Delete %lld chat?",
  "Dismiss %lld Notifications": "Dismiss %lld Notification",
  "%lld Suggestions Selected": "%lld Suggestion Selected", "Dismiss %lld suggestions?": "Dismiss %lld suggestion?",
+ "%lld new folder suggestions": "%lld new folder suggestion",
  "From %lld chats": "From %lld chat", "%lld entries": "%lld entry",
  "Heard in %lld meetings": "Heard in %lld meeting",
  "Too many tries. Wait %lld minutes and try again.": "Too many tries. Wait %lld minute and try again.",
