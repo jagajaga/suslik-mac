@@ -34,9 +34,14 @@ extension OfflineNetworkTests {
 
     func store(_ url: URL) async -> Store {
       NetStub.reset(Self.server())
-      let s = Store(session: Self.session, backend: NetStub.client(), outbox: Outbox(url: nil))
+      // Time limits of a real server, not the stub's 1 s: nothing here waits for one to run out (offline fails at once),
+      // and on a busy Mac the first list took longer than 1 s, so there was no chat to change and no change went out
+      // (run 48755210005: no keys at all).
+      let client = NetStub.client(timeouts: .standard)
+      let s = Store(session: Self.session, backend: client, outbox: Outbox(url: nil))
       s.actions = ActionQueue(url: url)
       await s.refresh()
+      #expect(s.chat(1) != nil, "the server's list, with the chat the changes are made to")
       return s
     }
 

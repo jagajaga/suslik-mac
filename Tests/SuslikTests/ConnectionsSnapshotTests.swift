@@ -67,7 +67,11 @@ import Testing
     f.toggle(.telegram); f.next()
     // Once its sign-in started: the code stays (the demo's phone does not scan it).
     await until("Telegram's sign-in started") { m.logins["telegram"] != nil }
+    // Held at the QR code, and followed from there: the sign-in followed since it started moves on by itself (its code
+    // shows, then is scanned a few looks later, done), and on a busy Mac it was done, and no longer followed, before
+    // this line: the QR code never came (run 49068060482).
     await demo.showConnectLogin("telegram", "qr")
+    m.follow("telegram")
     await until("the QR code") { m.login("telegram")?.state == .qr }
     let qr = try await draw(f)
     if let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] { try Offscreen.write(qr, "\(dir)/history-qr.png") }

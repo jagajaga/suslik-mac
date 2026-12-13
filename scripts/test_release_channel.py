@@ -13,6 +13,10 @@ import tempfile
 import threading
 import unittest
 
+# Only a bound on a hung script (they talk to a local stub, nothing waits): a swapping CI Mac took over 60 s
+# to run promote.sh (2026-12-13), so it is generous.
+HANG = 600
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -56,7 +60,7 @@ class Base(unittest.TestCase):
     def run_script(self, args, cwd=None):
         env = {"PATH": os.environ["PATH"], "HOME": self.dir, "GITHUB_TOKEN": "t0ken", "GITHUB_REPOSITORY": "o/r",
                "GITHUB_API_URL": self.api, "GITHUB_UPLOAD_URL": self.api, "GIT_CONFIG_NOSYSTEM": "1"}
-        return subprocess.run(args, capture_output=True, text=True, env=env, cwd=cwd or self.dir, timeout=60)
+        return subprocess.run(args, capture_output=True, text=True, env=env, cwd=cwd or self.dir, timeout=HANG)
 
 
 class NextVersion(Base):

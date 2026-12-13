@@ -33,6 +33,9 @@ struct DemoBackups: Sendable {
   static let key = "Demo4Kq7NotRealXv9Lp2TswInventedm3Hc8RzeOnlyDemoWq5Bn7YdKey2026x"
   /// How long the demo's Back up now runs.
   static let runs: TimeInterval = 6
+  /// How long this demo's Back up now runs (`runs`); a test that looks at the run while it goes makes it longer than
+  /// itself, so a busy Mac never sees it end before the test has looked.
+  var runSeconds: TimeInterval = Self.runs
 
   var state: DemoBackupState = .keyNotConfirmed
   /// A Back up now's start (the last hour's).
@@ -66,7 +69,7 @@ struct DemoBackups: Sendable {
     var confirmedWhen: Any = Int(self.confirmedAt ?? t - 9 * 86_400)
     var place: Any = (destination ?? Self.place) as [String: Any]
     if let s = started {
-      if t - s < Self.runs { running = ["since": Int(s)] } else { last = ["at": Int(s + Self.runs), "ok": true, "result": "ok"] as [String: Any] }
+      if t - s < runSeconds { running = ["since": Int(s)] } else { last = ["at": Int(s + runSeconds), "ok": true, "result": "ok"] as [String: Any] }
       if t - s < 3600 { after = Int(s + 3600) }
     }
     if self.confirmedAt != nil { confirmed = true }
@@ -161,7 +164,7 @@ struct DemoBackups: Sendable {
     guard BackupStorage.endpoint(endpoint) == endpoint else { return (false, "bad_endpoint", "That is not a storage host Suslik can use.") }
     guard BackupStorage.isBucket(bucket) else { return (false, "bad_bucket", "That is not a bucket name storage allows.") }
     guard BackupStorage.isAccessKey(access), BackupStorage.isSecretKey(secret) else { return (false, "bad_keys", "Those keys don't have the shape storage keys have.") }
-    if state == .running || started.map({ t - $0 < Self.runs }) == true { return (false, "running", "A backup is running now. Try again when it has finished.") }
+    if state == .running || started.map({ t - $0 < runSeconds }) == true { return (false, "running", "A backup is running now. Try again when it has finished.") }
     if access == "wrong" {
       return (false, "refused", "The storage refused these keys. Check that you copied both keys, and that they may write to the bucket.")
     }
@@ -232,10 +235,14 @@ extension DemoBackend {
   /// For tests: how long the demo's check of a new place takes.
   public func demoBackupCheck(seconds: TimeInterval) { account.connect.backups.checkSeconds = seconds }
 
+  /// For tests: how long the demo's Back up now runs.
+  public func demoBackupRun(seconds: TimeInterval) { account.connect.backups.runSeconds = seconds }
+
   /// For the captures and tests: Settings ▸ Backups in [state] (any Back up now or confirmation made is forgotten).
   public func demoBackups(_ state: DemoBackupState) {
-    let check = account.connect.backups.checkSeconds
+    let check = account.connect.backups.checkSeconds, run = account.connect.backups.runSeconds
     account.connect.backups = DemoBackups(state: state)
     account.connect.backups.checkSeconds = check
+    account.connect.backups.runSeconds = run
   }
 }

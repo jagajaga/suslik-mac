@@ -499,11 +499,11 @@ struct MentionSpot: Equatable {
 /// Draws the @ picker over [content] (the chat), standing on the composer's top edge at the "@".
 struct MentionPickerHost: ViewModifier {
   static let space = "mention-picker-host"
-  /// Where the picker was last laid out in its host (tests check it stands over the composer, inside the host).
-  @MainActor static var lastFrame: CGRect?
-  /// What the picker last showed: the query its rows answer ("type|query") and their refs (tests wait for the row
-  /// they pick, as he does).
-  @MainActor static var lastAnswer: (query: String?, refs: [String]) = (nil, [])
+  /// Where each picker was last laid out in its host, by picker (tests check it stands over the composer, inside the
+  /// host). By picker, not one for the process: every chat view of the process hears the demo's typing, and another
+  /// window's picker wrote over the one a test looked at (run 48833976597).
+  @MainActor private static let frames = NSMapTable<MentionPickerModel, NSValue>.weakToStrongObjects()
+  @MainActor static func frame(of picker: MentionPickerModel) -> CGRect? { frames.object(forKey: picker)?.rectValue }
   let picker: MentionPickerModel
   let spot: MentionSpot
   let control: ComposerControl
@@ -521,10 +521,9 @@ struct MentionPickerHost: ViewModifier {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
               // Where it is drawn (the offset moves it there; the layout frame stays at the bottom left).
               let f = CGRect(x: x, y: spot.composer.minY - 8 - size.height, width: size.width, height: size.height)
-              MentionPickerHost.lastFrame = f
+              MentionPickerHost.frames.setObject(NSValue(rect: f), forKey: picker)
               Screenshots.log("mention: picker at \(f) in \(height) high, composer \(spot.composer)")
             }
-            .onChange(of: picker.answered, initial: true) { MentionPickerHost.lastAnswer = (picker.answered, picker.items.map(\.ref)) }
             .transition(.opacity)
         }
       }
