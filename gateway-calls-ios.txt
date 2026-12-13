@@ -111,6 +111,7 @@ POST /api/v1/meetings/v1/people/:pid/same            # MemoryScreen.swift:174 ->
 GET /api/v1/meetings/v1/recordings                   # PlacesScreens.swift:236 (MeetingsScreen), PeopleScreen.swift:340; PlacesScreens.swift:44 FilesModel transcript filter -> Store.swift:1186; ChatInspector.swift ChatMeetingBar (ChatContextBar) and ChatInspectorSheet
 GET /api/v1/meetings/v1/recordings/:job_id/audio     # MeetingScreen.swift load -> SectionsBackend.recordingAudio (AudioSource URL for the shared AudioPlayer)
 GET /api/v1/meetings/v1/recordings/:job_id/detail    # MeetingScreen.swift load, PlacesScreens.swift:244, PeopleScreen.swift:353; ChatScreen.swift:567 FileCache (transcript files)
+GET /api/v1/meetings/v1/recordings/:job_id/speakers/:n/sample # PeopleScreen.swift PersonScreen -> PersonVoiceSection (a recording's Listen) -> PersonVoice.swift speakerSample (?format=m4a)
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/name # MeetingScreen.swift pick (Name…/Change…) -> PhoneNaming.start -> NamingActivity -> VoiceNaming.swift (SpeakerChange.request)
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/:n/not # MeetingScreen.swift not (Not X / Not Me) -> NamingActivity.start -> VoiceNaming.swift
 POST /api/v1/meetings/v1/recordings/:job_id/speakers/match # MeetingScreen.swift match (Match Speakers) -> SectionsBackend.matchSpeakers
@@ -121,11 +122,14 @@ PATCH /api/v1/meetings/v1/uploads/:sha               # PlacesScreens.swift:152 u
 GET /api/v1/meetings/v1/voices                       # PeopleScreen.swift:67 backend.people() -> SectionsBackend.swift:134
 GET /api/v1/meetings/v1/voices/tasks                 # PhoneApp.swift PhoneNaming -> NamingActivity.adopt -> SectionsBackend.voiceTasks
 GET /api/v1/meetings/v1/voices/tasks/:tid            # MeetingScreen.swift pick -> nameSpeaker waits for the task -> SectionsBackend.swift:108; PhoneNaming -> NamingActivity (follows a naming) -> SectionsBackend.voiceTask
+GET /api/v1/meetings/v1/voices/:pid                  # PeopleScreen.swift PersonScreen -> PersonVoiceModel.load -> SectionsBackend.voiceDetail (PersonVoice.swift)
 POST /api/v1/meetings/v1/voices/:pid/merge           # VoicesToName -> .namingProgress (NamingUI.swift, Same Person) -> NamingActivity.answer -> VoiceNaming.swift:223
 POST /api/v1/meetings/v1/voices/:pid/name            # PeopleScreen.swift VoicesScreen -> VoicesToName pick -> NamingActivity.start -> VoiceNaming.swift:221; NamingUI Undo
 POST /api/v1/meetings/v1/voices/:pid/not             # VoicesToName -> .namingProgress (NamingUI.swift, Not Them) -> NamingActivity.answer -> VoiceNaming.swift:222
+POST /api/v1/meetings/v1/voices/:pid/samples/:source/not # PeopleScreen.swift PersonScreen -> PersonVoiceSection (Not <name>) -> NamingActivity.start (NamingRequest.notSample)
 GET /api/v1/meetings/v1/voices/:pid/sample           # PeopleScreen.swift VoicesScreen -> VoicesToName Hear -> SectionsBackend.voiceSample (?format=m4a)
 POST /api/v1/meetings/v1/voices/:pid/skip            # PeopleScreen.swift VoicesScreen -> VoicesToName Skip -> SectionsBackend.skipVoice
+POST /api/v1/meetings/v1/voices/split                # PeopleScreen.swift PersonScreen -> PersonVoiceSection (Split Off, Move to…) -> NamingActivity.start (NamingRequest.split)
 GET /api/v1/meetings/v1/voices/unknown               # PeopleScreen.swift load, VoicesScreen reload -> SectionsBackend.unknownVoices
 GET /api/v1/memory-import                            # MemoryScreen.swift:76 feed.follow, MemoryScreen.swift:80 feed.watch (MemoryImportView.swift:497, :526)
 GET /api/v1/memory-import/cap                        # MemoryScreen.swift:76 feed.follow -> MemoryImportView.swift:529

@@ -86,7 +86,7 @@ struct PhoneRoot: View {
     default: nil
     }
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen == "person" || screen.hasPrefix("voices") ? "people"
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
                            : screen.hasPrefix("inbox") ? "inbox"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
@@ -98,8 +98,8 @@ struct PhoneRoot: View {
     if let secrets { PhoneRoot.append(secrets, to: &path) }
     // The captures' note page: the demo's note with a table (feature: notes).
     if screen == "note" { path.append(NoteTarget.vault("Projects/Notes on item 2.md")) }
-    // The captures' person page (feature: people.person).
-    if screen == "person" { path.append(PersonRoute.demo) }
+    // The captures' person page (feature: people.person); "person-voice" at its end, their voice.
+    if screen.hasPrefix("person") { path.append(PersonRoute.demo) }
     // The captures' Inbox (feature: inbox.open, inbox.reply, connect.proposals): "inbox" the list, "inbox-item" an item
     // with its buttons and Reply, "inbox-proposal" an add-on the assistant proposed, "inbox-approve" its Review and
     // Approve pressed (the approval sheet over Settings ▸ Connections).

@@ -157,17 +157,23 @@ public enum NamingRequest: Hashable, Sendable, Codable {
   case notVoice(voice: String, person: String)
   /// A similar voice is the same person: joined into `into`.
   case merge(voice: String, into: String)
-  /// Something another device asked that this Mac does not ask itself (a sample split off): followed, never sent.
+  /// Something another device asked that this Mac does not ask itself: followed, never sent.
   case other(kind: String, voice: String?)
+  /// One sample of a voice ("meeting:<job>:<n>", "lines:<job>:<n>", a voice note) is not that person (a person page's
+  /// "Not <name>"). feature: people.voices.sample_not
+  case notSample(voice: String, source: String)
+  /// A sample split off voice `from` as a new voice; with `into`, then joined into that voice (moved).
+  /// Backs the screen feature people.voices.sample_split, people.voices.sample_move.
+  case split(source: String, from: String, into: String?)
 
   public enum Action: String, Sendable { case name, not, merge, other }
 
   public var action: Action {
     switch self {
     case .nameSpeaker, .nameVoice: .name
-    case .notSpeaker, .notVoice: .not
+    case .notSpeaker, .notVoice, .notSample: .not
     case .merge: .merge
-    case .other: .other
+    case .other, .split: .other
     }
   }
 
@@ -187,8 +193,9 @@ public enum NamingRequest: Hashable, Sendable, Codable {
 
   public var voice: String? {
     switch self {
-    case .nameVoice(let v, _, _), .notVoice(let v, _), .merge(let v, _): v
+    case .nameVoice(let v, _, _), .notVoice(let v, _), .merge(let v, _), .notSample(let v, _): v
     case .other(_, let v): v
+    case .split(_, let from, _): from
     default: nil
     }
   }
@@ -207,6 +214,8 @@ public enum NamingRequest: Hashable, Sendable, Codable {
     case .nameSpeaker(_, _, _, let p), .nameVoice(_, _, let p): p
     case .notSpeaker(_, _, let p), .notVoice(_, let p): p
     case .merge(_, let into): into
+    case .notSample(let v, _): v
+    case .split(_, _, let into): into
     case .other: nil
     }
   }
@@ -221,6 +230,8 @@ public enum NamingRequest: Hashable, Sendable, Codable {
     case .nameVoice(let v, let n, let p): return (base + "voices/\(Self.seg(v))/name", p.map { ["name": n, "person_id": $0] } ?? ["name": n])
     case .notVoice(let v, let p): return (base + "voices/\(Self.seg(v))/not", ["person": p])
     case .merge(let v, let into): return (base + "voices/\(Self.seg(v))/merge", ["into": into])
+    case .notSample(let v, let s): return (base + "voices/\(Self.seg(v))/samples/\(Self.seg(s))/not", [:])
+    case .split(let s, _, _): return (base + "voices/split", ["source": s])
     case .other: return nil
     }
   }
@@ -391,7 +402,8 @@ public final class NamingActivity {
   public func shown(person: String, voices: Set<String>) -> [NamingJob] {
     let mine = voices.union([person])
     return jobs.filter { j in
-      !j.dismissed && j.action != .merge && (!j.voices.isDisjoint(with: mine) || j.request.person.map(mine.contains) == true)
+      // A merge shows when it was asked here (Same Voice As… on their page), not when picked up from the server.
+      !j.dismissed && (j.action != .merge || !j.adopted) && (!j.voices.isDisjoint(with: mine) || j.request.person.map(mine.contains) == true)
     }
   }
   /// Voice-wide changes (Voices to Name).
@@ -517,6 +529,14 @@ public final class NamingActivity {
 
   private func settle(_ id: String, _ t: VoiceTask) {
     set(id) { $0.task = t }
+    // A sample moved: split off as a new voice (done), then joined into the voice picked, before it is over.
+    if t.status == .done, case .split(_, _, let into?)? = job(id)?.request, let new = t.result?.person, new != into {
+      Task {
+        let joined = await quietly(.merge(voice: new, into: into))
+        end(id, joined ? .done : .failed(String(localized: "The recording was split off, but it couldn't be joined to that voice.")))
+      }
+      return
+    }
     end(id, t.status == .failed ? .failed(t.error ?? String(localized: "Meeting Sync could not do that")) : .done)
   }
 
@@ -595,6 +615,8 @@ public extension MeetingDetail {
       let s = d.speakers[i]
       guard let j = jobs.last(where: { j in
         j.isFor(recording: id, speaker: s.speaker, voice: s.voice) && j.action != .merge && j.action != .other
+          // A voice told it is not someone, or a sample of it, leaves who speaks here as it is.
+          && (j.recording != nil || j.action == .name)
           && (j.isRunning || (j.isDone && (j.finished ?? .distantPast) > loadedAt))
       }) else { continue }
       if j.action == .not || j.isUnknown {
@@ -644,6 +666,7 @@ public enum NamingText {
     let who = j.who
     switch j.phase {
     case .starting, .running:
+      if let words = sampleTitle(j, done: false) { return words }
       switch j.action {
       case .name where j.isUnknown: return String(localized: "Marking \(j.label) as someone else")
       case .name: return j.isMe ? String(localized: "Marking your voice") : String(localized: "Naming \(who)")
@@ -652,6 +675,7 @@ public enum NamingText {
       case .other: return String(localized: "Updating voices")
       }
     case .done:
+      if let words = sampleTitle(j, done: true) { return words }
       switch j.action {
       case .name where j.isUnknown: return String(localized: "Marked \(j.label) as someone else")
       case .name: return j.isMe ? String(localized: "Marked as you") : String(localized: "Named \(who)")
@@ -663,6 +687,21 @@ public enum NamingText {
       return j.action == .name && !j.isMe ? String(localized: "Couldn't name \(who)") : String(localized: "Couldn't finish this change")
     case .lost:
       return String(localized: "Lost track of this change")
+    }
+  }
+
+  /// A person page's changes in their own words: a sample split off or moved, two voices told apart.
+  /// Backs the screen feature people.voices.sample_split, people.voices.sample_move, people.voices.not_same.
+  static func sampleTitle(_ j: NamingJob, done: Bool) -> String? {
+    switch j.request {
+    case .split(_, _, nil):
+      return done ? String(localized: "Split off “\(j.label)” as a new voice") : String(localized: "Splitting off “\(j.label)”")
+    case .split(_, _, _?):
+      return done ? String(localized: "Moved “\(j.label)” to \(j.optimistic)") : String(localized: "Moving “\(j.label)” to \(j.optimistic)")
+    case .notVoice where !j.label.isEmpty && !j.adopted:
+      return done ? String(localized: "\(j.optimistic) and \(j.label) are told apart") : String(localized: "Telling \(j.optimistic) and \(j.label) apart")
+    default:
+      return nil
     }
   }
 

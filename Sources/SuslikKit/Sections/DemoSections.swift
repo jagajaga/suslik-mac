@@ -133,6 +133,12 @@ public actor DemoSections {
   }
   /// The recordings Match Speakers was asked for.
   private var matched: Set<String> = []
+  /// Samples told "not them", split off or moved (a person page's voice): gone from their voice.
+  /// Backs the screen feature people.voices.samples.
+  private var droppedSamples: Set<String> = []
+  private var splitCount = 0
+  /// The demo's voices, as GET /v1/voices lists them.
+  static let voiceIds = ["v_owner", "v_marcus", "v_anna", "v_ravi", "v_bea", "v_jan", "v_x"]
 
   static let voiceNames: [String: String] = [
     "v_marcus": "Marcus Fairweather", "v_anna": "Anna Kovacs", "v_ravi": "Person A", "v_bea": "Person B",
@@ -215,6 +221,36 @@ public actor DemoSections {
       out.append(o)
     }
     return out
+  }
+
+  /// What a voice is built from (GET /v1/voices/<id> → samples): its speakers in the meetings, and for Marcus two
+  /// Telegram voice notes (invented). feature: people.voices.samples
+  private func samples(_ v: String) -> [[String: Any]] {
+    var out: [[String: Any]] = []
+    for r in recs where r.status == "done" {
+      for (n, voice) in r.speakers.sorted(by: { $0.key < $1.key }) where voice == v {
+        let said = r.lines.filter { $0.0 == n }.reduce(0.0) { $0 + Double($1.1.count) / 14 + 2 }
+        let score: Any = out.isEmpty ? (NSNull() as Any) : (0.84 as Any)
+        out.append(["source": "meeting:\(r.id):\(n)", "kind": "meeting", "job": r.id, "speaker": n, "title": r.title ?? "",
+                    "date": DemoSections.stamp(r.start), "seconds": (said * 10).rounded() / 10, "in_voiceprint": true, "confirmed": out.isEmpty,
+                    "score": score])
+      }
+    }
+    if v == "v_marcus" {
+      for (i, file) in ["marcus-1.ogg", "marcus-2.ogg"].enumerated() {
+        out.append(["source": "telegram:\(file)", "kind": "voice note", "title": file, "seconds": 9.0 + Double(i) * 5, "in_voiceprint": true,
+                    "confirmed": false, "score": NSNull()])
+      }
+    }
+    return out.filter { !droppedSamples.contains($0["source"] as? String ?? "") }
+  }
+
+  /// The voices that sound like `v` (GET /v1/voices/<id> → similar; invented scores).
+  private func similar(_ v: String) -> [[String: Any]] {
+    let alike: [(String, Double)] = [("v_x", 0.41), ("v_ravi", 0.36), ("v_bea", 0.33)]
+    return alike.filter { $0.0 != v }.prefix(2).map { o, score -> [String: Any] in
+      ["id": o, "label": voiceName(o) ?? (o == "v_x" ? "Voice 9" : "Voice"), "score": score, "named": voiceName(o) != nil]
+    }
   }
 
   private func card(_ id: String) -> [String: Any]? {
@@ -682,12 +718,32 @@ public actor DemoSections {
                    speaker: n)
     case ("POST", "voices") where async && rest.count == 3 && ["name", "not", "merge"].contains(rest[2]):
       let v = rest[1], name = body["name"].string
-      let change: DemoTask.Change = rest[2] == "name" ? .name(v, name) : rest[2] == "not" ? (v.hasPrefix("v_anon") ? .none : .not(v)) : .none
-      return begin(kind: rest[2], voice: v, name: rest[2] == "name" ? name : nil, change: change,
+      // A voice told it is not someone (Not Them, Not the Same As…) keeps its own name, as Meeting Sync's does.
+      let change: DemoTask.Change = rest[2] == "name" ? .name(v, name) : .none
+      // A merge ends as the voice joined into (Meeting Sync's task follows it there).
+      let subject = rest[2] == "merge" ? body["into"].str ?? v : v
+      return begin(kind: rest[2], voice: subject, name: rest[2] == "name" ? name : nil, change: change,
                    asked: ["action": rest[2], "recording": NSNull(), "speaker": NSNull(), "voice": v,
                            "person": DemoSections.orNull(body["person_id"].str ?? body["person"].str ?? body["into"].str),
                            "name": DemoSections.orNull(rest[2] == "name" ? name : nil)],
                    speaker: nil)
+    // Backs the screen feature people.voices.sample_not.
+    case ("POST", "voices") where rest.count == 5 && rest[2] == "samples" && rest[4] == "not":
+      let v = rest[1], source = rest[3]
+      guard samples(v).contains(where: { $0["source"] as? String == source }) else { throw GatewayError(status: 404, message: "unknown voice or sample") }
+      droppedSamples.insert(source)
+      return begin(kind: "not", voice: v, name: nil, change: .none,
+                   asked: ["action": "not", "recording": NSNull(), "speaker": NSNull(), "voice": v, "person": v, "name": NSNull()], speaker: nil)
+    // Backs the screen feature people.voices.sample_split, people.voices.sample_move.
+    case ("POST", "voices") where rest.count == 2 && rest[1] == "split":
+      let source = body["source"].string
+      guard let from = DemoSections.voiceIds.first(where: { v in samples(v).contains { $0["source"] as? String == source } }) else {
+        throw GatewayError(status: 404, message: "unknown sample")
+      }
+      droppedSamples.insert(source)
+      splitCount += 1
+      return begin(kind: "split", voice: "v_split\(splitCount)", name: nil, change: .none,
+                   asked: ["action": "split", "recording": NSNull(), "speaker": NSNull(), "voice": from, "person": NSNull(), "name": NSNull()], speaker: nil)
     case ("POST", "recordings") where rest.count == 4 && rest[2] == "speakers" && rest[3] == "match":
       // Meeting Sync's guesses from the transcript for the unnamed speakers that had none (the demo's Voice 9).
       guard let r = recs.first(where: { $0.id == rest[1] }), r.status == "done" else { throw GatewayError(status: 404, message: "not found") }
@@ -719,7 +775,9 @@ public actor DemoSections {
     case ("GET", "voices"):
       if rest.count == 1 { return ["voices": voiceList.filter { $0["name"] != nil }] }
       if rest[1] == "unknown" { return ["voices": voiceList.filter { $0["name"] == nil }] }
-      guard let v = voiceList.first(where: { $0["id"] as? String == rest[1] }) else { throw GatewayError(status: 404, message: "not found") }
+      guard var v = voiceList.first(where: { $0["id"] as? String == rest[1] }) else { throw GatewayError(status: 404, message: "not found") }
+      v["samples"] = samples(rest[1])
+      v["similar"] = similar(rest[1])
       return v
     case ("POST", "voices") where rest.count == 3:
       if rest[2] == "name" { named[rest[1]] = body["name"].string; unnamed.remove(rest[1]) }
@@ -862,6 +920,11 @@ extension DemoBackend {
     if parts.count == 4, parts[1] == "voices", parts[3] == "sample" {
       let id = "voice-" + String(parts[2])
       return await Task.detached { DemoSections.audio(id, seconds: 6).map { AudioSource(url: $0) } }.value
+    }
+    // One speaker's clips in one meeting (a sample on a person's page): a few seconds of the tone.
+    if parts.count == 6, parts[1] == "recordings", parts[3] == "speakers", parts[5] == "sample" {
+      let id = "speaker-\(parts[2])-\(parts[4])"
+      return await Task.detached { DemoSections.audio(id, seconds: 4).map { AudioSource(url: $0) } }.value
     }
     guard parts.count >= 3, let seconds = await sections.duration(String(parts[2])) else { return nil }
     let id = String(parts[2])
