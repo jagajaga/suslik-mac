@@ -123,8 +123,10 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
 
   /// The guard's one assertion: no problem.
   static func check(_ found: [String]) {
-    #expect(found.isEmpty, "\(found.joined(separator: "\n"))")
+    #expect(verdict(found) == nil, "\(verdict(found) ?? "")")
   }
+  /// What the guard says: nil when nothing is wrong, else every problem, one a line.
+  static func verdict(_ found: [String]) -> String? { found.isEmpty ? nil : found.joined(separator: "\n") }
 
   // MARK: the check itself, on fixtures
 
@@ -173,8 +175,9 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
   }
 
   @Test func theCheckFailsOnAProblem() {
-    withKnownIssue("a problem must fail the guard") { Self.check(["label.new is not in the vendored words.json yet"]) }
-    Self.check([])
+    // (not withKnownIssue: CI's test count reads only the runs that end ✔ or ✘)
+    #expect(Self.verdict(["label.new is not in the vendored words.json yet", "b"]) == "label.new is not in the vendored words.json yet\nb")
+    #expect(Self.verdict([]) == nil)
   }
 
   @Test func aCleanSetSaysNothing() {
