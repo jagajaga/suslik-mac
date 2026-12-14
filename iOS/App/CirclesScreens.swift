@@ -76,6 +76,8 @@ struct PeersScreen: View {
     ScrollView {
       PeersPlace(model: model, route: route, open: open, back: back).padding(16)
     }
+    // the captures' "<screen>-end": scrolled to its end
+    .defaultScrollAnchor(PhoneLaunch.current.scrollEnd ? .bottom : nil)
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle(PeersPlace.title(route, model))
     .navigationBarTitleDisplayMode(.inline)

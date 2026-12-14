@@ -83,6 +83,20 @@ struct DemoPeers: Sendable {
     ]
   }
 
+  /// The captures' other cards that ask him to act (feature: peers.rejoin): Marco's Suslik restored and asking to
+  /// rejoin, this Suslik restored, and the link with Dana's paused; beside the newcomer's, so their words are seen at a
+  /// card's narrow width.
+  mutating func addRejoinCards(nowS: Int64) {
+    let marco = peers[1], dana = peers[0]
+    cards += [
+      ["id": .text("rejoin-\(marco.fp)"), "kind": "rejoin", "group": .text(Bytes.b64u(marco.group)), "peer": .text(marco.fp),
+       "at": .int(nowS - 1_800)],
+      ["id": "restored-demo", "kind": "restored", "group": .text(Bytes.b64u(dana.group)), "at": .int(nowS - 3_600)],
+      ["id": .text("quarantined-\(dana.fp)"), "kind": "quarantined", "group": .text(Bytes.b64u(dana.group)), "peer": .text(dana.fp),
+       "at": .int(nowS - 7_200)],
+    ]
+  }
+
   /// The chain records the demo owner signed for these Susliks: his root pinned, and the two bound to people.
   func leaves(_ change: (String, String, String, Value) -> Value) -> [Value] {
     var out = [change("askers", "root.pin", fp, [:])]
@@ -92,6 +106,11 @@ struct DemoPeers: Sendable {
     }
     return out
   }
+}
+
+extension DemoBackend {
+  /// Captures: the cards that ask the owner to act besides the newcomer's (rejoin, restored, quarantined).
+  public func demoRejoinCards() { account.circles.peerState.addRejoinCards(nowS: Int64(Date().timeIntervalSince1970)) }
 }
 
 extension DemoCircles {

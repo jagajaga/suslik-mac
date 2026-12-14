@@ -116,8 +116,9 @@ struct PhoneRoot: View {
     if screen == "memory-details" { path.append(MemoryRoute.details) }
     if screen.hasPrefix("memory-review-") { path.append(MemoryRoute.review(String(screen.dropFirst("memory-review-".count)))) }
     // The captures' Connected Susliks (feature: peers.pair, peers.verify): "peers" the list, "peers-dana" a verified
-    // Suslik's page, "peers-marco" an unverified one's; "asked-by-me" Asks ▸ Asked by Me (feature: asks.outgoing).
-    if screen == "peers" { path.append(PeersRoute.home) }
+    // Suslik's page, "peers-marco" an unverified one's, "peers-cards" the list with every card that asks him to act
+    // (feature: peers.rejoin); "asked-by-me" Asks ▸ Asked by Me (feature: asks.outgoing).
+    if screen == "peers" || screen == "peers-cards" { path.append(PeersRoute.home) }
     if screen == "peers-dana" { path.append(PeersRoute.home); path.append(PeersRoute.peer(DemoPeersShown.dana)) }
     if screen == "peers-marco" { path.append(PeersRoute.home); path.append(PeersRoute.peer(DemoPeersShown.marco)) }
     if screen == "asked-by-me" { path.append(AskedByMeRoute.list) }
@@ -523,7 +524,11 @@ struct PhoneMenu: View {
       // whether the server has circles (Asks in the menu, Settings ▸ Circles), and Asks' count
       .task(id: store.session.token) {
         await store.circles.loadState()
+        // the captures' "peers-cards": every card that asks him to act, and the revocation kept (its line at the end)
+        let cards = PhoneLaunch.current.screen == "peers-cards"
+        if cards { await (store.backend as? DemoBackend)?.demoRejoinCards() }
         if store.circles.available == true { await store.circles.loadAsks(); await store.peers.probe() }
+        if cards, store.peers.available == true { await store.peers.keepRevocation(); await store.peers.load() }
       }
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }

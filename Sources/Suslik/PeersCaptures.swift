@@ -6,7 +6,7 @@ import SuslikUI
 // feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.revoke
 extension Screenshots {
   /// `--captures peers`, after the main window's pages: Settings ▸ Connected Susliks at the Settings window's size (the
-  /// list before and after this Mac keeps the revocation), and each sheet in a window of its own, in the run's look.
+  /// list before and after this Mac keeps the revocation, then with every card that asks him to act), and each sheet in a window of its own, in the run's look.
   /// Every name and host is the demo's invented one.
   static func capturePeers(model: AppModel, into dir: String, look: String, appearance: NSAppearance?) async {
     guard let store = model.store else { log("peers: no store"); return }
@@ -38,6 +38,11 @@ extension Screenshots {
     await peers.keepRevocation()
     log("peers: revocation kept=\(peers.revocationKept)")
     await page("72-settings-peers-kept", sizes: sizes, PeersSettingsTab(store: store))
+    // the cards that ask him to act, at the Settings window's width and at a card's narrowest (the main window's
+    // detail at 900 points), where a word left alone on a line shows
+    await (store.backend as? DemoBackend)?.demoRejoinCards()
+    await peers.load()
+    await page("77-peers-cards", sizes: sizes + [CGSize(width: 420, height: 900)], PeersSettingsTab(store: store))
     // Each sheet as a sheet looks: no title bar over it.
     for (name, view) in PeersSheetCaptures.all(peers) {
       let win = NSWindow(contentRect: NSRect(x: 220, y: 160, width: 460, height: 300), styleMask: [.titled, .fullSizeContentView],
