@@ -241,6 +241,8 @@ public final class CirclesModel {
   // MARK: names (verified, or "Unverified")
 
   public func personName(_ id: String) -> String { ledger.personName(id) ?? local("card.unverified_name") }
+  /// The line under a waiting card: why it is ready or not, in the app-local words for its ready code (§15.2).
+  public func readyLine(_ c: AskCard) -> String { local.ready(c.readyCode, person: personName(c.person)) }
   public func circleName(_ id: String?) -> String? { id.map { ledger.circleName($0) ?? local("card.unverified_name") } }
 
   // MARK: what the screens draw

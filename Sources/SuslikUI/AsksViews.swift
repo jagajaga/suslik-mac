@@ -357,7 +357,7 @@ struct AskCardView: View {
     } else if card.state == "changed" {
       Label { Text(model.word("askChanged")) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }.font(.callout).foregroundStyle(MemoryRow.amber)
     } else {
-      Label { Text(w.ready(card.readyCode, person: person)).fixedSize(horizontal: false, vertical: true) } icon: {
+      Label { Text(model.readyLine(card)).fixedSize(horizontal: false, vertical: true) } icon: {
         Image(systemName: card.ready ? "checkmark.seal" : "hand.raised")
       }
       .font(.callout.weight(.medium)).foregroundStyle(card.ready ? MemoryRow.green : SecretsBadge.quietText)

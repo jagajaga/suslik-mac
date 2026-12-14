@@ -57,7 +57,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let m = await circlesModel()
     #expect(m.available == true)
     #expect(m.ledger.failure == nil)
-    #expect(m.cards.count == 4)
+    #expect(m.cards.count == 5)
     #expect(m.cards.filter { !$0.verified }.isEmpty, "\(m.cards.map(\.check))")
     #expect(m.personName("pe_DANAAAAA") == "Dana Whitfield")
     #expect(m.circleName("tc_WORKAAAA") == "Work")
@@ -68,6 +68,32 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.cards.first { $0.parts.first?.intent == "other" }?.readyCode == "no_draft")
     #expect(m.canApprove)
     #expect(m.banner == nil)
+  }
+
+  /// A card desk-core holds for want of a first-answer proof (no_approval) is held here too, under its own line: the
+  /// app can't see the proof, so it takes the reason as given; it only ever holds a card back.
+  @Test func aCardWithNoApprovalIsHeldUnderItsOwnLine() async throws {
+    let m = await circlesModel()
+    let sam = try #require(m.cards.first { $0.person == "pe_SAMOAAAA" })
+    #expect(sam.verified && sam.hasAllDrafts && sam.deviceConfirmed && sam.answeredBefore && sam.flagVerifiedClear, "ready but for the proof")
+    #expect(sam.readyCode == "no_approval" && !sam.ready)
+    #expect(!m.readyCards.contains { $0.person == "pe_SAMOAAAA" })
+    let line = m.readyLine(sam)
+    #expect(line == m.local("ready.no_approval", ["person": "Sam Okafor"]) && line.contains("Sam Okafor"))
+    #expect(line != m.local("reason.other", ["person": "Sam Okafor"]))
+  }
+
+  /// desk-core's reasons, in its order (§8.4): its holds before anything, no_approval only over what the app found
+  /// ready, and none of them ever readies a card.
+  @Test func theServersReasonsOnlyHoldACardBack() {
+    for own in ["ready", "no_draft", "first_ask", "blocking", "owner_only"] {
+      for hold in ["hold", "over_budget", "suspended"] { #expect(AskCard.held(own, by: hold) == hold) }
+      #expect(AskCard.held(own, by: "ready") == own)
+      #expect(AskCard.held(own, by: "made_up") == own)
+      #expect(AskCard.held(own, by: nil) == own)
+    }
+    for own in ["ready", "today", "quote"] { #expect(AskCard.held(own, by: "no_approval") == "no_approval") }
+    for own in ["no_draft", "unconfirmed", "first_ask", "blocking", "owner_only"] { #expect(AskCard.held(own, by: "no_approval") == own) }
   }
 
   /// A gateway that rewords a card (its body) cannot pass it off: the card fails, offers nothing, and is never ready.
@@ -243,10 +269,10 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     await m.loadAskers()
     await m.reinviteAll()
     let s = try Envelope.Signed(wire: try #require(server.body("api/v1/askers/reinvite-all")))
-    #expect(s.leaves.count == 3)
-    #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA"])
+    #expect(s.leaves.count == 4)
+    #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA", "pe_SAMOAAAA"])
     #expect(s.leaves.allSatisfy { $0.leaf["obj"]?.string == $0.leaf["body"]?["asker"]?.string })
-    #expect(m.invites.count == 3)
+    #expect(m.invites.count == 4)
     // the token is in the link and nowhere in what was sent
     let sent = String(decoding: try #require(server.bodyData("api/v1/askers/reinvite-all")), as: UTF8.self)
     for link in m.invites.values {

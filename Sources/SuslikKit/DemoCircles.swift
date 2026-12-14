@@ -47,7 +47,7 @@ struct DemoCircles: Sendable {
     genesis = try! DCBOR.encode(g)
     // the owner's records, signed by the demo device
     people = [("pe_DANAAAAA", "Dana Whitfield", "as_DANAAAAA", true), ("pe_MARCOAAA", "Marco Rossi", "as_MARCOAAA", true),
-              ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
+              ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false), ("pe_SAMOAAAA", "Sam Okafor", "as_SAMOAAAA", true)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
     var leaves: [Value] = [change("release", "owner.name", "owner.name", ["name": "Alex", "lang": "en"])]
     let deviceName = row("Alex's MacBook Air")
     leaves.append(change("changes", "approver.name", "approver:\(device.keyID)", ["key": .text(device.keyID), "name_sha": .text(deviceName)]))
@@ -62,7 +62,7 @@ struct DemoCircles: Sendable {
                                                                           "intents": ["availability": "free_busy_day", "meeting_request": "free_busy_day"],
                                                                           "trip_lead_days": 3, "quotes_auto": false]))
     leaves.append(change("release", "circle.members", "members:tc_CLOSEAAA", ["circle": "tc_CLOSEAAA", "people": ["pe_DANAAAAA", "pe_PRIYAAAA"]]))
-    leaves.append(change("release", "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA"]]))
+    leaves.append(change("release", "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA", "pe_SAMOAAAA"]]))
     for p in people {
       leaves.append(change("changes", "person.name", "person:\(p.id)", ["person": .text(p.id), "name_sha": .text(row(p.name))]))
       leaves.append(change("askers", "asker.invite", p.asker, ["asker": .text(p.asker), "person": .text(p.id),
@@ -151,6 +151,9 @@ struct DemoCircles: Sendable {
       var person: Int; var text: String; var parts: [(String, String?, String?, String, Bool, String?)]; var body: String?; var preview: String?
       var receipt: Bool; var flag: Bool?; var risk: [(String, [String], Bool)]; var minutesAgo: Int64; var widen: Value? = nil
       var refusal = true
+      /// desk-core's ready_reason when it holds a card the app would call ready (no first-answer proof yet), and
+      /// whether the card shows the person's previous answer.
+      var reason: String? = nil; var previous = true
     }
     // Every body is one desk-core renders (frontdesk/vectors/render.json, Self.rendered), over the same parts and days:
     // DemoCirclesTests compares.
@@ -170,6 +173,11 @@ struct DemoCircles: Sendable {
            widen: ["person": "pe_PRIYAAAA", "intent": "recommendation", "contour": .null, "precision": "quotable", "was": "none", "once_ok": true]),
       Spec(person: 0, text: "Can Alex help me move a sofa on Saturday morning?",
            parts: [("other", nil, nil, "none", false, "other")], body: nil, preview: nil, receipt: true, flag: nil, risk: [], minutesAgo: 20),
+      // answered before, but only ever in Alex's own words: no automatic answer until one standard answer is sent
+      Spec(person: 3, text: "Is Alex around the week of 11 January? Planning the team offsite.",
+           parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
+           body: Self.rendered["availability by day"], preview: Self.rendered["availability by day"], receipt: true, flag: false,
+           risk: [], minutesAgo: 10, reason: "no_approval", previous: false),
     ]
     cards = specs.enumerated().map { i, s in
       let p = people[s.person]
@@ -186,7 +194,7 @@ struct DemoCircles: Sendable {
                                                                      "heads": .object(heads.mapValues { .text($0) }), "not_after": .int(ms + 7_200_000)]) } ?? .null
       let card: Value = [
         "v": 1, "k": "card", "id": .text("cd_DEMO\(i)AAAAAAAAAAA"), "ask": .text(askID), "channel": "link", "asker": .text(p.asker), "person": .text(p.id),
-        "circle": .text(s.person == 1 ? "tc_WORKAAAA" : "tc_CLOSEAAA"),
+        "circle": .text([1, 3].contains(s.person) ? "tc_WORKAAAA" : "tc_CLOSEAAA"),
         "question": ["ask": ask, "ask_sha256": .text(askSHA), "assertion": assertion(p, ask: ask, at: at)],
         "parse": parse,
         "parts": .array(s.parts.enumerated().map { n, x in
@@ -196,20 +204,20 @@ struct DemoCircles: Sendable {
         "body": s.body.map { ["kind": "template", "text": .text($0), "lang": "en", "preview": .text(s.preview!), "preview_lang": "en"] } ?? .null,
         "flag": flag, "device": .text(p.confirmed ? "confirmed" : "pending"), "first": .bool(!s.receipt), "widen": s.widen ?? .null,
         "risk": .array(s.risk.map { ["code": .text($0.0), "dates": .array($0.1.map { .text($0) }), "blocking": .bool($0.2)] }),
-        "ready": .bool(s.body != nil), "ready_reason": .text(s.body != nil ? "ready" : "no_draft"), "state": "open",
+        "ready": .bool(s.body != nil && s.reason == nil), "ready_reason": .text(s.reason ?? (s.body != nil ? "ready" : "no_draft")), "state": "open",
         "received_at": .int(at), "expires_at": .int(at + 7 * 86_400_000), "heads": .object(heads.mapValues { .text($0) }), "export_seq": 1,
       ]
       let receipt: Value = s.receipt ? signed("desk-gate", "receipt", ["v": 1, "k": "receipt", "ask": "ak_EARLIERAAAAAAAAA", "person": .text(p.id),
                                                                          "asker": .text(p.asker), "released_days": 2, "at": .int(ms - 9 * 86_400_000)]) : .null
       return [
         "card": signed("desk-core", "card", card), "card_sha256": .text(try! Bytes.dhash(card)), "check": .null,
-        "previous": s.receipt ? ["ask": "ak_EARLIERAAAAAAAAA",
+        "previous": s.receipt && s.previous ? ["ask": "ak_EARLIERAAAAAAAAA",
                                  "question": .text(s.person == 0 ? "Will Alex be away on 18 or 19 January?" : "Will Alex be travelling the week of 11 January?"),
                                  "body": .text(Self.rendered[s.person == 0 ? "whereabouts, no trips" : "whereabouts by country"]!),
                                  "at": .int(ms - 9 * 86_400_000)] : .null,
         "receipt": receipt, "learned": i == 0 ? ["prefill": true, "ticked": true, "from": ["ak_EARLIERAAAAAAAAA"], "suggest_widen": .null,
                                                  "line": .text(Self.word("learned.line", n: 3, ["person": p.name]))] : .null,
-        "names": ["person": .text(p.name), "circle": .text(s.person == 1 ? "Work" : "Close friends")], "decided": .null,
+        "names": ["person": .text(p.name), "circle": .text([1, 3].contains(s.person) ? "Work" : "Close friends")], "decided": .null,
         "refusal": ["text": "Alex can't answer this one.", "preview": "Alex can't answer this one."],
         "partial": .null,
       ]
