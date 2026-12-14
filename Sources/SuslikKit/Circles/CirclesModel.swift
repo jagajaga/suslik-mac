@@ -157,6 +157,17 @@ public final class CirclesModel {
     }
   }
 
+  /// How an approving device's row is marked, as Android marks it: "suspended" (red) while a recovery removes it,
+  /// "provisional" (amber) until its provisional_until, nil when it approves normally.
+  public func approverMark(_ key: String) -> String? {
+    guard let s = approverStanding(key) else { return nil }
+    switch s.state {
+    case "suspended": return s.state
+    case "provisional": return (s.until ?? .max) > now() ? s.state : nil
+    default: return nil
+    }
+  }
+
   /// The approving-devices row's second line for a provisional or suspended device, with until when; nil otherwise.
   public func approverLine(_ key: String) -> String? {
     guard let s = approverStanding(key), ["provisional", "suspended"].contains(s.state), let until = s.until else { return nil }

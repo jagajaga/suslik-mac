@@ -141,7 +141,10 @@ public struct CirclesPlace: View {
       let ap = st!.approvers[a.id]!
       let mine = a.id == model.device.keyID
       HStack {
-        MemoryRow(symbol: ap.kind == "recovery" ? "key" : mine ? "checkmark.shield" : "iphone.and.arrow.forward", tint: ap.kind == "recovery" ? MemoryRow.amber : MemoryRow.green,
+        // suspended red, provisional amber until its date (the answer's state), as on Android
+        let mark = model.approverMark(a.id)
+        MemoryRow(symbol: ap.kind == "recovery" ? "key" : mine ? "checkmark.shield" : "iphone.and.arrow.forward",
+                  tint: mark == "suspended" ? MemoryRow.red : mark == "provisional" || ap.kind == "recovery" ? MemoryRow.amber : MemoryRow.green,
                   title: ap.kind == "recovery" ? model.word("recoveryCode")
                     : model.ledger.approverName(a.id) ?? (mine ? ApproverDevice.localName : model.local("card.unverified_name")),
                   detail: model.approverLine(a.id), probe: "approver row")

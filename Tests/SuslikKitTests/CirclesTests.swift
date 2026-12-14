@@ -260,6 +260,31 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.approverLine(key) == nil && m.banner == nil)
   }
 
+  /// A device's row is marked as Android marks it: amber while it is provisional, until its provisional_until, red
+  /// while suspended, unmarked otherwise; the row's tint reads that mark.
+  @Test func aProvisionalRowIsAmberUntilItsDateAndASuspendedOneRed() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let key = try #require(m.device.keyID)
+    await server.demo.setApprovers([["key": .text(key), "state": "provisional", "provisional_until": .int(1_800_100_000_000)]])
+    await m.loadSettings()
+    let clock = m.now
+    m.now = { 1_800_000_000_000 }
+    #expect(m.approverMark(key) == "provisional")
+    m.now = { 1_800_100_000_001 }
+    #expect(m.approverMark(key) == nil, "amber only until provisional_until")
+    m.now = clock
+    await server.demo.setApprovers([["key": .text(key), "state": "suspended"]], revocations: [["key": .text(key), "effective_at": .int(1_800_200_000_000)]])
+    await m.loadSettings()
+    #expect(m.approverMark(key) == "suspended" && !m.canApprove)
+    await server.demo.setApprovers([["key": .text(key), "state": "active"]])
+    await m.loadSettings()
+    #expect(m.approverMark(key) == nil)
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
+    #expect(views.contains(#"tint: mark == "suspended" ? MemoryRow.red : mark == "provisional""#), "the row's tint reads the mark")
+  }
+
   /// Only the digest question kinds a server builds show: a signed, sealed trip, new-event or unknown-kind question
   /// from the day signer opens, and still shows nothing (no card, no Yes/No to tap).
   @Test func onlyTheKindsAServerBuildsShow() async throws {
