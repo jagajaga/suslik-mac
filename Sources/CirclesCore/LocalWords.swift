@@ -1,0 +1,47 @@
+import Foundation
+
+/// The app-local words (spec §15.2): the only words the apps keep themselves, for codes the server sends (intent and
+/// precision ids, reason, ready and risk codes, component names) and for the few lines no server may write (the
+/// approver-state banner, "this card failed verification", the trust-on-first-use warning, the head-behind alarm).
+/// From frontdesk/vectors/words.json, shared byte for byte with Android and the server.
+public struct LocalWords: Sendable {
+  public let lang: String
+  let table: [String: String]
+  let fallback: [String: String]
+
+  static let all: [String: [String: String]] = {
+    guard let v = try? Value.parse(json: LocalWordsData.json), let langs = v["langs"]?.object else { return [:] }
+    return langs.compactMapValues { $0.object?.compactMapValues(\.string) }
+  }()
+
+  public static var languages: [String] { all.keys.sorted() }
+
+  /// The words in [lang] (the device's language, when the file has it), English otherwise.
+  public init(lang: String = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en") {
+    self.lang = Self.all[lang] != nil ? lang : "en"
+    table = Self.all[self.lang] ?? [:]
+    fallback = Self.all["en"] ?? [:]
+  }
+
+  public func has(_ key: String) -> Bool { table[key] != nil || fallback[key] != nil }
+
+  /// The words for [key], placeholders filled from [args] ({person}, {n}, {from}…); "" for a key the file lacks.
+  public func callAsFunction(_ key: String, _ args: [String: String] = [:]) -> String {
+    var s = table[key] ?? fallback[key] ?? ""
+    for (k, v) in args { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
+    return s
+  }
+
+  public func intent(_ id: String) -> String { has("intent.\(id)") ? self("intent.\(id)") : self("intent.other") }
+  public func precision(_ id: String) -> String { has("precision.\(id)") ? self("precision.\(id)") : id }
+  /// A reason code with no entry shows reason.other.
+  public func reason(_ code: String, person: String) -> String {
+    self(has("reason.\(code)") ? "reason.\(code)" : "reason.other", ["person": person])
+  }
+  public func ready(_ code: String, person: String) -> String {
+    has("ready.\(code)") ? self("ready.\(code)", ["person": person]) : self("reason.other", ["person": person])
+  }
+  /// A risk code with no entry shows no line (nil).
+  public func risk(_ code: String, _ args: [String: String]) -> String? { has("risk.\(code)") ? self("risk.\(code)", args) : nil }
+  public func component(_ name: String) -> String { has("component.\(name)") ? self("component.\(name)") : name }
+}

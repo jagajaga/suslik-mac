@@ -1,0 +1,439 @@
+import CirclesCore
+import Foundation
+import Observation
+
+/// Circles for one account (Mac and iPhone alike): Asks with its digest and verified cards, the trust circles and
+/// their policies, the people who can ask, Settings ▸ Circles, the approving devices and the recovery code
+/// (docs/API.md "Circles: asks, approval, circles, askers"). Reads come from what this device kept first, then the
+/// server; every signed change is signed here, at his tap, from what this device verified and showed, and queued with
+/// its Idempotency-Key when the server is away. Names and policies on screen come from the chains this device replayed
+/// (CirclesLedger), never from an answer.
+@MainActor @Observable
+public final class CirclesModel {
+  public struct Notice: Equatable, Sendable {
+    public var text: String
+    public var bad: Bool
+    public var id = UUID()
+    public init(text: String, bad: Bool) { self.text = text; self.bad = bad }
+  }
+
+  @ObservationIgnored public let backend: SectionsBackend
+  @ObservationIgnored public let device: ApproverDevice
+  public let local: LocalWords
+  public let queue: SignedQueue
+  @ObservationIgnored let files: URL?
+  /// Whether the server has circles: nil until it answers, false on 404 / 403 / 501 (no Asks section, no settings).
+  public private(set) var available: Bool?
+  public internal(set) var state: Value?
+  public internal(set) var ledger = CirclesLedger()
+  public private(set) var cards: [AskCard] = []
+  public private(set) var asksAnswer: Value?
+  public private(set) var digest: Value?
+  public private(set) var circlesAnswer: Value?
+  public private(set) var askersAnswer: Value?
+  public private(set) var settingsAnswer: Value?
+  public private(set) var approversAnswer: Value?
+  public internal(set) var notice: Notice?
+  /// Every answer's words, the newest over older ones (so `needsServer` is known offline).
+  public private(set) var words: [String: String] = [:]
+  /// Asks this device decided whose decision has not reached the server yet ("Will send when you are online").
+  public private(set) var decidedHere: Set<String> = []
+  /// Readers whose signed mark stays behind the heads of his last change: "your change has not reached {component}".
+  public private(set) var notReached: [String] = []
+  /// Invite links made on this device, by asker id: "Send again" shows the same link while the invite is unused (the
+  /// token is never sent anywhere, so only this device can show it again).
+  public internal(set) var invites: [String: URL] = [:]
+  /// The newest digest-question sequence taken from each signer: an older one is refused (a replayed question).
+  @ObservationIgnored var digestSeqs: [String: Int64] = [:]
+  /// The one-time secret of "Approve on this device" while it waits for the enrolled device.
+  @ObservationIgnored var pendingSecret: Data?
+  public let asksFresh = Freshness()
+  public let circlesFresh = Freshness()
+  public let askersFresh = Freshness()
+  public let settingsFresh = Freshness()
+  /// The device's day (YYYY-MM-DD) for "about today": injectable for tests and pictures.
+  @ObservationIgnored public var today: () -> String = {
+    let f = DateFormatter()
+    f.calendar = Calendar(identifier: .gregorian)
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.string(from: Date())
+  }
+  @ObservationIgnored public var now: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+  /// Narrowings posted straight to desk-gate (`https://<asker host>/v1/narrow`), around the gateway and desk-core.
+  @ObservationIgnored public var direct: (@Sendable (String, Data) async -> Void)?
+
+  public init(backend: SectionsBackend, device: ApproverDevice, files: URL? = nil, local: LocalWords = LocalWords()) {
+    self.backend = backend
+    self.device = device
+    self.files = files
+    self.local = local
+    queue = SignedQueue(url: files?.appendingPathComponent("circles-queue.json"))
+    for f in [asksFresh, circlesFresh, askersFresh, settingsFresh] { f.keeps = backend.keepsAnswers }
+    if let files { ledger = CirclesLedger.load(from: files.appendingPathComponent("circles-ledger.json"), pinned: device.pinnedFingerprint) }
+    decidedHere = Set(queue.pending.filter { $0.kind == .decide }.map(\.target))
+    queue.onOutcome = { [weak self] w, o in self?.took(w, o) }
+  }
+
+  public func word(_ k: String) -> String { words[k] ?? "" }
+  public func has(_ k: String) -> Bool { words[k] != nil }
+  public var needsServer: String { word("needsServer") }
+  public func dismissNotice() { notice = nil }
+
+  func learn(_ v: Value?) {
+    for (k, x) in v?["words"]?.object ?? [:] { if let s = x.string { words[k] = s } }
+  }
+
+  // MARK: the approver state (app-local banner)
+
+  /// The banner key of this device's approver state, worked out from the verified chains (the server's `approver` is a
+  /// hint only): nil when it approves normally.
+  public var banner: String? {
+    guard state?["genesis"]?.string == "done" else { return state == nil ? nil : "banner.no_genesis" }
+    guard let st = ledger.state else { return nil }
+    if st.rotations.contains(where: { !$0.cancelled && !$0.settled && $0.effectiveMs > now() }) { return "banner.rotation_pending" }
+    guard let key = device.keyID, let a = st.approvers[key] else { return "banner.not_approver" }
+    if a.revokedAt != nil { return "banner.revoked" }
+    switch state?["approver"]?.string {
+    case "provisional": return "banner.provisional"
+    case "suspended": return "banner.suspended"
+    case "pending_revocation": return "banner.pending_revocation"
+    default: return nil
+    }
+  }
+
+  /// Whether this device may sign: an approver key the chains hold and have not revoked.
+  public var canApprove: Bool {
+    guard let key = device.keyID, let st = ledger.state else { return false }
+    return st.keyValid(key)
+  }
+
+  public var headsBehind: Bool { ledger.alarm != .ok }
+
+  // MARK: reading
+
+  /// Whether the server has circles, and where the genesis stands.
+  public func loadState() async {
+    do {
+      let v = try await get("api/v1/circles/state")
+      state = v
+      available = true
+      learn(v)
+    } catch let g as GatewayError where [403, 404, 501].contains(g.status) {
+      available = false
+    } catch {}
+  }
+
+  /// The chains, from what this device holds on: replayed, checked against what it saw, kept.
+  public func loadLogs() async {
+    guard let v = try? await get("api/v1/logs", ["since": ledger.since]) else { return }
+    ledger.take(v, pinned: device.pinnedFingerprint, now: now())
+    if let files { ledger.save(to: files.appendingPathComponent("circles-ledger.json")) }
+    learn(v)
+    marks(v["marks"])
+  }
+
+  /// Asks: the digest and the cards, each card checked here.
+  public func loadAsks() async {
+    await loadLogs()
+    if askersAnswer == nil { await loadAskers() }
+    await asksFresh.load({ [backend] in
+      let a = try Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks", query: [URLQueryItem(name: "state", value: "open")], body: nil))
+      let d = try? Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks/digest", query: [], body: nil))
+      return (a, d)
+    }) { [weak self] (a: Value, d: Value?) in
+      guard let self else { return }
+      self.asksAnswer = a
+      self.digest = d
+      self.learn(a)
+      self.learn(d)
+      self.recheck()
+    }
+  }
+
+  /// The cards checked again against the newest chains.
+  func recheck() {
+    let ctx = AskCard.Context(ledger: ledger, credPubs: credPubs, host: askerHost, today: today(), now: now())
+    cards = (asksAnswer?["cards"]?.array ?? []).map { AskCard(item: $0, context: ctx) }
+  }
+
+  public var askerHost: String? { state?["asker_host"]?.string ?? askersAnswer?["host"]?.string }
+
+  /// cred_sha256 -> cred_pub from the askers answer, kept only where the hash matches.
+  var credPubs: [String: String] {
+    var out: [String: String] = [:]
+    for p in askersAnswer?["people"]?.array ?? [] {
+      for d in p["devices"]?.array ?? [] {
+        if let h = d["cred_sha256"]?.string, let pub = d["cred_pub"]?.string, (try? Asker.credentialHash(pub)) == h { out[h] = pub }
+      }
+    }
+    return out
+  }
+
+  public func loadCircles() async {
+    await loadLogs()
+    await circlesFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/trust-circles", query: [], body: nil)) }) {
+      [weak self] v in
+      self?.circlesAnswer = v
+      self?.learn(v)
+    }
+  }
+
+  public func loadAskers() async {
+    await askersFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/askers", query: [], body: nil)) }) {
+      [weak self] v in
+      self?.askersAnswer = v
+      self?.learn(v)
+      self?.recheck()
+    }
+  }
+
+  public func loadSettings() async {
+    await settingsFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/circles-settings", query: [], body: nil)) }) {
+      [weak self] v in
+      self?.settingsAnswer = v
+      self?.learn(v)
+    }
+    if let v = try? await get("api/v1/approvers") {
+      approversAnswer = v
+      learn(v)
+    }
+  }
+
+  func get(_ path: String, _ q: [String: String] = [:]) async throws -> Value {
+    try Value.parse(json: try await backend.sectionsData("GET", path, query: q.map { URLQueryItem(name: $0.key, value: $0.value) }, body: nil))
+  }
+
+  // MARK: names (verified, or "Unverified")
+
+  public func personName(_ id: String) -> String { ledger.personName(id) ?? local("card.unverified_name") }
+  public func circleName(_ id: String?) -> String? { id.map { ledger.circleName($0) ?? local("card.unverified_name") } }
+
+  // MARK: what the screens draw
+
+  /// Cards still open, with the ones decided here (and not yet acknowledged) taken out of the list.
+  public var openCards: [AskCard] { cards.filter { $0.state == "open" || $0.state == "changed" } }
+  public var readyCards: [AskCard] { openCards.filter { $0.ready && !decidedHere.contains($0.ask) && $0.decided == nil } }
+
+  /// The person's cards, grouped in the order they first asked.
+  public var batches: [(person: String, cards: [AskCard])] {
+    var order: [String] = []
+    var by: [String: [AskCard]] = [:]
+    for c in openCards {
+      if by[c.person] == nil { order.append(c.person) }
+      by[c.person, default: []].append(c)
+    }
+    return order.map { ($0, by[$0]!) }
+  }
+
+  // MARK: signing
+
+  /// The counter floor the chains hold for this key.
+  var counterFloor: Int64 {
+    max(approversAnswer?["counters"]?[device.keyID ?? ""]?.int ?? 0, ledger.state?.lastCounter(key: device.keyID ?? "") ?? 0)
+  }
+
+  /// One envelope over [leaves], signed with one confirmation.
+  func sign(op: String, leaves: [Value], reason: String, signer: ApproverSigner? = nil) async throws -> (Envelope.Signed, ApproverSigner) {
+    let s = try signer ?? device.signer(reason: reason)
+    let env = Envelope.make(op: op, key: s.keyID, ctr: device.nextCounter(floor: counterFloor), heads: ledger.heads, ts: now())
+    return (try await Envelope.sign(env: env, leaves: leaves, signer: s), s)
+  }
+
+  /// Signs [leaves] under [op], sends them to [path] (queued when the server is away), then, online, posts
+  /// `heads.min` on the direct path under the same confirmation. → the server's answer, nil when it waits or was refused
+  /// (the notice says which).
+  @discardableResult
+  func signedWrite(op: String, leaves: [Value], method: String = "POST", path: String, extra: [String: Value] = [:], kind: SignedWrite.Kind = .change,
+                   target: String, reason: String, queueOffline: Bool = true, narrowing: Bool = false) async -> Value? {
+    guard canApprove else { notice = Notice(text: local("banner.not_approver"), bad: true); return nil }
+    let signed: Envelope.Signed, signer: ApproverSigner
+    do { (signed, signer) = try await sign(op: op, leaves: leaves, reason: reason) }
+    catch ApproverDevice.Failure.cancelled { return nil }
+    catch { notice = Notice(text: PlainReason.of(error), bad: true); return nil }
+    var body = signed.wire.object ?? [:]
+    for (k, v) in extra { body[k] = v }
+    if narrowing, let direct, let host = askerHost { await direct(host, signed.wire.jsonData) }
+    let w = SignedWrite(kind: kind, method: method, path: path, body: .object(body), target: target)
+    if kind == .decide { decidedHere.insert(target) }
+    if queueOffline {
+      queue.add(w)
+      await queue.flush(backend)
+      if queue.pending.contains(where: { $0.id == w.id }) {
+        notice = Notice(text: word("willSendOnline").isEmpty ? needsServer : word("willSendOnline"), bad: false)
+        return nil
+      }
+      guard let done = lastDone[w.id] else { return nil }
+      lastDone[w.id] = nil
+      await afterChange(done, signer: signer)
+      return done
+    }
+    let o = await SignedQueue.send(w, backend)
+    switch o {
+    case .done(let d):
+      let v = (try? Value.parse(json: d)) ?? .null
+      learn(v)
+      await afterChange(v, signer: signer)
+      return v
+    case .later:
+      notice = Notice(text: needsServer, bad: true)
+    case .again(let t, _), .refused(let t, _):
+      notice = Notice(text: t, bad: true)
+    }
+    if kind == .decide { decidedHere.remove(target) }
+    return nil
+  }
+
+  @ObservationIgnored private var lastDone: [String: Value] = [:]
+
+  func took(_ w: SignedWrite, _ o: SignedOutcome) {
+    switch o {
+    case .done(let d):
+      let v = (try? Value.parse(json: d)) ?? .null
+      learn(v)
+      lastDone[w.id] = v
+      if w.kind == .decide { decidedHere.remove(w.target) }
+      for r in v["results"]?.array ?? [] where r["state"]?.string != "queued" {
+        if let line = r["line"]?.string { notice = Notice(text: line, bad: r["state"]?.string == "refused") }
+      }
+    case .later: break
+    case .again(let t, _), .refused(let t, _):
+      if w.kind == .decide { decidedHere.remove(w.target) }
+      notice = Notice(text: t, bad: true)
+    }
+  }
+
+  /// After a change the server took: the logs read again, the readers' marks compared, and `heads.min` posted on the
+  /// direct path, signed under the same confirmation.
+  func afterChange(_ v: Value, signer: ApproverSigner) async {
+    await loadLogs()
+    marks(v["applied"]?["marks"])
+    if let direct, let host = askerHost, ledger.state != nil {
+      let body: Value = ["heads": .object(ledger.heads.mapValues { .text($0) }),
+                         "seqs": .object(Dictionary(uniqueKeysWithValues: Envelope.chains.map { ($0, Value.int(Int64(ledger.state!.seq($0)))) }))]
+      let leaf = Envelope.changeLeaf(chain: "release", op: "heads.min", obj: "heads.min", baseVersion: ledger.version("release", "heads.min"), body: body)
+      if let (s, _) = try? await sign(op: "heads.min", leaves: [leaf], reason: "", signer: signer) { await direct(host, s.wire.jsonData) }
+    }
+  }
+
+  /// Readers whose signed mark is behind the heads this device holds now.
+  func marks(_ list: Value?) {
+    guard let st = ledger.state, let marks = list?.array else { return }
+    var behind: [String] = []
+    for m in marks {
+      guard let by = m["by"]?.string, let o = ComponentSig.verify(signed: m, kind: "mark", components: ledger.pinnedComponents.filter { $0.key == by })
+      else { continue }
+      let seqs = o["seqs"]?.object ?? [:]
+      if Envelope.chains.contains(where: { Int(seqs[$0]?.int ?? 0) < st.seq($0) }) { behind.append(by) }
+    }
+    notReached = behind
+  }
+
+  // MARK: deciding asks (spec §8.3)
+
+  /// "Send N ready": every ready card in one envelope, one confirmation. Cards with a blocking flag, owner bodies and
+  /// change leaves never go in a batch.
+  public func sendReady(_ chosen: [AskCard]) async {
+    let batch = chosen.filter { $0.ready && !$0.blocking }
+    guard !batch.isEmpty, let ha = ledger.heads["approvers"] else { return }
+    var leaves: [Value] = []
+    for c in batch { if let l = try? c.decisionLeaves(headsApprovers: ha) { leaves += l } }
+    await signedWrite(op: "asks.decide", leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: batch.map(\.ask).joined(separator: ","),
+                      reason: word("sendReady").replacingOccurrences(of: "{n}", with: String(batch.count)))
+    for c in batch { decidedHere.insert(c.ask) }
+    await loadAsks()
+  }
+
+  /// Send one card as drafted, with Remember's widening when he tapped it ([remember]).
+  public func send(_ c: AskCard, remember: Bool = false, parts: [Value]? = nil) async {
+    guard c.verified, let ha = ledger.heads["approvers"] else { return }
+    var leaves: [Value] = []
+    var widenHash: String?
+    if remember, let w = c.widen {
+      let leaf = widenLeaf(person: c.person, widen: w, fromAsk: c.ask, once: false)
+      widenHash = try? Bytes.hex(Envelope.leafHash(leaf))
+      leaves.append(leaf)
+    }
+    guard let d = try? c.decisionLeaves(parts: parts, widen: widenHash, headsApprovers: ha) else { return }
+    await signedWrite(op: "asks.decide", leaves: d + leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    await loadAsks()
+  }
+
+  func widenLeaf(person: String, widen w: Value, fromAsk: String, once: Bool) -> Value {
+    let intent = w["intent"]?.string, contour = w["contour"]?.string
+    let obj = contour.map { "widen:\(person):\($0)" } ?? "widen:\(person):\(intent ?? "")"
+    let body: Value = ["person": .text(person), "intent": intent.map(Value.text) ?? .null, "contour": contour.map(Value.text) ?? .null,
+                       "precision": w["precision"]?.string.map(Value.text) ?? .null, "from_ask": .text(fromAsk), "once": .bool(once), "void": false]
+    return Envelope.changeLeaf(chain: "release", op: "policy.widen", obj: obj, baseVersion: ledger.version("release", obj), body: body)
+  }
+
+  /// Deny: unsigned, sends nothing; the ask closes at `ask_ttl`.
+  public func deny(_ asks: [String]) async {
+    let body: Value = ["asks": .array(asks.map { .text($0) })]
+    _ = try? await backend.sectionsData("POST", "api/v1/asks/dismiss", query: [], body: body.jsonData)
+    await loadAsks()
+  }
+
+  /// Undo until the delivery slot: signed `asks.undo`, posted here and on the direct path.
+  public func undo(_ c: AskCard) async {
+    let obj = "undo:\(c.ask)"
+    let leaf = Envelope.changeLeaf(chain: "release", op: "asks.undo", obj: obj, baseVersion: ledger.version("release", obj), body: ["ask": .text(c.ask)])
+    await signedWrite(op: "asks.undo", leaves: [leaf], path: "api/v1/asks/\(c.ask)/undo", target: c.ask, reason: word("undo"), narrowing: true)
+    await loadAsks()
+  }
+
+  /// "Send a polite no": the pack's refusal (no data in it), signed alone; the asker will see it.
+  public func politeNo(_ c: AskCard) async {
+    guard c.verified, let ha = ledger.heads["approvers"], let leaves = try? c.decisionLeaves(kind: .refusal, headsApprovers: ha) else { return }
+    await signedWrite(op: "asks.decide", leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("politeNo"))
+    await loadAsks()
+  }
+
+  /// Lifts a probe hold on the ask's person.
+  public func releaseHold(_ c: AskCard) async {
+    let obj = "hold:\(c.person)"
+    let leaf = Envelope.changeLeaf(chain: "changes", op: "hold.lift", obj: obj, baseVersion: ledger.version("changes", obj), body: ["person": .text(c.person)])
+    await signedWrite(op: "hold.lift", leaves: [leaf], path: "api/v1/asks/\(c.ask)/release-hold", target: c.person, reason: word("releaseHold"))
+    await loadAsks()
+  }
+
+  /// An owner-written body (Edit, "Add a sentence"): the server puts it in canonical form, the app re-hashes and
+  /// shows exactly that, signs a text leaf over it for draft-check, and waits for the verdict. → the canonical body,
+  /// or nil (refused: the notice names the character).
+  public func checkOwnerBody(_ c: AskCard, text: String, lang: String) async -> String? {
+    guard canApprove else { return nil }
+    let leaf: Value = ["t": "text", "salt": .text(Bytes.salt()), "sha256": .text((try? AskCard.textSHA(text)) ?? "")]
+    do {
+      let (s, _) = try await sign(op: "draft.check", leaves: [leaf], reason: word("send"))
+      var body = s.wire.object ?? [:]
+      body["text"] = .text(text)
+      body["lang"] = .text(lang)
+      let d = try await backend.sectionsData("POST", "api/v1/asks/\(c.ask)/check", query: [], body: Value.object(body).jsonData)
+      let v = try Value.parse(json: d)
+      learn(v)
+      return v["body"]?.string
+    } catch ApproverDevice.Failure.cancelled {
+      return nil
+    } catch {
+      notice = Notice(text: PlainReason.of(error), bad: true)
+      return nil
+    }
+  }
+
+  /// The verdict of an owner body, once draft-check signed it: (class, hash of the verdict object).
+  public func verdict(_ c: AskCard, body: String) async -> (cls: String, sha: String)? {
+    guard let v = try? await get("api/v1/asks/\(c.ask)/check"), ledger.state != nil,
+      let o = v["verdict"].flatMap({ ComponentSig.verify(signed: $0, kind: "verdict", components: ledger.pinnedComponents.filter { $0.key == "draft-check" }) }),
+      o["body_sha256"]?.string == (try? AskCard.textSHA(body)), let cls = o["class"]?.string, let sha = try? Bytes.dhash(o)
+    else { return nil }
+    return (cls, sha)
+  }
+
+  /// Sends an owner body after its check (one card, signed alone; a held verdict needs his second confirmation).
+  public func sendOwner(_ c: AskCard, body: String, verdictSHA: String, second: Bool) async {
+    guard let ha = ledger.heads["approvers"], let leaves = try? c.decisionLeaves(kind: .owner, body: body, check: verdictSHA, second: second, headsApprovers: ha)
+    else { return }
+    await signedWrite(op: "asks.decide", leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    await loadAsks()
+  }
+}

@@ -51,7 +51,8 @@ nonce = bytes.fromhex("a0a1a2a3a4a5a6a7a8a9aaab")
 out = hash_secret_raw(code, salt, time_cost=3, memory_cost=262144, parallelism=1, hash_len=64, type=Type.ID)
 contents = {"recovery_approver": "4faa9aa967d29edb4087415526ee3b30c9b09d78310fe0b3b000abb6d14298c0",
             "audit_seeds": ["7ecd83ec11a48ae672ba29f1be295442ab77f742e2b2053bd0e168b5238537fe"],
-            "pins": {"fingerprint": "5e3c08c6f076f98326ba447327ae412e93e7878f096a36eb98e18537dc1e956d"}}
+            "pins": {"components": "5e3c08c6f076f98326ba447327ae412e93e7878f096a36eb98e18537dc1e956d",
+                     "recovery_pub": xwing_pub(out[:32])}}
 ct = AESGCM(out[32:]).encrypt(nonce, dcbor(contents), b"suslik-recovery-blob-v1")
 print(json.dumps({
     "about": "PROTOCOL.md §6: Argon2id(code, salt, t=3, m=262144 KiB, p=1, 64); [0:32] recovery seed, [32:64] blob key; "

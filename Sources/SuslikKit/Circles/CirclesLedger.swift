@@ -1,0 +1,268 @@
+import CirclesCore
+import Foundation
+
+/// The four signed chains as this device verified them (spec §8.2, PROTOCOL.md §4): fetched with `GET /api/v1/logs`,
+/// replayed from the genesis this device pinned, and kept on disk so the names and policies on screen come from
+/// verified records offline too. Everything the circles screens trust is read here: names (from `changes` with their
+/// salted content rows), circles, members and policies, widenings, switches, askers and their devices, and the heads
+/// and versions a new envelope signs against.
+public struct CirclesLedger: Sendable {
+  public private(set) var genesis: Data?
+  public private(set) var records: [String: [Data]] = [:]
+  public private(set) var content: [String: String] = [:]  // hash -> text
+  public private(set) var state: Chains.State?
+  /// What this device saw last: a chain behind it is a rollback (the head-behind alarm).
+  public private(set) var seen = Chains.Seen()
+  public private(set) var alarm: Chains.MarkCheck = .ok
+  public private(set) var failure: String?
+
+  public init() {}
+
+  // MARK: reading the logs
+
+  /// The `since` query of the next read: what this device already holds of each chain.
+  public var since: String {
+    Envelope.chains.map { "\($0):\(records[$0]?.count ?? 0)" }.joined(separator: ",")
+  }
+
+  /// Takes a `GET /api/v1/logs` answer and replays everything from the pinned genesis. A chain that does not verify, a
+  /// genesis other than the pinned one, or a chain behind what this device saw leaves the verified state as it was and
+  /// says why (nothing is trusted from that answer).
+  public mutating func take(_ answer: Value, pinned: String?, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+    do {
+      guard let g = answer["genesis"]?.string else { throw ProtoError("no genesis") }
+      let graw = try Bytes.unb64u(g)
+      var next = records
+      if let from = answer["from"]?.object, let recs = answer["records"]?.object {
+        for chain in Envelope.chains {
+          let start = Int(from[chain]?.int ?? 1)
+          let mine = next[chain] ?? []
+          let new = try (recs[chain]?.array ?? []).map { try Bytes.unb64u($0.string ?? "") }
+          // records from `start` on; what this device holds before that stays
+          next[chain] = Array(mine.prefix(max(0, start - 1))) + new
+        }
+      }
+      var rows = content
+      for (h, row) in answer["content"]?.object ?? [:] {
+        guard let raw = row.string.flatMap({ try? Bytes.unb64u($0) }), Bytes.hex(Bytes.sha256(raw)) == h,
+          let v = try? DCBOR.decode(raw), let text = v["text"]?.string, v.object?.count == 2, v["salt"] != nil
+        else { continue }
+        rows[h] = text
+      }
+      var st = try Chains.verify(genesis: graw, records: next, pinned: pinned)
+      Chains.settleRotations(&st, now: now)
+      let check = Chains.check(st, against: seen)
+      alarm = check
+      guard check == .ok else { failure = "behind"; return }
+      genesis = graw
+      records = next
+      content = rows
+      state = st
+      seen = Chains.seen(st)
+      failure = nil
+    } catch {
+      failure = "\(error)"
+    }
+  }
+
+  // MARK: what a new envelope signs against
+
+  public var heads: [String: String] { state?.heads ?? [:] }
+
+  /// The component keys this device trusts: the genesis's own. A later `component.add` stays unpinned until the
+  /// terminal's HMAC'd flow for it exists (an owner-signed record alone could carry a key desk-core chose).
+  public var pinnedComponents: [String: String] {
+    state?.genesis["components"]?.object?.compactMapValues(\.string) ?? [:]
+  }
+
+  public func version(_ chain: String, _ obj: String) -> Int { state?.version(chain: chain, obj: obj) ?? 0 }
+
+  public func records(_ chain: String, op: String? = nil) -> [Chains.Record] {
+    (state?.records[chain] ?? []).filter { op == nil || $0.op == op }
+  }
+
+  // MARK: names, from owner-signed records only
+
+  public func personName(_ id: String) -> String? {
+    newest("changes", "person.name", where: { $0.body["person"]?.string == id }).flatMap { $0.body["name_sha"]?.string }.flatMap { content[$0] }
+  }
+
+  public func circleName(_ id: String) -> String? {
+    newest("changes", "circle.name", where: { $0.body["circle"]?.string == id }).flatMap { $0.body["name_sha"]?.string }.flatMap { content[$0] }
+  }
+
+  public func circleUrgent(_ id: String) -> Bool {
+    newest("changes", "circle.name", where: { $0.body["circle"]?.string == id })?.body["urgent"]?.bool ?? false
+  }
+
+  public func approverName(_ key: String) -> String? {
+    newest("changes", "approver.name", where: { $0.body["key"]?.string == key }).flatMap { $0.body["name_sha"]?.string }.flatMap { content[$0] }
+  }
+
+  public var ownerName: String? {
+    newest("release", "owner.name", where: { _ in true })?.body["name"]?.string
+  }
+
+  // MARK: circles and policies (the release chain)
+
+  public struct Policy: Equatable, Sendable {
+    public var contours: [String] = []
+    public var intents: [String: String] = [:]
+    public var tripLeadDays: Int = 3
+    public var quotesAuto = false
+    public init() {}
+    public init(_ body: Value) {
+      contours = body["contours"]?.array?.compactMap(\.string) ?? []
+      intents = body["intents"]?.object?.compactMapValues(\.string) ?? [:]
+      tripLeadDays = Int(body["trip_lead_days"]?.int ?? 3)
+      quotesAuto = body["quotes_auto"]?.bool ?? false
+    }
+    public var value: Value {
+      .object(["contours": .array(contours.map { .text($0) }), "intents": .object(intents.mapValues { .text($0) }),
+               "trip_lead_days": .int(Int64(tripLeadDays)), "quotes_auto": .bool(quotesAuto)])
+    }
+  }
+
+  /// Every circle the chains know and have not deleted, in the order they were named.
+  public var circleIDs: [String] {
+    var out: [String] = []
+    for r in records("changes", op: "circle.name") { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
+    for r in records("release", op: "policy.set") { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
+    let deleted = Set(records("release", op: "circle.delete").compactMap { $0.body["circle"]?.string })
+    return out.filter { !deleted.contains($0) }
+  }
+
+  public func policy(_ circle: String) -> Policy? {
+    newest("release", "policy.set", where: { $0.body["circle"]?.string == circle }).map { Policy($0.body) }
+  }
+
+  /// One circle per person: a person listed in a newer `circle.members` leaves every circle whose list is older.
+  public func members(_ circle: String) -> [String] {
+    let lists = records("release", op: "circle.members")
+    guard let mine = lists.last(where: { $0.body["circle"]?.string == circle }) else { return [] }
+    let people = mine.body["people"]?.array?.compactMap(\.string) ?? []
+    return people.filter { p in !lists.contains { $0.seq > mine.seq && $0.body["circle"]?.string != circle && ($0.body["people"]?.array?.contains(.text(p)) ?? false) } }
+  }
+
+  public func circle(of person: String) -> String? { circleIDs.first { members($0).contains(person) } }
+
+  public struct Widening: Equatable, Sendable {
+    public var person: String
+    public var intent: String?
+    public var contour: String?
+    public var precision: String?
+    public var fromAsk: String?
+    public var obj: String
+  }
+
+  /// A person's standing widenings (Remember), newest record per obj, without the voided and the one-off ones.
+  public func widenings(_ person: String) -> [Widening] {
+    var byObj: [String: Chains.Record] = [:]
+    for r in records("release", op: "policy.widen") where r.body["person"]?.string == person { byObj[r.obj] = r }
+    return byObj.values.sorted { $0.seq < $1.seq }.compactMap { r in
+      let b = r.body
+      guard b["void"]?.bool != true, b["once"]?.bool != true else { return nil }
+      return Widening(person: person, intent: b["intent"]?.string, contour: b["contour"]?.string, precision: b["precision"]?.string,
+                      fromAsk: b["from_ask"]?.string, obj: r.obj)
+    }
+  }
+
+  /// Phase 3: the owner's switch per circle × intent, off unless a newest record says on.
+  public func autoOn(_ circle: String, _ intent: String) -> Bool {
+    newest("release", "auto_switch.set", where: { $0.obj == "auto:\(circle):\(intent)" })?.body["on"]?.bool ?? false
+  }
+
+  /// The contours as last signed in `contours.set` (a contour not in it counts as unsorted).
+  public var signedContours: [String: Value] {
+    guard let r = newest("release", "contours.set", where: { _ in true }) else { return [:] }
+    var out: [String: Value] = [:]
+    for c in r.body["contours"]?.array ?? [] { if let id = c["id"]?.string { out[id] = c } }
+    return out
+  }
+
+  // MARK: askers and their devices (the askers chain)
+
+  public enum DeviceState: String, Sendable { case pending, nonceSent, confirmed, revoked }
+
+  /// The person an asker was invited for.
+  public func person(ofAsker asker: String) -> String? {
+    records("askers", op: "asker.invite").last { $0.body["asker"]?.string == asker }?.body["person"]?.string
+  }
+
+  public func askers(of person: String) -> [String] {
+    records("askers", op: "asker.invite").filter { $0.body["person"]?.string == person }.compactMap { $0.body["asker"]?.string }
+  }
+
+  /// Each credential hash of [asker] with its state, from the records in order.
+  public func devices(_ asker: String) -> [String: DeviceState] {
+    var out: [String: DeviceState] = [:]
+    var revokedAll = false
+    for r in records("askers") where r.body["asker"]?.string == asker {
+      let cred = r.body["cred_sha256"]?.string
+      switch r.op {
+      case "asker.pending": if let cred, out[cred] == nil { out[cred] = .pending }
+      case "asker.nonce": if let cred, out[cred] != .confirmed, out[cred] != .revoked { out[cred] = .nonceSent }
+      case "asker.confirm": if let cred, out[cred] != .revoked { out[cred] = .confirmed }
+      case "asker.revoke":
+        if let cred { out[cred] = .revoked } else { revokedAll = true; for k in out.keys { out[k] = .revoked } }
+      default: break
+      }
+    }
+    if revokedAll { for k in out.keys { out[k] = .revoked } }
+    return out
+  }
+
+  public func askerRevoked(_ asker: String) -> Bool {
+    records("askers", op: "asker.revoke").contains { $0.body["asker"]?.string == asker && $0.body["cred_sha256"]?.isNull != false }
+  }
+
+  /// The nonce this device signed for a credential (to work the code out when the owner types it).
+  public func nonce(_ asker: String, cred: String) -> String? {
+    records("askers", op: "asker.nonce").last { $0.body["asker"]?.string == asker && $0.body["cred_sha256"]?.string == cred }?.body["nonce"]?.string
+  }
+
+  // MARK: approvers
+
+  public var stopAll: Bool {
+    guard let stop = newest("release", "stop.all", where: { _ in true }) else { return false }
+    return !records("release", op: "lift.stop").contains { $0.seq > stop.seq && $0.body["stop"]?.string == stop.hash }
+  }
+
+  private func newest(_ chain: String, _ op: String, where ok: (Chains.Record) -> Bool) -> Chains.Record? {
+    records(chain, op: op).last(where: ok)
+  }
+
+  // MARK: on disk
+
+  struct Kept: Codable {
+    var genesis: Data?
+    var records: [String: [Data]]
+    var content: [String: String]
+    var seen: Chains.Seen
+  }
+
+  /// Saved in the account's folder (excluded from backups: AccountFiles marks it).
+  public func save(to url: URL) {
+    let k = Kept(genesis: genesis, records: records, content: content, seen: seen)
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if let d = try? JSONEncoder().encode(k) {
+      try? d.write(to: url, options: [.atomic, .completeFileProtection])
+      var u = url
+      var rv = URLResourceValues()
+      rv.isExcludedFromBackup = true
+      try? u.setResourceValues(rv)
+    }
+  }
+
+  /// What this device kept, replayed again from the pinned genesis (a file changed on disk does not verify either).
+  public static func load(from url: URL, pinned: String?) -> CirclesLedger {
+    var l = CirclesLedger()
+    guard let d = try? Data(contentsOf: url), let k = try? JSONDecoder().decode(Kept.self, from: d), let g = k.genesis else { return l }
+    l.seen = k.seen
+    l.take(.object(["genesis": .text(Bytes.b64u(g)), "from": .object(Dictionary(uniqueKeysWithValues: Envelope.chains.map { ($0, Value.int(1)) })),
+                    "records": .object(k.records.mapValues { .array($0.map { .text(Bytes.b64u($0)) }) }),
+                    "content": .object([:])]), pinned: pinned)
+    l.content = k.content
+    return l
+  }
+}

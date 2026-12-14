@@ -303,7 +303,8 @@ enum V {
     #expect(derived.recoveryPub == v["recovery_pub"]!.string!)
     #expect(contents.recoveryApprover == v["contents"]!["recovery_approver"]!.string!)
     #expect(contents.auditSeeds == v["contents"]!["audit_seeds"]!.array!.map { $0.string! })
-    #expect(contents.fingerprint == v["contents"]!["pins"]!["fingerprint"]!.string!)
+    #expect(contents.pins == v["contents"]!["pins"]!.object!.mapValues { $0.string! })
+    #expect(contents.pins["recovery_pub"] == derived.recoveryPub)
     var wrong = code
     wrong[0] ^= 1
     #expect(throws: ProtoError.self) { _ = try Recovery.openBlob(blob, code: wrong) }
@@ -314,10 +315,28 @@ enum V {
 
   @Test func makesABlobItOpens() throws {
     let code = Bytes.random(16)
-    let c = Recovery.Contents(recoveryApprover: SoftwareSigner().scalarHex, auditSeeds: [Bytes.hex(Bytes.random(32))], fingerprint: "ab")
+    let c = Recovery.Contents(recoveryApprover: SoftwareSigner().scalarHex, auditSeeds: [Bytes.hex(Bytes.random(32))], pins: ["components": "ab"])
     let (blob, d) = try Recovery.makeBlob(code: code, contents: c)
     let (back, d2) = try Recovery.openBlob(blob, code: code)
     #expect(back == c)
     #expect(d.recoveryPub == d2.recoveryPub)
+  }
+}
+
+@Suite struct LocalWordsTests {
+  /// The words compiled into the app are the vectors' words.json, byte for byte (scripts/sync-circles-vectors.sh writes both).
+  @Test func compiledWordsAreTheVectors() {
+    #expect(LocalWordsData.json + "\n" == String(decoding: V.data("words.json"), as: UTF8.self))
+  }
+
+  @Test func codesAndPlaceholders() {
+    let w = LocalWords(lang: "en")
+    #expect(w.intent("availability") == "When I'm free")
+    #expect(w.intent("no_such_intent") == w("intent.other"))
+    #expect(w.reason("no_such_reason", person: "Dana") == w("reason.other"))
+    #expect(w.risk("no_such_risk", [:]) == nil)
+    #expect(w("risk.union", ["person": "Dana", "from": "3 Mar", "to": "9 Mar"]) == "Dana would know you are away 3 Mar–9 Mar")
+    #expect(LocalWords(lang: "xx").lang == "en")
+    #expect(LocalWords(lang: "ru")("intent.availability") != w("intent.availability"))
   }
 }

@@ -1,4 +1,4 @@
-# jagajaga/suslik frontdesk/vectors at feat/circles-protocol (a7a1ae3afc65183700db02e3e560e88d4014e541); written by scripts/sync-circles-vectors.sh
+# jagajaga/suslik frontdesk/vectors at feat/circles-core (c03faafa823e9191e543b628b3cb4f8e18552a17); written by scripts/sync-circles-vectors.sh
 f08c93c56a041b6cec9e1abae6bd22a12c41e279cf274829fcb5adc3316eb018  asker.json
 668a3fb497abb62f93b8a7afabfb54d20a795cf0e8e0bcc55a470133d01e0f40  chain.json
 4aab380320f62bb948a29ae7dc8c7a7abb65aabcf3395752b8bacaf78c1f5f59  component.json
@@ -6,3 +6,4 @@ f08c93c56a041b6cec9e1abae6bd22a12c41e279cf274829fcb5adc3316eb018  asker.json
 3edd1de97bd338721374a00e71bc55406ac74ec748a0f8b6ff13bdc62cb7ab07  envelope.json
 4098272e3309464d1138fc803affeae16f6b78600095bb46af7c501b1913e702  keys.json
 2491692522b0a6abf30e6a9d590eda3ba3eacb8ec89249fee72337eae9055a65  seal.json
+fa1f6a81c899b6907f133d9d0ea4fb9d5c09690c859cf3b290dfb7718cc16847  words.json

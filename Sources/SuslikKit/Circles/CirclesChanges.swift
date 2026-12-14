@@ -1,0 +1,301 @@
+import CirclesCore
+import Foundation
+
+/// The salted content row a name or a trip rides in (`log/content/`): its hash is hex(sha256(dCBOR({salt, text}))).
+public struct ContentRow: Sendable {
+  public let hash: String
+  public let row: Value
+  public init(_ text: String) {
+    row = ["salt": .text(Bytes.salt()), "text": .text(text)]
+    hash = (try? Bytes.dhash(row)) ?? ""
+  }
+}
+
+/// Ids made by the app (docs/API.md "Ids"): a prefix and 8 base32 characters, never derived from a name.
+public enum CircleID {
+  public static func make(_ prefix: String) -> String {
+    let a = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+    return prefix + String(Bytes.random(8).map { a[Int($0) & 31] })
+  }
+}
+
+extension CirclesModel {
+  func leaf(_ chain: String, _ op: String, _ obj: String, _ body: Value) -> Value {
+    Envelope.changeLeaf(chain: chain, op: op, obj: obj, baseVersion: ledger.version(chain, obj), body: body)
+  }
+
+  static func content(_ rows: [ContentRow]) -> [String: Value] {
+    rows.isEmpty ? [:] : ["content": .object(Dictionary(uniqueKeysWithValues: rows.map { ($0.hash, $0.row) }))]
+  }
+
+  // MARK: trust circles (spec §6, Settings ▸ Circles)
+
+  /// A new circle: its name (changes), its policy (release) and its members, one Save, one confirmation.
+  @discardableResult
+  public func createCircle(name: String, urgent: Bool, policy: CirclesLedger.Policy, members: [String]) async -> String? {
+    let id = CircleID.make("tc_")
+    let row = ContentRow(name)
+    var leaves = [leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash), "urgent": .bool(urgent)]),
+                  leaf("release", "policy.set", "policy:\(id)", policyBody(id, policy))]
+    if !members.isEmpty { leaves.append(leaf("release", "circle.members", "members:\(id)", ["circle": .text(id), "people": .array(members.map { .text($0) })])) }
+    let v = await signedWrite(op: "circle.save", leaves: leaves, path: "api/v1/trust-circles", extra: Self.content([row]), target: id, reason: word("save"))
+    await loadCircles()
+    return v == nil && queue.isPending(id) == false ? nil : id
+  }
+
+  func policyBody(_ id: String, _ p: CirclesLedger.Policy) -> Value {
+    var b = p.value.object ?? [:]
+    b["circle"] = .text(id)
+    b["intents"] = .object(p.intents.filter { $0.value != "none" }.mapValues { .text($0) })
+    return .object(b)
+  }
+
+  /// A circle's Save: whichever of its name, policy and members changed, in one envelope.
+  public func saveCircle(_ id: String, name: String?, urgent: Bool?, policy: CirclesLedger.Policy?, members: [String]?) async {
+    var leaves: [Value] = []
+    var rows: [ContentRow] = []
+    if name != nil || urgent != nil {
+      let row = ContentRow(name ?? ledger.circleName(id) ?? "")
+      rows.append(row)
+      leaves.append(leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash),
+                                                                      "urgent": .bool(urgent ?? ledger.circleUrgent(id))]))
+    }
+    if let policy { leaves.append(leaf("release", "policy.set", "policy:\(id)", policyBody(id, policy))) }
+    if let members { leaves.append(leaf("release", "circle.members", "members:\(id)", ["circle": .text(id), "people": .array(members.map { .text($0) })])) }
+    guard !leaves.isEmpty else { return }
+    let path = members != nil && name == nil && policy == nil ? "api/v1/trust-circles/\(id)/members" : "api/v1/trust-circles/\(id)"
+    await signedWrite(op: "circle.save", leaves: leaves, method: path.hasSuffix("/members") ? "PUT" : "PATCH", path: path,
+                      extra: Self.content(rows), target: id, reason: word("save"))
+    await loadCircles()
+  }
+
+  public func deleteCircle(_ id: String) async {
+    await signedWrite(op: "circle.delete", leaves: [leaf("release", "circle.delete", "circle:\(id)", ["circle": .text(id)])], method: "DELETE",
+                      path: "api/v1/trust-circles/\(id)", target: id, reason: word("save"))
+    await loadCircles()
+  }
+
+  /// Phase 3: the switch for [intent] in [circle]. Off also goes on the direct path.
+  public func setAuto(_ circle: String, _ intent: String, on: Bool) async {
+    let obj = "auto:\(circle):\(intent)"
+    await signedWrite(op: "auto_switch.set", leaves: [leaf("release", "auto_switch.set", obj, ["circle": .text(circle), "intent": .text(intent), "on": .bool(on)])],
+                      method: "PUT", path: "api/v1/trust-circles/\(circle)/auto", target: obj, reason: word("autoSwitch"), narrowing: !on)
+    await loadCircles()
+  }
+
+  /// A widening removed from a person's page (a narrowing: queued offline too).
+  public func removeWidening(_ w: CirclesLedger.Widening) async {
+    let body: Value = ["person": .text(w.person), "intent": w.intent.map(Value.text) ?? .null, "contour": w.contour.map(Value.text) ?? .null,
+                       "precision": w.precision.map(Value.text) ?? .null, "from_ask": .null, "once": false, "void": true]
+    await signedWrite(op: "policy.widen", leaves: [leaf("release", "policy.widen", w.obj, body)], path: "api/v1/circles/changes", target: w.obj,
+                      reason: word("save"))
+  }
+
+  // MARK: people who can ask (spec §9.1)
+
+  /// "Invite someone new": a person in the front desk's own records, with the name he typed, in [circle] (or none).
+  @discardableResult
+  public func newPerson(name: String, circle: String?) async -> String? {
+    let id = CircleID.make("pe_")
+    let row = ContentRow(name)
+    var leaves = [leaf("changes", "person.name", "person:\(id)", ["person": .text(id), "name_sha": .text(row.hash)])]
+    if let circle {
+      let people = ledger.members(circle) + [id]
+      leaves.append(leaf("release", "circle.members", "members:\(circle)", ["circle": .text(circle), "people": .array(people.map { .text($0) })]))
+    }
+    let v = await signedWrite(op: "person.save", leaves: leaves, path: "api/v1/circles/people", extra: Self.content([row]), target: id, reason: word("save"))
+    await loadAskers()
+    return v != nil || queue.isPending(id) ? id : nil
+  }
+
+  /// A person moved to [circle] (nil: no circle): one `circle.members` leaf for the circle they join, and one for the
+  /// circle they leave.
+  public func move(_ person: String, to circle: String?) async {
+    var leaves: [Value] = []
+    if let from = ledger.circle(of: person), from != circle {
+      leaves.append(leaf("release", "circle.members", "members:\(from)", ["circle": .text(from), "people": .array(ledger.members(from).filter { $0 != person }.map { .text($0) })]))
+    }
+    if let circle, !ledger.members(circle).contains(person) {
+      leaves.append(leaf("release", "circle.members", "members:\(circle)", ["circle": .text(circle), "people": .array((ledger.members(circle) + [person]).map { .text($0) })]))
+    }
+    guard !leaves.isEmpty else { return }
+    await signedWrite(op: "circle.members", leaves: leaves, path: "api/v1/circles/changes", target: person, reason: word("save"))
+    await loadAskers()
+  }
+
+  /// An invite for [person] (needs the server: refused offline). → the link the app built itself, with the token in
+  /// the fragment (`https://<host>/#i=<asker>&t=<token>&f=<fingerprint>`); the token never reaches a server.
+  public func invite(_ person: String) async -> URL? {
+    guard let host = askerHost, let fp = ledger.state?.fingerprint else { notice = Notice(text: word("needsServer"), bad: true); return nil }
+    let asker = CircleID.make("as_")
+    let token = Bytes.random(16)
+    let expires = now() + 7 * 86_400_000
+    let body: Value = ["asker": .text(asker), "person": .text(person), "token_sha256": .text(Bytes.hex(Bytes.sha256(token))),
+                       "expires_at": .int(expires), "fingerprint": .text(fp)]
+    let v = await signedWrite(op: "asker.invite", leaves: [leaf("askers", "asker.invite", "asker:\(asker)", body)], path: "api/v1/askers/invites",
+                              target: asker, reason: word("invite"), queueOffline: false)
+    guard v != nil else { return nil }
+    let link = Self.inviteLink(host: v?["host"]?.string ?? host, asker: asker, token: token, fingerprint: fp)
+    invites[asker] = link
+    await loadAskers()
+    return link
+  }
+
+  public static func inviteLink(host: String, asker: String, token: Data, fingerprint: String) -> URL? {
+    URL(string: "https://\(host)/#i=\(asker)&t=\(Bytes.b64u(token))&f=\(fingerprint)")
+  }
+
+  /// Commit before reveal (spec §9.1 point 5): the credential hash is signed first (`asker.pending`), and only then a
+  /// fresh 64-bit nonce (`asker.nonce`), both in one envelope, so nothing can be tuned to match the code.
+  public func sendNonce(asker: String, credSHA256: String) async {
+    let obj = "asker:\(asker)"
+    let base = ledger.version("askers", obj)
+    let nonce = Bytes.b64u(Bytes.random(8))
+    var leaves: [Value] = []
+    if ledger.devices(asker)[credSHA256] == nil {
+      leaves.append(Envelope.changeLeaf(chain: "askers", op: "asker.pending", obj: obj, baseVersion: base,
+                                        body: ["asker": .text(asker), "cred_sha256": .text(credSHA256)]))
+    }
+    leaves.append(Envelope.changeLeaf(chain: "askers", op: "asker.nonce", obj: obj, baseVersion: base + leaves.count,
+                                      body: ["asker": .text(asker), "cred_sha256": .text(credSHA256), "nonce": .text(nonce), "ts": .int(now())]))
+    await signedWrite(op: "asker.nonce", leaves: leaves, path: "api/v1/askers/\(asker)/nonce", target: asker, reason: word("confirmDevice"))
+    await loadAskers()
+  }
+
+  /// The code the asker reads out, checked here against the credential and the nonce this device signed; only a match
+  /// signs `asker.confirm`. → false when it does not match (nothing is signed).
+  public func confirmDevice(asker: String, credSHA256: String, credPub: String, typed: String) async -> Bool {
+    guard (try? Asker.credentialHash(credPub)) == credSHA256, let nonce = ledger.nonce(asker, cred: credSHA256),
+      let code = try? Asker.confirmationCode(credPub: credPub, askerID: asker, nonce: nonce),
+      code == typed.filter(\.isNumber)
+    else { return false }
+    let obj = "asker:\(asker)"
+    await signedWrite(op: "asker.confirm", leaves: [leaf("askers", "asker.confirm", obj, ["asker": .text(asker), "cred_sha256": .text(credSHA256)])],
+                      path: "api/v1/askers/\(asker)/confirm", target: asker, reason: word("confirmDevice"))
+    await loadAskers()
+    return true
+  }
+
+  /// Revoke an asker, or one of its devices: a narrowing, posted on the direct path too, queued offline.
+  public func revoke(asker: String, credSHA256: String? = nil) async {
+    let obj = "asker:\(asker)"
+    let q = credSHA256.map { "?device=\($0)" } ?? ""
+    await signedWrite(op: "asker.revoke", leaves: [leaf("askers", "asker.revoke", obj, ["asker": .text(asker), "cred_sha256": credSHA256.map(Value.text) ?? .null])],
+                      method: "DELETE", path: "api/v1/askers/\(asker)\(q)", kind: .narrow, target: asker, reason: word("revoke"), narrowing: true)
+    await loadAskers()
+  }
+
+  /// "What would Dana get for…?": the canonical ask he typed, signed under op `preview` (one text leaf), drafted by
+  /// desk-core exactly as a real ask and sent nowhere (needs the server). → the card, checked like any other.
+  public func preview(_ person: String, text: String, lang: String, tz: String) async -> AskCard? {
+    let ask: Value = ["text": .text(text.precomposedStringWithCanonicalMapping), "owner_only": false, "lang": .text(lang), "tz": .text(tz)]
+    guard canApprove, let sha = try? Asker.askSHA256(ask) else { return nil }
+    do {
+      let (s, _) = try await sign(op: "preview", leaves: [["t": "text", "salt": .text(Bytes.salt()), "sha256": .text(sha)]], reason: word("preview"))
+      var body = s.wire.object ?? [:]
+      body["ask"] = ask
+      let d = try await backend.sectionsData("POST", "api/v1/circles/people/\(person)/preview", query: [], body: Value.object(body).jsonData)
+      let v = try Value.parse(json: d)
+      learn(v)
+      let item: Value = ["card": v["card"] ?? .null, "card_sha256": v["card_sha256"] ?? .null]
+      return AskCard(item: item, context: AskCard.Context(ledger: ledger, credPubs: credPubs, host: askerHost, today: today(), now: now()))
+    } catch ApproverDevice.Failure.cancelled {
+      return nil
+    } catch {
+      notice = Notice(text: (error as? GatewayError).map { $0.isNetwork ? needsServer : PlainReason.of($0) } ?? PlainReason.of(error), bad: true)
+      return nil
+    }
+  }
+
+  // MARK: Settings ▸ Circles (one Save, one envelope, `POST /api/v1/circles/changes`)
+
+  public func setOwnerName(_ name: String, lang: String) async {
+    await signedWrite(op: "owner.name", leaves: [leaf("release", "owner.name", "owner.name", ["name": .text(name), "lang": .text(lang)])],
+                      path: "api/v1/circles/changes", target: "owner.name", reason: word("save"))
+    await loadSettings()
+  }
+
+  public func setSetting(_ key: String, _ value: Value) async {
+    await signedWrite(op: "settings.set", leaves: [leaf("changes", "settings.set", "settings:\(key)", ["key": .text(key), "value": value])],
+                      path: "api/v1/circles/changes", target: "settings:\(key)", reason: word("save"))
+    await loadSettings()
+  }
+
+  public func classifyCalendar(_ id: String, _ cls: String) async {
+    await signedWrite(op: "calendar.classify", leaves: [leaf("changes", "calendar.classify", "calendar:\(id)", ["calendar": .text(id), "class": .text(cls)])],
+                      path: "api/v1/circles/changes", target: "calendar:\(id)", reason: word("save"))
+    await loadSettings()
+  }
+
+  /// "Stop all release": a narrowing, posted on the direct path too.
+  public func stopAll() async {
+    await signedWrite(op: "stop.all", leaves: [leaf("release", "stop.all", "stop", ["on": true])], path: "api/v1/circles/changes", kind: .narrow,
+                      target: "stop", reason: word("save"), narrowing: true)
+  }
+
+  // MARK: contours on the release path (phase 1's edits, signed)
+
+  /// `contours.set`: every contour with its flags, signed at the genesis and after every contour change.
+  public func signContours(_ list: [(id: String, version: Int, neverOut: Bool, quotableOk: Bool, separate: Bool)]) async {
+    let body: Value = ["contours": .array(list.map {
+      ["id": .text($0.id), "version": .int(Int64($0.version)), "never_out": .bool($0.neverOut), "quotable_ok": .bool($0.quotableOk),
+       "separate_storage": .bool($0.separate), "deleted": false]
+    })]
+    await signedWrite(op: "contours.set", leaves: [leaf("release", "contours.set", "contours", body)], path: "api/v1/circles/changes",
+                      target: "contours", reason: word("save"))
+  }
+
+  /// A statement's receivers (`statement.mark`), bound to the salted content hash of its text.
+  public func markStatement(_ id: String, sha: String, contours: [String], circles: [String], people: [String]) async {
+    let body: Value = ["sha": .text(sha), "contours": .array(contours.map { .text($0) }),
+                       "receivers": ["circles": .array(circles.map { .text($0) }), "people": .array(people.map { .text($0) })]]
+    await signedWrite(op: "statement.mark", leaves: [leaf("release", "statement.mark", "statement:\(id)", body)], path: "api/v1/circles/changes",
+                      target: "statement:\(id)", reason: word("save"))
+  }
+
+  /// A fact he read and marked quotable (`quote.mark`), bound to the hash of the text he saw.
+  public func markQuote(edge: String, text: String, contours: [String], circles: [String], people: [String]) async {
+    let key = "edge:\(edge)"
+    let body: Value = ["key": .text(key), "sha256": .text(Bytes.hex(Bytes.sha256(Data(text.utf8)))), "contours": .array(contours.map { .text($0) }),
+                       "receivers": ["circles": .array(circles.map { .text($0) }), "people": .array(people.map { .text($0) })]]
+    await signedWrite(op: "quote.mark", leaves: [leaf("release", "quote.mark", "quote:\(key)", body)], path: "api/v1/circles/changes", target: key,
+                      reason: word("save"))
+  }
+
+  // MARK: approvers
+
+  /// Removes an approving device (any approver but the recovery one): a narrowing, direct path too.
+  public func removeApprover(_ key: String) async {
+    await signedWrite(op: "approver.revoke", leaves: [leaf("approvers", "approver.revoke", "approver:\(key)", ["key": .text(key)])], method: "DELETE",
+                      path: "api/v1/approvers/\(key)", kind: .narrow, target: key, reason: word("removeDevice"), narrowing: true)
+    await loadSettings()
+  }
+
+  /// This device adds another one, whose keys it took from that device's own QR (never from a server):
+  /// `approver.add` with the audit key sealed to the new device.
+  public func addApprover(pub: String, agreementPub: String, name: String) async -> Bool {
+    guard let key = try? Keys.keyID(pub), let seed = device.auditSeed(), let wrap = try? ApproverDevice.wrapAudit(seed: seed, to: agreementPub) else {
+      return false
+    }
+    let row = ContentRow(name)
+    let leaves = [leaf("approvers", "approver.add", "approver:\(key)", ["key": .text(key), "pub": .text(pub), "kind": "hardware", "audit_wrap": .text(wrap)]),
+                  leaf("changes", "approver.name", "approver:\(key)", ["key": .text(key), "name_sha": .text(row.hash)])]
+    let v = await signedWrite(op: "approver.add", leaves: leaves, path: "api/v1/approvers", extra: Self.content([row]), target: key, reason: word("addDevice"),
+                              queueOffline: false)
+    await loadSettings()
+    return v != nil
+  }
+
+  /// "Approve on this device", the new device's side: the QR text another device scans, with this device's approver
+  /// and key-agreement public keys (`suslik-device:v1:<pub>:<agree pub>`).
+  public func deviceQR() throws -> String {
+    let pub = try device.ensure()
+    return "suslik-device:v1:\(pub):\(try device.agreementPub())"
+  }
+
+  public static func parseDeviceQR(_ s: String) -> (pub: String, agree: String)? {
+    let p = s.split(separator: ":").map(String.init)
+    guard p.count == 4, p[0] == "suslik-device", p[1] == "v1", (try? Keys.publicKey(p[2])) != nil else { return nil }
+    return (p[2], p[3])
+  }
+}

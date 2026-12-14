@@ -41,4 +41,13 @@ fi
 mkdir -p "$OUT"
 for n in $names; do cp "$tmp/$n" "$OUT/$n"; done
 cp "$tmp/SOURCE" "$OUT/SOURCE"
+# The app-local words (spec §15.2) ship inside the code, not as a resource bundle (bundle.sh copies no SwiftPM bundles).
+if [ -f "$OUT/words.json" ]; then
+  { echo "// Written by scripts/sync-circles-vectors.sh from frontdesk/vectors/words.json: do not edit. LocalWordsTests compares."
+    echo 'enum LocalWordsData {'
+    printf '  static let json = #"""\n'
+    cat "$OUT/words.json"
+    printf '"""#\n}\n'
+  } > Sources/CirclesCore/LocalWordsData.swift
+fi
 echo "copied $(echo $names | wc -w | tr -d ' ') vectors from $REF ($commit)"

@@ -10,7 +10,7 @@ public enum Envelope {
   public static let depth = 8
   public static let labelDecide = Data("suslik-decide-v1".utf8)
   public static let labelChange = Data("suslik-change-v1".utf8)
-  public static let leafTypes: Set<String> = ["change", "decision.page", "decision.sender"]
+  public static let leafTypes: Set<String> = ["change", "decision.page", "decision.sender", "text"]
   static let envKeys: Set<String> = ["salt", "id", "op", "ts", "nonce", "key", "ctr", "heads"]
 
   public static func check(_ env: Value) throws {

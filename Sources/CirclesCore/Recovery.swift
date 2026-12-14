@@ -41,19 +41,21 @@ public enum Recovery {
     return Derived(recoverySeed: out.prefix(32), blobKey: SymmetricKey(data: out.suffix(32)))
   }
 
-  /// What the blob holds: the recovery approver's P-256 scalar, every audit-key seed (newest last) and the pins.
+  /// What the blob holds: the recovery approver's P-256 scalar, every audit-key seed (newest last) and the pins:
+  /// `{components: hex(sha256(dCBOR(components))), recovery_pub}` (the genesis's own fingerprint would be circular: the
+  /// genesis names the blob by hash).
   public struct Contents: Sendable, Equatable {
     public var recoveryApprover: String  // hex P-256 scalar
     public var auditSeeds: [String]  // hex
-    public var fingerprint: String
-    public init(recoveryApprover: String, auditSeeds: [String], fingerprint: String) {
+    public var pins: [String: String]
+    public init(recoveryApprover: String, auditSeeds: [String], pins: [String: String]) {
       self.recoveryApprover = recoveryApprover
       self.auditSeeds = auditSeeds
-      self.fingerprint = fingerprint
+      self.pins = pins
     }
     var value: Value {
       .object(["recovery_approver": .text(recoveryApprover), "audit_seeds": .array(auditSeeds.map { .text($0) }),
-               "pins": .object(["fingerprint": .text(fingerprint)])])
+               "pins": .object(pins.mapValues { .text($0) })])
     }
   }
 
@@ -80,8 +82,8 @@ public enum Recovery {
     do { plain = try AES.GCM.open(box, using: d.blobKey, authenticating: aad) } catch { throw ProtoError("the code does not open this recovery blob") }
     let v = try DCBOR.decode(plain)
     guard let ra = v["recovery_approver"]?.string, let seeds = v["audit_seeds"]?.array?.compactMap(\.string),
-      let fp = v["pins"]?["fingerprint"]?.string
+      let pins = v["pins"]?.object?.compactMapValues(\.string)
     else { throw ProtoError("a bad recovery blob") }
-    return (Contents(recoveryApprover: ra, auditSeeds: seeds, fingerprint: fp), d)
+    return (Contents(recoveryApprover: ra, auditSeeds: seeds, pins: pins), d)
   }
 }
