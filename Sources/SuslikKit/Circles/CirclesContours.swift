@@ -13,7 +13,6 @@ import Foundation
   func contoursLoaded(_ contours: [Contour]) async
 }
 
-// feature: contours.edit, contours.quote, statements.edit
 extension CirclesModel: ContoursSigning {
   private var signsContours: Bool { available == true && canApprove }
 

@@ -22,7 +22,8 @@ struct AsksScreen: View {
   }
 }
 
-// feature: circles.edit, circles.preview, circles.settings, circles.auto, circles.calendars, circles.trips, askers.list, askers.invite
+// iOS only: the Mac shows these screens in its Asks section and its Settings window (AsksView.swift); the phone pushes each.
+// feature: circles.edit, circles.preview, circles.settings, circles.calendars, circles.trips, askers.list, askers.invite
 // feature: askers.confirm, askers.revoke, askers.reinvite, people.asks_history, approvers.manage, approvers.recovery
 /// A screen of Settings ▸ Circles on the phone: the shared CirclesPlace (home, a circle's editor, a person's page).
 struct CirclesScreen: View {

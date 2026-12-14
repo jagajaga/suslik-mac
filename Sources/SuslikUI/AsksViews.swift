@@ -74,6 +74,7 @@ enum AskSheet: Identifiable {
   }
 }
 
+// feature: logs.verify
 /// The app-local banners above Asks and Settings ▸ Circles: this device's approver state, the head-behind alarm, and
 /// "your change has not reached {component}".
 struct CirclesBanners: View {

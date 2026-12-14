@@ -304,7 +304,6 @@ extension CirclesModel {
 // MARK: - the rest of Settings ▸ Circles
 
 extension CirclesModel {
-  // feature: askers.reinvite
   /// "Re-invite everyone" (a changed address, a reset): a new invite per person, one leaf each, one confirmation;
   /// the links are kept on this device to show and send. Needs the server.
   public func reinviteAll() async {
@@ -326,7 +325,6 @@ extension CirclesModel {
     await loadAskers()
   }
 
-  // feature: people.asks_history
   /// A person's past questions and answers, sealed to the audit key (purpose `history`), opened here.
   public func history(_ person: String) async -> [(at: Int64, text: String)] {
     guard let seed = device.auditSeed(), let v = try? await get("api/v1/circles/people/\(person)/asks") else { return [] }
@@ -338,7 +336,6 @@ extension CirclesModel {
     }
   }
 
-  // feature: circles.trips
   /// A trip added by hand (Settings ▸ Circles ▸ Trips): his own dates, country and city as a salted content row,
   /// with the contours it may come from.
   public func addTrip(from: String, to: String, country: String, city: String, contours: [String]) async {
@@ -351,7 +348,6 @@ extension CirclesModel {
     await loadSettings()
   }
 
-  // feature: approvers.recovery
   /// "New recovery code" (spec §8.2): the current code opens the blob; a new code, recovery approver, recovery key,
   /// audit key and blob are made; the old recovery approver signs `recovery.rotate`, which takes effect after 24 hours
   /// unless cancelled. → the new code to show once, or nil (the notice says why).

@@ -179,6 +179,7 @@ public struct CirclesPlace: View {
       let x = rows.first { $0.0 == r.id }!
       MemoryRow(symbol: Self.symbol(r.id), tint: MemoryRow.grey, title: x.1, detail: x.2, probe: "circles setting \(r.id)")
     }
+    // feature: circles.calendars
     let cals = s?["calendars"]?.array ?? []
     if !cals.isEmpty {
       MemoryHeading(model.word("calendars"))
@@ -363,7 +364,7 @@ struct CircleFields: View {
   }
 }
 
-// feature: circles.auto
+// feature: circles.edit
 /// Phase 3 (spec §7.2, §19): the owner's own switch per intent of this circle, off by default, with the server's
 /// explanation of what an automatic answer shows the asker and its "≥ 20 unedited sends" line beside each, a
 /// recommendation and never a lock. Quote intents never switch on.

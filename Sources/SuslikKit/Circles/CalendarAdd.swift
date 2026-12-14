@@ -1,7 +1,6 @@
 import EventKit
 import Foundation
 
-// feature: asks.decide
 /// "Add to calendar" (spec §7.7, §15.2): an accepted meeting slot written to this device's own calendar, never to the
 /// server's. Write-only access: the app reads nothing there. The title is the language pack's template holding only the
 /// slot and the asker's signed display name.
