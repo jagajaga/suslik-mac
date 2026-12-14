@@ -7,6 +7,8 @@
 #   scripts/sync-circles-vectors.sh --check    only compare with the server's branch (exit 1 when different, 2 unreachable)
 # Source: $SUSLIK_SERVER_DIR (a local jagajaga/suslik checkout's working tree), else `gh api`. Ref: $SUSLIK_VECTORS_REF
 # (default experimental; several, space-separated, until the circles branches land).
+# federation/vectors/*.json (the safety number, Suslik to Suslik) go to Vectors/federation with their own SOURCE, from
+# $SUSLIK_FEDERATION_REF (default experimental).
 set -u
 cd "$(dirname "$0")/.."
 REPO=jagajaga/suslik
@@ -57,3 +59,24 @@ if [ -f "$OUT/words.json" ]; then
   } > Sources/CirclesCore/LocalWordsData.swift
 fi
 echo "copied $(echo $names | wc -w | tr -d ' ') vectors from$commit"
+
+# federation/vectors: Suslik to Suslik (Vectors/federation, pinned in its own SOURCE; CirclesVectorCopyTests checks it).
+FREF=${SUSLIK_FEDERATION_REF:-experimental}
+fed=$(mktemp -d); trap 'rm -rf "$tmp" "$fed"' EXIT
+if [ -n "$DIR" ]; then
+  for n in $(cd "$DIR/federation/vectors" && ls *.json); do cp "$DIR/federation/vectors/$n" "$fed/$n"; done
+  fcommit=$(git -C "$DIR" rev-parse HEAD 2>/dev/null | cut -c1-12 || echo unknown)
+else
+  fnames=$(gh api "repos/$REPO/contents/federation/vectors?ref=$FREF" --jq '.[].name | select(endswith(".json"))' 2>/dev/null) || exit 2
+  for n in $fnames; do
+    gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/federation/vectors/$n?ref=$FREF" >"$fed/$n" || exit 2
+  done
+  fcommit="$FREF@$(gh api "repos/$REPO/commits/$FREF" --jq .sha 2>/dev/null | cut -c1-12 || echo unknown)"
+fi
+mkdir -p "$OUT/federation"
+rm -f "$OUT/federation"/*.json
+{
+  echo "# jagajaga/suslik federation/vectors at $fcommit; written by scripts/sync-circles-vectors.sh"
+  for n in $(cd "$fed" && ls *.json); do echo "$(shasum -a 256 "$fed/$n" | cut -d' ' -f1)  $n"; cp "$fed/$n" "$OUT/federation/$n"; done
+} >"$OUT/federation/SOURCE"
+echo "copied the federation vectors from $fcommit"
