@@ -183,13 +183,14 @@ enum PeersSheet: Identifiable {
     return p.host.isEmpty ? String(localized: "A Suslik") : p.host
   }
 
-  /// "Verified · fed.example.org" / "Unverified · …", and "Paused until it rejoins" for a quarantined group; the host
-  /// only when the name above it is not the host already.
+  /// "Verified" / "Unverified", "Paused until it rejoins" for a quarantined group, and the host when the name above
+  /// it is not the host already: a line each, as the Suslik's page has them. Joined by " · " they broke on a phone
+  /// after the dot ("Unverified ·" over the host).
   static func line(_ p: PeersModel.Peer, _ m: PeersModel) -> String {
     var parts = [p.verified ? String(localized: "Verified") : String(localized: "Unverified")]
     if p.quarantined { parts.append(String(localized: "Paused until it rejoins")) }
     if !p.host.isEmpty, m.personName(p) != nil { parts.append(p.host) }
-    return parts.joined(separator: " · ")
+    return parts.joined(separator: "\n")
   }
 
   static func connected(_ p: PeersModel.Peer) -> String {
