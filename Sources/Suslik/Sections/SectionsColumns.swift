@@ -122,7 +122,9 @@ struct SectionListRow: View {
       VStack(alignment: .leading, spacing: 1) {
         Text(title).lineLimit(1).contrastProbe(probe.map { "\($0) title" })
         // two lines before an ellipsis: a count is never cut ("6 waiting for you · 2 need your own answer…")
-        Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        // a "·" stays with the part before it: a wrapped line never starts with one ("· Проверить: 1")
+        Text(summary.replacingOccurrences(of: " · ", with: "\u{00A0}· ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
           .contrastProbe(probe.map { "\($0) summary" })
       }
     } icon: { Image(systemName: icon) }
