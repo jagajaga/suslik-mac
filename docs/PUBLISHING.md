@@ -136,7 +136,8 @@ set to `on` (and a `stray-never-users` list), it also stops what an ended or can
 runner's `_work` or `cache/<runner>` (a compiler, a test helper), 2 minutes after that job when no job runs on that
 runner, only the runners' account's processes; `dry-run` only logs it. Once an hour it deletes what grows with every
 job and nothing else removes (`slot.py tidy`): each runner's `_diag` logs older than 7 days, and the build directories
-in `cache/` of a runner that no longer exists, once unused for 14 days. Its log is `watchdog.log` in the runners'
+in `cache/` of a runner that no longer exists, once unused for 14 days; and it logs a `WARNING` when the disk has
+under 20 GB free (`SUSLIK_DISK_WARN_GB`). Its log is `watchdog.log` in the runners'
 folder.
 
 The workflows there: `ci.yml` (tests, bundle, publish), `ios-nightly.yml` (the iPhone app on the simulator) and `build.yml`, `looks.yml`, `crash-hunt.yml` (screenshots and stress

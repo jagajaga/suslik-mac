@@ -509,13 +509,18 @@ class Slots(unittest.TestCase):
         for d in ("cache/gone/ee0c5633ac", "cache/gone/ee0c5633ac-ios", "cache/gone", "cache/gone-odd",
                   "cache/gone-odd/ee0c5633ac", "cache/suslik-pr-1", "cache/suslik-pr-1/ee0c5633ac", "cache/passed"):
             os.utime(self.base / d, (old, old))
-        out, _ = self.done(self.start("tidy"))
+        out, _ = self.done(self.start("tidy", SUSLIK_DISK_WARN_GB="0"))
         for p in keep:
             self.assertTrue(p.exists(), f"deleted {p.relative_to(self.base)}")
         for p in gone:
             self.assertFalse(p.exists(), f"kept {p.relative_to(self.base)}")
         self.assertFalse((self.base / "cache" / "gone").exists())
         self.assertIn("deleted 2 runner logs", out)
+        self.assertNotIn("WARNING", out)
+        # Under SUSLIK_DISK_WARN_GB free, it says so (once an hour, like the rest).
+        (self.base / "tidy.stamp").unlink()
+        out, _ = self.done(self.start("tidy", SUSLIK_DISK_WARN_GB="100000"))
+        self.assertRegex(out, r"WARNING: the runners' disk has [\d.]+ GB free, under 100000 GB")
         # at most hourly
         made("suslik-pr-1/_diag/Worker_old2.log", old)
         self.done(self.start("tidy"))

@@ -37,7 +37,8 @@ Waiters queue by priority, then by arrival: main's runs (0) before pull requests
                                  only this account's; $SUSLIK_RUNNERS/leftovers "on" stops them, "dry-run" only logs
   slot.py tidy                   (watchdog, at most hourly) deletes what the runners leave growing: every runner's
                                  _diag logs older than SUSLIK_DIAG_DAYS (7) days, and the build directories of a
-                                 runner that is gone (cache/<name> with no <name>/_work beside it) unused for 14 days
+                                 runner that is gone (cache/<name> with no <name>/_work beside it) unused for 14 days;
+                                 warns when the disk has under SUSLIK_DISK_WARN_GB (20) GB free
   slot.py nice-strays [--list]   (watchdog) lowers to nice 15 the compilers no CI job and no slot runs (builds by hand
                                  over ssh) and the simulators booted by hand, so they never take the cores from CI;
                                  with $SUSLIK_RUNNERS/stray-background "on" also to the background band (taskpolicy
@@ -1159,6 +1160,9 @@ def tidy(now: float | None = None) -> int:
         return 0
     open(stamp, "a").close()
     os.utime(stamp, (now, now))
+    free, warn = shutil.disk_usage(b).free / 2**30, num("SUSLIK_DISK_WARN_GB", 20)
+    if free < warn:
+        print(f"WARNING: the runners' disk has {free:.1f} GB free, under {warn} GB")
     days = num("SUSLIK_DIAG_DAYS", 7)
     logs = 0
     for runner in sorted(os.listdir(b)):
