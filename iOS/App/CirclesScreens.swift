@@ -34,8 +34,14 @@ struct CirclesScreen: View {
 
   var body: some View {
     let model = store.circles
-    ScrollView {
-      CirclesPlace(model: model, route: route, contourName: { store.contours.shown?[id: $0]?.name }, open: open, back: back).padding(16)
+    ScrollViewReader { proxy in
+      ScrollView {
+        CirclesPlace(model: model, route: route, contourName: { store.contours.shown?[id: $0]?.name }, open: open, back: back).padding(16)
+      }
+      // the captures' invite step: its card once the link is made
+      .onChange(of: model.invites.count) { _, _ in
+        if CirclesCapture.inviteFirst { withAnimation { proxy.scrollTo(CirclesCapture.inviteCard, anchor: .center) } }
+      }
     }
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle(CirclesPlace.title(route, model))

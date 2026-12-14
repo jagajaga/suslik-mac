@@ -543,6 +543,7 @@ struct CirclePersonPage: View {
     }
     // "Can ask my Suslik"
     MemoryHeading(model.word("canAsk"))
+      .task { if CirclesCapture.inviteFirst, link == nil { link = await model.invite(id) } }
     let invites = person?["invites"]?.array ?? []
     if !invites.isEmpty {
       MemoryRows(invites.compactMap { $0["asker"]?.string }.map(CirclesPlace.Line.init)) { l in
@@ -565,6 +566,7 @@ struct CirclePersonPage: View {
           Button { Platform.copy(link.absoluteString) } label: { ContourButtonLabel(text: model.word("link"), symbol: "doc.on.doc") }.buttonStyle(.bordered)
         }
       }
+      .id(CirclesCapture.inviteCard)
     }
     if model.canApprove {
       // Revoke here, beside the link it ends, so it is not taken for a device's Revoke further down

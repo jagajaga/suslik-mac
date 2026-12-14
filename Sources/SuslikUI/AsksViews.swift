@@ -69,6 +69,10 @@ public struct AsksPlace: View {
 /// the demo's draft-check holds, typed into Edit and checked; `done` closes it again.
 public enum CirclesCapture {
   @MainActor public static var heldText: String?
+  /// The captures' invite step (the Mac's 87-invite, the iPhone's "circles-invite"): the person page makes a link on
+  /// opening, and the iPhone's screen scrolls to its card (`inviteCard`).
+  @MainActor public static var inviteFirst = false
+  public static let inviteCard = "invite-card"
   public static let done = Notification.Name("circlesCaptureDone")
 }
 

@@ -887,6 +887,14 @@ enum Screenshots {
     await shot("84-circle")
     await show("circles:person:pe_DANAAAAA", wait: 3)
     await shot("85-person")
+    // the invite step: a fresh link, its card with the name it carries (prefilled, editable) and its QR
+    CirclesCapture.inviteFirst = true
+    await show("circles:circle:tc_CLOSEAAA", wait: 1)
+    await show("circles:person:pe_DANAAAAA", wait: 4)
+    scrollDetail(w, by: 700)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    await shot("87-invite")
+    CirclesCapture.inviteFirst = false
     // a held verdict's own confirmation (spec §8.3): Edit on the sofa card, an answer that names someone, checked
     CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning."
     await show("asks", wait: 8)

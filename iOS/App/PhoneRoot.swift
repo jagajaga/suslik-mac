@@ -92,6 +92,8 @@ struct PhoneRoot: View {
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
     // a held verdict's own confirmation (feature: asks.decide): Edit on the sofa card, an answer naming someone, checked
     if screen == "asks-held" { CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning." }
+    // the invite step (feature: askers.invite): a fresh link on Dana's page, scrolled to its card
+    if screen == "circles-invite" { CirclesCapture.inviteFirst = true }
     let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
                            : screen.hasPrefix("inbox") ? "inbox" : screen.hasPrefix("circles") ? "settings" : screen.hasPrefix("asks") ? "asks"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
@@ -346,7 +348,7 @@ struct PhoneRoot: View {
       }
       // The captures' Asks and Circles (feature: asks.list, circles.edit): "asks", "circles", "circles-circle",
       // "circles-person", each pushed from the menu.
-      if let screen = PhoneLaunch.current.screen, ["asks", "circles", "circles-circle", "circles-person"].contains(screen) {
+      if let screen = PhoneLaunch.current.screen, ["asks", "circles", "circles-circle", "circles-person", "circles-invite"].contains(screen) {
         switch screen {
         case "asks": break   // the menu opened on Asks
         case "circles": menuPath.append(CirclesRoute.home)
