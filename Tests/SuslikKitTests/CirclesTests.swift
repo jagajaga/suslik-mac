@@ -85,7 +85,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(sam.readyCode == "no_approval" && !sam.ready)
     #expect(!m.readyCards.contains { $0.person == "pe_SAMOAAAA" })
     let line = m.readyLine(sam)
-    #expect(line == m.local("ready.no_approval", ["person": "Sam Okafor"]) && line.contains("Sam Okafor"))
+    // desk-core's own line (the card's header names him: since e7800330 the line does not)
+    #expect(line == m.local("ready.no_approval") && !line.isEmpty)
     #expect(line != m.local("reason.other", ["person": "Sam Okafor"]))
   }
 
@@ -708,7 +709,10 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let b = try #require(leaf["body"])
     #expect(b["person"]?.string == c.person && b["from_ask"]?.string == c.ask)
     let line = try #require(m.rememberLine(c))
-    #expect(line.contains(m.personName(c.person)) && line.contains(m.local.intent(b["intent"]?.string ?? "")))
+    // desk-core's widen.intent over the signed body's intent and precision (the card's header names the person)
+    #expect(line == m.local("widen.intent", ["intent": m.local.intent(b["intent"]?.string ?? ""), "precision": m.local.precision(b["precision"]?.string ?? ""),
+                                              "was": m.local.precision(w["was"]?.string ?? "none")]))
+    #expect(line.contains(m.local.intent(b["intent"]?.string ?? "")))
     // a different widening for the same person and ask: the line says that one, not the card's
     var other = w.object ?? [:]
     other["intent"] = "whereabouts"; other["precision"] = "country"
@@ -733,7 +737,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   /// read #other, said once in the log, and never stop the screen.
   @Test func countedWordsReadTheirFormAndOtherInALanguageNotKnownHere() async throws {
     let m = await circlesModel()
-    #expect(m.word("summary.line", n: 1) == "1 answer went automatically today" && m.word("summary.line", n: 2) == "2 answers went automatically today")
+    #expect(m.word("summary.line", n: 1) == "1 answer went automatically" && m.word("summary.line", n: 2) == "2 answers went automatically")
     #expect(!m.saidUnknownLanguage)
     m.learn(["words": ["lang": "xx", "summary.line#one": "{n} one", "summary.line#other": "{n} other"]])
     #expect(m.word("summary.line", n: 1) == "1 other" && m.word("summary.line", n: 5) == "5 other")

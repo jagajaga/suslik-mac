@@ -34,7 +34,9 @@ private func vector(_ name: String) throws -> Value {
     for c in m.cards {
       if let body = c.body {
         let same = cases.filter { $0["body"]?.string == body }
-        let hit = try #require(same.first { $0["owner_lang"]?.string == owner } ?? same.first { $0["owner_lang"] == nil },
+        // the owner's language's case, else the body's own (owner_lang its lang; absent before e7800330)
+        let hit = try #require(same.first { $0["owner_lang"]?.string == owner }
+                                 ?? same.first { ($0["owner_lang"]?.string ?? $0["lang"]?.string) == $0["lang"]?.string },
                                "\(c.person)'s body is not one desk-core renders: \(body)")
         owners.insert(hit["owner_lang"]?.string ?? "en")
         let want = (hit["parts"]?.array ?? []).map { "\($0["intent"]?.string ?? "") \($0["precision"]?.string ?? "") \($0["range"]?["from"]?.string ?? "")..\($0["range"]?["to"]?.string ?? "")" }
