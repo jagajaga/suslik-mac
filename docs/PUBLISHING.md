@@ -134,7 +134,9 @@ kills a job whose worker stalled while starting, a job past every time limit (so
 processes no job owns after 40 minutes, and simulators of runners with no job. With `leftovers` in the runners' folder
 set to `on` (and a `stray-never-users` list), it also stops what an ended or cancelled job left running under its
 runner's `_work` or `cache/<runner>` (a compiler, a test helper), 2 minutes after that job when no job runs on that
-runner, only the runners' account's processes; `dry-run` only logs it. Its log is `watchdog.log` in the runners'
+runner, only the runners' account's processes; `dry-run` only logs it. Once an hour it deletes what grows with every
+job and nothing else removes (`slot.py tidy`): each runner's `_diag` logs older than 7 days, and the build directories
+in `cache/` of a runner that no longer exists, once unused for 14 days. Its log is `watchdog.log` in the runners'
 folder.
 
 The workflows there: `ci.yml` (tests, bundle, publish), `ios-nightly.yml` (the iPhone app on the simulator) and `build.yml`, `looks.yml`, `crash-hunt.yml` (screenshots and stress
