@@ -132,10 +132,10 @@ public final class GenesisFlow {
                       ["key": .text(recoveryApprover.keyID), "pub": .text(recoveryApprover.pub), "kind": "recovery"]],
         "audit_pub": .text(try Seal.publicKey(seed: auditSeed)), "recovery_pub": .text(derived.recoveryPub),
         "components": .object(comps.mapValues { .text($0) }), "blob_sha256": .text(Bytes.hex(Bytes.sha256(blobBytes))),
-        "ts": .int(model.now()), "hmac": "",
+        "ts": .int(model.now()), "salt": .text(Bytes.salt()), "hmac": "",
       ]
       bundle = bundle.setting("hmac", .text(try Genesis.mac(secret: secret, bundle: bundle)))
-      let fp = Genesis.fingerprint(try DCBOR.encode(bundle))
+      let fp = try Genesis.fingerprint(try DCBOR.encode(bundle))
       bundleFingerprint = fp
       let body: Value = ["session": answer?["session"] ?? .null, "bundle": bundle, "blob": .text(Bytes.b64u(blobBytes))]
       let d = try await model.backend.sectionsData("POST", "api/v1/circles/genesis", query: [], body: body.jsonData)
@@ -187,16 +187,16 @@ extension CirclesModel {
     else { return needsServer }
     // The genesis this blob belongs to: the logs' genesis names it by hash (or a later recovery.rotate does).
     guard let logs = try? await get("api/v1/logs"), let g = logs["genesis"]?.string.flatMap({ try? Bytes.unb64u($0) }),
-      let gv = try? DCBOR.decode(g)
+      let gv = try? DCBOR.decode(g), let fp = try? Genesis.fingerprint(g)
     else { return needsServer }
     let sha = Bytes.hex(Bytes.sha256(blobBytes))
     var l = CirclesLedger()
-    l.take(logs, pinned: Genesis.fingerprint(g), now: now())
+    l.take(logs, pinned: fp, now: now())
     let named = gv["blob_sha256"]?.string == sha || l.records("approvers", op: "recovery.rotate").contains { $0.body["blob_sha256"]?.string == sha }
     guard named, let (contents, _) = try? Recovery.openBlob(blob, code: code), let rk = try? SoftwareSigner(scalarHex: contents.recoveryApprover),
       let pub = try? device.ensure(), let key = try? Keys.keyID(pub)
     else { return local("genesis.mismatch") }
-    device.pinnedFingerprint = Genesis.fingerprint(g)
+    device.pinnedFingerprint = fp
     ledger = l
     let seeds = contents.auditSeeds.compactMap { try? Bytes.unhex($0) }
     let seed = seeds.last

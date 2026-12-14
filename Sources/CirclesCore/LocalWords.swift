@@ -36,6 +36,15 @@ public struct LocalWords: Sendable {
     return s
   }
 
+  /// A counted word ("<key>#<form>"): its plural form for [n] in these words' language (Plural.word), English's
+  /// when this language lacks it, then [args].
+  public func callAsFunction(_ key: String, n: Int, _ args: [String: String] = [:]) -> String {
+    var s = Plural.word(table, key, n: n)
+    if s.isEmpty { s = Plural.word(fallback, key, n: n) }
+    for (k, v) in args { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
+    return s
+  }
+
   public func intent(_ id: String) -> String { has("intent.\(id)") ? self("intent.\(id)") : self("intent.other") }
   public func precision(_ id: String) -> String { has("precision.\(id)") ? self("precision.\(id)") : id }
   /// A reason code with no entry shows reason.other.
@@ -46,6 +55,11 @@ public struct LocalWords: Sendable {
     has("ready.\(code)") ? self("ready.\(code)", ["person": person]) : self("reason.other", ["person": person])
   }
   /// A risk code with no entry shows no line (nil).
-  public func risk(_ code: String, _ args: [String: String]) -> String? { has("risk.\(code)") ? self("risk.\(code)", args) : nil }
+  /// [n]: the risk's count (its days), for a risk word that comes in plural forms.
+  public func risk(_ code: String, _ args: [String: String], n: Int) -> String? {
+    let k = "risk.\(code)"
+    if has(k) { return self(k, args) }
+    return has("\(k)#other") ? self(k, n: n, args) : nil
+  }
   public func component(_ name: String) -> String { has("component.\(name)") ? self("component.\(name)") : name }
 }

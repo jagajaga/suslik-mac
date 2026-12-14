@@ -49,6 +49,9 @@ extension CirclesModel {
     return AutoSummary.open(s, auditSeed: seed)
   }
 
+  /// The label over the answers that came back to him instead of going automatically (desk-core's counted word).
+  public func fellBackLabel(_ s: AutoSummary) -> String { word("summary.fell_back", n: s.fellBack.count) }
+
   /// The digest's questions this device could check and open (one it cannot is left out, never shown unchecked).
   public var digestQuestions: [DigestQuestion] {
     guard let seed = device.auditSeed() else { return [] }

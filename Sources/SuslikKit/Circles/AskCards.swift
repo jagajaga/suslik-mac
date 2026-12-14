@@ -230,8 +230,21 @@ public struct AskCard: Identifiable, Sendable {
       guard let f = p.from, let t = p.to else { return false }
       return !parseRanges.contains { $0.0 <= f && t <= $0.1 }
     }) { code = "no_draft" }
+    // a suspended asker's card is held before anything else (§8.4), from the askers chain verified here
+    if check == .ok, ctx.ledger.askerSuspended(asker) { code = "suspended" }
+    if check == .ok { code = Self.held(code, by: o["ready_reason"]?.string) }
     readyCode = code
     ready = code == "ready" && state == "open"
+  }
+
+  /// What only desk-core can see, taken from its ready_reason as given and in its order (§8.4): a hold, the budget or a
+  /// suspension before any other reason; no first-answer proof yet (no_approval) after the checks the app makes
+  /// itself, so only over ready, today and quote. Each only ever holds a card back: no server reason readies one.
+  public static func held(_ own: String, by server: String?) -> String {
+    guard let r = server else { return own }
+    if ["hold", "over_budget", "suspended"].contains(r) { return r }
+    if r == "no_approval", ["ready", "today", "quote"].contains(own) { return r }
+    return own
   }
 
   // MARK: the decision (PROTOCOL.md §10): two leaves, a page leaf for the asker page and a sender leaf

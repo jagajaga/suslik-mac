@@ -185,36 +185,69 @@ public struct CirclesLedger: Sendable {
   public enum DeviceState: String, Sendable { case pending, nonceSent, confirmed, revoked }
 
   /// The person an asker was invited for.
-  public func person(ofAsker asker: String) -> String? {
-    records("askers", op: "asker.invite").last { $0.body["asker"]?.string == asker }?.body["person"]?.string
-  }
+  public func person(ofAsker asker: String) -> String? { askerFold[asker]?.person }
 
+  /// [person]'s askers, in the order they were first invited (a malformed invite names nobody).
   public func askers(of person: String) -> [String] {
-    records("askers", op: "asker.invite").filter { $0.body["person"]?.string == person }.compactMap { $0.body["asker"]?.string }
+    let fold = askerFold
+    var seen: Set<String> = []
+    return records("askers").compactMap { r -> String? in
+      guard r.op == "asker.invite" || r.op == "asker.peer" else { return nil }
+      let id = r.op == "asker.peer" ? r.obj : r.body["asker"]?.string ?? ""
+      guard fold[id]?.person == person, seen.insert(id).inserted else { return nil }
+      return id
+    }
   }
 
-  /// Each credential hash of [asker] with its state, from the records in order.
-  public func devices(_ asker: String) -> [String: DeviceState] {
-    var out: [String: DeviceState] = [:]
-    var revokedAll = false
-    for r in records("askers") where r.body["asker"]?.string == asker {
+  /// An asker as the askers chain folds it (PROTOCOL.md §4; frontdesk/vectors/askers-fold.json): the same in every
+  /// reader. A device goes pending, nonce sent, confirmed, one record each and in that order; a whole-asker revoke
+  /// revokes its devices, and one registered while it is revoked is revoked; a re-invite, or a repeated `asker.peer`,
+  /// clears `revoked` and keeps the devices and the suspension; an `asker.invite` whose leaf obj is not its body's
+  /// asker is malformed and changes nothing; `asker.suspend` needs a boolean `on` (without one it changes nothing).
+  public struct Asker: Equatable, Sendable {
+    public var person: String?
+    public var revoked = false
+    public var suspended = false
+    public var creds: [String: DeviceState] = [:]
+  }
+
+  /// Every asker, folded from the askers chain in order. Records for an asker never invited change nothing.
+  public var askerFold: [String: Asker] {
+    var out: [String: Asker] = [:]
+    for r in records("askers") {
+      // a peer asker (federation) is named by its leaf's obj; every other record by its body's asker
+      guard let id = r.op == "asker.peer" ? r.obj : r.body["asker"]?.string, !id.isEmpty else { continue }
+      if r.op == "asker.invite" || r.op == "asker.peer" {
+        if r.op == "asker.invite", r.obj != id { continue }
+        var a = out[id] ?? Asker()
+        a.person = r.body["person"]?.string
+        a.revoked = false
+        out[id] = a
+        continue
+      }
+      guard var a = out[id] else { continue }
       let cred = r.body["cred_sha256"]?.string
       switch r.op {
-      case "asker.pending": if let cred, out[cred] == nil { out[cred] = .pending }
-      case "asker.nonce": if let cred, out[cred] != .confirmed, out[cred] != .revoked { out[cred] = .nonceSent }
-      case "asker.confirm": if let cred, out[cred] != .revoked { out[cred] = .confirmed }
+      case "asker.pending": if let cred, a.creds[cred] != .revoked { a.creds[cred] = a.revoked ? .revoked : a.creds[cred] ?? .pending }
+      case "asker.nonce": if let cred, a.creds[cred] == .pending || a.creds[cred] == .nonceSent { a.creds[cred] = .nonceSent }
+      case "asker.confirm": if let cred, a.creds[cred] == .nonceSent { a.creds[cred] = .confirmed }
       case "asker.revoke":
-        if let cred { out[cred] = .revoked } else { revokedAll = true; for k in out.keys { out[k] = .revoked } }
+        if let cred { a.creds[cred] = .revoked } else { a.revoked = true; for k in a.creds.keys { a.creds[k] = .revoked } }
+      case "asker.suspend": if let on = r.body["on"]?.bool { a.suspended = on }
       default: break
       }
+      out[id] = a
     }
-    if revokedAll { for k in out.keys { out[k] = .revoked } }
     return out
   }
 
-  public func askerRevoked(_ asker: String) -> Bool {
-    records("askers", op: "asker.revoke").contains { $0.body["asker"]?.string == asker && $0.body["cred_sha256"]?.isNull != false }
-  }
+  /// Each credential hash of [asker] with its state.
+  public func devices(_ asker: String) -> [String: DeviceState] { askerFold[asker]?.creds ?? [:] }
+
+  public func askerRevoked(_ asker: String) -> Bool { askerFold[asker]?.revoked ?? false }
+
+  /// Answers to a suspended asker wait until the owner lifts it (`asker.suspend` on: false).
+  public func askerSuspended(_ asker: String) -> Bool { askerFold[asker]?.suspended ?? false }
 
   /// The nonce this device signed for a credential (to work the code out when the owner types it).
   public func nonce(_ asker: String, cred: String) -> String? {

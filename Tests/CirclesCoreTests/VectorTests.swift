@@ -161,17 +161,32 @@ enum V {
   @Test func replaysToTheVectorsHeads() throws {
     let v = V.load("chain.json")
     let graw = V.hex(v["genesis_hex"]!.string!)
-    #expect(Genesis.fingerprint(graw) == v["fingerprint"]!.string!)
-    #expect(Genesis.shortFingerprint(v["fingerprint"]!.string!) == v["short_fingerprint"]!.string!)
     let g = try DCBOR.decode(graw)
+    // the fingerprint hashes the committed genesis (ts and salt inside C), never the file
+    #expect(Bytes.hex(try DCBOR.encode(try Genesis.committed(g))) == v["genesis_committed_hex"]!.string!)
+    #expect(try Genesis.fingerprint(graw) == v["fingerprint"]!.string!)
+    #expect(try Genesis.fingerprint(graw) != Bytes.hex(Bytes.sha256(graw)))
+    #expect(Genesis.shortFingerprint(v["fingerprint"]!.string!) == v["short_fingerprint"]!.string!)
     #expect(try Genesis.mac(secret: V.hex(v["enrol_secret_hex"]!.string!), bundle: g) == g["hmac"]!.string!)
     #expect(try Genesis.mac(secret: Data(repeating: 0, count: 16), bundle: g) != g["hmac"]!.string!)
     let st = try Chains.verify(genesis: graw, records: Self.records(v), pinned: v["fingerprint"]!.string!)
     #expect(st.heads == v["heads"]!.object!.mapValues { $0.string! })
     #expect(Set(st.validKeys.keys) == Set(v["valid_keys"]!.array!.map { $0.string! }))
+    // each head hashes the record's committed form (no time or counter), never its bytes
     for r in v["records"]!.array! {
-      #expect(Bytes.hex(Bytes.sha256(V.hex(r["cbor_hex"]!.string!))) == r["hash"]!.string!)
+      let rec = try DCBOR.decode(V.hex(r["cbor_hex"]!.string!))
+      #expect(Bytes.hex(try DCBOR.encode(try Chains.committed(rec))) == r["committed_hex"]!.string!, "\(r["name"]!.string!)")
+      #expect(try Chains.recordHash(rec) == r["hash"]!.string!)
+      #expect(Bytes.hex(Bytes.sha256(V.hex(r["cbor_hex"]!.string!))) != r["hash"]!.string!)
     }
+  }
+
+  /// The genesis commits its time with a 128-bit salt: one without it, or with a short one, is refused.
+  @Test func aGenesisWithoutItsSaltIsRefused() throws {
+    let g = try DCBOR.decode(V.hex(V.load("chain.json")["genesis_hex"]!.string!))
+    try Genesis.check(g)
+    #expect(throws: ProtoError.self) { try Genesis.check(g.removing("salt")) }
+    #expect(throws: ProtoError.self) { try Genesis.check(g.setting("salt", .text(Bytes.b64u(Data(count: 8))))) }
   }
 
   @Test func refusesAnotherGenesisATamperedRecordAndAGap() throws {
@@ -334,10 +349,33 @@ enum V {
     #expect(w.intent("availability") == "When I'm free")
     #expect(w.intent("no_such_intent") == w("intent.other"))
     #expect(w.reason("no_such_reason", person: "Dana") == w("reason.other"))
-    #expect(w.risk("no_such_risk", [:]) == nil)
+    #expect(w.risk("no_such_risk", [:], n: 1) == nil)
     #expect(w("risk.union", ["person": "Dana", "from": "3 Mar", "to": "9 Mar"]) == "Dana would know you are away 3 Mar–9 Mar")
     #expect(LocalWords(lang: "xx").lang == "en")
     #expect(LocalWords(lang: "ru")("intent.availability") != w("intent.availability"))
+  }
+
+  /// A card held while its asker is suspended reads its own words, as a probe hold does: never reason.other.
+  @Test func aSuspendedCardSaysSo() {
+    for lang in ["en", "ru"] {
+      let w = LocalWords(lang: lang)
+      #expect(w.ready("suspended", person: "Dana") == w("ready.suspended", ["person": "Dana"]) && !w.ready("suspended", person: "Dana").contains("{"))
+      #expect(w.reason("suspended", person: "Dana") == w("reason.suspended", ["person": "Dana"]))
+      #expect(w.ready("suspended", person: "Dana") != w("reason.other", ["person": "Dana"]))
+    }
+  }
+
+  /// A counted risk word ("risk.<code>#<form>") reads its plural form for the risk's count, in the words' language.
+  @Test func aCountedRiskReadsItsPluralForm() throws {
+    let en = LocalWords(lang: "en"), ru = LocalWords(lang: "ru")
+    let args = ["person": "Dana", "from": "3 Mar", "to": "9 Mar"]
+    for (n, form) in [(1, "one"), (2, "other"), (5, "other")] {
+      #expect(en.risk("told_changed", args, n: n) == en("risk.told_changed#\(form)", args).replacingOccurrences(of: "{n}", with: String(n)))
+    }
+    for (n, form) in [(1, "one"), (3, "few"), (5, "many"), (21, "one")] {
+      let line = try #require(ru.risk("blocking_run", args, n: n))
+      #expect(line == ru("risk.blocking_run#\(form)", args).replacingOccurrences(of: "{n}", with: String(n)) && !line.contains("{"))
+    }
   }
 }
 
@@ -362,5 +400,18 @@ enum V {
     // the raw inputs of the passes that the server changed are not canonical as they are
     #expect(BodyCheck.refusal("  Hello,\tworld!  ") != nil)
     #expect(BodyCheck.refusal("Cafe\u{301} at 9") != nil)
+  }
+}
+
+/// The digest's groups (digest_groups.json): every ready_reason in the one group desk-core counts it in, a new one in
+/// review; the Asks row groups by this table.
+@Suite struct DigestGroupsTests {
+  @Test func everyReasonIsInTheServersGroup() {
+    let v = V.load("digest_groups.json")
+    #expect(v["groups"]?.array?.compactMap(\.string) == DigestGroups.groups)
+    let want = (v["reasons"]?.object ?? [:]).compactMapValues(\.string)
+    #expect(!want.isEmpty && DigestGroups.reasons == want)
+    for (reason, group) in want { #expect(DigestGroups.group(reason) == group, "\(reason)") }
+    #expect(DigestGroups.group("a_reason_from_tomorrow") == "review")
   }
 }

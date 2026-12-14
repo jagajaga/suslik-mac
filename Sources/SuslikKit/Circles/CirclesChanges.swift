@@ -124,7 +124,8 @@ extension CirclesModel {
   }
 
   /// An invite for [person] (needs the server: refused offline). → the link the app built itself, with the token in
-  /// the fragment (`https://<host>/#i=<asker>&t=<token>&f=<fingerprint>`); the token never reaches a server.
+  /// the fragment (`https://<host>/#i=<asker>&t=<token>&f=<fingerprint>`); the token never reaches a server. The
+  /// owner's name (`&n=`) is not signed: the page shows it with `named(_:_:)`, which he may edit there.
   public func invite(_ person: String) async -> URL? {
     guard let host = askerHost, let fp = ledger.state?.fingerprint else { notice = Notice(text: word("needsServer"), bad: true); return nil }
     let asker = CircleID.make("as_")
@@ -144,6 +145,20 @@ extension CirclesModel {
   public static func inviteLink(host: String, asker: String, token: Data, fingerprint: String) -> URL? {
     URL(string: "https://\(host)/#i=\(asker)&t=\(Bytes.b64u(token))&f=\(fingerprint)")
   }
+
+  /// [link] carrying [name] as its fragment's `n` (PROTOCOL, the invite link): after the signed invite's fields, any
+  /// earlier `n` replaced, left out when the name cleans to nothing. Unsigned, so an edit needs no new signature.
+  public static func named(_ link: URL, _ name: String) -> URL {
+    guard var c = URLComponents(url: link, resolvingAgainstBaseURL: false) else { return link }
+    var fields = (c.fragment ?? "").split(separator: "&").filter { !$0.hasPrefix("n=") }.map(String.init)
+    if let n = InviteName.field(name) { fields.append("n=\(n)") }
+    c.fragment = fields.joined(separator: "&")
+    return c.url ?? link
+  }
+
+  /// The name an invite carries to start with: his display name for askers (the signed owner.name, else the
+  /// settings' owner_name).
+  public var inviteName: String { ledger.ownerName ?? settingsAnswer?["owner_name"]?["value"]?.string ?? "" }
 
   /// Commit before reveal (spec §9.1 point 5): the credential hash is signed first (`asker.pending`), and only then a
   /// fresh 64-bit nonce (`asker.nonce`), both in one envelope, so nothing can be tuned to match the code.
@@ -315,7 +330,7 @@ extension CirclesModel {
       let asker = CircleID.make("as_"), token = Bytes.random(16)
       leaves.append(leaf("askers", "asker.invite", asker, ["asker": .text(asker), "person": .text(p), "token_sha256": .text(Bytes.hex(Bytes.sha256(token))),
                                                            "expires_at": .int(now() + 7 * 86_400_000), "fingerprint": .text(fp)]))
-      links[asker] = Self.inviteLink(host: host, asker: asker, token: token, fingerprint: fp)
+      links[asker] = Self.inviteLink(host: host, asker: asker, token: token, fingerprint: fp).map { Self.named($0, inviteName) }
     }
     guard !leaves.isEmpty else { return }
     if await signedWrite(op: "asker.invite", leaves: leaves, path: "api/v1/askers/reinvite-all", target: "reinvite", reason: word("reinviteAll"),

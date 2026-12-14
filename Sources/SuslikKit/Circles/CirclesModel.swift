@@ -1,6 +1,7 @@
 import CirclesCore
 import Foundation
 import Observation
+import os
 
 /// Circles for one account (Mac and iPhone alike): Asks with its digest and verified cards, the trust circles and
 /// their policies, the people who can ask, Settings ▸ Circles, the approving devices and the recovery code
@@ -70,6 +71,17 @@ public final class CirclesModel {
   }
 
   public func word(_ k: String) -> String { words[k] ?? "" }
+  /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
+  /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
+  public func word(_ k: String, n: Int) -> String {
+    if !Plural.knows(words["lang"]), !words.isEmpty, !saidUnknownLanguage {
+      saidUnknownLanguage = true
+      Self.log.error("circles words name no language this app knows (\(self.words["lang"] ?? "none", privacy: .public)): counted words read #other")
+    }
+    return Plural.word(words, k, n: n)
+  }
+  @ObservationIgnored private(set) var saidUnknownLanguage = false
+  private static let log = Logger(subsystem: "me.jagajaga.suslik.mac", category: "circles")
   /// Memory ▸ Contours, for the owner's own names of the contours a verdict or a circle names (the Store sets it).
   @ObservationIgnored public weak var contours: ContoursModel?
   public func contourName(_ id: String) -> String? { contours?.shown?[id: id]?.name }
@@ -229,6 +241,8 @@ public final class CirclesModel {
   // MARK: names (verified, or "Unverified")
 
   public func personName(_ id: String) -> String { ledger.personName(id) ?? local("card.unverified_name") }
+  /// The line under a waiting card: why it is ready or not, in the app-local words for its ready code (§15.2).
+  public func readyLine(_ c: AskCard) -> String { local.ready(c.readyCode, person: personName(c.person)) }
   public func circleName(_ id: String?) -> String? { id.map { ledger.circleName($0) ?? local("card.unverified_name") } }
 
   // MARK: what the screens draw
@@ -236,25 +250,33 @@ public final class CirclesModel {
   /// What the Asks badge and its row's line count, from one list so they never disagree: every card (any state), and
   /// the ones waiting for him (open, undecided, not queued, whatever their readiness: in v1 every answer is his
   /// decision), with how many of those need his own answer.
+  /// The waiting cards by digest group (DigestGroups, the table desk-core's digest counts by).
   public struct AsksTally: Equatable, Sendable {
     public let cards: Int
     public let waiting: Int
-    public let noDraft: Int
+    public var ready = 0
+    public var needsAnswer = 0
+    public var review = 0
+    public var held = 0
+    public init(cards: Int, waiting: Int, ready: Int = 0, needsAnswer: Int = 0, review: Int = 0, held: Int = 0) {
+      self.cards = cards; self.waiting = waiting; self.ready = ready; self.needsAnswer = needsAnswer; self.review = review; self.held = held
+    }
   }
 
   public var asksTally: AsksTally {
     let w = waitingCards
-    return AsksTally(cards: cards.count, waiting: w.count, noDraft: w.filter { $0.readyCode == "no_draft" }.count)
+    let n = { (g: String) in w.filter { DigestGroups.group($0.readyCode) == g }.count }
+    return AsksTally(cards: cards.count, waiting: w.count, ready: n("ready"), needsAnswer: n("needs_answer"), review: n("review"), held: n("held"))
   }
 
   /// The badge on Asks (the sidebar, the list's row, the phone's menu).
   public var asksBadge: Int { asksTally.waiting }
 
-  /// The Asks row's line, in desk-core's words: "4 waiting for you", the same n as the badge, then what of it needs
-  /// him most ("· 2 need your own answer"); "No questions yet" with no cards, "All answered" once none waits. Not the
-  /// page's intro, which a sidebar row cuts.
+  /// The Asks row's line, in desk-core's words: "6 waiting for you", the same n as the badge, then what of them by
+  /// digest group, as the digest's lines count them ("· 2 need your own answer · 1 to review · 1 is held"); "No
+  /// questions yet" with no cards, "All answered" once none waits. Not the page's intro, which a sidebar row cuts.
   public var asksRowLine: String {
-    asksAnswer == nil ? "" : Self.asksLine(asksTally, word: { self.word($0) })
+    asksAnswer == nil ? "" : Self.asksLine(asksTally, word: { self.word($0) }, count: { self.word($0, n: $1) })
   }
 
   /// An invite's row: inviteLink ("Invite link: {link}") around desk-core's state line, whose {date} is the reader's
@@ -282,11 +304,12 @@ public final class CirclesModel {
     return [d["line"]?.string ?? "", print].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
-  static func asksLine(_ t: AsksTally, word: (String) -> String) -> String {
+  static func asksLine(_ t: AsksTally, word: (String) -> String, count: (String, Int) -> String) -> String {
     if t.cards == 0 { return word("line.asks.none") }
     if t.waiting == 0 { return word("line.asks.allClear") }
-    var parts = [word("line.asks").replacingOccurrences(of: "{n}", with: String(t.waiting))]
-    if t.noDraft > 0 { parts.append(word("lines.no_draft").replacingOccurrences(of: "{n}", with: String(t.noDraft))) }
+    var parts = [count("line.asks", t.waiting)]
+    // what of them, in the digest's order and words
+    for (k, n) in [("lines.no_draft", t.needsAnswer), ("lines.review", t.review), ("lines.held", t.held)] where n > 0 { parts.append(count(k, n)) }
     return parts.joined(separator: " · ")
   }
 
@@ -438,7 +461,7 @@ public final class CirclesModel {
     guard !batch.isEmpty else { return }
     await signedWrite(op: Self.decideOp(cards: batch.count), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide,
                       target: batch.map(\.ask).joined(separator: ","),
-                      reason: word("sendReady").replacingOccurrences(of: "{n}", with: String(batch.count)))
+                      reason: word("sendReady", n: batch.count))
     for c in batch { decidedHere.insert(c.ask) }
     await loadAsks()
   }
@@ -529,6 +552,16 @@ public final class CirclesModel {
   }
 
   /// Lifts a probe hold on the ask's person.
+  /// "Lift suspension" on a suspended asker's card: `asker.suspend` {asker, on: false} on the askers chain, one change
+  /// envelope; the answers desk-core held for it go again.
+  public func liftSuspension(_ c: AskCard) async {
+    let leaf = Envelope.changeLeaf(chain: "askers", op: "asker.suspend", obj: c.asker, baseVersion: ledger.version("askers", c.asker),
+                                   body: ["asker": .text(c.asker), "on": false])
+    await signedWrite(op: "asker.suspend", leaves: [leaf], path: "api/v1/circles/changes", target: c.asker, reason: word("liftSuspension"))
+    await loadState()
+    await loadAsks()
+  }
+
   public func releaseHold(_ c: AskCard) async {
     let obj = "hold:\(c.person)"
     let leaf = Envelope.changeLeaf(chain: "changes", op: "hold.lift", obj: obj, baseVersion: ledger.version("changes", obj), body: ["person": .text(c.person)])

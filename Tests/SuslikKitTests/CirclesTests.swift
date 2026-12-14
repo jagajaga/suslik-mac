@@ -57,7 +57,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let m = await circlesModel()
     #expect(m.available == true)
     #expect(m.ledger.failure == nil)
-    #expect(m.cards.count == 4)
+    #expect(m.cards.count == 6)
     #expect(m.cards.filter { !$0.verified }.isEmpty, "\(m.cards.map(\.check))")
     #expect(m.personName("pe_DANAAAAA") == "Dana Whitfield")
     #expect(m.circleName("tc_WORKAAAA") == "Work")
@@ -68,6 +68,105 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.cards.first { $0.parts.first?.intent == "other" }?.readyCode == "no_draft")
     #expect(m.canApprove)
     #expect(m.banner == nil)
+  }
+
+  /// A card desk-core holds for want of a first-answer proof (no_approval) is held here too, under its own line: the
+  /// app can't see the proof, so it takes the reason as given; it only ever holds a card back.
+  @Test func aCardWithNoApprovalIsHeldUnderItsOwnLine() async throws {
+    let m = await circlesModel()
+    let sam = try #require(m.cards.first { $0.person == "pe_SAMOAAAA" })
+    #expect(sam.verified && sam.hasAllDrafts && sam.deviceConfirmed && sam.answeredBefore && sam.flagVerifiedClear, "ready but for the proof")
+    #expect(sam.readyCode == "no_approval" && !sam.ready)
+    #expect(!m.readyCards.contains { $0.person == "pe_SAMOAAAA" })
+    let line = m.readyLine(sam)
+    #expect(line == m.local("ready.no_approval", ["person": "Sam Okafor"]) && line.contains("Sam Okafor"))
+    #expect(line != m.local("reason.other", ["person": "Sam Okafor"]))
+  }
+
+  /// A suspended asker's card is held under its own line, worked out here from the verified askers chain; "Lift
+  /// suspension" signs asker.suspend {asker, on: false} to the changes route, the fold reads it lifted, and the card
+  /// desk-core drafts again is ready.
+  @Test func aSuspendedAskersCardIsHeldAndTheLiftIsSigned() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let noor = try #require(m.cards.first { $0.person == "pe_NOORAAAA" })
+    #expect(noor.verified && noor.deviceConfirmed && m.ledger.askerSuspended(noor.asker))
+    #expect(noor.readyCode == "suspended" && !noor.ready)
+    #expect(m.readyLine(noor) == m.local("ready.suspended", ["person": "Noor Haddad"]) && m.readyLine(noor) != m.local("reason.other", ["person": "Noor Haddad"]))
+    await m.liftSuspension(noor)
+    let s = try Envelope.Signed(wire: try #require(server.body("api/v1/circles/changes")))
+    #expect(s.leaves.count == 1)
+    let leaf = try #require(s.leaves.first?.leaf)
+    #expect(leaf["chain"]?.string == "askers" && leaf["op"]?.string == "asker.suspend" && leaf["obj"]?.string == noor.asker)
+    #expect(leaf["body"] == ["asker": .text(noor.asker), "on": false])
+    #expect(!m.ledger.askerSuspended(noor.asker))
+    // desk-core drafts the held card again (§8.4), and here it is ready: nothing stays stuck after a lift
+    let again = try #require(m.cards.first { $0.person == "pe_NOORAAAA" })
+    #expect(again.readyCode == "ready" && again.ready && again.body != nil)
+  }
+
+  /// The app works a suspension out itself: one signed on the chain holds a card desk-core has not re-read yet.
+  @Test func aSuspensionOnTheChainHoldsACardTheServerHasNotHeld() async throws {
+    let m = await circlesModel()
+    let sam = try #require(m.cards.first { $0.person == "pe_SAMOAAAA" })
+    #expect(sam.readyCode == "no_approval")
+    let l = Envelope.changeLeaf(chain: "askers", op: "asker.suspend", obj: sam.asker, baseVersion: m.ledger.version("askers", sam.asker),
+                                body: ["asker": .text(sam.asker), "on": true])
+    _ = await m.signedWrite(op: "asker.suspend", leaves: [l], path: "api/v1/circles/changes", target: sam.asker, reason: "test")
+    await m.loadState()
+    await m.loadAsks()
+    let held = try #require(m.cards.first { $0.person == "pe_SAMOAAAA" })
+    #expect(held.readyCode == "suspended" && !held.ready)
+  }
+
+  /// The askers chain's fold, step by step, is the one every reader has (frontdesk/vectors/askers-fold.json).
+  @Test func theAskersFoldIsEveryReadersFold() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let v = try Value.parse(json: Data(contentsOf: root.appendingPathComponent("Tests/CirclesCoreTests/Vectors/askers-fold.json")))
+    let genesis = Bytes.b64u(try Bytes.unhex(try #require(v["genesis_hex"]?.string)))
+    let steps = try #require(v["steps"]?.array)
+    #expect(steps.count >= 30)
+    var recs: [Value] = []
+    let name: [CirclesLedger.DeviceState: String] = [.pending: "pending", .nonceSent: "nonce_sent", .confirmed: "confirmed", .revoked: "revoked"]
+    for (i, step) in steps.enumerated() {
+      recs.append(.text(Bytes.b64u(try Bytes.unhex(try #require(step["record_hex"]?.string)))))
+      var l = CirclesLedger()
+      l.take(["genesis": .text(genesis), "from": ["askers": 1], "records": ["askers": .array(recs)]], pinned: nil)
+      #expect(l.failure == nil, "step \(i): \(l.failure ?? "")")
+      var have: [String: Value] = [:]
+      for (id, a) in l.askerFold {
+        have[id] = ["person": a.person.map(Value.text) ?? .null, "revoked": .bool(a.revoked), "suspended": .bool(a.suspended),
+                    "creds": .object(a.creds.mapValues { .text(name[$0]!) })]
+      }
+      #expect(Value.object(have) == step["askers"], "step \(i) (\(step["op"]?.string ?? "")): \(step["what"]?.string ?? "")")
+    }
+  }
+
+  /// Today's automatic answers: the ones that came back to him sit under their own counted label, after the sent ones.
+  @Test func theFellBackAnswersHaveTheirOwnLabel() async throws {
+    let m = await circlesModel()
+    let s = try #require(m.autoSummary)
+    #expect(s.fellBack.map(\.person) == ["pe_PRIYAAAA", "pe_SAMOAAAA"])
+    #expect(m.fellBackLabel(s) == DemoCircles.word("summary.fell_back", n: 2) && !m.fellBackLabel(s).isEmpty)
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    let label = try #require(src.range(of: "Text(model.fellBackLabel(s))"))
+    let lines = try #require(src.range(of: "ForEach(Array(s.fellBack.enumerated())"))
+    let sent = try #require(src.range(of: "ForEach(Array(s.sent.enumerated())"))
+    #expect(sent.upperBound < label.lowerBound && label.upperBound < lines.lowerBound, "the label sits between the sent and the fell-back lines")
+  }
+
+  /// desk-core's reasons, in its order (§8.4): its holds before anything, no_approval only over what the app found
+  /// ready, and none of them ever readies a card.
+  @Test func theServersReasonsOnlyHoldACardBack() {
+    for own in ["ready", "no_draft", "first_ask", "blocking", "owner_only"] {
+      for hold in ["hold", "over_budget", "suspended"] { #expect(AskCard.held(own, by: hold) == hold) }
+      #expect(AskCard.held(own, by: "ready") == own)
+      #expect(AskCard.held(own, by: "made_up") == own)
+      #expect(AskCard.held(own, by: nil) == own)
+    }
+    for own in ["ready", "today", "quote"] { #expect(AskCard.held(own, by: "no_approval") == "no_approval") }
+    for own in ["no_draft", "unconfirmed", "first_ask", "blocking", "owner_only"] { #expect(AskCard.held(own, by: "no_approval") == own) }
   }
 
   /// A gateway that rewords a card (its body) cannot pass it off: the card fails, offers nothing, and is never ready.
@@ -243,10 +342,10 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     await m.loadAskers()
     await m.reinviteAll()
     let s = try Envelope.Signed(wire: try #require(server.body("api/v1/askers/reinvite-all")))
-    #expect(s.leaves.count == 3)
-    #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA"])
+    #expect(s.leaves.count == 5)
+    #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA", "pe_SAMOAAAA", "pe_NOORAAAA"])
     #expect(s.leaves.allSatisfy { $0.leaf["obj"]?.string == $0.leaf["body"]?["asker"]?.string })
-    #expect(m.invites.count == 3)
+    #expect(m.invites.count == 5)
     // the token is in the link and nowhere in what was sent
     let sent = String(decoding: try #require(server.bodyData("api/v1/askers/reinvite-all")), as: UTF8.self)
     for link in m.invites.values {
@@ -307,7 +406,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.confirmHeld(CirclesModel.Verdict(cls: "proceed", sha: v.sha)) == nil)
   }
 
-  /// Only the held confirmation screen confirms: confirmHeld appears in HeldConfirmSheet and nowhere else on screen.
+  /// Only the held confirmation screen confirms: confirmHeld appears in HeldConfirmScreen and nowhere else on screen.
   @Test func onlyTheConfirmationScreenConfirmsAHeldAnswer() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     var callers: [String] = []
@@ -315,7 +414,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       for case let f as URL in FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)! where f.pathExtension == "swift" {
         var inSheet = false
         for line in try String(contentsOf: f, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false) {
-          if line.hasPrefix("struct ") || line.hasPrefix("public struct ") || line.hasPrefix("private struct ") { inSheet = line.contains("struct HeldConfirmSheet") }
+          if line.hasPrefix("struct ") || line.hasPrefix("public struct ") || line.hasPrefix("private struct ") { inSheet = line.contains("struct HeldConfirmScreen") }
           if line.contains("confirmHeld(") && !inSheet { callers.append("\(f.lastPathComponent): \(line.trimmingCharacters(in: .whitespaces))") }
         }
       }
@@ -352,6 +451,55 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     w["person"] = .text(c.person); w["from_ask"] = "ak_ANOTHER0"
     #expect(m.decisionLeaves(c, remember: true, widen: .object(w)) == nil)
     #expect(m.rememberLine(c, widen: .object(w)) == nil)
+  }
+
+  /// A counted word reads its plural form in the language the served words name; words naming none this app knows
+  /// read #other, said once in the log, and never stop the screen.
+  @Test func countedWordsReadTheirFormAndOtherInALanguageNotKnownHere() async throws {
+    let m = await circlesModel()
+    #expect(m.word("summary.line", n: 1) == "1 answer went automatically today" && m.word("summary.line", n: 2) == "2 answers went automatically today")
+    #expect(!m.saidUnknownLanguage)
+    m.learn(["words": ["lang": "xx", "summary.line#one": "{n} one", "summary.line#other": "{n} other"]])
+    #expect(m.word("summary.line", n: 1) == "1 other" && m.word("summary.line", n: 5) == "5 other")
+    #expect(m.saidUnknownLanguage)
+  }
+
+  // MARK: the invite link's name (PROTOCOL, the invite link, field n): unsigned, editable on the link's own card
+
+  /// The name starts as his display name for askers (the signed owner.name), and an edit reaches the link: a new
+  /// `n`, base64url of the cleaned name, after the signed fields, which stay as they were.
+  @Test func theInviteLinkCarriesHisNameAndAnEditReachesIt() async throws {
+    let m = await circlesModel()
+    #expect(m.inviteName == m.ledger.ownerName && !m.inviteName.isEmpty)
+    let signed = try #require(CirclesModel.inviteLink(host: "ask.example.net", asker: "as_TEST0001", token: Data(repeating: 7, count: 16), fingerprint: "4f2a91c0"))
+    let named = CirclesModel.named(signed, m.inviteName)
+    #expect(named.absoluteString == signed.absoluteString + "&n=" + Bytes.b64u(Data(m.inviteName.utf8)))
+    let edited = CirclesModel.named(named, "  Sam\u{202E}my ")
+    #expect(edited.absoluteString == signed.absoluteString + "&n=" + Bytes.b64u(Data("Sammy".utf8)))
+    #expect(edited.fragment?.components(separatedBy: "n=").count == 2, "one n, the edit's")
+    // nothing left after the clean: the field is left out, the signed fields stay
+    #expect(CirclesModel.named(named, "\u{200E} \u{7}").absoluteString == signed.absoluteString)
+  }
+
+  /// The card shows the link with his name, its QR too: what he shares is what he sees.
+  @Test func theInviteCardShowsAndSharesTheNamedLink() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
+    let card = try #require(src.range(of: "let link = CirclesModel.named(signed, inviteName ?? model.inviteName)").map { String(src[$0.upperBound...].prefix(1200)) })
+    #expect(card.contains("PairQR(text: link.absoluteString") && card.contains("Text(link.absoluteString)") && card.contains("Platform.copy(link.absoluteString)"))
+    #expect(!card.contains("signed.absoluteString"))
+  }
+
+  /// One fingerprint: the committed genesis's (its time inside C), pinned by the replay, carried by an invite link's
+  /// `f`, and what the screens show in short; never the hash of the genesis file.
+  @Test func theLinkPinsTheFingerprintTheReplayPinned() async throws {
+    let m = await circlesModel()
+    let st = try #require(m.ledger.state)
+    let graw = try DCBOR.encode(st.genesis)
+    #expect(st.fingerprint == (try Genesis.fingerprint(graw)) && st.fingerprint != Bytes.hex(Bytes.sha256(graw)))
+    let link = try #require(await m.invite("pe_DANAAAAA"))
+    let f = link.fragment?.split(separator: "&").first { $0.hasPrefix("f=") }.map { String($0.dropFirst(2)) }
+    #expect(f == st.fingerprint)
   }
 
   @Test func rememberSignsExactlyOneWideningAndNoneWithout() async throws {

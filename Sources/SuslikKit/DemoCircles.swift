@@ -24,6 +24,8 @@ struct DemoCircles: Sendable {
   var day: Date = Date()
   /// Connected Susliks (DemoPeers.swift).
   var peerState = DemoPeers()
+  /// People whose suspension was lifted: desk-core drafts their held cards again (PROTOCOL.md §8.4).
+  var lifted: Set<String> = []
 
   static let deviceScalar = ApproverDevice.demoScalar
   static let auditSeed = ApproverDevice.demoAuditSeed
@@ -44,12 +46,13 @@ struct DemoCircles: Sendable {
                     ["key": .text(recovery.keyID), "pub": .text(recovery.pub), "kind": "recovery"]],
       "audit_pub": .text(try! Seal.publicKey(seed: Self.auditSeed)), "recovery_pub": .text(try! Seal.publicKey(seed: Data(repeating: 7, count: 32))),
       "components": .object(keys.mapValues { .text(Keys.pub($0.publicKey)) }), "blob_sha256": .text(String(repeating: "e5", count: 32)),
-      "ts": .int(Int64(now.timeIntervalSince1970 * 1000) - 30 * 86_400_000), "hmac": "",
+      "ts": .int(Int64(now.timeIntervalSince1970 * 1000) - 30 * 86_400_000), "salt": .text(Bytes.salt()), "hmac": "",
     ]
     genesis = try! DCBOR.encode(g)
     // the owner's records, signed by the demo device
     people = [("pe_DANAAAAA", "Dana Whitfield", "as_DANAAAAA", true), ("pe_MARCOAAA", "Marco Rossi", "as_MARCOAAA", true),
-              ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
+              ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false), ("pe_SAMOAAAA", "Sam Okafor", "as_SAMOAAAA", true),
+              ("pe_NOORAAAA", "Noor Haddad", "as_NOORAAAA", true)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
     var leaves: [Value] = [change("release", "owner.name", "owner.name", ["name": "Alex", "lang": "en"])]
     let deviceName = row("Alex's MacBook Air")
     leaves.append(change("changes", "approver.name", "approver:\(device.keyID)", ["key": .text(device.keyID), "name_sha": .text(deviceName)]))
@@ -63,24 +66,30 @@ struct DemoCircles: Sendable {
     leaves.append(change("release", "policy.set", "policy:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "contours": [],
                                                                           "intents": ["availability": "free_busy_day", "meeting_request": "free_busy_day"],
                                                                           "trip_lead_days": 3, "quotes_auto": false]))
-    leaves.append(change("release", "circle.members", "members:tc_CLOSEAAA", ["circle": "tc_CLOSEAAA", "people": ["pe_DANAAAAA", "pe_PRIYAAAA"]]))
-    leaves.append(change("release", "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA"]]))
+    leaves.append(change("release", "circle.members", "members:tc_CLOSEAAA", ["circle": "tc_CLOSEAAA", "people": ["pe_DANAAAAA", "pe_PRIYAAAA", "pe_NOORAAAA"]]))
+    leaves.append(change("release", "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA", "pe_SAMOAAAA"]]))
     for p in people {
       leaves.append(change("changes", "person.name", "person:\(p.id)", ["person": .text(p.id), "name_sha": .text(row(p.name))]))
       leaves.append(change("askers", "asker.invite", p.asker, ["asker": .text(p.asker), "person": .text(p.id),
                                                                           "token_sha256": .text(Bytes.hex(Bytes.random(32))), "expires_at": 0, "fingerprint": .text(fingerprint)]))
       let h = credHash(p)
       leaves.append(change("askers", "asker.pending", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)]))
-      if p.confirmed { leaves.append(change("askers", "asker.confirm", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)])) }
+      if p.confirmed {
+        leaves.append(change("askers", "asker.nonce", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h), "nonce": .text(Bytes.b64u(Bytes.random(8))),
+                                                                "ts": .int(Int64(now.timeIntervalSince1970 * 1000) - 20 * 86_400_000)]))
+        leaves.append(change("askers", "asker.confirm", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)]))
+      }
     }
     peerState.build(nowMs: Int64(now.timeIntervalSince1970 * 1000))
     let peers = peerState
     leaves += peers.leaves { change($0, $1, $2, $3) }
+    // Noor is suspended: her answers wait until Alex lifts it
+    leaves.append(change("askers", "asker.suspend", "as_NOORAAAA", ["asker": "as_NOORAAAA", "on": true]))
     append(leaves, signer: device)
     buildCards(now: now)
   }
 
-  var fingerprint: String { Genesis.fingerprint(genesis) }
+  var fingerprint: String { try! Genesis.fingerprint(genesis) }
 
   func credHash(_ p: Person) -> String { Bytes.hex(Bytes.sha256(p.cred.publicKey.x963Representation)) }
 
@@ -106,7 +115,7 @@ struct DemoCircles: Sendable {
 
   var heads: [String: String] {
     var out: [String: String] = [:]
-    for c in Envelope.chains { out[c] = records[c]!.last.map { Bytes.hex(Bytes.sha256($0)) } ?? fingerprint }
+    for c in Envelope.chains { out[c] = records[c]!.last.map { try! Chains.recordHash(DCBOR.decode($0)) } ?? fingerprint }
     return out
   }
 
@@ -156,6 +165,9 @@ struct DemoCircles: Sendable {
       var person: Int; var text: String; var parts: [(String, String?, String?, String, Bool, String?)]; var body: String?; var preview: String?
       var receipt: Bool; var flag: Bool?; var risk: [(String, [String], Bool)]; var minutesAgo: Int64; var widen: Value? = nil
       var refusal = true
+      /// desk-core's ready_reason when it holds a card the app would call ready (no first-answer proof yet), and
+      /// whether the card shows the person's previous answer.
+      var reason: String? = nil; var previous = true
     }
     // Every body is one desk-core renders (frontdesk/vectors/render.json, Self.rendered), over the same parts and days:
     // DemoCirclesTests compares.
@@ -175,7 +187,24 @@ struct DemoCircles: Sendable {
            widen: ["person": "pe_PRIYAAAA", "intent": "recommendation", "contour": .null, "precision": "quotable", "was": "none", "once_ok": true]),
       Spec(person: 0, text: "Can Alex help me move a sofa on Saturday morning?",
            parts: [("other", nil, nil, "none", false, "other")], body: nil, preview: nil, receipt: true, flag: nil, risk: [], minutesAgo: 20),
-    ]
+      // answered before, but only ever in Alex's own words: no automatic answer until one standard answer is sent
+      Spec(person: 3, text: "Is Alex around the week of 11 January? Planning the team offsite.",
+           parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
+           body: Self.rendered["availability by day"], preview: Self.rendered["availability by day"], receipt: true, flag: false,
+           risk: [], minutesAgo: 10, reason: "no_approval", previous: false),
+      // a suspended asker's ask: held, and no body (PROTOCOL.md §4); drafted once the suspension is lifted
+      Spec(person: 4, text: "Is Alex free for lunch on Tuesday 12 or Wednesday 13 January?",
+           parts: [("availability", "2027-01-12", "2027-01-13", "segments", true, nil)],
+           body: Self.rendered["segments without times (no whereabouts)"], preview: Self.rendered["segments without times (no whereabouts)"],
+           receipt: true, flag: false, risk: [], minutesAgo: 5, reason: "suspended", previous: false),
+    ].map { s -> Spec in
+      guard s.reason == "suspended" else { return s }
+      var s = s
+      if lifted.contains(people[s.person].id) { s.reason = nil; return s }  // drafted again
+      s.parts = s.parts.map { ($0.0, $0.1, $0.2, $0.3, false, $0.5) }
+      s.body = nil; s.preview = nil; s.flag = nil
+      return s
+    }
     cards = specs.enumerated().map { i, s in
       let p = people[s.person]
       let ask: Value = ["text": .text(s.text), "owner_only": false, "lang": "en", "tz": "Europe/Lisbon"]
@@ -191,7 +220,7 @@ struct DemoCircles: Sendable {
                                                                      "heads": .object(heads.mapValues { .text($0) }), "not_after": .int(ms + 7_200_000)]) } ?? .null
       let card: Value = [
         "v": 1, "k": "card", "id": .text("cd_DEMO\(i)AAAAAAAAAAA"), "ask": .text(askID), "channel": "link", "asker": .text(p.asker), "person": .text(p.id),
-        "circle": .text(s.person == 1 ? "tc_WORKAAAA" : "tc_CLOSEAAA"),
+        "circle": .text([1, 3].contains(s.person) ? "tc_WORKAAAA" : "tc_CLOSEAAA"),
         "question": ["ask": ask, "ask_sha256": .text(askSHA), "assertion": assertion(p, ask: ask, at: at)],
         "parse": parse,
         "parts": .array(s.parts.enumerated().map { n, x in
@@ -201,20 +230,20 @@ struct DemoCircles: Sendable {
         "body": s.body.map { ["kind": "template", "text": .text($0), "lang": "en", "preview": .text(s.preview!), "preview_lang": "en"] } ?? .null,
         "flag": flag, "device": .text(p.confirmed ? "confirmed" : "pending"), "first": .bool(!s.receipt), "widen": s.widen ?? .null,
         "risk": .array(s.risk.map { ["code": .text($0.0), "dates": .array($0.1.map { .text($0) }), "blocking": .bool($0.2)] }),
-        "ready": .bool(s.body != nil), "ready_reason": .text(s.body != nil ? "ready" : "no_draft"), "state": "open",
+        "ready": .bool(s.body != nil && s.reason == nil), "ready_reason": .text(s.reason ?? (s.body != nil ? "ready" : "no_draft")), "state": "open",
         "received_at": .int(at), "expires_at": .int(at + 7 * 86_400_000), "heads": .object(heads.mapValues { .text($0) }), "export_seq": 1,
       ]
       let receipt: Value = s.receipt ? signed("desk-gate", "receipt", ["v": 1, "k": "receipt", "ask": "ak_EARLIERAAAAAAAAA", "person": .text(p.id),
                                                                          "asker": .text(p.asker), "released_days": 2, "at": .int(ms - 9 * 86_400_000)]) : .null
       return [
         "card": signed("desk-core", "card", card), "card_sha256": .text(try! Bytes.dhash(card)), "check": .null,
-        "previous": s.receipt ? ["ask": "ak_EARLIERAAAAAAAAA",
+        "previous": s.receipt && s.previous ? ["ask": "ak_EARLIERAAAAAAAAA",
                                  "question": .text(s.person == 0 ? "Will Alex be away on 18 or 19 January?" : "Will Alex be travelling the week of 11 January?"),
                                  "body": .text(Self.rendered[s.person == 0 ? "whereabouts, no trips" : "whereabouts by country"]!),
                                  "at": .int(ms - 9 * 86_400_000)] : .null,
         "receipt": receipt, "learned": i == 0 ? ["prefill": true, "ticked": true, "from": ["ak_EARLIERAAAAAAAAA"], "suggest_widen": .null,
-                                                 "line": .text(Self.word("learned.line", ["n": "3", "person": p.name]))] : .null,
-        "names": ["person": .text(p.name), "circle": .text(s.person == 1 ? "Work" : "Close friends")], "decided": .null,
+                                                 "line": .text(Self.word("learned.line", n: 3, ["person": p.name]))] : .null,
+        "names": ["person": .text(p.name), "circle": .text([1, 3].contains(s.person) ? "Work" : "Close friends")], "decided": .null,
         "refusal": ["text": "Alex can't answer this one.", "preview": "Alex can't answer this one."],
         "partial": .null,
       ]
@@ -260,10 +289,11 @@ struct DemoCircles: Sendable {
       let ms = Int64(day.timeIntervalSince1970)
       let waiting = openCards.filter { decided[$0["card"]!["obj"]!["ask"]!.string!] == nil }.map { $0["card"]!["obj"]! }
       let ready = waiting.filter { $0["ready"]?.bool == true }
-      let held = waiting.filter { $0["ready"]?.bool != true && ["hold", "over_budget"].contains($0["ready_reason"]?.string ?? "") }.count
-      let counts: [String: Int] = ["ready": ready.count, "no_draft": waiting.count - ready.count - held, "held": held, "expiring": 0]
-      let lines: [Value] = ["expiring", "no_draft", "held"].filter { counts[$0]! > 0 }.map {
-        ["id": .text($0), "text": .text(Self.word("lines.\($0)", ["n": String(counts[$0]!)]))]
+      // each card by its ready_reason's group (digest_groups.json), as desk-core counts
+      let group = { (g: String) in waiting.filter { $0["ready"]?.bool != true && DigestGroups.group($0["ready_reason"]?.string ?? "") == g }.count }
+      let counts: [String: Int] = ["ready": ready.count, "no_draft": group("needs_answer"), "review": group("review"), "held": group("held"), "expiring": 0]
+      let lines: [Value] = ["expiring", "no_draft", "review", "held"].filter { counts[$0]! > 0 }.map {
+        ["id": .text($0), "text": .text(Self.word("lines.\($0)", n: counts[$0]!))]
       }
       return out(Self.page("digest", ["at": .int(ms - 3600), "next_at": .int(ms + 6 * 3600), "release_at": .null,
                                       "ready": .array(ready.map { $0["id"]! }), "counts": .object(counts.mapValues { .int(Int64($0)) }),
@@ -337,6 +367,15 @@ struct DemoCircles: Sendable {
       if let r = try? DCBOR.encode(row), Bytes.hex(Bytes.sha256(r)) == h { content[h] = r }
     }
     appendSigned(env: s.env, leaves: s.leaves, sig: s.sig)
+    // a lifted suspension: that person's held cards are drafted again, as desk-core does
+    let lifts = s.leaves.compactMap { l -> String? in
+      guard l.leaf["op"]?.string == "asker.suspend", l.leaf["body"]?["on"]?.bool == false, let a = l.leaf["body"]?["asker"]?.string else { return nil }
+      return people.first { $0.asker == a }?.id
+    }
+    if !lifts.isEmpty {
+      lifted.formUnion(lifts)
+      buildCards(now: day)
+    }
   }
 
   /// The cards not dismissed: what GET asks lists, and what every count is taken from.
@@ -380,7 +419,7 @@ struct DemoCircles: Sendable {
                                  "auto": .array(["availability", "whereabouts", "plans", "meeting_request", "recommendation"].enumerated().map { i, x in
                                    ["intent": .text(x), "on": false, "allowed": .bool(x != "recommendation"), "unedited_in_row": .int(Int64([23, 7, 4, 0, 0][i])),
                                     "recommended": .bool(i == 0),
-                                    "line": .text(Self.word("auto.line", ["n": String([23, 7, 4, 0, 0][i]), "total": "20"]))]
+                                    "line": .text(Self.word("auto.line", n: [23, 7, 4, 0, 0][i], ["total": "20"]))]
                                  }), "names": [:]]) }
     return Self.page("circles", [
             "circles": .array(list),
@@ -438,7 +477,7 @@ struct DemoCircles: Sendable {
     let d = When.ymd(day)
     let runs: [(sent: [Value], fell: [Value])] = [
       ([["ask": "ak_AUTO0001", "person": "pe_MARCOAAA", "intent": "whereabouts", "body": .text(Self.rendered["whereabouts by country"]!)]], []),
-      ([], [["ask": "ak_AUTO0002", "person": "pe_PRIYAAAA", "reason": "unconfirmed"]]),
+      ([], [["ask": "ak_AUTO0002", "person": "pe_PRIYAAAA", "reason": "unconfirmed"], ["ask": "ak_AUTO0003", "person": "pe_SAMOAAAA", "reason": "no_approval"]]),
     ]
     let sealed: [Value] = runs.compactMap { r in
       let part: Value = ["v": 1, "k": "auto_summary", "day": .text(d), "sent": .array(r.sent), "fell_back": .array(r.fell)]
@@ -456,14 +495,21 @@ struct DemoCircles: Sendable {
     "whereabouts, no trips": "Alex has no trips to share for Mon 18 Jan–Tue 19 Jan.",
   ]
 
+  /// In the owner's language as desk-core sends them (its owner_lang; here the device's, as the app-local words are),
+  /// English when the file has no such language.
   static let words: [String: Value] = {
-    guard let all = try? Value.parse(json: Data(DemoCoreWordsData.json.utf8)), let en = all["en"]?.object else { return [:] }
-    return en
+    guard let all = try? Value.parse(json: Data(DemoCoreWordsData.json.utf8)) else { return [:] }
+    let lang = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
+    return (all[lang] ?? all["en"])?.object ?? [:]
   }()
 
   /// One of desk-core's words, its placeholders filled.
   static func word(_ k: String, _ args: [String: String] = [:]) -> String {
     args.reduce(words[k]?.string ?? "") { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
+  }
+  /// A counted word as desk-core writes it: its plural form for [n] (Plural.word), then the other placeholders.
+  static func word(_ k: String, n: Int, _ args: [String: String] = [:]) -> String {
+    args.reduce(Plural.word(words.compactMapValues(\.string), k, n: n)) { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
   }
 
   /// A screen's answer as desk-core's page() makes it: title.<screen>, text.<screen>, empty.<screen> and the words.
