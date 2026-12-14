@@ -235,7 +235,7 @@ echo '{{"devices": {{"rt": [{{"name": "suslik-test-someagent", "udid": "{hand}"}
         while time.monotonic() < end and not all("Devices" in subprocess.run(["ps", "-o", "command=", "-p", str(p.pid)],
                 capture_output=True, text=True).stdout for p in sims.values()):
             time.sleep(0.05)
-        out, _ = self.done(self.start("nice-strays"))
+        out, _ = self.done(self.start("nice-strays", SUSLIK_STRAY_ROOT=str(os.getpid())))
         nice = lambda pid: int(subprocess.run(["ps", "-o", "nice=", "-p", str(pid)], capture_output=True, text=True).stdout)
         self.assertEqual(nice(sims[hand].pid), 15, out)
         self.assertLess(nice(sims[ci].pid), 15, "CI's own simulator was lowered")
@@ -268,6 +268,14 @@ echo '{{"devices": {{"rt": [{{"name": "suslik-test-someagent", "udid": "{hand}"}
         # A simulator a `run sim --device` holds the slot for is its own to boot; a compiler in a slot is left too.
         held = [w for w, _ in slot.strays(procs, me, never, 0, names, {"suslik-se-4001"})]
         self.assertEqual(held, ["swift-frontend 100"])
+        # A CI job's test shards run through sudo (root's) to the runner account's own session: still the job's.
+        procs[100] = (98, 0, 31, me, "swift-package", "/x/swift-package test")
+        procs[98] = (97, 0, 31, 0, "sudo", "sudo -n launchctl asuser 4001 sudo -n -u builder -- swift test")
+        procs[97] = (96, 0, 31, me, "bash", "bash scripts/ci-test.sh")
+        procs[96] = (1, 0, 31, me, "Runner.Worker", "/x/bin/Runner.Worker spawnclient 1 2")
+        self.assertEqual([w for w, _ in slot.strays(procs, me, never, 0, names, {"suslik-se-4001"})], [])
+        # The tests' root: nothing outside it is theirs to touch, this account's or not.
+        self.assertEqual(slot.strays(procs, me, never, 4242, names, set()), [])
         procs[100] = (99, 0, 31, me, "swift-frontend", "/x/swift-frontend")
         procs[99] = (1, 0, 31, me, "Python", "python3 slot.py run cpu --prio 9 -- make")
         self.assertEqual([w for w, _ in slot.strays(procs, me, never, 0, names, set())], ["simulator suslik-se-4001"])
