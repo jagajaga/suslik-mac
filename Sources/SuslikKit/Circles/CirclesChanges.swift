@@ -274,7 +274,7 @@ extension CirclesModel {
   /// This device adds another one, whose keys it took from that device's own QR (never from a server):
   /// `approver.add` with the audit key sealed to the new device.
   public func addApprover(pub: String, agreementPub: String, name: String) async -> Bool {
-    guard let key = try? Keys.keyID(pub), let seed = device.auditSeed(), let wrap = try? ApproverDevice.wrapAudit(seed: seed, to: agreementPub) else {
+    guard let key = try? Keys.keyID(pub), let seed = device.auditSeed(), let wrap = try? ApproverDevice.wrapAudit(seeds: [seed], to: agreementPub) else {
       return false
     }
     let row = ContentRow(name)

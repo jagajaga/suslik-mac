@@ -6,7 +6,7 @@
 #   scripts/sync-circles-vectors.sh            fetch and write the copies and SOURCE
 #   scripts/sync-circles-vectors.sh --check    only compare with the server's branch (exit 1 when different, 2 unreachable)
 # Source: $SUSLIK_SERVER_DIR (a local jagajaga/suslik checkout's working tree), else `gh api`. Ref: $SUSLIK_VECTORS_REF
-# (default experimental).
+# (default experimental; several, space-separated, until the circles branches land).
 set -u
 cd "$(dirname "$0")/.."
 REPO=jagajaga/suslik
@@ -16,21 +16,26 @@ OUT=Tests/CirclesCoreTests/Vectors
 check=0; [ "${1:-}" = "--check" ] && check=1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-if [ -n "$DIR" ]; then
-  names=$(cd "$DIR/frontdesk/vectors" && ls *.json)
-  for n in $names; do cp "$DIR/frontdesk/vectors/$n" "$tmp/$n"; done
-  commit=$(git -C "$DIR" rev-parse HEAD 2>/dev/null || echo unknown)
-else
-  names=$(gh api "repos/$REPO/contents/frontdesk/vectors?ref=$REF" --jq '.[].name | select(endswith(".json"))' 2>/dev/null) || exit 2
-  [ -n "$names" ] || exit 2
-  for n in $names; do
-    gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/frontdesk/vectors/$n?ref=$REF" >"$tmp/$n" || exit 2
-  done
-  commit=$(gh api "repos/$REPO/commits/$REF" --jq .sha 2>/dev/null || echo unknown)
-fi
+# Until the circles branches land on experimental, the vectors live on more than one: REF may list several, and a
+# later ref's copy of a file wins.
+commit=""
+for ref in $REF; do
+  if [ -n "$DIR" ]; then
+    for n in $(cd "$DIR/frontdesk/vectors" && ls *.json); do cp "$DIR/frontdesk/vectors/$n" "$tmp/$n"; done
+    commit="$commit $(git -C "$DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
+  else
+    names=$(gh api "repos/$REPO/contents/frontdesk/vectors?ref=$ref" --jq '.[].name | select(endswith(".json"))' 2>/dev/null) || exit 2
+    [ -n "$names" ] || exit 2
+    for n in $names; do
+      gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/frontdesk/vectors/$n?ref=$ref" >"$tmp/$n" || exit 2
+    done
+    commit="$commit $ref@$(gh api "repos/$REPO/commits/$ref" --jq .sha 2>/dev/null | cut -c1-12 || echo unknown)"
+  fi
+done
+names=$(cd "$tmp" && ls *.json)
 
 {
-  echo "# jagajaga/suslik frontdesk/vectors at $REF ($commit); written by scripts/sync-circles-vectors.sh"
+  echo "# jagajaga/suslik frontdesk/vectors at$commit; written by scripts/sync-circles-vectors.sh"
   for n in $names; do echo "$(shasum -a 256 "$tmp/$n" | cut -d' ' -f1)  $n"; done
 } >"$tmp/SOURCE"
 
@@ -39,6 +44,7 @@ if [ $check = 1 ]; then
   echo "circles vectors differ from jagajaga/suslik $REF: run scripts/sync-circles-vectors.sh"; exit 1
 fi
 mkdir -p "$OUT"
+rm -f "$OUT"/*.json
 for n in $names; do cp "$tmp/$n" "$OUT/$n"; done
 cp "$tmp/SOURCE" "$OUT/SOURCE"
 # The app-local words (spec §15.2) ship inside the code, not as a resource bundle (bundle.sh copies no SwiftPM bundles).
@@ -50,4 +56,4 @@ if [ -f "$OUT/words.json" ]; then
     printf '"""#\n}\n'
   } > Sources/CirclesCore/LocalWordsData.swift
 fi
-echo "copied $(echo $names | wc -w | tr -d ' ') vectors from $REF ($commit)"
+echo "copied $(echo $names | wc -w | tr -d ' ') vectors from$commit"

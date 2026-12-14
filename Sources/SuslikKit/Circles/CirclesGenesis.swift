@@ -198,8 +198,9 @@ extension CirclesModel {
     else { return local("genesis.mismatch") }
     device.pinnedFingerprint = Genesis.fingerprint(g)
     ledger = l
-    let seed = contents.auditSeeds.last.flatMap { try? Bytes.unhex($0) }
-    let wrap = seed.flatMap { s in (try? device.agreementPub()).flatMap { try? ApproverDevice.wrapAudit(seed: s, to: $0) } }
+    let seeds = contents.auditSeeds.compactMap { try? Bytes.unhex($0) }
+    let seed = seeds.last
+    let wrap = seeds.isEmpty ? nil : (try? device.agreementPub()).flatMap { try? ApproverDevice.wrapAudit(seeds: seeds, to: $0) }
     var body: [String: Value] = ["key": .text(key), "pub": .text(pub), "kind": "hardware"]
     if let wrap { body["audit_wrap"] = .text(wrap) }
     if let seed { try? device.keepAudit(seed: seed) }

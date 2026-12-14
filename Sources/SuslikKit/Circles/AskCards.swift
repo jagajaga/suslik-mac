@@ -74,6 +74,11 @@ public struct AskCard: Identifiable, Sendable {
   public var decided: Value? { item["decided"].flatMap { $0.isNull ? nil : $0 } }
   public var learned: Value? { item["learned"].flatMap { $0.isNull ? nil : $0 } }
   public var nameHint: String? { item["names"]?["person"]?.string }
+  /// "Send the parts I can answer": the drafted parts as one template body, with the parts it keeps.
+  public var partial: (parts: [Value], text: String, preview: String)? {
+    guard let p = item["partial"], let t = p["text"]?.string, let parts = p["parts"]?.array else { return nil }
+    return (parts, t, p["preview"]?.string ?? t)
+  }
   /// The polite no: the language pack's refusal, with the owner-language preview, re-rendered by the sender.
   public var refusal: (text: String, preview: String)? {
     guard let r = item["refusal"], let t = r["text"]?.string else { return nil }
@@ -238,19 +243,29 @@ public struct AskCard: Identifiable, Sendable {
 
   /// The leaves for sending this card as [kind]. [parts]: "Send the parts I can answer" or Adjust; [widen]: the hash of
   /// a `policy.widen` change leaf in the same envelope (Remember).
+  /// [partial]: "Send the parts I can answer" (the card's `partial` body and its part list). [sentence]: "Add a
+  /// sentence", a template decision carrying the whole checked body (template part plus his sentence) and its check.
   public func decisionLeaves(kind: Kind = .template, body overrideBody: String? = nil, check: String? = nil, second: Bool = false,
-                             parts sendParts: [Value]? = nil, widen widenHash: String? = nil, headsApprovers: String) throws -> [Value] {
-    let text: String
+                             parts sendParts: [Value]? = nil, partial usePartial: Bool = false, sentence: Bool = false,
+                             widen widenHash: String? = nil, headsApprovers: String) throws -> [Value] {
+    let text: String, previewText: String
+    var parts = sendParts
     switch kind {
+    case .template where usePartial:
+      guard let p = partial else { throw ProtoError("no partial body") }
+      (text, previewText, parts) = (p.text, p.preview, p.parts)
+    case .template where sentence:
+      guard let overrideBody else { throw ProtoError("no body") }
+      (text, previewText) = (overrideBody, overrideBody)
     case .template:
       guard let body else { throw ProtoError("no template body") }
-      text = body
+      (text, previewText) = (body, preview ?? body)
     case .owner:
       guard let overrideBody else { throw ProtoError("no body") }
-      text = overrideBody
+      (text, previewText) = (overrideBody, overrideBody)
     case .refusal:
       guard let r = refusal else { throw ProtoError("no refusal") }
-      text = r.text
+      (text, previewText) = (r.text, r.preview)
     }
     let to: Value = ["channel": .text(channel), "asker": .text(asker), "person": .text(person)]
     let bodySHA = try Self.textSHA(text)
@@ -259,13 +274,15 @@ public struct AskCard: Identifiable, Sendable {
     var sender: [String: Value] = [
       "t": "decision.sender", "salt": .text(Bytes.salt()), "ask": .text(ask), "ask_sha256": .text(askSHA256), "do": "send",
       "kind": .text(kind.rawValue), "card_sha256": .text(cardSHA256), "to": to, "body_sha256": .text(bodySHA),
-      "preview_sha256": .text(try Self.textSHA(kind == .template ? preview ?? text : kind == .refusal ? refusal!.preview : text)),
+      "preview_sha256": .text(try Self.textSHA(previewText)),
       "page_leaf": .text(Bytes.hex(try Envelope.leafHash(page))),
     ]
-    if kind == .owner { sender["body"] = ["text": .text(text)] }
+    if kind == .owner || sentence { sender["body"] = ["text": .text(text)] }
     if let check { sender["check"] = .text(check) }
     if second { sender["second"] = true }
-    if let sendParts { sender["parts"] = .array(sendParts) }
+    if let parts { sender["parts"] = .array(parts) }
+    // a card with a blocking flag is signed alone, and says so
+    if blocking { sender["flagged"] = true }
     if let widenHash { sender["widen"] = .text(widenHash) }
     return [page, .object(sender)]
   }

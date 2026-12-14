@@ -119,14 +119,17 @@ public final class ApproverDevice: @unchecked Sendable {
     let ka = try agreementKey()
     var r = try HPKE.Recipient(privateKey: ka, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("suslik-audit-wrap-v1".utf8),
                                encapsulatedKey: raw.prefix(65))
-    try keepAudit(seed: try r.open(raw.dropFirst(65)))
+    let v = try DCBOR.decode(try r.open(raw.dropFirst(65)))
+    guard let newest = v["audit_seeds"]?.array?.last?.string else { throw ProtoError("a bad audit wrap") }
+    try keepAudit(seed: try Bytes.unhex(newest))
   }
 
-  /// Seals [seed] to another device's key-agreement key (the `audit_wrap` of the `approver.add` this device signs).
-  public static func wrapAudit(seed: Data, to agreementPub: String) throws -> String {
+  /// Seals the audit seeds (newest last) to another device's key-agreement key: `approver.add`'s `audit_wrap`, HPKE
+  /// DHKEM(P-256), info "suslik-audit-wrap-v1", plaintext dCBOR({audit_seeds: [hex]}) (PROTOCOL.md §14).
+  public static func wrapAudit(seeds: [Data], to agreementPub: String) throws -> String {
     let pub = try P256.KeyAgreement.PublicKey(x963Representation: try Bytes.unb64u(agreementPub))
     var sender = try HPKE.Sender(recipientKey: pub, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("suslik-audit-wrap-v1".utf8))
-    let ct = try sender.seal(seed)
+    let ct = try sender.seal(try DCBOR.encode(["audit_seeds": .array(seeds.map { .text(Bytes.hex($0)) })]))
     return Bytes.b64u(sender.encapsulatedKey + ct)
   }
 

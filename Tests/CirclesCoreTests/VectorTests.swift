@@ -340,3 +340,27 @@ enum V {
     #expect(LocalWords(lang: "ru")("intent.availability") != w("intent.availability"))
   }
 }
+
+@Suite struct CanonicalBodyTests {
+  /// Every canonical form the server makes passes the app's check and hashes to the vectors' body_sha256
+  /// (dhash({text})); every input the server refuses for a character class the app checks is refused here too.
+  @Test func passesAndRefusals() throws {
+    let v = V.load("canonical.json")
+    for p in v["passes"]!.array! {
+      let out = p["out"]!.string!
+      #expect(BodyCheck.refusal(out) == nil, "\(p["why"]!)")
+      #expect(try Bytes.dhash(["text": .text(out)]) == p["body_sha256"]!.string!)
+    }
+    let mine: Set<String> = ["format", "bidi", "tag", "variation_selector", "private_use", "control", "default_ignorable", "empty"]
+    var checked = 0
+    for r in v["refusals"]!.array! where mine.contains(r["code"]!.string!) {
+      let got = BodyCheck.refusal(r["in"]!.string!)
+      #expect(got != nil, "\(r["code"]!) \(r["char"]!)")
+      checked += 1
+    }
+    #expect(checked >= 10)
+    // the raw inputs of the passes that the server changed are not canonical as they are
+    #expect(BodyCheck.refusal("  Hello,\tworld!  ") != nil)
+    #expect(BodyCheck.refusal("Cafe\u{301} at 9") != nil)
+  }
+}

@@ -345,7 +345,7 @@ public final class CirclesModel {
   }
 
   /// Send one card as drafted, with Remember's widening when he tapped it ([remember]).
-  public func send(_ c: AskCard, remember: Bool = false, parts: [Value]? = nil) async {
+  public func send(_ c: AskCard, remember: Bool = false, parts: [Value]? = nil, partial: Bool = false) async {
     guard c.verified, let ha = ledger.heads["approvers"] else { return }
     var leaves: [Value] = []
     var widenHash: String?
@@ -354,7 +354,7 @@ public final class CirclesModel {
       widenHash = try? Bytes.hex(Envelope.leafHash(leaf))
       leaves.append(leaf)
     }
-    guard let d = try? c.decisionLeaves(parts: parts, widen: widenHash, headsApprovers: ha) else { return }
+    guard let d = try? c.decisionLeaves(parts: parts, partial: partial, widen: widenHash, headsApprovers: ha) else { return }
     await signedWrite(op: "asks.decide", leaves: d + leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
     await loadAsks()
   }
@@ -430,8 +430,10 @@ public final class CirclesModel {
   }
 
   /// Sends an owner body after its check (one card, signed alone; a held verdict needs his second confirmation).
-  public func sendOwner(_ c: AskCard, body: String, verdictSHA: String, second: Bool) async {
-    guard let ha = ledger.heads["approvers"], let leaves = try? c.decisionLeaves(kind: .owner, body: body, check: verdictSHA, second: second, headsApprovers: ha)
+  public func sendOwner(_ c: AskCard, body: String, verdictSHA: String, second: Bool, sentence: Bool = false) async {
+    guard let ha = ledger.heads["approvers"],
+      let leaves = try? c.decisionLeaves(kind: sentence ? .template : .owner, body: body, check: verdictSHA, second: second, sentence: sentence,
+                                         headsApprovers: ha)
     else { return }
     await signedWrite(op: "asks.decide", leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
     await loadAsks()
