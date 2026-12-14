@@ -44,8 +44,8 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(m.cards.map(\.kind) == [.paired])
     #expect(m.cards.first?.peer == newcomer.fp)
     #expect(m.peers(of: "pe_DANAAAAA").map(\.fp) == [dana.fp])
-    // Marco's to compare, the newcomer's to name and compare
-    #expect(m.tally == .init(connected: 3, waiting: 2, toName: 1))
+    // the newcomer's card asks him to name it; Marco, unverified, has no card
+    #expect(m.tally == .init(connected: 3, waiting: 1, toName: 1))
   }
 
   /// One row per Suslik, even when federation lists it once per group.
@@ -325,19 +325,22 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(m.circles.queue.isEmpty)
   }
 
-  /// Connected Susliks' row says the badge's number first, and any breakdown is a part of it.
+  /// Connected Susliks' row says the badge's number first, any breakdown is a part of it, and each thing it counts is
+  /// a card on the page asking the owner to act: Marco, unverified, has no card, so he is not "waiting".
   @Test func theRowSaysItsBadge() async throws {
     let m = await peersModel()
     let leading: (String) -> Int? = { Int($0.prefix { $0.isNumber }) }
-    #expect(PeersModel.rowLine(m.tally) == "2 waiting for you · 1 to name")
-    #expect(leading(PeersModel.rowLine(m.tally)) == m.badge)
-    // as the owner works through it: Marco's compared, then the new card put away
+    let acting = { m.cards.filter(\.kind.asksToAct).count }
+    #expect(m.peers.contains { !$0.verified && $0.person != nil }, "the demo has an unverified Suslik with its person")
+    #expect(PeersModel.rowLine(m.tally) == "1 waiting for you")
+    #expect(m.badge == 1 && leading(PeersModel.rowLine(m.tally)) == m.badge && m.badge == acting())
+    // as the owner works through the page: Marco's compared (no card, no change), then the new card put away
     let marco = try #require(m.peers.first { $0.person == "pe_MARCOAAA" }).fp
     await m.loadSafety(marco)
     await m.verify(marco)
-    #expect(m.badge == 1 && PeersModel.rowLine(m.tally) == "1 waiting for you")
+    #expect(m.badge == 1 && m.badge == acting())
     await m.dismiss(try #require(m.cards.first))
-    #expect(m.badge == 1 && leading(PeersModel.rowLine(m.tally)) == m.badge)
+    #expect(m.badge == 0 && PeersModel.rowLine(m.tally) == "3 connected")
     for t in [PeersModel.Tally(connected: 3, waiting: 2, toName: 1), .init(connected: 4, waiting: 3, toName: 3),
               .init(connected: 1, waiting: 1, toName: 0), .init(connected: 5, waiting: 4, toName: 2)] {
       let line = PeersModel.rowLine(t)
@@ -345,9 +348,11 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
       let parts = line.components(separatedBy: " · ").dropFirst().compactMap(leading)
       #expect(parts.allSatisfy { $0 < t.waiting }, "\(line)")
     }
-    // nothing waits: how many are connected, and no badge
-    #expect(PeersModel.rowLine(.init(connected: 3, waiting: 0, toName: 0)) == "3 connected")
+    #expect(PeersModel.rowLine(.init(connected: 3, waiting: 2, toName: 1)) == "2 waiting for you · 1 to name")
     #expect(PeersModel.rowLine(.init(connected: 0, waiting: 0, toName: 0)).isEmpty)
+    // the cards that only tell him something are not counted
+    #expect(PeersModel.Card.Kind.paired.asksToAct && PeersModel.Card.Kind.rejoin.asksToAct)
+    #expect(![PeersModel.Card.Kind.removed, .epochMismatch, .endpointMoved, .other].contains { $0.asksToAct })
   }
 
   /// Every card can be put away, "New connected Suslik" too: the server forgets it, and so does the list.

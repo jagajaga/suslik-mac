@@ -62,6 +62,10 @@ public final class PeersModel {
       case removed, epochMismatch, endpointMoved
       /// A kind this version does not know: shown generically, dismissable.
       case other
+
+      /// Whether the card asks the owner to act (its button: Choose Who It Belongs To, Accept, Rejoin), so Connected
+      /// Susliks' row counts it.
+      public var asksToAct: Bool { [.paired, .rejoin, .restored, .quarantined].contains(self) }
     }
     public var id: String
     public var kind: Kind
@@ -167,19 +171,19 @@ public final class PeersModel {
   public struct Tally: Equatable, Sendable {
     /// Connected Susliks, not blocked.
     public var connected: Int
-    /// What waits for the owner: each connected Suslik not yet compared or not yet given its person, and each card
-    /// that asks him to act (rejoin). Notices he only dismisses do not count.
+    /// What waits for the owner: the cards at the top of the page that ask him to act (a new Suslik to name, one to
+    /// let rejoin, a link to rejoin), each one he can see and answer there. An unverified Suslik is not counted: the
+    /// page asks nothing of him about it (its row's shield says it), and a badge he could clear only by meeting its
+    /// owner would never go out. Notices he only dismisses do not count either.
     public var waiting: Int
-    /// Of [waiting], the Susliks not yet given their person.
+    /// Of [waiting], the new Susliks to name ("New connected Suslik").
     public var toName: Int
   }
 
   public var tally: Tally {
-    let live = peers.filter { !$0.blocked }
-    let toName = live.filter { $0.person == nil }.count
-    let waiting = live.filter { !$0.verified || $0.person == nil }.count
-      + cards.filter { [.rejoin, .restored, .quarantined].contains($0.kind) }.count
-    return Tally(connected: live.count, waiting: waiting, toName: toName)
+    let acting = cards.filter(\.kind.asksToAct)
+    return Tally(connected: peers.filter { !$0.blocked }.count, waiting: acting.count,
+                 toName: acting.filter { $0.kind == .paired }.count)
   }
 
   /// The row's badge: the n its line starts with.
