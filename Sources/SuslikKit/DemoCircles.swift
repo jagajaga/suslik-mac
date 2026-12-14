@@ -42,7 +42,7 @@ struct DemoCircles: Sendable {
                     ["key": .text(recovery.keyID), "pub": .text(recovery.pub), "kind": "recovery"]],
       "audit_pub": .text(try! Seal.publicKey(seed: Self.auditSeed)), "recovery_pub": .text(try! Seal.publicKey(seed: Data(repeating: 7, count: 32))),
       "components": .object(keys.mapValues { .text(Keys.pub($0.publicKey)) }), "blob_sha256": .text(String(repeating: "e5", count: 32)),
-      "ts": .int(Int64(now.timeIntervalSince1970 * 1000) - 30 * 86_400_000), "hmac": "",
+      "ts": .int(Int64(now.timeIntervalSince1970 * 1000) - 30 * 86_400_000), "salt": .text(Bytes.salt()), "hmac": "",
     ]
     genesis = try! DCBOR.encode(g)
     // the owner's records, signed by the demo device
@@ -75,7 +75,7 @@ struct DemoCircles: Sendable {
     buildCards(now: now)
   }
 
-  var fingerprint: String { Genesis.fingerprint(genesis) }
+  var fingerprint: String { try! Genesis.fingerprint(genesis) }
 
   func credHash(_ p: Person) -> String { Bytes.hex(Bytes.sha256(p.cred.publicKey.x963Representation)) }
 
@@ -101,7 +101,7 @@ struct DemoCircles: Sendable {
 
   var heads: [String: String] {
     var out: [String: String] = [:]
-    for c in Envelope.chains { out[c] = records[c]!.last.map { Bytes.hex(Bytes.sha256($0)) } ?? fingerprint }
+    for c in Envelope.chains { out[c] = records[c]!.last.map { try! Chains.recordHash(DCBOR.decode($0)) } ?? fingerprint }
     return out
   }
 

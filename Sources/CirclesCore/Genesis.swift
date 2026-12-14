@@ -3,7 +3,7 @@ import Foundation
 
 /// The genesis bundle, its fingerprint and the typed codes (frontdesk/PROTOCOL.md §4).
 public enum Genesis {
-  public static let keys: Set<String> = ["v", "approvers", "audit_pub", "recovery_pub", "components", "blob_sha256", "ts", "hmac"]
+  public static let keys: Set<String> = ["v", "approvers", "audit_pub", "recovery_pub", "components", "blob_sha256", "ts", "salt", "hmac"]
 
   /// HMAC-SHA256(enrolment secret, "suslik-genesis-v1" ‖ dCBOR(bundle without hmac)), base64url.
   public static func mac(secret: Data, bundle: Value) throws -> String {
@@ -12,8 +12,18 @@ public enum Genesis {
     return Bytes.b64u(Data(m))
   }
 
-  /// hex(H(anchor/genesis.cbor)): what the terminal, the app and an invite link pin.
-  public static func fingerprint(_ genesisBytes: Data) -> String { Bytes.hex(Bytes.sha256(genesisBytes)) }
+  /// The genesis as everyone without its opening sees it (the asker page): `ts` and its `salt` replaced by
+  /// C = hex(sha256(dCBOR({salt, ts}))), so it does not say when circles was set up.
+  public static func committed(_ g: Value) throws -> Value {
+    guard let ts = g["ts"], let salt = g["salt"] else { throw ProtoError("the genesis commits its time with a salt") }
+    return g.removing("ts").removing("salt").setting("C", .text(Bytes.hex(Bytes.sha256(try DCBOR.encode(["salt": salt, "ts": ts])))))
+  }
+
+  /// hex(sha256(dCBOR(the committed genesis))): what the terminal, the app and an invite link show and pin, and the
+  /// first head of every chain; never the file's hash, which keeps the time as its opening.
+  public static func fingerprint(_ genesisBytes: Data) throws -> String {
+    Bytes.hex(Bytes.sha256(try DCBOR.encode(try committed(try DCBOR.decode(genesisBytes)))))
+  }
 
   /// Twenty digits in groups of five, for a person to compare on two screens.
   public static func shortFingerprint(_ fpHex: String) -> String {
@@ -48,6 +58,9 @@ public enum Genesis {
     }
     for k in ["audit_pub", "recovery_pub"] {
       guard let s = o[k]?.string, try Bytes.unb64u(s).count == 1216 else { throw ProtoError("\(k) is not an X-Wing public key") }
+    }
+    guard o["ts"]?.int != nil, let salt = o["salt"]?.string, (try? Bytes.unb64u(salt))?.count == 16 else {
+      throw ProtoError("the genesis commits its time with a 128-bit salt")
     }
   }
 }

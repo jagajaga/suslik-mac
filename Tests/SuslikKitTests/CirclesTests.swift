@@ -391,6 +391,18 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(!card.contains("signed.absoluteString"))
   }
 
+  /// One fingerprint: the committed genesis's (its time inside C), pinned by the replay, carried by an invite link's
+  /// `f`, and what the screens show in short; never the hash of the genesis file.
+  @Test func theLinkPinsTheFingerprintTheReplayPinned() async throws {
+    let m = await circlesModel()
+    let st = try #require(m.ledger.state)
+    let graw = try DCBOR.encode(st.genesis)
+    #expect(st.fingerprint == (try Genesis.fingerprint(graw)) && st.fingerprint != Bytes.hex(Bytes.sha256(graw)))
+    let link = try #require(await m.invite("pe_DANAAAAA"))
+    let f = link.fragment?.split(separator: "&").first { $0.hasPrefix("f=") }.map { String($0.dropFirst(2)) }
+    #expect(f == st.fingerprint)
+  }
+
   @Test func rememberSignsExactlyOneWideningAndNoneWithout() async throws {
     let m = await circlesModel()
     let c = try #require(m.openCards.first { $0.widen != nil && $0.hasAllDrafts })

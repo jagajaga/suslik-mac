@@ -100,7 +100,7 @@ public enum Chains {
     let g: Value
     do { g = try DCBOR.decode(graw) } catch { throw Failure("the genesis is not well formed: \(error)") }
     do { try Genesis.check(g) } catch { throw Failure("\(error)") }
-    let gh = Bytes.hex(Bytes.sha256(graw))
+    let gh = try Genesis.fingerprint(graw)
     if let fingerprint, fingerprint != gh { throw Failure("the genesis is not the one this device enrolled with") }
     var st = State(genesis: g, fingerprint: gh, recoveryPub: g["recovery_pub"]!.string!, auditPub: g["audit_pub"]!.string!)
     for a in g["approvers"]!.array! {
@@ -141,7 +141,7 @@ public enum Chains {
         let vk = "\(chain)\u{0}\(leaf["obj"]!.string!)"
         guard leaf["base_version"]!.int! == Int64(st.versions[vk] ?? 0) else { throw Failure("\(chain) #\(i) is stale (base_version)") }
         st.versions[vk] = (st.versions[vk] ?? 0) + 1
-        let rec = Record(chain: chain, seq: i, hash: Bytes.hex(Bytes.sha256(raw)), prev: r["prev"]!.string!, env: env,
+        let rec = Record(chain: chain, seq: i, hash: try recordHash(r), prev: r["prev"]!.string!, env: env,
                          leaf: leaf, index: Int(index), path: path, sig: sig)
         if chain == "approvers" { try applyApprover(&st, rec, published: published) }
         st.records[chain]!.append(rec)
@@ -151,6 +151,20 @@ public enum Chains {
     }
     return st
   }
+
+  /// A record as everyone without its opening sees it, and what a head hashes (PROTOCOL.md §4): the envelope replaced
+  /// by C, its salted commitment, beside the signer's key, the op and the approvers head the signature needs in clear.
+  /// When the owner signed, and how often (ts, ctr, nonce, id), stay inside C.
+  public static func committed(_ r: Value) throws -> Value {
+    let env = r["env"] ?? .null
+    guard let heads = env["heads"]?["approvers"], let key = env["key"], let op = env["op"] else { throw ProtoError("a record without its envelope") }
+    return ["v": r["v"] ?? .null, "chain": r["chain"] ?? .null, "seq": r["seq"] ?? .null, "prev": r["prev"] ?? .null,
+            "C": .text(Bytes.hex(try Envelope.commitment(env))), "key": key, "op": op, "heads_approvers": heads,
+            "leaf": r["leaf"] ?? .null, "index": r["index"] ?? .null, "path": r["path"] ?? .null, "sig": r["sig"] ?? .null]
+  }
+
+  /// The head a record makes: hex(sha256(dCBOR(its committed form))).
+  public static func recordHash(_ r: Value) throws -> String { Bytes.hex(Bytes.sha256(try DCBOR.encode(try committed(r)))) }
 
   static func parse(_ raw: Data, chain: String, seq: Int) throws -> Value {
     let r: Value
