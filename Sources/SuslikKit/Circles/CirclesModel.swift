@@ -74,7 +74,13 @@ public final class CirclesModel {
   /// desk-core words a screen is built against before fd-core sends them, each with a placeholder by language:
   /// word(_:) reads desk-core's own the moment an answer carries it. CirclesWordsGuardTests fails once the vendored
   /// core_words.json has one, so the placeholder is deleted then.
-  public static let pendingWords: [String: [String: String]] = ["asker.reinvite": ["en": "Re-invite", "ru": "Пригласить заново"]]
+  public static let pendingWords: [String: [String: String]] = [
+    "asker.reinvite": ["en": "Re-invite", "ru": "Пригласить заново"],
+    "line.approver.provisional": ["en": "Added with the recovery code: can't remove other devices until {date}",
+                                  "ru": "Добавлено по коду восстановления: до {date} не может удалять другие устройства"],
+    "line.approver.suspended": ["en": "Suspended until {date}: a recovery is removing it",
+                                "ru": "Приостановлено до {date}: его удаляют по коду восстановления"],
+  ]
   /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
   /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
   public func word(_ k: String, n: Int) -> String {
@@ -113,18 +119,55 @@ public final class CirclesModel {
     if st.rotations.contains(where: { !$0.cancelled && !$0.settled && $0.effectiveMs > now() }) { return "banner.rotation_pending" }
     guard let key = device.keyID, let a = st.approvers[key] else { return "banner.not_approver" }
     if a.revokedAt != nil { return "banner.revoked" }
-    switch state?["approver"]?.string {
-    case "provisional": return "banner.provisional"
-    case "suspended": return "banner.suspended"
-    case "pending_revocation": return "banner.pending_revocation"
-    default: return nil
+    if suspended { return "banner.suspended" }
+    let mine = approverStanding(key)?.state ?? state?["approver"]?.string
+    return mine == "provisional" ? "banner.provisional" : nil
+  }
+
+  /// Whether this device may approve answers and changes: an approver key the chains hold and have not revoked, and
+  /// not suspended (a suspended one keeps only what canSign(_:) names).
+  public var canApprove: Bool { keyValid && !suspended }
+
+  /// Whether this device may sign [op]: a suspended one only stops everything, revokes an asker or suspends one.
+  public func canSign(_ op: String) -> Bool { keyValid && (!suspended || Self.suspendedOps.contains(op)) }
+  public static let suspendedOps: Set<String> = ["stop.all", "asker.revoke", "asker.suspend"]
+
+  private var keyValid: Bool {
+    guard let key = device.keyID, let st = ledger.state else { return false }
+    return st.keyValid(key)
+  }
+
+  /// This device is suspended: a recovery revocation waits on it (GET /v1/approvers; the state's `approver` hint
+  /// before that answer came).
+  public var suspended: Bool {
+    guard let key = device.keyID else { return false }
+    return (approverStanding(key)?.state ?? state?["approver"]?.string) == "suspended"
+  }
+
+  /// An approving device's state (GET /v1/approvers: active, provisional, suspended or revoked) and until when: a
+  /// device added with the recovery code is provisional until provisional_until (72 hours); one a waiting recovery
+  /// revocation names is suspended until that revocation's effective_at.
+  public struct ApproverStanding: Equatable, Sendable {
+    public var state: String
+    public var until: Int64?
+  }
+
+  public func approverStanding(_ key: String) -> ApproverStanding? {
+    guard let a = (approversAnswer?["approvers"]?.array ?? []).first(where: { $0["key"]?.string == key }), let s = a["state"]?.string else { return nil }
+    switch s {
+    case "provisional": return ApproverStanding(state: s, until: a["provisional_until"]?.int)
+    case "suspended":
+      let at = (approversAnswer?["revocations"]?.array ?? []).filter { $0["key"]?.string == key }.compactMap { $0["effective_at"]?.int }.min()
+      return ApproverStanding(state: s, until: at)
+    default: return ApproverStanding(state: s, until: nil)
     }
   }
 
-  /// Whether this device may sign: an approver key the chains hold and have not revoked.
-  public var canApprove: Bool {
-    guard let key = device.keyID, let st = ledger.state else { return false }
-    return st.keyValid(key)
+  /// The approving-devices row's second line for a provisional or suspended device, with until when; nil otherwise.
+  public func approverLine(_ key: String) -> String? {
+    guard let s = approverStanding(key), ["provisional", "suspended"].contains(s.state), let until = s.until else { return nil }
+    let at = When.dayAndTime(Date(timeIntervalSince1970: Double(until) / 1000), now: Date(timeIntervalSince1970: Double(now()) / 1000))
+    return word("line.approver.\(s.state)").replacingOccurrences(of: "{date}", with: at)
   }
 
   public var headsBehind: Bool { ledger.alarm != .ok }
@@ -364,7 +407,7 @@ public final class CirclesModel {
   @discardableResult
   func signedWrite(op: String, leaves: [Value], method: String = "POST", path: String, extra: [String: Value] = [:], kind: SignedWrite.Kind = .change,
                    target: String, reason: String, queueOffline: Bool = true, narrowing: Bool = false) async -> Value? {
-    guard canApprove else { notice = Notice(text: local("banner.not_approver"), bad: true); return nil }
+    guard canSign(op) else { notice = Notice(text: local(suspended ? "banner.suspended" : "banner.not_approver"), bad: true); return nil }
     let signed: Envelope.Signed, signer: ApproverSigner
     do { (signed, signer) = try await sign(op: op, leaves: leaves, reason: reason) }
     catch ApproverDevice.Failure.cancelled { return nil }
@@ -395,6 +438,8 @@ public final class CirclesModel {
       return v
     case .later:
       notice = Notice(text: needsServer, bad: true)
+    case .refused(let t, let code) where code == "clock":
+      notice = Notice(text: clockLine(serverTime: Int64(t) ?? now()), bad: true)
     case .again(let t, _), .refused(let t, _):
       notice = Notice(text: t, bad: true)
     }
@@ -403,6 +448,14 @@ public final class CirclesModel {
   }
 
   @ObservationIgnored private var lastDone: [String: Value] = [:]
+
+  /// desk-core refused a change signed more than 10 minutes from its clock (422, code clock): how far this device's
+  /// clock is off, from the server's time it sent, in whole minutes (at least 1), ahead or behind.
+  public func clockLine(serverTime: Int64) -> String {
+    let off = now() - serverTime
+    let minutes = max(1, Int((Double(abs(off)) / 60_000).rounded()))
+    return local(off > 0 ? "clock.ahead" : "clock.behind", ["minutes": String(minutes)])
+  }
 
   func took(_ w: SignedWrite, _ o: SignedOutcome) {
     switch o {
@@ -415,9 +468,9 @@ public final class CirclesModel {
         if let line = r["line"]?.string { notice = Notice(text: line, bad: r["state"]?.string == "refused") }
       }
     case .later: break
-    case .again(let t, _), .refused(let t, _):
+    case .again(let t, let code), .refused(let t, let code):
       if w.kind == .decide { decidedHere.remove(w.target) }
-      notice = Notice(text: t, bad: true)
+      notice = Notice(text: code == "clock" ? clockLine(serverTime: Int64(t) ?? now()) : t, bad: true)
     }
   }
 

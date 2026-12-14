@@ -24,6 +24,11 @@ struct DemoCircles: Sendable {
   var day: Date = Date()
   /// People whose suspension was lifted: desk-core drafts their held cards again (PROTOCOL.md §8.4).
   var lifted: Set<String> = []
+  /// (Tests) digest questions of kinds no server builds, signed and sealed as the day signer would: the app shows none.
+  var unbuiltKinds: [String] = []
+  /// (Tests) GET /v1/approvers' approvers ({key, state, provisional_until}) and waiting recovery revocations.
+  var approverStates: [Value] = []
+  var revocations: [Value] = []
   /// Asks whose own text the draft check held, not yet confirmed: desk-core holds the card as check_held (§8.4).
   var checkHeld: Set<String> = []
 
@@ -329,7 +334,7 @@ struct DemoCircles: Sendable {
     case ("GET", "api/v1/circles-settings"):
       return out(settingsAnswer)
     case ("GET", "api/v1/approvers"):
-      return out(page("approvers", ["approvers": [], "rotation": .null, "counters": [:]]))
+      return out(page("approvers", ["approvers": .array(approverStates), "revocations": .array(revocations), "rotation": .null, "counters": [:]]))
     default: break
     }
     if p.count == 5, p[2] == "asks", p[4] == "undo", method == "POST" {
@@ -433,7 +438,17 @@ struct DemoCircles: Sendable {
       let sealed = try? Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "digest", DCBOR.encode(plain)) else { return [] }
     let obj: Value = ["v": 1, "k": "digest", "id": "dq_FAMILY", "kind": "calendar", "seq": 1,
                       "sealed_sha256": .text(Bytes.hex(Bytes.sha256((try? Bytes.unb64u(sealed)) ?? Data())))]
-    return [["id": "dq_FAMILY", "from": "day-signer", "item": signed("day-signer", "digest", obj), "sealed": .text(sealed)]]
+    var out: [Value] = [["id": "dq_FAMILY", "from": "day-signer", "item": signed("day-signer", "digest", obj), "sealed": .text(sealed)]]
+    for (i, kind) in unbuiltKinds.enumerated() {
+      let p: Value = ["v": 1, "kind": .text(kind), "text": "Is this a trip? Porto, Fri 22 Jan – Sun 24 Jan", "detail": "From 3 events in your calendar.",
+                      "answers": [["id": "yes", "label": "Yes, a trip",
+                                   "change": ["chain": "release", "op": "trip.confirm", "obj": "trip:tr_PORTO", "body": ["trip": "tr_PORTO"]]]]]
+      guard let s = try? Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "digest", DCBOR.encode(p)) else { continue }
+      let o: Value = ["v": 1, "k": "digest", "id": .text("dq_UNBUILT\(i)"), "kind": .text(kind), "seq": .int(Int64(2 + i)),
+                      "sealed_sha256": .text(Bytes.hex(Bytes.sha256((try? Bytes.unb64u(s)) ?? Data())))]
+      out.append(["id": .text("dq_UNBUILT\(i)"), "from": "day-signer", "item": signed("day-signer", "digest", o), "sealed": .text(s)])
+    }
+    return out
   }
 
   var circlesAnswer: Value {
@@ -574,6 +589,14 @@ struct DemoCircles: Sendable {
 }
 
 extension DemoBackend {
+  /// (Tests) adds digest questions of [kinds] no server builds.
+  func addUnbuiltDigestKinds(_ kinds: [String]) { account.circles.unbuiltKinds = kinds }
+  /// (Tests) what GET /v1/approvers says of each approving device, and the recovery revocations waiting.
+  func setApprovers(_ states: [Value], revocations: [Value] = []) {
+    account.circles.approverStates = states
+    account.circles.revocations = revocations
+  }
+
   func circlesData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) throws -> Data {
     try account.circles.handle(method, path, query: query, body: body)
   }

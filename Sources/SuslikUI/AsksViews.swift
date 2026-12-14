@@ -442,7 +442,7 @@ struct AskCardView: View {
         if model.canApprove, card.readyCode == "hold" || card.parts.contains(where: { $0.reason == "hold" }) {
           Button(model.word("releaseHold")) { Task { await model.releaseHold(card) } }
         }
-        if model.canApprove, card.readyCode == "suspended" { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
+        if model.canSign("asker.suspend"), card.readyCode == "suspended" { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
         Button(model.word("later")) {}
       } label: {
         Label(model.word("more"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)

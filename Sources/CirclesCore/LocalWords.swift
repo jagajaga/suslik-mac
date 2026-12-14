@@ -20,6 +20,15 @@ public struct LocalWords: Sendable {
   /// CirclesWordsGuardTests until it is vendored (re-vendor, then delete it here). None now.
   public static let fallbacks: [String: [String: String]] = [:]
 
+  /// App-local words fd-core is adding to the pack, held here until it is vendored, by key and language: unlike a
+  /// fallback, not missing yet; CirclesWordsGuardTests fails once the vendored words.json has one (delete it then).
+  public static let pending: [String: [String: String]] = [
+    "clock.ahead": ["en": "This device's clock is {minutes} min ahead of the server's. Set the time automatically, then sign again.",
+                    "ru": "Часы этого устройства спешат на {minutes} мин. Включите автоматическое время и подпишите ещё раз."],
+    "clock.behind": ["en": "This device's clock is {minutes} min behind the server's. Set the time automatically, then sign again.",
+                     "ru": "Часы этого устройства отстают на {minutes} мин. Включите автоматическое время и подпишите ещё раз."],
+  ]
+
   /// The words in [lang] (the device's language, when the file has it), English otherwise.
   public init(lang: String = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en") {
     self.lang = Self.all[lang] != nil ? lang : "en"
@@ -27,11 +36,11 @@ public struct LocalWords: Sendable {
     fallback = Self.all["en"] ?? [:]
   }
 
-  public func has(_ key: String) -> Bool { table[key] != nil || fallback[key] != nil || Self.fallbacks[key] != nil }
+  public func has(_ key: String) -> Bool { table[key] != nil || fallback[key] != nil || Self.fallbacks[key] != nil || Self.pending[key] != nil }
 
   /// The words for [key], placeholders filled from [args] ({person}, {n}, {from}…); "" for a key the file lacks.
   public func callAsFunction(_ key: String, _ args: [String: String] = [:]) -> String {
-    var s = table[key] ?? fallback[key] ?? Self.fallbacks[key].flatMap { $0[lang] ?? $0["en"] } ?? ""
+    var s = table[key] ?? fallback[key] ?? (Self.fallbacks[key] ?? Self.pending[key]).flatMap { $0[lang] ?? $0["en"] } ?? ""
     for (k, v) in args { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
     return s
   }

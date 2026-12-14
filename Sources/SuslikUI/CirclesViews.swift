@@ -144,7 +144,7 @@ public struct CirclesPlace: View {
         MemoryRow(symbol: ap.kind == "recovery" ? "key" : mine ? "checkmark.shield" : "iphone.and.arrow.forward", tint: ap.kind == "recovery" ? MemoryRow.amber : MemoryRow.green,
                   title: ap.kind == "recovery" ? model.word("recoveryCode")
                     : model.ledger.approverName(a.id) ?? (mine ? ApproverDevice.localName : model.local("card.unverified_name")),
-                  detail: nil, probe: "approver row")
+                  detail: model.approverLine(a.id), probe: "approver row")
         if ap.kind != "recovery", !mine, model.canApprove {
           Button(role: .destructive) { Task { await model.removeApprover(a.id) } } label: { ContourButtonLabel(text: model.word("removeDevice"), symbol: "minus.circle") }
             .buttonStyle(.borderless).padding(.trailing, 14)
@@ -222,7 +222,7 @@ public struct CirclesPlace: View {
     }
     // feature: circles.stop_all
     // desk-core's word for it ("Stop all release"); no button from a server that does not name it
-    if model.canApprove, !model.word("stopAll").isEmpty {
+    if model.canSign("stop.all"), !model.word("stopAll").isEmpty {
       Button(role: .destructive) { Task { await model.stopAll() } } label: { Label(model.word("stopAll"), systemImage: "hand.raised") }
         .buttonStyle(.bordered)
     }
@@ -568,13 +568,15 @@ struct CirclePersonPage: View {
       }
       .id(CirclesCapture.inviteCard)
     }
-    if model.canApprove {
+    if model.canSign("asker.revoke") {
       // Revoke here, beside the link it ends, so it is not taken for a device's Revoke further down
       HStack {
-        Button { Task { link = await model.invite(id) } } label: {
-          Label(model.word(invites.isEmpty ? "invite" : "sendAgain"), systemImage: "qrcode").frame(maxHeight: .infinity)
+        if model.canApprove {
+          Button { Task { link = await model.invite(id) } } label: {
+            Label(model.word(invites.isEmpty ? "invite" : "sendAgain"), systemImage: "qrcode").frame(maxHeight: .infinity)
+          }
+          .buttonStyle(.bordered)
         }
-        .buttonStyle(.bordered)
         if let asker = model.ledger.askers(of: id).last, !model.ledger.askerRevoked(asker) {
           // the person and all their devices (a device alone is revoked on its own row)
           Button(role: .destructive) { Task { await model.revoke(asker: asker) } } label: {
@@ -640,7 +642,7 @@ struct CirclePersonPage: View {
           Button { Task { link = await model.invite(id) } } label: { ContourButtonLabel(text: model.word("asker.reinvite"), symbol: "qrcode") }
             .buttonStyle(.borderless)
         }
-        if model.canApprove, state != .revoked {
+        if model.canSign("asker.revoke"), state != .revoked {
           Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: {
             ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle")
           }

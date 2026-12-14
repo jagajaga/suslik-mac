@@ -26,6 +26,9 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   var asked: [Asked] { state.withLock { $0.asked } }
   var writes: [Asked] { asked.filter { $0.method != "GET" } }
   func down(_ on: Bool = true) { state.withLock { $0.down = on } }
+  /// The server refusing every write with [e] (nil: taking them again).
+  func refuseWrites(_ e: GatewayError?) { refusal.withLock { $0 = e } }
+  private let refusal = Mutex<GatewayError?>(nil)
   /// A gateway that changes the asks answer on its way to the app.
   func tamper(_ f: (@Sendable (Data) -> Data)?) { state.withLock { $0.tamper = f } }
   func body(_ path: String) -> Value? { state.withLock { $0.body[path] }.flatMap { try? Value.parse(json: $0) } }
@@ -41,6 +44,7 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
       return (s.down, s.tamper)
     }
     if down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
+    if method != "GET", let e = refusal.withLock({ $0 }) { throw e }
     let d = try await demo.sectionsData(method, path, query: query, body: body)
     return path == "api/v1/asks" ? tamper?(d) ?? d : d
   }
@@ -190,6 +194,82 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   static func leftInEnglish(_ line: String, declared: Set<String>, data: [String]) -> Bool {
     let rest = data.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }
     return declared.reduce(rest) { $0.replacingOccurrences(of: "{\($1)}", with: " ") }.contains(/[A-Za-z]{2,}/)
+  }
+
+  /// desk-core refuses a change signed more than 10 minutes from its clock (422, code clock, with its time): the
+  /// notice says how far this device's clock is off, ahead or behind, in his language, not the server's English.
+  @Test func aChangeSignedOffTheServersClockSaysHowFarOff() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let t: Int64 = 1_800_000_000_000
+    m.now = { t }
+    let refusal = #"{"error": "signed more than 10 minutes from the server's clock: check this device's time, then sign again", "code": "clock", "server_time": "#
+    server.refuseWrites(GatewayError(status: 422, message: "signed more than 10 minutes from the server's clock", body: Data((refusal + "\(t - 17 * 60_000)}").utf8)))
+    await m.setOwnerName("Alex", lang: "en")
+    #expect(m.notice?.text == m.local("clock.ahead", ["minutes": "17"]) && m.notice?.bad == true)
+    #expect(m.notice?.text.contains("17") == true && m.notice?.text.contains("server's clock:") == false)
+    #expect(m.clockLine(serverTime: t + 12 * 60_000 + 20_000) == m.local("clock.behind", ["minutes": "12"]))
+    #expect(m.clockLine(serverTime: t + 10_000) == m.local("clock.behind", ["minutes": "1"]), "never 0 minutes")
+    let ru = CirclesModel(backend: server, device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "ru"))
+    ru.now = { t }
+    #expect(ru.clockLine(serverTime: t - 30 * 60_000) == "Часы этого устройства спешат на 30 мин. Включите автоматическое время и подпишите ещё раз.")
+  }
+
+  /// A device a waiting recovery revocation names is suspended until its effective_at: the approving-devices row says
+  /// until when, and the device signs only stop.all, asker.revoke and asker.suspend; every other approve action is
+  /// hidden (canApprove), and a write it is not allowed is refused here, unsigned, not sent to fail.
+  @Test func aSuspendedDeviceSignsOnlyWhatItMay() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let key = try #require(m.device.keyID)
+    #expect(m.canApprove && !m.suspended)
+    let at: Int64 = 1_800_000_000_000
+    await server.demo.setApprovers([["key": .text(key), "state": "suspended", "provisional_until": .null]],
+                                   revocations: [["seq": 7, "key": .text(key), "effective_at": .int(at)]])
+    await m.loadSettings()
+    #expect(m.suspended && !m.canApprove && m.banner == "banner.suspended")
+    #expect(CirclesModel.suspendedOps == ["stop.all", "asker.revoke", "asker.suspend"])
+    #expect(["stop.all", "asker.revoke", "asker.suspend"].allSatisfy(m.canSign) && !m.canSign("owner.name") && !m.canSign("asks.decide1"))
+    #expect(m.approverStanding(key) == CirclesModel.ApproverStanding(state: "suspended", until: at))
+    let line = try #require(m.approverLine(key))
+    #expect(line.contains(When.dayAndTime(Date(timeIntervalSince1970: Double(at) / 1000), now: Date(timeIntervalSince1970: Double(m.now()) / 1000))))
+    let before = server.writes.count
+    await m.setOwnerName("Alex", lang: "en")
+    #expect(server.writes.count == before && m.notice?.text == m.local("banner.suspended"), "refused here, never signed and sent")
+    // the screens ask the model which actions to offer
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
+      + String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    for op in ["stop.all", "asker.revoke", "asker.suspend"] { #expect(views.contains("model.canSign(\"\(op)\")"), "\(op) offered by canSign") }
+  }
+
+  /// A device added with the recovery code is provisional until provisional_until: its row says until when, and it
+  /// still approves.
+  @Test func aProvisionalDeviceSaysUntilWhen() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let key = try #require(m.device.keyID)
+    let until: Int64 = 1_800_100_000_000
+    await server.demo.setApprovers([["key": .text(key), "state": "provisional", "provisional_until": .int(until)]])
+    await m.loadSettings()
+    #expect(m.canApprove && !m.suspended && m.banner == "banner.provisional")
+    #expect(m.approverStanding(key)?.until == until && m.approverLine(key)?.isEmpty == false)
+    // active or unknown: no second line
+    await server.demo.setApprovers([["key": .text(key), "state": "active", "provisional_until": .null]])
+    await m.loadSettings()
+    #expect(m.approverLine(key) == nil && m.banner == nil)
+  }
+
+  /// Only the digest question kinds a server builds show: a signed, sealed trip, new-event or unknown-kind question
+  /// from the day signer opens, and still shows nothing (no card, no Yes/No to tap).
+  @Test func onlyTheKindsAServerBuildsShow() async throws {
+    let server = CirclesServer()
+    await server.demo.addUnbuiltDigestKinds(["trip", "event", "weather"])
+    let m = await circlesModel(server)
+    let raw = (m.digest?["questions"]?.array ?? []).compactMap { $0["item"]?["obj"]?["kind"]?.string }
+    #expect(raw.sorted() == ["calendar", "event", "trip", "weather"], "the digest carries all four, signed")
+    #expect(m.digestQuestions.map(\.kind) == ["calendar"])
+    #expect(CirclesModel.digestKinds == ["calendar", "seen", "lapsed"])
   }
 
   /// The guard's own controls: only a declared placeholder is let through; Latin in braces it does not declare, or

@@ -101,7 +101,11 @@ public final class SignedQueue {
   public nonisolated static func outcome(_ e: Error) -> SignedOutcome {
     guard let g = e as? GatewayError else { return .later }
     if g.isNetwork || [401, 408, 429, 502, 503, 504].contains(g.status) { return .later }
-    let code = g.body.flatMap { try? Value.parse(json: $0) }?["code"]?.string
+    let body = g.body.flatMap { try? Value.parse(json: $0) }
+    let code = body?["code"]?.string
+    // signed too far from the server's clock: the refusal carries the server's time (ms), which the model turns into
+    // how far this device's clock is off
+    if code == "clock", let t = body?["server_time"]?.int { return .refused(String(t), code: "clock") }
     if code == "desk_down" || code == "idempotency_in_progress" { return .later }
     if g.status == 409 && ["stale", "heads", "replay"].contains(code ?? "") { return .again(PlainReason.of(g), code: code) }
     return .refused(PlainReason.of(g), code: code)

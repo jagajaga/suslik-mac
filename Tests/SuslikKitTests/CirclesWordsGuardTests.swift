@@ -18,8 +18,12 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
   /// the keys the screens read from each; [fallbacks]: the keys the app holds itself for now.
   static func problems(pack: [String: Set<String>], served: [String: Set<String>], localKeys: Set<String>, servedKeys: Set<String>,
                        countedKeys: Set<String> = [], servedLangs: [String: String] = [:], fallbacks: Set<String>,
-                       pending: Set<String> = []) -> [String] {
+                       pending: Set<String> = [], localPending: Set<String> = []) -> [String] {
     var out: [String] = []
+    // an app-local word the app holds until the pack has it (LocalWords.pending)
+    for k in localPending.sorted() where !pack.isEmpty && pack.values.allSatisfy({ $0.contains(k) }) {
+      out.append("\(k) is in the vendored words.json now: delete it from LocalWords.pending")
+    }
     // a desk-core word the app holds a placeholder for until fd-core sends it (CirclesModel.pendingWords)
     for k in pending.sorted() where !served.isEmpty && served.values.allSatisfy({ $0.contains(k) }) {
       out.append("\(k) is in the vendored core_words.json now: delete its placeholder in CirclesModel.pendingWords")
@@ -36,7 +40,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
         out.append("\(k) is not in the vendored words.json yet (\(lacking.joined(separator: ", "))): re-vendor once fd-core adds it, then delete the fallback")
       }
     }
-    for k in localKeys.subtracting(fallbacks).sorted() {
+    for k in localKeys.subtracting(fallbacks).subtracting(localPending).sorted() {
       for lang in pack.keys.sorted() where pack[lang]?.contains(k) != true {
         out.append("\(k) is read by a screen but is not in the vendored words.json (\(lang))")
       }
@@ -108,7 +112,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     let found = Self.problems(pack: try Self.keysByLanguage("words.json", under: "langs"), served: try Self.keysByLanguage("core_words.json"),
                               localKeys: keys.local, servedKeys: keys.served, countedKeys: keys.counted,
                               servedLangs: served.compactMapValues { $0["lang"]?.string }, fallbacks: Set(LocalWords.fallbacks.keys),
-                              pending: Set(CirclesModel.pendingWords.keys))
+                              pending: Set(CirclesModel.pendingWords.keys), localPending: Set(LocalWords.pending.keys))
     Self.check(found)
   }
 
@@ -195,6 +199,12 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     let sent = ["en": Set(["title.x", "asker.new"]), "ru": Set(["title.x", "asker.new"])]
     #expect(Self.problems(pack: Self.pack, served: sent, localKeys: [], servedKeys: ["asker.new"], servedLangs: Self.langs, fallbacks: [],
                           pending: ["asker.new"]) == ["asker.new is in the vendored core_words.json now: delete its placeholder in CirclesModel.pendingWords"])
+    // the same for an app-local word the pack does not have yet
+    #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "clock.x"], servedKeys: [], servedLangs: Self.langs, fallbacks: [],
+                          localPending: ["clock.x"]).isEmpty)
+    let packed = ["en": Set(["a", "b", "clock.x"]), "ru": Set(["a", "b", "clock.x"])]
+    #expect(Self.problems(pack: packed, served: Self.served, localKeys: ["clock.x"], servedKeys: [], servedLangs: Self.langs, fallbacks: [],
+                          localPending: ["clock.x"]) == ["clock.x is in the vendored words.json now: delete it from LocalWords.pending"])
     // without the placeholder it is a missing word, as before
     #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: ["asker.new"], servedLangs: Self.langs, fallbacks: []).count == 2)
   }

@@ -52,14 +52,20 @@ extension CirclesModel {
   /// The label over the answers that came back to him instead of going automatically (desk-core's counted word).
   public func fellBackLabel(_ s: AutoSummary) -> String { word("summary.fell_back", n: s.fellBack.count) }
 
-  /// The digest's questions this device could check and open (one it cannot is left out, never shown unchecked).
+  /// The digest's questions this device could check and open (one it cannot is left out, never shown unchecked), of
+  /// the kinds a server builds: a trip, a new event or a kind this app does not know shows nothing, no card and no
+  /// answer to tap.
   public var digestQuestions: [DigestQuestion] {
     guard let seed = device.auditSeed() else { return [] }
     let comps = ledger.pinnedComponents
     return (digest?["questions"]?.array ?? []).compactMap { q in
       DigestQuestion.open(q, components: comps, auditSeed: seed, lastSeq: digestSeqs[q["from"]?.string ?? ""] ?? -1)
-    }
+    }.filter { Self.digestKinds.contains($0.kind) }
   }
+
+  /// The digest question kinds the servers build (frontdesk/desk_digest.py: the day signer's calendar and seen, the
+  /// export's lapsed). "trip" and "event" are in its KINDS, but nothing builds them yet.
+  public static let digestKinds: Set<String> = ["calendar", "seen", "lapsed"]
 
   /// Signs exactly the chosen answer's change ("Seen all", "Mine", "Yes, a trip"), and moves the signer's sequence on.
   public func answer(_ q: DigestQuestion, _ a: DigestQuestion.Answer) async {
