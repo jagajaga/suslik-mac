@@ -52,13 +52,7 @@ public final class CirclesModel {
   public let askersFresh = Freshness()
   public let settingsFresh = Freshness()
   /// The device's day (YYYY-MM-DD) for "about today": injectable for tests and pictures.
-  @ObservationIgnored public var today: () -> String = {
-    let f = DateFormatter()
-    f.calendar = Calendar(identifier: .gregorian)
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    return f.string(from: Date())
-  }
+  @ObservationIgnored public var today: () -> String = { When.ymd(Date()) }
   @ObservationIgnored public var now: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
   /// Narrowings posted straight to desk-gate (`https://<asker host>/v1/narrow`), around the gateway and desk-core.
   @ObservationIgnored public var direct: (@Sendable (String, Data) async -> Void)?
@@ -136,10 +130,26 @@ public final class CirclesModel {
     marks(v["marks"])
   }
 
-  /// Asks: the digest and the cards, each card checked here.
+  /// The Asks place: the cards and, beside them, the state its banners read. Neither waits for the other, so a server
+  /// that does not answer leaves what this device kept on screen ("Updating…"), not a spinner.
+  public func loadAsksPlace() async {
+    await withDiscardingTaskGroup { g in
+      if state == nil { g.addTask { await self.loadState() } }
+      g.addTask { await self.loadAsks() }
+    }
+  }
+
+  /// Asks: the digest and the cards, each card checked here. The cards are asked for at once, checked against the chains
+  /// this device kept, and checked again when the newest chains come.
   public func loadAsks() async {
-    await loadLogs()
-    if askersAnswer == nil { await loadAskers() }
+    await withDiscardingTaskGroup { g in
+      g.addTask { await self.loadLogs(); await self.recheck() }
+      if askersAnswer == nil { g.addTask { await self.loadAskers() } }
+      g.addTask { await self.fetchAsks() }
+    }
+  }
+
+  private func fetchAsks() async {
     await asksFresh.load({ [backend] in
       let a = try Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks", query: [URLQueryItem(name: "state", value: "open")], body: nil))
       let d = try? Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks/digest", query: [], body: nil))
@@ -173,8 +183,15 @@ public final class CirclesModel {
     return out
   }
 
+  /// Circles, beside the newest chains (their names), neither waiting for the other.
   public func loadCircles() async {
-    await loadLogs()
+    await withDiscardingTaskGroup { g in
+      g.addTask { await self.loadLogs() }
+      g.addTask { await self.fetchCircles() }
+    }
+  }
+
+  private func fetchCircles() async {
     await circlesFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/trust-circles", query: [], body: nil)) }) {
       [weak self] v in
       self?.circlesAnswer = v
@@ -213,6 +230,15 @@ public final class CirclesModel {
   public func circleName(_ id: String?) -> String? { id.map { ledger.circleName($0) ?? local("card.unverified_name") } }
 
   // MARK: what the screens draw
+
+  /// The Asks row's one short line, in desk-core's words: what most needs him (the digest's first line, "2 need your own
+  /// answer"), or "No questions waiting." with none; nothing more (the row's badge counts them). Not the page's intro,
+  /// which a sidebar row cuts.
+  public var asksRowLine: String {
+    guard let a = asksAnswer else { return "" }
+    if waitingCards.isEmpty { return a["empty"]?.string ?? "" }
+    return digest?["lines"]?.array?.first?["text"]?.string ?? ""
+  }
 
   /// Cards still open, with the ones decided here (and not yet acknowledged) taken out of the list.
   public var openCards: [AskCard] { cards.filter { $0.state == "open" || $0.state == "changed" } }

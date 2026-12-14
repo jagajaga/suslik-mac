@@ -305,16 +305,10 @@ struct AddTripSheet: View {
   }
 
   private func act() {
-    let f = Self.day.string(from: from), t = Self.day.string(from: to)
+    let f = When.ymd(from), t = When.ymd(to)
     Task {
       await model.addTrip(from: f, to: t, country: country, city: city, contours: [])
       close()
     }
   }
-
-  static let day: DateFormatter = {
-    let d = DateFormatter()
-    d.calendar = Calendar(identifier: .gregorian); d.locale = Locale(identifier: "en_US_POSIX"); d.dateFormat = "yyyy-MM-dd"
-    return d
-  }()
 }

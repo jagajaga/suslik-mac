@@ -8,14 +8,7 @@ public enum CalendarAdd {
   public enum Outcome: Equatable, Sendable { case added, refused, failed }
 
   /// The slot's start, as a card carries it (ISO 8601, with its offset or in UTC).
-  public static func start(_ s: String) -> Date? {
-    let f = ISO8601DateFormatter()
-    for o: ISO8601DateFormatter.Options in [[.withInternetDateTime], [.withInternetDateTime, .withFractionalSeconds]] {
-      f.formatOptions = o
-      if let d = f.date(from: s) { return d }
-    }
-    return nil
-  }
+  public static func start(_ s: String) -> Date? { When.instant(s) }
 
   @MainActor public static func add(title: String, start: Date, minutes: Int, store: EKEventStore = EKEventStore()) async -> Outcome {
     guard (try? await store.requestWriteOnlyAccessToEvents()) == true else { return .refused }

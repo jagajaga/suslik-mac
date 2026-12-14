@@ -130,13 +130,7 @@ struct DemoCircles: Sendable {
     return ["obj": obj, "sig": .text(sig), "by": .text(component)]
   }
 
-  static func ymd(_ d: Date) -> String {
-    let f = DateFormatter()
-    f.calendar = Calendar(identifier: .gregorian)
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    return f.string(from: d)
-  }
+  static func ymd(_ d: Date) -> String { When.ymd(d) }
 
   /// An assertion made the way the asker page's browser makes one, over this exact ask.
   func assertion(_ p: Person, ask: Value, at ts: Int64) -> Value {

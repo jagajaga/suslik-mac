@@ -14,7 +14,7 @@ struct AsksList: View {
       if p == "asks" { sections.asksPart = .asks } else if p == "circles" { sections.circlesBack = []; sections.asksPart = .circles(.home) }
     })) {
       Section {
-        SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("title.asks"), summary: model.asksAnswer?["text"]?.string ?? "",
+        SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("title.asks"), summary: model.asksRowLine,
                        icon: "questionmark.bubble", count: model.waitingCards.count, probe: "asks list asks")
           .tag("asks")
         SectionListRow(title: model.circlesAnswer?["title"]?.string ?? model.word("title.circles"), summary: model.circlesAnswer?["text"]?.string ?? "",
@@ -23,8 +23,12 @@ struct AsksList: View {
       }
     }
     .listStyle(.sidebar)
-    // both rows' titles and lines from the start, whichever part is open
-    .task { await model.loadState(); await model.loadAsks(); await model.loadCircles() }
+    // both rows' titles and lines from the start, whichever part is open, neither waiting for the other
+    .task {
+      async let circles: Void = model.loadCircles()
+      await model.loadAsksPlace()
+      await circles
+    }
   }
 }
 

@@ -45,10 +45,7 @@ public struct AsksPlace: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .task {
-      if model.state == nil { await model.loadState() }
-      await model.loadAsks()
-    }
+    .task { await model.loadAsksPlace() }
     // the captures' held answer: Edit on the sofa card, the answer typed, checked, and its confirmation
     .task(id: model.openCards.count) {
       if CirclesCapture.heldText != nil, sheet == nil, let c = model.openCards.first(where: { $0.parts.first?.intent == "other" }) {
@@ -381,7 +378,7 @@ struct AskCardView: View {
     let days = r.dates.compactMap(Self.day)
     var cal = Calendar(identifier: .gregorian)
     cal.timeZone = .autoupdatingCurrent   // as day(_:) reads them
-    func f(_ d: Date) -> String { d.formatted(Date.FormatStyle(locale: .autoupdatingCurrent, calendar: cal, timeZone: cal.timeZone).weekday(.abbreviated).day().month(.abbreviated)) }
+    func f(_ d: Date) -> String { When.weekdayDay(d, calendar: cal) }
     return ["person": person, "n": String(r.dates.count), "from": days.first.map(f) ?? "", "to": days.last.map(f) ?? ""]
   }
 
