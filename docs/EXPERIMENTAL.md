@@ -89,7 +89,7 @@ them (on 14 Dec 2026 none fired at all).
   ```
 
   and merge a pull request from `merge-main` into `experimental` with a merge commit (not squashed, so experimental
-  keeps main's commits), then close the issue.
+  keeps main's commits). The next sync finds experimental has main and closes the issue.
 
 An experimental feature lands on `experimental` through a pull request into it (CI runs as for any pull request). Once
 it is ready for everyone, it goes to `main` through a pull request of its own; the next sync brings main back.
