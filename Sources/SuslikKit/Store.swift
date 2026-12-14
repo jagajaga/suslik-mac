@@ -452,6 +452,12 @@ public final class Store {
 
   public func chat(_ id: Int64) -> Chat? { chats.first { $0.id == id } ?? archived.first { $0.id == id } }
 
+  /// A chat the server just made (feature: addons.create_chat): the list is read again when the live event has not
+  /// brought it yet, so the chat opens with its row and messages.
+  public func knowChat(_ id: Int64) async {
+    if chat(id) == nil { try? await refreshChats() }
+  }
+
   public func chats(inFolder folderId: Int64?) -> [Chat] {
     guard let folderId, let f = folders.first(where: { $0.id == folderId }) else { return chats }
     let ids = Set(f.chatIds)

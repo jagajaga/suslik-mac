@@ -17,6 +17,7 @@ public struct ConnectionsSettings: View {
   /// answering links it, with Restart).
   @State private var linked: MoreSheet?
   @Bindable private var google = GoogleSetupRouter.shared
+  @Environment(\.openChat) private var openChat
 
   /// [server]: the last list kept for it on this device is drawn at once (ConnectCache), the server's replaces it.
   public init(backend: Backend, server: String) {
@@ -119,8 +120,9 @@ public struct ConnectionsSettings: View {
         }
         // Slack, Garmin, his own MCP servers…: only from a server that has them (`more`).
         // An extensions-only server (no "more") still lists what is in use.
-        // His add-ons, apart from his connectors: only from a server that sends them (`addon`).
-        if let more = list.more, more.hasAddons { AddonsSection(model: model, more: more) }
+        // His add-ons, apart from his connectors: only from a server that sends them (`addon`); with "Add Your Add-on"
+        // wherever a chat can be opened, also before he has one (feature: addons.create_chat).
+        if let more = list.more, more.hasAddons || openChat != nil { AddonsSection(model: model, more: more) }
         if list.more != nil || list.extensions != nil { MoreConnectorsSection(model: model, more: list.more ?? MoreConnections(connectors: [])) }
       } else if let p = model.loadProblem {
         HStack {

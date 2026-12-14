@@ -100,6 +100,9 @@ struct SettingsScreen: View {
           // A key a connection or an extension still needs: its page over Connections, so back returns there (all of
           // Secrets is Settings ▸ Secrets).
           .environment(\.openSecret) { secretKey = $0 }
+          // feature: addons.create_chat
+          // The add-on chat the server made: in the Chats tab, as a notification opens a chat.
+          .environment(\.openChat) { id in Task { @MainActor in await store.knowChat(id); model.chatRequest = id } }
           .navigationDestination(item: $secretKey) { key in SecretKeyScreen(key: key, backend: store.backend) }
       // feature: settings.secrets, secrets.payments
       case .secrets:
