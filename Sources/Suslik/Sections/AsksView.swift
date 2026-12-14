@@ -11,10 +11,11 @@ struct AsksList: View {
 
   var body: some View {
     List(selection: Binding<String?>(get: {
-      switch sections.asksPart { case .asks: "asks"; case .circles: "circles"; case .askedByMe: "asked" }
+      switch sections.asksPart { case .asks: "asks"; case .circles: "circles"; case .askedByMe: "asked"; case .peers: "peers" }
     }, set: { p in
       if p == "asks" { sections.asksPart = .asks } else if p == "circles" { sections.circlesBack = []; sections.asksPart = .circles(.home) }
       else if p == "asked" { sections.asksPart = .askedByMe }
+      else if p == "peers" { sections.peersBack = []; sections.asksPart = .peers(.home) }
     })) {
       Section {
         SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("asks"), summary: model.digest?["text"]?.string ?? "",
@@ -23,8 +24,11 @@ struct AsksList: View {
         SectionListRow(title: model.circlesAnswer?["title"]?.string ?? model.word("circlesSettings"), summary: model.circlesAnswer?["text"]?.string ?? "",
                        icon: "circle.circle", probe: "asks list circles")
           .tag("circles")
-        // feature: asks.outgoing
+        // Connected Susliks beside Circles, as in Settings. feature: peers.pair, asks.outgoing
         if sections.store.peers.available == true {
+          SectionListRow(title: String(localized: "Connected Susliks"), summary: peersSummary, icon: "point.3.connected.trianglepath.dotted",
+                         count: sections.store.peers.cards.count, probe: "asks list peers")
+            .tag("peers")
           SectionListRow(title: String(localized: "Asked by Me"), summary: askedSummary, icon: "arrow.up.right.circle", probe: "asks list asked")
             .tag("asked")
         }
@@ -35,6 +39,12 @@ struct AsksList: View {
       await model.loadState()
       if sections.store.peers.available == nil { await sections.store.peers.probe() }
     }
+  }
+
+  /// "3 connected", or nothing.
+  private var peersSummary: String {
+    let n = sections.store.peers.peers.filter { !$0.blocked }.count
+    return n > 0 ? String(localized: "\(n) connected") : ""
   }
 
   /// "2 waiting for an answer", or nothing.
@@ -55,6 +65,17 @@ struct AsksDetail: View {
         switch sections.asksPart {
         case .asks: AsksPlace(model: model)
         case .askedByMe: AskedByMePlace(model: sections.store.peers)
+        case .peers(let r):
+          VStack(alignment: .leading, spacing: 12) {
+            if !sections.peersBack.isEmpty {
+              Button { sections.asksPart = .peers(sections.peersBack.popLast() ?? .home) } label: {
+                Label(model.word("cancel"), systemImage: "chevron.left").labelStyle(.iconOnly)
+              }
+              .buttonStyle(.borderless)
+            }
+            PeersPlace(model: sections.store.peers, route: r, open: { sections.peersBack.append(r); sections.asksPart = .peers($0) },
+                       back: { sections.asksPart = .peers(sections.peersBack.popLast() ?? .home) })
+          }
         case .circles(let r):
           VStack(alignment: .leading, spacing: 12) {
             if !sections.circlesBack.isEmpty {

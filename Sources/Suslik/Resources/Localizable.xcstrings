@@ -492,6 +492,7 @@
         }
       }
     },
+    "%lld connected": {},
     "%lld contacts": {
       "localizations": {
         "en": {
@@ -1909,7 +1910,6 @@
     "A Markdown file": {},
     "A Suslik": {},
     "A Suslik at %@ connected with yours using your invite.": {},
-    "A Suslik connected: whose is it?": {},
     "A Telegram chat": {},
     "A backup is running now.": {},
     "A backup or another copy is running now. Try again when it's done.": {},
@@ -2211,7 +2211,6 @@
     "Ask (Return)": {},
     "Ask Suslik to connect another service": {},
     "Ask Suslik to rework it": {},
-    "Ask Their Suslik": {},
     "Ask Their Suslik…": {},
     "Ask a follow-up…": {},
     "Ask about the call…": {},
@@ -2450,6 +2449,7 @@
     "Choose": {},
     "Choose Another Folder": {},
     "Choose JSON File…": {},
+    "Choose Who It Belongs To": {},
     "Choose a time zone.": {},
     "Choose an app to open %@": {},
     "Choose the Timeline export from your phone.": {},
@@ -2531,7 +2531,7 @@
     "Command": {},
     "Comment": {},
     "Comment…": {},
-    "Compare this number with the one their Suslik shows, in person or on a call you trust. Their iPhone can scan this code, or you can read the digits aloud. If every digit matches, click Matches.": {},
+    "Compare this number with the one their Suslik shows, in person or on a call you trust. Their iPhone can scan this code, or you can read the digits aloud. If every digit matches, click Mark as Verified.": {},
     "Compared with %lld other voices": {
       "localizations": {
         "en": {
@@ -2569,6 +2569,7 @@
     "Connect a Device…": {},
     "Connect a Google Account": {},
     "Connect a Suslik": {},
+    "Connect a Suslik, and keep a copy of your revocation on this device": {},
     "Connect in Browser…": {},
     "Connect the Telegram Bot": {},
     "Connect to the Suslik at %@?": {},
@@ -3402,8 +3403,8 @@
     "How often": {},
     "I saved these": {},
     "I've saved it": {},
-    "If Your Server Is Taken Over": {},
     "If very few words are written down, they may not be saved.": {},
+    "If your server is taken over": {},
     "Image": {},
     "Images": {},
     "Import": {},
@@ -3761,6 +3762,8 @@
     "Mark All as Read": {},
     "Mark as Read": {},
     "Mark as Unread": {},
+    "Mark as Verified": {},
+    "Mark as verified: the safety numbers match": {},
     "Mark every notification in the Inbox as read": {},
     "Marked %@ as someone else": {},
     "Marked as not you": {},
@@ -3769,7 +3772,6 @@
     "Marking this voice as not yours": {},
     "Marking your voice": {},
     "Match Speakers from the Transcript": {},
-    "Matches": {},
     "Matching Speakers…": {},
     "Maybe %@": {},
     "Me": {},
@@ -3905,6 +3907,7 @@
     "New York": {},
     "New chat": {},
     "New chat (⌘N)": {},
+    "New connected Suslik": {},
     "New folder %@ %@": {},
     "New folder %@ %@ (%lld chats)": {
       "localizations": {
@@ -4659,7 +4662,6 @@
     "Runs": {},
     "Runs as": {},
     "Russian": {},
-    "Safety Number": {},
     "Safety code for their Suslik to scan": {},
     "Safety number": {},
     "Same Person": {},
@@ -4811,7 +4813,6 @@
     "Saving the meeting…": {},
     "Saving your answer": {},
     "Saving…": {},
-    "Say Whose It Is": {},
     "Say the question instead of typing it": {},
     "Say who this is": {},
     "Say who this voice is": {},

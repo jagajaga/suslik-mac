@@ -59,7 +59,8 @@ struct CirclesScreen: View {
   }
 }
 
-// iOS only: the Mac shows Connected Susliks in its Settings window (AsksView.swift); the phone pushes each screen.
+// iOS only: the Mac shows Connected Susliks beside Circles, in its Asks section and its Settings window (AsksView.swift);
+// the phone pushes each screen from Settings, as it does Circles.
 // feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.rejoin, peers.revoke
 /// A screen of Settings ▸ Connected Susliks on the phone: the shared PeersPlace (the list, or one Suslik's page).
 struct PeersScreen: View {

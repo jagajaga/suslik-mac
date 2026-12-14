@@ -35,11 +35,13 @@ enum DeepLinks {
     else { MainWindow.show() }
   }
 
-  /// An invite to connect another owner's Suslik: held by the account's peers until Connected Susliks shows it.
+  /// An invite to connect another owner's Suslik: held by the account's peers until Connected Susliks (Asks) shows it.
   static func openPeerInvite(_ code: String) {
     guard let store = AppModel.shared?.store else { MainWindow.show(); return }
     store.peers.incoming = code
-    SettingsRouter.shared.open(page: "connected-susliks")
+    // Asks ▸ Connected Susliks in the main window, where Circles is
+    MainWindow.show()
+    ShowRequests.shared.ask("connected-susliks")
   }
 
   /// For a view's OpenURLAction, a link it does not handle itself: ours to DeepLinks, the rest to the system.

@@ -35,7 +35,7 @@ enum SectionPlace: String, CaseIterable, Hashable {
 }
 
 /// The Asks section's two parts.
-enum AsksPart: Hashable { case asks, circles(CirclesRoute), askedByMe }
+enum AsksPart: Hashable { case asks, circles(CirclesRoute), askedByMe, peers(PeersRoute) }
 
 /// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
 /// what is selected in each (kept while the owner goes to his chats and back).
@@ -62,6 +62,8 @@ final class Sections {
   /// The Asks section's part on screen, and the Circles screens he came through (feature: asks.list, circles.edit).
   var asksPart: AsksPart = .asks
   var circlesBack: [CirclesRoute] = []
+  /// Connected Susliks' pages opened before this one (Back). feature: peers.pair
+  var peersBack: [PeersRoute] = []
   /// The Contours screens he came through to the one shown, for Back (feature: contours.review).
   var contourBack: [ContourRoute] = []
 
@@ -154,7 +156,12 @@ final class Sections {
   func freshness(for place: SectionPlace) -> [Freshness] {
     switch place {
     case .inbox: [inboxFresh]
-    case .asks: asksPart == .askedByMe ? [store.peers.askedFresh] : [store.circles.asksFresh, store.circles.circlesFresh]
+    case .asks:
+      switch asksPart {
+      case .askedByMe: [store.peers.askedFresh]
+      case .peers: [store.peers.peersFresh]
+      default: [store.circles.asksFresh, store.circles.circlesFresh]
+      }
     case .meetings: [meetingsFresh] + (meetingSelection.count == 1 ? [recordingFresh] : [])
     case .people: [peopleFresh] + (personSelection.map { $0 != "voices" } == true ? [personFresh] : [])
     case .notes: [notesFresh] + (noteTarget != nil ? [noteFresh] : [])
@@ -455,6 +462,8 @@ final class Sections {
     case "asks": asksPart = .asks; return .asks
     // feature: asks.outgoing
     case "asked-by-me": asksPart = .askedByMe; return .asks
+    // An invite opened from a link waits in store.peers.incoming. feature: peers.pair
+    case "connected-susliks": peersBack = []; asksPart = .peers(.home); return .asks
     // "demo-upload:<path>": a recording sent as a drop sends it (the demo captures). feature: meetings.upload
     case "demo-upload" where LaunchOptions.current.demo:
       if let rest { uploads.add([URL(fileURLWithPath: rest)]) }

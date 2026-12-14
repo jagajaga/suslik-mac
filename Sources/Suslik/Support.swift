@@ -155,15 +155,18 @@ enum Screenshots {
         NSApp.terminate(nil); return
       }
       // `--captures peers` (feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.revoke, asks.outgoing): Asks ▸
-      // Asked by Me in the main window at the run's size and 900x640, Settings ▸ Connected Susliks (the list, a verified
-      // and an unverified Suslik's page) at two sizes, a person's page with their Suslik, and every sheet.
+      // Connected Susliks and Asks ▸ Asked by Me in the main window at the run's size and 900x640, Settings ▸ Connected
+      // Susliks (the list, a verified and an unverified Suslik's page) at two sizes, a person's page with their Suslik,
+      // and every sheet.
       if LaunchOptions.current.captures == "peers" {
         let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
         for s in [size, CGSize(width: 900, height: 640)] {
           w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
-          NotificationCenter.default.post(name: .suslikShow, object: "asked-by-me")
-          try? await Task.sleep(nanoseconds: 3_000_000_000)
-          await capture(to: "\(dir)/70-asked-by-me-\(look)-\(Int(s.width))x\(Int(s.height)).png")
+          for (name, target) in [("69-asks-connected-susliks", "connected-susliks"), ("70-asked-by-me", "asked-by-me")] {
+            NotificationCenter.default.post(name: .suslikShow, object: target)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            await capture(to: "\(dir)/\(name)-\(look)-\(Int(s.width))x\(Int(s.height)).png")
+          }
         }
         w.orderOut(nil)
         await capturePeers(model: model, into: dir, look: look, appearance: w.appearance)
