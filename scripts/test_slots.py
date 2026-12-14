@@ -307,6 +307,80 @@ echo '{{"devices": {{"rt": [{{"name": "suslik-test-someagent", "udid": "{hand}"}
         listing, _ = self.done(self.start("nice-strays", "--list", **root))
         self.assertIn("never touched: desk other-ci", listing)
 
+    def test_what_an_ended_job_left_running_is_matched_and_nothing_else(self):
+        # A cancelled job's compiler or test helper outlives it, outside every slot, until that runner's next job
+        # starts (2026-12-14: 10 min on the cores). Matched: this account's, under the runner's _work or cache/<runner>,
+        # with no job on that runner, 2 min after its job and running 2 min or more. Nothing else.
+        spec = importlib.util.spec_from_file_location("slot", SLOT)
+        slot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(slot)
+        slot.user_name = lambda uid: {4001: "builder", 4002: "other-ci", 0: "root"}.get(uid, str(uid))
+        b, me, now, old = "/r", 4001, 10000.0, 500
+        ended = {"suslik-pr-1": now - 300, "suslik-pr-10": now - 300, "suslik-main-1": now - 300,
+                 "suslik-pr-2": now - 30}
+        procs = {
+            10: (1, me, old, "swift-frontend", "/x/swift-frontend -c /r/suslik-pr-1/_work/a/b.swift"),   # by its command
+            11: (1, me, old, "swiftpm-testing-helper", "/x/swiftpm-testing-helper /r/cache/suslik-pr-1/.build/t"),
+            12: (1, me, old, "xcodebuild", "/x/xcodebuild -scheme Suslik"),                              # by its directory
+            20: (1, 4002, old, "swift-frontend", "/x/swift-frontend /r/suslik-pr-1/_work/a.swift"),      # another account's
+            21: (1, 0, old, "swift-frontend", "/x/swift-frontend /r/suslik-pr-1/_work/a.swift"),         # root's
+            22: (1, me, 30, "swift-frontend", "/x/swift-frontend /r/suslik-pr-1/_work/a.swift"),         # just started
+            23: (1, me, old, "swift-frontend", "/x/swift-frontend /r/suslik-main-1/_work/a.swift"),      # its runner has a job
+            24: (1, me, old, "swift-frontend", "/x/swift-frontend /r/suslik-pr-2/_work/a.swift"),        # its job ended 30 s ago
+            25: (1, me, old, "swift-frontend", "/x/swift-frontend /r/suslik-pr-100/_work/a.swift"),      # not a runner here
+            26: (1, me, old, "bash", "bash"),                                                           # elsewhere
+            27: (1, me, old, "bash", "bash /r/suslik-pr-1/_work/x.sh"),                                 # the watchdog's own
+        }
+        cwds = {12: "/r/suslik-pr-10/_work/s", 26: "/r/suslik-pr-1/_workshop"}
+        found = slot.leftovers(procs, cwds, me, {"other-ci"}, b, {"suslik-main-1"}, ended, now, 120, {27})
+        self.assertEqual(sorted(found), [("suslik-pr-1", 10), ("suslik-pr-1", 11), ("suslik-pr-10", 12)])
+        self.assertEqual(slot.leftovers(procs, cwds, 4002, {"other-ci"}, b, set(), ended, now, 120, set()), [])
+        self.assertEqual(slot.leftovers(procs, cwds, 0, set(), b, set(), ended, now, 120, set()), [])
+
+    def test_the_watchdog_stops_an_ended_jobs_leftovers_only_when_on(self):
+        runners = {}
+        for r in ("suslik-pr-1", "suslik-pr-2"):
+            (self.base / r / "_work").mkdir(parents=True)
+            (self.base / r / "_diag").mkdir()
+            w = self.base / r / "_diag" / "Worker_1.log"
+            w.write_text("done\n")
+            os.utime(w, (time.time() - 600, time.time() - 600))
+            runners[r] = self.base / r
+        # pr-2 runs a job: its Runner.Worker, and a compiler of that job
+        (self.base / "suslik-pr-2" / "bin").mkdir()
+        worker = subprocess.Popen(["bash", "-c", f'exec -a {self.base}/suslik-pr-2/bin/Runner.Worker sleep 300'])
+        self.procs.append(worker)
+        def compiler(r):
+            p = subprocess.Popen(["bash", "-c", f'exec -a swift-frontend bash -c "sleep 300; :" {self.base}/{r}/_work/a.swift'],
+                                 start_new_session=True)
+            self.addCleanup(lambda p=p: subprocess.run(["kill", "-9", f"-{p.pid}"], capture_output=True))
+            self.procs.append(p)
+            return p
+        left, running = compiler("suslik-pr-1"), compiler("suslik-pr-2")
+        end = time.monotonic() + 10
+        while time.monotonic() < end and not all("_work" in subprocess.run(["ps", "-o", "command=", "-p", str(p.pid)],
+                capture_output=True, text=True).stdout for p in (left, running)):
+            time.sleep(0.05)
+        env = dict(SUSLIK_LEFTOVER_SEC="0")
+        out, _ = self.done(self.start("leftovers", **env))
+        self.assertEqual(out, "", "off (no leftovers file) did something")
+        (self.base / "leftovers").write_text("on\n")
+        out, _ = self.done(self.start("leftovers", **env))
+        self.assertIn("no stray-never-users list", out)
+        (self.base / "stray-never-users").write_text("other-ci\n")
+        (self.base / "leftovers").write_text("dry-run\n")
+        out, _ = self.done(self.start("leftovers", **env))
+        self.assertIn(f"would stop what runner suslik-pr-1's last job left running: ", out)
+        self.assertIn(f" {left.pid}", out)
+        self.assertNotIn(str(running.pid), out, "a running job's compiler was matched")
+        self.assertIsNone(left.poll(), "dry-run stopped it")
+        (self.base / "leftovers").write_text("on\n")
+        out, _ = self.done(self.start("leftovers", **env))
+        self.assertIn(f"stopped what runner suslik-pr-1's last job left running: ", out)
+        left.wait(timeout=10)
+        self.assertIsNone(running.poll(), "a running job's compiler was stopped")
+        self.assertIsNone(worker.poll())
+
     def test_a_run_for_its_own_simulator_leaves_the_pool_simulator_alone_and_shuts_its_own_down(self):
         t = pathlib.Path(self.tmp.name)
         self.tool("xcrun", f"""#!/bin/sh
