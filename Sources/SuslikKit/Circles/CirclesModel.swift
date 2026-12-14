@@ -419,6 +419,8 @@ public final class CirclesModel {
   func signedWrite(op: String, leaves: [Value], method: String = "POST", path: String, extra: [String: Value] = [:], kind: SignedWrite.Kind = .change,
                    target: String, reason: String, queueOffline: Bool = true, narrowing: Bool = false) async -> Value? {
     guard canSign(op) else { notice = Notice(text: local(suspended ? "banner.suspended" : "banner.not_approver"), bad: true); return nil }
+    // an approver change is signed as it is sent, never kept signed in the outbox: offline it is refused here
+    let queueOffline = queueOffline && !Self.sentAtOnce(op: op, leaves: leaves)
     let signed: Envelope.Signed, signer: ApproverSigner
     do { (signed, signer) = try await sign(op: op, leaves: leaves, reason: reason) }
     catch ApproverDevice.Failure.cancelled { return nil }
@@ -456,6 +458,13 @@ public final class CirclesModel {
     }
     if kind == .decide { decidedHere.remove(target) }
     return nil
+  }
+
+  /// Approver changes (approver.*, recovery.*, component.*, or any leaf on the approvers chain) go out at once or
+  /// not at all: desk-core takes one only signed close to its own time and after the chain's newest, so a record
+  /// signed offline and sent later would be refused, or worse, land out of order.
+  nonisolated static func sentAtOnce(op: String, leaves: [Value]) -> Bool {
+    ["approver.", "recovery.", "component."].contains { op.hasPrefix($0) } || leaves.contains { $0["chain"]?.string == "approvers" }
   }
 
   @ObservationIgnored private var lastDone: [String: Value] = [:]

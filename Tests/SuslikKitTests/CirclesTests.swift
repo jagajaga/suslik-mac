@@ -261,6 +261,30 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.approverLine(key) == nil && m.banner == nil)
   }
 
+  /// An approver change is signed as it is sent and never kept signed in the outbox: offline, removing a device or
+  /// cancelling a rotation is refused with the needs-a-connection words and nothing is queued, while a circles change
+  /// still waits in the queue.
+  @Test func approverChangesAreNeverQueuedOffline() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    await m.loadSettings()
+    let phone = try #require(m.ledger.state?.approvers.keys.first { m.ledger.approverName($0) == "Alex's iPhone" })
+    server.down()
+    await m.removeApprover(phone)
+    #expect(m.queue.pending.isEmpty && m.notice?.text == m.needsServer && m.notice?.bad == true)
+    await m.cancelRotation(seq: 1)
+    #expect(m.queue.pending.isEmpty)
+    for (op, chain) in [("approver.add", "approvers"), ("approver.revoke", "approvers"), ("recovery.rotate", "approvers"),
+                        ("recovery.cancel", "approvers"), ("component.add", "components"), ("owner.name", "release")] {
+      let leaf = Envelope.changeLeaf(chain: chain, op: op, obj: "x", baseVersion: 0, body: [:])
+      #expect(CirclesModel.sentAtOnce(op: op, leaves: [leaf]) == (op != "owner.name"), "\(op)")
+    }
+    #expect(CirclesModel.sentAtOnce(op: "asks.decide", leaves: [Envelope.changeLeaf(chain: "approvers", op: "x", obj: "x", baseVersion: 0, body: [:])]))
+    // a circles change offline still waits to be sent
+    await m.setOwnerName("Alexa", lang: "en")
+    #expect(m.queue.pending.count == 1)
+  }
+
   /// A device's row is marked as Android marks it: amber while it is provisional, until its provisional_until, red
   /// while suspended, unmarked otherwise; the row's tint reads that mark.
   @Test func aProvisionalRowIsAmberUntilItsDateAndASuspendedOneRed() async throws {
