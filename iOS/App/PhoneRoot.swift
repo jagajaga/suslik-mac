@@ -86,8 +86,10 @@ struct PhoneRoot: View {
     default: nil
     }
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
+    // a held verdict's own confirmation (feature: asks.decide): Edit on the sofa card, an answer naming someone, checked
+    if screen == "asks-held" { CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning." }
     let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
-                           : screen.hasPrefix("inbox") ? "inbox" : screen.hasPrefix("circles") ? "settings"
+                           : screen.hasPrefix("inbox") ? "inbox" : screen.hasPrefix("circles") ? "settings" : screen.hasPrefix("asks") ? "asks"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()

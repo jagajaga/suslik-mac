@@ -887,6 +887,13 @@ enum Screenshots {
     await shot("84-circle")
     await show("circles:person:pe_DANAAAAA", wait: 3)
     await shot("85-person")
+    // a held verdict's own confirmation (spec §8.3): Edit on the sofa card, an answer that names someone, checked
+    CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning."
+    await show("asks", wait: 8)
+    await capture(to: "\(dir)/86-held-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+    CirclesCapture.heldText = nil
+    NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
+    try? await Task.sleep(nanoseconds: 1_000_000_000)
     await show("chats", wait: 1)
   }
 

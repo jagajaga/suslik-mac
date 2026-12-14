@@ -49,6 +49,13 @@ public struct AsksPlace: View {
       if model.state == nil { await model.loadState() }
       await model.loadAsks()
     }
+    // the captures' held answer: Edit on the sofa card, the answer typed, checked, and its confirmation
+    .task(id: model.openCards.count) {
+      if CirclesCapture.heldText != nil, sheet == nil, let c = model.openCards.first(where: { $0.parts.first?.intent == "other" }) {
+        sheet = .edit(c, sentence: false)
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: CirclesCapture.done)) { _ in sheet = nil }
     .sheet(item: $sheet) { s in
       switch s {
       case .ready: SendReadySheet(model: model) { sheet = nil }
@@ -59,6 +66,13 @@ public struct AsksPlace: View {
   }
 
   struct Line: Identifiable { let id: String }
+}
+
+/// The captures' way into a held verdict (the Mac's `--captures circles`, the iPhone's "asks-held"): an answer that
+/// the demo's draft-check holds, typed into Edit and checked; `done` closes it again.
+public enum CirclesCapture {
+  @MainActor public static var heldText: String?
+  public static let done = Notification.Name("circlesCaptureDone")
 }
 
 enum AskSheet: Identifiable {
@@ -476,8 +490,10 @@ struct EditAnswerSheet: View {
   let close: () -> Void
   @State private var text = ""
   @State private var checked: String?
-  @State private var verdict: (cls: String, sha: String)?
+  @State private var verdict: CirclesModel.Verdict?
   @State private var working = false
+  /// A held verdict: its own screen, with why it held, before anything is signed (spec §8.3, `second: true`).
+  @State private var confirmingHeld = false
 
   var body: some View {
     SecretsSheet(title: model.word(sentence ? "addSentence" : "writeOwn"), width: 520, action: actionTitle, canAct: canAct, act: act,
@@ -491,7 +507,7 @@ struct EditAnswerSheet: View {
       if let checked {
         Text(checked).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("checked body")
         if let v = verdict {
-          Text(model.word(v.cls == "held" ? "held" : v.cls == "failed" ? "checkFailed" : "noOverlap")).font(.callout)
+          Text(model.word(v.held ? "held" : v.cls == "failed" ? "checkFailed" : "noOverlap")).font(.callout)
             .foregroundStyle(v.cls == "proceed" ? SecretsBadge.quietText : SecretsBadge.badText)
         } else {
           Text(model.word("checking")).font(.callout).foregroundStyle(SecretsBadge.quietText)
@@ -499,14 +515,30 @@ struct EditAnswerSheet: View {
       }
     }
     .sheetWidth(520)
+    .sheet(isPresented: $confirmingHeld) {
+      if let body = checked, let v = verdict {
+        HeldConfirmSheet(model: model, card: card, answer: body, verdict: v, close: { confirmingHeld = false }) { confirmation in
+          confirmingHeld = false
+          working = true
+          Task {
+            await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence)
+            working = false
+            close()
+          }
+        }
+      }
+    }
+    .onAppear { if let t = CirclesCapture.heldText, checked == nil { text = t; act() } }
   }
 
   private var full: String {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     return sentence ? [card.body ?? "", t].joined(separator: " ") : t
   }
-  private var actionTitle: String { verdict?.cls == "held" ? model.word("confirmHeld") : checked == nil ? model.word("review") : model.word("send") }
-  private var canAct: Bool { !working && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (checked == nil || verdict != nil) }
+  private var actionTitle: String { checked == nil ? model.word("review") : model.word("send") }
+  private var canAct: Bool {
+    !working && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (checked == nil || (verdict != nil && verdict?.cls != "failed"))
+  }
 
   private func act() {
     working = true
@@ -521,12 +553,49 @@ struct EditAnswerSheet: View {
           verdict = await model.verdict(card, body: body)
           if verdict == nil { try? await Task.sleep(for: .seconds(1)) }
         }
+        if verdict?.held == true, CirclesCapture.heldText != nil { confirmingHeld = true }
         return
       }
       guard let body = checked, let v = verdict, v.cls != "failed" else { return }
-      await model.sendOwner(card, body: body, verdictSHA: v.sha, second: v.cls == "held", sentence: sentence)
+      // held: never in this tap; its own screen says why, and only its "Send anyway" confirms
+      if v.held { confirmingHeld = true; return }
+      await model.sendOwner(card, body: body, verdict: v, sentence: sentence)
       close()
     }
+  }
+}
+
+/// A held verdict's confirmation (spec §8.3): why draft-check held his answer (the people it names, the contours it
+/// touches), the answer itself, and "Send anyway", the only thing that signs `second: true`.
+struct HeldConfirmSheet: View {
+  @Bindable var model: CirclesModel
+  let card: AskCard
+  let answer: String
+  let verdict: CirclesModel.Verdict
+  let close: () -> Void
+  let confirm: (CirclesModel.HeldConfirmation) -> Void
+
+  var body: some View {
+    SecretsSheet(title: model.word("held"), width: 480, action: model.word("confirmHeld"), canAct: model.canApprove, act: {
+      if let c = model.confirmHeld(verdict) { confirm(c) }
+    }, closeTitle: model.word("cancel"), close: close) {
+      if !verdict.names.isEmpty {
+        Label { Text(model.word("namesSomeone")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "person.crop.circle.badge.exclamationmark") }
+          .foregroundStyle(SecretsBadge.badText)
+        Text(verdict.names.joined(separator: ", ")).font(.callout).padding(.leading, 28).fixedSize(horizontal: false, vertical: true)
+      }
+      if !verdict.contours.isEmpty {
+        let names = verdict.contours.map { model.contourName($0) ?? model.local("card.unverified_name") }.joined(separator: ", ")
+        Label { Text(model.word("touches").replacingOccurrences(of: "{contours}", with: names)).fixedSize(horizontal: false, vertical: true) } icon: {
+          Image(systemName: "circle.dashed")
+        }
+        .foregroundStyle(SecretsBadge.badText)
+      }
+      Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: model.personName(card.person))).font(.caption.weight(.semibold))
+        .foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
+      Text(answer).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("held body")
+    }
+    .sheetWidth(480)
   }
 }
 

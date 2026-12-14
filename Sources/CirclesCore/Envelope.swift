@@ -44,7 +44,9 @@ public enum Envelope {
     return Bytes.sha256(try DCBOR.encode(env.setting("heads", .object(heads))))
   }
 
-  public static func label(op: String) -> Data { op == "asks.decide" ? labelDecide : labelChange }
+  public static func label(op: String) -> Data { decideOps.contains(op) ? labelDecide : labelChange }
+  /// The decision ops, both signed under "suslik-decide-v1": a batch of template decisions, and one card's decision.
+  public static let decideOps: Set<String> = ["asks.decide", "asks.decide1"]
 
   public static func signedMessage(label: Data, c: Data, headsApprovers: String, root: Data) throws -> Data {
     guard c.count == 32, root.count == 32 else { throw ProtoError("C and the root are 32 bytes") }
