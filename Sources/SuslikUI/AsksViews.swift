@@ -293,7 +293,7 @@ struct AskCardView: View {
 
   private var answerSeen: String {
     model.word("answerSeenOn").replacingOccurrences(of: "{person}", with: person)
-      .replacingOccurrences(of: "{date}", with: When.monthDay(Date(timeIntervalSince1970: Double(card.expiresAt) / 1000)))
+      .replacingOccurrences(of: "{date}", with: When.monthDay(Date(timeIntervalSince1970: Double(card.expiresAt) / 1000), locale: model.wordsLocale))
   }
 
   private var header: some View {

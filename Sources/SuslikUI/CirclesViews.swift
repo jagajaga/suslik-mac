@@ -552,7 +552,7 @@ struct CirclePersonPage: View {
       MemoryRows(invites.compactMap { $0["asker"]?.string }.map(CirclesPlace.Line.init)) { l in
         let inv = invites.first { $0["asker"]?.string == l.id }!
         // "Invite link: Joined on Jan 12", in desk-core's words, its {date} the reader's day of opened_at
-        MemoryRow(symbol: "link", tint: MemoryRow.blue, title: CirclesModel.inviteLine(inv, word: model.word), probe: "invite row")
+        MemoryRow(symbol: "link", tint: MemoryRow.blue, title: CirclesModel.inviteLine(inv, word: model.word, locale: model.wordsLocale), probe: "invite row")
       }
     }
     if let signed = link ?? model.ledger.askers(of: id).reversed().lazy.compactMap({ model.invites[$0] }).first {
@@ -640,10 +640,10 @@ struct CirclePersonPage: View {
         // "Passkey · added 11 Dec", then its state and its key's fingerprint
         MemoryRow(symbol: copied ? "exclamationmark.triangle" : state == .confirmed ? "checkmark.seal" : "questionmark.circle",
                   tint: copied ? MemoryRow.red : state == .confirmed ? MemoryRow.green : MemoryRow.amber,
-                  title: CirclesModel.deviceTitle(d, word: model.word), detail: CirclesModel.deviceLine(d, credSHA256: h), probe: "device row")
+                  title: CirclesModel.deviceTitle(d, word: model.word, locale: model.wordsLocale), detail: CirclesModel.deviceLine(d, credSHA256: h), probe: "device row")
         if copied, model.canApprove || model.canSign("asker.revoke") {
           // its actions in the one action menu, opening with which passkey and why
-          MoreMenu(model.word("more"), header: CirclesModel.copiedHeader(d, word: model.word)) {
+          MoreMenu(model.word("more"), header: CirclesModel.copiedHeader(d, word: model.word, locale: model.wordsLocale)) {
             if model.canApprove { Button(model.word("asker.reinvite")) { Task { link = await model.invite(id) } } }
             if model.canSign("asker.revoke") { Button(model.word("revoke"), role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } }
           }

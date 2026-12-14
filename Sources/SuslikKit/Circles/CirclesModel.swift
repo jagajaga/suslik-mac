@@ -95,6 +95,13 @@ public final class CirclesModel {
   public func contourName(_ id: String) -> String? { contours?.shown?[id: id]?.name }
   public func has(_ k: String) -> Bool { words[k] != nil }
   public var needsServer: String { word("needsServer") }
+  /// The locale a date inside desk-core's words is written in: the words' language (owner_lang), so "до {date}" reads
+  /// "до 17 дек." for a Russian owner whatever the app's own language; the device's own locale when they agree.
+  public var wordsLocale: Locale {
+    let lang = words["lang"] ?? local.lang
+    return Locale.autoupdatingCurrent.language.languageCode?.identifier == lang ? .autoupdatingCurrent : Locale(identifier: lang)
+  }
+
   /// The Asks place's and Circles' own names, in the owner's language (desk-core's title.asks and title.circles, or its
   /// page's own title): wherever the app names them, the sidebar, the column, the phone's menu and Settings. nil before
   /// any words came, when the app's own English name stands in.
@@ -178,7 +185,9 @@ public final class CirclesModel {
   /// The approving-devices row's second line for a provisional or suspended device, with until when; nil otherwise.
   public func approverLine(_ key: String) -> String? {
     guard let s = approverStanding(key), ["provisional", "suspended"].contains(s.state), let until = s.until else { return nil }
-    let at = When.dayAndTime(Date(timeIntervalSince1970: Double(until) / 1000), now: Date(timeIntervalSince1970: Double(now()) / 1000))
+    // a day and a time in the words' own language (never the app's "Today"), as the sentence around it is
+    let d = Date(timeIntervalSince1970: Double(until) / 1000)
+    let at = "\(When.monthDay(d, now: Date(timeIntervalSince1970: Double(now()) / 1000), locale: wordsLocale)), \(When.time(d, locale: wordsLocale))"
     return word("line.approver.\(s.state)").replacingOccurrences(of: "{date}", with: at)
   }
 
@@ -346,18 +355,18 @@ public final class CirclesModel {
 
   /// An invite's row: inviteLink ("Invite link: {link}") around desk-core's state line, whose {date} is the reader's
   /// day of opened_at (the first device's registration); a line without one stays as it came.
-  public static func inviteLine(_ inv: Value, word: (String) -> String, now: Date = Date()) -> String {
+  public static func inviteLine(_ inv: Value, word: (String) -> String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
     var line = inv["line"]?.string ?? ""
     if let ms = inv["opened_at"]?.int {
-      line = line.replacingOccurrences(of: "{date}", with: When.monthDay(Date(timeIntervalSince1970: Double(ms) / 1000), now: now))
+      line = line.replacingOccurrences(of: "{date}", with: When.monthDay(Date(timeIntervalSince1970: Double(ms) / 1000), now: now, locale: locale))
     }
     return word("inviteLink").replacingOccurrences(of: "{link}", with: line)
   }
 
   /// A device's title, the one place it is made (a kind from desk-core slots in here): device.passkey, "Passkey ·
   /// added 11 Dec", its {date} the reader's day of registered_at (the year only when it is another one).
-  public static func deviceTitle(_ d: Value, word: (String) -> String, now: Date = Date()) -> String {
-    let at = d["registered_at"]?.int.map { When.monthDay(Date(timeIntervalSince1970: Double($0) / 1000), now: now) } ?? ""
+  public static func deviceTitle(_ d: Value, word: (String) -> String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+    let at = d["registered_at"]?.int.map { When.monthDay(Date(timeIntervalSince1970: Double($0) / 1000), now: now, locale: locale) } ?? ""
     return word("device.passkey").replacingOccurrences(of: "{date}", with: at)
   }
 
@@ -369,8 +378,8 @@ public final class CirclesModel {
 
   /// The copied-passkey menu's header: which passkey, then why ("Passkey · added 11 Dec: Sign-in refused: this
   /// passkey may have been copied"), both desk-core's words.
-  public static func copiedHeader(_ d: Value, word: (String) -> String, now: Date = Date()) -> String {
-    "\(deviceTitle(d, word: word, now: now)): \(word("line.device.copied"))"
+  public static func copiedHeader(_ d: Value, word: (String) -> String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+    "\(deviceTitle(d, word: word, now: now, locale: locale)): \(word("line.device.copied"))"
   }
 
   public static func deviceLine(_ d: Value, credSHA256: String) -> String {

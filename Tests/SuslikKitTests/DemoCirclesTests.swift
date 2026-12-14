@@ -116,7 +116,7 @@ private func vector(_ name: String) throws -> Value {
     #expect(CirclesModel.deviceLine(dana, credSHA256: dana["cred_sha256"]!.string!).hasPrefix(DemoCircles.word("line.device.copied")))
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
-    let menu = try #require(src.range(of: "MoreMenu(model.word(\"more\"), header: CirclesModel.copiedHeader(d, word: model.word)) {")
+    let menu = try #require(src.range(of: "MoreMenu(model.word(\"more\"), header: CirclesModel.copiedHeader(d, word: model.word, locale: model.wordsLocale)) {")
       .map { String(src[$0.upperBound...].prefix(400)) }, "the copied passkey's actions in the action menu, headed")
     #expect(menu.contains("Button(model.word(\"asker.reinvite\")) { Task { link = await model.invite(id) } }"), "Re-invite: its asker's token replaced")
     #expect(menu.contains("Button(model.word(\"revoke\"), role: .destructive)"), "Revoke, destructive")
@@ -134,6 +134,30 @@ private func vector(_ name: String) throws -> Value {
     #expect(m.approverMark(phone) == "provisional")
     #expect(m.approverLine(phone)?.hasPrefix("Added with the recovery code") == true)
     #expect(m.approverMark(try #require(m.device.keyID)) == nil && m.canApprove && m.banner == nil)
+  }
+
+  /// A date inside desk-core's words is in the words' language: a Russian owner's provisional phone reads its day in
+  /// Russian ("17 дек."), never the app's English ("Dec 17"), and an English owner's in English.
+  @Test(arguments: ["en", "ru"]) func aDateInTheOwnersWordsIsInTheirLanguage(owner: String) async throws {
+    let m = CirclesModel(backend: CirclesServer(lang: owner), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: owner))
+    await m.loadState()
+    await m.loadSettings()
+    let st = try #require(m.ledger.state)
+    let phone = try #require(st.approvers.keys.first { m.ledger.approverName($0) == "Alex's iPhone" })
+    let until = Date(timeIntervalSince1970: Double(try #require(m.approverStanding(phone)?.until)) / 1000)
+    let line = try #require(m.approverLine(phone))
+    let now = Date(timeIntervalSince1970: Double(m.now()) / 1000)
+    let other = owner == "ru" ? "en_US" : "ru"
+    #expect(line.contains(When.monthDay(until, now: now, locale: Locale(identifier: owner))), "\(line)")
+    #expect(!line.contains(When.monthDay(until, now: now, locale: Locale(identifier: other))), "\(line)")
+    #expect(m.wordsLocale.language.languageCode?.identifier == owner)
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
+      + String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    for call in ["CirclesModel.inviteLine(inv, word: model.word, locale: model.wordsLocale)", "CirclesModel.deviceTitle(d, word: model.word, locale: model.wordsLocale)",
+                 "/ 1000), locale: model.wordsLocale))"] {
+      #expect(views.contains(call), "\(call)")
+    }
   }
 
   /// Re-invite reads desk-core's asker.reinvite: a placeholder in the owner's language until fd-core sends it, and
