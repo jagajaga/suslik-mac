@@ -27,7 +27,7 @@ struct AsksList: View {
         // Connected Susliks beside Circles, as in Settings. feature: peers.pair, asks.outgoing
         if sections.store.peers.available == true {
           SectionListRow(title: String(localized: "Connected Susliks"), summary: peersSummary, icon: "point.3.connected.trianglepath.dotted",
-                         count: sections.store.peers.waitingForYou, probe: "asks list peers")
+                         count: sections.store.peers.badge, probe: "asks list peers")
             .tag("peers")
           SectionListRow(title: String(localized: "Asked by Me"), summary: askedSummary, icon: "arrow.up.right.circle", probe: "asks list asked")
             .tag("asked")
@@ -52,12 +52,8 @@ struct AsksList: View {
     if peers.available == true { await peers.load(); await peers.loadAsked() }
   }
 
-  /// "3 connected · 2 waiting for you" (the row's count), "3 connected", or nothing.
-  private var peersSummary: String {
-    let n = sections.store.peers.peers.filter { !$0.blocked }.count, waiting = sections.store.peers.waitingForYou
-    if n == 0 { return "" }
-    return waiting > 0 ? String(localized: "\(n) connected · \(waiting) waiting for you") : String(localized: "\(n) connected")
-  }
+  /// "2 waiting for you · 1 to name", "3 connected", or nothing: the same numbers as the row's badge.
+  private var peersSummary: String { PeersModel.rowLine(sections.store.peers.tally) }
 
   /// "2 waiting for an answer", or nothing.
   private var askedSummary: String {

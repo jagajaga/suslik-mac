@@ -163,12 +163,38 @@ public final class PeersModel {
   public private(set) var selfFP: String?
   public private(set) var peers: [Peer] = []
   public private(set) var cards: [Card] = []
-  /// How many things here wait for the owner (the Asks list's count): each connected Suslik not yet compared or not
-  /// yet given its person, and each card that asks him to act (rejoin). Notices he only dismisses do not count.
-  public var waitingForYou: Int {
-    peers.filter { !$0.blocked && (!$0.verified || $0.person == nil) }.count
-      + cards.filter { [.rejoin, .restored, .quarantined].contains($0.kind) }.count
+  /// The one count of Connected Susliks' row (the Mac's Asks list), its badge and its line from the same numbers.
+  public struct Tally: Equatable, Sendable {
+    /// Connected Susliks, not blocked.
+    public var connected: Int
+    /// What waits for the owner: each connected Suslik not yet compared or not yet given its person, and each card
+    /// that asks him to act (rejoin). Notices he only dismisses do not count.
+    public var waiting: Int
+    /// Of [waiting], the Susliks not yet given their person.
+    public var toName: Int
   }
+
+  public var tally: Tally {
+    let live = peers.filter { !$0.blocked }
+    let toName = live.filter { $0.person == nil }.count
+    let waiting = live.filter { !$0.verified || $0.person == nil }.count
+      + cards.filter { [.rejoin, .restored, .quarantined].contains($0.kind) }.count
+    return Tally(connected: live.count, waiting: waiting, toName: toName)
+  }
+
+  /// The row's badge: the n its line starts with.
+  public var badge: Int { tally.waiting }
+
+  /// The row's line: "2 waiting for you · 1 to name" (the breakdown a part of the n), "3 connected" once nothing
+  /// waits, or nothing.
+  public static func rowLine(_ t: Tally) -> String {
+    if t.waiting > 0 {
+      let first = String(localized: "\(t.waiting) waiting for you")
+      return t.toName > 0 && t.toName < t.waiting ? first + " · " + String(localized: "\(t.toName) to name") : first
+    }
+    return t.connected > 0 ? String(localized: "\(t.connected) connected") : ""
+  }
+
   public private(set) var asked: [OutgoingAsk] = []
   public private(set) var safety: [String: SafetyNumber] = [:]
   public private(set) var invite: Invite?

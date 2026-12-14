@@ -493,7 +493,6 @@
       }
     },
     "%lld connected": {},
-    "%lld connected · %lld waiting for you": {},
     "%lld contacts": {
       "localizations": {
         "en": {
@@ -1754,6 +1753,7 @@
     },
     "%lld to decide": {},
     "%lld to look at": {},
+    "%lld to name": {},
     "%lld tools": {
       "localizations": {
         "en": {
@@ -1889,6 +1889,7 @@
     },
     "%lld waiting": {},
     "%lld waiting for an answer": {},
+    "%lld waiting for you": {},
     "%lld → %@": {},
     "%lld → %@ %@ (new folder)": {},
     "%lld%%": {},

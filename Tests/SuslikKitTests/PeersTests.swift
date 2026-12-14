@@ -45,7 +45,7 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(m.cards.first?.peer == newcomer.fp)
     #expect(m.peers(of: "pe_DANAAAAA").map(\.fp) == [dana.fp])
     // Marco's to compare, the newcomer's to name and compare
-    #expect(m.waitingForYou == 2)
+    #expect(m.tally == .init(connected: 3, waiting: 2, toName: 1))
   }
 
   /// One row per Suslik, even when federation lists it once per group.
@@ -323,6 +323,31 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(m.invite == nil)
     #expect(!(await m.remove(dana.fp, block: false)))
     #expect(m.circles.queue.isEmpty)
+  }
+
+  /// Connected Susliks' row says the badge's number first, and any breakdown is a part of it.
+  @Test func theRowSaysItsBadge() async throws {
+    let m = await peersModel()
+    let leading: (String) -> Int? = { Int($0.prefix { $0.isNumber }) }
+    #expect(PeersModel.rowLine(m.tally) == "2 waiting for you · 1 to name")
+    #expect(leading(PeersModel.rowLine(m.tally)) == m.badge)
+    // as the owner works through it: Marco's compared, then the new card put away
+    let marco = try #require(m.peers.first { $0.person == "pe_MARCOAAA" }).fp
+    await m.loadSafety(marco)
+    await m.verify(marco)
+    #expect(m.badge == 1 && PeersModel.rowLine(m.tally) == "1 waiting for you")
+    await m.dismiss(try #require(m.cards.first))
+    #expect(m.badge == 1 && leading(PeersModel.rowLine(m.tally)) == m.badge)
+    for t in [PeersModel.Tally(connected: 3, waiting: 2, toName: 1), .init(connected: 4, waiting: 3, toName: 3),
+              .init(connected: 1, waiting: 1, toName: 0), .init(connected: 5, waiting: 4, toName: 2)] {
+      let line = PeersModel.rowLine(t)
+      #expect(leading(line) == t.waiting, "\(line)")
+      let parts = line.components(separatedBy: " · ").dropFirst().compactMap(leading)
+      #expect(parts.allSatisfy { $0 < t.waiting }, "\(line)")
+    }
+    // nothing waits: how many are connected, and no badge
+    #expect(PeersModel.rowLine(.init(connected: 3, waiting: 0, toName: 0)) == "3 connected")
+    #expect(PeersModel.rowLine(.init(connected: 0, waiting: 0, toName: 0)).isEmpty)
   }
 
   /// Every card can be put away, "New connected Suslik" too: the server forgets it, and so does the list.
