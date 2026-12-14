@@ -6,7 +6,7 @@
 #   scripts/ios-shots.sh OUT_DIR            (on a Mac with Xcode and the iOS simulator runtime; CI: the Mac builder)
 #
 # Env: IOS_DERIVED (build directory, default $OUT_DIR/../ios-derived), IOS_SCREENS (default: the list below),
-# IOS_DEVICES ("SE:<device type id> MAX:<device type id>"), IOS_LOOKS (default "light dark"). Its simulators are its own, one per size and runner
+# IOS_DEVICES ("SE:<device type id> MAX:<device type id>"), IOS_LOOKS (default "light dark"), IOS_LANG (the app's language, e.g. ru; default the simulator's). Its simulators are its own, one per size and runner
 # (suslik-<size>-<runner>), kept between runs (a new one's first boot keeps the Mac busy for minutes: Spotlight and the
 # simulator's own setup) and shut down on any exit: the Mac is shared with the Mac app's CI.
 set -euo pipefail
@@ -70,7 +70,7 @@ for d in $DEVICES; do
       xcrun simctl terminate "$udid" "$BUNDLE" >/dev/null 2>&1 || true
       # "<screen>-end": the screen's list scrolled to its end.
       extra=(); scr="$s"; case "$s" in *-end) scr="${s%-end}"; extra=(-scroll end);; esac
-      xcrun simctl launch "$udid" "$BUNDLE" -demo -screen "$scr" -appearance "$look" ${extra[@]+"${extra[@]}"} >/dev/null
+      xcrun simctl launch "$udid" "$BUNDLE" -demo -screen "$scr" -appearance "$look" ${extra[@]+"${extra[@]}"} ${IOS_LANG:+-AppleLanguages "($IOS_LANG)"} >/dev/null
       sleep 4
       # A sheet the screen opens by itself (the guided Google setup) is still sliding up after 4 s on the small iPhone.
       if [ "$s" = google-setup ] || [ "$s" = skill ] || [ "$s" = settings-connect-device ] || [ "$s" = secrets-key ] || [ "$s" = backups-key ] || [ "$s" = connections-module ] || [ "$s" = connections-module-care ] || [ "${s#connections-ext}" != "$s" ] || [ "$s" = connections-phones ] || [ "${s#connections-addon}" != "$s" ]; then sleep 2; fi
