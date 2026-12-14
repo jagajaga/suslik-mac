@@ -116,6 +116,18 @@ private func vector(_ name: String) throws -> Value {
     #expect(src.contains("if model.canApprove, copied {") && src.contains("model.word(\"asker.reinvite\")"), "Re-invite beside a copied device")
   }
 
+  /// The demo has a phone added with the recovery code: its row is marked provisional and says until when, in the
+  /// owner's language, while this Mac approves normally.
+  @Test func theDemosPhoneIsProvisional() async throws {
+    let m = await circlesModel()
+    await m.loadSettings()
+    let st = try #require(m.ledger.state)
+    let phone = try #require(st.approvers.keys.first { m.ledger.approverName($0) == "Alex's iPhone" })
+    #expect(m.approverMark(phone) == "provisional")
+    #expect(m.approverLine(phone)?.hasPrefix("Added with the recovery code") == true)
+    #expect(m.approverMark(try #require(m.device.keyID)) == nil && m.canApprove && m.banner == nil)
+  }
+
   /// Re-invite reads desk-core's asker.reinvite: a placeholder in the owner's language until fd-core sends it, and
   /// desk-core's own word the moment an answer carries it.
   @Test func reinviteIsDeskCoresWordOnceItComes() async throws {

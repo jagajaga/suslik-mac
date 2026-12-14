@@ -57,9 +57,12 @@ struct DemoCircles: Sendable {
     for c in ["desk-core", "desk-gate", "desk-export", "day-signer", "desk-llm-proxy", "draft-check"] { keys[c] = P256.Signing.PrivateKey() }
     let device = try! SoftwareSigner(scalarHex: Self.deviceScalar)
     let recovery = SoftwareSigner()
+    // a phone added with the recovery code two days ago: provisional for another 52 hours (GET /v1/approvers)
+    let phone = SoftwareSigner()
     let g: Value = [
       "v": 1,
       "approvers": [["key": .text(device.keyID), "pub": .text(device.pub), "kind": "hardware"],
+                    ["key": .text(phone.keyID), "pub": .text(phone.pub), "kind": "hardware"],
                     ["key": .text(recovery.keyID), "pub": .text(recovery.pub), "kind": "recovery"]],
       "audit_pub": .text(try! Seal.publicKey(seed: Self.auditSeed)), "recovery_pub": .text(try! Seal.publicKey(seed: Data(repeating: 7, count: 32))),
       "components": .object(keys.mapValues { .text(Keys.pub($0.publicKey)) }), "blob_sha256": .text(String(repeating: "e5", count: 32)),
@@ -73,6 +76,10 @@ struct DemoCircles: Sendable {
     var leaves: [Value] = [change("release", "owner.name", "owner.name", ["name": "Alex", "lang": .text(lang)])]
     let deviceName = row("Alex's MacBook Air")
     leaves.append(change("changes", "approver.name", "approver:\(device.keyID)", ["key": .text(device.keyID), "name_sha": .text(deviceName)]))
+    let phoneName = row("Alex's iPhone")
+    leaves.append(change("changes", "approver.name", "approver:\(phone.keyID)", ["key": .text(phone.keyID), "name_sha": .text(phoneName)]))
+    approverStates = [["key": .text(device.keyID), "state": "active", "provisional_until": .null],
+                      ["key": .text(phone.keyID), "state": "provisional", "provisional_until": .int(Int64(now.timeIntervalSince1970 * 1000) + 52 * 3_600_000)]]
     for (id, name, urgent) in [("tc_CLOSEAAA", circleNames["tc_CLOSEAAA"]!, true), ("tc_WORKAAAA", circleNames["tc_WORKAAAA"]!, false)] {
       let row = row(name)
       leaves.append(change("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row), "urgent": .bool(urgent)]))
