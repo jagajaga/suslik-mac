@@ -47,12 +47,25 @@ public final class SignedQueue {
   @ObservationIgnored private var running = false
   @ObservationIgnored public var onOutcome: ((SignedWrite, SignedOutcome) -> Void)?
 
+  /// Approver changes an older build left signed in the outbox, found when it loaded: dropped, never sent (an approver
+  /// change goes out at once or not at all: CirclesModel.sentAtOnce).
+  public private(set) var droppedApprover: [SignedWrite] = []
+
   public init(url: URL?) {
     self.url = url
     if let url, let d = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode([SignedWrite].self, from: d) {
       // a decision older than a day is no longer valid anywhere: it is dropped, and its card is decided again
-      pending = saved.filter { $0.kind != .decide || Date().timeIntervalSince($0.at) < 86_400 }
+      let kept = saved.filter { $0.kind != .decide || Date().timeIntervalSince($0.at) < 86_400 }
+      droppedApprover = kept.filter(Self.isApproverChange)
+      pending = kept.filter { !Self.isApproverChange($0) }
+      if !droppedApprover.isEmpty { save() }
     }
+  }
+
+  /// [w] signs an approver change (its envelope's op, or a leaf on the approvers chain).
+  nonisolated static func isApproverChange(_ w: SignedWrite) -> Bool {
+    guard let v = try? Value.parse(json: w.body) else { return false }
+    return CirclesModel.sentAtOnce(op: v["env"]?["op"]?.string ?? "", leaves: (v["leaves"]?.array ?? []).compactMap { $0["leaf"] })
   }
 
   public var isEmpty: Bool { pending.isEmpty }

@@ -285,6 +285,28 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.queue.pending.count == 1)
   }
 
+  /// An approver change an older build left signed in the outbox never goes out: on relaunch it is dropped (the file
+  /// too), said in the needs-a-connection words once they come, and the other queued changes stay.
+  @Test func aRelaunchDropsAnApproverChangeLeftInTheOutbox() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("circles-relaunch-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    func write(_ op: String, _ chain: String, path: String) -> SignedWrite {
+      SignedWrite(kind: .change, method: "POST", path: path, body: ["env": ["op": .text(op)], "leaves": [["leaf": Envelope.changeLeaf(chain: chain, op: op, obj: "x", baseVersion: 0, body: [:])]]], target: "x")
+    }
+    let revoke = write("approver.revoke", "approvers", path: "api/v1/approvers/k1"), cancel = write("recovery.cancel", "approvers", path: "api/v1/approvers/recovery/cancel")
+    let name = write("owner.name", "release", path: "api/v1/circles/changes")
+    let url = dir.appendingPathComponent("circles-queue.json")
+    try JSONEncoder().encode([revoke, name, cancel]).write(to: url)
+    let server = CirclesServer()
+    let m = CirclesModel(backend: server, device: ApproverDevice(service: "test", demo: true), files: dir)
+    #expect(m.queue.pending.map(\.id) == [name.id] && m.queue.droppedApprover.map(\.id) == [revoke.id, cancel.id])
+    #expect(try JSONDecoder().decode([SignedWrite].self, from: Data(contentsOf: url)).map(\.id) == [name.id], "gone from the file too")
+    await m.loadState()
+    #expect(m.notice?.text == m.needsServer && m.notice?.bad == true && !m.needsServer.isEmpty)
+    #expect(server.writes.allSatisfy { !$0.path.hasPrefix("api/v1/approvers") }, "never sent")
+  }
+
   /// A device's row is marked as Android marks it: amber while it is provisional, until its provisional_until, red
   /// while suspended, unmarked otherwise; the row's tint reads that mark.
   @Test func aProvisionalRowIsAmberUntilItsDateAndASuspendedOneRed() async throws {

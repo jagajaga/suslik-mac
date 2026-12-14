@@ -67,6 +67,10 @@ public final class CirclesModel {
     for f in [asksFresh, circlesFresh, askersFresh, settingsFresh] { f.keeps = backend.keepsAnswers }
     if let files { ledger = CirclesLedger.load(from: files.appendingPathComponent("circles-ledger.json"), pinned: device.pinnedFingerprint) }
     decidedHere = Set(queue.pending.filter { $0.kind == .decide }.map(\.target))
+    if !queue.droppedApprover.isEmpty {
+      Self.log.notice("dropped \(self.queue.droppedApprover.count) approver change(s) left signed in the outbox: never sent")
+      tellDroppedApprover = true
+    }
     queue.onOutcome = { [weak self] w, o in self?.took(w, o) }
   }
 
@@ -101,7 +105,10 @@ public final class CirclesModel {
 
   func learn(_ v: Value?) {
     for (k, x) in v?["words"]?.object ?? [:] { if let s = x.string { words[k] = s } }
+    // an approver change dropped from the outbox: said in desk-core's words once they are here
+    if tellDroppedApprover, !needsServer.isEmpty { notice = Notice(text: needsServer, bad: true); tellDroppedApprover = false }
   }
+  @ObservationIgnored var tellDroppedApprover = false
 
   // MARK: the approver state (app-local banner)
 
