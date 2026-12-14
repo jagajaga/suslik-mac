@@ -18,10 +18,14 @@ Waiters queue by priority, then by arrival: main's runs (0) before pull requests
   slot.py give POOL              in a later step (if: always()): lets it go
   slot.py run POOL [--prio N] -- CMD...   holds a slot while CMD runs (by hand on the Mac builder:
                                  python3 /opt/suslik-runners/hooks/slot.py run cpu -- xcodebuild ...)
+  slot.py run sim --device NAME -- CMD...  the sim slot for a simulator of CMD's own (it boots it; shut down after)
   slot.py status                 who holds and who waits
   slot.py idle-sims              (watchdog) shuts down pool simulators unused for SUSLIK_SIM_IDLE_MIN minutes
-  slot.py nice-strays            (watchdog) lowers to nice 15 the compilers no CI job and no slot runs (builds by hand
-                                 over ssh), so they never take the cores from CI
+  slot.py nice-strays [--list]   (watchdog) lowers to nice 15 the compilers no CI job and no slot runs (builds by hand
+                                 over ssh) and the simulators booted by hand, so they never take the cores from CI;
+                                 with $SUSLIK_RUNNERS/stray-background "on" also to the background band (taskpolicy
+                                 -b), "dry-run" only logs it. Only this account's processes, never root's or those
+                                 of an account in $SUSLIK_RUNNERS/stray-never-users. --list: what it would touch
 
 Off the Mac builder (no runners' folder: SUSLIK_RUNNERS unset and not installed in it) take/give do nothing and run
 just runs CMD. Stdlib only.
@@ -31,6 +35,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import pwd
 import re
 import signal
 import subprocess
@@ -322,22 +327,44 @@ def give(pool: str, quiet: bool = False) -> int:
     return 0
 
 
-def run(pool: str, prio: int, cmd: list[str]) -> int:
+def device_udid(device: str) -> str:
+    """A simulator's udid by its udid or name ("" if there is none yet)."""
+    devs = json.loads(simctl("list", "devices", "-j") or "{}").get("devices", {})
+    return next((dv["udid"] for ds in devs.values() for dv in ds
+                 if device in (dv.get("udid"), dv.get("name")) and dv.get("isAvailable", True)), "")
+
+
+def run(pool: str, prio: int, cmd: list[str], device: str = "") -> int:
+    """With --device (sim only): the slot for a simulator of the command's own (by name or udid; it boots it), not the
+    slot's suslik-ci-sim-N (left as it is); the watchdog leaves that simulator alone while the slot is held, and it
+    is shut down when the command ends."""
     b = base()
     if not b or not cmd:
         return subprocess.call(cmd) if cmd else 2
     i, fd = acquire(b, pool, prio, f"{os.environ.get('USER', '')} by hand: {' '.join(cmd)[:80]}")
     d = pool_dir(b, pool)
     env = dict(os.environ, SUSLIK_SLOT=f"{pool}.{i}")
-    for line in env_lines(pool, i, sim_ready(d, i) if pool == "sim" else ""):
-        k, v = line.split("=", 1)
-        env[k] = v
+    mark = os.path.join(d, f"slot.{i}.device")
+    if device:
+        with open(mark, "w") as f:
+            f.write(f"{os.getpid()} {device}\n")
+        if device_udid(device):
+            env["SUSLIK_SIM_UDID"] = device_udid(device)
+    else:
+        for line in env_lines(pool, i, sim_ready(d, i) if pool == "sim" else ""):
+            k, v = line.split("=", 1)
+            env[k] = v
     p = subprocess.Popen(cmd, env=env)
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda sig, _: p.send_signal(sig))
     rc = p.wait()
     used(pool, i)
-    if pool == "sim":
+    if device:
+        udid = device_udid(device)
+        if udid:
+            simctl("shutdown", udid)
+        os.unlink(mark)
+    elif pool == "sim":
         after_sim(d, i, fd)
     return rc
 
@@ -399,37 +426,117 @@ def idle_sims() -> int:
     return 0
 
 
-def nice_strays() -> int:
-    """Compilers of this account that no CI job (Runner.Worker) and no slot (this script) has above it: nice 15."""
-    out = subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid=,ppid=,nice=,ucomm=,command="],
+PRIO_DARWIN_PROCESS, PRIO_DARWIN_BG = 4, 0x1000      # setpriority(2) on macOS: what `taskpolicy -b -p PID` does
+BACKGROUND_PRI = 4                                   # ps's pri of a process in the background band
+
+
+def user_name(uid: int) -> str:
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def never_users(b: str) -> set[str] | None:
+    """The accounts the watchdog must never touch, by name, one per line in $SUSLIK_RUNNERS/stray-never-users (the
+    machine's other CI accounts, its desktop session's user, root): None when there is no such list."""
+    try:
+        with open(os.path.join(b, "stray-never-users")) as f:
+            return {w for line in f for w in line.split("#", 1)[0].split()}
+    except OSError:
+        return None
+
+
+def background_mode(b: str) -> str:
+    """$SUSLIK_RUNNERS/stray-background: off (the default), dry-run (log what it would do) or on."""
+    try:
+        with open(os.path.join(b, "stray-background")) as f:
+            mode = f.read().strip()
+    except OSError:
+        return "off"
+    return mode if mode in ("off", "dry-run", "on") else "off"
+
+
+def held_devices(b: str) -> set[str]:
+    """The simulators (names or udids) a `run sim --device` holds the sim slot for now: theirs to boot."""
+    d, out = pool_dir(b, "sim"), set()
+    for name in os.listdir(d) if os.path.isdir(d) else []:
+        if not re.fullmatch(r"slot\.\d+\.device", name):
+            continue
+        try:
+            with open(os.path.join(d, name)) as f:
+                pid, dev = f.read().split(None, 1)
+        except (OSError, ValueError):
+            continue
+        if pid.isdigit() and alive(int(pid)):
+            out.add(dev.strip())
+    return out
+
+
+def proc_table() -> dict[int, tuple[int, int, int, int, str, str]]:
+    """Every process: pid -> (ppid, nice, pri, uid, ucomm, command)."""
+    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,nice=,pri=,uid=,ucomm=,command="],
                          capture_output=True, text=True).stdout
     procs = {}
     for line in out.splitlines():
-        parts = line.split(None, 4)
-        if len(parts) < 5:
+        parts = line.split(None, 6)
+        if len(parts) < 7 or not all(x.lstrip("-").isdigit() for x in parts[:5]):
             continue
-        pid, ppid, nice, comm, command = int(parts[0]), int(parts[1]), parts[2], parts[3], parts[4]
-        procs[pid] = (ppid, int(nice) if nice.lstrip("-").isdigit() else 0, os.path.basename(comm), command)
-    # SUSLIK_STRAY_ROOT: where the look upwards stops (the tests, themselves run by a CI job).
-    root = int(os.environ.get("SUSLIK_STRAY_ROOT", "0") or 0)
+        pid, ppid, nice, pri, uid = (int(x) for x in parts[:5])
+        procs[pid] = (ppid, nice, pri, uid, os.path.basename(parts[5]), parts[6])
+    return procs
+
+
+def strays(procs: dict, me: int, never: set[str], root: int, names: dict[str, str], held: set[str]
+           ) -> list[tuple[str, list[int]]]:
+    """What the watchdog lowers, as (what, pids): this account's compilers that no CI job (Runner.Worker) and no slot
+    (`slot.py run`) has above them, and its simulators booted by hand (any device but the slots' suslik-ci-sim-N, the
+    runners' suslik-<what>-<runner> and those a `run sim --device` holds the slot for), each with every process of
+    this account under its launchd_sim (a booting simulator is a hundred busy processes). Only processes of the
+    account `me`, never of root and never of an account in `never`: nothing at all if `me` is one of them."""
+    if me == 0 or user_name(me) in never:
+        return []
+    mine = lambda pid: procs[pid][3] == me
     slotted = lambda c: "Runner.Worker" in c or re.search(r"slot\.py\s+run\s", c) is not None
-    for pid, (ppid, nice, comm, command) in procs.items():
-        if (comm not in COMPILERS and os.path.basename(command.split()[0]) not in COMPILERS) or nice >= 15:
+    found = []
+    for pid, (ppid, _, _, _, comm, command) in procs.items():
+        exe = comm if comm in COMPILERS else os.path.basename(command.split()[0])
+        if not mine(pid) or exe not in COMPILERS:
             continue
         p, ok = ppid, False
-        while p in procs and p > 1 and p != root:
-            if slotted(procs[p][3]):
+        while p in procs and p > 1 and p != root:      # root: where the look upwards stops (the tests')
+            if slotted(procs[p][5]):
                 ok = True
                 break
             p = procs[p][0]
         if not ok:
-            try:
-                os.setpriority(os.PRIO_PROCESS, pid, 15)    # absolute (macOS's renice -n adds)
-            except OSError:
-                continue
-            print(f"nice 15: {comm} {pid} (no CI job and no slot above it)")
-    # Simulators booted by hand (any device but the slots' suslik-ci-sim-N and the runners' suslik-<what>-<runner>):
-    # their launchd_sim and everything under it (a booting simulator is a hundred busy processes).
+            found.append((f"{exe} {pid}", [pid]))
+    ci = re.compile(r"^suslik-(ci-sim-\d+|.+-suslik-(pr|main|light)-\d+)$")
+    kids: dict[int, list[int]] = {}
+    for pid, (ppid, *_rest) in procs.items():
+        kids.setdefault(ppid, []).append(pid)
+    for pid, (_, _, _, _, comm, command) in procs.items():
+        sim = mine(pid) and "launchd_sim" in (comm, os.path.basename(command.split()[0]))
+        m = re.search(r"/Devices/([0-9A-F-]{36})/", command) if sim else None
+        name = names.get(m.group(1), "") if m else ""
+        if not name or ci.match(name) or name in held or m.group(1) in held:
+            continue
+        todo, tree = [pid], []
+        while todo:
+            q = todo.pop()
+            if mine(q):
+                tree.append(q)
+                todo += kids.get(q, [])
+        found.append((f"simulator {name}", tree))
+    return found
+
+
+def nice_strays(listing: bool = False) -> int:
+    """Lowers the strays (above) to nice 15; with stray-background on, puts them in the background band too (the
+    efficiency cores, throttled disk: `taskpolicy -b`), with dry-run only says what it would. --list: lowers nothing,
+    shows per account how many of its processes it would touch (only ever this account's)."""
+    b = base()
+    procs = proc_table()
     names = {}
     try:
         for ds in json.loads(simctl("list", "devices", "-j") or "{}").get("devices", {}).values():
@@ -437,27 +544,50 @@ def nice_strays() -> int:
                 names[dv.get("udid", "")] = dv.get("name", "")
     except (OSError, ValueError):
         names = {}
-    ci = re.compile(r"^suslik-(ci-sim-\d+|.+-suslik-(pr|main|light)-\d+)$")
-    kids = {}
-    for pid, (ppid, *_rest) in procs.items():
-        kids.setdefault(ppid, []).append(pid)
-    for pid, (_, nice, comm, command) in procs.items():
-        sim = "launchd_sim" in (comm, os.path.basename(command.split()[0]))
-        m = re.search(r"/Devices/([0-9A-F-]{36})/", command) if sim else None
-        if not m or ci.match(names.get(m.group(1), "")) or not names.get(m.group(1)):
-            continue
-        todo, lowered = [pid], 0
-        while todo:
-            q = todo.pop()
-            todo += kids.get(q, [])
-            if procs[q][1] < 15:
+    never = never_users(b) if b else None
+    mode = background_mode(b) if b else "off"
+    if mode != "off" and never is None:
+        print(f"stray-background is {mode} but there is no stray-never-users list: nothing is put in the background")
+        mode = "off"
+    found = strays(procs, os.getuid(), never or set(), int(os.environ.get("SUSLIK_STRAY_ROOT", "0") or 0), names,
+                   held_devices(b) if b else set())
+    if listing:
+        hit = {p for _, pids in found for p in pids}
+        per: dict[str, list[int]] = {}
+        for pid, row in procs.items():
+            per.setdefault(user_name(row[3]), [0, 0])
+            per[user_name(row[3])][0] += 1
+            per[user_name(row[3])][1] += pid in hit
+        print(f"background: {mode}; never touched: {' '.join(sorted(never)) if never is not None else '(no list)'}")
+        for user, (n, k) in sorted(per.items(), key=lambda kv: -kv[1][0]):
+            print(f"  {user}: {n} processes, {k} matched")
+        for what, pids in found:
+            print(f"  would lower: {what} ({len(pids)} processes)")
+        return 0
+    for what, pids in found:
+        low = [p for p in pids if procs[p][1] < 15]
+        n = 0
+        for p in low:
+            try:
+                os.setpriority(os.PRIO_PROCESS, p, 15)      # absolute (macOS's renice -n adds)
+                n += 1
+            except OSError:
+                pass
+        if n:
+            print(f"nice 15: {what} ({n} processes; no CI job and no slot above it)")
+        fore = [p for p in pids if sys.platform != "darwin" or procs[p][2] > BACKGROUND_PRI]
+        if fore and mode == "dry-run":
+            print(f"would background: {what} ({len(fore)} processes)")
+        elif fore and mode == "on":
+            n = 0
+            for p in fore:
                 try:
-                    os.setpriority(os.PRIO_PROCESS, q, 15)
-                    lowered += 1
+                    os.setpriority(PRIO_DARWIN_PROCESS, p, PRIO_DARWIN_BG)
+                    n += 1
                 except OSError:
                     pass
-        if lowered:
-            print(f"nice 15: simulator {names[m.group(1)]} ({lowered} processes; booted by hand, not CI)")
+            if n:
+                print(f"background: {what} ({n} processes)")
     return 0
 
 
@@ -476,9 +606,17 @@ def main(argv: list[str]) -> int:
     if cmd == "give":
         return give(rest[0])
     if cmd == "run":
-        pool = rest[0]
-        sep = rest.index("--") if "--" in rest else 0
-        return run(pool, prio, rest[sep + 1:] if sep else rest[1:])
+        sep = rest.index("--") if "--" in rest else len(rest)
+        opts, command = rest[:sep], rest[sep + 1:]
+        device = ""
+        if "--device" in opts:
+            k = opts.index("--device")
+            device = opts[k + 1]
+            del opts[k:k + 2]
+        if device and opts[0] != "sim":
+            print("slot: --device is for the sim pool", file=sys.stderr)
+            return 2
+        return run(opts[0], prio, command or opts[1:], device)
     if cmd == "_hold":
         return hold(rest[0], int(rest[1]), int(rest[2]), int(rest[3]))
     if cmd == "status":
@@ -486,7 +624,7 @@ def main(argv: list[str]) -> int:
     if cmd == "idle-sims":
         return idle_sims()
     if cmd == "nice-strays":
-        return nice_strays()
+        return nice_strays(listing="--list" in rest)
     print(__doc__, file=sys.stderr)
     return 2
 
