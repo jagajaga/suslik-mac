@@ -113,6 +113,18 @@ exit 0
         self.done(self.start("give", "cpu", job=a))
         self.assertIn("cpu slot 1 of 1", self.done(b)[1])
 
+    def test_a_wait_with_a_limit_fails_as_no_slot_and_leaves_the_queue(self):
+        a = self.job()
+        self.done(self.start("take", "cpu", job=a))
+        b = self.start("take", "cpu", "--within", "0.05", runner="suslik-pr-2", job=self.job())
+        try:
+            _, err = b.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.fail("--within did not end the wait")
+        self.assertEqual(b.returncode, 1, err)
+        self.assertIn("no cpu slot within", err)
+        self.assertEqual(list((self.base / "heavy" / "queue").iterdir()), [], "its ticket stayed in the queue")
+
     def test_a_job_that_ends_frees_its_slot(self):
         a = self.job()
         self.done(self.start("take", "cpu", job=a))
