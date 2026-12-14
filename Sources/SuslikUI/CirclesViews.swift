@@ -135,9 +135,7 @@ public struct CirclesPlace: View {
 
   @ViewBuilder private var approvers: some View {
     let st = model.ledger.state
-    // the devices first, the recovery code last
-    let keys = (st?.approvers.values.filter { st?.keyValid($0.key) == true } ?? []).sorted { ($0.kind == "recovery" ? 1 : 0, $0.added) < ($1.kind == "recovery" ? 1 : 0, $1.added) }
-    MemoryRows(keys.map { Line(id: $0.key) }) { a in
+    MemoryRows(model.approverKeys.map { Line(id: $0) }) { a in
       let ap = st!.approvers[a.id]!
       let mine = a.id == model.device.keyID
       HStack {

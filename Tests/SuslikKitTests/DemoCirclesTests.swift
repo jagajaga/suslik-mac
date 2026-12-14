@@ -134,6 +134,14 @@ private func vector(_ name: String) throws -> Value {
     #expect(m.approverMark(phone) == "provisional")
     #expect(m.approverLine(phone)?.hasPrefix("Added with the recovery code") == true)
     #expect(m.approverMark(try #require(m.device.keyID)) == nil && m.canApprove && m.banner == nil)
+    // the genesis adds both devices at once: this device stays first, the phone next, the recovery code last
+    let keys = m.approverKeys
+    #expect(keys.count == 3 && keys.first == m.device.keyID && keys[1] == phone && st.approvers[keys[2]]?.kind == "recovery", "\(keys)")
+    // on fixed keys, whatever order they come in: mine first though its key sorts last, then by seq, then by key
+    let all: [(key: String, kind: String, added: Int)] = [("k_z", "hardware", 0), ("k_a", "recovery", 0), ("k_c", "hardware", 3), ("k_b", "hardware", 0)]
+    for shuffled in [all, Array(all.reversed()), [all[2], all[0], all[3], all[1]]] {
+      #expect(CirclesModel.approverOrder(shuffled, mine: "k_z") == ["k_z", "k_b", "k_c", "k_a"])
+    }
   }
 
   /// A date inside desk-core's words is in the words' language: a Russian owner's provisional phone reads its day in

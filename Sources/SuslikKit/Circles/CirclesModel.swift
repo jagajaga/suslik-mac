@@ -171,6 +171,18 @@ public final class CirclesModel {
     }
   }
 
+  /// The approving devices' rows in a fixed order: this device first, the other devices by when they were added
+  /// (then by key, as the genesis adds several at once), the recovery code last.
+  public var approverKeys: [String] {
+    guard let st = ledger.state else { return [] }
+    return Self.approverOrder(st.approvers.values.filter { st.keyValid($0.key) }.map { ($0.key, $0.kind, $0.added) }, mine: device.keyID)
+  }
+
+  nonisolated static func approverOrder(_ approvers: [(key: String, kind: String, added: Int)], mine: String?) -> [String] {
+    func rank(_ a: (key: String, kind: String, added: Int)) -> Int { a.kind == "recovery" ? 2 : a.key == mine ? 0 : 1 }
+    return approvers.sorted { a, b in (rank(a), a.added, a.key) < (rank(b), b.added, b.key) }.map(\.key)
+  }
+
   /// How an approving device's row is marked, as Android marks it: "suspended" (red) while a recovery removes it,
   /// "provisional" (amber) until its provisional_until, nil when it approves normally.
   public func approverMark(_ key: String) -> String? {
