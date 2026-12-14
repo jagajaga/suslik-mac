@@ -410,9 +410,13 @@ struct DemoCircles: Sendable {
   var settingsAnswer: Value {
     Self.page("settings", ["owner_name": ["value": "Alex"], "digest": ["times": ["09:00", "19:00"]],
      "quiet": ["from": "22:00", "to": "08:00"], "delivery": "slots", "send_now_line": .text(Self.word("send_now")), "urgent": ["tc_CLOSEAAA"],
-     "wording": [], "calendars": [["id": "cal_MAIN", "class": "mine", "line": "Personal: yours"], ["id": "cal_FAMILY", "class": .null, "line": "Family: not sorted yet"]],
-     "segments": ["tz": "Europe/Lisbon", "days": []], "trips": [], "budgets": [:],
-     "asker_host": ["name": .text(Self.host), "can_set": false, "line": "Set on your server"],
+     "wording": [],
+     // desk-core's lines (core_routes settings): a sorted calendar's class, the question for an unsorted one
+     "calendars": [["id": "cal_MAIN", "class": "mine", "line": .text(Self.word("mine"))],
+                   ["id": "cal_FAMILY", "class": .null, "line": .text(Self.word("isThisYourCalendar"))]],
+     "segments": ["sha": .null], "trips": [],
+     "budgets": [:],
+     "asker_host": ["name": .text(Self.host), "can_set": false, "line": .text(Self.word("line.askerHost", ["host": Self.host]))],
      "auto_explainer": ["title": .text(Self.word("title.auto")), "text": .text(Self.word("auto.explainer"))]])
   }
 

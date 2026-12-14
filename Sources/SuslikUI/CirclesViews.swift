@@ -189,8 +189,10 @@ public struct CirclesPlace: View {
     }
     // feature: circles.calendars
     let cals = s?["calendars"]?.array ?? []
-    if !cals.isEmpty {
-      MemoryHeading(model.word("calendars"))
+    MemoryHeading(model.word("calendars"))
+    if cals.isEmpty, s != nil {
+      ContourIntro(text: model.word("empty.calendars"))
+    } else {
       MemoryRows(cals.compactMap { $0["id"]?.string }.map(Line.init)) { c in
         let cal = cals.first { $0["id"]?.string == c.id }!
         VStack(alignment: .leading, spacing: 6) {
@@ -207,7 +209,9 @@ public struct CirclesPlace: View {
     // feature: circles.trips
     let trips = s?["trips"]?.array ?? []
     MemoryHeading(model.word("trips"))
-    if !trips.isEmpty {
+    if trips.isEmpty, s != nil {
+      ContourIntro(text: model.word("empty.trips"))
+    } else {
       MemoryRows(trips.compactMap { $0["id"]?.string }.map(Line.init)) { t in
         let trip = trips.first { $0["id"]?.string == t.id }!
         MemoryRow(symbol: "airplane", tint: MemoryRow.blue, title: trip["line"]?.string ?? "", detail: trip["detail"]?.string, probe: "trip row")
@@ -615,9 +619,9 @@ struct CirclePersonPage: View {
     let state = model.ledger.devices(asker)[h]
     VStack(alignment: .leading, spacing: 6) {
       HStack {
-        // the device by its key's fingerprint (desk-core names no device yet), then its state and when it registered
+        // "Passkey · added 11 Dec", then its state and its key's fingerprint
         MemoryRow(symbol: state == .confirmed ? "checkmark.seal" : "questionmark.circle", tint: state == .confirmed ? MemoryRow.green : MemoryRow.amber,
-                  title: CirclesModel.deviceTitle(h), detail: CirclesModel.deviceLine(d), probe: "device row")
+                  title: CirclesModel.deviceTitle(d, word: model.word), detail: CirclesModel.deviceLine(d, credSHA256: h), probe: "device row")
         if model.canApprove, state != .revoked {
           Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: {
             ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle")

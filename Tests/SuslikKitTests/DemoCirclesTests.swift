@@ -109,14 +109,29 @@ private func vector(_ name: String) throws -> Value {
     #expect(CirclesModel.inviteLine(unopened, word: { DemoCircles.word($0) }) == DemoCircles.word("inviteLink", ["link": DemoCircles.word("line.invite.not_opened")]))
   }
 
-  /// A device row names the device (its key's fingerprint) and says its state and when, as the rest of the app says a
-  /// moment: no year this year.
-  @Test func aDeviceRowSaysWhichAndWhen() {
+  /// A device row is titled by what it is and when it was added ("Passkey · added 7 Dec", no year this year), from one
+  /// function; its fingerprint only on the second line, after its state.
+  @Test func aDeviceRowSaysWhatItIsAndWhenAndItsFingerprintBelow() {
     let now = Date(timeIntervalSince1970: 1_797_000_000)   // 2026-12-10
     let at = now.addingTimeInterval(-86_400 * 3)
     let d: Value = ["line": .text(DemoCircles.word("line.device.confirmed")), "registered_at": .int(Int64(at.timeIntervalSince1970 * 1000))]
-    #expect(CirclesModel.deviceLine(d, now: now) == DemoCircles.word("line.device.confirmed") + " · " + When.dayAndTime(at, now: now))
-    #expect(!CirclesModel.deviceLine(d, now: now).contains("2026"))
-    #expect(CirclesModel.deviceTitle("4f2a91c0aa") == "4F2A 91C0")
+    let title = CirclesModel.deviceTitle(d, word: { DemoCircles.word($0) }, now: now)
+    #expect(title == DemoCircles.word("device.passkey", ["date": When.monthDay(at, now: now)]))
+    #expect(!title.contains("2026") && !title.contains("{"))
+    let line = CirclesModel.deviceLine(d, credSHA256: "4f2a91c0aa")
+    #expect(!title.contains("4F2A") && line.contains("4F2A 91C0"))
+    #expect(line == DemoCircles.word("line.device.confirmed") + " · 4F2A 91C0")
+  }
+
+  /// Settings' lines are desk-core's own: a calendar's class or its question, the asker address with its host; an empty
+  /// list says so in desk-core's words.
+  @Test func settingsLinesAreDeskCoresWords() async throws {
+    let m = await circlesModel()
+    await m.loadSettings()
+    let s = try #require(m.settingsAnswer)
+    let cals = s["calendars"]?.array ?? []
+    #expect(cals.compactMap { $0["line"]?.string } == [DemoCircles.word("mine"), DemoCircles.word("isThisYourCalendar")])
+    #expect(s["asker_host"]?["line"]?.string == DemoCircles.word("line.askerHost", ["host": DemoCircles.host]))
+    #expect(s["trips"]?.array?.isEmpty == true && !DemoCircles.word("empty.trips").isEmpty)
   }
 }

@@ -267,18 +267,19 @@ public final class CirclesModel {
     return word("inviteLink").replacingOccurrences(of: "{link}", with: line)
   }
 
-  /// A device's title: its credential's fingerprint, "4F2A 91C0" (the first 8 hex digits of cred_sha256).
-  public static func deviceTitle(_ credSHA256: String) -> String {
-    let h = credSHA256.prefix(8).uppercased()
-    return h.count == 8 ? "\(h.prefix(4)) \(h.suffix(4))" : String(h)
+  /// A device's title, the one place it is made (a kind from desk-core slots in here): device.passkey, "Passkey ·
+  /// added 11 Dec", its {date} the reader's day of registered_at (the year only when it is another one).
+  public static func deviceTitle(_ d: Value, word: (String) -> String, now: Date = Date()) -> String {
+    let at = d["registered_at"]?.int.map { When.monthDay(Date(timeIntervalSince1970: Double($0) / 1000), now: now) } ?? ""
+    return word("device.passkey").replacingOccurrences(of: "{date}", with: at)
   }
 
-  /// A device's second line: desk-core's state, then when it registered as the rest of the app says a moment
-  /// ("Confirmed · 11 Dec, 14:29", the year only when it is another one).
-  public static func deviceLine(_ d: Value, now: Date = Date()) -> String {
-    let line = d["line"]?.string ?? ""
-    guard let ms = d["registered_at"]?.int, ms > 0 else { return line }
-    return [line, When.dayAndTime(Date(timeIntervalSince1970: Double(ms) / 1000), now: now)].filter { !$0.isEmpty }.joined(separator: " · ")
+  /// A device's second line: desk-core's state, then its key's fingerprint ("Confirmed · 4F2A 91C0", the first 8 hex
+  /// digits of cred_sha256), which tells two passkeys added the same day apart.
+  public static func deviceLine(_ d: Value, credSHA256: String) -> String {
+    let h = credSHA256.prefix(8).uppercased()
+    let print = h.count == 8 ? "\(h.prefix(4)) \(h.suffix(4))" : String(h)
+    return [d["line"]?.string ?? "", print].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
   static func asksLine(_ t: AsksTally, word: (String) -> String) -> String {
