@@ -570,8 +570,23 @@ struct DemoCircles: Sendable {
 
   static let deviceLang = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
   private static let allWords: Value = (try? Value.parse(json: Data(DemoCoreWordsData.json.utf8))) ?? [:]
-  /// desk-core's words in [lang], English when the file has no such language.
-  static func words(_ lang: String) -> [String: Value] { (allWords[lang] ?? allWords["en"])?.object ?? [:] }
+  /// desk-core's words in [lang], English when the file has no such language; `pseudoLang`'s are English made long.
+  static func words(_ lang: String) -> [String: Value] {
+    if lang == pseudoLang { return words("en").mapValues { $0.string.map { .text(pseudo($0)) } ?? $0 }.merging(["lang": "en"]) { $1 } }
+    return (allWords[lang] ?? allWords["en"])?.object ?? [:]
+  }
+
+  /// A long pseudo-language for the layout guards (CirclesLayoutPhoneTests): every word of desk-core's about 40% longer
+  /// than its English and accented, as a long language would run, its {placeholders} kept as they are.
+  static let pseudoLang = "en-XA"
+  static func pseudo(_ s: String) -> String {
+    var out = "", inBraces = false
+    for c in s {
+      if c == "{" { inBraces = true } else if c == "}" { inBraces = false }
+      out.append(inBraces ? c : (["a": "á", "e": "é", "i": "í", "o": "ö", "u": "ü", "A": "Å", "E": "É", "O": "Ö"] as [Character: Character])[c] ?? c)
+    }
+    return s.contains(where: \.isLetter) ? out + " " + String(repeating: "ẍ", count: max(2, s.count * 2 / 5)) : out
+  }
   /// In the device's language (what a demo made without one speaks).
   static var words: [String: Value] { words(deviceLang) }
   /// In this demo owner's language, as desk-core sends them (its owner_lang).

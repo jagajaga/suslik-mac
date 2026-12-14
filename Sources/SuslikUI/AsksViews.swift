@@ -134,13 +134,13 @@ struct DigestCard: View {
             FlowRow {
               if n > 0 {
                 Button(action: sendReady) {
-                  Text(model.word("sendReady", n: n)).fixedSize()
+                  Text(model.word("sendReady", n: n)).fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(.borderedProminent)
               }
               // feature: asks.dismiss
               if !noDraft.isEmpty {
-                Button { Task { await model.deny(noDraft.map(\.ask)) } } label: { Text(model.word("dismissNoDraft")).fixedSize() }
+                Button { Task { await model.deny(noDraft.map(\.ask)) } } label: { Text(model.word("dismissNoDraft")).fixedSize(horizontal: false, vertical: true) }
                   .buttonStyle(.bordered)
               }
             }
@@ -211,7 +211,7 @@ struct FlowButtons: View {
     }
   }
   @ViewBuilder private var buttons: some View {
-    ForEach(items, id: \.0) { id, label in Button { tap(id) } label: { Text(label).fixedSize() }.buttonStyle(.bordered) }
+    ForEach(items, id: \.0) { id, label in Button { tap(id) } label: { Text(label).fixedSize(horizontal: false, vertical: true) }.buttonStyle(.bordered) }
   }
 }
 
@@ -414,22 +414,25 @@ struct AskCardView: View {
   @ViewBuilder private var actions: some View {
     let decided = card.decided != nil || model.decidedHere.contains(card.ask)
     let can = model.canApprove && card.verified && !decided && card.state != "sent"
-    HStack(spacing: 8) {
-      if can, card.hasAllDrafts {
-        Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane") }
-          .buttonStyle(.borderedProminent)
-      }
-      if can, card.hasAllDrafts, model.rememberLine(card) != nil {
-        Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark") }
-          .buttonStyle(.bordered)
-      }
-      if can {
-        Button { open(.edit(card, sentence: false)) } label: { ContourButtonLabel(text: model.word("edit"), symbol: "square.and.pencil") }
-          .buttonStyle(.bordered)
-      }
-      if !decided {
-        Button(role: .destructive) { confirmDeny = true } label: { ContourButtonLabel(text: model.word("deny"), symbol: "xmark") }
-          .buttonStyle(.bordered)
+    // the buttons wrap where they don't fit (a Russian row is wider than a small phone), never widening the card
+    HStack(alignment: .top, spacing: 8) {
+      FlowRow {
+        if can, card.hasAllDrafts {
+          Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane") }
+            .buttonStyle(.borderedProminent)
+        }
+        if can, card.hasAllDrafts, model.rememberLine(card) != nil {
+          Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark") }
+            .buttonStyle(.bordered)
+        }
+        if can {
+          Button { open(.edit(card, sentence: false)) } label: { ContourButtonLabel(text: model.word("edit"), symbol: "square.and.pencil") }
+            .buttonStyle(.bordered)
+        }
+        if !decided {
+          Button(role: .destructive) { confirmDeny = true } label: { ContourButtonLabel(text: model.word("deny"), symbol: "xmark") }
+            .buttonStyle(.bordered)
+        }
       }
       Spacer(minLength: 0)
       MoreMenu(model.word("more")) {

@@ -387,7 +387,8 @@ public struct FlowRow: Layout {
     for row in arrange(width: bounds.width, subviews) {
       var x = bounds.minX
       for (i, s) in zip(row.items, row.sizes) {
-        subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+        // the row's height offered to each: a button framed to fill it (maxHeight: .infinity) is as tall as the row's tallest
+        subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: s.width, height: row.height))
         x += s.width + spacing
       }
       y += row.height + spacing

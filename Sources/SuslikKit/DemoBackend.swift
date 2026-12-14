@@ -285,7 +285,11 @@ public actor DemoBackend: Backend {
     suggestionList = suggestionList.map { Self.describe($0, chats: cl, folders: fl) }
     if let memoryImport { account.memoryImport = memoryImport }
     // circles' owner in another language than the device's (desk-core's owner_lang)
-    if let circlesLang { account.circles = DemoCircles(lang: circlesLang) }
+    if let circlesLang {
+      account.circles = DemoCircles(lang: circlesLang)
+      // his own contours' names are his words too ("Затрагивает: Здоровье", never "Health" in a Russian line)
+      account.contours.name(in: circlesLang)
+    }
     if organiser {
       organiserDemo = DemoOrganiser.seed(chats: chatList, now: t)
       // The organiser would file the morning digest into Personal by itself once he trusts it.

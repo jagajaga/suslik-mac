@@ -149,6 +149,7 @@ private func vector(_ name: String) throws -> Value {
   @Test(arguments: ["en", "ru"]) func aDateInTheOwnersWordsIsInTheirLanguage(owner: String) async throws {
     let m = CirclesModel(backend: CirclesServer(lang: owner), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: owner))
     await m.loadState()
+    await m.loadAsks()
     await m.loadSettings()
     let st = try #require(m.ledger.state)
     let phone = try #require(st.approvers.keys.first { m.ledger.approverName($0) == "Alex's iPhone" })
@@ -156,9 +157,15 @@ private func vector(_ name: String) throws -> Value {
     let line = try #require(m.approverLine(phone))
     let now = Date(timeIntervalSince1970: Double(m.now()) / 1000)
     let other = owner == "ru" ? "en_US" : "ru"
-    #expect(line.contains(When.monthDay(until, now: now, locale: Locale(identifier: owner))), "\(line)")
+    #expect(line.contains(When.monthDay(until, now: now, locale: CirclesModel.deskCoreLocale(owner))), "\(line)")
     #expect(!line.contains(When.monthDay(until, now: now, locale: Locale(identifier: other))), "\(line)")
     #expect(m.wordsLocale.language.languageCode?.identifier == owner)
+    // one style on a card: a day the app sets reads as desk-core's own days do (render.json: "Thu 14 Jan", "чт, 14 янв")
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    let thu = try #require(utc.date(from: DateComponents(year: 2027, month: 1, day: 14, hour: 12)))
+    #expect(When.weekdayDay(thu, calendar: utc, locale: m.wordsLocale) == (owner == "ru" ? "чт, 14 янв." : "Thu 14 Jan"))
+    #expect(When.time(thu, calendar: utc, locale: m.wordsLocale) == "12:00", "desk-core's times are 24-hour in both")
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
       + String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
@@ -168,6 +175,29 @@ private func vector(_ name: String) throws -> Value {
     // every date the asks and circles screens write is in the owner's words' language
     let unlocalized = views.split(separator: "\n").filter { $0.contains("When.") && !$0.contains("locale: model.wordsLocale") && !$0.contains("locale: locale") }
     #expect(unlocalized.isEmpty, "\(unlocalized)")
+  }
+
+  /// A Russian owner's own contours are named in Russian, as he would name them: a held answer's "Затрагивает:
+  /// {contours}" never reads an English "Health" inside a Russian line.
+  @Test func aRussianOwnersContoursAreNamedInRussian() async throws {
+    let ru = try #require(try await DemoBackend(wordDelay: 0, circlesLang: "ru").contours())
+    let en = try #require(try await DemoBackend(wordDelay: 0, circlesLang: "en").contours())
+    #expect(ru.contours.first { $0.id == "ct_hq4m7xke" }?.name == "Здоровье")
+    #expect(en.contours.first { $0.id == "ct_hq4m7xke" }?.name == "Health")
+    #expect(ru.contours.allSatisfy { $0.name.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) } }, "\(ru.contours.map(\.name))")
+  }
+
+  /// The layout guards' long pseudo-language: each of desk-core's English words at least a third longer, its
+  /// {placeholders} untouched, so the screens still fill them in.
+  @Test func thePseudoLanguageIsLongAndKeepsItsPlaceholders() {
+    let en = DemoCircles.words("en"), xa = DemoCircles.words(DemoCircles.pseudoLang)
+    #expect(xa.count == en.count && xa["lang"]?.string == "en")
+    for (k, v) in en where k != "lang" {
+      guard let e = v.string, e.contains(where: \.isLetter), let x = xa[k]?.string else { continue }
+      #expect(x.count * 3 >= e.count * 4, "\(k): \(x)")
+      let holes = { (s: String) in s.matches(of: #/\{[a-z_]+\}/#).map { String(s[$0.range]) } }
+      #expect(holes(x) == holes(e), "\(k): \(x)")
+    }
   }
 
   /// Re-invite reads desk-core's asker.reinvite: a placeholder in the owner's language until fd-core sends it, and

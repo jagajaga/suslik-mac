@@ -58,6 +58,8 @@ public struct DemoContours: Sendable {
   var sortingDone = 12_000
   var counter = 0
   var proposalMade: TimeInterval?
+  /// The language his contours' names are in (name(in:)), kept when the captures start the page over.
+  var lang = "en"
 
   public init() {}
 
@@ -76,6 +78,25 @@ public struct DemoContours: Sendable {
     C(id: "ct_lg3p6dre", name: "Papers and legal", description: "Contracts, documents, the tax office and official letters", neverOut: true,
       items: 412, shares: (0.3, 0.7, 0)),
   ]
+
+  /// The starter contours as an owner who writes in [lang] named them (invented, as the English ones are).
+  static let starterNames: [String: [String: (name: String, description: String)]] = [
+    "ru": [
+      "ct_hq4m7xke": ("Здоровье", "Врачи, лечение, симптомы и всё о моём теле"),
+      "ct_mn2r5wpa": ("Деньги", "Доходы, сбережения, счета, долги и сколько что стоит"),
+      "ct_wk6t3jcz": ("Работа", "Проекты, коллеги, планы и встречи на работе"),
+      "ct_hm7f2qla": ("Дом и быт", "Где я живу, дела, доставки и поездки по городу"),
+      "ct_ts5v4nby": ("Вкусы и планы", "Еда, книги, музыка, поездки, которые хочу, и что мне нравится"),
+      "ct_lg3p6dre": ("Документы", "Договоры, бумаги, налоговая и официальные письма"),
+    ],
+  ]
+
+  /// The contours' names and descriptions as an owner writing in [lang] gave them; English stays as it is.
+  mutating func name(in lang: String) {
+    self.lang = lang
+    guard let names = Self.starterNames[lang] else { return }
+    for i in contours.indices { if let n = names[contours[i].id] { contours[i].name = n.name; contours[i].description = n.description } }
+  }
 
   static let demoItems: [Item] = [
     Item(ref: "edge:4f1c2a90-1d2e-4c3b-9a01-6b7c8d9e0f11", text: "Alex has a dentist check-up every six months", source: "Notes", ago: 86_400 * 12,
@@ -243,7 +264,9 @@ public struct DemoContours: Sendable {
 
   /// For the captures: the page in [s], as the first run reaches it.
   public mutating func show(_ s: ContoursPage.State) {
+    let lang = lang
     self = DemoContours()
+    name(in: lang)
     switch s {
     case .start, .proposing, .proposal:
       contours = []; statements = []; sources = Self.demoSources(confirmed: false)

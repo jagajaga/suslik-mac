@@ -80,9 +80,9 @@ public struct CirclesPlace: View {
       Button { sheet = .genesis } label: { Text(model.word("enrol")).fixedSize(horizontal: false, vertical: true) }
         .buttonStyle(.borderedProminent)
     } else if !model.canApprove && model.state != nil {
-      HStack {
-        Button { sheet = .addDevice } label: { Text(model.word("addDevice")).fixedSize() }.buttonStyle(.borderedProminent)
-        Button { sheet = .recover } label: { Text(model.word("recover")).fixedSize() }.buttonStyle(.bordered)
+      FlowRow {
+        Button { sheet = .addDevice } label: { Text(model.word("addDevice")).frame(maxHeight: .infinity) }.buttonStyle(.borderedProminent)
+        Button { sheet = .recover } label: { Text(model.word("recover")).frame(maxHeight: .infinity) }.buttonStyle(.bordered)
       }
     }
     let circles = model.ledger.circleIDs
@@ -104,7 +104,7 @@ public struct CirclesPlace: View {
       }
     }
     if model.canApprove, model.askersAnswer?["can_invite"]?.bool != false {
-      HStack {
+      FlowRow {
         Button { sheet = .invite } label: { Label(model.word("inviteNew"), systemImage: "person.badge.plus").frame(maxHeight: .infinity) }
           .buttonStyle(.bordered)
         // feature: askers.reinvite
@@ -115,8 +115,6 @@ public struct CirclesPlace: View {
           .buttonStyle(.bordered)
         }
       }
-      // one height for both, whatever their symbols' heights
-      .fixedSize(horizontal: false, vertical: true)
     } else if let why = model.askersAnswer?["invite_refused"]?.string {
       ContourIntro(text: why)
     }
@@ -166,12 +164,11 @@ public struct CirclesPlace: View {
       }
     }
     if model.canApprove {
-      HStack {
+      FlowRow {
         Button { sheet = .addDevice } label: { Label(model.word("addDevice"), systemImage: "plus").frame(maxHeight: .infinity) }.buttonStyle(.bordered)
         Button { sheet = .rotateRecovery } label: { Label(model.word("newRecoveryCode"), systemImage: "key").frame(maxHeight: .infinity) }
           .buttonStyle(.bordered)
       }
-      .fixedSize(horizontal: false, vertical: true)
     }
   }
 
@@ -571,7 +568,7 @@ struct CirclePersonPage: View {
     }
     if model.canSign("asker.revoke") {
       // Revoke here, beside the link it ends, so it is not taken for a device's Revoke further down
-      HStack {
+      FlowRow {
         if model.canApprove {
           Button { Task { link = await model.invite(id) } } label: {
             Label(model.inviteWord(id), systemImage: "qrcode").frame(maxHeight: .infinity)
@@ -586,7 +583,6 @@ struct CirclePersonPage: View {
           .buttonStyle(.bordered)
         }
       }
-      .fixedSize(horizontal: false, vertical: true)
     }
     // their devices
     let devices = person?["devices"]?.array ?? []

@@ -97,10 +97,12 @@ public final class CirclesModel {
   public var needsServer: String { word("needsServer") }
   /// The locale a date inside desk-core's words is written in: the words' language (owner_lang), so "до {date}" reads
   /// "до 17 дек." for a Russian owner whatever the app's own language; the device's own locale when they agree.
-  public var wordsLocale: Locale {
-    let lang = words["lang"] ?? local.lang
-    return Locale.autoupdatingCurrent.language.languageCode?.identifier == lang ? .autoupdatingCurrent : Locale(identifier: lang)
-  }
+  public var wordsLocale: Locale { Self.deskCoreLocale(words["lang"] ?? local.lang) }
+
+  /// The locale desk-core writes its own dates in, for its words' language: English as en_GB writes it ("Thu 14 Jan",
+  /// "10:00"), any other language as itself ("чт, 14 янв."). A date the app sets into those words takes the same, so a
+  /// card never says "Thu, Jan 14" beside desk-core's "Thu 14 Jan", whatever the device's region.
+  public nonisolated static func deskCoreLocale(_ lang: String) -> Locale { Locale(identifier: lang == "en" ? "en_GB" : lang) }
 
   /// The Asks place's and Circles' own names, in the owner's language (desk-core's title.asks and title.circles, or its
   /// page's own title): wherever the app names them, the sidebar, the column, the phone's menu and Settings. nil before

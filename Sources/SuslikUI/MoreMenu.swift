@@ -19,8 +19,11 @@ public struct MoreMenu<Items: View>: View {
     Menu {
       if let header { Section(header) { items } } else { items }
     } label: {
-      Label(label, systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+      // the symbol set in text, so the button is as tall as the text buttons beside it (Send, Edit, Deny)
+      Text(Image(systemName: "ellipsis")).accessibilityLabel(label)
     }
+    .menuStyle(.button)
+    .buttonStyle(.bordered)
     .menuIndicator(.hidden)
     .fixedSize()
   }
