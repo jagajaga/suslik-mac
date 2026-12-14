@@ -24,11 +24,15 @@ public final class ApproverDevice: @unchecked Sendable {
 
   /// The demo's device key: the same scalar the demo server put in its genesis (DemoCircles).
   public static let demoScalar = "2b4f0e9a7c3d51e8f6a2b9c4d7e0f13a5c8b2e6d9f1a4c7e0b3d6f9a2c5e8b1d"
+  public static let demoAuditSeed = Data(repeating: 0x5A, count: 32)
 
   public init(service: String, demo: Bool) {
     self.service = service
     self.demo = demo
-    if demo { demoKey = try? SoftwareSigner(scalarHex: Self.demoScalar) }
+    if demo {
+      demoKey = try? SoftwareSigner(scalarHex: Self.demoScalar)
+      demoAudit = Self.demoAuditSeed
+    }
   }
 
   // MARK: the approver key
