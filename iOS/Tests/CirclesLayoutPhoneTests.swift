@@ -47,6 +47,11 @@ import SuslikUI
         let out = frames.filter { $0.value.minX < -0.5 || $0.value.maxX > frame.width + 0.5 }
           .map { "\($0.key) x \(Int($0.value.minX))...\(Int($0.value.maxX))" }.sorted()
         #expect(out.isEmpty, "\(lang) \(size) \(screen): past the screen's edge (0...\(Int(frame.width))): \(out)")
+        // and what nothing probes: the page's scroll content itself is no wider than the screen
+        let scrolls = LiveRoomPhoneTests.views(UIScrollView.self, in: window).filter { $0.bounds.width > frame.width / 2 }
+        #expect(!scrolls.isEmpty, "\(lang) \(size) \(screen): no scroll view to measure")
+        let wide = scrolls.filter { $0.contentSize.width > $0.bounds.width + 0.5 }.map { "\(Int($0.contentSize.width)) in \(Int($0.bounds.width))" }
+        #expect(wide.isEmpty, "\(lang) \(size) \(screen): scroll content wider than the screen: \(wide)")
         window.isHidden = true
       }
     }
