@@ -195,3 +195,37 @@ import Testing
     #expect(Addon.words(J(NSNull())) == nil)
   }
 }
+
+// feature: addons.create_chat
+/// "Add your add-on": the chat the server names in its answer (as a string or a number), the demo server's new chat
+/// greeted by Suslik and in the chat list, a new chat on each press, and the server's words when it refuses.
+@MainActor @Suite struct AddonChatTests {
+  @Test func readsTheChatTheServerMade() {
+    #expect(AddonChat.chatId(Data(#"{"chatId":"321"}"#.utf8)) == 321)
+    #expect(AddonChat.chatId(Data(#"{"chatId":321}"#.utf8)) == 321)
+    #expect(AddonChat.chatId(Data(#"{}"#.utf8)) == nil)
+    #expect(AddonChat.chatId(Data(#"{"chatId":"abc"}"#.utf8)) == nil)
+    #expect(AddonChat.chatId(Data(#"{"chatId":true}"#.utf8)) == nil)
+    #expect(AddonChat.chatId(Data("not json".utf8)) == nil)
+  }
+
+  @Test func theDemoServerMakesAGreetedChat() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let s = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"), backend: demo, outbox: Outbox(url: nil))
+    await s.refresh()
+    let id = try await demo.createAddonChat()
+    await s.knowChat(id)
+    #expect(s.chat(id)?.title == DemoBackend.addonChatTitle, "in the list when it opens")
+    let first = try await demo.messages(chatId: id, before: nil, limit: 10).messages
+    #expect(first.map(\.text) == [DemoBackend.addonGreeting] && first.first?.role == "assistant", "Suslik greets him; the app writes nothing")
+    let again = try await demo.createAddonChat()
+    #expect(again != id, "each press is a new chat")
+  }
+
+  @Test func aRefusalIsTheServersWords() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    await demo.setUnreachable(true)
+    await #expect(throws: GatewayError.self) { try await demo.createAddonChat() }
+    #expect(PlainReason.of(GatewayError(status: 503, message: "Add-ons are turned off on this server.")) == "Add-ons are turned off on this server.")
+  }
+}

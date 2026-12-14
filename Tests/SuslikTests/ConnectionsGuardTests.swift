@@ -57,8 +57,8 @@ import Testing
     // (ConnectorRowLayout), as Connections' own are, and so is every extension's (ExtensionRow).
     let rows = all.filter { $0.hasPrefix("MoreConnectorRow: View") || $0.hasPrefix("CustomServerRow: View") || $0.hasPrefix("ConnectSources: View")
       || $0.hasPrefix("ConnectionRow: View") || $0.hasPrefix("ConnectorCatalogSheet: View") || $0.hasPrefix("ConnectorProposalRow: View")
-      || $0.hasPrefix("ExtensionRow: View") || $0.hasPrefix("AddonRow: View") }
-    #expect(rows.count == 8)
+      || $0.hasPrefix("ExtensionRow: View") || $0.hasPrefix("AddonRow: View") || $0.hasPrefix("AddonCreateRow: View") }
+    #expect(rows.count == 9)
     for r in rows { #expect(r.contains("ConnectorRowLayout("), "\(r.prefix(30)) uses ConnectorRowLayout") }
     #expect(sheets.contains { $0.hasPrefix("HistoryImportSheet") && $0.contains("PairQR(matrix:") })
   }

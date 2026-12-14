@@ -2,6 +2,7 @@
 # service behind the gateway's proxy is /api/v1/meetings/<its path>). scripts/check-features.sh checks it against the
 # registry: each is a gateway route; none belongs only to features missing here; every feature done here calls one.
 # Add the route when the app starts calling it, remove it when it stops. The comment says where.
+POST /api/v1/addons/chat                             # SettingsScreen.swift Connections -> AddonCreateRow (Sources/SuslikUI/ConnectionsAddons.swift) -> Sources/SuslikKit/ConnectAddons.swift:301
 GET /api/v1/approvers                                 # Sources/SuslikKit/Circles/CirclesModel.swift loadSettings; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 POST /api/v1/approvers                                # Sources/SuslikKit/Circles/CirclesChanges.swift addApprover, CirclesGenesis.swift recover; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 DELETE /api/v1/approvers/:key                         # Sources/SuslikKit/Circles/CirclesChanges.swift removeApprover; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)

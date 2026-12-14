@@ -42,11 +42,15 @@ struct PhoneRoot: View {
     if screen.hasPrefix("search-") { finder.query = String(screen.dropFirst("search-".count)).replacingOccurrences(of: "_", with: " ") }
     _finder = State(initialValue: finder)
     let connections = screen == "connections" || screen == "google-setup" || screen.hasPrefix("connections-module") || screen == "connections-phones"
-      || screen.hasPrefix("connections-addon")
+      || screen.hasPrefix("connections-addon") || screen.hasPrefix("connections-ext")
     // The captures' module sheets: one of his own modules that stopped answering, with Restart, and one that leaks
     // processes, with its resources, history and a fix waiting (feature: connect.extensions).
     if screen == "connections-module" { ConnectionFocus.shared.id = "reading-list" }
     if screen == "connections-module-care" { ConnectionFocus.shared.id = "example" }
+    // A service's sheet (feature: connect.extensions): Slack signed in with a way to add another account, and a row the
+    // server shows before it moves (read-only: its state's word and the server's whole text).
+    if screen == "connections-ext" { ConnectionFocus.shared.id = "slack" }
+    if screen == "connections-ext-shown" { ConnectionFocus.shared.id = "demo-calendar-copy" }
     // WhatsApp's phones (feature: connect.whatsapp): the page scrolled to them.
     if screen == "connections-phones" { ConnectionFocus.shared.id = ConnectionsSettings.phonesAnchor }
     // His add-ons (feature: connect.list): the page scrolled to them, an add-on's sheet (one that ran, one that failed),
