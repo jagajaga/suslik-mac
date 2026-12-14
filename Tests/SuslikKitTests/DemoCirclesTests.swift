@@ -60,7 +60,8 @@ private func vector(_ name: String) throws -> Value {
             == [DemoCircles.word("lines.no_draft", n: n("no_draft")), DemoCircles.word("lines.review", n: n("review")), DemoCircles.word("lines.held", n: n("held"))])
     // the Asks row groups the cards as the digest counts them (one table, digest_groups.json): they cannot disagree
     let t = m.asksTally
-    #expect([t.ready, t.needsAnswer, t.review, t.held] == [n("ready"), n("no_draft"), n("review"), n("held")])
+    let row: [Int] = [t.ready, t.needsAnswer, t.review, t.held], digest: [Int] = [n("ready"), n("no_draft"), n("review"), n("held")]
+    #expect(row == digest)
     #expect(t.needsAnswer == 2 && t.review == 1 && t.held == 1, "the demo has a card in every group")
     #expect(d["title"]?.string == DemoCircles.word("title.digest"))
     // one of them dismissed: the badge, the list and the digest all count one fewer
