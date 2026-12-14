@@ -121,7 +121,9 @@ struct SectionListRow: View {
     Label {
       VStack(alignment: .leading, spacing: 1) {
         Text(title).lineLimit(1).contrastProbe(probe.map { "\($0) title" })
-        Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1).contrastProbe(probe.map { "\($0) summary" })
+        // two lines before an ellipsis: a count is never cut ("6 waiting for you · 2 need your own answer…")
+        Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe(probe.map { "\($0) summary" })
       }
     } icon: { Image(systemName: icon) }
     .badge(count)
