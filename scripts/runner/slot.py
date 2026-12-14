@@ -21,6 +21,10 @@ Waiters queue by priority, then by arrival: main's runs (0) before pull requests
   slot.py run sim --device NAME -- CMD...  the sim slot for a simulator of CMD's own (it boots it; shut down after)
   slot.py status                 who holds and who waits
   slot.py idle-sims              (watchdog) shuts down pool simulators unused for SUSLIK_SIM_IDLE_MIN minutes
+  slot.py leftovers              (watchdog) stops what a runner's ended or cancelled job left running (a compiler, a
+                                 test helper: by its command line or its directory, under that runner's _work or
+                                 cache/<runner>), SUSLIK_LEFTOVER_SEC (120) after the job, with no job on that runner,
+                                 only this account's; $SUSLIK_RUNNERS/leftovers "on" stops them, "dry-run" only logs
   slot.py nice-strays [--list]   (watchdog) lowers to nice 15 the compilers no CI job and no slot runs (builds by hand
                                  over ssh) and the simulators booted by hand, so they never take the cores from CI;
                                  with $SUSLIK_RUNNERS/stray-background "on" also to the background band (taskpolicy
@@ -599,6 +603,122 @@ def nice_strays(listing: bool = False) -> int:
     return 0
 
 
+def etime_s(t: str) -> int:
+    """ps's etime ([[dd-]hh:]mm:ss) in seconds."""
+    d, _, t = t.rpartition("-")
+    s = 0
+    for x in t.split(":"):
+        s = s * 60 + int(x)
+    return int(d or 0) * 86400 + s
+
+
+def leftovers(procs: dict, cwds: dict[int, str], me: int, never: set[str], b: str, live: set[str],
+              ended: dict[str, float], now: float, grace: int, keep: set[int]) -> list[tuple[str, int]]:
+    """What a runner's last job left running, as (runner, pid): this account's processes (never root's, none at all if
+    it is one of `never`) whose command line names <b>/<runner>/_work/ or <b>/cache/<runner>/, or whose current
+    directory (cwds) is under <b>/<runner>/_work/, of a runner with no job now (not in `live`) whose last job ended
+    (`ended`: its worker log's last write) `grace` seconds ago or more, each running for `grace` seconds or more (so
+    never a job that just started). procs: pid -> (ppid, user, etime s, comm, command); keep: never these."""
+    if me == 0 or user_name(me) in never:
+        return []
+    found = []
+    for pid, (_, uid, age, _, command) in procs.items():
+        if uid != me or pid in keep or age < grace:
+            continue
+        for runner, end in ended.items():
+            if runner in live or now - end < grace:
+                continue
+            work, cache = f"{b}/{runner}/_work/", f"{b}/cache/{runner}/"
+            real = os.path.realpath(work) + "/"      # lsof names the directory resolved
+            cwd = cwds.get(pid, "") + "/"
+            if work in command or cache in command or cwd.startswith(work) or cwd.startswith(real):
+                found.append((runner, pid))
+                break
+    return found
+
+
+def setting(b: str, name: str) -> str:
+    """$SUSLIK_RUNNERS/<name>: off (the default), dry-run or on."""
+    try:
+        with open(os.path.join(b, name)) as f:
+            mode = f.read().strip()
+    except OSError:
+        return "off"
+    return mode if mode in ("off", "dry-run", "on") else "off"
+
+
+def stop_leftovers() -> int:
+    """(watchdog) Stops what ended or cancelled jobs left running (leftovers above): TERM, then KILL 5 s later.
+    $SUSLIK_RUNNERS/leftovers: off (default), dry-run (only logs) or on; needs the stray-never-users list."""
+    b = base()
+    if not b:
+        return 0
+    mode, never = setting(b, "leftovers"), never_users(b)
+    if mode == "off":
+        return 0
+    if never is None:
+        print("leftovers is on but there is no stray-never-users list: nothing is stopped")
+        return 0
+    grace = int(os.environ.get("SUSLIK_LEFTOVER_SEC", "120"))
+    def table() -> dict:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,uid=,etime=,ucomm=,command="], capture_output=True,
+                             text=True).stdout
+        t = {}
+        for line in out.splitlines():
+            f = line.split(None, 5)
+            if len(f) == 6 and f[0].isdigit():
+                t[int(f[0])] = (int(f[1]), int(f[2]), etime_s(f[3]), f[4], f[5])
+        return t
+    def live_runners(t: dict) -> set[str]:
+        return {m.group(1) for _, _, _, _, c in t.values()
+                if (m := re.search(re.escape(b) + r"/([^/]+)/bin/Runner\.Worker", c))}
+    ended = {}
+    for runner in os.listdir(b):
+        logs = [os.path.join(b, runner, "_diag", n) for n in (os.listdir(os.path.join(b, runner, "_diag"))
+                if os.path.isdir(os.path.join(b, runner, "_diag")) else []) if n.startswith("Worker_")]
+        if os.path.isdir(os.path.join(b, runner, "_work")):
+            ended[runner] = max((os.path.getmtime(x) for x in logs), default=0.0)
+    me, t = os.getuid(), table()
+    cwds, pid = {}, 0
+    out = subprocess.run(["lsof", "-a", "-u", str(me), "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid:
+            cwds[pid] = line[1:]
+    keep, p = set(), os.getpid()
+    while p > 1 and p in t:
+        keep.add(p)
+        p = t[p][0]
+    found = leftovers(t, cwds, me, never, b, live_runners(t), ended, time.time(), grace, keep)
+    if found and mode == "on":
+        live = live_runners(table())      # once more: a job that started since keeps everything it runs
+        found = [(r, q) for r, q in found if r not in live]
+    per: dict[str, list[int]] = {}
+    for r, q in found:
+        per.setdefault(r, []).append(q)
+    for r, pids in sorted(per.items()):
+        what = " ".join(f"{t[q][3]} {q}" for q in pids)
+        if mode == "dry-run":
+            print(f"would stop what runner {r}'s last job left running: {what}")
+            continue
+        for q in pids:
+            try:
+                os.kill(q, signal.SIGTERM)
+            except OSError:
+                pass
+        end = time.monotonic() + 5
+        while time.monotonic() < end and any(alive(q) for q in pids):
+            time.sleep(0.2)
+        for q in pids:
+            try:
+                os.kill(q, signal.SIGKILL)
+            except OSError:
+                pass
+        print(f"stopped what runner {r}'s last job left running: {what}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__, file=sys.stderr)
@@ -631,6 +751,8 @@ def main(argv: list[str]) -> int:
         return status()
     if cmd == "idle-sims":
         return idle_sims()
+    if cmd == "leftovers":
+        return stop_leftovers()
     if cmd == "nice-strays":
         return nice_strays(listing="--list" in rest)
     print(__doc__, file=sys.stderr)
