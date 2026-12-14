@@ -116,7 +116,10 @@ compile slot for their whole run, from the job hook.
 Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
 cancelled `swift test`'s helper, an xcodebuild) and shuts down its simulators; every minute `scripts/runner/watchdog.sh`
 kills a job whose worker stalled while starting, a job past every time limit (so a hung, force-cancelled job no longer keeps its runner busy), build and test
-processes no job owns after 40 minutes, and simulators of runners with no job. Its log is `watchdog.log` in the runners'
+processes no job owns after 40 minutes, and simulators of runners with no job. With `leftovers` in the runners' folder
+set to `on` (and a `stray-never-users` list), it also stops what an ended or cancelled job left running under its
+runner's `_work` or `cache/<runner>` (a compiler, a test helper), 2 minutes after that job when no job runs on that
+runner, only the runners' account's processes; `dry-run` only logs it. Its log is `watchdog.log` in the runners'
 folder.
 
 The workflows there: `ci.yml` (tests, bundle, publish), `ios-nightly.yml` (the iPhone app on the simulator) and `build.yml`, `looks.yml`, `crash-hunt.yml` (screenshots and stress

@@ -10,7 +10,8 @@
 #   experimental, never forced (a push that is not a fast-forward of what is there is refused, and the next run tries
 #   again), and experimental.yml is started on it: a push made with the job's token starts no workflow by itself;
 # - it does not: nothing is pushed, an issue says which files conflict and how to merge them by hand (one issue: an
-#   open one of the same title is left as it is), and the run fails.
+#   open one of the same title is left as it is), and the run fails. Once main merges again (cleanly, or by hand so
+#   that experimental has it already), the next run closes that issue, saying how.
 # The merge is made in a temporary worktree, so the runner's checkout is never touched. With the REST API (gh is not
 # installed on the runner Mac); the token goes to curl through a config on stdin, never on a command line.
 # GITHUB_API_URL (set by Actions) overrides the endpoint; SYNC_REMOTE (default origin) the remote; tests use both.
@@ -32,6 +33,36 @@ api() {
     -w '%{http_code}' -X "$method" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "$@" "$url"
 }
 
+# The number of the open conflict issue (any page of open issues), or nothing.
+find_issue() {
+  local page=1 found code
+  while :; do
+    code=$(api GET "$API/repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100&page=$page")
+    [ "$code" = 200 ] || { echo "experimental-sync: listing issues failed (HTTP $code)" >&2; return 1; }
+    found=$(python3 -c 'import json, sys
+rs = json.load(open(sys.argv[1]))
+print(len(rs))
+print(next((str(r["number"]) for r in rs if r.get("title") == sys.argv[2] and "pull_request" not in r), ""))' "$BODY" "$TITLE")
+    if [ -n "$(printf '%s\n' "$found" | sed -n 2p)" ]; then printf '%s\n' "$found" | sed -n 2p; return 0; fi
+    [ "$(printf '%s\n' "$found" | head -1)" -ge 100 ] || return 0
+    page=$((page + 1))
+  done
+}
+
+# Main merges into experimental again: an open conflict issue is closed, with a comment saying how. Best effort: a
+# failure here is said, and the run still succeeds (experimental is right; the issue can be closed by hand).
+close_issue() {
+  local n code
+  n=$(find_issue) || { echo "experimental-sync: could not look for an open conflict issue" >&2; return 0; }
+  [ -n "$n" ] || return 0
+  python3 -c 'import json, sys; print(json.dumps({"body": sys.argv[1]}))' "$1" > "$BODY.issue"
+  code=$(api POST "$API/repos/$GITHUB_REPOSITORY/issues/$n/comments" -H 'Content-Type: application/json' --data-binary @"$BODY.issue")
+  [ "$code" = 201 ] || echo "experimental-sync: commenting on issue #$n failed (HTTP $code)" >&2
+  code=$(api PATCH "$API/repos/$GITHUB_REPOSITORY/issues/$n" -H 'Content-Type: application/json' \
+    -d '{"state":"closed","state_reason":"completed"}')
+  if [ "$code" = 200 ]; then echo "experimental-sync: closed issue #$n"; else echo "experimental-sync: closing issue #$n failed (HTTP $code)" >&2; fi
+}
+
 git fetch --no-tags "$REMOTE" "+refs/heads/main:refs/remotes/$REMOTE/main"
 if ! git fetch --no-tags "$REMOTE" "+refs/heads/experimental:refs/remotes/$REMOTE/experimental" 2>/dev/null; then
   echo "experimental-sync: there is no experimental branch yet; nothing to do"
@@ -40,6 +71,7 @@ fi
 MAIN=$(git rev-parse "$REMOTE/main") EXP=$(git rev-parse "$REMOTE/experimental")
 if git merge-base --is-ancestor "$MAIN" "$EXP"; then
   echo "experimental-sync: experimental ($(git rev-parse --short "$EXP")) has main ($(git rev-parse --short "$MAIN")) already"
+  close_issue "experimental ($(git rev-parse --short "$EXP")) has main ($(git rev-parse --short "$MAIN")) now: merged by hand. Closed by experimental-sync."
   exit 0
 fi
 
@@ -63,6 +95,7 @@ if git -c user.name="Suslik CI" -c user.email="ci@example.com" merge --no-edit \
     -H 'Content-Type: application/json' -d '{"ref":"experimental"}')
   [ "$code" = 204 ] || { echo "experimental-sync: starting experimental.yml failed (HTTP $code)" >&2; cat "$BODY" >&2; exit 1; }
   echo "experimental-sync: started experimental.yml on experimental"
+  close_issue "main ($(git rev-parse --short "$MAIN")) merged cleanly into experimental ($(git rev-parse --short HEAD)). Closed by experimental-sync."
   exit 0
 fi
 
@@ -71,21 +104,11 @@ git merge --abort
 echo "experimental-sync: main $(git rev-parse --short "$MAIN") does not merge cleanly into experimental $(git rev-parse --short "$EXP"):" >&2
 printf '  %s\n' $FILES >&2
 # One issue for it: an open one of the same title (any page of open issues) stays as it is.
-page=1
-while :; do
-  code=$(api GET "$API/repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100&page=$page")
-  [ "$code" = 200 ] || { echo "experimental-sync: listing issues failed (HTTP $code)" >&2; exit 1; }
-  found=$(python3 -c 'import json, sys
-rs = json.load(open(sys.argv[1]))
-print(len(rs))
-print(next((str(r["number"]) for r in rs if r.get("title") == sys.argv[2] and "pull_request" not in r), ""))' "$BODY" "$TITLE")
-  if [ -n "$(printf '%s\n' "$found" | sed -n 2p)" ]; then
-    echo "experimental-sync: issue #$(printf '%s\n' "$found" | sed -n 2p) already says so" >&2
-    exit 1
-  fi
-  [ "$(printf '%s\n' "$found" | head -1)" -ge 100 ] || break
-  page=$((page + 1))
-done
+n=$(find_issue) || exit 1
+if [ -n "$n" ]; then
+  echo "experimental-sync: issue #$n already says so" >&2
+  exit 1
+fi
 # The issue, written to a file (no heredoc inside $(...): the Mac's bash 3.2 misreads one).
 python3 - "$MAIN" "$EXP" "$FILES" "$TITLE" > "$BODY.issue" <<'PY'
 import json, sys
@@ -97,7 +120,7 @@ body = "\n".join([
     "```", "git fetch origin", "git switch -c merge-main origin/experimental", "git merge origin/main",
     "# resolve the conflicts, then commit", "git push origin merge-main", "```", "",
     "Then open a pull request from `merge-main` into `experimental` and merge it with a merge commit (not squashed),",
-    "so experimental keeps the commits of main. Close this issue once it is merged."])
+    "so experimental keeps the commits of main. The next sync closes this issue once experimental has main."])
 print(json.dumps({"title": title, "body": body}))
 PY
 code=$(api POST "$API/repos/$GITHUB_REPOSITORY/issues" -H 'Content-Type: application/json' --data-binary @"$BODY.issue")

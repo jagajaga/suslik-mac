@@ -33,7 +33,7 @@ class Stub(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    do_GET = do_POST = _any
+    do_GET = do_POST = do_PATCH = _any
 
     def log_message(self, *a):
         pass
@@ -107,7 +107,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("has main", r.stdout)
         self.assertEqual(self.tip("experimental"), before)
-        self.assertEqual(Stub.seen, [])
+        self.assertEqual([m for m, _, _ in Stub.seen if m != "GET"], [], "no open conflict issue: nothing to close")
 
     def test_a_clean_merge_is_pushed_without_force_and_starts_the_build(self):
         self.branch_experimental()
@@ -150,6 +150,32 @@ class SyncTests(unittest.TestCase):
         self.assertIn("#77 already", r.stderr)
         self.assertEqual(self.posts("/repos/o/r/issues"), [])
         self.assertEqual(self.tip("experimental"), before)
+
+    def test_once_main_merges_again_the_open_conflict_issue_is_closed(self):
+        open_issue = (200, [{"number": 77, "title": "experimental: main does not merge cleanly"},
+                            {"number": 78, "title": "something else"}])
+        closed = (200, {"number": 77, "state": "closed"})
+        self.branch_experimental()
+        self.commit("x.txt", "feature\n", "feat: experimental only", branch="experimental")
+        self.commit("b.txt", "main\n", "fix: on main", branch="main")
+        for case in ("clean merge", "merged by hand already"):
+            Stub.seen = []
+            Stub.routes.update({"GET /repos/o/r/issues?state=open&per_page=100&page=1": open_issue,
+                                "POST /repos/o/r/issues/77/comments": (201, {}),
+                                "PATCH /repos/o/r/issues/77": closed})
+            r = self.sync()
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn("closed issue #77", r.stdout, case)
+            self.assertEqual([p for m, p, _ in Stub.seen if m == "PATCH"], ["/repos/o/r/issues/77"], case)
+            patch = next(json.loads(b) for m, p, b in Stub.seen if m == "PATCH")
+            self.assertEqual(patch["state"], "closed")
+            self.assertTrue(self.posts("/issues/77/comments")[0]["body"], case)
+            self.assertNotIn("/repos/o/r/issues/78", " ".join(p for _, p, _ in Stub.seen), "another issue was touched")
+        # A failure to close is said, and the sync still succeeds: experimental is right either way.
+        Stub.routes["PATCH /repos/o/r/issues/77"] = (403, {"message": "no"})
+        r = self.sync()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("closing issue #77 failed (HTTP 403)", r.stderr)
 
     def test_a_push_merges_only_once_main_has_waited_long_enough(self):
         # A push to main sets SYNC_MIN_LAG_HOURS: its own fresh commit waits for a later push, run or the schedule.

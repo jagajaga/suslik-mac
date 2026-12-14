@@ -80,7 +80,10 @@ import Testing
     await s.refresh()
     #expect(s.chats.map(\.id) == shown, "a failed refresh never empties the list")
     #expect(s.chatsFreshness.state == .offline)
-    if case .offline(let since)? = s.chatsFreshness.indicator { #expect(Date().timeIntervalSince(since) < 60) }
+    // Its age is the kept list's, from when that was kept: exactly the kept file's time, not the time of the failed
+    // refresh (a clock bound passed that too, and failed on a busy Mac).
+    let keptAt = try JSONDecoder().decode(StoreSnapshot.self, from: Data(contentsOf: url)).savedAt
+    if case .offline(let since)? = s.chatsFreshness.indicator { #expect(since == keptAt, "offline since \(since), kept at \(keptAt)") }
     else { Issue.record("expected the offline indicator, got \(String(describing: s.chatsFreshness.indicator))") }
     #expect(s.lastError == nil)
   }

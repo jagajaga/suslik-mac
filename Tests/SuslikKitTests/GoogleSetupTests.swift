@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import SuslikKit
 
@@ -205,11 +206,18 @@ import Testing
   /// A wait for work that never ends ends at its deadline, with the server's "did not answer in time". The work takes
   /// an hour, so ending at all is the proof; the time it took is only checked against that hour (2 s was red on a busy
   /// Mac, run 48755210005, though the deadline had worked).
+  /// The deadline ends a wait, by stopping the work (here an hour's sleep), and says so. Checked by what happened,
+  /// not by the clock: the work saw itself cancelled before withDeadline returned (a busy Mac took over 2 s to run
+  /// it, and a clock bound loose enough for that proves little).
   @Test(.timeLimit(.minutes(2))) func everyWaitEnds() async throws {
-    let clock = ContinuousClock()
-    let started = clock.now
-    await #expect(throws: GatewayError.self) { try await withDeadline(0.2) { try await Task.sleep(for: .seconds(3600)); return 1 } }
-    #expect(clock.now - started < .seconds(60), "ended at its deadline, not with the work")
+    let stopped = Mutex(false)
+    await #expect(throws: GatewayError.self) {
+      try await withDeadline(0.2) {
+        do { try await Task.sleep(for: .seconds(3600)) } catch { stopped.withLock { $0 = true }; throw error }
+        return 1
+      }
+    }
+    #expect(stopped.withLock { $0 }, "ended at its deadline by stopping the work, not with the work")
     #expect(try await withDeadline(1) { 7 } == 7)
   }
 
