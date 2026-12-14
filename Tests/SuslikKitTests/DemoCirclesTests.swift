@@ -48,7 +48,7 @@ private func vector(_ name: String) throws -> Value {
     let m = await circlesModel()
     let d = try #require(m.digest)
     #expect(m.waitingCards.count == m.openCards.count)
-    #expect(m.waitingCards.count == 5)
+    #expect(m.waitingCards.count == 6)
     #expect(d["counts"]?["ready"]?.int == Int64(m.readyCards.count))
     let counted = ["ready", "no_draft", "held"].compactMap { d["counts"]?[$0]?.int }.reduce(0, +)
     #expect(counted == Int64(m.waitingCards.count))
@@ -62,7 +62,7 @@ private func vector(_ name: String) throws -> Value {
     await m.deny([sofa.ask])
     await m.loadAsks()
     let after = try #require(m.digest)
-    #expect(m.waitingCards.count == 4 && m.openCards.count == 4)
+    #expect(m.waitingCards.count == 5 && m.openCards.count == 5)
     #expect(after["counts"]?["no_draft"]?.int == noDraft - 1)
     #expect(["ready", "no_draft", "held"].compactMap { after["counts"]?[$0]?.int }.reduce(0, +) == Int64(m.waitingCards.count))
   }
@@ -73,7 +73,7 @@ private func vector(_ name: String) throws -> Value {
     let raw = try #require(m.digest?["summary"])
     #expect(raw["line"] == nil && raw["sent"]?.int == 1 && raw["sealed"]?.array?.count == 2)
     let s = try #require(m.autoSummary)
-    #expect(s.unread == 0 && s.sent.map(\.person) == ["pe_MARCOAAA"] && s.fellBack.map(\.reason) == ["unconfirmed"])
+    #expect(s.unread == 0 && s.sent.map(\.person) == ["pe_MARCOAAA"] && s.fellBack.map(\.reason) == ["unconfirmed", "no_approval"])
     #expect(DemoCircles.rendered.values.contains(s.sent[0].body))
   }
 
@@ -82,7 +82,7 @@ private func vector(_ name: String) throws -> Value {
   @Test func theBadgeAndTheAsksLineCountTheSame() async throws {
     let m = await circlesModel()
     let t = m.asksTally
-    #expect(m.asksBadge == t.waiting && t.waiting == 5)
+    #expect(m.asksBadge == t.waiting && t.waiting == 6)
     #expect(m.asksBadge == m.waitingCards.count)
     #expect(t.noDraft > 0 && t.noDraft <= t.waiting)
     #expect(m.asksRowLine == DemoCircles.word("line.asks", n: m.asksBadge) + " · " + DemoCircles.word("lines.no_draft", n: t.noDraft))

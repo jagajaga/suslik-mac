@@ -543,6 +543,16 @@ public final class CirclesModel {
   }
 
   /// Lifts a probe hold on the ask's person.
+  /// "Lift suspension" on a suspended asker's card: `asker.suspend` {asker, on: false} on the askers chain, one change
+  /// envelope; the answers desk-core held for it go again.
+  public func liftSuspension(_ c: AskCard) async {
+    let leaf = Envelope.changeLeaf(chain: "askers", op: "asker.suspend", obj: c.asker, baseVersion: ledger.version("askers", c.asker),
+                                   body: ["asker": .text(c.asker), "on": false])
+    await signedWrite(op: "asker.suspend", leaves: [leaf], path: "api/v1/circles/changes", target: c.asker, reason: word("liftSuspension"))
+    await loadState()
+    await loadAsks()
+  }
+
   public func releaseHold(_ c: AskCard) async {
     let obj = "hold:\(c.person)"
     let leaf = Envelope.changeLeaf(chain: "changes", op: "hold.lift", obj: obj, baseVersion: ledger.version("changes", obj), body: ["person": .text(c.person)])

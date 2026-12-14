@@ -230,6 +230,8 @@ public struct AskCard: Identifiable, Sendable {
       guard let f = p.from, let t = p.to else { return false }
       return !parseRanges.contains { $0.0 <= f && t <= $0.1 }
     }) { code = "no_draft" }
+    // a suspended asker's card is held before anything else (§8.4), from the askers chain verified here
+    if check == .ok, ctx.ledger.askerSuspended(asker) { code = "suspended" }
     if check == .ok { code = Self.held(code, by: o["ready_reason"]?.string) }
     readyCode = code
     ready = code == "ready" && state == "open"

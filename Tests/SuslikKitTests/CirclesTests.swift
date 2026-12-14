@@ -57,7 +57,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let m = await circlesModel()
     #expect(m.available == true)
     #expect(m.ledger.failure == nil)
-    #expect(m.cards.count == 5)
+    #expect(m.cards.count == 6)
     #expect(m.cards.filter { !$0.verified }.isEmpty, "\(m.cards.map(\.check))")
     #expect(m.personName("pe_DANAAAAA") == "Dana Whitfield")
     #expect(m.circleName("tc_WORKAAAA") == "Work")
@@ -81,6 +81,75 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let line = m.readyLine(sam)
     #expect(line == m.local("ready.no_approval", ["person": "Sam Okafor"]) && line.contains("Sam Okafor"))
     #expect(line != m.local("reason.other", ["person": "Sam Okafor"]))
+  }
+
+  /// A suspended asker's card is held under its own line, worked out here from the verified askers chain; "Lift
+  /// suspension" signs asker.suspend {asker, on: false} to the changes route, and the fold reads it lifted.
+  @Test func aSuspendedAskersCardIsHeldAndTheLiftIsSigned() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let noor = try #require(m.cards.first { $0.person == "pe_NOORAAAA" })
+    #expect(noor.verified && noor.deviceConfirmed && m.ledger.askerSuspended(noor.asker))
+    #expect(noor.readyCode == "suspended" && !noor.ready)
+    #expect(m.readyLine(noor) == m.local("ready.suspended", ["person": "Noor Haddad"]) && m.readyLine(noor) != m.local("reason.other", ["person": "Noor Haddad"]))
+    await m.liftSuspension(noor)
+    let s = try Envelope.Signed(wire: try #require(server.body("api/v1/circles/changes")))
+    #expect(s.leaves.count == 1)
+    let leaf = try #require(s.leaves.first?.leaf)
+    #expect(leaf["chain"]?.string == "askers" && leaf["op"]?.string == "asker.suspend" && leaf["obj"]?.string == noor.asker)
+    #expect(leaf["body"] == ["asker": .text(noor.asker), "on": false])
+    #expect(!m.ledger.askerSuspended(noor.asker))
+  }
+
+  /// The app works a suspension out itself: one signed on the chain holds a card desk-core has not re-read yet.
+  @Test func aSuspensionOnTheChainHoldsACardTheServerHasNotHeld() async throws {
+    let m = await circlesModel()
+    let sam = try #require(m.cards.first { $0.person == "pe_SAMOAAAA" })
+    #expect(sam.readyCode == "no_approval")
+    let l = Envelope.changeLeaf(chain: "askers", op: "asker.suspend", obj: sam.asker, baseVersion: m.ledger.version("askers", sam.asker),
+                                body: ["asker": .text(sam.asker), "on": true])
+    _ = await m.signedWrite(op: "asker.suspend", leaves: [l], path: "api/v1/circles/changes", target: sam.asker, reason: "test")
+    await m.loadState()
+    await m.loadAsks()
+    let held = try #require(m.cards.first { $0.person == "pe_SAMOAAAA" })
+    #expect(held.readyCode == "suspended" && !held.ready)
+  }
+
+  /// The askers chain's fold, step by step, is the one every reader has (frontdesk/vectors/askers-fold.json).
+  @Test func theAskersFoldIsEveryReadersFold() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let v = try Value.parse(json: Data(contentsOf: root.appendingPathComponent("Tests/CirclesCoreTests/Vectors/askers-fold.json")))
+    let genesis = Bytes.b64u(try Bytes.unhex(try #require(v["genesis_hex"]?.string)))
+    let steps = try #require(v["steps"]?.array)
+    #expect(steps.count >= 30)
+    var recs: [Value] = []
+    let name: [CirclesLedger.DeviceState: String] = [.pending: "pending", .nonceSent: "nonce_sent", .confirmed: "confirmed", .revoked: "revoked"]
+    for (i, step) in steps.enumerated() {
+      recs.append(.text(Bytes.b64u(try Bytes.unhex(try #require(step["record_hex"]?.string)))))
+      var l = CirclesLedger()
+      l.take(["genesis": .text(genesis), "from": ["askers": 1], "records": ["askers": .array(recs)]], pinned: nil)
+      #expect(l.failure == nil, "step \(i): \(l.failure ?? "")")
+      var have: [String: Value] = [:]
+      for (id, a) in l.askerFold {
+        have[id] = ["person": a.person.map(Value.text) ?? .null, "revoked": .bool(a.revoked), "suspended": .bool(a.suspended),
+                    "creds": .object(a.creds.mapValues { .text(name[$0]!) })]
+      }
+      #expect(Value.object(have) == step["askers"], "step \(i) (\(step["op"]?.string ?? "")): \(step["what"]?.string ?? "")")
+    }
+  }
+
+  /// Today's automatic answers: the ones that came back to him sit under their own counted label, after the sent ones.
+  @Test func theFellBackAnswersHaveTheirOwnLabel() async throws {
+    let m = await circlesModel()
+    let s = try #require(m.autoSummary)
+    #expect(s.fellBack.map(\.person) == ["pe_PRIYAAAA", "pe_SAMOAAAA"])
+    #expect(m.fellBackLabel(s) == DemoCircles.word("summary.fell_back", n: 2) && !m.fellBackLabel(s).isEmpty)
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    let label = try #require(src.range(of: "Text(model.fellBackLabel(s))"))
+    let lines = try #require(src.range(of: "ForEach(Array(s.fellBack.enumerated())"))
+    let sent = try #require(src.range(of: "ForEach(Array(s.sent.enumerated())"))
+    #expect(sent.upperBound < label.lowerBound && label.upperBound < lines.lowerBound, "the label sits between the sent and the fell-back lines")
   }
 
   /// desk-core's reasons, in its order (§8.4): its holds before anything, no_approval only over what the app found
@@ -269,10 +338,10 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     await m.loadAskers()
     await m.reinviteAll()
     let s = try Envelope.Signed(wire: try #require(server.body("api/v1/askers/reinvite-all")))
-    #expect(s.leaves.count == 4)
-    #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA", "pe_SAMOAAAA"])
+    #expect(s.leaves.count == 5)
+    #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA", "pe_SAMOAAAA", "pe_NOORAAAA"])
     #expect(s.leaves.allSatisfy { $0.leaf["obj"]?.string == $0.leaf["body"]?["asker"]?.string })
-    #expect(m.invites.count == 4)
+    #expect(m.invites.count == 5)
     // the token is in the link and nowhere in what was sent
     let sent = String(decoding: try #require(server.bodyData("api/v1/askers/reinvite-all")), as: UTF8.self)
     for link in m.invites.values {

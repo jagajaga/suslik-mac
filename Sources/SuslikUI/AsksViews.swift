@@ -157,6 +157,10 @@ struct DigestCard: View {
               Text("\(who) · \(model.local.intent(x.intent)): \(x.body)").font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            // the ones that came back to him, under a label of their own (not run on from the sent ones)
+            if !s.fellBack.isEmpty {
+              Text(model.fellBackLabel(s)).font(.callout.weight(.medium)).padding(.top, 4)
+            }
             ForEach(Array(s.fellBack.enumerated()), id: \.offset) { _, x in
               let who = model.personName(x.person)
               Text("\(who): \(model.local.reason(x.reason, person: who))").font(.callout).foregroundStyle(SecretsBadge.quietText)
@@ -433,6 +437,7 @@ struct AskCardView: View {
         if model.canApprove, card.readyCode == "hold" || card.parts.contains(where: { $0.reason == "hold" }) {
           Button(model.word("releaseHold")) { Task { await model.releaseHold(card) } }
         }
+        if model.canApprove, card.readyCode == "suspended" { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
         Button(model.word("later")) {}
       } label: {
         Label(model.word("more"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)

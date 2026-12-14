@@ -47,7 +47,8 @@ struct DemoCircles: Sendable {
     genesis = try! DCBOR.encode(g)
     // the owner's records, signed by the demo device
     people = [("pe_DANAAAAA", "Dana Whitfield", "as_DANAAAAA", true), ("pe_MARCOAAA", "Marco Rossi", "as_MARCOAAA", true),
-              ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false), ("pe_SAMOAAAA", "Sam Okafor", "as_SAMOAAAA", true)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
+              ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false), ("pe_SAMOAAAA", "Sam Okafor", "as_SAMOAAAA", true),
+              ("pe_NOORAAAA", "Noor Haddad", "as_NOORAAAA", true)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
     var leaves: [Value] = [change("release", "owner.name", "owner.name", ["name": "Alex", "lang": "en"])]
     let deviceName = row("Alex's MacBook Air")
     leaves.append(change("changes", "approver.name", "approver:\(device.keyID)", ["key": .text(device.keyID), "name_sha": .text(deviceName)]))
@@ -61,7 +62,7 @@ struct DemoCircles: Sendable {
     leaves.append(change("release", "policy.set", "policy:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "contours": [],
                                                                           "intents": ["availability": "free_busy_day", "meeting_request": "free_busy_day"],
                                                                           "trip_lead_days": 3, "quotes_auto": false]))
-    leaves.append(change("release", "circle.members", "members:tc_CLOSEAAA", ["circle": "tc_CLOSEAAA", "people": ["pe_DANAAAAA", "pe_PRIYAAAA"]]))
+    leaves.append(change("release", "circle.members", "members:tc_CLOSEAAA", ["circle": "tc_CLOSEAAA", "people": ["pe_DANAAAAA", "pe_PRIYAAAA", "pe_NOORAAAA"]]))
     leaves.append(change("release", "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA", "pe_SAMOAAAA"]]))
     for p in people {
       leaves.append(change("changes", "person.name", "person:\(p.id)", ["person": .text(p.id), "name_sha": .text(row(p.name))]))
@@ -69,8 +70,14 @@ struct DemoCircles: Sendable {
                                                                           "token_sha256": .text(Bytes.hex(Bytes.random(32))), "expires_at": 0, "fingerprint": .text(fingerprint)]))
       let h = credHash(p)
       leaves.append(change("askers", "asker.pending", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)]))
-      if p.confirmed { leaves.append(change("askers", "asker.confirm", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)])) }
+      if p.confirmed {
+        leaves.append(change("askers", "asker.nonce", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h), "nonce": .text(Bytes.b64u(Bytes.random(8))),
+                                                                "ts": .int(Int64(now.timeIntervalSince1970 * 1000) - 20 * 86_400_000)]))
+        leaves.append(change("askers", "asker.confirm", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)]))
+      }
     }
+    // Noor is suspended: her answers wait until Alex lifts it
+    leaves.append(change("askers", "asker.suspend", "as_NOORAAAA", ["asker": "as_NOORAAAA", "on": true]))
     append(leaves, signer: device)
     buildCards(now: now)
   }
@@ -178,6 +185,10 @@ struct DemoCircles: Sendable {
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
            body: Self.rendered["availability by day"], preview: Self.rendered["availability by day"], receipt: true, flag: false,
            risk: [], minutesAgo: 10, reason: "no_approval", previous: false),
+      // a suspended asker's ask: held, and no body (PROTOCOL.md §4)
+      Spec(person: 4, text: "Is Alex free for lunch on Friday 15 January?",
+           parts: [("availability", "2027-01-15", "2027-01-15", "segments", false, nil)], body: nil, preview: nil, receipt: true, flag: nil,
+           risk: [], minutesAgo: 5, reason: "suspended", previous: false),
     ]
     cards = specs.enumerated().map { i, s in
       let p = people[s.person]
@@ -440,7 +451,7 @@ struct DemoCircles: Sendable {
     let d = When.ymd(day)
     let runs: [(sent: [Value], fell: [Value])] = [
       ([["ask": "ak_AUTO0001", "person": "pe_MARCOAAA", "intent": "whereabouts", "body": .text(Self.rendered["whereabouts by country"]!)]], []),
-      ([], [["ask": "ak_AUTO0002", "person": "pe_PRIYAAAA", "reason": "unconfirmed"]]),
+      ([], [["ask": "ak_AUTO0002", "person": "pe_PRIYAAAA", "reason": "unconfirmed"], ["ask": "ak_AUTO0003", "person": "pe_SAMOAAAA", "reason": "no_approval"]]),
     ]
     let sealed: [Value] = runs.compactMap { r in
       let part: Value = ["v": 1, "k": "auto_summary", "day": .text(d), "sent": .array(r.sent), "fell_back": .array(r.fell)]
