@@ -524,11 +524,7 @@ struct PhoneMenu: View {
       // whether the server has circles (Asks in the menu, Settings ▸ Circles), and Asks' count
       .task(id: store.session.token) {
         await store.circles.loadState()
-        // the captures' "peers-cards": every card that asks him to act, and the revocation kept (its line at the end)
-        let cards = PhoneLaunch.current.screen == "peers-cards"
-        if cards { await (store.backend as? DemoBackend)?.demoRejoinCards() }
         if store.circles.available == true { await store.circles.loadAsks(); await store.peers.probe() }
-        if cards, store.peers.available == true { await store.peers.keepRevocation(); await store.peers.load() }
       }
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }

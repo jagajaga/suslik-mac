@@ -78,11 +78,29 @@ struct PeersScreen: View {
     }
     // the captures' "<screen>-end": scrolled to its end
     .defaultScrollAnchor(PhoneLaunch.current.scrollEnd ? .bottom : nil)
+    .task { await Self.showEveryCard(store, route) }
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle(PeersPlace.title(route, model))
     .navigationBarTitleDisplayMode(.inline)
     .freshness([model.peersFresh])
     .refreshable { await model.load() }
+  }
+}
+
+extension PeersScreen {
+  @MainActor private static var shownEveryCard = false
+
+  /// The captures' "peers-cards" (feature: peers.rejoin): every card that asks him to act, and the revocation kept,
+  /// its line at the list's end. Once, on the list.
+  @MainActor static func showEveryCard(_ store: Store, _ route: PeersRoute) async {
+    guard PhoneLaunch.current.screen == "peers-cards", route == .home, !shownEveryCard,
+          let demo = store.backend as? DemoBackend else { return }
+    shownEveryCard = true
+    await demo.demoRejoinCards()
+    let model = store.peers
+    if model.available == nil { await model.probe() }
+    if !model.revocationKept { await model.keepRevocation() }
+    await model.load()
   }
 }
 
