@@ -366,7 +366,7 @@ struct PeerCardView: View {
 
   var body: some View {
     let peer = card.peer.flatMap { model.peer($0) }
-    let who = peer.map { PeerWords.name($0, model) } ?? String(localized: "A connected Suslik")
+    let who = peer.map { PeerWords.name($0, model) } ?? String(localized: "A Suslik")
     // the row as Memory's rows draw it, its buttons under its words (52 pt: the row's icon column)
     GraphCard(padding: 0) {
       VStack(alignment: .leading, spacing: 0) {
@@ -386,7 +386,7 @@ struct PeerCardView: View {
       }
     case .rejoin:
       if model.circles.canApprove {
-        Button { Task { await model.acceptRejoin(card) } } label: { Text("Accept").fixedSize() }.buttonStyle(.borderedProminent)
+        Button { Task { await model.acceptRejoin(card) } } label: { Text("Let It Rejoin").fixedSize() }.buttonStyle(.borderedProminent)
           .disabled(model.working)
       }
     case .restored, .quarantined:
@@ -423,9 +423,11 @@ struct PeerCardView: View {
   private func title(_ who: String) -> String {
     switch card.kind {
     case .paired: String(localized: "New connected Suslik")
-    case .rejoin: String(localized: "\(who) was restored and asks to rejoin")
-    case .restored: String(localized: "Your Suslik was restored: rejoin your connected Susliks")
-    case .quarantined: String(localized: "The link with \(who) is paused: rejoin it")
+    // Android's words (#41): its one line, the first sentence here and the second in the detail
+    case .rejoin: String(localized: "\(who) was restored and asks to rejoin.")
+    case .restored: String(localized: "Your server was restored.")
+    case .quarantined: card.peer.flatMap { model.peer($0) } == nil ? String(localized: "A connection is paused.")
+      : String(localized: "The connection with \(who) is paused.")
     case .removed: String(localized: "\(who) is no longer connected")
     case .epochMismatch: String(localized: "\(who) and yours are out of step")
     case .endpointMoved: String(localized: "\(who) moved to a new address")
@@ -438,7 +440,8 @@ struct PeerCardView: View {
     switch card.kind {
     // the host and the time a line each: a phone's width left the "·" at a line's end
     case .paired: return [peer?.host ?? "", at].filter { !$0.isEmpty }.joined(separator: "\n")
-    case .rejoin: return String(localized: "Check with its owner first, by a call or in person, that they restored it. \(at)")
+    case .rejoin: return String(localized: "Check with its owner first.") + "\n" + at
+    case .restored: return String(localized: "Connections are paused until you rejoin.") + "\n" + at
     case .epochMismatch: return String(localized: "Messages between them may wait until they catch up. \(at)")
     default: return at
     }
@@ -685,17 +688,22 @@ struct RevocationSection: View {
   var body: some View {
     MemoryHeading(String(localized: "If your server is taken over"))
     if model.revocationKept {
-      ContourIntro(text: String(localized: "This device keeps a revocation your Suslik signed in advance. If someone takes over your server, send it: every connected Suslik stops trusting yours. After you restore your Suslik, connect again."))
+      // Android's words (#41), with this device's name
+      ContourIntro(text: Self.kept(model.tally.connected))
       if let sent = model.revocationSent {
         MemoryRows([Line(id: "sent")]) { _ in
           MemoryRow(symbol: "paperplane", tint: sent.told == sent.of ? MemoryRow.green : MemoryRow.amber,
-                    title: String(localized: "Your revocation reached \(sent.told) of \(sent.of) connected Susliks."), probe: "revocation sent")
+                    title: String(localized: "Sent to \(sent.told) of \(sent.of) Susliks."), probe: "revocation sent")
         }
       }
       Button(role: .destructive) { sheet = .revoke } label: { Label("Revoke My Suslik…", systemImage: "exclamationmark.octagon") }
         .buttonStyle(.bordered).disabled(model.working)
     } else {
-      ContourIntro(text: String(localized: "Keep a revocation on this device, so you can warn every connected Suslik if someone takes over your server."))
+      #if os(macOS)
+      ContourIntro(text: String(localized: "Your server signs a statement that revokes your Suslik and seals it so only this Mac can open it. If the server is ever taken over, this Mac sends it to your connected Susliks without the server."))
+      #else
+      ContourIntro(text: String(localized: "Your server signs a statement that revokes your Suslik and seals it so only this iPhone can open it. If the server is ever taken over, this iPhone sends it to your connected Susliks without the server."))
+      #endif
       if model.circles.canApprove {
         Button { Task { await model.keepRevocation() } } label: { Label("Keep It on This Device", systemImage: "lock.shield") }
           .buttonStyle(.bordered).disabled(model.working)
@@ -704,6 +712,15 @@ struct RevocationSection: View {
   }
 
   struct Line: Identifiable { let id: String }
+
+  /// "Kept on this Mac. It goes straight to the 3 Susliks this Mac knows. …" (one: "the 1 Suslik … It closes …").
+  static func kept(_ n: Int) -> String {
+    #if os(macOS)
+    String(localized: "Kept on this Mac. It goes straight to the \(n) Susliks this Mac knows. They close every connection with yours, and you pair again from a new Suslik.")
+    #else
+    String(localized: "Kept on this iPhone. It goes straight to the \(n) Susliks this iPhone knows. They close every connection with yours, and you pair again from a new Suslik.")
+    #endif
+  }
 }
 
 // feature: peers.revoke
@@ -716,7 +733,7 @@ struct RevokeSuslikSheet: View {
   var body: some View {
     SecretsSheet(title: String(localized: "Revoke Your Suslik?"), width: 480, action: String(localized: "Revoke"),
                  canAct: sure && !model.working, act: revoke, close: close) {
-      Text("Do this only if someone else has taken over your server. Every connected Suslik is told directly, not through your server, and stops trusting yours. This can't be undone: you restore your Suslik and connect again.")
+      Text("Every connected Suslik closes its connections with yours. This cannot be undone.")
         .fixedSize(horizontal: false, vertical: true)
       Toggle(String(localized: "Someone else has taken over my server"), isOn: $sure)
     }

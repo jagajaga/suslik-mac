@@ -514,7 +514,7 @@ public final class PeersModel {
   public func acceptRejoin(_ card: Card) async {
     guard let g = card.group, let p = card.peer else { return }
     guard await write(op: "peer.add", leaves: [leaf("changes", "peer.add", "add:\(g):\(p)", ["group": .text(g), "peer": .text(p)])],
-                      path: "api/v1/peers/rejoin/accept", reason: String(localized: "Accept")) != nil
+                      path: "api/v1/peers/rejoin/accept", reason: String(localized: "Let it rejoin")) != nil
     else { return }
     await load()
   }
@@ -592,7 +592,7 @@ public final class PeersModel {
       return n
     }
     revocationSent = (told, urls.count)
-    notice = Notice(text: String(localized: "Your revocation reached \(told) of \(urls.count) connected Susliks."), bad: told < urls.count)
+    notice = Notice(text: String(localized: "Sent to \(told) of \(urls.count) Susliks."), bad: told < urls.count)
     return (told, urls.count)
   }
 }

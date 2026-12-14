@@ -174,7 +174,7 @@
     "%@ used this week": {},
     "%@ used today": {},
     "%@ was not found on this Mac.": {},
-    "%@ was restored and asks to rejoin": {},
+    "%@ was restored and asks to rejoin.": {},
     "%@ with dates that look wrong": {},
     "%@ · %@": {},
     "%@ · %@%@": {},
@@ -1942,7 +1942,7 @@
       }
     },
     "A client ID ends with .apps.googleusercontent.com.": {},
-    "A connected Suslik": {},
+    "A connection is paused.": {},
     "A copy is running now.": {},
     "A field does not look right: a User OAuth Token starts with xoxp-, a Client ID looks like 1234567890.1234567890, a Client Secret is 32 characters 0-9 a-f.": {},
     "A field has a character that cannot be used: a quote, $, backslash or a line break.": {},
@@ -2439,7 +2439,7 @@
     "Check and save": {},
     "Check for Updates": {},
     "Check for Updates…": {},
-    "Check with its owner first, by a call or in person, that they restored it. %@": {},
+    "Check with its owner first.": {},
     "Checked": {},
     "Checking": {},
     "Checking Google's sign-in…": {},
@@ -2588,6 +2588,7 @@
     "Connecting…": {},
     "Connections": {},
     "Connections are not available on this server.": {},
+    "Connections are paused until you rejoin.": {},
     "Connections…": {},
     "Connect…": {},
     "Contacts": {},
@@ -2985,7 +2986,6 @@
     },
     "Dismiss %lld…": {},
     "Dismiss (⌫ in the list)": {},
-    "Do this only if someone else has taken over your server. Every connected Suslik is told directly, not through your server, and stops trusting yours. This can't be undone: you restore your Suslik and connect again.": {},
     "Document": {},
     "Documents": {},
     "Does not look right: %@": {},
@@ -3130,6 +3130,7 @@
     },
     "Every change asks for %@, and your server checks that it was signed on this iPhone.": {},
     "Every change asks for Touch ID or your password, and your server checks that it was signed on this Mac.": {},
+    "Every connected Suslik closes its connections with yours. This cannot be undone.": {},
     "Every day": {},
     "Every hour": {},
     "Every minute": {},
@@ -3534,13 +3535,56 @@
     "Keep It on This Device": {},
     "Keep Suslik running": {},
     "Keep Visible": {},
-    "Keep a revocation on this device, so you can warn every connected Suslik if someone takes over your server.": {},
     "Keep as Is": {},
     "Keep the revocation on this device": {},
     "Keep this Mac awake and online while Suslik sets up.": {},
     "Keep this Mac awake and online.": {},
     "Keep this Mac awake while Suslik runs": {},
     "Kept as is": {},
+    "Kept on this Mac. It goes straight to the %lld Susliks this Mac knows. They close every connection with yours, and you pair again from a new Suslik.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Kept on this Mac. It goes straight to the %lld Suslik this Mac knows. It closes every connection with yours, and you pair again from a new Suslik."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Kept on this Mac. It goes straight to the %lld Susliks this Mac knows. They close every connection with yours, and you pair again from a new Suslik."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Kept on this iPhone. It goes straight to the %lld Susliks this iPhone knows. They close every connection with yours, and you pair again from a new Suslik.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Kept on this iPhone. It goes straight to the %lld Suslik this iPhone knows. It closes every connection with yours, and you pair again from a new Suslik."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Kept on this iPhone. It goes straight to the %lld Susliks this iPhone knows. They close every connection with yours, and you pair again from a new Suslik."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Kept on your server; never shown again and never given to the assistant.": {},
     "Key not confirmed": {},
     "Key points": {},
@@ -3684,9 +3728,11 @@
     "Left out at the next update": {},
     "Left out: %@.": {},
     "Legend": {},
+    "Let It Rejoin": {},
     "Let Suslik Name Them": {},
     "Let Suslik archive mail and mark it read": {},
     "Let Suslik create drafts and calendar events": {},
+    "Let it rejoin": {},
     "Light": {},
     "Likely": {},
     "Likely Duplicates": {},
@@ -4884,6 +4930,38 @@
     "Sent By": {},
     "Sent once to your server, never kept on this Mac.": {},
     "Sent once, sealed on your server, never shown again and never given to the assistant.": {},
+    "Sent to %lld of %lld Susliks.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to %1$lld of %#@susliks@."
+          },
+          "substitutions": {
+            "susliks": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg Suslik"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg Susliks"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Sent to your server once; never kept on this device or shown again.": {},
     "Sent with your next message, together with any other comments in this chat.": {},
     "Separate": {},
@@ -5337,6 +5415,7 @@
     "The code you scanned is the same as this Suslik's. Mark it as verified?": {},
     "The command is empty.": {},
     "The connection to the server was lost before the answer came.": {},
+    "The connection with %@ is paused.": {},
     "The copy already in %@ stays there; delete it there if you want it gone.": {},
     "The demo doesn't install updates.": {},
     "The download could not be saved.": {},
@@ -5395,7 +5474,6 @@
     "The last restore test failed, so the backup may not restore.": {},
     "The last sync didn't finish; it tries again tonight": {},
     "The last update didn't install: %@": {},
-    "The link with %@ is paused: rejoin it": {},
     "The live assistant needs your server: it is not in the demo.": {},
     "The meeting could not be saved. The transcript is kept on the server and saved on the next try.": {},
     "The meeting could not be saved. Your server has the transcript and keeps trying to make the meeting.": {},
@@ -5520,7 +5598,6 @@
     "This deletes this Mac's Suslik and everything in it: chats, notes, the graph. Devices signed in to it stop working.": {},
     "This device did not let Suslik listen for the sign-in's answer.": {},
     "This device doesn't keep a revocation.": {},
-    "This device keeps a revocation your Suslik signed in advance. If someone takes over your server, send it: every connected Suslik stops trusting yours. After you restore your Suslik, connect again.": {},
     "This does not look right.": {},
     "This file is no longer on the server": {},
     "This iPhone": {},
@@ -5992,7 +6069,6 @@
     "Your Devices": {},
     "Your Own": {},
     "Your People": {},
-    "Your Suslik was restored: rejoin your connected Susliks": {},
     "Your Telegram account has a cloud password. Enter it here to finish signing in.": {},
     "Your Telegram and WhatsApp chats, in Suslik's memory. Signing in is all it takes: the import starts by itself, and the inbox tells you when it is done.": {},
     "Your Voice": {},
@@ -6029,7 +6105,6 @@
     "Your question goes to their Suslik at the next delivery time. Their answer appears in Asks ▸ Asked by Me.": {},
     "Your questions to other people's Susliks, and their answers.": {},
     "Your reply opens a chat about this with Суслик.": {},
-    "Your revocation reached %lld of %lld connected Susliks.": {},
     "Your server can't be reached right now. This is what it said last time.": {},
     "Your server can't change its update channel yet. It may need an update.": {},
     "Your server checks for new releases of itself once a day. It hasn't checked yet.": {},
@@ -6046,9 +6121,11 @@
     "Your server is restarting or busy. Try again in a minute.": {},
     "Your server ran into a problem. Try again; if it keeps happening, send diagnostics.": {},
     "Your server refused this. Try again.": {},
+    "Your server signs a statement that revokes your Suslik and seals it so only this Mac can open it. If the server is ever taken over, this Mac sends it to your connected Susliks without the server.": {},
     "Your server took the change but does not show it yet. Look again in a minute.": {},
     "Your server took the pause but does not show it yet. Look again in a minute.": {},
     "Your server took too long to answer. Try again.": {},
+    "Your server was restored.": {},
     "Your server's revocation doesn't open on this device. Nothing was kept.": {},
     "Your server's updater isn't answering right now. Try again in a minute.": {},
     "Your worlds and who links them": {},
