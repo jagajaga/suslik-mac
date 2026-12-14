@@ -154,10 +154,12 @@ private func vector(_ name: String) throws -> Value {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
       + String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    for call in ["CirclesModel.inviteLine(inv, word: model.word, locale: model.wordsLocale)", "CirclesModel.deviceTitle(d, word: model.word, locale: model.wordsLocale)",
-                 "/ 1000), locale: model.wordsLocale))"] {
+    for call in ["CirclesModel.inviteLine(inv, word: model.word, locale: model.wordsLocale)", "CirclesModel.deviceTitle(d, word: model.word, locale: model.wordsLocale)"] {
       #expect(views.contains(call), "\(call)")
     }
+    // every date the asks and circles screens write is in the owner's words' language
+    let unlocalized = views.split(separator: "\n").filter { $0.contains("When.") && !$0.contains("locale: model.wordsLocale") && !$0.contains("locale: locale") }
+    #expect(unlocalized.isEmpty, "\(unlocalized)")
   }
 
   /// Re-invite reads desk-core's asker.reinvite: a placeholder in the owner's language until fd-core sends it, and

@@ -110,7 +110,7 @@ struct CirclesBanners: View {
 
   private var rotationDate: String {
     guard let r = model.ledger.state?.rotations.first(where: { !$0.cancelled && !$0.settled }) else { return "" }
-    return When.ahead(Date(timeIntervalSince1970: Double(r.effectiveMs) / 1000))   // a moment to come
+    return When.ahead(Date(timeIntervalSince1970: Double(r.effectiveMs) / 1000), locale: model.wordsLocale)   // a moment to come
   }
 }
 
@@ -302,7 +302,7 @@ struct AskCardView: View {
         Text(person).font(.headline).contrastProbe("card person")
         if let c = model.circleName(card.circle) { Text(c).font(.callout).foregroundStyle(SecretsBadge.quietText) }
         Spacer(minLength: 8)
-        Text(When.moment(Date(timeIntervalSince1970: Double(card.receivedAt) / 1000))).font(.callout).foregroundStyle(SecretsBadge.quietText)
+        Text(When.moment(Date(timeIntervalSince1970: Double(card.receivedAt) / 1000), locale: model.wordsLocale)).font(.callout).foregroundStyle(SecretsBadge.quietText)
           .lineLimit(1).fixedSize()
       }
       if card.verified && !card.deviceConfirmed {
@@ -333,7 +333,7 @@ struct AskCardView: View {
     }
     // an unconfirmed device is already said under their name
     ForEach(Array(card.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
-      if let line = w.risk(r.code, Self.riskArgs(r, person: person), n: r.dates.count) {
+      if let line = w.risk(r.code, Self.riskArgs(r, person: person, locale: model.wordsLocale), n: r.dates.count) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: r.blocking ? "exclamationmark.octagon" : "info.circle") }
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
       }
@@ -355,7 +355,7 @@ struct AskCardView: View {
   @ViewBuilder private var readyLine: some View {
     if let d = card.decided, let raw = d["line"]?.string {
       // desk-core sends decided.<state> as written ("Will send at {time}"); the time is its slot_at, here
-      let line = raw.replacingOccurrences(of: "{time}", with: d["slot_at"]?.int.map { When.time(Date(timeIntervalSince1970: Double($0) / 1000)) } ?? "")
+      let line = raw.replacingOccurrences(of: "{time}", with: d["slot_at"]?.int.map { When.time(Date(timeIntervalSince1970: Double($0) / 1000), locale: model.wordsLocale) } ?? "")
       HStack(alignment: .firstTextBaseline) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "paperplane") }.font(.callout).foregroundStyle(MemoryRow.green)
         if d["state"]?.string != "undone" { addToCalendar }
@@ -394,11 +394,11 @@ struct AskCardView: View {
   }
 
   /// A risk line's words: its days as the answers write theirs ("Tue 12 Jan", the year left out: they are this ask's days).
-  static func riskArgs(_ r: AskCard.Risk, person: String) -> [String: String] {
+  static func riskArgs(_ r: AskCard.Risk, person: String, locale: Locale = .autoupdatingCurrent) -> [String: String] {
     let days = r.dates.compactMap(Self.day)
     var cal = Calendar(identifier: .gregorian)
     cal.timeZone = .autoupdatingCurrent   // as day(_:) reads them
-    func f(_ d: Date) -> String { When.weekdayDay(d, calendar: cal) }
+    func f(_ d: Date) -> String { When.weekdayDay(d, calendar: cal, locale: locale) }
     return ["person": person, "from": days.first.map(f) ?? "", "to": days.last.map(f) ?? ""]
   }
 
@@ -471,7 +471,7 @@ struct SendReadySheet: View {
             }
             Text(c.body ?? "").fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("ready body")
             ForEach(Array(c.risks.enumerated()), id: \.offset) { _, r in
-              if let line = model.local.risk(r.code, AskCardView.riskArgs(r, person: model.personName(c.person)), n: r.dates.count) {
+              if let line = model.local.risk(r.code, AskCardView.riskArgs(r, person: model.personName(c.person), locale: model.wordsLocale), n: r.dates.count) {
                 Text(line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
               }
             }

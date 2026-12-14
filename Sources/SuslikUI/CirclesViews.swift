@@ -603,7 +603,7 @@ struct CirclePersonPage: View {
       MemoryHeading(model.word("history"))
       MemoryRows(history.indices.map { CirclesPlace.Line(id: String($0)) }) { l in
         let h = history[Int(l.id)!]
-        MemoryRow(symbol: "text.bubble", tint: MemoryRow.grey, title: h.text, detail: When.dayAndTime(Date(timeIntervalSince1970: Double(h.at) / 1000)),
+        MemoryRow(symbol: "text.bubble", tint: MemoryRow.grey, title: h.text, detail: When.dayAndTime(Date(timeIntervalSince1970: Double(h.at) / 1000), locale: model.wordsLocale),
                   probe: "history row")
       }
     }
