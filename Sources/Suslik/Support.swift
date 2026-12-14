@@ -1122,6 +1122,12 @@ enum Screenshots {
     // One of his own modules that leaks processes (module doctor): its resources in the warning colour, its history and
     // the fix the assistant asks for.
     await sheet("form-module-care", MoreConnectorSheet(id: "example", model: await loaded(), close: {}))
+    // Every service as an extension (feature: connect.extensions): Slack signed in (another account can be added), Oura,
+    // Fireflies' key, and a row the server shows before it moves (read-only: its state's word and the server's text).
+    await sheet("ext-slack", ExtensionSheet(id: "slack", model: await loaded(), close: {}))
+    await sheet("ext-oura", ExtensionSheet(id: "oura", model: await loaded(), close: {}))
+    await sheet("ext-fireflies", ExtensionSheet(id: "fireflies", model: await loaded(), close: {}))
+    await sheet("ext-shown", ExtensionSheet(id: "demo-calendar-copy", model: await loaded(), close: {}))
     // The last list kept, the server away: polling gives up after three looks and says so (fast, for the picture).
     let away = ConnectionsModel(backend: DemoUnreachable(), fast: 0.2, slow: 0.2, seed: (await loaded()).list)
     await away.poll()

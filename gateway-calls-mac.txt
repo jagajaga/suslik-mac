@@ -2,6 +2,7 @@
 # service behind the gateway's proxy is /api/v1/meetings/<its path>). scripts/check-features.sh checks it against the
 # registry: each is a gateway route; none belongs only to features missing here; every feature done here calls one.
 # Add the route when the app starts calling it, remove it when it stops. The comment says where.
+POST /api/v1/addons/chat                                      # Sources/SuslikKit/ConnectAddons.swift:301 <- Sources/SuslikUI/ConnectionsAddons.swift (AddonCreateRow) <- Sources/Suslik/SettingsView.swift
 POST /api/v1/auth/login                                       # Sources/SuslikKit/Gateway.swift:417 <- Sources/Suslik/SuslikApp.swift:210
 POST /api/v1/auth/logout                                      # Sources/SuslikKit/GatewayAccount.swift:4 <- Sources/Suslik/SuslikApp.swift:246, Sources/Suslik/SuslikApp.swift:285
 GET /api/v1/background                                        # Sources/SuslikKit/Gateway.swift:496 <- Store.swift:532 (Store.catchUp)

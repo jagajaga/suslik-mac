@@ -203,8 +203,8 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 184 | 0 | 0 | 4 |
-| iPhone | 169 | 3 | 0 | 16 |
+| Mac | 185 | 0 | 0 | 4 |
+| iPhone | 170 | 3 | 0 | 16 |
 
 **Mac: no gaps.** Every feature another app has is here, or is app-specific.
 

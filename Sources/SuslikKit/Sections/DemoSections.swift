@@ -903,6 +903,7 @@ extension DemoBackend {
     if ["api/v1/contours", "api/v1/statements"].contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
       return try await contoursData(method, path, query: query, body: body)
     }
+    if method == "POST", path == AddonChat.path { return try await addonChat() }
     let data = try await sections.handle(method, path, query: query, body: body, demo: self)
     return path == "api/v1/graphs/health" ? await healthWithCatalog(data) : data
   }

@@ -10,16 +10,20 @@ import SuslikKit
 /// Built from the shared pieces only, like the rest of Connections (ConnectionsGuardTests): its rows are the shared row
 /// (ConnectorRowLayout), its sheets the connector's (MoreConnectorSheet) and the approval sheet (ConnectorApprovalSheet).
 
-/// "Your Add-ons": his add-ons, then the ones proposed and waiting for him.
+/// "Your Add-ons": his add-ons, then the ones proposed and waiting for him, then "Add Your Add-on".
 struct AddonsSection: View {
   let model: ConnectionsModel
   let more: MoreConnections
   @State private var sheet: MoreSheet?
+  @Environment(\.openChat) private var openChat
 
   var body: some View {
     Section {
-      ForEach(more.addons) { c in AddonRow(connector: c, model: model, open: { sheet = .connector(c.id) }) }
-      ForEach(more.addonProposals) { p in ConnectorProposalRow(proposal: p, model: model, open: { sheet = .proposal(p.id) }) }
+      if more.hasAddons {
+        ForEach(more.addons) { c in AddonRow(connector: c, model: model, open: { sheet = .connector(c.id) }) }
+        ForEach(more.addonProposals) { p in ConnectorProposalRow(proposal: p, model: model, open: { sheet = .proposal(p.id) }) }
+      }
+      if let openChat { AddonCreateRow(model: model, openChat: openChat) }
     } header: {
       Text("Your Add-ons")
     } footer: {
@@ -28,6 +32,43 @@ struct AddonsSection: View {
     }
     .sheet(item: $sheet) { s in MoreSheetContent(sheet: s, model: model) { sheet = nil } }
     .id(ConnectionsSettings.addonsAnchor)
+  }
+}
+
+// feature: addons.create_chat
+/// "Add Your Add-on": the server makes a new chat in which Suslik greets him and asks what the add-on should do
+/// (SuslikKit AddonChat); it opens as any chat does. The greeting is the server's. A refusal is said in plain words
+/// under the row; the button waits for the answer, so a second click makes no second chat.
+struct AddonCreateRow: View {
+  let model: ConnectionsModel
+  let openChat: (Int64) -> Void
+  @State private var working = false
+  @State private var problem: String?
+
+  var body: some View {
+    ConnectorRowLayout(symbol: "plus.bubble", title: String(localized: "A New Add-on"), probe: "addon create") {
+      if working {
+        ProgressView().controlSize(.small)
+      } else {
+        Button("Add Your Add-on…") { create() }
+      }
+    } below: {
+      Text("Describe what you want in a new chat, and Suslik makes it: a new connection or a new function.")
+        .font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("addon create blurb")
+      if let problem {
+        Text(PlainText.flow(problem)).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+          .textSelection(.enabled).contrastProbe("addon create problem")
+      }
+    }
+  }
+
+  private func create() {
+    working = true; problem = nil
+    Task {
+      defer { working = false }
+      do { openChat(try await model.backend.createAddonChat()) }
+      catch { problem = PlainReason.of(error) }
+    }
   }
 }
 
