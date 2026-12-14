@@ -41,10 +41,10 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(!marco.verified)
     let newcomer = try #require(m.peers.first { $0.person == nil })
     #expect(m.personName(newcomer) == nil)
-    #expect(m.cards.map(\.kind) == [.paired, .endpointMoved])
+    #expect(m.cards.map(\.kind) == [.paired])
     #expect(m.cards.first?.peer == newcomer.fp)
     #expect(m.peers(of: "pe_DANAAAAA").map(\.fp) == [dana.fp])
-    // Marco's to compare, the newcomer's to name and compare; the moved notice is only dismissed
+    // Marco's to compare, the newcomer's to name and compare
     #expect(m.waitingForYou == 2)
   }
 
@@ -323,6 +323,17 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(m.invite == nil)
     #expect(!(await m.remove(dana.fp, block: false)))
     #expect(m.circles.queue.isEmpty)
+  }
+
+  /// Every card can be put away, "New connected Suslik" too: the server forgets it, and so does the list.
+  @Test func anyCardCanBeDismissed() async throws {
+    let server = CirclesServer()
+    let m = await peersModel(server)
+    let card = try #require(m.cards.first { $0.kind == .paired })
+    await m.dismiss(card)
+    #expect(m.cards.isEmpty && m.notice == nil)
+    await m.load()
+    #expect(m.cards.isEmpty)
   }
 
   @Test func a404MeansNoEntry() async {

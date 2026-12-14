@@ -69,8 +69,8 @@ struct DemoPeers: Sendable {
     cards = [
       ["id": .text("paired-\(newcomer.fp)"), "kind": "paired", "group": .text(Bytes.b64u(newcomer.group)),
        "peer": .text(newcomer.fp), "at": .int(ms / 1000 - 600), "data": ["peer": .text(newcomer.fp)]],
-      ["id": .text("moved-\(peers[0].fp)"), "kind": "endpoint.moved", "group": .text(Bytes.b64u(peers[0].group)),
-       "peer": .text(peers[0].fp), "at": .int(ms / 1000 - 2 * 86_400), "data": [:]],
+      // no "endpoint.moved": the server does not make address moves yet (the app still draws the card), as Android's
+      // demo leaves it out
     ]
     outgoing = [
       ["id": "oa_DEMO1", "peer": .text(peers[0].fp), "person": "pe_DANAAAAA", "sent_at": .int(ms - 26 * 3_600_000),

@@ -370,31 +370,37 @@ struct PeerCardView: View {
     GraphCard(padding: 0) {
       VStack(alignment: .leading, spacing: 0) {
         MemoryRow(symbol: symbol, tint: tint, title: title(who), detail: detail(peer), probe: "peer card")
-        HStack {
-          switch card.kind {
-          case .paired:
-            if let fp = card.peer, model.circles.canApprove {
-              Button { sheet = .bind(fp) } label: { Text("Choose Who It Belongs To").fixedSize() }.buttonStyle(.borderedProminent)
-            }
-          case .rejoin:
-            if model.circles.canApprove {
-              Button { Task { await model.acceptRejoin(card) } } label: { Text("Accept").fixedSize() }.buttonStyle(.borderedProminent)
-                .disabled(model.working)
-            }
-          case .restored, .quarantined:
-            if model.circles.canApprove, !model.groupsToRejoin(card).isEmpty {
-              Button { Task { await model.rejoin(groups: model.groupsToRejoin(card)) } } label: { Text("Rejoin").fixedSize() }
-                .buttonStyle(.borderedProminent).disabled(model.working)
-            }
-          default: EmptyView()
-          }
-          if card.kind != .paired {
-            Button { Task { await model.dismiss(card) } } label: { Text("Dismiss").fixedSize() }.buttonStyle(.bordered)
-          }
+        // side by side where they fit (the Mac, a wide phone), else one under the other
+        ViewThatFits(in: .horizontal) {
+          HStack { actions }
+          VStack(alignment: .leading, spacing: 8) { actions }
         }
         .padding(.leading, 52).padding(.trailing, 12).padding(.bottom, 12)
       }
     }
+  }
+
+  @ViewBuilder private var actions: some View {
+    switch card.kind {
+    case .paired:
+      if let fp = card.peer, model.circles.canApprove {
+        Button { sheet = .bind(fp) } label: { Text("Choose Who It Belongs To").fixedSize() }.buttonStyle(.borderedProminent)
+      }
+    case .rejoin:
+      if model.circles.canApprove {
+        Button { Task { await model.acceptRejoin(card) } } label: { Text("Accept").fixedSize() }.buttonStyle(.borderedProminent)
+          .disabled(model.working)
+      }
+    case .restored, .quarantined:
+      if model.circles.canApprove, !model.groupsToRejoin(card).isEmpty {
+        Button { Task { await model.rejoin(groups: model.groupsToRejoin(card)) } } label: { Text("Rejoin").fixedSize() }
+          .buttonStyle(.borderedProminent).disabled(model.working)
+      }
+    default: EmptyView()
+    }
+    // every card can be put away, a new Suslik's too (its owner may name it later from its page)
+    Button { Task { await model.dismiss(card) } } label: { Text("Dismiss").fixedSize() }.buttonStyle(.bordered)
+      .disabled(model.working)
   }
 
   private var symbol: String {
