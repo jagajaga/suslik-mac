@@ -26,6 +26,7 @@ POST /api/v1/asks/:id/undo                            # Sources/SuslikKit/Circle
 POST /api/v1/asks/decisions                           # Sources/SuslikKit/Circles/CirclesModel.swift sendReady, send, politeNo (SignedQueue); shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 GET /api/v1/asks/digest                               # Sources/SuslikKit/Circles/CirclesModel.swift loadAsks; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 POST /api/v1/asks/dismiss                             # Sources/SuslikKit/Circles/CirclesModel.swift deny; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/asks/outgoing                             # Sources/SuslikKit/Circles/PeersModel.swift loadAsked; shown from iOS/App/CirclesScreens.swift (AskedByMeScreen, AskedByMePlace)
 POST /api/v1/auth/login                              # PhoneApp.swift:109 (Sources/SuslikKit/Gateway.swift:417)
 POST /api/v1/auth/logout                             # PhoneApp.swift:135, PhoneApp.swift:163 (Sources/SuslikKit/GatewayAccount.swift:4)
 GET /api/v1/background                               # PhoneApp.swift:96 store.start -> Store.catchUp -> Store.swift:532 (Sources/SuslikKit/Gateway.swift:496)
@@ -202,6 +203,19 @@ PUT /api/v1/organiser/level                          # SettingsScreen.swift:95 -
 POST /api/v1/organiser/tidy                          # ChatsScreen.swift:179 store.tidyChatsNow
 POST /api/v1/organiser/undo                          # ChatsScreen.swift:70 -> OrganiserEntry (OrganiserViews.swift:32); ChatsScreen.swift:140 -> TidyNowUndoNotice (OrganiserViews.swift:270)
 POST /api/v1/pair                                    # PhoneApp.swift:122 (PairConfirmSheet PhoneApp.swift:242)
+DELETE /api/v1/peers/:fp                              # Sources/SuslikKit/Circles/PeersModel.swift remove; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+GET /api/v1/peers                                     # Sources/SuslikKit/Circles/PeersModel.swift load, probe; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/:fp/asks                           # Sources/SuslikKit/Circles/PeersModel.swift ask; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace), Sources/SuslikUI/PeersViews.swift (PersonPeersSection)
+POST /api/v1/peers/:fp/bind                           # Sources/SuslikKit/Circles/PeersModel.swift bind; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+GET /api/v1/peers/:fp/safety                          # Sources/SuslikKit/Circles/PeersModel.swift loadSafety; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/:fp/verify                         # Sources/SuslikKit/Circles/PeersModel.swift verify; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/accept                             # Sources/SuslikKit/Circles/PeersModel.swift accept; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+GET /api/v1/peers/cards                               # Sources/SuslikKit/Circles/PeersModel.swift load; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/cards/:id/dismiss                  # Sources/SuslikKit/Circles/PeersModel.swift dismiss; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/invites                            # Sources/SuslikKit/Circles/PeersModel.swift makeInvite; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/rejoin                             # Sources/SuslikKit/Circles/PeersModel.swift rejoin; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/rejoin/accept                      # Sources/SuslikKit/Circles/PeersModel.swift acceptRejoin; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
+POST /api/v1/peers/revocation                         # Sources/SuslikKit/Circles/PeersModel.swift keepRevocation; shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)
 GET /api/v1/people/:pid/dossier                      # PeopleScreen.swift:325
 POST /api/v1/people/:pid/dossier/exclude             # PeopleScreen.swift:379
 POST /api/v1/people/:pid/dossier/reject              # PeopleScreen.swift:374
@@ -251,3 +265,4 @@ POST /api/v1/devices/diagnostics                     # PhoneApp.swift open/activ
 GET /api/v1/settings                                 # SettingsScreen.swift (Chats) -> TelegramMirrorSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
 PATCH /api/v1/settings                               # SettingsScreen.swift (Chats) -> TelegramMirrorSection switch (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
 POST asker:/v1/narrow                                 # Sources/SuslikKit/Circles/CirclesDirect.swift post <- CirclesModel.swift signedWrite (narrowings, heads.min); shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST federation:/notice                               # Sources/SuslikKit/Circles/PeersModel.swift revokeMySuslik (PeerNotice.post, to each connected Suslik's endpoint); shown from iOS/App/CirclesScreens.swift (PeersScreen, PeersPlace)

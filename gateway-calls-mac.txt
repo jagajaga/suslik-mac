@@ -26,6 +26,7 @@ POST /api/v1/asks/:id/undo                                    # Sources/SuslikKi
 POST /api/v1/asks/decisions                                   # Sources/SuslikKit/Circles/CirclesModel.swift sendReady, send, politeNo (SignedQueue); shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
 GET /api/v1/asks/digest                                       # Sources/SuslikKit/Circles/CirclesModel.swift loadAsks; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
 POST /api/v1/asks/dismiss                                     # Sources/SuslikKit/Circles/CirclesModel.swift deny; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/asks/outgoing                                     # Sources/SuslikKit/Circles/PeersModel.swift loadAsked; shown from Sources/Suslik/Sections/AsksView.swift (AskedByMePlace)
 POST /api/v1/auth/login                                       # Sources/SuslikKit/Gateway.swift:417 <- Sources/Suslik/SuslikApp.swift:210
 POST /api/v1/auth/logout                                      # Sources/SuslikKit/GatewayAccount.swift:4 <- Sources/Suslik/SuslikApp.swift:246, Sources/Suslik/SuslikApp.swift:285
 GET /api/v1/background                                        # Sources/SuslikKit/Gateway.swift:496 <- Store.swift:532 (Store.catchUp)
@@ -210,6 +211,19 @@ POST /api/v1/pair                                             # Sources/SuslikKi
 POST /api/v1/pair/codes                                       # Sources/SuslikKit/Setup/Pairing.swift:71 <- Sources/SuslikUI/SettingsSections.swift (DevicesSections), Sources/Suslik/Setup/SetupDoneView.swift:33
 GET /api/v1/passkeys                                          # Sources/SuslikKit/GatewayAccount.swift:10 <- Sources/SuslikUI/SettingsSections.swift (PasskeysSection)
 DELETE /api/v1/passkeys/:id                                   # Sources/SuslikKit/GatewayAccount.swift:14 <- Sources/SuslikUI/SettingsSections.swift (PasskeysSection)
+DELETE /api/v1/peers/:fp                                      # Sources/SuslikKit/Circles/PeersModel.swift remove; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+GET /api/v1/peers                                             # Sources/SuslikKit/Circles/PeersModel.swift load, probe; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/:fp/asks                                   # Sources/SuslikKit/Circles/PeersModel.swift ask; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace), Sources/SuslikUI/PeersViews.swift (PersonPeersSection)
+POST /api/v1/peers/:fp/bind                                   # Sources/SuslikKit/Circles/PeersModel.swift bind; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+GET /api/v1/peers/:fp/safety                                  # Sources/SuslikKit/Circles/PeersModel.swift loadSafety; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/:fp/verify                                 # Sources/SuslikKit/Circles/PeersModel.swift verify; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/accept                                     # Sources/SuslikKit/Circles/PeersModel.swift accept; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+GET /api/v1/peers/cards                                       # Sources/SuslikKit/Circles/PeersModel.swift load; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/cards/:id/dismiss                          # Sources/SuslikKit/Circles/PeersModel.swift dismiss; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/invites                                    # Sources/SuslikKit/Circles/PeersModel.swift makeInvite; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/rejoin                                     # Sources/SuslikKit/Circles/PeersModel.swift rejoin; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/rejoin/accept                              # Sources/SuslikKit/Circles/PeersModel.swift acceptRejoin; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
+POST /api/v1/peers/revocation                                 # Sources/SuslikKit/Circles/PeersModel.swift keepRevocation; shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
 GET /api/v1/people/:pid/dossier                               # Sources/SuslikKit/Sections/SectionsBackend.swift:155, Gateway.swift:745 <- Sources/Suslik/Sections/PeopleView.swift:393, :409, Sources/Suslik/InspectorView.swift:117
 POST /api/v1/people/:pid/dossier/exclude                      # Sources/SuslikKit/Sections/SectionsBackend.swift:161 <- Sources/Suslik/Sections/PeopleView.swift:451
 POST /api/v1/people/:pid/dossier/reject                       # Sources/SuslikKit/Sections/SectionsBackend.swift:158 <- Sources/Suslik/Sections/PeopleView.swift:446
@@ -254,3 +268,4 @@ POST /api/v1/uploads                                          # Sources/SuslikKi
 PATCH /api/v1/uploads/:id                                     # Sources/SuslikKit/Gateway.swift:648 <- Store.swift:894
 GET /app/mac/appcast.xml                                      # Sources/SuslikKit/SessionStore.swift:103 (feedURL) <- Sources/Suslik/Updates.swift:203 (Sparkle feed)
 POST asker:/v1/narrow                                         # Sources/SuslikKit/Circles/CirclesDirect.swift post <- CirclesModel.swift signedWrite (narrowings, heads.min); shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST federation:/notice                                       # Sources/SuslikKit/Circles/PeersModel.swift revokeMySuslik (PeerNotice.post, to each connected Suslik's endpoint); shown from Sources/Suslik/Sections/AsksView.swift (PeersSettingsTab, PeersPlace)
