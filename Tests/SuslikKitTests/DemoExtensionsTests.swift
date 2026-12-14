@@ -43,7 +43,8 @@ import Testing
   @Test func theOverviewIsTheServersShapeInEveryState() throws {
     var d = Self.everyKind()
     let catalogue = try #require(Extensions.bundled)
-    #expect(d.items.map(\.base.id) == catalogue.extensions.map(\.id) + DemoExtensions.demos().map(\.id), "the catalogue first, in its order")
+    #expect(d.items.map(\.base.id) == catalogue.extensions.map(\.id) + DemoExtensions.shown().map(\.id) + DemoExtensions.demos().map(\.id),
+            "the catalogue first, in its order, then the rows shown before they move")
     #expect(Set(d.items.map(\.kind)).isSuperset(of: SignIn.Kind.known), "every kind is there")
     // Each kind's sign-in started: every answer on the way is still the server's shape.
     for k in SignIn.Kind.known where k != .keys && k != .needsNothing {
@@ -59,7 +60,7 @@ import Testing
     #expect(ExtensionShape.overviewProblems(d.overview(Self.none)) == [])
     #expect(d.overview(Self.none)["backup"] != nil && d.overview(Self.none)["accounts"] is [Any])
     d.setEveryKind(false)
-    #expect(d.items.map(\.base.id) == catalogue.extensions.map(\.id), "turned off, the demo kinds go again")
+    #expect(d.items.map(\.base.id) == catalogue.extensions.map(\.id) + DemoExtensions.shown().map(\.id), "turned off, the demo kinds go again")
     d.setEveryKind(true)
     #expect(try Self.ext(Self.call(&d, "GET", Self.id(.token))).state == .off, "on again, they start afresh")
   }
@@ -222,10 +223,11 @@ import Testing
     let demo = DemoBackend(wordDelay: 0)
     let c = try await demo.connections()
     let x = try #require(c.extensions)
-    #expect(x.extensions.map(\.id) == Extensions.bundled?.extensions.map(\.id) && !x.isBundled && c.connections.count == 6)
+    #expect(x.extensions.map(\.id) == (Extensions.bundled?.extensions.map(\.id) ?? []) + DemoExtensions.shown().map(\.id) && !x.isBundled && c.connections.count == 6)
     await demo.demoEveryKind(true)
     await demo.demoAllBuilt(true)
-    #expect(try await demo.connections().extensions?.extensions.count == (Extensions.bundled?.extensions.count ?? 0) + DemoExtensions.demos().count)
+    #expect(try await demo.connections().extensions?.extensions.count
+            == (Extensions.bundled?.extensions.count ?? 0) + DemoExtensions.shown().count + DemoExtensions.demos().count)
     let e = try await demo.startExtensionSignIn(Self.id(.oauth2), way: "oauth2")
     #expect(e.login?.state == .openURL)
     #expect(try await demo.extensionSignIn(Self.id(.oauth2)).login != nil)

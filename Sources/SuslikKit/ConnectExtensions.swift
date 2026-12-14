@@ -35,27 +35,44 @@ public enum ExtensionLayout {
   }
 
   /// The sign-in blocks, in the server's order: none draws nothing; keys a block only while a key is missing (its
-  /// "Set the …" buttons); a running sign-in only its own block; any other way a block while the server offers a
-  /// sign-in, or "not available yet" once [notBuilt] (the keys of the ways answered 501) has it.
+  /// "Set the …" buttons); a running sign-in only its own block; any other way a block while a sign-in is offered
+  /// (`offersSignIn`), or "not available yet" once [notBuilt] (the keys of the ways answered 501) has it.
   public static func blocks(_ e: Extension, notBuilt: Set<String>) -> [Block] {
     let running = runningWay(e)
+    let offered = offersSignIn(e)
     var out: [Block] = []
     for w in e.ways {
       switch w.kind {
       case .needsNothing: break
       case .keys: if !e.needs.isEmpty { out.append(Block(way: w, state: .ready)) }
-      case .unknown: if running == nil && e.offers(Extension.Action.signin) { out.append(Block(way: w, state: .unknownKind)) }
+      case .unknown: if running == nil && offered { out.append(Block(way: w, state: .unknownKind)) }
       case .token, .form, .oauth2, .deviceLink, .embeddedWeb:
         if let running {
           if w == running { out.append(Block(way: w, state: .waiting)) }
         } else if notBuilt.contains(key(w)) {
           out.append(Block(way: w, state: .notBuilt))
-        } else if e.offers(Extension.Action.signin) {
+        } else if offered {
           out.append(Block(way: w, state: .ready))
         }
       }
     }
     return out
+  }
+
+  /// A sign-in is offered: the server's action, or it must be signed in again or failed. The server leaves the action
+  /// out once a service with one account has it, and still takes a new sign-in for that account.
+  public static func offersSignIn(_ e: Extension) -> Bool {
+    e.offers(Extension.Action.signin) || e.state == .needsSignin || e.state == .failed
+  }
+
+  /// A sign-in adds another account: it has one and the server offers more. Without the action it signs the same one
+  /// in again.
+  public static func addsAccount(_ e: Extension) -> Bool { !e.accounts.isEmpty && e.offers(Extension.Action.signin) }
+
+  /// The last run of its old connector (`more.connectors`), when the extension lists no runs of its own; nil when none.
+  public static func lastRun(_ more: MoreConnections?, _ e: Extension) -> MoreConnector.Run? {
+    guard runs(e).isEmpty else { return nil }
+    return more?[e.id]?.lastRun
   }
 
   /// The runs the sheet lists (a sign-in run is the sign-in block's).
@@ -66,8 +83,9 @@ public enum ExtensionLayout {
     e.offers(Extension.Action.on) || e.offers(Extension.Action.off) || !e.accounts.isEmpty
   }
 
-  /// The sheet's sections, in their order, each only when the model has it.
-  public static func sections(_ e: Extension, notBuilt: Set<String>) -> [Section] {
+  /// The sheet's sections, in their order, each only when the model has it; memory only once its state is [known] (the
+  /// bundled catalogue always has it off).
+  public static func sections(_ e: Extension, notBuilt: Set<String>, known: Bool = true) -> [Section] {
     Section.allCases.filter { s in
       switch s {
       case .header: true
@@ -75,7 +93,7 @@ public enum ExtensionLayout {
       case .accounts: !e.accounts.isEmpty
       case .stores: !e.stores.isEmpty
       case .runs: !runs(e).isEmpty
-      case .memory: e.memory != nil
+      case .memory: known && e.memory != nil
       case .backup: e.backup != nil
       case .settings: !e.settings.isEmpty
       case .end: hasEnd(e)
@@ -85,20 +103,70 @@ public enum ExtensionLayout {
 
   // MARK: The row
 
-  /// "Needs: Example key, …": the keys still missing, by what they are called (never the variable).
-  public static func needsLine(_ e: Extension) -> String {
-    let labels = e.needs.map { $0.label.isEmpty || $0.label == $0.key ? String(localized: "a key") : $0.label }
-    return labels.isEmpty ? "" : String(localized: "Needs: \(labels.joined(separator: ", "))")
+  /// A read-only row (a service shown before it moves, docs/API.md "Extensions"): no way to sign in and no action, and
+  /// never one of his own (his own may have neither while off). It shows its state's word with the server's whole text,
+  /// by its state alone: `on` says nothing of it, and a sign-in it needs is not a failure.
+  public static func readOnly(_ e: Extension) -> Bool { !e.custom && e.ways.isEmpty && e.actions.isEmpty }
+
+  /// A read-only row's state in a word: while it changes, never which way (the server's text says).
+  public static func readOnlyWord(_ e: Extension) -> String {
+    switch e.state.drawn {
+    case .off: String(localized: "Off")
+    case .connected: String(localized: "Connected")
+    case .needsSignin: String(localized: "Needs sign-in")
+    case .connecting: String(localized: "Changing")
+    case .needsKeys: String(localized: "Needs a key")
+    case .running: String(localized: "Running")
+    case .late: String(localized: "Late")
+    case .failed: String(localized: "Failed")
+    case .unavailable, .unknown: String(localized: "Unavailable")
+    }
   }
 
-  /// The row's one line: a running sign-in's words, the server's sentence, else its state in words; "" while the state
-  /// is not [known] (the bundled catalogue: nothing is said the server has not said).
+  /// What a read-only row says while no answer from the server in this visit of the page confirms its state.
+  public static func unconfirmed(offline: Bool) -> String {
+    offline ? String(localized: "Not confirmed yet. Your server can't be reached.") : String(localized: "Not confirmed yet")
+  }
+
+  /// Signed in (its state says connected or running) but turned off: it does nothing until he turns it on.
+  public static func turnedOff(_ e: Extension) -> Bool { !e.on && (e.state == .connected || e.state == .running) }
+
+  /// What its missing keys say, by their labels (never the variable); needs[] only says which are not set. A key it is
+  /// known to need (`keyNeeded`): "Needs: Fireflies API key" when only one can be meant, else "Needs a key" with a keys
+  /// way. Not known to need one: "" with a keys way (its rows list them). Without a keys way nothing else names the
+  /// keys: "Not set: …", unless one is known to be needed.
+  public static func needsLine(_ e: Extension) -> String {
+    guard !e.needs.isEmpty else { return "" }
+    let w = e.way(.keys)
+    let needed = keyNeeded(e), one = e.needs.count == 1
+    if w != nil && !needed { return "" }
+    if let w, !(one && w.keys.count == 1 && w.keys.contains(e.needs[0].key)) { return String(localized: "Needs a key") }
+    let labels = e.needs.map { $0.label.isEmpty || $0.label == $0.key ? String(localized: "a key") : $0.label }.joined(separator: ", ")
+    return needed && one ? String(localized: "Needs: \(labels)") : String(localized: "Not set: \(labels)")
+  }
+
+  /// A key is known to be needed: its state says so, or it is off, keys are its only way in, it cannot be turned on now,
+  /// and exactly the keys that way declares are missing (none is set).
+  static func keyNeeded(_ e: Extension) -> Bool {
+    if e.state == .needsKeys { return true }
+    guard e.state == .off, let w = e.way(.keys), !w.keys.isEmpty, e.ways.count == 1, !e.offers(Extension.Action.on) else { return false }
+    return Set(e.needs.map(\.key)) == Set(w.keys)
+  }
+
+  /// The row's one line: a running sign-in's words, "Off" once turned off, the server's sentence, else its state in
+  /// words; "" while the state is not [known] (the bundled catalogue: nothing is said the server has not said). A
+  /// read-only row says its state's word, then the server's whole text under it.
   public static func line(_ e: Extension, known: Bool) -> String {
     guard known else { return "" }
+    if readOnly(e) { return e.detail.isEmpty ? readOnlyWord(e) : readOnlyWord(e) + "\n" + e.detail }
     if let l = e.login { return l.detail.isEmpty ? String(localized: "Signing in…") : l.detail }
+    if turnedOff(e) { return String(localized: "Off") }
     if !e.detail.isEmpty { return e.detail }
     switch e.state.drawn {
-    case .off: return !e.needs.isEmpty ? needsLine(e) : e.kind == .needsNothing ? String(localized: "Off") : String(localized: "Not connected")
+    case .off:
+      let keys = needsLine(e)
+      if !keys.isEmpty { return keys }
+      return e.kind == .needsNothing ? String(localized: "Off") : String(localized: "Not connected")
     case .needsKeys: return e.needs.isEmpty ? String(localized: "Needs a key") : needsLine(e)
     case .needsSignin: return String(localized: "Sign in again")
     case .connecting: return String(localized: "Connecting…")
@@ -112,13 +180,18 @@ public enum ExtensionLayout {
 
   // MARK: The sections' words
 
-  /// A sign-in block's title, by its kind; "Or …" after the first (keys are no alternative: they come first).
-  public static func blockTitle(_ w: SignIn.Way, first: Bool) -> String {
+  /// A sign-in block's title, by its kind; "Or …" after the first (keys are no alternative: they come first). When it
+  /// is [signedIn] already (`addsAccount`), a token or form way adds another account.
+  public static func blockTitle(_ w: SignIn.Way, first: Bool, signedIn: Bool = false) -> String {
+    if signedIn && (w.kind == .token || w.kind == .form) {
+      return first ? String(localized: "Add another account") : String(localized: "Or add another account")
+    }
     let t: String = switch w.kind {
     case .oauth2: w.ownerClient ? String(localized: "Set up your own sign-in") : String(localized: "Sign in in the browser")
     case .token: String(localized: "Paste a token")
     case .form: String(localized: "Your details")
-    case .keys: String(localized: "Set these keys first")
+    // The way alone does not say whether a key is still needed, or how many are.
+    case .keys: String(localized: "Set a key")
     case .deviceLink: String(localized: "Link it as a device")
     case .embeddedWeb: String(localized: "Sign in on the service's page")
     case .needsNothing, .unknown: String(localized: "Another way to sign in")
@@ -127,15 +200,17 @@ public enum ExtensionLayout {
     return String(localized: "Or \(t.prefix(1).lowercased() + t.dropFirst())")
   }
 
-  /// A run's name by its role ("Copy", "Sync"); its id without a role this app knows.
+  /// A run's name by its role ("Copy", "Sync"); "Run" without a role (never its id); its id for a role this app does
+  /// not know.
   public static func runTitle(_ r: Extension.Run) -> String {
     switch r.role {
+    case nil: String(localized: "Run")
     case .copy: String(localized: "Copy")
     case .sync: String(localized: "Sync")
     case .import: String(localized: "Import")
     case .memory: String(localized: "Into memory")
     case .check: String(localized: "Check")
-    case .signin, .unknown, nil: r.id
+    case .signin, .unknown: r.id
     }
   }
 

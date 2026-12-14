@@ -274,3 +274,34 @@ public extension ConnectorApproval {
     }
   }
 }
+
+// MARK: - "Add your add-on" (feature: addons.create_chat)
+
+/// "Add your add-on" under Your Add-ons: POST /api/v1/addons/chat makes a new chat in which Suslik greets him and asks
+/// what the add-on should do; the answer is `{chatId}`, and the app opens that chat as it opens any other. The greeting
+/// is the server's: the app never writes it.
+public enum AddonChat {
+  public static let path = "api/v1/addons/chat"
+
+  /// The chat in the answer (`"chatId": "123"` or `123`); nil when the answer names none.
+  public static func chatId(_ data: Data) -> Int64? {
+    guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+    let id: Int64? = switch o["chatId"] {
+    case let s as String: Int64(s.trimmingCharacters(in: .whitespaces))
+    case let n as NSNumber where CFGetTypeID(n) != CFBooleanGetTypeID(): n.int64Value
+    default: nil
+    }
+    return id.flatMap { $0 > 0 ? $0 : nil }
+  }
+}
+
+public extension SectionsBackend {
+  /// Makes the add-on chat; its id. Throws the server's refusal as it came (the screen says it through PlainReason).
+  func createAddonChat() async throws -> Int64 {
+    let data = try await sectionsData("POST", AddonChat.path, query: [], body: JSONBody.data([:]))
+    guard let id = AddonChat.chatId(data) else {
+      throw GatewayError(status: 500, message: String(localized: "The server didn't say which chat it made. Try again."))
+    }
+    return id
+  }
+}
