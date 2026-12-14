@@ -61,8 +61,18 @@ for d in $DEVICES; do
     data="$(xcrun simctl get_app_container "$udid" "$BUNDLE" data)"
     rm -f "$data/Documents/first-content-ms"
     xcrun simctl launch "$udid" "$BUNDLE" -demo -screen chats -appearance light >/dev/null
-    for _ in $(seq 1 100); do [ -s "$data/Documents/first-content-ms" ] && break; sleep 0.1; done
-    echo "$size cold start $i: $(cat "$data/Documents/first-content-ms" 2>/dev/null || echo '?') ms to first content" | tee -a "$summary"
+    # Up to 30 s: a busy Mac (CI's builds beside it) took more than the 10 s this once waited, and printed "?".
+    for _ in $(seq 1 300); do [ -s "$data/Documents/first-content-ms" ] && break; sleep 0.1; done
+    if [ -s "$data/Documents/first-content-ms" ]; then
+      echo "$size cold start $i: $(cat "$data/Documents/first-content-ms") ms to first content" | tee -a "$summary"
+    else
+      running="$(xcrun simctl spawn "$udid" launchctl list 2>/dev/null || true)"
+      case "$running" in
+        *"$BUNDLE"*) why="the app is running but has not drawn the chat list";;
+        *) why="the app is not running: it quit or crashed";;
+      esac
+      echo "$size cold start $i: no first content within 30 s ($why)" | tee -a "$summary"
+    fi
   done
   for look in ${IOS_LOOKS:-light dark}; do
     xcrun simctl ui "$udid" appearance "$look" || true
