@@ -18,7 +18,9 @@ import Testing
 /// The demo's circles routes behind a switch, recording each request and its Idempotency-Key.
 final class CirclesServer: SectionsBackend, @unchecked Sendable {
   struct Asked: Equatable { var method: String; var path: String; var key: String? }
-  let demo = DemoBackend(wordDelay: 0)
+  let demo: DemoBackend
+  /// [lang]: the circles owner's language (desk-core's owner_lang), the device's by default.
+  init(lang: String? = nil) { demo = DemoBackend(wordDelay: 0, circlesLang: lang) }
   private let state = Mutex<(down: Bool, asked: [Asked], body: [String: Data], all: [(String, Data)], tamper: (@Sendable (Data) -> Data)?)>((false, [], [:], [], nil))
 
   var asked: [Asked] { state.withLock { $0.asked } }
@@ -154,6 +156,53 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let lines = try #require(src.range(of: "ForEach(Array(s.fellBack.enumerated())"))
     let sent = try #require(src.range(of: "ForEach(Array(s.sent.enumerated())"))
     #expect(sent.upperBound < label.lowerBound && label.upperBound < lines.lowerBound, "the label sits between the sent and the fell-back lines")
+  }
+
+  /// In a Russian owner's world nothing on the Asks screen is left in English: every line the model gives it (the
+  /// row, the digest and its questions, today's automatic answers, each card's lines and circle, the words its buttons
+  /// read) has no Latin word once his data is taken out: people's names, the asker's own words, the answers going to
+  /// an English asker, and his calendar's account. The allow-list comes from that data, not from a list of words.
+  @Test func aRussianOwnersAsksScreenHasNoEnglishLeftOver() async throws {
+    let server = CirclesServer(lang: "ru")
+    let m = CirclesModel(backend: server, device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "ru"))
+    await m.loadState()
+    await m.loadAsks()
+    #expect(m.cards.count == 6)
+    // his data, as it is: names, the askers' own words, what goes to them, his calendar's account
+    var data: [String] = ["Alex", "family@alex-example.net"]
+    for c in m.cards {
+      data += [m.personName(c.person), c.question]
+      data += [c.body, c.previous?["question"]?.string, c.previous?["body"]?.string].compactMap { $0 }
+    }
+    let summary = try #require(m.autoSummary)
+    data += summary.sent.map(\.body) + summary.sent.map { m.personName($0.person) } + summary.fellBack.map { m.personName($0.person) }
+    // what the screen shows, as the views put it together
+    var shown: [String] = [m.asksRowLine, m.digest?["title"]?.string ?? "", m.digest?["text"]?.string ?? ""]
+    shown += (m.digest?["lines"]?.array ?? []).compactMap { $0["text"]?.string }
+    shown += [m.word("summary.line", n: summary.sentCount), m.fellBackLabel(summary)]
+    shown += summary.sent.map { m.local.intent($0.intent) } + summary.fellBack.map { m.local.reason($0.reason, person: m.personName($0.person)) }
+    for q in m.digestQuestions { shown += [q.text, q.detail ?? ""] + q.answers.map(\.label) }
+    for c in m.cards {
+      let who = m.personName(c.person)
+      shown += [m.readyLine(c), m.circleName(c.circle) ?? "", m.rememberLine(c) ?? "", c.learned?["line"]?.string ?? ""]
+      shown += c.parts.map { "\(m.local.intent($0.intent)): \(m.local.reason($0.reason ?? "other", person: who))" }
+      shown += c.risks.compactMap { m.local.risk($0.code, ["person": who, "from": "", "to": ""], n: $0.dates.count) }
+      if let p = c.preview, p != c.body { shown.append(p) }  // the owner's-language preview, when it is shown
+    }
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    let counted = Set(src.matches(of: /model\.word\("([A-Za-z_.]+)", n:/).map { String($0.1) })
+    let plain = Set(src.matches(of: /model\.word\("([A-Za-z_.]+)"\)/).map { String($0.1) })
+    #expect(plain.count > 20 && !counted.isEmpty, "the screen's words were found")
+    let words = plain.map { m.word($0) } + counted.map { m.word($0, n: 2) }
+    #expect(!words.contains(""), "every word on the screen is in the ru pack")
+    shown += words
+    shown += Set(src.matches(of: /\bw\("([a-z_.]+)"/).map { String($0.1) }).map { m.local($0) }
+    let names = data.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+    let english = shown.filter { line in names.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }.contains(/[A-Za-z]{2,}/) }
+    #expect(english.isEmpty, "left in English: \(english)")
+    #expect(shown.contains { $0.contains("Работа") }, "his circles are named in his language")
+    #expect(!m.digestQuestions.isEmpty && m.digestQuestions.allSatisfy { !$0.text.contains(/[A-Za-z]{2,}/) }, "the day signer asks in his language")
   }
 
   /// desk-core's reasons, in its order (§8.4): its holds before anything, no_approval only over what the app found

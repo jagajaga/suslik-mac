@@ -29,7 +29,19 @@ struct DemoCircles: Sendable {
   static let auditSeed = ApproverDevice.demoAuditSeed
   static let host = "ask.alex-example.net"
 
-  init() { build(now: Date()) }
+  /// The owner's language (desk-core's owner_lang): desk-core's words, his circle names and the day signer's questions
+  /// are in it. The device's by default, as the app-local words are; a test may make a demo in another.
+  let lang: String
+
+  init(lang: String = DemoCircles.deviceLang) {
+    self.lang = lang
+    build(now: Date())
+  }
+
+  /// His circles' names: owner-written (spec §6.2), so in his language, never a starter default.
+  var circleNames: [String: String] {
+    lang == "ru" ? ["tc_CLOSEAAA": "Близкие друзья", "tc_WORKAAAA": "Работа"] : ["tc_CLOSEAAA": "Close friends", "tc_WORKAAAA": "Work"]
+  }
 
   // MARK: building the demo's state
 
@@ -51,10 +63,10 @@ struct DemoCircles: Sendable {
     people = [("pe_DANAAAAA", "Dana Whitfield", "as_DANAAAAA", true), ("pe_MARCOAAA", "Marco Rossi", "as_MARCOAAA", true),
               ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false), ("pe_SAMOAAAA", "Sam Okafor", "as_SAMOAAAA", true),
               ("pe_NOORAAAA", "Noor Haddad", "as_NOORAAAA", true)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
-    var leaves: [Value] = [change("release", "owner.name", "owner.name", ["name": "Alex", "lang": "en"])]
+    var leaves: [Value] = [change("release", "owner.name", "owner.name", ["name": "Alex", "lang": .text(lang)])]
     let deviceName = row("Alex's MacBook Air")
     leaves.append(change("changes", "approver.name", "approver:\(device.keyID)", ["key": .text(device.keyID), "name_sha": .text(deviceName)]))
-    for (id, name, urgent) in [("tc_CLOSEAAA", "Close friends", true), ("tc_WORKAAAA", "Work", false)] {
+    for (id, name, urgent) in [("tc_CLOSEAAA", circleNames["tc_CLOSEAAA"]!, true), ("tc_WORKAAAA", circleNames["tc_WORKAAAA"]!, false)] {
       let row = row(name)
       leaves.append(change("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row), "urgent": .bool(urgent)]))
     }
@@ -237,8 +249,8 @@ struct DemoCircles: Sendable {
                                  "body": .text(Self.rendered[s.person == 0 ? "whereabouts, no trips" : "whereabouts by country"]!),
                                  "at": .int(ms - 9 * 86_400_000)] : .null,
         "receipt": receipt, "learned": i == 0 ? ["prefill": true, "ticked": true, "from": ["ak_EARLIERAAAAAAAAA"], "suggest_widen": .null,
-                                                 "line": .text(Self.word("learned.line", n: 3, ["person": p.name]))] : .null,
-        "names": ["person": .text(p.name), "circle": .text([1, 3].contains(s.person) ? "Work" : "Close friends")], "decided": .null,
+                                                 "line": .text(say("learned.line", n: 3, ["person": p.name]))] : .null,
+        "names": ["person": .text(p.name), "circle": .text(circleNames[[1, 3].contains(s.person) ? "tc_WORKAAAA" : "tc_CLOSEAAA"]!)], "decided": .null,
         "refusal": ["text": "Alex can't answer this one.", "preview": "Alex can't answer this one."],
         "partial": .null,
       ]
@@ -252,7 +264,7 @@ struct DemoCircles: Sendable {
     let p = path.split(separator: "/").map(String.init)
     switch (method, path) {
     case ("GET", "api/v1/circles/state"):
-      return out(Self.page("state", ["genesis": "done", "host_path": "terminal", "fingerprint": .text(fingerprint), "short_fingerprint": .text(Genesis.shortFingerprint(fingerprint)),
+      return out(page("state", ["genesis": "done", "host_path": "terminal", "fingerprint": .text(fingerprint), "short_fingerprint": .text(Genesis.shortFingerprint(fingerprint)),
                   "asker_host": .text(Self.host), "can_invite": true, "invite_refused": .null, "approver": "approver"]))
     case ("GET", "api/v1/logs"):
       var from: [String: Value] = [:], recs: [String: Value] = [:]
@@ -274,9 +286,9 @@ struct DemoCircles: Sendable {
         guard let state = decided[ask] else { return c }
         // desk-core sends decided.<state> as it is ("Will send at {time}"); the app fills the time from slot_at
         return c.setting("decided", ["state": .text(state), "slot_at": .int(Int64(day.timeIntervalSince1970 * 1000) + 1_200_000),
-                                     "line": .text(Self.word("decided.\(state)"))])
+                                     "line": .text(say("decided.\(state)"))])
       }
-      return out(Self.page("asks", ["banner": .null, "cards": .array(open), "collapsed": [], "cursor": .null,
+      return out(page("asks", ["banner": .null, "cards": .array(open), "collapsed": [], "cursor": .null,
                                     "updated": .int(Int64(day.timeIntervalSince1970))]))
     case ("GET", "api/v1/asks/digest"):
       // desk-core's digest (core_decide.digest): every count from the open cards, and its lines.<kind> for the non-zero ones
@@ -287,9 +299,9 @@ struct DemoCircles: Sendable {
       let group = { (g: String) in waiting.filter { $0["ready"]?.bool != true && DigestGroups.group($0["ready_reason"]?.string ?? "") == g }.count }
       let counts: [String: Int] = ["ready": ready.count, "no_draft": group("needs_answer"), "review": group("review"), "held": group("held"), "expiring": 0]
       let lines: [Value] = ["expiring", "no_draft", "review", "held"].filter { counts[$0]! > 0 }.map {
-        ["id": .text($0), "text": .text(Self.word("lines.\($0)", n: counts[$0]!))]
+        ["id": .text($0), "text": .text(say("lines.\($0)", n: counts[$0]!))]
       }
-      return out(Self.page("digest", ["at": .int(ms - 3600), "next_at": .int(ms + 6 * 3600), "release_at": .null,
+      return out(page("digest", ["at": .int(ms - 3600), "next_at": .int(ms + 6 * 3600), "release_at": .null,
                                       "ready": .array(ready.map { $0["id"]! }), "counts": .object(counts.mapValues { .int(Int64($0)) }),
                                       "lines": .array(lines), "expiring": [], "questions": .array(questions), "marks": .array(marks), "summary": autoSummary()]))
     case ("POST", "api/v1/asks/decisions"):
@@ -299,13 +311,13 @@ struct DemoCircles: Sendable {
         let ask = l.leaf["ask"]?.string ?? ""
         decided[ask] = "queued"
         results.append(["ask": .text(ask), "state": "queued", "code": .null, "slot_at": .int(Int64(day.timeIntervalSince1970 * 1000) + 1_200_000),
-                        "line": .text(Self.word("result.queued"))])
+                        "line": .text(say("result.queued"))])
       }
       appendSigned(env: s.env, leaves: s.leaves, sig: s.sig)
-      return out(["results": .array(results), "applied": applied, "words": .object(Self.words)])
+      return out(["results": .array(results), "applied": applied, "words": .object(words)])
     case ("POST", "api/v1/asks/dismiss"):
       for a in b["asks"]?.array ?? [] { if let s = a.string { dismissed.insert(s) } }
-      return out(["dismissed": b["asks"] ?? [], "words": .object(Self.words)])
+      return out(["dismissed": b["asks"] ?? [], "words": .object(words)])
     case ("GET", "api/v1/trust-circles"):
       return out(circlesAnswer)
     case ("GET", "api/v1/askers"):
@@ -313,7 +325,7 @@ struct DemoCircles: Sendable {
     case ("GET", "api/v1/circles-settings"):
       return out(settingsAnswer)
     case ("GET", "api/v1/approvers"):
-      return out(Self.page("approvers", ["approvers": [], "rotation": .null, "counters": [:]]))
+      return out(page("approvers", ["approvers": [], "rotation": .null, "counters": [:]]))
     default: break
     }
     if p.count == 5, p[2] == "asks", p[4] == "undo", method == "POST" {
@@ -325,9 +337,9 @@ struct DemoCircles: Sendable {
       if method == "POST" {
         let text = b["text"]?.string ?? ""
         checks[p[3]] = text
-        return out(["state": "checking", "body": .text(text), "body_sha256": .text(try AskCard.textSHA(text)), "words": .object(Self.words)])
+        return out(["state": "checking", "body": .text(text), "body_sha256": .text(try AskCard.textSHA(text)), "words": .object(words)])
       }
-      guard let text = checks[p[3]] else { return out(["state": "none", "words": .object(Self.words)]) }
+      guard let text = checks[p[3]] else { return out(["state": "none", "words": .object(words)]) }
       // as draftcheck.py decides: held when the answer names someone or touches a contour that never goes out; why,
       // sealed to the audit key
       let names = people.map(\.name).filter { text.contains($0) }
@@ -338,18 +350,18 @@ struct DemoCircles: Sendable {
       let v = signed("draft-check", "verdict", ["v": 1, "k": "verdict", "body_sha256": .text(try AskCard.textSHA(text)),
                                                 "class": .text(names.isEmpty && !health ? "proceed" : "held"), "detail": .text(sealed),
                                                 "at": .int(Int64(day.timeIntervalSince1970 * 1000))])
-      return out(["state": "done", "body_sha256": .text(try AskCard.textSHA(text)), "verdict": v, "words": .object(Self.words)])
+      return out(["state": "done", "body_sha256": .text(try AskCard.textSHA(text)), "verdict": v, "words": .object(words)])
     }
     if p.count == 6, p[3] == "people", p[5] == "preview" {
       let c = cards[0]["card"]!["obj"]!.setting("ask", "preview").setting("person", .text(p[4]))
-      return out(Self.page("preview", ["card": signed("desk-core", "card", c), "card_sha256": .text(try Bytes.dhash(c))]))
+      return out(page("preview", ["card": signed("desk-core", "card", c), "card_sha256": .text(try Bytes.dhash(c))]))
     }
     if method != "GET" {
       // every other signed change: appended as it came
       try take(b)
       if path.hasPrefix("api/v1/askers/invites") { return out(["asker": b["leaves"]?.array?.first?["leaf"]?["body"]?["asker"] ?? .null, "host": .text(Self.host),
                                                                "fingerprint": .text(fingerprint), "expires_at": 0, "applied": applied]) }
-      return out(["applied": applied, "words": .object(Self.words)])
+      return out(["applied": applied, "words": .object(words)])
     }
     throw GatewayError(status: 404, message: "Not found")
   }
@@ -385,16 +397,28 @@ struct DemoCircles: Sendable {
     }
   }
 
-  /// One calendar question in the digest, sealed to the audit key, signed by the day signer.
+  /// The day signer's words for its calendar question, from its language pack (jagajaga/suslik frontdesk/lang/en.json
+  /// and ru.json, "digest.*"): it writes them in the owner's language, inside the seal.
+  static let daySignerWords: [String: [String: String]] = [
+    "en": ["digest.calendar": "Is this your calendar? {name}", "digest.calendar_detail": "{account} · {events} upcoming events",
+           "digest.mine": "Mine", "digest.shared": "Shared (family, partner)", "digest.not_mine": "Not mine"],
+    "ru": ["digest.calendar": "Это ваш календарь? {name}", "digest.calendar_detail": "{account} · событий впереди: {events}",
+           "digest.mine": "Мой", "digest.shared": "Общий (семья, партнёр)", "digest.not_mine": "Не мой"],
+  ]
+
+  /// One calendar question in the digest, sealed to the audit key, signed by the day signer (desk_digest
+  /// horizon_questions): the calendar's own name and account, which are his data, and its words in his language.
   var questions: [Value] {
-    let plain: Value = ["v": 1, "kind": "calendar", "text": "Is \"Family\" your calendar? It has 14 events in the next month.",
-                        "detail": "Shared with 2 people.",
-                        "answers": [["id": "mine", "label": "Mine", "change": ["chain": "changes", "op": "calendar.classify", "obj": "calendar:cal_FAMILY",
-                                                                                "body": ["calendar": "cal_FAMILY", "class": "mine"]]],
-                                    ["id": "shared", "label": "Shared", "change": ["chain": "changes", "op": "calendar.classify", "obj": "calendar:cal_FAMILY",
-                                                                                    "body": ["calendar": "cal_FAMILY", "class": "shared"]]],
-                                    ["id": "not_mine", "label": "Not mine", "change": ["chain": "changes", "op": "calendar.classify", "obj": "calendar:cal_FAMILY",
-                                                                                        "body": ["calendar": "cal_FAMILY", "class": "not_mine"]]]]]
+    let t = Self.daySignerWords[lang] ?? Self.daySignerWords["en"]!
+    func fill(_ k: String, _ args: [String: String]) -> String { args.reduce(t[k]!) { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) } }
+    let calendar = lang == "ru" ? "Семья" : "Family"
+    let answers: [Value] = ["mine", "shared", "not_mine"].map { cls in
+      ["id": .text(cls), "label": .text(t["digest.\(cls)"]!), "change": ["chain": "changes", "op": "calendar.classify", "obj": "calendar:cal_FAMILY",
+                                                                         "body": ["calendar": "cal_FAMILY", "class": .text(cls)]]]
+    }
+    let plain: Value = ["v": 1, "kind": "calendar", "text": .text(fill("digest.calendar", ["name": calendar])),
+                        "detail": .text(fill("digest.calendar_detail", ["account": "family@alex-example.net", "events": "14"])),
+                        "answers": .array(answers)]
     guard version("changes", "calendar:cal_FAMILY") == 0,
       let sealed = try? Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "digest", DCBOR.encode(plain)) else { return [] }
     let obj: Value = ["v": 1, "k": "digest", "id": "dq_FAMILY", "kind": "calendar", "seq": 1,
@@ -413,9 +437,9 @@ struct DemoCircles: Sendable {
                                  "auto": .array(["availability", "whereabouts", "plans", "meeting_request", "recommendation"].enumerated().map { i, x in
                                    ["intent": .text(x), "on": false, "allowed": .bool(x != "recommendation"), "unedited_in_row": .int(Int64([23, 7, 4, 0, 0][i])),
                                     "recommended": .bool(i == 0),
-                                    "line": .text(Self.word("auto.line", n: [23, 7, 4, 0, 0][i], ["total": "20"]))]
+                                    "line": .text(say("auto.line", n: [23, 7, 4, 0, 0][i], ["total": "20"]))]
                                  }), "names": [:]]) }
-    return Self.page("circles", [
+    return page("circles", [
             "circles": .array(list),
             "intents": [["id": "availability", "precisions": ["none", "free_busy_day", "free_busy_travel_day", "segments"]],
                         ["id": "whereabouts", "precisions": ["none", "country", "city"]],
@@ -431,32 +455,32 @@ struct DemoCircles: Sendable {
   }
 
   var askersAnswer: Value {
-    Self.page("askers", [
+    page("askers", [
      "host": .text(Self.host), "can_invite": true, "invite_refused": .null,
      "people": .array(people.map { p in
        ["id": .text(p.id), "circle": .null, "registry_id": .null, "names": ["person": .text(p.name)], "widenings": [],
         "invites": [["asker": .text(p.asker), "state": "used", "expires_at": 0, "opened_at": .int(Int64(day.addingTimeInterval(-9 * 86400).timeIntervalSince1970 * 1000)),
-                     "line": .text(Self.word("line.invite.used"))]],
+                     "line": .text(say("line.invite.used"))]],
         "devices": [["asker": .text(p.asker), "cred_sha256": .text(credHash(p)), "cred_pub": .text(Bytes.b64u(p.cred.publicKey.x963Representation)),
                      "state": .text(p.confirmed ? "confirmed" : "pending"), "registered_at": .int(Int64(day.timeIntervalSince1970 * 1000) - 86_400_000 * 3),
-                     "line": .text(Self.word(p.confirmed ? "line.device.confirmed" : "line.device.pending"))]],
+                     "line": .text(say(p.confirmed ? "line.device.confirmed" : "line.device.pending"))]],
         "budgets": .null, "held": false,
         "summary": ["released_days": .int(p.confirmed ? 12 : 0), "released_trips": 0,
-                    "line": .text(Self.word("line.summary", ["days": p.confirmed ? "12" : "0", "trips": "0"]))]]
+                    "line": .text(say("line.summary", ["days": p.confirmed ? "12" : "0", "trips": "0"]))]]
      })])
   }
 
   var settingsAnswer: Value {
-    Self.page("settings", ["owner_name": ["value": "Alex"], "digest": ["times": ["09:00", "19:00"]],
-     "quiet": ["from": "22:00", "to": "08:00"], "delivery": "slots", "send_now_line": .text(Self.word("send_now")), "urgent": ["tc_CLOSEAAA"],
+    page("settings", ["owner_name": ["value": "Alex"], "digest": ["times": ["09:00", "19:00"]],
+     "quiet": ["from": "22:00", "to": "08:00"], "delivery": "slots", "send_now_line": .text(say("send_now")), "urgent": ["tc_CLOSEAAA"],
      "wording": [],
      // desk-core's lines (core_routes settings): a sorted calendar's class, the question for an unsorted one
-     "calendars": [["id": "cal_MAIN", "class": "mine", "line": .text(Self.word("mine"))],
-                   ["id": "cal_FAMILY", "class": .null, "line": .text(Self.word("isThisYourCalendar"))]],
+     "calendars": [["id": "cal_MAIN", "class": "mine", "line": .text(say("mine"))],
+                   ["id": "cal_FAMILY", "class": .null, "line": .text(say("isThisYourCalendar"))]],
      "segments": ["sha": .null], "trips": [],
      "budgets": [:],
-     "asker_host": ["name": .text(Self.host), "can_set": false, "line": .text(Self.word("line.askerHost", ["host": Self.host]))],
-     "auto_explainer": ["title": .text(Self.word("title.auto")), "text": .text(Self.word("auto.explainer"))]])
+     "asker_host": ["name": .text(Self.host), "can_set": false, "line": .text(say("line.askerHost", ["host": Self.host]))],
+     "auto_explainer": ["title": .text(say("title.auto")), "text": .text(say("auto.explainer"))]])
   }
 
   func out(_ v: Value) -> Data { v.jsonData }
@@ -489,13 +513,29 @@ struct DemoCircles: Sendable {
     "whereabouts, no trips": "Alex has no trips to share for Mon 18 Jan–Tue 19 Jan.",
   ]
 
-  /// In the owner's language as desk-core sends them (its owner_lang; here the device's, as the app-local words are),
-  /// English when the file has no such language.
-  static let words: [String: Value] = {
-    guard let all = try? Value.parse(json: Data(DemoCoreWordsData.json.utf8)) else { return [:] }
-    let lang = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
-    return (all[lang] ?? all["en"])?.object ?? [:]
-  }()
+  static let deviceLang = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
+  private static let allWords: Value = (try? Value.parse(json: Data(DemoCoreWordsData.json.utf8))) ?? [:]
+  /// desk-core's words in [lang], English when the file has no such language.
+  static func words(_ lang: String) -> [String: Value] { (allWords[lang] ?? allWords["en"])?.object ?? [:] }
+  /// In the device's language (what a demo made without one speaks).
+  static var words: [String: Value] { words(deviceLang) }
+  /// In this demo owner's language, as desk-core sends them (its owner_lang).
+  var words: [String: Value] { Self.words(lang) }
+
+  /// One of desk-core's words in the owner's language, its placeholders filled.
+  func say(_ k: String, _ args: [String: String] = [:]) -> String {
+    args.reduce(words[k]?.string ?? "") { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
+  }
+  func say(_ k: String, n: Int, _ args: [String: String] = [:]) -> String {
+    args.reduce(Plural.word(words.compactMapValues(\.string), k, n: n)) { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
+  }
+  /// A screen's answer as desk-core's page() makes it: title.<screen>, text.<screen>, empty.<screen> and the words.
+  func page(_ screen: String, _ extra: [String: Value]) -> Value {
+    var out: [String: Value] = ["title": .text(say("title.\(screen)")), "text": .text(say("text.\(screen)")), "words": .object(words)]
+    if words["empty.\(screen)"] != nil { out["empty"] = .text(say("empty.\(screen)")) }
+    for (k, v) in extra { out[k] = v }
+    return .object(out)
+  }
 
   /// One of desk-core's words, its placeholders filled.
   static func word(_ k: String, _ args: [String: String] = [:]) -> String {
@@ -506,13 +546,6 @@ struct DemoCircles: Sendable {
     args.reduce(Plural.word(words.compactMapValues(\.string), k, n: n)) { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
   }
 
-  /// A screen's answer as desk-core's page() makes it: title.<screen>, text.<screen>, empty.<screen> and the words.
-  static func page(_ screen: String, _ extra: [String: Value]) -> Value {
-    var out: [String: Value] = ["title": .text(word("title.\(screen)")), "text": .text(word("text.\(screen)")), "words": .object(words)]
-    if words["empty.\(screen)"] != nil { out["empty"] = .text(word("empty.\(screen)")) }
-    for (k, v) in extra { out[k] = v }
-    return .object(out)
-  }
 }
 
 extension DemoBackend {

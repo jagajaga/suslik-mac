@@ -9,7 +9,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 look="$1"; size="$2"; lang="${3:-en}"; limit="${LOOKS_LIMIT:-420}"
 d="out/screenshots/$look-$size"; [ "$lang" = en ] || d="$d-$lang"; d="$d${LOOKS_CAPTURES:+-$LOOKS_CAPTURES}"
-locale=en_US
+# the locale goes with the language, so a ru run formats its dates and times as a Russian Mac does
+case "$lang" in en) locale=en_US ;; *) locale="${lang}_$(tr a-z A-Z <<<"$lang")" ;; esac
 rm -rf "$d"
 [ -n "${CI:-}" ] && { system_profiler SPDisplaysDataType | grep -E "Resolution|Retina|UI Looks" || true; }
 # In a screen session (scripts/screen-session.sh); on CI on a Retina display of the app's own (CaptureDisplay: the CI
