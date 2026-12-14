@@ -84,7 +84,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   }
 
   /// A suspended asker's card is held under its own line, worked out here from the verified askers chain; "Lift
-  /// suspension" signs asker.suspend {asker, on: false} to the changes route, and the fold reads it lifted.
+  /// suspension" signs asker.suspend {asker, on: false} to the changes route, the fold reads it lifted, and the card
+  /// desk-core drafts again is ready.
   @Test func aSuspendedAskersCardIsHeldAndTheLiftIsSigned() async throws {
     let server = CirclesServer()
     let m = await circlesModel(server)
@@ -99,6 +100,9 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(leaf["chain"]?.string == "askers" && leaf["op"]?.string == "asker.suspend" && leaf["obj"]?.string == noor.asker)
     #expect(leaf["body"] == ["asker": .text(noor.asker), "on": false])
     #expect(!m.ledger.askerSuspended(noor.asker))
+    // desk-core drafts the held card again (§8.4), and here it is ready: nothing stays stuck after a lift
+    let again = try #require(m.cards.first { $0.person == "pe_NOORAAAA" })
+    #expect(again.readyCode == "ready" && again.ready && again.body != nil)
   }
 
   /// The app works a suspension out itself: one signed on the chain holds a card desk-core has not re-read yet.

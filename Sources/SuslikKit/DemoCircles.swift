@@ -22,6 +22,8 @@ struct DemoCircles: Sendable {
   var pending: [String: Value] = [:]
   var checks: [String: String] = [:]
   var day: Date = Date()
+  /// People whose suspension was lifted: desk-core drafts their held cards again (PROTOCOL.md §8.4).
+  var lifted: Set<String> = []
 
   static let deviceScalar = ApproverDevice.demoScalar
   static let auditSeed = ApproverDevice.demoAuditSeed
@@ -185,11 +187,19 @@ struct DemoCircles: Sendable {
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
            body: Self.rendered["availability by day"], preview: Self.rendered["availability by day"], receipt: true, flag: false,
            risk: [], minutesAgo: 10, reason: "no_approval", previous: false),
-      // a suspended asker's ask: held, and no body (PROTOCOL.md §4)
-      Spec(person: 4, text: "Is Alex free for lunch on Friday 15 January?",
-           parts: [("availability", "2027-01-15", "2027-01-15", "segments", false, nil)], body: nil, preview: nil, receipt: true, flag: nil,
-           risk: [], minutesAgo: 5, reason: "suspended", previous: false),
-    ]
+      // a suspended asker's ask: held, and no body (PROTOCOL.md §4); drafted once the suspension is lifted
+      Spec(person: 4, text: "Is Alex free for lunch on Tuesday 12 or Wednesday 13 January?",
+           parts: [("availability", "2027-01-12", "2027-01-13", "segments", true, nil)],
+           body: Self.rendered["segments without times (no whereabouts)"], preview: Self.rendered["segments without times (no whereabouts)"],
+           receipt: true, flag: false, risk: [], minutesAgo: 5, reason: "suspended", previous: false),
+    ].map { s -> Spec in
+      guard s.reason == "suspended" else { return s }
+      var s = s
+      if lifted.contains(people[s.person].id) { s.reason = nil; return s }  // drafted again
+      s.parts = s.parts.map { ($0.0, $0.1, $0.2, $0.3, false, $0.5) }
+      s.body = nil; s.preview = nil; s.flag = nil
+      return s
+    }
     cards = specs.enumerated().map { i, s in
       let p = people[s.person]
       let ask: Value = ["text": .text(s.text), "owner_only": false, "lang": "en", "tz": "Europe/Lisbon"]
@@ -350,6 +360,15 @@ struct DemoCircles: Sendable {
       if let r = try? DCBOR.encode(row), Bytes.hex(Bytes.sha256(r)) == h { content[h] = r }
     }
     appendSigned(env: s.env, leaves: s.leaves, sig: s.sig)
+    // a lifted suspension: that person's held cards are drafted again, as desk-core does
+    let lifts = s.leaves.compactMap { l -> String? in
+      guard l.leaf["op"]?.string == "asker.suspend", l.leaf["body"]?["on"]?.bool == false, let a = l.leaf["body"]?["asker"]?.string else { return nil }
+      return people.first { $0.asker == a }?.id
+    }
+    if !lifts.isEmpty {
+      lifted.formUnion(lifts)
+      buildCards(now: day)
+    }
   }
 
   /// The cards not dismissed: what GET asks lists, and what every count is taken from.
