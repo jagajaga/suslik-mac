@@ -472,8 +472,11 @@ final class Sections {
       return .asks
     // feature: asks.outgoing
     case "asked-by-me": asksPart = .askedByMe; return .asks
-    // An invite opened from a link waits in store.peers.incoming. feature: peers.pair
-    case "connected-susliks": peersBack = []; asksPart = .peers(.home); return .asks
+    // "connected-susliks", "connected-susliks:<fp>": Connected Susliks in the Asks section, or one Suslik's page (the
+    // captures). An invite opened from a link waits in store.peers.incoming. feature: peers.pair
+    case "connected-susliks":
+      if let rest { peersBack = [.home]; asksPart = .peers(.peer(rest)) } else { peersBack = []; asksPart = .peers(.home) }
+      return .asks
     // "demo-upload:<path>": a recording sent as a drop sends it (the demo captures). feature: meetings.upload
     case "demo-upload" where LaunchOptions.current.demo:
       if let rest { uploads.add([URL(fileURLWithPath: rest)]) }

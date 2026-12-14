@@ -44,6 +44,8 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(m.cards.map(\.kind) == [.paired, .endpointMoved])
     #expect(m.cards.first?.peer == newcomer.fp)
     #expect(m.peers(of: "pe_DANAAAAA").map(\.fp) == [dana.fp])
+    // Marco's to compare, the newcomer's to name and compare; the moved notice is only dismissed
+    #expect(m.waitingForYou == 2)
   }
 
   /// One row per Suslik, even when federation lists it once per group.

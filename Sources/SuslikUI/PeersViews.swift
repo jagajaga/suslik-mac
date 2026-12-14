@@ -20,18 +20,21 @@ public struct PeersPlace: View {
   let route: PeersRoute
   var open: (PeersRoute) -> Void
   var back: () -> Void
+  /// Whether the list names itself (Mac): yes in the main window's detail, as Circles does; no in the Settings tab,
+  /// whose window title already says "Connected Susliks".
+  var titled: Bool
   @State private var sheet: PeersSheet?
 
-  public init(model: PeersModel, route: PeersRoute, open: @escaping (PeersRoute) -> Void, back: @escaping () -> Void) {
-    self.model = model; self.route = route; self.open = open; self.back = back
+  public init(model: PeersModel, route: PeersRoute, titled: Bool = true, open: @escaping (PeersRoute) -> Void,
+              back: @escaping () -> Void) {
+    self.model = model; self.route = route; self.titled = titled; self.open = open; self.back = back
   }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: ContoursPlace.spacing) {
       #if os(macOS)
-      // a Suslik's page names it; the list is named by where it opens (the Asks list's row, the Settings tab), as
-      // Circles' is
-      if case .peer = route {
+      // a Suslik's page names it, and so does the list, as Circles' does, except under a window title saying the same
+      if titled || route != .home {
         Text(Self.title(route, model)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).contrastProbe("peers title")
       }
       #endif
@@ -190,7 +193,7 @@ enum PeersSheet: Identifiable {
   }
 
   static func connected(_ p: PeersModel.Peer) -> String {
-    String(localized: "Connected \(When.dateTime(Date(timeIntervalSince1970: Double(p.pairedAt))))")
+    String(localized: "Connected \(When.moment(Date(timeIntervalSince1970: Double(p.pairedAt))))")
   }
 }
 
@@ -269,10 +272,12 @@ struct SafetyNumberCard: View {
       ContourIntro(text: String(localized: "Compare this number with the one their Suslik shows, in person or on a call you trust: scan the code on their screen, or read the digits aloud. If every digit matches, tap Mark as Verified."))
       #endif
       GraphCard {
+        // the digits and their code as one pair in the middle of the card, side by side where they fit
         ViewThatFits(in: .horizontal) {
-          HStack(alignment: .center, spacing: 24) { digits(groups); code(qr) }
-          VStack(alignment: .leading, spacing: 16) { digits(groups); code(qr) }
+          HStack(alignment: .center, spacing: 32) { digits(groups); code(qr) }
+          VStack(alignment: .center, spacing: 16) { digits(groups); code(qr) }
         }
+        .frame(maxWidth: .infinity)
       }
       if peer.verified {
         MemoryRows([peer]) { _ in
@@ -423,7 +428,7 @@ struct PeerCardView: View {
   }
 
   private func detail(_ peer: PeersModel.Peer?) -> String {
-    let at = When.dateTime(Date(timeIntervalSince1970: Double(card.at)))
+    let at = When.moment(Date(timeIntervalSince1970: Double(card.at)))
     switch card.kind {
     case .paired: return [peer?.host ?? "", at].filter { !$0.isEmpty }.joined(separator: " · ")
     case .rejoin: return String(localized: "Check with its owner first, by a call or in person, that they restored it. \(at)")
@@ -457,7 +462,7 @@ struct ConnectSuslikSheet: View {
               Button { Platform.copy(inv.link.absoluteString) } label: { Label("Copy Link", systemImage: "doc.on.doc") }.buttonStyle(.bordered)
               Spacer()
               if inv.expires > 0 {
-                Text("Works until \(When.dateTime(Date(timeIntervalSince1970: Double(inv.expires))))").font(.callout).foregroundStyle(SecretsBadge.quietText)
+                Text("Works until \(When.moment(Date(timeIntervalSince1970: Double(inv.expires))))").font(.callout).foregroundStyle(SecretsBadge.quietText)
               }
             }
           }
@@ -835,14 +840,14 @@ struct AskedRow: View {
   }
 
   private var state: String {
-    let asked = When.dateTime(Date(timeIntervalSince1970: Double(ask.sentAt) / 1000))
+    let asked = When.moment(Date(timeIntervalSince1970: Double(ask.sentAt) / 1000))
     switch ask.state {
     case .queued:
-      if let s = ask.sendAt { return String(localized: "Asked \(asked) · goes out \(When.dateTime(Date(timeIntervalSince1970: Double(s))))") }
+      if let s = ask.sendAt { return String(localized: "Asked \(asked) · goes out \(When.moment(Date(timeIntervalSince1970: Double(s))))") }
       return String(localized: "Asked \(asked) · goes out at the next delivery time")
     case .waiting: return String(localized: "Asked \(asked) · waiting for their answer")
     case .answered:
-      if let a = ask.answeredAt { return String(localized: "Answered \(When.dateTime(Date(timeIntervalSince1970: Double(a) / 1000)))") }
+      if let a = ask.answeredAt { return String(localized: "Answered \(When.moment(Date(timeIntervalSince1970: Double(a) / 1000)))") }
       return String(localized: "Answered")
     case .closed: return String(localized: "Asked \(asked) · closed without an answer")
     case .unknown: return String(localized: "Asked \(asked)")

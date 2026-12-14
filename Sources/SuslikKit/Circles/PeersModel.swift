@@ -52,7 +52,7 @@ public final class PeersModel {
   /// One of federation's cards (`GET /api/v1/peers/cards`).
   public struct Card: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-      /// "A Suslik connected: whose is it?": leads to bind.
+      /// "New connected Suslik": leads to bind (Choose Who It Belongs To).
       case paired
       /// On the hub's side: a restored Suslik asks to rejoin; accept with peer.add after checking with its owner.
       case rejoin
@@ -163,6 +163,12 @@ public final class PeersModel {
   public private(set) var selfFP: String?
   public private(set) var peers: [Peer] = []
   public private(set) var cards: [Card] = []
+  /// How many things here wait for the owner (the Asks list's count): each connected Suslik not yet compared or not
+  /// yet given its person, and each card that asks him to act (rejoin). Notices he only dismisses do not count.
+  public var waitingForYou: Int {
+    peers.filter { !$0.blocked && (!$0.verified || $0.person == nil) }.count
+      + cards.filter { [.rejoin, .restored, .quarantined].contains($0.kind) }.count
+  }
   public private(set) var asked: [OutgoingAsk] = []
   public private(set) var safety: [String: SafetyNumber] = [:]
   public private(set) var invite: Invite?

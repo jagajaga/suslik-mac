@@ -27,7 +27,7 @@ struct AsksList: View {
         // Connected Susliks beside Circles, as in Settings. feature: peers.pair, asks.outgoing
         if sections.store.peers.available == true {
           SectionListRow(title: String(localized: "Connected Susliks"), summary: peersSummary, icon: "point.3.connected.trianglepath.dotted",
-                         count: sections.store.peers.cards.count, probe: "asks list peers")
+                         count: sections.store.peers.waitingForYou, probe: "asks list peers")
             .tag("peers")
           SectionListRow(title: String(localized: "Asked by Me"), summary: askedSummary, icon: "arrow.up.right.circle", probe: "asks list asked")
             .tag("asked")
@@ -42,10 +42,11 @@ struct AsksList: View {
     }
   }
 
-  /// "3 connected", or nothing.
+  /// "3 connected · 2 waiting for you" (the row's count), "3 connected", or nothing.
   private var peersSummary: String {
-    let n = sections.store.peers.peers.filter { !$0.blocked }.count
-    return n > 0 ? String(localized: "\(n) connected") : ""
+    let n = sections.store.peers.peers.filter { !$0.blocked }.count, waiting = sections.store.peers.waitingForYou
+    if n == 0 { return "" }
+    return waiting > 0 ? String(localized: "\(n) connected · \(waiting) waiting for you") : String(localized: "\(n) connected")
   }
 
   /// "2 waiting for an answer", or nothing.
@@ -145,7 +146,8 @@ struct PeersSettingsTab: View {
           Button { route = backStack.popLast() ?? .home } label: { Label(store.circles.word("cancel"), systemImage: "chevron.left").labelStyle(.iconOnly) }
             .buttonStyle(.borderless)
         }
-        PeersPlace(model: store.peers, route: route, open: { backStack.append(route); route = $0 }, back: { route = backStack.popLast() ?? .home })
+        PeersPlace(model: store.peers, route: route, titled: false, open: { backStack.append(route); route = $0 },
+                   back: { route = backStack.popLast() ?? .home })
       }
       .padding(20)
     }

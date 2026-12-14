@@ -493,6 +493,7 @@
       }
     },
     "%lld connected": {},
+    "%lld connected · %lld waiting for you": {},
     "%lld contacts": {
       "localizations": {
         "en": {

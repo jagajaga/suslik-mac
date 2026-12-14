@@ -5,9 +5,9 @@ import SuslikUI
 
 // feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.revoke
 extension Screenshots {
-  /// `--captures peers`: Settings ▸ Connected Susliks at the settings window's width and a wide one (the list before
-  /// and after this Mac keeps the revocation, Dana's verified page, Marco's unverified one), Dana's person page with
-  /// her Suslik, and each sheet in a window of its own, in the run's look. Every name and host is the demo's invented one.
+  /// `--captures peers`, after the main window's pages: Settings ▸ Connected Susliks at the Settings window's size (the
+  /// list before and after this Mac keeps the revocation), and each sheet in a window of its own, in the run's look.
+  /// Every name and host is the demo's invented one.
   static func capturePeers(model: AppModel, into dir: String, look: String, appearance: NSAppearance?) async {
     guard let store = model.store else { log("peers: no store"); return }
     let scheme: ColorScheme = look == "dark" ? .dark : .light
@@ -32,17 +32,12 @@ extension Screenshots {
       }
       sw.orderOut(nil)
     }
-    let sizes = [CGSize(width: 640, height: 720), CGSize(width: 960, height: 900)]
-    await page("71-peers", sizes: sizes, PeersSettingsTab(store: store))
+    // the Settings window's own size (its pages are the main window's, captured there)
+    let sizes = [CGSize(width: 640, height: 720)]
+    await page("71-settings-peers", sizes: sizes, PeersSettingsTab(store: store))
     await peers.keepRevocation()
     log("peers: revocation kept=\(peers.revocationKept)")
-    await page("72-peers-kept", sizes: sizes, PeersSettingsTab(store: store))
-    await page("73-peer-verified", sizes: sizes, PeersSettingsTab(store: store, route: .peer(DemoPeersShown.dana)))
-    await page("74-peer-unverified", sizes: sizes, PeersSettingsTab(store: store, route: .peer(DemoPeersShown.marco)))
-    await page("75-person-their-suslik", sizes: sizes, ScrollView {
-      CirclesPlace(model: store.circles, route: .person("pe_DANAAAAA"), contourName: { _ in nil }, open: { _ in }, back: {})
-        .environment(peers).padding(20)
-    })
+    await page("72-settings-peers-kept", sizes: sizes, PeersSettingsTab(store: store))
     // Each sheet as a sheet looks: no title bar over it.
     for (name, view) in PeersSheetCaptures.all(peers) {
       let win = NSWindow(contentRect: NSRect(x: 220, y: 160, width: 460, height: 300), styleMask: [.titled, .fullSizeContentView],

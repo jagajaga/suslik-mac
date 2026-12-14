@@ -165,15 +165,18 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
-      // `--captures peers` (feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.revoke, asks.outgoing): Asks ▸
-      // Connected Susliks and Asks ▸ Asked by Me in the main window at the run's size and 900x640, Settings ▸ Connected
-      // Susliks (the list, a verified and an unverified Suslik's page) at two sizes, a person's page with their Suslik,
-      // and every sheet.
+      // `--captures peers` (feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.revoke, asks.outgoing): in
+      // the main window at the run's size and 900x640, Asks ▸ Connected Susliks, a verified and an unverified Suslik's
+      // page, Dana's person page with her Suslik, and Asks ▸ Asked by Me; then Settings ▸ Connected Susliks (before and
+      // after this Mac keeps the revocation) and every sheet.
       if LaunchOptions.current.captures == "peers" {
         let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
+        let pages = [("69-asks-connected-susliks", "connected-susliks"), ("73-peer-verified", "connected-susliks:\(DemoPeersShown.dana)"),
+                     ("74-peer-unverified", "connected-susliks:\(DemoPeersShown.marco)"),
+                     ("75-person-their-suslik", "circles:person:pe_DANAAAAA"), ("70-asked-by-me", "asked-by-me")]
         for s in [size, CGSize(width: 900, height: 640)] {
           w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
-          for (name, target) in [("69-asks-connected-susliks", "connected-susliks"), ("70-asked-by-me", "asked-by-me")] {
+          for (name, target) in pages {
             NotificationCenter.default.post(name: .suslikShow, object: target)
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             await capture(to: "\(dir)/\(name)-\(look)-\(Int(s.width))x\(Int(s.height)).png")
