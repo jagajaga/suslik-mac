@@ -88,7 +88,7 @@ struct PhoneRoot: View {
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
     let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil || screen.hasPrefix("peers") ? "settings"
                            : screen == "asked-by-me" ? "asks" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
-                           : screen.hasPrefix("inbox") ? "inbox"
+                           : screen.hasPrefix("inbox") ? "inbox" : screen.hasPrefix("circles") ? "settings"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
@@ -354,6 +354,16 @@ struct PhoneRoot: View {
         await store.contours.load()
         menuPath.append(c.1)
       }
+      // The captures' Asks and Circles (feature: asks.list, circles.edit): "asks", "circles", "circles-circle",
+      // "circles-person", each pushed from the menu.
+      if let screen = PhoneLaunch.current.screen, ["asks", "circles", "circles-circle", "circles-person"].contains(screen) {
+        switch screen {
+        case "asks": break   // the menu opened on Asks
+        case "circles": menuPath.append(CirclesRoute.home)
+        case "circles-circle": menuPath.append(CirclesRoute.home); menuPath.append(CirclesRoute.circle("tc_CLOSEAAA"))
+        default: menuPath.append(CirclesRoute.home); menuPath.append(CirclesRoute.person("pe_DANAAAAA"))
+        }
+      }
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("backups") {
         let state = screen == "backups-key" ? DemoBackupState.keyNotConfirmed : DemoBackupState(rawValue: String(screen.dropFirst("backups-".count))) ?? .working
         await (store.backend as? DemoBackend)?.demoBackups(state)
@@ -557,7 +567,7 @@ struct PhoneMenu: View {
 
   @ViewBuilder private func row(_ p: PhonePlace) -> some View {
     let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge
-      : p == .inbox ? inbox.unread : p == .asks ? store.circles.readyCards.count : 0
+      : p == .inbox ? inbox.unread : p == .asks ? store.circles.waitingCards.count : 0
     HStack {
       Label(p.title, systemImage: p.symbol)
       Spacer()

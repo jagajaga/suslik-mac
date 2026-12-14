@@ -73,7 +73,7 @@ import SuslikUI
       // follow, suslikLinks, chatAbout (N2) and showChat without a click (Discuss in a Chat).
       "Sources/Suslik/Sections/SectionsModel.swift": 4,
       "Sources/Suslik/SidebarView.swift": 1,
-      "Sources/Suslik/Support.swift": 65,  // the screenshot runs (with Contours' screens, --captures contours; Asked by Me, --captures peers)
+      "Sources/Suslik/Support.swift": 66,  // the screenshot runs (with Contours' screens, --captures contours; Circles, --captures circles; Connected Susliks and Asked by Me, --captures peers)
       "Sources/Suslik/SuslikApp.swift": 11,  // the Go menu and Chat About Chats
     ]
     var found: [String: Int] = [:]

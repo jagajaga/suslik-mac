@@ -64,7 +64,7 @@ public struct CirclesPlace: View {
 
   @MainActor public static func title(_ r: CirclesRoute, _ m: CirclesModel) -> String {
     switch r {
-    case .home: m.circlesAnswer?["title"]?.string ?? m.word("circlesSettings")
+    case .home: m.circlesAnswer?["title"]?.string ?? m.word("title.circles")
     case .circle(let id): m.circleName(id) ?? ""
     case .person(let id): m.personName(id)
     }
@@ -86,7 +86,6 @@ public struct CirclesPlace: View {
       }
     }
     let circles = model.ledger.circleIDs
-    MemoryHeading(model.word("circle"))
     if circles.isEmpty { ContourIntro(text: model.circlesAnswer?["empty"]?.string ?? "") } else {
       MemoryRows(circles.map(Line.init), tap: { open(.circle($0.id)) }) { c in
         MemoryRow(symbol: "circle.circle", tint: MemoryRow.blue, title: model.circleName(c.id) ?? "", detail: policyLine(c.id), opens: true,
@@ -106,13 +105,18 @@ public struct CirclesPlace: View {
     }
     if model.canApprove, model.askersAnswer?["can_invite"]?.bool != false {
       HStack {
-        Button { sheet = .invite } label: { Label(model.word("inviteNew"), systemImage: "person.badge.plus") }.buttonStyle(.bordered)
+        Button { sheet = .invite } label: { Label(model.word("inviteNew"), systemImage: "person.badge.plus").frame(maxHeight: .infinity) }
+          .buttonStyle(.bordered)
         // feature: askers.reinvite
         if !people.isEmpty {
-          Button { Task { await model.reinviteAll() } } label: { Label(model.word("reinviteAll"), systemImage: "arrow.triangle.2.circlepath") }
-            .buttonStyle(.bordered)
+          Button { Task { await model.reinviteAll() } } label: {
+            Label(model.word("reinviteAll"), systemImage: "arrow.triangle.2.circlepath").frame(maxHeight: .infinity)
+          }
+          .buttonStyle(.bordered)
         }
       }
+      // one height for both, whatever their symbols' heights
+      .fixedSize(horizontal: false, vertical: true)
     } else if let why = model.askersAnswer?["invite_refused"]?.string {
       ContourIntro(text: why)
     }
@@ -131,13 +135,15 @@ public struct CirclesPlace: View {
 
   @ViewBuilder private var approvers: some View {
     let st = model.ledger.state
-    let keys = (st?.approvers.values.filter { st?.keyValid($0.key) == true } ?? []).sorted { $0.added < $1.added }
+    // the devices first, the recovery code last
+    let keys = (st?.approvers.values.filter { st?.keyValid($0.key) == true } ?? []).sorted { ($0.kind == "recovery" ? 1 : 0, $0.added) < ($1.kind == "recovery" ? 1 : 0, $1.added) }
     MemoryRows(keys.map { Line(id: $0.key) }) { a in
       let ap = st!.approvers[a.id]!
       let mine = a.id == model.device.keyID
       HStack {
         MemoryRow(symbol: ap.kind == "recovery" ? "key" : mine ? "checkmark.shield" : "iphone.and.arrow.forward", tint: ap.kind == "recovery" ? MemoryRow.amber : MemoryRow.green,
-                  title: ap.kind == "recovery" ? model.word("recoveryCode") : model.ledger.approverName(a.id) ?? model.local("card.unverified_name"),
+                  title: ap.kind == "recovery" ? model.word("recoveryCode")
+                    : model.ledger.approverName(a.id) ?? (mine ? ApproverDevice.localName : model.local("card.unverified_name")),
                   detail: nil, probe: "approver row")
         if ap.kind != "recovery", !mine, model.canApprove {
           Button(role: .destructive) { Task { await model.removeApprover(a.id) } } label: { ContourButtonLabel(text: model.word("removeDevice"), symbol: "minus.circle") }
@@ -160,9 +166,11 @@ public struct CirclesPlace: View {
     }
     if model.canApprove {
       HStack {
-        Button { sheet = .addDevice } label: { Label(model.word("addDevice"), systemImage: "plus") }.buttonStyle(.bordered)
-        Button { sheet = .rotateRecovery } label: { Label(model.word("newRecoveryCode"), systemImage: "key") }.buttonStyle(.bordered)
+        Button { sheet = .addDevice } label: { Label(model.word("addDevice"), systemImage: "plus").frame(maxHeight: .infinity) }.buttonStyle(.bordered)
+        Button { sheet = .rotateRecovery } label: { Label(model.word("newRecoveryCode"), systemImage: "key").frame(maxHeight: .infinity) }
+          .buttonStyle(.bordered)
       }
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
 
@@ -209,7 +217,7 @@ public struct CirclesPlace: View {
       Button { sheet = .addTrip } label: { Label(model.word("trips"), systemImage: "plus") }.buttonStyle(.bordered)
     }
     // feature: circles.stop_all
-    // the server's word for it; no button until the server names it
+    // desk-core's word for it ("Stop all release"); no button from a server that does not name it
     if model.canApprove, !model.word("stopAll").isEmpty {
       Button(role: .destructive) { Task { await model.stopAll() } } label: { Label(model.word("stopAll"), systemImage: "hand.raised") }
         .buttonStyle(.bordered)
@@ -243,6 +251,9 @@ struct CircleEditor: View {
   var contourName: (String) -> String?
   var back: () -> Void
   @State private var draft: CircleDraft?
+  /// The circle as the chains had it when the draft was last refreshed: an untouched draft follows the chains (they may
+  /// still be loading when the page opens), an edited one is his until he saves.
+  @State private var base: CircleDraft?
   @State private var confirmDelete = false
 
   var body: some View {
@@ -251,11 +262,11 @@ struct CircleEditor: View {
         CircleFields(model: model, draft: d, contourName: contourName)
         if model.canApprove {
           HStack {
-            Button(role: .destructive) { confirmDelete = true } label: { ContourButtonLabel(text: model.word("deleteCircle"), symbol: "trash") }
+            Button(role: .destructive) { confirmDelete = true } label: { ContourButtonLabel(text: model.word("delete"), symbol: "trash") }
               .buttonStyle(.bordered)
             Spacer(minLength: 0)
             Button { save() } label: { ContourButtonLabel(text: model.word("save"), symbol: "checkmark") }
-              .buttonStyle(.borderedProminent).disabled(draft == CircleDraft(model: model, id: id))
+              .buttonStyle(.borderedProminent).disabled(draft == base)
           }
         }
         AutoSwitches(model: model, id: id)
@@ -263,11 +274,17 @@ struct CircleEditor: View {
         ProgressView()
       }
     }
-    .onAppear { if draft == nil { draft = CircleDraft(model: model, id: id) } }
-    .onChange(of: model.ledger.heads) { _, _ in if draft == nil { draft = CircleDraft(model: model, id: id) } }
-    .confirmationDialog(model.word("deleteCircle"), isPresented: $confirmDelete) {
-      Button(model.word("deleteCircle"), role: .destructive) { Task { await model.deleteCircle(id); back() } }
+    .onAppear { refresh() }
+    .onChange(of: model.ledger.heads) { _, _ in refresh() }
+    .confirmationDialog(model.word("delete"), isPresented: $confirmDelete) {
+      Button(model.word("delete"), role: .destructive) { Task { await model.deleteCircle(id); back() } }
     }
+  }
+
+  private func refresh() {
+    let fresh = CircleDraft(model: model, id: id)
+    if draft == nil || draft == base { draft = fresh }
+    base = fresh
   }
 
   private func save() {
@@ -277,6 +294,7 @@ struct CircleEditor: View {
       await model.saveCircle(id, name: d.name != was.name ? d.name : nil, urgent: d.urgent != was.urgent ? d.urgent : nil,
                              policy: d.policy != was.policy ? d.policy : nil, members: d.members != was.members ? d.members : nil)
       draft = CircleDraft(model: model, id: id)
+      base = draft
     }
   }
 }
@@ -302,9 +320,24 @@ struct CircleFields: View {
   @Binding var draft: CircleDraft
   var contourName: (String) -> String?
 
+  /// How much of an intent the circle may learn, as a menu of its precisions (its title is the caller's).
+  private func intentChoice(_ intent: String) -> some View {
+    let w = model.local
+    let options = (model.circlesAnswer?["intents"]?.array ?? []).first { $0["id"]?.string == intent }?["precisions"]?.array?.compactMap(\.string) ?? ["none"]
+    let value = draft.policy.intents[intent] ?? "none"
+    return Picker(w.intent(intent), selection: Binding(get: { value }, set: { draft.policy.intents[intent] = $0 })) {
+      ForEach(options, id: \.self) { Text(w.precision($0)).tag($0) }
+    }
+    .choiceMenu(w.precision(value))
+  }
+
   var body: some View {
     let w = model.local
-    TextField(model.word("name"), text: $draft.name).textFieldStyle(.roundedBorder)
+    // its name, labelled: the page's title says the same until he changes it
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Text(model.word("name"))
+      TextField(model.word("name"), text: $draft.name).textFieldStyle(.roundedBorder).labelsHidden()
+    }
     Toggle(model.word("urgent"), isOn: $draft.urgent)
     MemoryHeading(model.word("whatTheyCanAsk"))
     // "Start from": a preset fills what they can ask and where from; he changes it from there
@@ -319,13 +352,27 @@ struct CircleFields: View {
       }
       .fixedSize()
     }
-    let intents = model.circlesAnswer?["intents"]?.array ?? []
+    let ids = (model.circlesAnswer?["intents"]?.array ?? []).compactMap { $0["id"]?.string }
+    // each intent's title beside its choice, in one column, where every choice fits whole; each title above its choice
+    // where one would not (a narrow window, a phone)
     GraphCard {
-      VStack(alignment: .leading, spacing: 8) {
-        ForEach(intents.compactMap { $0["id"]?.string }, id: \.self) { intent in
-          let options = intents.first { $0["id"]?.string == intent }?["precisions"]?.array?.compactMap(\.string) ?? ["none"]
-          Picker(w.intent(intent), selection: Binding(get: { draft.policy.intents[intent] ?? "none" }, set: { draft.policy.intents[intent] = $0 })) {
-            ForEach(options, id: \.self) { Text(w.precision($0)).tag($0) }
+      ViewThatFits(in: .horizontal) {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
+          ForEach(ids, id: \.self) { intent in
+            GridRow {
+              Text(w.intent(intent))
+              // one width for every choice: the widest one's
+              intentChoice(intent).frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 12) {
+          ForEach(ids, id: \.self) { intent in
+            VStack(alignment: .leading, spacing: 4) {
+              Text(w.intent(intent))
+              intentChoice(intent)
+            }
           }
         }
       }
@@ -344,11 +391,13 @@ struct CircleFields: View {
       }
     }
     // feature: circles.trips
-    Stepper(value: $draft.policy.tripLeadDays, in: 0...30) {
-      HStack {
-        Text(model.word("tripLeadDays"))
-        Spacer(minLength: 8)
-        Text(draft.policy.tripLeadDays, format: .number).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
+    GraphCard {
+      Stepper(value: $draft.policy.tripLeadDays, in: 0...30) {
+        HStack {
+          Text(model.word("tripLeadDays"))
+          Spacer(minLength: 8)
+          Text(draft.policy.tripLeadDays, format: .number).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
+        }
       }
     }
     MemoryHeading(model.word("members"))
@@ -446,6 +495,7 @@ struct CirclePersonPage: View {
       Text(model.word("noCircle")).tag("")
       ForEach(model.ledger.circleIDs, id: \.self) { Text(model.circleName($0) ?? "").tag($0) }
     }
+    .titledOnPhone(model.word("circle"), choice: circle.flatMap { model.circleName($0) } ?? model.word("noCircle"))
     .disabled(!model.canApprove)
     .task(id: id) { history = await model.history(id) }
     // their policy, in the app's words
@@ -466,13 +516,14 @@ struct CirclePersonPage: View {
         }
       }
     }
-    // "What would they get for…?"
-    MemoryHeading(model.word("previewAsk").replacingOccurrences(of: "{person}", with: name))
-    HStack {
-      TextField(model.word("preview"), text: $question).textFieldStyle(.roundedBorder).onSubmit(runPreview)
-      Button(action: runPreview) { ContourButtonLabel(text: model.word("preview"), symbol: "play") }.buttonStyle(.bordered)
-        .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || !model.canApprove)
+    // "What would they get?": their question in the field, "Try a question", and that nothing is sent under it
+    MemoryHeading(model.word("title.preview"))
+    // the button beside the field where the prompt fits whole, under it where it would not (a phone)
+    ViewThatFits(in: .horizontal) {
+      HStack { previewField(name).frame(minWidth: 320); previewButton }
+      VStack(alignment: .leading, spacing: 8) { previewField(name); previewButton }
     }
+    ContourIntro(text: model.word("text.preview"))
     if let p = preview {
       GraphCard {
         VStack(alignment: .leading, spacing: 6) {
@@ -503,8 +554,20 @@ struct CirclePersonPage: View {
       }
     }
     if model.canApprove {
-      Button { Task { link = await model.invite(id) } } label: { Label(model.word(invites.isEmpty ? "invite" : "sendAgain"), systemImage: "qrcode") }
+      // Revoke here, beside the link it ends, so it is not taken for a device's Revoke further down
+      HStack {
+        Button { Task { link = await model.invite(id) } } label: {
+          Label(model.word(invites.isEmpty ? "invite" : "sendAgain"), systemImage: "qrcode").frame(maxHeight: .infinity)
+        }
         .buttonStyle(.bordered)
+        if let asker = model.ledger.askers(of: id).last, !model.ledger.askerRevoked(asker) {
+          Button(role: .destructive) { Task { await model.revoke(asker: asker) } } label: {
+            Label(model.word("revoke"), systemImage: "person.crop.circle.badge.xmark").frame(maxHeight: .infinity)
+          }
+          .buttonStyle(.bordered)
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
     }
     // their Suslik, when one is connected (circles phase 4)
     PersonPeersSection(person: id)
@@ -512,8 +575,8 @@ struct CirclePersonPage: View {
     let devices = person?["devices"]?.array ?? []
     if !devices.isEmpty {
       MemoryHeading(model.word("devices"))
-      ForEach(devices.compactMap { $0["cred_sha256"]?.string }, id: \.self) { h in
-        device(devices.first { $0["cred_sha256"]?.string == h }!, hash: h)
+      MemoryRows(devices.compactMap { $0["cred_sha256"]?.string }.map(CirclesPlace.Line.init)) { l in
+        device(devices.first { $0["cred_sha256"]?.string == l.id }!, hash: l.id)
       }
     }
     // feature: people.asks_history
@@ -525,10 +588,18 @@ struct CirclePersonPage: View {
                   probe: "history row")
       }
     }
-    if let asker = model.ledger.askers(of: id).last, model.canApprove, !model.ledger.askerRevoked(asker) {
-      Button(role: .destructive) { Task { await model.revoke(asker: asker) } } label: { Label(model.word("revoke"), systemImage: "person.crop.circle.badge.xmark") }
-        .buttonStyle(.bordered)
-    }
+  }
+
+  private func previewField(_ name: String) -> some View {
+    TextField(model.word("previewAsk").replacingOccurrences(of: "{person}", with: name), text: $question,
+              prompt: Text(model.word("previewAsk").replacingOccurrences(of: "{person}", with: name)))
+      .textFieldStyle(.roundedBorder).onSubmit(runPreview)
+  }
+
+  private var previewButton: some View {
+    // prominent: it is the page's one action here, and greyed only until there is a question to try
+    Button(action: runPreview) { ContourButtonLabel(text: model.word("preview"), symbol: "play") }.buttonStyle(.borderedProminent)
+      .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || !model.canApprove)
   }
 
   private func widenLine(_ x: CirclesLedger.Widening, _ name: String) -> String {
@@ -537,14 +608,24 @@ struct CirclePersonPage: View {
     return w("widen.intent", ["person": name, "intent": w.intent(x.intent ?? "other"), "precision": w.precision(x.precision ?? "none"), "was": ""])
   }
 
+  /// One of their devices: its state and when it registered, Revoke beside it, and below it the confirmation (send
+  /// the code, then type the one they read out).
   @ViewBuilder private func device(_ d: Value, hash h: String) -> some View {
     let asker = d["asker"]?.string ?? ""
     let state = model.ledger.devices(asker)[h]
-    GraphCard {
-      VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
         MemoryRow(symbol: state == .confirmed ? "checkmark.seal" : "questionmark.circle", tint: state == .confirmed ? MemoryRow.green : MemoryRow.amber,
                   title: d["line"]?.string ?? "", detail: When.dateTime(Date(timeIntervalSince1970: Double(d["registered_at"]?.int ?? 0) / 1000)), probe: "device row")
-        if model.canApprove, state != .confirmed, state != .revoked, let pub = d["cred_pub"]?.string {
+        if model.canApprove, state != .revoked {
+          Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: {
+            ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle")
+          }
+          .buttonStyle(.borderless).padding(.trailing, 14)
+        }
+      }
+      if model.canApprove, state != .confirmed, state != .revoked, let pub = d["cred_pub"]?.string {
+        Group {
           if state == .nonceSent {
             HStack {
               TextField(model.word("typeCode"), text: Binding(get: { code[h] ?? "" }, set: { code[h] = $0; wrong.remove(h) })).textFieldStyle(.roundedBorder)
@@ -559,10 +640,7 @@ struct CirclePersonPage: View {
               .buttonStyle(.bordered)
           }
         }
-        if model.canApprove, state != .revoked {
-          Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: { ContourButtonLabel(text: model.word("revoke"), symbol: "xmark") }
-            .buttonStyle(.borderless)
-        }
+        .padding(.leading, 54).padding(.bottom, 10)
       }
     }
   }
@@ -588,11 +666,49 @@ struct InviteNewSheet: View {
         Text(model.word("noCircle")).tag("")
         ForEach(model.ledger.circleIDs, id: \.self) { Text(model.circleName($0) ?? "").tag($0) }
       }
+      .titledOnPhone(model.word("circle"), choice: circle.isEmpty ? model.word("noCircle") : model.circleName(circle) ?? "")
     }
     .sheetWidth(460)
   }
 
   private func save() {
     Task { close(await model.newPerson(name: name.trimmingCharacters(in: .whitespaces), circle: circle.isEmpty ? nil : circle)) }
+  }
+}
+
+extension View {
+  /// A picker as its choice alone, its title the caller's. The iPhone's own menu picker wraps a long choice over the next
+  /// row, so there the choice is a Menu's label of our own, as Backups' destination rows.
+  @ViewBuilder func choiceMenu(_ choice: String) -> some View {
+    #if os(iOS)
+    Menu { self } label: {
+      HStack(spacing: 4) {
+        Text(choice).multilineTextAlignment(.leading)
+        Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+      }
+    }
+    #else
+    labelsHidden()
+    #endif
+  }
+
+  /// A picker with its title on the phone too: outside a Form the iPhone's menu picker shows its choice alone ("Nothing",
+  /// but nothing of what), where the Mac's shows its title before it. Beside the title where both fit, under it where not.
+  @ViewBuilder func titledOnPhone(_ title: String, choice: String) -> some View {
+    #if os(iOS)
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Text(title).fixedSize()
+        Spacer(minLength: 8)
+        choiceMenu(choice).fixedSize()
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title)
+        choiceMenu(choice)
+      }
+    }
+    #else
+    self
+    #endif
   }
 }

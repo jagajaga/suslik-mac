@@ -460,6 +460,16 @@ final class Sections {
     case "meetings": return .meetings
     // feature: asks.list
     case "asks": asksPart = .asks; return .asks
+    // "circles", "circles:circle:<id>", "circles:person:<id>": Circles in the Asks section (the captures)
+    case "circles":
+      let p = (rest ?? "").split(separator: ":", maxSplits: 1).map(String.init)
+      circlesBack = []
+      switch p.first {
+      case "circle" where p.count == 2: circlesBack = [.home]; asksPart = .circles(.circle(p[1]))
+      case "person" where p.count == 2: circlesBack = [.home]; asksPart = .circles(.person(p[1]))
+      default: asksPart = .circles(.home)
+      }
+      return .asks
     // feature: asks.outgoing
     case "asked-by-me": asksPart = .askedByMe; return .asks
     // An invite opened from a link waits in store.peers.incoming. feature: peers.pair

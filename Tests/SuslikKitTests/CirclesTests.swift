@@ -75,7 +75,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let server = CirclesServer()
     server.tamper { d in Data(String(decoding: d, as: UTF8.self).replacingOccurrences(of: "evening mostly free", with: "evening free").utf8) }
     let m = await circlesModel(server)
-    let dana = try #require(m.cards.first { $0.question.contains("Friday") })
+    let dana = try #require(m.cards.first { $0.question.contains("Tuesday 12") })
     #expect(dana.check != .ok)
     #expect(!dana.ready)
     #expect(!m.readyCards.contains { $0.ask == dana.ask })

@@ -24,7 +24,7 @@ struct AsksScreen: View {
       AsksPlace(model: model).padding(16)
     }
     .background(Color(uiColor: .systemGroupedBackground))
-    .navigationTitle(model.asksAnswer?["title"]?.string ?? model.word("asks"))
+    .navigationTitle(model.asksAnswer?["title"]?.string ?? model.word("title.asks"))
     .navigationBarTitleDisplayMode(.inline)
     .freshness([model.asksFresh])
     .refreshable { await model.loadAsks() }
@@ -50,6 +50,8 @@ struct CirclesScreen: View {
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle(CirclesPlace.title(route, model))
     .navigationBarTitleDisplayMode(.inline)
+    // the contours' own names, for a circle's "Where answers may come from"
+    .task { await store.contours.loadIfNeeded() }
     .refreshable {
       await model.loadLogs()
       await model.loadCircles()

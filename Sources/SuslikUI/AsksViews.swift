@@ -18,7 +18,7 @@ public struct AsksPlace: View {
   public var body: some View {
     VStack(alignment: .leading, spacing: ContoursPlace.spacing) {
       #if os(macOS)
-      Text(model.asksAnswer?["title"]?.string ?? model.word("asks")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+      Text(model.asksAnswer?["title"]?.string ?? model.word("title.asks")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
         .contrastProbe("asks title")
       #endif
       CirclesBanners(model: model)
@@ -32,8 +32,8 @@ public struct AsksPlace: View {
           ContourIntro(text: model.asksAnswer?["empty"]?.string ?? "")
         }
         ForEach(model.batches, id: \.person) { batch in
+          // a person's asks together; each card names them, as their verified name
           VStack(alignment: .leading, spacing: 10) {
-            MemoryHeading(model.personName(batch.person))
             ForEach(batch.cards) { c in AskCardView(model: model, card: c, open: { sheet = $0 }) }
           }
         }
@@ -285,11 +285,11 @@ struct AskCardView: View {
   @ViewBuilder private var content: some View {
     if let body = card.body {
       VStack(alignment: .leading, spacing: 4) {
-        Text(model.word("whatTheySee").replacingOccurrences(of: "{person}", with: person)).font(.caption.weight(.semibold))
+        Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: person)).font(.caption.weight(.semibold))
           .foregroundStyle(SecretsBadge.quietText)
         Text(body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("card body")
         if let p = card.preview, p != body {
-          Text(model.word("inYourLanguage")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
+          Text(model.local("card.translation")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
           Text(p).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -300,8 +300,9 @@ struct AskCardView: View {
       }
       .font(.callout).foregroundStyle(SecretsBadge.quietText)
     }
-    ForEach(Array(card.risks.enumerated()), id: \.offset) { _, r in
-      if let line = w.risk(r.code, riskArgs(r)) {
+    // an unconfirmed device is already said under their name
+    ForEach(Array(card.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
+      if let line = w.risk(r.code, Self.riskArgs(r, person: person)) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: r.blocking ? "exclamationmark.octagon" : "info.circle") }
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
       }
@@ -312,7 +313,7 @@ struct AskCardView: View {
     }
     if let prev = card.previous, let q = prev["question"]?.string {
       VStack(alignment: .leading, spacing: 2) {
-        Text(model.word("previous")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
+        Text(model.word("history")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
         Text(TheirWords.clean(q)).font(.callout).italic().lineLimit(3)
         if let b = prev["body"]?.string { Text(b).font(.callout).foregroundStyle(SecretsBadge.quietText).lineLimit(3) }
       }
@@ -321,7 +322,9 @@ struct AskCardView: View {
   }
 
   @ViewBuilder private var readyLine: some View {
-    if let d = card.decided, let line = d["line"]?.string {
+    if let d = card.decided, let raw = d["line"]?.string {
+      // desk-core sends decided.<state> as written ("Will send at {time}"); the time is its slot_at, here
+      let line = raw.replacingOccurrences(of: "{time}", with: d["slot_at"]?.int.map { When.time(Date(timeIntervalSince1970: Double($0) / 1000)) } ?? "")
       HStack(alignment: .firstTextBaseline) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "paperplane") }.font(.callout).foregroundStyle(MemoryRow.green)
         if d["state"]?.string != "undone" { addToCalendar }
@@ -344,7 +347,8 @@ struct AskCardView: View {
   /// pack's template (the asker's signed name and nothing of theirs), offered once the answer is on its way.
   @ViewBuilder private var addToCalendar: some View {
     if let slot = card.parts.first(where: { $0.intent == "meeting_request" && $0.slotStart != nil }), let start = slot.slotStart.flatMap(CalendarAdd.start) {
-      let label = w("calendar.add").isEmpty ? model.word("addToCalendar") : w("calendar.add")
+      // the language pack's words (§15.2); an older pack without them: the symbol alone, and their name as the title
+      let label = w("calendar.add")
       Button {
         let title = w("calendar.title", ["person": person]).isEmpty ? person : w("calendar.title", ["person": person])
         Task { calendarAdded = await CalendarAdd.add(title: title, start: start, minutes: slot.slotMinutes ?? 60) }
@@ -358,9 +362,13 @@ struct AskCardView: View {
     }
   }
 
-  private func riskArgs(_ r: AskCard.Risk) -> [String: String] {
+  /// A risk line's words: its days as the answers write theirs ("Tue 12 Jan", the year left out: they are this ask's days).
+  static func riskArgs(_ r: AskCard.Risk, person: String) -> [String: String] {
     let days = r.dates.compactMap(Self.day)
-    return ["person": person, "n": String(r.dates.count), "from": days.first.map { When.date($0) } ?? "", "to": days.last.map { When.date($0) } ?? ""]
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .autoupdatingCurrent   // as day(_:) reads them
+    func f(_ d: Date) -> String { d.formatted(Date.FormatStyle(locale: .autoupdatingCurrent, calendar: cal, timeZone: cal.timeZone).weekday(.abbreviated).day().month(.abbreviated)) }
+    return ["person": person, "n": String(r.dates.count), "from": days.first.map(f) ?? "", "to": days.last.map(f) ?? ""]
   }
 
   /// A card's own day (YYYY-MM-DD) as that calendar day, wherever this device is.
@@ -431,12 +439,11 @@ struct SendReadySheet: View {
         GraphCard {
           VStack(alignment: .leading, spacing: 6) {
             Toggle(isOn: Binding(get: { chosen.contains(c.ask) }, set: { on in if on { chosen.insert(c.ask) } else { chosen.remove(c.ask) } })) {
-              Text(model.word("recipient").replacingOccurrences(of: "{person}", with: model.personName(c.person))).font(.headline)
+              Text(model.personName(c.person)).font(.headline)
             }
             Text(c.body ?? "").fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("ready body")
             ForEach(Array(c.risks.enumerated()), id: \.offset) { _, r in
-              if let line = model.local.risk(r.code, ["person": model.personName(c.person), "n": String(r.dates.count),
-                                                      "from": r.dates.first ?? "", "to": r.dates.last ?? ""]) {
+              if let line = model.local.risk(r.code, AskCardView.riskArgs(r, person: model.personName(c.person))) {
                 Text(line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
               }
             }

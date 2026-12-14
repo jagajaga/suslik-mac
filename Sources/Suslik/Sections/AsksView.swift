@@ -18,10 +18,10 @@ struct AsksList: View {
       else if p == "peers" { sections.peersBack = []; sections.asksPart = .peers(.home) }
     })) {
       Section {
-        SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("asks"), summary: model.digest?["text"]?.string ?? "",
-                       icon: "questionmark.bubble", count: model.readyCards.count, probe: "asks list asks")
+        SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("title.asks"), summary: model.asksAnswer?["text"]?.string ?? "",
+                       icon: "questionmark.bubble", count: model.waitingCards.count, probe: "asks list asks")
           .tag("asks")
-        SectionListRow(title: model.circlesAnswer?["title"]?.string ?? model.word("circlesSettings"), summary: model.circlesAnswer?["text"]?.string ?? "",
+        SectionListRow(title: model.circlesAnswer?["title"]?.string ?? model.word("title.circles"), summary: model.circlesAnswer?["text"]?.string ?? "",
                        icon: "circle.circle", probe: "asks list circles")
           .tag("circles")
         // Connected Susliks beside Circles, as in Settings. feature: peers.pair, asks.outgoing
@@ -35,8 +35,9 @@ struct AsksList: View {
       }
     }
     .listStyle(.sidebar)
+    // every row's title and line from the start, whichever part is open
     .task {
-      await model.loadState()
+      await model.loadState(); await model.loadAsks(); await model.loadCircles()
       if sections.store.peers.available == nil { await sections.store.peers.probe() }
     }
   }
@@ -88,12 +89,16 @@ struct AsksDetail: View {
                          open: { sections.circlesBack.append(r); sections.asksPart = .circles($0) },
                          back: { sections.asksPart = .circles(sections.circlesBack.popLast() ?? .home) })
               .environment(sections.store.peers)
+              // the contours' own names, for a circle's "Where answers may come from"
+              .task { await sections.store.contours.loadIfNeeded() }
           }
         }
       }
       .padding(24)
       .frame(maxWidth: 820, alignment: .leading)
     }
+    // another part, another page: from its top
+    .id(sections.asksPart)
   }
 }
 
@@ -113,6 +118,7 @@ struct CirclesSettingsTab: View {
         CirclesPlace(model: store.circles, route: route, contourName: { store.contours.shown?[id: $0]?.name },
                      open: { backStack.append(route); route = $0 }, back: { route = backStack.popLast() ?? .home })
           .environment(store.peers)
+          .task { await store.contours.loadIfNeeded() }
       }
       .padding(20)
     }

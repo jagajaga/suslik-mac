@@ -1,6 +1,9 @@
 import CirclesCore
 import CryptoKit
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 import LocalAuthentication
 import Security
 
@@ -23,6 +26,15 @@ public final class ApproverDevice: @unchecked Sendable {
   private var demoCtr: Int64 = 0
 
   /// The demo's device key: the same scalar the demo server put in its genesis (DemoCircles).
+  /// This device's own name (the Mac's computer name, the iPhone's), for its row before a signed name exists.
+  @MainActor public static var localName: String {
+    #if os(macOS)
+    Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    #else
+    UIDevice.current.name
+    #endif
+  }
+
   public static let demoScalar = "2b4f0e9a7c3d51e8f6a2b9c4d7e0f13a5c8b2e6d9f1a4c7e0b3d6f9a2c5e8b1d"
   public static let demoAuditSeed = Data(repeating: 0x5A, count: 32)
 
