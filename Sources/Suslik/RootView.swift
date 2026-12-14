@@ -73,6 +73,8 @@ struct RootView: View {
       .modifier(ChatSelectionHandler(store: store, chosen: $chosen, selection: $selection, place: $place))
       .environment(sections)
       .task { await sections.loadInbox() }
+      // Whether the server has circles: the Asks section and Settings ▸ Circles show only then (feature: asks.list).
+      .task { await store.circles.loadState() }
       // Graphs' place in the sidebar, and the Memory badge's answers (feature: memory.page): the import and the
       // connections every minute, data health every five.
       .task { await sections.followMemory() }

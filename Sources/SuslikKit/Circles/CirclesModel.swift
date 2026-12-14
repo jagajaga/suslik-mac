@@ -344,13 +344,14 @@ public final class CirclesModel {
     await loadAsks()
   }
 
-  /// Send one card as drafted, with Remember's widening when he tapped it ([remember]).
-  public func send(_ c: AskCard, remember: Bool = false, parts: [Value]? = nil, partial: Bool = false) async {
+  /// Send one card as drafted, with Remember's widening when he tapped it ([remember]); "Send at this detail once"
+  /// ([once]) widens for this answer only.
+  public func send(_ c: AskCard, remember: Bool = false, once: Bool = false, parts: [Value]? = nil, partial: Bool = false) async {
     guard c.verified, let ha = ledger.heads["approvers"] else { return }
     var leaves: [Value] = []
     var widenHash: String?
     if remember, let w = c.widen {
-      let leaf = widenLeaf(person: c.person, widen: w, fromAsk: c.ask, once: false)
+      let leaf = widenLeaf(person: c.person, widen: w, fromAsk: c.ask, once: once)
       widenHash = try? Bytes.hex(Envelope.leafHash(leaf))
       leaves.append(leaf)
     }

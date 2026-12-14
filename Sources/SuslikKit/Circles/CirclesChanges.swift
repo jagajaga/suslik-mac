@@ -132,7 +132,7 @@ extension CirclesModel {
     let expires = now() + 7 * 86_400_000
     let body: Value = ["asker": .text(asker), "person": .text(person), "token_sha256": .text(Bytes.hex(Bytes.sha256(token))),
                        "expires_at": .int(expires), "fingerprint": .text(fp)]
-    let v = await signedWrite(op: "asker.invite", leaves: [leaf("askers", "asker.invite", "asker:\(asker)", body)], path: "api/v1/askers/invites",
+    let v = await signedWrite(op: "asker.invite", leaves: [leaf("askers", "asker.invite", asker, body)], path: "api/v1/askers/invites",
                               target: asker, reason: word("invite"), queueOffline: false)
     guard v != nil else { return nil }
     let link = Self.inviteLink(host: v?["host"]?.string ?? host, asker: asker, token: token, fingerprint: fp)
@@ -148,7 +148,7 @@ extension CirclesModel {
   /// Commit before reveal (spec §9.1 point 5): the credential hash is signed first (`asker.pending`), and only then a
   /// fresh 64-bit nonce (`asker.nonce`), both in one envelope, so nothing can be tuned to match the code.
   public func sendNonce(asker: String, credSHA256: String) async {
-    let obj = "asker:\(asker)"
+    let obj = asker
     let base = ledger.version("askers", obj)
     let nonce = Bytes.b64u(Bytes.random(8))
     var leaves: [Value] = []
@@ -169,7 +169,7 @@ extension CirclesModel {
       let code = try? Asker.confirmationCode(credPub: credPub, askerID: asker, nonce: nonce),
       code == typed.filter(\.isNumber)
     else { return false }
-    let obj = "asker:\(asker)"
+    let obj = asker
     await signedWrite(op: "asker.confirm", leaves: [leaf("askers", "asker.confirm", obj, ["asker": .text(asker), "cred_sha256": .text(credSHA256)])],
                       path: "api/v1/askers/\(asker)/confirm", target: asker, reason: word("confirmDevice"))
     await loadAskers()
@@ -178,7 +178,7 @@ extension CirclesModel {
 
   /// Revoke an asker, or one of its devices: a narrowing, posted on the direct path too, queued offline.
   public func revoke(asker: String, credSHA256: String? = nil) async {
-    let obj = "asker:\(asker)"
+    let obj = asker
     let q = credSHA256.map { "?device=\($0)" } ?? ""
     await signedWrite(op: "asker.revoke", leaves: [leaf("askers", "asker.revoke", obj, ["asker": .text(asker), "cred_sha256": credSHA256.map(Value.text) ?? .null])],
                       method: "DELETE", path: "api/v1/askers/\(asker)\(q)", kind: .narrow, target: asker, reason: word("revoke"), narrowing: true)
@@ -246,20 +246,21 @@ extension CirclesModel {
   }
 
   /// A statement's receivers (`statement.mark`), bound to the salted content hash of its text.
-  public func markStatement(_ id: String, sha: String, contours: [String], circles: [String], people: [String]) async {
-    let body: Value = ["sha": .text(sha), "contours": .array(contours.map { .text($0) }),
+  public func markStatement(_ id: String, text: String, contours: [String], circles: [String], people: [String]) async {
+    let row = ContentRow(text)
+    let body: Value = ["sha": .text(row.hash), "contours": .array(contours.map { .text($0) }),
                        "receivers": ["circles": .array(circles.map { .text($0) }), "people": .array(people.map { .text($0) })]]
     await signedWrite(op: "statement.mark", leaves: [leaf("release", "statement.mark", "statement:\(id)", body)], path: "api/v1/circles/changes",
-                      target: "statement:\(id)", reason: word("save"))
+                      extra: Self.content([row]), target: "statement:\(id)", reason: circles.compactMap { circleName($0) }.joined(separator: ", "))
   }
 
   /// A fact he read and marked quotable (`quote.mark`), bound to the hash of the text he saw.
   public func markQuote(edge: String, text: String, contours: [String], circles: [String], people: [String]) async {
-    let key = "edge:\(edge)"
+    let key = edge.hasPrefix("edge:") ? edge : "edge:\(edge)"
     let body: Value = ["key": .text(key), "sha256": .text(Bytes.hex(Bytes.sha256(Data(text.utf8)))), "contours": .array(contours.map { .text($0) }),
                        "receivers": ["circles": .array(circles.map { .text($0) }), "people": .array(people.map { .text($0) })]]
     await signedWrite(op: "quote.mark", leaves: [leaf("release", "quote.mark", "quote:\(key)", body)], path: "api/v1/circles/changes", target: key,
-                      reason: word("save"))
+                      reason: circles.compactMap { circleName($0) }.joined(separator: ", "))
   }
 
   // MARK: approvers
@@ -297,5 +298,98 @@ extension CirclesModel {
     let p = s.split(separator: ":").map(String.init)
     guard p.count == 4, p[0] == "suslik-device", p[1] == "v1", (try? Keys.publicKey(p[2])) != nil else { return nil }
     return (p[2], p[3])
+  }
+}
+
+// MARK: - the rest of Settings ▸ Circles
+
+extension CirclesModel {
+  // feature: askers.reinvite
+  /// "Re-invite everyone" (a changed address, a reset): a new invite per person, one leaf each, one confirmation;
+  /// the links are kept on this device to show and send. Needs the server.
+  public func reinviteAll() async {
+    guard let host = askerHost, let fp = ledger.state?.fingerprint else { notice = Notice(text: needsServer, bad: true); return }
+    let people = (askersAnswer?["people"]?.array ?? []).compactMap { $0["id"]?.string }
+    var leaves: [Value] = []
+    var links: [String: URL] = [:]
+    for p in people {
+      let asker = CircleID.make("as_"), token = Bytes.random(16)
+      leaves.append(leaf("askers", "asker.invite", asker, ["asker": .text(asker), "person": .text(p), "token_sha256": .text(Bytes.hex(Bytes.sha256(token))),
+                                                           "expires_at": .int(now() + 7 * 86_400_000), "fingerprint": .text(fp)]))
+      links[asker] = Self.inviteLink(host: host, asker: asker, token: token, fingerprint: fp)
+    }
+    guard !leaves.isEmpty else { return }
+    if await signedWrite(op: "asker.invite", leaves: leaves, path: "api/v1/askers/reinvite-all", target: "reinvite", reason: word("reinviteAll"),
+                         queueOffline: false) != nil {
+      invites.merge(links) { $1 }
+    }
+    await loadAskers()
+  }
+
+  // feature: people.asks_history
+  /// A person's past questions and answers, sealed to the audit key (purpose `history`), opened here.
+  public func history(_ person: String) async -> [(at: Int64, text: String)] {
+    guard let seed = device.auditSeed(), let v = try? await get("api/v1/circles/people/\(person)/asks") else { return [] }
+    learn(v)
+    return (v["items"]?.array ?? []).compactMap { i in
+      guard let s = i["sealed"]?.string, let d = try? Seal.open(seed: seed, purpose: "history", s) else { return nil }
+      let text = (try? DCBOR.decode(d))?["text"]?.string ?? String(decoding: d, as: UTF8.self)
+      return (i["at"]?.int ?? 0, text)
+    }
+  }
+
+  // feature: circles.trips
+  /// A trip added by hand (Settings ▸ Circles ▸ Trips): his own dates, country and city as a salted content row,
+  /// with the contours it may come from.
+  public func addTrip(from: String, to: String, country: String, city: String, contours: [String]) async {
+    let id = CircleID.make("tr_")
+    let text = Value.object(["from": .text(from), "to": .text(to), "country": .text(country), "city": .text(city)]).json
+    let row = ContentRow(text)
+    await signedWrite(op: "trip.confirm", leaves: [leaf("release", "trip.confirm", "trip:\(id)", ["trip": .text(id), "sha": .text(row.hash),
+                                                                                                    "contours": .array(contours.map { .text($0) }), "deleted": false])],
+                      path: "api/v1/circles/changes", extra: Self.content([row]), target: id, reason: word("trips"))
+    await loadSettings()
+  }
+
+  // feature: approvers.recovery
+  /// "New recovery code" (spec §8.2): the current code opens the blob; a new code, recovery approver, recovery key,
+  /// audit key and blob are made; the old recovery approver signs `recovery.rotate`, which takes effect after 24 hours
+  /// unless cancelled. → the new code to show once, or nil (the notice says why).
+  public func rotateRecovery(current typed: String) async -> String? {
+    guard let code = try? TypedCode.decode(typed), let v = try? await get("api/v1/approvers/recovery"),
+      let blobBytes = v["blob"]?.string.flatMap({ try? Bytes.unb64u($0) }), let blob = try? DCBOR.decode(blobBytes),
+      let (contents, _) = try? Recovery.openBlob(blob, code: code), let oldKey = try? SoftwareSigner(scalarHex: contents.recoveryApprover)
+    else { notice = Notice(text: local("genesis.mismatch"), bad: true); return nil }
+    let newCode = Bytes.random(16), newApprover = SoftwareSigner(), auditSeed = Bytes.random(32), salt = Bytes.random(16)
+    guard let derived = try? Recovery.derive(code: newCode, salt: salt),
+      let (newBlob, _) = try? Recovery.makeBlob(code: newCode, contents: .init(recoveryApprover: newApprover.scalarHex,
+                                                                                auditSeeds: contents.auditSeeds + [Bytes.hex(auditSeed)],
+                                                                                pins: ["components": contents.pins["components"] ?? "", "recovery_pub": derived.recoveryPub]),
+                                                salt: salt),
+      let newBytes = try? DCBOR.encode(newBlob), let auditPub = try? Seal.publicKey(seed: auditSeed)
+    else { return nil }
+    let body: Value = ["new": ["key": .text(newApprover.keyID), "pub": .text(newApprover.pub)], "recovery_pub": .text(derived.recoveryPub),
+                       "audit_pub": .text(auditPub), "blob_sha256": .text(Bytes.hex(Bytes.sha256(newBytes)))]
+    let l = leaf("approvers", "recovery.rotate", "recovery", body)
+    do {
+      let (s, _) = try await sign(op: "recovery.rotate", leaves: [l], reason: "", signer: oldKey)
+      var wire = s.wire.object ?? [:]
+      wire["blob"] = .text(Bytes.b64u(newBytes))
+      _ = try await backend.sectionsData("POST", "api/v1/approvers/recovery/rotate", query: [], body: Value.object(wire).jsonData)
+    } catch {
+      notice = Notice(text: PlainReason.of(error), bad: true)
+      return nil
+    }
+    try? device.keepAudit(seed: auditSeed)
+    await loadLogs()
+    await loadSettings()
+    return try? TypedCode.encode(newCode)
+  }
+
+  /// Cancels a pending rotation he did not make (any hardware approver).
+  public func cancelRotation(seq: Int) async {
+    await signedWrite(op: "recovery.cancel", leaves: [leaf("approvers", "recovery.cancel", "recovery", ["seq": .int(Int64(seq))])],
+                      path: "api/v1/approvers/recovery/cancel", target: "recovery", reason: word("cancelRotation"))
+    await loadSettings()
   }
 }

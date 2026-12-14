@@ -156,6 +156,7 @@ public final class Store {
   public var contours: ContoursModel {
     if let c = contoursModel { return c }
     let c = ContoursModel(backend: backend)
+    c.signing = circles
     contoursModel = c
     return c
   }
@@ -164,6 +165,25 @@ public final class Store {
   public func useContours(url: URL?) {
     contoursModel?.queue.close()
     contoursModel = ContoursModel(backend: backend, queue: ContourQueue(url: url))
+    contoursModel?.signing = circles
+  }
+  /// Circles for this account (CirclesModel.swift): Asks, the trust circles, the people who can ask, the approving
+  /// devices. Its signed changes wait in the account's folder when the app gave it one (`useCircles`).
+  public var circles: CirclesModel {
+    if let c = circlesModel { return c }
+    let c = CirclesModel(backend: backend, device: ApproverDevice(service: "circles-memory", demo: backend is DemoBackend))
+    circlesModel = c
+    return c
+  }
+  @ObservationIgnored private var circlesModel: CirclesModel?
+  /// Circles kept in [dir] (the account's folder; nil: in memory only), its keys in this app's keychain service.
+  public func useCircles(dir: URL?, keychain: String) {
+    circlesModel?.queue.close()
+    let demo = backend is DemoBackend
+    let m = CirclesModel(backend: backend, device: ApproverDevice(service: keychain, demo: demo), files: dir)
+    if !demo { m.direct = CirclesDirect.post }
+    circlesModel = m
+    contoursModel?.signing = m
   }
   @ObservationIgnored var flushingActions = false
   /// A waiting change the server refused (the Inbox puts its items back).

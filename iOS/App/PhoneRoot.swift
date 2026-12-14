@@ -9,7 +9,7 @@ enum PhoneTab: String, Hashable { case chats, files, meetings, search }
 /// Every other place, as Android's side menu lists them; the menu opens from Суслик's picture at the top left of every
 /// tab (feature: settings.root).
 enum PhonePlace: String, Hashable, CaseIterable, Identifiable {
-  case memory, inbox, favourites, people, graphs, notes, settings
+  case memory, inbox, asks, favourites, people, graphs, notes, settings
   var id: String { rawValue }
 }
 
@@ -476,7 +476,8 @@ struct PhoneMenu: View {
           .padding(.vertical, 4)
         }
         Section {
-          ForEach(PhonePlace.allCases.filter { $0 != .settings }) { p in
+          // Asks only where the server has circles (feature: asks.list)
+          ForEach(PhonePlace.allCases.filter { $0 != .settings && ($0 != .asks || store.circles.available == true) }) { p in
             NavigationLink(value: p) { row(p) }
           }
         }
@@ -486,6 +487,11 @@ struct PhoneMenu: View {
       }
       .navigationTitle("Суслик")
       .navigationBarTitleDisplayMode(.inline)
+      // whether the server has circles (Asks in the menu, Settings ▸ Circles), and Asks' count
+      .task(id: store.session.token) {
+        await store.circles.loadState()
+        if store.circles.available == true { await store.circles.loadAsks() }
+      }
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
       }
@@ -507,6 +513,10 @@ struct PhoneMenu: View {
       .navigationDestination(for: ContourRoute.self) { r in
         ContourScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
       }
+      // feature: circles.edit
+      .navigationDestination(for: CirclesRoute.self) { r in
+        CirclesScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
+      }
       // feature: memory.page
       .navigationDestination(for: MemoryRoute.self) { r in
         switch r {
@@ -524,7 +534,7 @@ struct PhoneMenu: View {
 
   @ViewBuilder private func row(_ p: PhonePlace) -> some View {
     let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge
-      : p == .inbox ? inbox.unread : 0
+      : p == .inbox ? inbox.unread : p == .asks ? store.circles.readyCards.count : 0
     HStack {
       Label(p.title, systemImage: p.symbol)
       Spacer()
@@ -543,6 +553,7 @@ struct PhoneMenu: View {
         }
       }, openChat: { id in model.chatRequest = id }) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
     case .inbox: InboxScreen(inbox: inbox)
+    case .asks: AsksScreen(store: store)
     case .favourites:
       FavouritesScreen(store: store) { f in model.openMessage(chatId: f.chatId, messageId: f.message.id) }
     case .settings: SettingsScreen(model: model, store: store)
@@ -558,6 +569,7 @@ extension PhonePlace {
     switch self {
     case .memory: String(localized: "Memory")
     case .inbox: String(localized: "Inbox")
+    case .asks: String(localized: "Asks")
     case .favourites: String(localized: "Favourites")
     case .people: String(localized: "People")
     case .graphs: String(localized: "Graphs")
@@ -570,6 +582,7 @@ extension PhonePlace {
     switch self {
     case .memory: "brain"
     case .inbox: "tray"
+    case .asks: "questionmark.bubble"
     case .favourites: "star"
     case .people: "person.2"
     case .graphs: "circle.hexagongrid"

@@ -3,4 +3,6 @@
 <plist version="1.0"><dict>
   <!-- The hardened runtime blocks the microphone unless the app asks for it (voice messages). -->
   <key>com.apple.security.device.audio-input</key><true/>
+  <!-- …and the calendar unless it asks too (Asks' "Add to calendar", write-only). -->
+  <key>com.apple.security.personal-information.calendars</key><true/>
 </dict></plist>

@@ -19,20 +19,23 @@ import Testing
 final class CirclesServer: SectionsBackend, @unchecked Sendable {
   struct Asked: Equatable { var method: String; var path: String; var key: String? }
   let demo = DemoBackend(wordDelay: 0)
-  private let state = Mutex<(down: Bool, asked: [Asked], body: [String: Data], tamper: ((Data) -> Data)?)>((false, [], [:], nil))
+  private let state = Mutex<(down: Bool, asked: [Asked], body: [String: Data], all: [(String, Data)], tamper: (@Sendable (Data) -> Data)?)>((false, [], [:], [], nil))
 
   var asked: [Asked] { state.withLock { $0.asked } }
   var writes: [Asked] { asked.filter { $0.method != "GET" } }
   func down(_ on: Bool = true) { state.withLock { $0.down = on } }
   /// A gateway that changes the asks answer on its way to the app.
-  func tamper(_ f: ((Data) -> Data)?) { state.withLock { $0.tamper = f } }
+  func tamper(_ f: (@Sendable (Data) -> Data)?) { state.withLock { $0.tamper = f } }
   func body(_ path: String) -> Value? { state.withLock { $0.body[path] }.flatMap { try? Value.parse(json: $0) } }
+  func bodyData(_ path: String) -> Data? { state.withLock { $0.body[path] } }
+  /// Every body posted to [path], in order.
+  func bodies(_ path: String) -> [Value] { state.withLock { $0.all.filter { $0.0 == path }.compactMap { try? Value.parse(json: $0.1) } } }
 
   func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
     let key = Idempotency.key
-    let (down, tamper) = state.withLock { s -> (Bool, ((Data) -> Data)?) in
+    let (down, tamper) = state.withLock { s -> (Bool, (@Sendable (Data) -> Data)?) in
       s.asked.append(Asked(method: method, path: path, key: method == "GET" ? nil : key))
-      if let body { s.body[path] = body }
+      if let body { s.body[path] = body; s.all.append((path, body)) }
       return (s.down, s.tamper)
     }
     if down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
@@ -55,7 +58,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.available == true)
     #expect(m.ledger.failure == nil)
     #expect(m.cards.count == 4)
-    #expect(m.cards.allSatisfy(\.verified), "\(m.cards.map(\.check))")
+    #expect(m.cards.filter { !$0.verified }.isEmpty, "\(m.cards.map(\.check))")
     #expect(m.personName("pe_DANAAAAA") == "Dana Whitfield")
     #expect(m.circleName("tc_WORKAAAA") == "Work")
     let ready = m.readyCards.map(\.person)
@@ -183,5 +186,71 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let logs = try Value.parse(json: try await CirclesServer().demo.sectionsData("GET", "api/v1/logs", query: [], body: nil))
     l.take(logs, pinned: m.ledger.state!.fingerprint)
     #expect(l.state == nil && l.failure != nil)
+  }
+
+  // feature: contours.edit
+  // feature: contours.quote
+  /// Memory ▸ Contours tells circles: the first list after the genesis is signed once as `contours.set` (loading again
+  /// signs nothing more), a flag switched signs the new list, and a fact marked quotable signs `quote.mark` to the
+  /// circles whose policy allows its contours, bound to the hash of the text he saw.
+  @Test func contourChangesAreSigned() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let c = ContoursModel(backend: server)
+    c.signing = m
+    func signed(_ op: String) throws -> [Envelope.Signed] {
+      try server.bodies("api/v1/circles/changes").map { try Envelope.Signed(wire: $0) }.filter { $0.env["op"]?.string == op }
+    }
+    await c.load()
+    #expect(try signed("contours.set").count == 1)
+    let first = try #require(try signed("contours.set").first?.leaves.first?.leaf["body"]?["contours"]?.array)
+    #expect(first.count == c.shown?.contours.count)
+    #expect(first.first { $0["id"]?.string == "ct_hq4m7xke" }?["never_out"]?.bool == true)
+    await c.load()
+    await m.contoursChanged(try #require(c.shown?.contours))
+    #expect(try signed("contours.set").count == 1)
+    let work = try #require(c.contour("ct_wk6t3jcz"))
+    await c.setFlag(work, "never_out", on: true)
+    let second = try #require(try signed("contours.set").last?.leaves.first?.leaf["body"]?["contours"]?.array)
+    #expect(try signed("contours.set").count == 2)
+    #expect(second.first { $0["id"]?.string == "ct_wk6t3jcz" }?["never_out"]?.bool == true)
+    // a quotable fact of "Tastes and plans", which Close friends may hear about
+    let item = ContourItems.Item(ref: "edge:4f1c2a90-1d2e-4c3b-9a01-6b7c8d9e0f11", kind: "edge", sha256: "", text: "Alex likes long train trips",
+                                 source: "Notes", at: nil, contours: [.init(id: "ct_ts5v4nby", name: "Tastes and plans", conf: nil, by: "owner")],
+                                 why: "", whyText: "", notes: [], quote: nil)
+    await c.answer(item, .quote)
+    let mark = try #require(try signed("quote.mark").first?.leaves.first?.leaf["body"])
+    #expect(mark["key"]?.string == item.ref)
+    #expect(mark["sha256"]?.string == Bytes.hex(Bytes.sha256(Data(item.text.utf8))))
+    #expect(mark["receivers"]?["circles"]?.array == [.text("tc_CLOSEAAA")])
+  }
+
+  // feature: asks.decide
+  /// "Add to calendar" reads the slot as a card carries it, with its offset or in UTC.
+  @Test func aSlotStartIsRead() {
+    #expect(CalendarAdd.start("2026-12-18T19:00:00+01:00") == Date(timeIntervalSince1970: 1_797_616_800))
+    #expect(CalendarAdd.start("2026-12-18T18:00:00Z") == Date(timeIntervalSince1970: 1_797_616_800))
+    #expect(CalendarAdd.start("2026-12-18T18:00:00.000Z") == Date(timeIntervalSince1970: 1_797_616_800))
+    #expect(CalendarAdd.start("Friday evening") == nil)
+  }
+
+  // feature: askers.reinvite
+  /// "Re-invite everyone": one envelope, a new invite leaf per person, a link for each kept on this device only.
+  @Test func reinvitingEveryoneIsOneEnvelope() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    await m.loadAskers()
+    await m.reinviteAll()
+    let s = try Envelope.Signed(wire: try #require(server.body("api/v1/askers/reinvite-all")))
+    #expect(s.leaves.count == 3)
+    #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA"])
+    #expect(s.leaves.allSatisfy { $0.leaf["obj"]?.string == $0.leaf["body"]?["asker"]?.string })
+    #expect(m.invites.count == 3)
+    // the token is in the link and nowhere in what was sent
+    let sent = String(decoding: try #require(server.bodyData("api/v1/askers/reinvite-all")), as: UTF8.self)
+    for link in m.invites.values {
+      let token = try #require(URLComponents(string: link.absoluteString.replacingOccurrences(of: "/#", with: "/?"))?.queryItems?.first { $0.name == "t" }?.value)
+      #expect(!sent.contains(token))
+    }
   }
 }

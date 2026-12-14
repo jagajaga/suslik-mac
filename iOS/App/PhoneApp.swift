@@ -90,6 +90,8 @@ final class PhoneModel: SignInModel {
     store.actions = ActionQueue(url: persist ? files.actions : nil)
     // Contours' changes made offline (review answers, marks, names, flags, floors, statements), as the Mac keeps them.
     store.useContours(url: persist ? files.contours : nil)
+    // feature: asks.list
+    store.useCircles(dir: persist ? files.dir : nil, keychain: AppIdentity.current.keychainService("me.jagajaga.suslik.circles"))
   }
 
   /// The in-process demo is on screen (the sign-in's "Try the Demo", or `-demo`): nothing of it is kept, and it signs
@@ -307,6 +309,8 @@ final class PhoneModel: SignInModel {
     case .memory?: placeRequest = .memory
     case .people?: placeRequest = .people
     case .notes?: placeRequest = .notes
+    // feature: asks.list
+    case .asks?: placeRequest = .asks
     // feature: skills
     case .skill(let name, let at)?: skillRequest = SkillRoute(name: name, at: at)
     // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu

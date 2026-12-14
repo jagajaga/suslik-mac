@@ -70,9 +70,9 @@ public struct AskCard: Identifiable, Sendable {
   public let ready: Bool
   public let readyCode: String
   /// The server's extras, never trusted for anything that leaves: the previous ask, the decision's progress, learned.
-  public var previous: Value? { item["previous"].flatMap { $0.isNull ? nil : $0 } }
-  public var decided: Value? { item["decided"].flatMap { $0.isNull ? nil : $0 } }
-  public var learned: Value? { item["learned"].flatMap { $0.isNull ? nil : $0 } }
+  public var previous: Value? { item["previous"].flatMap { $0.isNull ? Value?.none : $0 } }
+  public var decided: Value? { item["decided"].flatMap { $0.isNull ? Value?.none : $0 } }
+  public var learned: Value? { item["learned"].flatMap { $0.isNull ? Value?.none : $0 } }
   public var nameHint: String? { item["names"]?["person"]?.string }
   /// "Send the parts I can answer": the drafted parts as one template body, with the parts it keeps.
   public var partial: (parts: [Value], text: String, preview: String)? {
@@ -129,7 +129,7 @@ public struct AskCard: Identifiable, Sendable {
            slotStart: p["slot"]?["start"]?.string, slotMinutes: p["slot"]?["minutes"]?.int.map(Int.init),
            precision: p["precision"]?.string ?? "none", draft: p["status"]?.string == "draft", reason: p["reason"]?.string)
     }
-    let b = o["body"].flatMap { $0.isNull ? nil : $0 }
+    let b = o["body"].flatMap { $0.isNull ? Value?.none : $0 }
     body = b?["text"]?.string
     bodyLang = b?["lang"]?.string
     preview = b?["preview"]?.string
@@ -138,7 +138,7 @@ public struct AskCard: Identifiable, Sendable {
     state = o["state"]?.string ?? "open"
     receivedAt = o["received_at"]?.int ?? 0
     expiresAt = o["expires_at"]?.int ?? 0
-    widen = o["widen"].flatMap { $0.isNull ? nil : $0 }
+    widen = o["widen"].flatMap { $0.isNull ? Value?.none : $0 }
 
     let comps = ctx.ledger.pinnedComponents
     let qa = q["ask"] ?? .null, cardHash = cardSHA256

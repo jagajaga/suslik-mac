@@ -56,7 +56,7 @@ enum DeepLinks {
 
 /// The Settings window's tabs; suslik://settings/<page> picks one (the phone's page names map onto them).
 enum SettingsTab: String, CaseIterable, Hashable {
-  case account, general, appearance, chats, thisMac, notifications, devices, readAloud, storage, connections, secure, backups, tools, updates, advanced
+  case account, general, appearance, chats, thisMac, notifications, devices, readAloud, storage, connections, secure, backups, circles, tools, updates, advanced
 
   init(page: String?) {
     switch page?.lowercased() {
@@ -72,6 +72,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case let p? where p.hasPrefix("ext-") || p.hasPrefix("connector-") || p.hasPrefix("connections-"): self = .connections
     case "updates": self = .updates
     case "backups": self = .backups
+    case "circles": self = .circles
     case "advanced", "diagnostics": self = .advanced
     case "tools", "local-tools", "mcp": self = .tools
     case "interface", "general": self = .general

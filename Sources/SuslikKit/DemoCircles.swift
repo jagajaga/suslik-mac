@@ -53,7 +53,7 @@ struct DemoCircles: Sendable {
       let row = row(name)
       leaves.append(change("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row), "urgent": .bool(urgent)]))
     }
-    leaves.append(change("release", "policy.set", "policy:tc_CLOSEAAA", ["circle": "tc_CLOSEAAA", "contours": ["ct_TRAVELAA"],
+    leaves.append(change("release", "policy.set", "policy:tc_CLOSEAAA", ["circle": "tc_CLOSEAAA", "contours": ["ct_ts5v4nby"],
                                                                           "intents": ["availability": "segments", "whereabouts": "city", "plans": "segments", "recommendation": "quotable"],
                                                                           "trip_lead_days": 0, "quotes_auto": false]))
     leaves.append(change("release", "policy.set", "policy:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "contours": [],
@@ -63,11 +63,11 @@ struct DemoCircles: Sendable {
     leaves.append(change("release", "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA"]]))
     for p in people {
       leaves.append(change("changes", "person.name", "person:\(p.id)", ["person": .text(p.id), "name_sha": .text(row(p.name))]))
-      leaves.append(change("askers", "asker.invite", "asker:\(p.asker)", ["asker": .text(p.asker), "person": .text(p.id),
+      leaves.append(change("askers", "asker.invite", p.asker, ["asker": .text(p.asker), "person": .text(p.id),
                                                                           "token_sha256": .text(Bytes.hex(Bytes.random(32))), "expires_at": 0, "fingerprint": .text(fingerprint)]))
       let h = credHash(p)
-      leaves.append(change("askers", "asker.pending", "asker:\(p.asker)", ["asker": .text(p.asker), "cred_sha256": .text(h)]))
-      if p.confirmed { leaves.append(change("askers", "asker.confirm", "asker:\(p.asker)", ["asker": .text(p.asker), "cred_sha256": .text(h)])) }
+      leaves.append(change("askers", "asker.pending", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)]))
+      if p.confirmed { leaves.append(change("askers", "asker.confirm", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)])) }
     }
     append(leaves, signer: device)
     buildCards(now: now)
@@ -373,8 +373,8 @@ struct DemoCircles: Sendable {
                         ["id": "status", "precisions": ["none", "quotable"]]],
             "presets": [["id": "p1", "policy": ["contours": [], "intents": ["availability": "free_busy_day"], "trip_lead_days": 3, "quotes_auto": false],
                          "line": "Only whether you are free, by day"]],
-            "contours": [["id": "ct_TRAVELAA", "never_out": false, "quotable_ok": true], ["id": "ct_HEALTHAA", "never_out": true, "quotable_ok": false],
-                         ["id": "ct_WORKAAAA", "never_out": false, "quotable_ok": false]],
+            "contours": [["id": "ct_ts5v4nby", "never_out": false, "quotable_ok": true], ["id": "ct_hq4m7xke", "never_out": true, "quotable_ok": false],
+                         ["id": "ct_wk6t3jcz", "never_out": false, "quotable_ok": false]],
             "versions": [:]]
   }
 
@@ -426,10 +426,12 @@ struct DemoCircles: Sendable {
     "askerHost": "Asker page address", "autoSwitch": "Answer automatically", "autoRecommended": "Recommended", "learnedFrom": "Learned from your answers",
     "dailySummary": "Sent automatically today", "save": "Save", "cancel": "Cancel", "confirm": "Confirm", "done": "Done",
     "needsServer": "This needs your server. Try again when you are online.", "offline": "Offline", "unverified": "Unverified",
-    "people": "People who can ask", "newCircle": "New circle", "deleteCircle": "Delete circle", "name": "Name", "history": "Their questions",
-    "devices": "Their devices", "circlesSettings": "Circles", "digest": "Digest", "asks": "Asks", "ready": "Ready to send", "noDraft": "Needs your answer",
+    "people": "People who can ask", "newCircle": "New circle", "deleteCircle": "Delete circle", "name": "Name", "history": "Questions and answers",
+    "devices": "Devices", "circlesSettings": "Circles", "digest": "Digest", "asks": "Asks", "ready": "Ready to send", "noDraft": "Needs your answer",
     "previous": "Last time", "translation": "Machine translation", "recipient": "To {person}", "whatTheySee": "What {person} sees",
-    "inYourLanguage": "In your language",
+    "inYourLanguage": "In your language", "recover": "Recover with the code", "scan": "Scan", "delete": "Delete",
+    "recoveryShown": "Write this code down and keep it safe. It is shown only once.",
+    "recoveryTypeBack": "Type the code back to show you wrote it down",
   ]
 }
 
