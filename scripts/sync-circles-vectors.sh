@@ -22,7 +22,7 @@ commit=""
 for ref in $REF; do
   if [ -n "$DIR" ]; then
     for n in $(cd "$DIR/frontdesk/vectors" && ls *.json); do cp "$DIR/frontdesk/vectors/$n" "$tmp/$n"; done
-    [ -f "$DIR/frontdesk/core_words.json" ] && cp "$DIR/frontdesk/core_words.json" "$tmp/core_words.json"
+    for n in core_words.json plural_vectors.json; do [ -f "$DIR/frontdesk/$n" ] && cp "$DIR/frontdesk/$n" "$tmp/$n"; done
     commit="$commit $(git -C "$DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
   else
     names=$(gh api "repos/$REPO/contents/frontdesk/vectors?ref=$ref" --jq '.[].name | select(endswith(".json"))' 2>/dev/null) || exit 2
@@ -30,9 +30,12 @@ for ref in $REF; do
     for n in $names; do
       gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/frontdesk/vectors/$n?ref=$ref" >"$tmp/$n" || exit 2
     done
-    # desk-core's words for the owner's screens (every answer's "words"), which the demo server answers with
-    gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/frontdesk/core_words.json?ref=$ref" >"$tmp/core_words.json.new" 2>/dev/null \
-      && mv "$tmp/core_words.json.new" "$tmp/core_words.json" || rm -f "$tmp/core_words.json.new"
+    # desk-core's words for the owner's screens (every answer's "words"), which the demo server answers with, and the
+    # plural forms its counted words pick by (lang, n) -> form
+    for n in core_words.json plural_vectors.json; do
+      gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/frontdesk/$n?ref=$ref" >"$tmp/$n.new" 2>/dev/null \
+        && mv "$tmp/$n.new" "$tmp/$n" || rm -f "$tmp/$n.new"
+    done
     commit="$commit $ref@$(gh api "repos/$REPO/commits/$ref" --jq .sha 2>/dev/null | cut -c1-12 || echo unknown)"
   fi
 done

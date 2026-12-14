@@ -130,7 +130,7 @@ struct DigestCard: View {
             FlowRow {
               if n > 0 {
                 Button(action: sendReady) {
-                  Text(model.word("sendReady").replacingOccurrences(of: "{n}", with: String(n))).fixedSize()
+                  Text(model.word("sendReady", n: n)).fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
               }
@@ -147,7 +147,7 @@ struct DigestCard: View {
           if let s = model.autoSummary {
             Divider().padding(.vertical, 2)
             Text(model.word("dailySummary")).font(.subheadline.weight(.semibold))
-            ContourIntro(text: model.word("summary.line").replacingOccurrences(of: "{n}", with: String(s.sentCount)))
+            ContourIntro(text: model.word("summary.line", n: s.sentCount))
             ForEach(Array(s.sent.enumerated()), id: \.offset) { _, x in
               let who = model.personName(x.person)
               Text("\(who) · \(model.local.intent(x.intent)): \(x.body)").font(.callout)
@@ -320,7 +320,7 @@ struct AskCardView: View {
     }
     // an unconfirmed device is already said under their name
     ForEach(Array(card.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
-      if let line = w.risk(r.code, Self.riskArgs(r, person: person)) {
+      if let line = w.risk(r.code, Self.riskArgs(r, person: person), n: r.dates.count) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: r.blocking ? "exclamationmark.octagon" : "info.circle") }
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
       }
@@ -386,7 +386,7 @@ struct AskCardView: View {
     var cal = Calendar(identifier: .gregorian)
     cal.timeZone = .autoupdatingCurrent   // as day(_:) reads them
     func f(_ d: Date) -> String { When.weekdayDay(d, calendar: cal) }
-    return ["person": person, "n": String(r.dates.count), "from": days.first.map(f) ?? "", "to": days.last.map(f) ?? ""]
+    return ["person": person, "from": days.first.map(f) ?? "", "to": days.last.map(f) ?? ""]
   }
 
   /// A card's own day (YYYY-MM-DD) as that calendar day, wherever this device is.
@@ -451,7 +451,7 @@ struct SendReadySheet: View {
 
   var body: some View {
     let cards = model.readyCards
-    SecretsSheet(title: model.word("sendReady").replacingOccurrences(of: "{n}", with: String(chosen.count)), width: 520, action: model.word("send"),
+    SecretsSheet(title: model.word("sendReady", n: chosen.count), width: 520, action: model.word("send"),
                  canAct: !chosen.isEmpty && !sending, act: send, closeTitle: model.word("cancel"), close: close) {
       ForEach(cards) { c in
         GraphCard {
@@ -461,7 +461,7 @@ struct SendReadySheet: View {
             }
             Text(c.body ?? "").fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("ready body")
             ForEach(Array(c.risks.enumerated()), id: \.offset) { _, r in
-              if let line = model.local.risk(r.code, AskCardView.riskArgs(r, person: model.personName(c.person))) {
+              if let line = model.local.risk(r.code, AskCardView.riskArgs(r, person: model.personName(c.person)), n: r.dates.count) {
                 Text(line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
               }
             }

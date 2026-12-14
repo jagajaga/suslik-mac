@@ -5,7 +5,8 @@ import Testing
 // feature: asks.list
 // Every word a circles screen reads is in a vendored words file, in every language the file has: desk-core's
 // (frontdesk/core_words.json, `word("…")`) or the language pack's app-local words (frontdesk/vectors/words.json,
-// `local("…")`, `w("…")`). A word the app holds itself until the pack has it (LocalWords.fallbacks) fails here on
+// `local("…")`, `w("…")`); a counted one (`word("…", n: …)`) in each of its language's plural forms ("<key>#one"…),
+// read through the one plural reader, never filled by hand; and each language's words name it ("lang"). A word the app holds itself until the pack has it (LocalWords.fallbacks) fails here on
 // its own, so the PR cannot ship green with a local string: re-vendor once the pack has it, then delete the fallback.
 
 private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -15,7 +16,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
   /// [pack]: the language pack's keys by language; [served]: desk-core's keys by language; [localKeys], [servedKeys]:
   /// the keys the screens read from each; [fallbacks]: the keys the app holds itself for now.
   static func problems(pack: [String: Set<String>], served: [String: Set<String>], localKeys: Set<String>, servedKeys: Set<String>,
-                       fallbacks: Set<String>) -> [String] {
+                       countedKeys: Set<String> = [], servedLangs: [String: String] = [:], fallbacks: Set<String>) -> [String] {
     var out: [String] = []
     if pack.isEmpty { out.append("the vendored words.json has no languages: is it still read?") }
     if served.isEmpty { out.append("the vendored core_words.json has no languages: is it still read?") }
@@ -39,43 +40,85 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
         out.append("\(k) is read by a screen but desk-core does not send it (core_words.json, \(lang))")
       }
     }
+    for k in countedKeys.sorted() {
+      for lang in served.keys.sorted() {
+        let lacking = Plural.forms(lang).filter { served[lang]?.contains("\(k)#\($0)") != true }
+        if !lacking.isEmpty {
+          out.append("\(k) is read with a count but desk-core does not send its \(lacking.map { "#" + $0 }.joined(separator: ", ")) (core_words.json, \(lang))")
+        }
+      }
+    }
+    for lang in served.keys.sorted() where servedLangs[lang] != lang {
+      out.append("desk-core's \(lang) words name their language as \(servedLangs[lang] ?? "nothing") (core_words.json \"lang\")")
+    }
     return out
   }
 
   // MARK: the app's own data
 
   static func keysByLanguage(_ file: String, under: String? = nil) throws -> [String: Set<String>] {
+    try languages(file, under: under).compactMapValues { $0.object.map { Set($0.keys) } }
+  }
+
+  static func languages(_ file: String, under: String? = nil) throws -> [String: Value] {
     var v = try Value.parse(json: Data(contentsOf: root.appendingPathComponent("Tests/CirclesCoreTests/Vectors/\(file)")))
     if let under { v = v[under] ?? .null }
-    return (v.object ?? [:]).compactMapValues { $0.object.map { Set($0.keys) } }
+    return v.object ?? [:]
   }
+
+  /// The circles files: the screens, and the model they read through.
+  static let dirs = ["Sources/SuslikUI", "Sources/Suslik", "iOS/App", "Sources/SuslikKit/Circles"]
 
   /// The keys the screens read, from each source: `word("k")` asks desk-core; `local("k")` and `w("k")` (the
   /// screens' name for the model's LocalWords) the language pack.
-  static func screenKeys() throws -> (local: Set<String>, served: Set<String>) {
+  static func screenKeys() throws -> (local: Set<String>, served: Set<String>, counted: Set<String>) {
     // simple word boundaries: under Unicode's, "model.word" is one word and has none before "word"
-    let served = try Regex(#"\bword\("([A-Za-z_.]+)""#).wordBoundaryKind(.simple)
+    let served = try Regex(#"\bword\("([A-Za-z_.]+)"\)"#).wordBoundaryKind(.simple)
+    let counted = try Regex(#"\bword\("([A-Za-z_.]+)", n:"#).wordBoundaryKind(.simple)
+    // a count passed as `count("…", n)` (asksLine's name for word(_:n:))
+    let countedArg = try Regex(#"\bcount\("([A-Za-z_.]+)","#).wordBoundaryKind(.simple)
     let local = try Regex(#"(?:\blocal|\bw)\("([A-Za-z_.]+)""#).wordBoundaryKind(.simple)
-    var l = Set<String>(), s = Set<String>()
-    for dir in ["Sources/SuslikUI", "Sources/Suslik", "iOS/App"] {
+    var l = Set<String>(), s = Set<String>(), c = Set<String>()
+    for dir in Self.dirs {
       for case let f as URL in FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)!
       where f.pathExtension == "swift" {
         let text = try String(contentsOf: f, encoding: .utf8)
         // only the files that read circles' words (another screen's `w(` is not LocalWords)
         guard text.contains("CirclesModel") || text.contains("LocalWords") else { continue }
         for m in text.matches(of: served) { s.insert(String(m.output[1].substring ?? "")) }
+        for m in text.matches(of: counted) { c.insert(String(m.output[1].substring ?? "")) }
+        for m in text.matches(of: countedArg) { c.insert(String(m.output[1].substring ?? "")) }
         for m in text.matches(of: local) { l.insert(String(m.output[1].substring ?? "")) }
       }
     }
-    return (l, s)
+    return (l, s, c)
   }
 
   @Test func everyWordAScreenReadsIsVendoredInEveryLanguage() throws {
     let keys = try Self.screenKeys()
-    #expect(keys.local.count > 10 && keys.served.count > 30, "the scan found \(keys.local.count) and \(keys.served.count) keys: is it still reading the screens?")
+    #expect(keys.local.count > 10 && keys.served.count > 30 && keys.counted.count >= 4,
+            "the scan found \(keys.local.count), \(keys.served.count) and \(keys.counted.count) keys: is it still reading the screens?")
+    let served = try Self.languages("core_words.json")
     let found = Self.problems(pack: try Self.keysByLanguage("words.json", under: "langs"), served: try Self.keysByLanguage("core_words.json"),
-                              localKeys: keys.local, servedKeys: keys.served, fallbacks: Set(LocalWords.fallbacks.keys))
+                              localKeys: keys.local, servedKeys: keys.served, countedKeys: keys.counted,
+                              servedLangs: served.compactMapValues { $0["lang"]?.string }, fallbacks: Set(LocalWords.fallbacks.keys))
     Self.check(found)
+  }
+
+  /// A count goes into a word only through the plural reader (`word(_:n:)`): a screen that fills {n} itself would
+  /// read a form desk-core does not send, or the wrong one.
+  @Test func noScreenFillsACountByHand() throws {
+    var found: [String] = []
+    for dir in Self.dirs {
+      for case let f as URL in FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)!
+      where f.pathExtension == "swift" {
+        for (n, line) in try String(contentsOf: f, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+        where line.contains(#"of: "{n}""#) || line.contains(#""n": String("#) {
+          found.append("\(f.lastPathComponent):\(n + 1)")
+        }
+      }
+    }
+    #expect(found.isEmpty, "fill a count through word(_:n:): \(found)")
   }
 
   /// The guard's one assertion: no problem.
@@ -87,26 +130,42 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
 
   static let pack = ["en": Set(["a", "b"]), "ru": Set(["a", "b"])]
   static let served = ["en": Set(["title.x"]), "ru": Set(["title.x"])]
+  static let langs = ["en": "en", "ru": "ru"]
 
   @Test func aMissingWordWithAFallbackFailsAndIsNamed() {
-    let p = Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "label.new"], servedKeys: ["title.x"], fallbacks: ["label.new"])
+    let p = Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "label.new"], servedKeys: ["title.x"], servedLangs: Self.langs,
+                          fallbacks: ["label.new"])
     #expect(p == ["label.new is not in the vendored words.json yet (en, ru): re-vendor once fd-core adds it, then delete the fallback"])
   }
 
   @Test func aFallbackTheFileHasSaysDeleteIt() {
-    let p = Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "b"], servedKeys: [], fallbacks: ["b"])
+    let p = Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "b"], servedKeys: [], servedLangs: Self.langs, fallbacks: ["b"])
     #expect(p.count == 1 && p.first?.contains("b is in the vendored words now: delete the fallback") == true, "\(p)")
     // desk-core's file counts too
-    let q = Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: [], fallbacks: ["title.x"])
+    let q = Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: [], servedLangs: Self.langs, fallbacks: ["title.x"])
     #expect(q.count == 1 && q.first?.contains("title.x is in the vendored words now: delete the fallback") == true, "\(q)")
   }
 
   @Test func aWordMissingInOneLanguageIsNamed() {
     let pack = ["en": Set(["a", "c"]), "ru": Set(["a"])]
     let served = ["en": Set(["title.x", "title.y"]), "ru": Set(["title.x"])]
-    let p = Self.problems(pack: pack, served: served, localKeys: ["c"], servedKeys: ["title.y"], fallbacks: [])
+    let p = Self.problems(pack: pack, served: served, localKeys: ["c"], servedKeys: ["title.y"], servedLangs: Self.langs, fallbacks: [])
     #expect(p == ["c is read by a screen but is not in the vendored words.json (ru)",
                   "title.y is read by a screen but desk-core does not send it (core_words.json, ru)"])
+  }
+
+  @Test func aCountedWordNeedsEveryFormOfEachLanguage() {
+    let served = ["en": Set(["k#one", "k#other"]), "ru": Set(["k#one", "k#few", "k#other"])]
+    let p = Self.problems(pack: Self.pack, served: served, localKeys: [], servedKeys: [], countedKeys: ["k"], servedLangs: Self.langs, fallbacks: [])
+    #expect(p == ["k is read with a count but desk-core does not send its #many (core_words.json, ru)"])
+    let bare = ["en": Set(["k"]), "ru": Set(["k"])]
+    #expect(Self.problems(pack: Self.pack, served: bare, localKeys: [], servedKeys: [], countedKeys: ["k"], servedLangs: Self.langs, fallbacks: []).count == 2)
+    #expect(Self.problems(pack: Self.pack, served: bare, localKeys: [], servedKeys: ["k"], servedLangs: Self.langs, fallbacks: []).isEmpty)
+  }
+
+  @Test func wordsThatDoNotNameTheirLanguageFail() {
+    let p = Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: ["title.x"], servedLangs: ["en": "en"], fallbacks: [])
+    #expect(p == [#"desk-core's ru words name their language as nothing (core_words.json "lang")"#])
   }
 
   @Test func nothingReadFails() {
@@ -119,7 +178,8 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
   }
 
   @Test func aCleanSetSaysNothing() {
-    #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "b"], servedKeys: ["title.x"], fallbacks: []).isEmpty)
+    #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "b"], servedKeys: ["title.x"], servedLangs: Self.langs,
+                         fallbacks: []).isEmpty)
   }
 
   // MARK: the preview's label

@@ -448,7 +448,7 @@ struct AutoSwitches: View {
       }
       if let s = model.autoSummary {
         MemoryHeading(model.word("dailySummary"))
-        ContourIntro(text: model.word("summary.line").replacingOccurrences(of: "{n}", with: String(s.sentCount)))
+        ContourIntro(text: model.word("summary.line", n: s.sentCount))
       }
     }
   }

@@ -55,7 +55,7 @@ private func vector(_ name: String) throws -> Value {
     #expect(d["ready"]?.array?.count == m.readyCards.count)
     // its lines are desk-core's lines.<kind>, with the count they name
     let noDraft = d["counts"]?["no_draft"]?.int ?? 0
-    #expect(d["lines"]?.array?.compactMap { $0["text"]?.string } == [DemoCircles.word("lines.no_draft", ["n": String(noDraft)])])
+    #expect(d["lines"]?.array?.compactMap { $0["text"]?.string } == [DemoCircles.word("lines.no_draft", n: Int(noDraft))])
     #expect(d["title"]?.string == DemoCircles.word("title.digest"))
     // one of them dismissed: the badge, the list and the digest all count one fewer
     let sofa = try #require(m.waitingCards.first { $0.readyCode == "no_draft" && $0.parts.first?.intent == "other" })
@@ -85,17 +85,17 @@ private func vector(_ name: String) throws -> Value {
     #expect(m.asksBadge == t.waiting && t.waiting == 4)
     #expect(m.asksBadge == m.waitingCards.count)
     #expect(t.noDraft > 0 && t.noDraft <= t.waiting)
-    #expect(m.asksRowLine == DemoCircles.word("line.asks", ["n": String(m.asksBadge)]) + " · "
-            + DemoCircles.word("lines.no_draft", ["n": String(t.noDraft)]))
+    #expect(m.asksRowLine == DemoCircles.word("line.asks", n: m.asksBadge) + " · " + DemoCircles.word("lines.no_draft", n: t.noDraft))
     #expect(m.asksRowLine != m.asksAnswer?["text"]?.string)
-    let w = { (k: String) in DemoCircles.word(k) }
-    #expect(CirclesModel.asksLine(.init(cards: 0, waiting: 0, noDraft: 0), word: w) == DemoCircles.word("line.asks.none"))
-    #expect(CirclesModel.asksLine(.init(cards: 3, waiting: 0, noDraft: 0), word: w) == DemoCircles.word("line.asks.allClear"))
-    #expect(CirclesModel.asksLine(.init(cards: 3, waiting: 2, noDraft: 0), word: w) == DemoCircles.word("line.asks", ["n": "2"]))
+    let w = { (k: String) in DemoCircles.word(k) }, c = { (k: String, n: Int) in DemoCircles.word(k, n: n) }
+    #expect(CirclesModel.asksLine(.init(cards: 0, waiting: 0, noDraft: 0), word: w, count: c) == DemoCircles.word("line.asks.none"))
+    #expect(CirclesModel.asksLine(.init(cards: 3, waiting: 0, noDraft: 0), word: w, count: c) == DemoCircles.word("line.asks.allClear"))
+    #expect(CirclesModel.asksLine(.init(cards: 3, waiting: 2, noDraft: 0), word: w, count: c) == DemoCircles.word("line.asks", n: 2))
+    #expect(CirclesModel.asksLine(.init(cards: 3, waiting: 1, noDraft: 1), word: w, count: c) == "1 waiting for you · 1 needs your own answer")
     // one dismissed: the badge and the line both count one fewer
     await m.deny([try #require(m.waitingCards.first { $0.readyCode == "no_draft" }).ask])
     await m.loadAsks()
-    #expect(m.asksBadge == 3 && m.asksRowLine.hasPrefix(DemoCircles.word("line.asks", ["n": "3"])))
+    #expect(m.asksBadge == 3 && m.asksRowLine.hasPrefix(DemoCircles.word("line.asks", n: 3)))
   }
 
   /// An invite's row says what it is and when: "Invite link: Joined on <day>", the day the reader's own.

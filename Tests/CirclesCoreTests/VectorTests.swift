@@ -334,10 +334,23 @@ enum V {
     #expect(w.intent("availability") == "When I'm free")
     #expect(w.intent("no_such_intent") == w("intent.other"))
     #expect(w.reason("no_such_reason", person: "Dana") == w("reason.other"))
-    #expect(w.risk("no_such_risk", [:]) == nil)
+    #expect(w.risk("no_such_risk", [:], n: 1) == nil)
     #expect(w("risk.union", ["person": "Dana", "from": "3 Mar", "to": "9 Mar"]) == "Dana would know you are away 3 Mar–9 Mar")
     #expect(LocalWords(lang: "xx").lang == "en")
     #expect(LocalWords(lang: "ru")("intent.availability") != w("intent.availability"))
+  }
+
+  /// A counted risk word ("risk.<code>#<form>") reads its plural form for the risk's count, in the words' language.
+  @Test func aCountedRiskReadsItsPluralForm() throws {
+    let en = LocalWords(lang: "en"), ru = LocalWords(lang: "ru")
+    let args = ["person": "Dana", "from": "3 Mar", "to": "9 Mar"]
+    for (n, form) in [(1, "one"), (2, "other"), (5, "other")] {
+      #expect(en.risk("told_changed", args, n: n) == en("risk.told_changed#\(form)", args).replacingOccurrences(of: "{n}", with: String(n)))
+    }
+    for (n, form) in [(1, "one"), (3, "few"), (5, "many"), (21, "one")] {
+      let line = try #require(ru.risk("blocking_run", args, n: n))
+      #expect(line == ru("risk.blocking_run#\(form)", args).replacingOccurrences(of: "{n}", with: String(n)) && !line.contains("{"))
+    }
   }
 }
 

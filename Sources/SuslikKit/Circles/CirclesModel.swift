@@ -1,6 +1,7 @@
 import CirclesCore
 import Foundation
 import Observation
+import os
 
 /// Circles for one account (Mac and iPhone alike): Asks with its digest and verified cards, the trust circles and
 /// their policies, the people who can ask, Settings ▸ Circles, the approving devices and the recovery code
@@ -70,6 +71,17 @@ public final class CirclesModel {
   }
 
   public func word(_ k: String) -> String { words[k] ?? "" }
+  /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
+  /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
+  public func word(_ k: String, n: Int) -> String {
+    if !Plural.knows(words["lang"]), !words.isEmpty, !saidUnknownLanguage {
+      saidUnknownLanguage = true
+      Self.log.error("circles words name no language this app knows (\(self.words["lang"] ?? "none", privacy: .public)): counted words read #other")
+    }
+    return Plural.word(words, k, n: n)
+  }
+  @ObservationIgnored private(set) var saidUnknownLanguage = false
+  private static let log = Logger(subsystem: "me.jagajaga.suslik.mac", category: "circles")
   /// Memory ▸ Contours, for the owner's own names of the contours a verdict or a circle names (the Store sets it).
   @ObservationIgnored public weak var contours: ContoursModel?
   public func contourName(_ id: String) -> String? { contours?.shown?[id: id]?.name }
@@ -254,7 +266,7 @@ public final class CirclesModel {
   /// him most ("· 2 need your own answer"); "No questions yet" with no cards, "All answered" once none waits. Not the
   /// page's intro, which a sidebar row cuts.
   public var asksRowLine: String {
-    asksAnswer == nil ? "" : Self.asksLine(asksTally, word: { self.word($0) })
+    asksAnswer == nil ? "" : Self.asksLine(asksTally, word: { self.word($0) }, count: { self.word($0, n: $1) })
   }
 
   /// An invite's row: inviteLink ("Invite link: {link}") around desk-core's state line, whose {date} is the reader's
@@ -282,11 +294,11 @@ public final class CirclesModel {
     return [d["line"]?.string ?? "", print].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
-  static func asksLine(_ t: AsksTally, word: (String) -> String) -> String {
+  static func asksLine(_ t: AsksTally, word: (String) -> String, count: (String, Int) -> String) -> String {
     if t.cards == 0 { return word("line.asks.none") }
     if t.waiting == 0 { return word("line.asks.allClear") }
-    var parts = [word("line.asks").replacingOccurrences(of: "{n}", with: String(t.waiting))]
-    if t.noDraft > 0 { parts.append(word("lines.no_draft").replacingOccurrences(of: "{n}", with: String(t.noDraft))) }
+    var parts = [count("line.asks", t.waiting)]
+    if t.noDraft > 0 { parts.append(count("lines.no_draft", t.noDraft)) }
     return parts.joined(separator: " · ")
   }
 
@@ -438,7 +450,7 @@ public final class CirclesModel {
     guard !batch.isEmpty else { return }
     await signedWrite(op: Self.decideOp(cards: batch.count), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide,
                       target: batch.map(\.ask).joined(separator: ","),
-                      reason: word("sendReady").replacingOccurrences(of: "{n}", with: String(batch.count)))
+                      reason: word("sendReady", n: batch.count))
     for c in batch { decidedHere.insert(c.ask) }
     await loadAsks()
   }

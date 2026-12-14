@@ -354,6 +354,17 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.rememberLine(c, widen: .object(w)) == nil)
   }
 
+  /// A counted word reads its plural form in the language the served words name; words naming none this app knows
+  /// read #other, said once in the log, and never stop the screen.
+  @Test func countedWordsReadTheirFormAndOtherInALanguageNotKnownHere() async throws {
+    let m = await circlesModel()
+    #expect(m.word("summary.line", n: 1) == "1 answer went automatically today" && m.word("summary.line", n: 2) == "2 answers went automatically today")
+    #expect(!m.saidUnknownLanguage)
+    m.learn(["words": ["lang": "xx", "summary.line#one": "{n} one", "summary.line#other": "{n} other"]])
+    #expect(m.word("summary.line", n: 1) == "1 other" && m.word("summary.line", n: 5) == "5 other")
+    #expect(m.saidUnknownLanguage)
+  }
+
   @Test func rememberSignsExactlyOneWideningAndNoneWithout() async throws {
     let m = await circlesModel()
     let c = try #require(m.openCards.first { $0.widen != nil && $0.hasAllDrafts })

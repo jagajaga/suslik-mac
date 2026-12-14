@@ -208,7 +208,7 @@ struct DemoCircles: Sendable {
                                  "body": .text(Self.rendered[s.person == 0 ? "whereabouts, no trips" : "whereabouts by country"]!),
                                  "at": .int(ms - 9 * 86_400_000)] : .null,
         "receipt": receipt, "learned": i == 0 ? ["prefill": true, "ticked": true, "from": ["ak_EARLIERAAAAAAAAA"], "suggest_widen": .null,
-                                                 "line": .text(Self.word("learned.line", ["n": "3", "person": p.name]))] : .null,
+                                                 "line": .text(Self.word("learned.line", n: 3, ["person": p.name]))] : .null,
         "names": ["person": .text(p.name), "circle": .text(s.person == 1 ? "Work" : "Close friends")], "decided": .null,
         "refusal": ["text": "Alex can't answer this one.", "preview": "Alex can't answer this one."],
         "partial": .null,
@@ -257,7 +257,7 @@ struct DemoCircles: Sendable {
       let held = waiting.filter { $0["ready"]?.bool != true && ["hold", "over_budget"].contains($0["ready_reason"]?.string ?? "") }.count
       let counts: [String: Int] = ["ready": ready.count, "no_draft": waiting.count - ready.count - held, "held": held, "expiring": 0]
       let lines: [Value] = ["expiring", "no_draft", "held"].filter { counts[$0]! > 0 }.map {
-        ["id": .text($0), "text": .text(Self.word("lines.\($0)", ["n": String(counts[$0]!)]))]
+        ["id": .text($0), "text": .text(Self.word("lines.\($0)", n: counts[$0]!))]
       }
       return out(Self.page("digest", ["at": .int(ms - 3600), "next_at": .int(ms + 6 * 3600), "release_at": .null,
                                       "ready": .array(ready.map { $0["id"]! }), "counts": .object(counts.mapValues { .int(Int64($0)) }),
@@ -374,7 +374,7 @@ struct DemoCircles: Sendable {
                                  "auto": .array(["availability", "whereabouts", "plans", "meeting_request", "recommendation"].enumerated().map { i, x in
                                    ["intent": .text(x), "on": false, "allowed": .bool(x != "recommendation"), "unedited_in_row": .int(Int64([23, 7, 4, 0, 0][i])),
                                     "recommended": .bool(i == 0),
-                                    "line": .text(Self.word("auto.line", ["n": String([23, 7, 4, 0, 0][i]), "total": "20"]))]
+                                    "line": .text(Self.word("auto.line", n: [23, 7, 4, 0, 0][i], ["total": "20"]))]
                                  }), "names": [:]]) }
     return Self.page("circles", [
             "circles": .array(list),
@@ -450,14 +450,21 @@ struct DemoCircles: Sendable {
     "whereabouts, no trips": "Alex has no trips to share for Mon 18 Jan–Tue 19 Jan.",
   ]
 
+  /// In the owner's language as desk-core sends them (its owner_lang; here the device's, as the app-local words are),
+  /// English when the file has no such language.
   static let words: [String: Value] = {
-    guard let all = try? Value.parse(json: Data(DemoCoreWordsData.json.utf8)), let en = all["en"]?.object else { return [:] }
-    return en
+    guard let all = try? Value.parse(json: Data(DemoCoreWordsData.json.utf8)) else { return [:] }
+    let lang = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
+    return (all[lang] ?? all["en"])?.object ?? [:]
   }()
 
   /// One of desk-core's words, its placeholders filled.
   static func word(_ k: String, _ args: [String: String] = [:]) -> String {
     args.reduce(words[k]?.string ?? "") { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
+  }
+  /// A counted word as desk-core writes it: its plural form for [n] (Plural.word), then the other placeholders.
+  static func word(_ k: String, n: Int, _ args: [String: String] = [:]) -> String {
+    args.reduce(Plural.word(words.compactMapValues(\.string), k, n: n)) { $0.replacingOccurrences(of: "{\($1.key)}", with: $1.value) }
   }
 
   /// A screen's answer as desk-core's page() makes it: title.<screen>, text.<screen>, empty.<screen> and the words.
