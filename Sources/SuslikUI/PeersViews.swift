@@ -713,7 +713,7 @@ struct RevocationSection: View {
 
   struct Line: Identifiable { let id: String }
 
-  /// "Kept on this Mac. It goes straight to the 3 Susliks this Mac knows. …" (one: "the 1 Suslik … It closes …").
+  /// "Kept on this Mac. It goes straight to the 3 Susliks this Mac knows. …" (one: "the one Suslik … It closes …").
   static func kept(_ n: Int) -> String {
     #if os(macOS)
     String(localized: "Kept on this Mac. It goes straight to the \(n) Susliks this Mac knows. They close every connection with yours, and you pair again from a new Suslik.")

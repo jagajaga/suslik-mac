@@ -9,8 +9,8 @@ import json, os, sys
 
 # English singulars for the plural keys ("1 message", not "1 messages").
 EN_ONE = {
- "Kept on this Mac. It goes straight to the %lld Susliks this Mac knows. They close every connection with yours, and you pair again from a new Suslik.": "Kept on this Mac. It goes straight to the %lld Suslik this Mac knows. It closes every connection with yours, and you pair again from a new Suslik.",
- "Kept on this iPhone. It goes straight to the %lld Susliks this iPhone knows. They close every connection with yours, and you pair again from a new Suslik.": "Kept on this iPhone. It goes straight to the %lld Suslik this iPhone knows. It closes every connection with yours, and you pair again from a new Suslik.",
+ "Kept on this Mac. It goes straight to the %lld Susliks this Mac knows. They close every connection with yours, and you pair again from a new Suslik.": "Kept on this Mac. It goes straight to the one Suslik this Mac knows. It closes every connection with yours, and you pair again from a new Suslik.",
+ "Kept on this iPhone. It goes straight to the %lld Susliks this iPhone knows. They close every connection with yours, and you pair again from a new Suslik.": "Kept on this iPhone. It goes straight to the one Suslik this iPhone knows. It closes every connection with yours, and you pair again from a new Suslik.",
  "%lld days in memory": "%lld day in memory",
  "%lld Memory changes weren't sent.": "%lld Memory change wasn't sent.",
  "%lld days imported": "%lld day imported", "%lld days ready": "%lld day ready",

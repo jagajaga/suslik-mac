@@ -3549,7 +3549,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Kept on this Mac. It goes straight to the %lld Suslik this Mac knows. It closes every connection with yours, and you pair again from a new Suslik."
+                  "value": "Kept on this Mac. It goes straight to the one Suslik this Mac knows. It closes every connection with yours, and you pair again from a new Suslik."
                 }
               },
               "other": {
@@ -3571,7 +3571,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Kept on this iPhone. It goes straight to the %lld Suslik this iPhone knows. It closes every connection with yours, and you pair again from a new Suslik."
+                  "value": "Kept on this iPhone. It goes straight to the one Suslik this iPhone knows. It closes every connection with yours, and you pair again from a new Suslik."
                 }
               },
               "other": {
