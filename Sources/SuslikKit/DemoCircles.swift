@@ -283,9 +283,10 @@ struct DemoCircles: Sendable {
       let ms = Int64(day.timeIntervalSince1970)
       let waiting = openCards.filter { decided[$0["card"]!["obj"]!["ask"]!.string!] == nil }.map { $0["card"]!["obj"]! }
       let ready = waiting.filter { $0["ready"]?.bool == true }
-      let held = waiting.filter { $0["ready"]?.bool != true && ["hold", "over_budget"].contains($0["ready_reason"]?.string ?? "") }.count
-      let counts: [String: Int] = ["ready": ready.count, "no_draft": waiting.count - ready.count - held, "held": held, "expiring": 0]
-      let lines: [Value] = ["expiring", "no_draft", "held"].filter { counts[$0]! > 0 }.map {
+      // each card by its ready_reason's group (digest_groups.json), as desk-core counts
+      let group = { (g: String) in waiting.filter { $0["ready"]?.bool != true && DigestGroups.group($0["ready_reason"]?.string ?? "") == g }.count }
+      let counts: [String: Int] = ["ready": ready.count, "no_draft": group("needs_answer"), "review": group("review"), "held": group("held"), "expiring": 0]
+      let lines: [Value] = ["expiring", "no_draft", "review", "held"].filter { counts[$0]! > 0 }.map {
         ["id": .text($0), "text": .text(Self.word("lines.\($0)", n: counts[$0]!))]
       }
       return out(Self.page("digest", ["at": .int(ms - 3600), "next_at": .int(ms + 6 * 3600), "release_at": .null,

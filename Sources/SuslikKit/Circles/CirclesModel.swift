@@ -250,23 +250,31 @@ public final class CirclesModel {
   /// What the Asks badge and its row's line count, from one list so they never disagree: every card (any state), and
   /// the ones waiting for him (open, undecided, not queued, whatever their readiness: in v1 every answer is his
   /// decision), with how many of those need his own answer.
+  /// The waiting cards by digest group (DigestGroups, the table desk-core's digest counts by).
   public struct AsksTally: Equatable, Sendable {
     public let cards: Int
     public let waiting: Int
-    public let noDraft: Int
+    public var ready = 0
+    public var needsAnswer = 0
+    public var review = 0
+    public var held = 0
+    public init(cards: Int, waiting: Int, ready: Int = 0, needsAnswer: Int = 0, review: Int = 0, held: Int = 0) {
+      self.cards = cards; self.waiting = waiting; self.ready = ready; self.needsAnswer = needsAnswer; self.review = review; self.held = held
+    }
   }
 
   public var asksTally: AsksTally {
     let w = waitingCards
-    return AsksTally(cards: cards.count, waiting: w.count, noDraft: w.filter { $0.readyCode == "no_draft" }.count)
+    let n = { (g: String) in w.filter { DigestGroups.group($0.readyCode) == g }.count }
+    return AsksTally(cards: cards.count, waiting: w.count, ready: n("ready"), needsAnswer: n("needs_answer"), review: n("review"), held: n("held"))
   }
 
   /// The badge on Asks (the sidebar, the list's row, the phone's menu).
   public var asksBadge: Int { asksTally.waiting }
 
-  /// The Asks row's line, in desk-core's words: "4 waiting for you", the same n as the badge, then what of it needs
-  /// him most ("· 2 need your own answer"); "No questions yet" with no cards, "All answered" once none waits. Not the
-  /// page's intro, which a sidebar row cuts.
+  /// The Asks row's line, in desk-core's words: "6 waiting for you", the same n as the badge, then what of them by
+  /// digest group, as the digest's lines count them ("· 2 need your own answer · 1 to review · 1 is held"); "No
+  /// questions yet" with no cards, "All answered" once none waits. Not the page's intro, which a sidebar row cuts.
   public var asksRowLine: String {
     asksAnswer == nil ? "" : Self.asksLine(asksTally, word: { self.word($0) }, count: { self.word($0, n: $1) })
   }
@@ -300,7 +308,8 @@ public final class CirclesModel {
     if t.cards == 0 { return word("line.asks.none") }
     if t.waiting == 0 { return word("line.asks.allClear") }
     var parts = [count("line.asks", t.waiting)]
-    if t.noDraft > 0 { parts.append(count("lines.no_draft", t.noDraft)) }
+    // what of them, in the digest's order and words
+    for (k, n) in [("lines.no_draft", t.needsAnswer), ("lines.review", t.review), ("lines.held", t.held)] where n > 0 { parts.append(count(k, n)) }
     return parts.joined(separator: " · ")
   }
 

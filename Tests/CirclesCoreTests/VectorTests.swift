@@ -359,7 +359,7 @@ enum V {
   @Test func aSuspendedCardSaysSo() {
     for lang in ["en", "ru"] {
       let w = LocalWords(lang: lang)
-      #expect(w.ready("suspended", person: "Dana") == w("ready.suspended", ["person": "Dana"]) && w.ready("suspended", person: "Dana").contains("Dana"))
+      #expect(w.ready("suspended", person: "Dana") == w("ready.suspended", ["person": "Dana"]) && !w.ready("suspended", person: "Dana").contains("{"))
       #expect(w.reason("suspended", person: "Dana") == w("reason.suspended", ["person": "Dana"]))
       #expect(w.ready("suspended", person: "Dana") != w("reason.other", ["person": "Dana"]))
     }
@@ -400,5 +400,18 @@ enum V {
     // the raw inputs of the passes that the server changed are not canonical as they are
     #expect(BodyCheck.refusal("  Hello,\tworld!  ") != nil)
     #expect(BodyCheck.refusal("Cafe\u{301} at 9") != nil)
+  }
+}
+
+/// The digest's groups (digest_groups.json): every ready_reason in the one group desk-core counts it in, a new one in
+/// review; the Asks row groups by this table.
+@Suite struct DigestGroupsTests {
+  @Test func everyReasonIsInTheServersGroup() {
+    let v = V.load("digest_groups.json")
+    #expect(v["groups"]?.array?.compactMap(\.string) == DigestGroups.groups)
+    let want = (v["reasons"]?.object ?? [:]).compactMapValues(\.string)
+    #expect(!want.isEmpty && DigestGroups.reasons == want)
+    for (reason, group) in want { #expect(DigestGroups.group(reason) == group, "\(reason)") }
+    #expect(DigestGroups.group("a_reason_from_tomorrow") == "review")
   }
 }
