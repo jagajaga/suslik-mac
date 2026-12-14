@@ -51,7 +51,29 @@ final class Sections {
   /// Recordings this Mac is sending to Meeting Sync, above the meetings. feature: meetings.upload
   let uploads: MeetingUploads
   /// The Memory page's part picked in its list (the page scrolls to it). feature: memory.page
-  var memoryPart: MemoryPart?
+  var memoryPart: MemoryPart? {
+    didSet { if case .contours = memoryPart {} else if !contourBack.isEmpty { contourBack = [] } }
+  }
+  /// The Contours screens he came through to the one shown, for Back (feature: contours.review).
+  var contourBack: [ContourRoute] = []
+
+  /// A Contours screen opened from another: Back returns to it.
+  func open(_ p: MemoryPart) {
+    if case .contours(let from)? = memoryPart, case .contours(let to) = p, from != to { contourBack.append(from) }
+    memoryPart = p
+  }
+
+  /// A part picked in the list: it starts afresh, with nothing to go back to.
+  func pick(_ p: MemoryPart) {
+    contourBack = []
+    memoryPart = p
+  }
+
+  /// Back to the Contours screen before; with none, the page.
+  func contourGoBack() {
+    let to = contourBack.popLast() ?? .page
+    memoryPart = .contours(to)
+  }
 
   /// A naming as the naming sheet starts it: shown at once, and its progress sheet over the page once the naming
   /// sheet has gone (as the phone opens its progress sheet after a pick).
@@ -130,7 +152,9 @@ final class Sections {
     case .map: [meetingsFresh]
     case .graphs: [graphs.freshness]
     // (and the memory import's, which RootView adds: the window follows that feed)
-    case .memory: [graphs.healthFreshness]
+    case .memory:
+      // A Contours screen: the freshness of what it shows (feature: contours.review).
+      if case .contours(let r)? = memoryPart { [graphs.healthFreshness, Self.freshness(of: r, store.contours)] } else { [graphs.healthFreshness] }
     }
   }
   var inboxSelection: String?
@@ -146,6 +170,17 @@ final class Sections {
 
   /// A problem in the section's words: the contract's for no network and no answer, the place's for a refusal.
   static func message(_ p: Freshness.Problem) -> String { Freshness.text(p) }
+
+  /// The freshness of what a Contours screen shows.
+  static func freshness(of r: ContourRoute, _ m: ContoursModel) -> Freshness {
+    switch r {
+    case .page, .contour: m.fresh
+    case .proposal: m.proposalFresh
+    case .floors: m.floorsFresh
+    case .statements: m.statementsFresh
+    case .review, .quote: m.itemsFresh
+    }
+  }
 
   /// A section's freshness, its refusals said in the sections' words ("Only the owner can see this.").
   static func freshness() -> Freshness {

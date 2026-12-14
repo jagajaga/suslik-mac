@@ -331,6 +331,13 @@ struct PhoneRoot: View {
         await (store.backend as? DemoBackend)?.showSourceAction("garmin", "feed-now", "done")
         menuPath.append(MemorySourceRoute(id: "garmin"))
       }
+      // The captures' Contours (feature: contours.review): the demo in the state the screen needs, then the screen.
+      if let screen = PhoneLaunch.current.screen, let c = PhoneRoot.contourScreen(screen) {
+        if c.1 == .quote(nil) { ContoursPlace.captureFirst = "query:Alex" }
+        await (store.backend as? DemoBackend)?.showContours(c.0)
+        await store.contours.load()
+        menuPath.append(c.1)
+      }
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("backups") {
         let state = screen == "backups-key" ? DemoBackupState.keyNotConfirmed : DemoBackupState(rawValue: String(screen.dropFirst("backups-".count))) ?? .working
         await (store.backend as? DemoBackend)?.demoBackups(state)
@@ -412,6 +419,22 @@ struct PhoneRoot: View {
     }
   }
 
+  /// The captures' Contours screens: "memory-contours-<state>" the page in that demo state; "memory-contour-proposal",
+  /// "-floors", "-statements", "-quote", "-review-<id>" and "-<id>" a screen of it (the proposal and the floors in their
+  /// first-run states, the rest with everything sorted).
+  static func contourScreen(_ screen: String) -> (ContoursPage.State, ContourRoute)? {
+    if screen.hasPrefix("memory-contours-"), let s = ContoursPage.State(rawValue: String(screen.dropFirst("memory-contours-".count))) { return (s, .page) }
+    switch screen {
+    case "memory-contour-proposal": return (.proposal, .proposal)
+    case "memory-contour-floors": return (.floors, .floors)
+    case "memory-contour-statements": return (.ready, .statements)
+    case "memory-contour-quote": return (.ready, .quote(nil))
+    default:
+      guard screen.hasPrefix("memory-contour-"), let r = ContourRoute(rawValue: String(screen.dropFirst("memory-".count))) else { return nil }
+      return (.ready, r)
+    }
+  }
+
   /// The Settings page [r] asks for, after Settings itself: a page, and in Secrets its page and the key whose sheet opens.
   static func append(_ r: SettingsRequest, to path: inout NavigationPath) {
     guard let page = r.settingsPage else { return }
@@ -480,6 +503,10 @@ struct PhoneMenu: View {
       .navigationDestination(for: MemorySourceRoute.self) { r in
         MemorySourceScreen(store: store, id: r.id) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
       }
+      // feature: contours.review, contours.edit, contours.floors, contours.quote, statements.edit
+      .navigationDestination(for: ContourRoute.self) { r in
+        ContourScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
+      }
       // feature: memory.page
       .navigationDestination(for: MemoryRoute.self) { r in
         switch r {
@@ -512,6 +539,7 @@ struct PhoneMenu: View {
         switch r {
         case .memory(let m): path.append(m)
         case .source(let s): path.append(s)
+        case .contours(let r): path.append(r)
         }
       }, openChat: { id in model.chatRequest = id }) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
     case .inbox: InboxScreen(inbox: inbox)

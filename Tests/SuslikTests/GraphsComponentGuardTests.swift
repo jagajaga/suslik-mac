@@ -3,14 +3,15 @@ import Testing
 
 /// The Graphs section has one card (GraphCard) and one floating panel (GraphPanel): every list, legend, details and
 /// control is drawn in them, and the Memory page's cards are GraphCard too. This fails when a Graphs or Memory view draws
-/// its own rounded box or glass (restyling copies one at a time leaves some behind). feature: graphs, memory.page
+/// its own rounded box or glass (restyling copies one at a time leaves some behind); Memory ▸ Contours' screens too.
+/// feature: graphs, memory.page, contours.review
 @Suite struct GraphsComponentGuardTests {
   static let shapes = [".glassEffect(", "RoundedRectangle(cornerRadius", ".background(.regularMaterial", ".background(.thinMaterial", "Capsule().fill("]
   static let owners = ["struct GraphCard<", "struct GraphPanel<", "struct GraphDot:", "struct GraphTag:"]
 
   @Test func oneCardOnePanel() throws {
     let files = try SelectionSummaryGuardTests.swiftFiles()
-      .filter { $0.lastPathComponent.hasPrefix("Graph") || $0.lastPathComponent.hasPrefix("Memory") }
+      .filter { ["Graph", "Memory", "Contour"].contains(where: $0.lastPathComponent.hasPrefix) }
       .map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8).components(separatedBy: "\n")) }
     #expect(files.count >= 5, "the Graphs views: \(files.map(\.0))")
     var own: [String] = []

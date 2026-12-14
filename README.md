@@ -132,6 +132,19 @@ the episodes. The last answer is kept on this Mac (`memory-sources.json` in Appl
 once and offline, saying when it is from; a change, Feed Now or Back Up Now made offline is marked "Not sent yet" and sent
 when the server answers again; removing needs the server there and then (MemorySourcesTests, MemorySourceLooksTests).
 
+**Contours** (Memory ▸ Contours, circles phase 1; the "Contours" section of the server's API document) are the owner's
+own sensitivity labels on his memory, shown only where the server has them (a server without circles answers 404: no
+entry). The first run follows the server's `state`: the cost and time of sorting everything and Suggest My Contours,
+the proposal on its way, the proposed list to rename, describe, delete, add and flag before it is saved once, the
+source floors to confirm, then the sorting's progress. Then his contours with their counts and marks, "Not sorted yet",
+each contour's page (rename, flags, and a new description, merge, split or delete after the server's preview of what it
+costs), its review queue (Right, Move to…, Also…, May be quoted), Find Items to Quote, Where Things Come From and Things
+People May Know About Me. Every word on these screens is the server's (ContoursWordsGuardTests). Mac and iPhone share
+the screens (SuslikUI's ContoursPlace) and the model (SuslikKit's ContoursModel): what was read last opens at once and
+offline; review answers, marks, names, flags, floors and statements made offline wait in the account's folder
+(`contours.json`, ContourQueue) and go with one Idempotency-Key each; a preview and what it confirms, and asking for a
+proposal, need the server and say so in its words (ContoursTests). `--demo --captures contours` takes the pictures.
+
 A key a connection needs opens in Settings ▸ Secrets ▸ API Keys. On such a server Secrets shows API keys only (the
 overview's `only: ["keys"]`). `--demo --captures connections` takes the pictures (scripts/looks.sh).
 
@@ -190,16 +203,13 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 178 | 1 | 0 | 4 |
-| iPhone | 163 | 4 | 0 | 16 |
+| Mac | 184 | 0 | 0 | 4 |
+| iPhone | 169 | 3 | 0 | 16 |
 
-**Mac: 1 gap**, each with its issue:
+**Mac: no gaps.** Every feature another app has is here, or is app-specific.
 
-- `connect.extensions` partial (jagajaga/suslik-mac#40)
+**iPhone: 3 gaps**, each with its issue:
 
-**iPhone: 4 gaps**, each with its issue:
-
-- `connect.extensions` partial (jagajaga/suslik-mac#34)
 - `graphs` partial (jagajaga/suslik-mac#33)
 - `live.control` partial (jagajaga/suslik-mac#35)
 - `share_in` partial (jagajaga/suslik-mac#36)

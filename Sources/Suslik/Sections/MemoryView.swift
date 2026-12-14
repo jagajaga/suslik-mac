@@ -7,6 +7,8 @@ import SuslikUI
 enum MemoryPart: Hashable, Identifiable {
   case overview, details
   case review(String)
+  /// Memory ▸ Contours and its screens (feature: contours.review): the shared ContoursPlace.
+  case contours(ContourRoute)
 
   var id: String { rawValue }
 
@@ -17,6 +19,7 @@ enum MemoryPart: Hashable, Identifiable {
     case "overview", "import", "sources", "health": self = .overview
     case "details": self = .details
     default:
+      if let r = ContourRoute(rawValue: rawValue) { self = .contours(r); return }
       guard rawValue.hasPrefix("review-"), case let k = String(rawValue.dropFirst(7)), MemoryHome.reviewKinds.contains(k) else { return nil }
       self = .review(k)
     }
@@ -27,6 +30,7 @@ enum MemoryPart: Hashable, Identifiable {
     case .overview: "overview"
     case .details: "details"
     case .review(let k): "review-\(k)"
+    case .contours(let r): r.rawValue
     }
   }
 
@@ -35,6 +39,7 @@ enum MemoryPart: Hashable, Identifiable {
     case .overview: String(localized: "Memory")
     case .details: MemoryHome.detailsTitle
     case .review(let k): MemoryHome.reviewTitle(k)
+    case .contours: ""
     }
   }
 
@@ -43,6 +48,17 @@ enum MemoryPart: Hashable, Identifiable {
     case .overview: "brain"
     case .details: "chart.bar"
     case .review(let k): MemoryRow.needSymbol(k)
+    case .contours(.statements): "text.quote"
+    case .contours: "square.stack.3d.up"
+    }
+  }
+
+  /// The list's row it is under: Contours for every screen of it but the statements, which have their own.
+  var listed: MemoryPart {
+    switch self {
+    case .contours(.statements): .contours(.statements)
+    case .contours: .contours(.page)
+    default: self
     }
   }
 }
@@ -80,26 +96,41 @@ extension Sections {
 struct MemoryList: View {
   @Bindable var sections: Sections
   private var feed: MemoryImportFeed { .shared }
+  private var contours: ContoursModel { sections.store.contours }
 
   var body: some View {
     let needs = sections.memoryNeeds
-    let parts = MemoryList.parts(needs)
-    List(selection: Binding<MemoryPart?>(get: { sections.memoryPart ?? .overview }, set: { if let p = $0 { sections.memoryPart = p } })) {
+    let parts = MemoryList.parts(needs, contours: contours.shown)
+    List(selection: Binding<MemoryPart?>(get: { (sections.memoryPart ?? .overview).listed }, set: { if let p = $0, p != sections.memoryPart?.listed { sections.pick(p) } })) {
       Section {
         ForEach(parts) { p in
-          SectionListRow(title: p.title, summary: summary(p, needs), icon: p.icon, count: MemoryList.count(p, needs), probe: "memory list \(p.rawValue)")
+          SectionListRow(title: title(p), summary: summary(p, needs), icon: p.icon, count: MemoryList.count(p, needs), probe: "memory list \(p.rawValue)")
             .tag(p)
         }
       }
     }
+    // Whether the server has contours (a server without circles answers 404: no row). feature: contours.review
+    .task { await contours.loadIfNeeded() }
     .listStyle(.sidebar)
     .columnFooter(feed.connections == nil ? nil : ColumnFooterButton(
       title: String(localized: "Connections…"), icon: "link",
       help: String(localized: "Settings ▸ Connections: the accounts Suslik signs in to")) { MemoryPage.openConnections() })
   }
 
-  static func parts(_ needs: [MemoryHome.Need]) -> [MemoryPart] {
-    [.overview] + needs.filter(\.isReview).map { .review($0.kind) } + [.details]
+  static func parts(_ needs: [MemoryHome.Need], contours: ContoursPage? = nil) -> [MemoryPart] {
+    // Contours and its statements, where the server has them (their titles are the server's).
+    let c: [MemoryPart] = contours.map { p in
+      p.title.isEmpty ? [] : [.contours(.page)] + (p.link("statements") == nil ? [] : [.contours(.statements)])
+    } ?? []
+    return [.overview] + needs.filter(\.isReview).map { .review($0.kind) } + c + [.details]
+  }
+
+  private func title(_ p: MemoryPart) -> String {
+    switch p {
+    case .contours(.statements): contours.shown?.link("statements")?.title ?? ""
+    case .contours: contours.shown?.title ?? ""
+    default: p.title
+    }
   }
 
   /// A review part's count of problems; the page's own, the sources that need him.
@@ -107,7 +138,7 @@ struct MemoryList: View {
     switch p {
     case .overview: needs.filter { !$0.isReview }.count
     case .review(let k): needs.first { $0.kind == k }?.count ?? 0
-    case .details: 0
+    case .details, .contours: 0
     }
   }
 
@@ -116,6 +147,8 @@ struct MemoryList: View {
     case .overview: MemoryHome.status(feed.status, setup: feed.sources).title
     case .review(let k): needs.first { $0.kind == k }?.title ?? ""
     case .details: MemoryHome.detailsHint
+    case .contours(.statements): contours.shown?.link("statements")?.line ?? ""
+    case .contours: contours.shown.map(ContoursHome.entryDetail) ?? ""
     }
   }
 }
@@ -154,6 +187,16 @@ struct MemoryPage: View {
         case .review:
           if let review { MemoryReviewView(model: review, ask: { p in Task { await graphs.ask(p) } }, follow: { Sections.follow($0) }) }
           else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
+        case .contours(let r):
+          // feature: contours.review, contours.edit, contours.floors, contours.quote, statements.edit
+          // Each screen of Contours in the detail column, Back to the one it was opened from.
+          if !sections.contourBack.isEmpty {
+            Button { sections.contourGoBack() } label: { Label("Back", systemImage: "chevron.left") }
+              .buttonStyle(.borderless)
+              .keyboardShortcut("[", modifiers: .command)
+          }
+          ContoursPlace(model: sections.store.contours, route: r, open: { sections.open(.contours($0)) }, back: { sections.contourGoBack() })
+            .id(r)
         }
       }
       .padding([.horizontal, .bottom], 20)
@@ -248,6 +291,8 @@ struct MemoryPage: View {
           .environment(\.openConnections) { MemoryPage.openConnections() }
         }
       }
+      // Contours, where the server has them (feature: contours.review).
+      ContoursEntry(model: sections.store.contours) { sections.open(.contours($0)) }
       MemoryDetailsRow { sections.memoryPart = .details }
     }
   }

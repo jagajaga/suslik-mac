@@ -165,6 +165,9 @@ final class AppModel {
     store.actions = ActionQueue(url: persistOutbox ? AccountFiles(root: dir, session: s).actions : nil)
     // feature: memory.sources
     store.memorySources = Self.memorySources(root: dir, session: s, backend: backend, keep: persistOutbox)
+    // feature: contours.review
+    // Contours' changes made offline (review answers, marks, names, flags, floors, statements), in the account's folder.
+    store.useContours(url: persistOutbox ? AccountFiles(root: dir, session: s).contours : nil)
     // feature: notify.actions
     // Each notification says the account it is from: this one's, whichever is signed in when it is made.
     store.onBotReply = { [weak store, notifier] chat, message, shown in

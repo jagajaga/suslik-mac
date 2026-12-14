@@ -648,7 +648,7 @@ public struct MemorySourceSheet: View {
 }
 
 /// A line of the sheet's cards: what it is (and a second line about it), and its switch, choice, value or button.
-private struct SourceRow<Trailing: View>: View {
+struct SourceRow<Trailing: View>: View {
   let title: String
   var detail: String?
   var failed = false
@@ -704,7 +704,7 @@ private struct SourceRow<Trailing: View>: View {
 }
 
 /// A value at a line's end, in the second rank's words.
-private struct SourceValue: View {
+struct SourceValue: View {
   let text: String
   var body: some View {
     Text(text).font(.callout).monospacedDigit().foregroundStyle(SecretsBadge.quietText).lineLimit(1).fixedSize()

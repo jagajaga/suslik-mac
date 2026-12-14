@@ -13,6 +13,10 @@ public struct MemoryRow: View {
   public var bar: Double?
   public var opens = false
   public var titleTone: SecretsBadge.Tone? = nil
+  /// Short marks under its lines (a contour's "Never leaves", "May be quoted"), in the server's words.
+  public var tags: [String] = []
+  /// A change of it waits for the server: the quiet clock beside its title.
+  public var pending = false
   public var probe: String
 
   public var body: some View {
@@ -25,11 +29,14 @@ public struct MemoryRow: View {
         .frame(width: 28, height: 24)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
-        Text(title)
-          .font(.body.weight(.medium))
-          .foregroundStyle(titleTone == .bad ? SecretsBadge.badText : Color.primary)
-          .fixedSize(horizontal: false, vertical: true)
-          .contrastProbe("\(probe) title")
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text(title)
+            .font(.body.weight(.medium))
+            .foregroundStyle(titleTone == .bad ? SecretsBadge.badText : Color.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("\(probe) title")
+          if pending { PendingMark() }
+        }
         if let bar { ProgressView(value: bar).progressViewStyle(.linear).padding(.vertical, 2) }
         if let detail, !detail.isEmpty {
           Text(detail)
@@ -38,8 +45,19 @@ public struct MemoryRow: View {
             .fixedSize(horizontal: false, vertical: true)
             .contrastProbe("\(probe) detail")
         }
+        if !tags.isEmpty {
+          // Each mark whole; they wrap as words do when a narrow card has no room for all on one line.
+          Text(tags.joined(separator: "  ·  "))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 1)
+            .contrastProbe("\(probe) tags")
+        }
       }
-      Spacer(minLength: 4)
+      // All the width there is for its words: a spacer beside them took a share of it, and a phone's card wrapped
+      // "Bots, channels or services listed / as people" with room to spare.
+      .frame(maxWidth: .infinity, alignment: .leading)
       if opens {
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).padding(.top, 6)
           .accessibilityHidden(true)
@@ -51,9 +69,9 @@ public struct MemoryRow: View {
   }
 
   public init(symbol: String, tint: Color, title: String, detail: String? = nil, bar: Double? = nil, opens: Bool = false,
-              titleTone: SecretsBadge.Tone? = nil, probe: String) {
+              titleTone: SecretsBadge.Tone? = nil, tags: [String] = [], pending: Bool = false, probe: String) {
     self.symbol = symbol; self.tint = tint; self.title = title; self.detail = detail; self.bar = bar; self.opens = opens
-    self.titleTone = titleTone; self.probe = probe
+    self.titleTone = titleTone; self.tags = tags; self.pending = pending; self.probe = probe
   }
 
   public static let green = Color(red: 0.30, green: 0.69, blue: 0.31)

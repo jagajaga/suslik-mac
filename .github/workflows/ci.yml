@@ -121,6 +121,10 @@ jobs:
       - name: Plain words on screen, no line break inside a sentence (CONTRIBUTING.md "UI truth")
         run: python3 scripts/check_plain_words.py && python3 scripts/test_check_plain_words.py
       - name: Same features on the Mac, the iPhone and Android (features.yml, feature markers)
+        # The vendored registry is compared with jagajaga/suslik's branch of the same channel: experimental's for a pull
+        # request to (or a push of) experimental, main's otherwise. Only a push to main is strict about rows main has.
+        env:
+          SUSLIK_FEATURES_REF: ${{ (github.base_ref || github.ref_name) == 'experimental' && 'experimental' || 'main' }}
         run: scripts/check-features.sh
       - name: The documents match the code (generated tables, links, paths)
         run: python3 scripts/docs_check.py && python3 scripts/test_docs_check.py

@@ -88,6 +88,8 @@ final class PhoneModel: SignInModel {
     let files = AccountFiles(root: root, session: store.session)
     store.useKept(url: persist ? files.store : nil)
     store.actions = ActionQueue(url: persist ? files.actions : nil)
+    // Contours' changes made offline (review answers, marks, names, flags, floors, statements), as the Mac keeps them.
+    store.useContours(url: persist ? files.contours : nil)
   }
 
   /// The in-process demo is on screen (the sign-in's "Try the Demo", or `-demo`): nothing of it is kept, and it signs
