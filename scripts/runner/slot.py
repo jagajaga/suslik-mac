@@ -496,7 +496,15 @@ def strays(procs: dict, me: int, never: set[str], root: int, names: dict[str, st
     account `me`, never of root and never of an account in `never`: nothing at all if `me` is one of them."""
     if me == 0 or user_name(me) in never:
         return []
-    mine = lambda pid: procs[pid][3] == me
+    def under_root(pid: int) -> bool:
+        while pid in procs and pid > 1:
+            if pid == root:
+                return True
+            pid = procs[pid][0]
+        return False
+    # root (the tests'): only processes under it, and the look upwards stops there. The tests run on the Mac builder
+    # itself: without it they would lower and background whatever an agent builds there at the time.
+    mine = lambda pid: procs[pid][3] == me and (not root or under_root(pid))
     slotted = lambda c: "Runner.Worker" in c or re.search(r"slot\.py\s+run\s", c) is not None
     found = []
     for pid, (ppid, _, _, _, comm, command) in procs.items():
@@ -504,7 +512,7 @@ def strays(procs: dict, me: int, never: set[str], root: int, names: dict[str, st
         if not mine(pid) or exe not in COMPILERS:
             continue
         p, ok = ppid, False
-        while p in procs and p > 1 and p != root:      # root: where the look upwards stops (the tests')
+        while p in procs and p > 1 and p != root:
             if slotted(procs[p][5]):
                 ok = True
                 break
