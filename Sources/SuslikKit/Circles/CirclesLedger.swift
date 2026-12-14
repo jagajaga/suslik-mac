@@ -204,17 +204,24 @@ public struct CirclesLedger: Sendable {
   /// revokes its devices, and one registered while it is revoked is revoked; a re-invite, or a repeated `asker.peer`,
   /// clears `revoked` and keeps the devices and the suspension; an `asker.invite` whose leaf obj is not its body's
   /// asker is malformed and changes nothing; `asker.suspend` needs a boolean `on` (without one it changes nothing).
+  /// A record signed in a batch of decisions (`asks.decide`) is on the chain and changes nothing; a device that
+  /// `asker.pending`, `asker.nonce` or `asker.confirm` names under two askers is revoked under both, and stays so; an
+  /// `asker.revoke` naming a device of a peer asker revokes the whole peer.
   public struct Asker: Equatable, Sendable {
     public var person: String?
     public var revoked = false
     public var suspended = false
     public var creds: [String: DeviceState] = [:]
+    /// A peer asker (federation, `asker.peer`).
+    public var peer = false
   }
 
   /// Every asker, folded from the askers chain in order. Records for an asker never invited change nothing.
   public var askerFold: [String: Asker] {
     var out: [String: Asker] = [:]
     for r in records("askers") {
+      // a batch of decisions carries no asker changes (§2): such a record is on the chain and changes nothing
+      if r.env["op"]?.string == "asks.decide" { continue }
       // a peer asker (federation) is named by its leaf's obj; every other record by its body's asker
       guard let id = r.op == "asker.peer" ? r.obj : r.body["asker"]?.string, !id.isEmpty else { continue }
       if r.op == "asker.invite" || r.op == "asker.peer" {
@@ -222,17 +229,27 @@ public struct CirclesLedger: Sendable {
         var a = out[id] ?? Asker()
         a.person = r.body["person"]?.string
         a.revoked = false
+        if r.op == "asker.peer" { a.peer = true }
         out[id] = a
         continue
       }
       guard var a = out[id] else { continue }
       let cred = r.body["cred_sha256"]?.string
+      // one device under two askers: revoked under both, for good
+      if let cred, ["asker.pending", "asker.nonce", "asker.confirm"].contains(r.op),
+         case let others = out.filter({ $0.key != id && $0.value.creds[cred] != nil }).map(\.key), !others.isEmpty {
+        for o in others { out[o]?.creds[cred] = .revoked }
+        a.creds[cred] = .revoked
+        out[id] = a
+        continue
+      }
       switch r.op {
       case "asker.pending": if let cred, a.creds[cred] != .revoked { a.creds[cred] = a.revoked ? .revoked : a.creds[cred] ?? .pending }
       case "asker.nonce": if let cred, a.creds[cred] == .pending || a.creds[cred] == .nonceSent { a.creds[cred] = .nonceSent }
       case "asker.confirm": if let cred, a.creds[cred] == .nonceSent { a.creds[cred] = .confirmed }
       case "asker.revoke":
-        if let cred { a.creds[cred] = .revoked } else { a.revoked = true; for k in a.creds.keys { a.creds[k] = .revoked } }
+        // a peer has no devices of its own to revoke one by one: naming one revokes the whole peer
+        if let cred, !a.peer { a.creds[cred] = .revoked } else { a.revoked = true; for k in a.creds.keys { a.creds[k] = .revoked } }
       case "asker.suspend": if let on = r.body["on"]?.bool { a.suspended = on }
       default: break
       }

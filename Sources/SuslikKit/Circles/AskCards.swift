@@ -238,11 +238,11 @@ public struct AskCard: Identifiable, Sendable {
   }
 
   /// What only desk-core can see, taken from its ready_reason as given and in its order (§8.4): a hold, the budget or a
-  /// suspension before any other reason; no first-answer proof yet (no_approval) after the checks the app makes
+  /// suspension, or his own text the draft check held (check_held), before any other reason; no first-answer proof yet (no_approval) after the checks the app makes
   /// itself, so only over ready, today and quote. Each only ever holds a card back: no server reason readies one.
   public static func held(_ own: String, by server: String?) -> String {
     guard let r = server else { return own }
-    if ["hold", "over_budget", "suspended"].contains(r) { return r }
+    if ["hold", "over_budget", "suspended", "check_held"].contains(r) { return r }
     if r == "no_approval", ["ready", "today", "quote"].contains(own) { return r }
     return own
   }

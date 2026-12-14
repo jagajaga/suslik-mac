@@ -304,6 +304,10 @@ public final class CirclesModel {
 
   /// A device's second line: desk-core's state, then its key's fingerprint ("Confirmed · 4F2A 91C0", the first 8 hex
   /// digits of cred_sha256), which tells two passkeys added the same day apart.
+  /// A device desk-gate refused a sign-in from because its passkey may have been copied (GET /askers' `copied_at`,
+  /// its line desk-core's line.device.copied): its row says so, with Revoke and a new invite beside it.
+  public static func deviceCopied(_ d: Value) -> Bool { d["copied_at"].map { !$0.isNull } ?? false }
+
   public static func deviceLine(_ d: Value, credSHA256: String) -> String {
     let h = credSHA256.prefix(8).uppercased()
     let print = h.count == 8 ? "\(h.prefix(4)) \(h.suffix(4))" : String(h)

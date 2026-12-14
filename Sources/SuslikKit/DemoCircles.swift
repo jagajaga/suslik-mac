@@ -24,6 +24,8 @@ struct DemoCircles: Sendable {
   var day: Date = Date()
   /// People whose suspension was lifted: desk-core drafts their held cards again (PROTOCOL.md §8.4).
   var lifted: Set<String> = []
+  /// Asks whose own text the draft check held, not yet confirmed: desk-core holds the card as check_held (§8.4).
+  var checkHeld: Set<String> = []
 
   static let deviceScalar = ApproverDevice.demoScalar
   static let auditSeed = ApproverDevice.demoAuditSeed
@@ -185,7 +187,7 @@ struct DemoCircles: Sendable {
            receipt: true, flag: false, risk: [], minutesAgo: 95),
       Spec(person: 1, text: "Will Alex be around the week of 11 January? We'd like to plan the workshop.",
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
-           body: Self.rendered["availability by day"], preview: Self.rendered["availability by day"], receipt: true, flag: false,
+           body: Self.rendered["availability by day"], preview: preview("availability by day").text, receipt: true, flag: false,
            risk: [("union", ["2027-01-14", "2027-01-15"], false)], minutesAgo: 240,
            widen: ["person": "pe_MARCOAAA", "intent": "availability", "contour": .null, "precision": "free_busy_day", "was": "none", "once_ok": true]),
       Spec(person: 2, text: "Any tips for a long weekend in Porto? Alex always knows the good places.",
@@ -197,7 +199,7 @@ struct DemoCircles: Sendable {
       // answered before, but only ever in Alex's own words: no automatic answer until one standard answer is sent
       Spec(person: 3, text: "Is Alex around the week of 11 January? Planning the team offsite.",
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
-           body: Self.rendered["availability by day"], preview: Self.rendered["availability by day"], receipt: true, flag: false,
+           body: Self.rendered["availability by day"], preview: preview("availability by day").text, receipt: true, flag: false,
            risk: [], minutesAgo: 10, reason: "no_approval", previous: false),
       // a suspended asker's ask: held, and no body (PROTOCOL.md §4); drafted once the suspension is lifted
       Spec(person: 4, text: "Is Alex free for lunch on Tuesday 12 or Wednesday 13 January?",
@@ -218,6 +220,7 @@ struct DemoCircles: Sendable {
       let askSHA = try! Asker.askSHA256(ask)
       let at = ms - s.minutesAgo * 60_000
       let askID = "ak_DEMO\(i)AAAAAAAAAAA"
+      let reason = checkHeld.contains(askID) ? "check_held" : s.reason
       let parse = signed("desk-llm-proxy", "parse", ["v": 1, "k": "parse", "ask_sha256": .text(askSHA),
                                                      "parse": ["asks": .array(s.parts.map { ["intent": .text($0.0), "range": $0.1.map { ["from": .text($0), "to": .text(s.parts[0].2!)] } ?? .null, "slot": .null, "topic": .null] }),
                                                                "about": "owner", "lang": "en"],
@@ -234,10 +237,11 @@ struct DemoCircles: Sendable {
           ["n": .int(Int64(n)), "intent": .text(x.0), "range": x.1.map { ["from": .text($0), "to": .text(x.2!)] } ?? .null, "slot": .null,
            "precision": .text(x.3), "status": .text(x.4 ? "draft" : "no_draft"), "reason": x.5.map(Value.text) ?? .null, "rows": [], "quotes": []]
         }),
-        "body": s.body.map { ["kind": "template", "text": .text($0), "lang": "en", "preview": .text(s.preview!), "preview_lang": "en"] } ?? .null,
+        "body": s.body.map { ["kind": "template", "text": .text($0), "lang": "en", "preview": .text(s.preview!),
+                              "preview_lang": .text(s.preview == $0 ? "en" : lang)] } ?? .null,
         "flag": flag, "device": .text(p.confirmed ? "confirmed" : "pending"), "first": .bool(!s.receipt), "widen": s.widen ?? .null,
         "risk": .array(s.risk.map { ["code": .text($0.0), "dates": .array($0.1.map { .text($0) }), "blocking": .bool($0.2)] }),
-        "ready": .bool(s.body != nil && s.reason == nil), "ready_reason": .text(s.reason ?? (s.body != nil ? "ready" : "no_draft")), "state": "open",
+        "ready": .bool(s.body != nil && reason == nil), "ready_reason": .text(reason ?? (s.body != nil ? "ready" : "no_draft")), "state": "open",
         "received_at": .int(at), "expires_at": .int(at + 7 * 86_400_000), "heads": .object(heads.mapValues { .text($0) }), "export_seq": 1,
       ]
       let receipt: Value = s.receipt ? signed("desk-gate", "receipt", ["v": 1, "k": "receipt", "ask": "ak_EARLIERAAAAAAAAA", "person": .text(p.id),
@@ -347,9 +351,15 @@ struct DemoCircles: Sendable {
       let detail: Value = ["names": .array(names.map { .text($0) }), "contours": health ? ["ct_hq4m7xke"] : [], "touched": .int(health ? 1 : 0),
                            "hidden": .int(health ? 1 : 0)]
       let sealed = try Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "verdict", DCBOR.encode(detail))
+      let held = !names.isEmpty || health
       let v = signed("draft-check", "verdict", ["v": 1, "k": "verdict", "body_sha256": .text(try AskCard.textSHA(text)),
-                                                "class": .text(names.isEmpty && !health ? "proceed" : "held"), "detail": .text(sealed),
+                                                "class": .text(held ? "held" : "proceed"), "detail": .text(sealed),
                                                 "at": .int(Int64(day.timeIntervalSince1970 * 1000))])
+      // a held own text holds its card (check_held) until he confirms it, or writes one that passes
+      if held != checkHeld.contains(p[3]) {
+        if held { checkHeld.insert(p[3]) } else { checkHeld.remove(p[3]) }
+        buildCards(now: day)
+      }
       return out(["state": "done", "body_sha256": .text(try AskCard.textSHA(text)), "verdict": v, "words": .object(words)])
     }
     if p.count == 6, p[3] == "people", p[5] == "preview" {
@@ -463,7 +473,9 @@ struct DemoCircles: Sendable {
                      "line": .text(say("line.invite.used"))]],
         "devices": [["asker": .text(p.asker), "cred_sha256": .text(credHash(p)), "cred_pub": .text(Bytes.b64u(p.cred.publicKey.x963Representation)),
                      "state": .text(p.confirmed ? "confirmed" : "pending"), "registered_at": .int(Int64(day.timeIntervalSince1970 * 1000) - 86_400_000 * 3),
-                     "line": .text(say(p.confirmed ? "line.device.confirmed" : "line.device.pending"))]],
+                     // Dana's passkey was used to sign in somewhere else: desk-gate refused it (copied_at, line.device.copied)
+                     "copied_at": p.id == "pe_DANAAAAA" ? .int(Int64(day.timeIntervalSince1970 * 1000) - 3_600_000) : .null,
+                     "line": .text(say(p.id == "pe_DANAAAAA" ? "line.device.copied" : p.confirmed ? "line.device.confirmed" : "line.device.pending"))]],
         "budgets": .null, "held": false,
         "summary": ["released_days": .int(p.confirmed ? 12 : 0), "released_trips": 0,
                     "line": .text(say("line.summary", ["days": p.confirmed ? "12" : "0", "trips": "0"]))]]
@@ -514,6 +526,17 @@ struct DemoCircles: Sendable {
     "whereabouts by country": "Alex is away in Freedonia, Thu 14 Jan–Fri 15 Jan.",
     "whereabouts, no trips": "Alex has no trips to share for Mon 18 Jan–Tue 19 Jan.",
   ]
+  /// The owner's-language previews desk-core renders beside an English body (render.json's "in English, preview in
+  /// Russian" cases), by the body's case: a Russian owner reads these under what goes to an English asker.
+  static let renderedPreviews: [String: [String: String]] = [
+    "ru": ["availability by day": "Alex: в основном свободно — пн, 11 янв; сб, 16 янв – вс, 17 янв.\nAlex: занято — вт, 12 янв – пт, 15 янв."],
+  ]
+  /// The preview desk-core renders for [case] for this owner: his language's, or the body itself where render.json
+  /// has none (then the app shows no second line).
+  func preview(_ name: String) -> (text: String, lang: String) {
+    if let p = Self.renderedPreviews[lang]?[name] { return (p, lang) }
+    return (Self.rendered[name]!, "en")
+  }
 
   static let deviceLang = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
   private static let allWords: Value = (try? Value.parse(json: Data(DemoCoreWordsData.json.utf8))) ?? [:]

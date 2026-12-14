@@ -619,19 +619,27 @@ struct CirclePersonPage: View {
   private func widenLine(_ x: CirclesLedger.Widening, _ name: String) -> String {
     let w = model.local
     if let c = x.contour { return w("widen.contour", ["person": name, "contour": c]) }
-    return w("widen.intent", ["person": name, "intent": w.intent(x.intent ?? "other"), "precision": w.precision(x.precision ?? "none"), "was": ""])
+    // a standing Remember says what was remembered for whom (widen.confirm), not what it widened from
+    return w("widen.confirm", ["person": name, "intent": w.intent(x.intent ?? "other"), "precision": w.precision(x.precision ?? "none")])
   }
 
   /// One of their devices: its state and when it registered, Revoke beside it, and below it the confirmation (send
-  /// the code, then type the one they read out).
+  /// the code, then type the one they read out). One whose passkey may have been copied says so, in red, with Revoke
+  /// and a new invite (Send again) beside it.
   @ViewBuilder private func device(_ d: Value, hash h: String) -> some View {
     let asker = d["asker"]?.string ?? ""
     let state = model.ledger.devices(asker)[h]
+    let copied = CirclesModel.deviceCopied(d) && state != .revoked
     VStack(alignment: .leading, spacing: 6) {
       HStack {
         // "Passkey · added 11 Dec", then its state and its key's fingerprint
-        MemoryRow(symbol: state == .confirmed ? "checkmark.seal" : "questionmark.circle", tint: state == .confirmed ? MemoryRow.green : MemoryRow.amber,
+        MemoryRow(symbol: copied ? "exclamationmark.triangle" : state == .confirmed ? "checkmark.seal" : "questionmark.circle",
+                  tint: copied ? MemoryRow.red : state == .confirmed ? MemoryRow.green : MemoryRow.amber,
                   title: CirclesModel.deviceTitle(d, word: model.word), detail: CirclesModel.deviceLine(d, credSHA256: h), probe: "device row")
+        if model.canApprove, copied {
+          Button { Task { link = await model.invite(id) } } label: { ContourButtonLabel(text: model.word("sendAgain"), symbol: "qrcode") }
+            .buttonStyle(.borderless)
+        }
         if model.canApprove, state != .revoked {
           Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: {
             ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle")

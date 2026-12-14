@@ -24,14 +24,19 @@ private func vector(_ name: String) throws -> Value {
 
   // (Every word the screens read is vendored: CirclesWordsGuardTests.)
 
-  /// Each card's body, and each previous answer's, is one render.json case's body, over that case's parts.
-  @Test func theBodiesAreTheRenderersOwn() async throws {
+  /// Each card's body, and each previous answer's, is one render.json case's body, over that case's parts; its preview
+  /// is that case's for the owner's language (owner_lang), where render.json has one, and the body's own otherwise.
+  @Test(arguments: ["en", "ru"]) func theBodiesAreTheRenderersOwn(owner: String) async throws {
     let cases = try vector("render.json")["cases"]?.array?.filter { $0["lang"]?.string == "en" } ?? []
-    let m = await circlesModel()
+    let m = await circlesModel(CirclesServer(lang: owner))
     #expect(!m.cards.isEmpty)
+    var owners: Set<String> = []
     for c in m.cards {
       if let body = c.body {
-        let hit = try #require(cases.first { $0["body"]?.string == body }, "\(c.person)'s body is not one desk-core renders: \(body)")
+        let same = cases.filter { $0["body"]?.string == body }
+        let hit = try #require(same.first { $0["owner_lang"]?.string == owner } ?? same.first { $0["owner_lang"] == nil },
+                               "\(c.person)'s body is not one desk-core renders: \(body)")
+        owners.insert(hit["owner_lang"]?.string ?? "en")
         let want = (hit["parts"]?.array ?? []).map { "\($0["intent"]?.string ?? "") \($0["precision"]?.string ?? "") \($0["range"]?["from"]?.string ?? "")..\($0["range"]?["to"]?.string ?? "")" }
         let have = c.parts.map { "\($0.intent) \($0.precision) \($0.from ?? "")..\($0.to ?? "")" }
         #expect(have == want, "\(hit["name"]?.string ?? "")")
@@ -41,6 +46,8 @@ private func vector(_ name: String) throws -> Value {
         #expect(cases.contains { $0["body"]?.string == prev }, "previous answer not rendered by desk-core: \(prev)")
       }
     }
+    // a Russian owner reads some answers to English askers in his language
+    #expect(owners.contains(owner))
   }
 
   /// The Asks badge counts the cards waiting, as the list shows them; the digest's counts and lines agree with them.
@@ -73,6 +80,40 @@ private func vector(_ name: String) throws -> Value {
     #expect(after["counts"]?["no_draft"]?.int == noDraft - 1)
     #expect(["ready", "no_draft", "review", "held"].compactMap { after["counts"]?[$0]?.int }.reduce(0, +) == Int64(m.waitingCards.count))
     #expect(m.asksTally.needsAnswer == Int(after["counts"]?["no_draft"]?.int ?? -1))
+  }
+
+  /// His own text the draft check held holds its card (check_held, digest_groups.json: held) until he confirms it: the
+  /// card says so in its own line, and the Asks row and the digest count it as held alike.
+  @Test func anOwnTextTheCheckHeldHoldsItsCard() async throws {
+    let m = await circlesModel()
+    let sofa = try #require(m.waitingCards.first { $0.readyCode == "no_draft" && $0.parts.first?.intent == "other" })
+    let body = try #require(await m.checkOwnerBody(sofa, text: "Sorry, I'm at the clinic with Marco Rossi that morning.", lang: "en"))
+    let v = try #require(await m.verdict(sofa, body: body))
+    #expect(v.held)
+    await m.loadAsks()
+    let held = try #require(m.waitingCards.first { $0.ask == sofa.ask })
+    #expect(held.readyCode == "check_held" && !held.ready)
+    #expect(m.readyLine(held) == m.local("ready.check_held") && !m.readyLine(held).isEmpty)
+    let d = try #require(m.digest)
+    let n = { (k: String) in Int(d["counts"]?[k]?.int ?? 0) }
+    let t = m.asksTally
+    let row: [Int] = [t.ready, t.needsAnswer, t.review, t.held], digest: [Int] = [n("ready"), n("no_draft"), n("review"), n("held")]
+    #expect(row == digest)
+    #expect(t.held == 2 && t.needsAnswer == 1, "the held own text moved from needing an answer to held")
+  }
+
+  /// A device desk-gate refused a sign-in from (its passkey may have been copied) is flagged on its row, in desk-core's
+  /// words, with Revoke and Send again beside it; the others are not.
+  @Test func aCopiedPasskeyIsFlaggedOnItsRow() async throws {
+    let m = await circlesModel()
+    await m.loadAskers()
+    let devices = (m.askersAnswer?["people"]?.array ?? []).flatMap { p in (p["devices"]?.array ?? []).map { (p["id"]?.string ?? "", $0) } }
+    #expect(devices.filter { CirclesModel.deviceCopied($0.1) }.map(\.0) == ["pe_DANAAAAA"])
+    let dana = try #require(devices.first { $0.0 == "pe_DANAAAAA" }?.1)
+    #expect(CirclesModel.deviceLine(dana, credSHA256: dana["cred_sha256"]!.string!).hasPrefix(DemoCircles.word("line.device.copied")))
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
+    #expect(src.contains("if model.canApprove, copied {") && src.contains("model.word(\"sendAgain\")"), "Send again beside a copied device")
   }
 
   /// The demo's daily summary is sealed as desk-core seals it, and the model opens and merges its two parts.
