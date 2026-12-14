@@ -14,6 +14,8 @@
 # The merge is made in a temporary worktree, so the runner's checkout is never touched. With the REST API (gh is not
 # installed on the runner Mac); the token goes to curl through a config on stdin, never on a command line.
 # GITHUB_API_URL (set by Actions) overrides the endpoint; SYNC_REMOTE (default origin) the remote; tests use both.
+# SYNC_MIN_LAG_HOURS (a push to main sets it): merge only once the oldest commit of main that experimental lacks is that
+# many hours old, so a busy day of pushes makes one Exp build every so often, not one per push. Empty: merge now.
 set -euo pipefail
 set +x
 : "${GITHUB_TOKEN:?GITHUB_TOKEN is not set}" "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
@@ -39,6 +41,16 @@ MAIN=$(git rev-parse "$REMOTE/main") EXP=$(git rev-parse "$REMOTE/experimental")
 if git merge-base --is-ancestor "$MAIN" "$EXP"; then
   echo "experimental-sync: experimental ($(git rev-parse --short "$EXP")) has main ($(git rev-parse --short "$MAIN")) already"
   exit 0
+fi
+
+if [ -n "${SYNC_MIN_LAG_HOURS:-}" ]; then
+  # committer time: when the commit reached main (a squash merge's own time), not when it was first written
+  oldest=$(git log --reverse --format=%ct "$EXP..$MAIN" | head -1)
+  lag=$(( $(date +%s) - oldest ))
+  if [ "$lag" -lt $(( SYNC_MIN_LAG_HOURS * 3600 )) ]; then
+    echo "experimental-sync: main's oldest commit that experimental lacks is $((lag / 60)) min old, under ${SYNC_MIN_LAG_HOURS} h: merged by a later push, run or the schedule"
+    exit 0
+  fi
 fi
 
 git worktree add --quiet --detach "$WT" "$EXP"

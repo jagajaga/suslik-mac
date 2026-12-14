@@ -2,12 +2,16 @@ name: Experimental sync
 # Keeps the `experimental` branch (Suslik Exp's, docs/EXPERIMENTAL.md) up to date with main: twice a day, or on demand
 # (Actions > Experimental sync), main is merged into it when it merges cleanly, pushed without force, and
 # experimental.yml builds and publishes the result; on a conflict nothing is pushed and an issue says what to merge by
-# hand (scripts/experimental-sync.sh). Not on every push to main: each merge is an Exp build on the shared Mac.
+# hand (scripts/experimental-sync.sh). Also on a push to main, which merges only once main's oldest commit that
+# experimental lacks is 12 hours old (SYNC_MIN_LAG_HOURS): each merge is an Exp build on the shared Mac. The push is
+# what keeps it going: GitHub fires this repository's schedules hours late or not at all (none on 14 Dec 2026).
 # A light runner (no compiler, git and the GitHub API only) on the Mac builder: the repository has no Linux runner of
 # its own, and its jobs never run on GitHub-hosted ones.
 on:
   schedule:
     - cron: "17 3,15 * * *"
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +35,7 @@ jobs:
       - name: Merge main into experimental (never forced)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SYNC_MIN_LAG_HOURS: ${{ github.event_name == 'push' && '12' || '' }}
         run: |
           set -o pipefail
           scripts/experimental-sync.sh 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
