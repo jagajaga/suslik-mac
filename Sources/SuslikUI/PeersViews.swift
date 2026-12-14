@@ -67,12 +67,11 @@ public struct PeersPlace: View {
       case .remove(let fp): RemoveSuslikSheet(model: model, fp: fp) { removed in sheet = nil; if removed { back() } }
       case .revoke: RevokeSuslikSheet(model: model) { sheet = nil }
       #if os(iOS)
+      // the camera as Circles' own scanning shows it (GenesisViews' CodeScanner): swiping it down closes it
       case .scanSafety(let fp):
-        ScanCodeSheet(title: String(localized: "Scan Their Safety Code")) { text in
-          sheet = model.scannedMatches(text, peer: fp) ? .matched(fp) : .mismatched
-        } close: { sheet = nil }
+        CodeScanner { text in sheet = model.scannedMatches(text, peer: fp) ? .matched(fp) : .mismatched }
       case .scanInvite:
-        ScanCodeSheet(title: String(localized: "Scan Their Invite")) { text in sheet = Self.sheet(forCode: text, model: model) } close: { sheet = nil }
+        CodeScanner { text in sheet = Self.sheet(forCode: text, model: model) }
       #endif
       case .matched(let fp): SafetyMatchSheet(model: model, fp: fp, matched: true) { sheet = nil }
       case .mismatched: SafetyMatchSheet(model: model, fp: "", matched: false) { sheet = nil }
@@ -716,25 +715,6 @@ struct RevokeSuslikSheet: View {
     Task { await model.revokeMySuslik(); close() }
   }
 }
-
-#if os(iOS)
-// iOS only: the Mac never scans (spec §15.3); it shows its own code instead.
-/// The camera reading one QR code: another owner's invite, or the safety code on their screen.
-struct ScanCodeSheet: View {
-  let title: String
-  let found: (String) -> Void
-  let close: () -> Void
-  var body: some View {
-    NavigationStack {
-      CodeScanner(found: found)
-        .ignoresSafeArea(edges: .bottom)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel"), role: .cancel, action: close) } }
-    }
-  }
-}
-#endif
 
 // MARK: - the person page
 
