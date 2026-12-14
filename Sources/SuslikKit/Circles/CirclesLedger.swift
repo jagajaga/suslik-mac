@@ -185,18 +185,25 @@ public struct CirclesLedger: Sendable {
   public enum DeviceState: String, Sendable { case pending, nonceSent, confirmed, revoked }
 
   /// The person an asker was invited for.
-  public func person(ofAsker asker: String) -> String? {
-    records("askers", op: "asker.invite").last { $0.body["asker"]?.string == asker }?.body["person"]?.string
-  }
+  public func person(ofAsker asker: String) -> String? { askerFold[asker]?.person }
 
+  /// [person]'s askers, in the order they were first invited (a malformed invite names nobody).
   public func askers(of person: String) -> [String] {
-    records("askers", op: "asker.invite").filter { $0.body["person"]?.string == person }.compactMap { $0.body["asker"]?.string }
+    let fold = askerFold
+    var seen: Set<String> = []
+    return records("askers").compactMap { r -> String? in
+      guard r.op == "asker.invite" || r.op == "asker.peer" else { return nil }
+      let id = r.op == "asker.peer" ? r.obj : r.body["asker"]?.string ?? ""
+      guard fold[id]?.person == person, seen.insert(id).inserted else { return nil }
+      return id
+    }
   }
 
   /// An asker as the askers chain folds it (PROTOCOL.md §4; frontdesk/vectors/askers-fold.json): the same in every
   /// reader. A device goes pending, nonce sent, confirmed, one record each and in that order; a whole-asker revoke
-  /// revokes its devices, and one registered while it is revoked is revoked; a re-invite clears `revoked` and keeps
-  /// the devices and the suspension; `asker.suspend` needs a boolean `on` (without one it changes nothing).
+  /// revokes its devices, and one registered while it is revoked is revoked; a re-invite, or a repeated `asker.peer`,
+  /// clears `revoked` and keeps the devices and the suspension; an `asker.invite` whose leaf obj is not its body's
+  /// asker is malformed and changes nothing; `asker.suspend` needs a boolean `on` (without one it changes nothing).
   public struct Asker: Equatable, Sendable {
     public var person: String?
     public var revoked = false
@@ -208,8 +215,10 @@ public struct CirclesLedger: Sendable {
   public var askerFold: [String: Asker] {
     var out: [String: Asker] = [:]
     for r in records("askers") {
-      guard let id = r.body["asker"]?.string else { continue }
-      if r.op == "asker.invite" {
+      // a peer asker (federation) is named by its leaf's obj; every other record by its body's asker
+      guard let id = r.op == "asker.peer" ? r.obj : r.body["asker"]?.string, !id.isEmpty else { continue }
+      if r.op == "asker.invite" || r.op == "asker.peer" {
+        if r.op == "asker.invite", r.obj != id { continue }
         var a = out[id] ?? Asker()
         a.person = r.body["person"]?.string
         a.revoked = false
