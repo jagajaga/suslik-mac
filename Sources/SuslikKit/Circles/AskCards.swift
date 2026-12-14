@@ -281,22 +281,32 @@ public struct AskCard: Identifiable, Sendable {
       (text, previewText) = (r.text, r.preview)
     }
     let to: Value = ["channel": .text(channel), "asker": .text(asker), "person": .text(person)]
-    let bodySHA = try Self.textSHA(text)
-    let page: Value = ["t": "decision.page", "salt": .text(Bytes.salt()), "ask_sha256": .text(askSHA256), "body_sha256": .text(bodySHA),
-                       "to": to, "heads_approvers": .text(headsApprovers)]
+    return try Self.decisionPair(ask: ask, askSHA256: askSHA256, kind: kind.rawValue, cardSHA256: cardSHA256, to: to,
+                                 bodySHA256: try Self.textSHA(text), previewSHA256: try Self.textSHA(previewText), headsApprovers: headsApprovers,
+                                 body: kind == .owner || sentence ? text : nil, check: check, second: second, parts: parts, flagged: blocking, widen: widenHash)
+  }
+
+  /// One decision's two leaves, as desk-core and the senders take them (frontdesk/PROTOCOL.md, envelope.json): the page
+  /// leaf exactly `{t, salt, ask, ask_sha256, body_sha256, to, heads_approvers}` (any other key, or none of `ask`, is
+  /// refused), and the sender leaf naming it by its hash. [salts] are fresh unless a test gives the vector's.
+  public static func decisionPair(ask: String, askSHA256: String, kind: String, cardSHA256: String, to: Value, bodySHA256: String,
+                                  previewSHA256: String, headsApprovers: String, body: String? = nil, check: String? = nil, second: Bool = false,
+                                  parts: [Value]? = nil, flagged: Bool = false, widen: String? = nil,
+                                  salts: (page: String, sender: String) = (Bytes.salt(), Bytes.salt())) throws -> [Value] {
+    let page: Value = ["t": "decision.page", "salt": .text(salts.page), "ask": .text(ask), "ask_sha256": .text(askSHA256),
+                       "body_sha256": .text(bodySHA256), "to": to, "heads_approvers": .text(headsApprovers)]
     var sender: [String: Value] = [
-      "t": "decision.sender", "salt": .text(Bytes.salt()), "ask": .text(ask), "ask_sha256": .text(askSHA256), "do": "send",
-      "kind": .text(kind.rawValue), "card_sha256": .text(cardSHA256), "to": to, "body_sha256": .text(bodySHA),
-      "preview_sha256": .text(try Self.textSHA(previewText)),
-      "page_leaf": .text(Bytes.hex(try Envelope.leafHash(page))),
+      "t": "decision.sender", "salt": .text(salts.sender), "ask": .text(ask), "ask_sha256": .text(askSHA256), "do": "send",
+      "kind": .text(kind), "card_sha256": .text(cardSHA256), "to": to, "body_sha256": .text(bodySHA256),
+      "preview_sha256": .text(previewSHA256), "page_leaf": .text(Bytes.hex(try Envelope.leafHash(page))),
     ]
-    if kind == .owner || sentence { sender["body"] = ["text": .text(text)] }
+    if let body { sender["body"] = ["text": .text(body)] }
     if let check { sender["check"] = .text(check) }
     if second { sender["second"] = true }
     if let parts { sender["parts"] = .array(parts) }
     // a card with a blocking flag is signed alone, and says so
-    if blocking { sender["flagged"] = true }
-    if let widenHash { sender["widen"] = .text(widenHash) }
+    if flagged { sender["flagged"] = true }
+    if let widen { sender["widen"] = .text(widen) }
     return [page, .object(sender)]
   }
 }

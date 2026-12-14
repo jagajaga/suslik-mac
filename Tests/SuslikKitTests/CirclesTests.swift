@@ -419,6 +419,46 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(Envelope.label(op: "asks.decide1") == Envelope.labelDecide)
   }
 
+  /// The app's decision leaves are the protocol's, byte for byte: each decision in envelope.json built again from its
+  /// own values (salts and all) gives the same dCBOR and the same leaf hash, and the page leaf has exactly its keys.
+  @Test func theDecisionLeavesAreEnvelopeJSONsBytes() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let v = try Value.parse(json: try Data(contentsOf: root.appendingPathComponent("CirclesCoreTests/Vectors/envelope.json")))
+    var built = 0
+    for c in v["cases"]?.array ?? [] {
+      let leaves = c["leaves"]?.array ?? []
+      for l in leaves where l["leaf"]?["t"]?.string == "decision.sender" {
+        let sender = try #require(l["leaf"])
+        let pageLeaf = try #require(leaves.first { Bytes.hex(try! Envelope.leafHash($0["leaf"]!)) == sender["page_leaf"]?.string })
+        let page = try #require(pageLeaf["leaf"])
+        #expect(Set(page.object?.keys.map { $0 } ?? []) == ["t", "salt", "ask", "ask_sha256", "body_sha256", "to", "heads_approvers"])
+        let pair = try AskCard.decisionPair(
+          ask: sender["ask"]!.string!, askSHA256: sender["ask_sha256"]!.string!, kind: sender["kind"]!.string!, cardSHA256: sender["card_sha256"]!.string!,
+          to: sender["to"]!, bodySHA256: sender["body_sha256"]!.string!, previewSHA256: sender["preview_sha256"]!.string!,
+          headsApprovers: page["heads_approvers"]!.string!, body: sender["body"]?["text"]?.string, check: sender["check"]?.string,
+          second: sender["second"]?.bool ?? false, parts: sender["parts"]?.array, flagged: sender["flagged"]?.bool ?? false,
+          widen: sender["widen"]?.string, salts: (page["salt"]!.string!, sender["salt"]!.string!))
+        #expect(try DCBOR.encode(pair[0]) == DCBOR.encode(page), "\(c["name"]!): the page leaf")
+        #expect(try DCBOR.encode(pair[1]) == DCBOR.encode(sender), "\(c["name"]!): the sender leaf")
+        #expect(Bytes.hex(try Envelope.leafHash(pair[0])) == pageLeaf["leaf_hash"]?.string)
+        #expect(Bytes.hex(try Envelope.leafHash(pair[1])) == l["leaf_hash"]?.string)
+        built += 1
+      }
+    }
+    #expect(built == 3)
+  }
+
+  /// A card's own decision names its ask on the page leaf too (desk-core and the senders refuse a page leaf without it).
+  @Test func aCardsPageLeafNamesItsAsk() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let c = try #require(m.readyCards.first)
+    let leaves = try #require(m.decisionLeaves(c, remember: false))
+    let page = try #require(leaves.first { $0["t"]?.string == "decision.page" })
+    #expect(page["ask"]?.string == c.ask)
+    #expect(page.object?.count == 7)
+  }
+
   /// A change leaf or an owner body keeps a card out of a batch.
   @Test func aBatchTakesTemplateDecisionsOnly() throws {
     let change = Envelope.changeLeaf(chain: "release", op: "policy.widen", obj: "widen:pe_X:availability", baseVersion: 0, body: [:])
