@@ -404,7 +404,7 @@ public final class PeersModel {
     guard case .ready(_, _, let own)? = safety[fp] else { return }
     let body: Value = ["peer": .text(fp), "fp_self": .text(own), "fp_peer": .text(fp), "version": .int(Int64(Safety.version))]
     guard await write(op: "peer.verify", leaves: [leaf("changes", "peer.verify", "verify:\(fp)", body)], path: "api/v1/peers/\(fp)/verify",
-                      reason: String(localized: "Matches")) != nil
+                      reason: String(localized: "Mark as verified: the safety numbers match")) != nil
     else { return }
     await load()
   }

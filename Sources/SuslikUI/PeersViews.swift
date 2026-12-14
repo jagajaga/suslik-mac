@@ -29,7 +29,11 @@ public struct PeersPlace: View {
   public var body: some View {
     VStack(alignment: .leading, spacing: ContoursPlace.spacing) {
       #if os(macOS)
-      Text(Self.title(route, model)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).contrastProbe("peers title")
+      // a Suslik's page names it; the list is named by where it opens (the Asks list's row, the Settings tab), as
+      // Circles' is
+      if case .peer = route {
+        Text(Self.title(route, model)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).contrastProbe("peers title")
+      }
       #endif
       CirclesBanners(model: model.circles)
       if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad)) }
@@ -216,14 +220,14 @@ struct PeerPage: View {
             Text("Whose Suslik is this? Until you say, it can't ask yours and you can't ask it.").fixedSize(horizontal: false, vertical: true)
               .contrastProbe("peer whose")
             if model.circles.canApprove {
-              Button { sheet = .bind(fp) } label: { Text("Say Whose It Is").fixedSize() }.buttonStyle(.borderedProminent)
+              Button { sheet = .bind(fp) } label: { Text("Choose Who It Belongs To").fixedSize() }.buttonStyle(.borderedProminent)
             }
           }
         }
       }
       SafetyNumberCard(model: model, peer: p, sheet: $sheet)
       // feature: peers.ask
-      MemoryHeading(String(localized: "Ask Their Suslik"))
+      MemoryHeading(String(localized: "Ask their Suslik"))
       if p.person != nil {
         ContourIntro(text: String(localized: "Your question goes to their Suslik at the next delivery time. Their answer appears in Asks ▸ Asked by Me."))
         if model.circles.canApprove {
@@ -257,13 +261,13 @@ struct SafetyNumberCard: View {
 
   var body: some View {
     // (the heading carries the read: a view that draws nothing never appears, so its task would never run)
-    MemoryHeading(String(localized: "Safety Number")).task(id: peer.fp) { await model.loadSafety(peer.fp) }
+    MemoryHeading(String(localized: "Safety number")).task(id: peer.fp) { await model.loadSafety(peer.fp) }
     switch model.safety[peer.fp] {
     case .ready(let groups, let qr, _)?:
       #if os(macOS)
-      ContourIntro(text: String(localized: "Compare this number with the one their Suslik shows, in person or on a call you trust. Their iPhone can scan this code, or you can read the digits aloud. If every digit matches, click Matches."))
+      ContourIntro(text: String(localized: "Compare this number with the one their Suslik shows, in person or on a call you trust. Their iPhone can scan this code, or you can read the digits aloud. If every digit matches, click Mark as Verified."))
       #else
-      ContourIntro(text: String(localized: "Compare this number with the one their Suslik shows, in person or on a call you trust: scan the code on their screen, or read the digits aloud. If every digit matches, tap Matches."))
+      ContourIntro(text: String(localized: "Compare this number with the one their Suslik shows, in person or on a call you trust: scan the code on their screen, or read the digits aloud. If every digit matches, tap Mark as Verified."))
       #endif
       GraphCard {
         ViewThatFits(in: .horizontal) {
@@ -277,7 +281,7 @@ struct SafetyNumberCard: View {
         }
       } else if model.circles.canApprove {
         HStack {
-          Button { Task { await model.verify(peer.fp) } } label: { Label("Matches", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
+          Button { Task { await model.verify(peer.fp) } } label: { Label("Mark as Verified", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
             .disabled(model.working)
           #if os(iOS)
           if CodeScanner.available {
@@ -329,7 +333,7 @@ struct SafetyMatchSheet: View {
 
   var body: some View {
     SecretsSheet(title: matched ? String(localized: "The Numbers Match") : String(localized: "The Numbers Don't Match"), width: 440,
-                 action: matched ? String(localized: "Matches") : nil, canAct: !model.working,
+                 action: matched ? String(localized: "Mark as Verified") : nil, canAct: !model.working,
                  act: { Task { await model.verify(fp); close() } }, close: close) {
       if matched {
         Text("The code you scanned is the same as this Suslik's. Mark it as verified?").fixedSize(horizontal: false, vertical: true)
@@ -364,7 +368,7 @@ struct PeerCardView: View {
           switch card.kind {
           case .paired:
             if let fp = card.peer, model.circles.canApprove {
-              Button { sheet = .bind(fp) } label: { Text("Say Whose It Is").fixedSize() }.buttonStyle(.borderedProminent)
+              Button { sheet = .bind(fp) } label: { Text("Choose Who It Belongs To").fixedSize() }.buttonStyle(.borderedProminent)
             }
           case .rejoin:
             if model.circles.canApprove {
@@ -408,7 +412,7 @@ struct PeerCardView: View {
 
   private func title(_ who: String) -> String {
     switch card.kind {
-    case .paired: String(localized: "A Suslik connected: whose is it?")
+    case .paired: String(localized: "New connected Suslik")
     case .rejoin: String(localized: "\(who) was restored and asks to rejoin")
     case .restored: String(localized: "Your Suslik was restored: rejoin your connected Susliks")
     case .quarantined: String(localized: "The link with \(who) is paused: rejoin it")
@@ -668,7 +672,7 @@ struct RevocationSection: View {
   @Binding var sheet: PeersSheet?
 
   var body: some View {
-    MemoryHeading(String(localized: "If Your Server Is Taken Over"))
+    MemoryHeading(String(localized: "If your server is taken over"))
     if model.revocationKept {
       ContourIntro(text: String(localized: "This device keeps a revocation your Suslik signed in advance. If someone takes over your server, send it: every connected Suslik stops trusting yours. After you restore your Suslik, connect again."))
       if let sent = model.revocationSent {
@@ -780,9 +784,6 @@ public struct AskedByMePlace: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: ContoursPlace.spacing) {
-      #if os(macOS)
-      Text("Asked by Me").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).contrastProbe("asked title")
-      #endif
       ContourIntro(text: String(localized: "Your questions to other people's Susliks, and their answers."))
       if model.asked.isEmpty {
         if model.askedFresh.hasData {
