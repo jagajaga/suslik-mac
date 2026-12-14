@@ -182,6 +182,27 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(sent.upperBound < own.lowerBound && own.upperBound < label.lowerBound, "under each sent answer, before the fell-back ones")
   }
 
+  /// The {placeholders} a word declares: the ones its English source uses.
+  static func placeholders(_ word: String?) -> Set<String> { Set((word ?? "").matches(of: /\{([a-z_]+)\}/).map { String($0.1) }) }
+
+  /// Whether a line shows Latin once his data and the placeholders its word declares are taken out (a declared
+  /// placeholder is filled where the word is shown; any other {…} is shown as it is).
+  static func leftInEnglish(_ line: String, declared: Set<String>, data: [String]) -> Bool {
+    let rest = data.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }
+    return declared.reduce(rest) { $0.replacingOccurrences(of: "{\($1)}", with: " ") }.contains(/[A-Za-z]{2,}/)
+  }
+
+  /// The guard's own controls: only a declared placeholder is let through; Latin in braces it does not declare, or
+  /// a declared one's name in a word that does not declare it, is English left on screen.
+  @Test func theRuGuardLetsThroughOnlyDeclaredPlaceholders() {
+    #expect(!Self.leftInEnglish("{person} это увидит", declared: ["person"], data: []))
+    #expect(Self.leftInEnglish("Привет {Hello}", declared: [], data: []))
+    #expect(Self.leftInEnglish("Привет {hello}", declared: ["person"], data: []))
+    #expect(Self.leftInEnglish("{person} это увидит", declared: [], data: []))
+    #expect(!Self.leftInEnglish("Dana Whitfield увидит", declared: [], data: ["Dana Whitfield"]))
+    #expect(Self.placeholders("{person} will see “No answer” {date}") == ["person", "date"])
+  }
+
   /// In a Russian owner's world nothing on circles' Asks screen is left in English: every line the model gives it (its
   /// name, the row, the digest and its questions, today's automatic answers, each card's lines and circle, the words
   /// its buttons read) has no Latin word once his data is taken out: people's names, the asker's own words, the answers
@@ -220,15 +241,14 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let counted = Set(src.matches(of: /model\.word\("([A-Za-z_.]+)", n:/).map { String($0.1) })
     let plain = Set(src.matches(of: /model\.word\("([A-Za-z_.]+)"\)/).map { String($0.1) })
     #expect(plain.count > 20 && !counted.isEmpty, "the screen's words were found")
-    let words = plain.map { m.word($0) } + counted.map { m.word($0, n: 2) }
-    #expect(!words.contains(""), "every word on the screen is in the ru pack")
-    shown += words
-    shown += Set(src.matches(of: /\bw\("([a-z_.]+)"/).map { String($0.1) }).map { m.local($0) }
+    // each word with the placeholders it declares: the ones its English source has, filled where it is shown
+    let en = DemoCircles.words("en"), enLocal = LocalWords(lang: "en")
+    let words: [(String, Set<String>)] = plain.map { (m.word($0), Self.placeholders(en[$0]?.string)) }
+      + counted.map { (m.word($0, n: 2), Self.placeholders(en["\($0)#other"]?.string)) }
+    #expect(!words.contains { $0.0.isEmpty }, "every word on the screen is in the ru pack")
+    let local = Set(src.matches(of: /\bw\("([a-z_.]+)"/).map { String($0.1) }).map { (m.local($0), Self.placeholders(enLocal($0))) }
     let names = data.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-    // a word's {placeholders} are filled where it is shown (askerWillSee's {person}, a risk's {date}), never shown as they are
-    let english = shown.filter { line in
-      names.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }.replacing(/\{[a-z_]+\}/, with: " ").contains(/[A-Za-z]{2,}/)
-    }
+    let english = (shown.map { ($0, Set<String>()) } + words + local).filter { Self.leftInEnglish($0.0, declared: $0.1, data: names) }.map(\.0)
     #expect(english.isEmpty, "left in English: \(english)")
     #expect(shown.contains { $0.contains("Работа") }, "his circles are named in his language")
     #expect(!m.digestQuestions.isEmpty && m.digestQuestions.allSatisfy { !$0.text.contains(/[A-Za-z]{2,}/) }, "the day signer asks in his language")
