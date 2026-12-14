@@ -135,13 +135,7 @@ struct DemoCircles: Sendable {
     return ["obj": obj, "sig": .text(sig), "by": .text(component)]
   }
 
-  static func ymd(_ d: Date) -> String {
-    let f = DateFormatter()
-    f.calendar = Calendar(identifier: .gregorian)
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    return f.string(from: d)
-  }
+  static func ymd(_ d: Date) -> String { When.ymd(d) }
 
   /// An assertion made the way the asker page's browser makes one, over this exact ask.
   func assertion(_ p: Person, ask: Value, at ts: Int64) -> Value {
@@ -309,7 +303,15 @@ struct DemoCircles: Sendable {
         return out(["state": "checking", "body": .text(text), "body_sha256": .text(try AskCard.textSHA(text)), "words": .object(Self.words)])
       }
       guard let text = checks[p[3]] else { return out(["state": "none", "words": .object(Self.words)]) }
-      let v = signed("draft-check", "verdict", ["v": 1, "k": "verdict", "body_sha256": .text(try AskCard.textSHA(text)), "class": "proceed", "detail": "",
+      // as draftcheck.py decides: held when the answer names someone or touches a contour that never goes out; why,
+      // sealed to the audit key
+      let names = people.map(\.name).filter { text.contains($0) }
+      let health = text.lowercased().contains("clinic")
+      let detail: Value = ["names": .array(names.map { .text($0) }), "contours": health ? ["ct_hq4m7xke"] : [], "touched": .int(health ? 1 : 0),
+                           "hidden": .int(health ? 1 : 0)]
+      let sealed = try Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "verdict", DCBOR.encode(detail))
+      let v = signed("draft-check", "verdict", ["v": 1, "k": "verdict", "body_sha256": .text(try AskCard.textSHA(text)),
+                                                "class": .text(names.isEmpty && !health ? "proceed" : "held"), "detail": .text(sealed),
                                                 "at": .int(Int64(day.timeIntervalSince1970 * 1000))])
       return out(["state": "done", "body_sha256": .text(try AskCard.textSHA(text)), "verdict": v, "words": .object(Self.words)])
     }

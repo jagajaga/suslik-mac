@@ -94,6 +94,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let signed = try Envelope.Signed(wire: body)
     #expect(signed.env["op"]?.string == "asks.decide")
     #expect(signed.leaves.count == 4)
+    #expect(signed.leaves.allSatisfy { CirclesModel.batchable([$0.leaf]) }, "a batch carries no change leaf and no owner body")
     let pub = try #require(m.device.pub)
     for l in signed.leaves {
       #expect(Envelope.verifyLeaf(env: signed.env, leaf: l.leaf, index: l.index, path: l.path, sig: signed.sig, pub: pub))
@@ -252,5 +253,73 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       let token = try #require(URLComponents(string: link.absoluteString.replacingOccurrences(of: "/#", with: "/?"))?.queryItems?.first { $0.name == "t" }?.value)
       #expect(!sent.contains(token))
     }
+  }
+
+  // MARK: one card, a batch, and a held verdict (spec §8.3, frontdesk/PROTOCOL.md)
+
+  /// One card is `asks.decide1`, even with Remember's change leaf; a batch of one is too.
+  @Test func oneCardIsDecide1() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let marco = try #require(m.readyCards.first { $0.person == "pe_MARCOAAA" })
+    await m.send(marco)
+    let one = try Envelope.Signed(wire: try #require(server.body("api/v1/asks/decisions")))
+    #expect(one.env["op"]?.string == "asks.decide1")
+    let dana = try #require(m.readyCards.first { $0.person == "pe_DANAAAAA" })
+    await m.sendReady([dana])
+    #expect(try Envelope.Signed(wire: try #require(server.body("api/v1/asks/decisions"))).env["op"]?.string == "asks.decide1")
+    #expect(Envelope.label(op: "asks.decide1") == Envelope.labelDecide)
+  }
+
+  /// A change leaf or an owner body keeps a card out of a batch.
+  @Test func aBatchTakesTemplateDecisionsOnly() throws {
+    let change = Envelope.changeLeaf(chain: "release", op: "policy.widen", obj: "widen:pe_X:availability", baseVersion: 0, body: [:])
+    let owner: Value = ["t": "decision.sender", "kind": "owner", "body": ["text": "Mine."], "second": true]
+    let template: Value = ["t": "decision.sender", "kind": "template"]
+    let page: Value = ["t": "decision.page"]
+    #expect(CirclesModel.batchable([page, template]))
+    #expect(!CirclesModel.batchable([page, template, change]))
+    #expect(!CirclesModel.batchable([page, owner]))
+  }
+
+  /// A held verdict: Send alone signs nothing; only the confirmation screen's "Send anyway" (confirmHeld) signs, and
+  /// then with `second: true`, as one card; a verdict that did not hold has no confirmation to give.
+  @Test func aHeldAnswerNeedsItsOwnConfirmation() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let sofa = try #require(m.openCards.first { $0.parts.first?.intent == "other" })
+    let body = try #require(await m.checkOwnerBody(sofa, text: "Sorry, I'm at the clinic with Marco Rossi that morning.", lang: "en"))
+    let v = try #require(await m.verdict(sofa, body: body))
+    #expect(v.held && v.names == ["Marco Rossi"] && v.contours == ["ct_hq4m7xke"])
+    // one tap: nothing signed, nothing posted
+    await m.sendOwner(sofa, body: body, verdict: v)
+    #expect(server.writes.filter { $0.path == "api/v1/asks/decisions" }.isEmpty)
+    // a confirmation of another verdict does not do either
+    let other = CirclesModel.Verdict(cls: "held", sha: String(repeating: "0", count: 64))
+    await m.sendOwner(sofa, body: body, verdict: v, confirmation: m.confirmHeld(other))
+    #expect(server.writes.filter { $0.path == "api/v1/asks/decisions" }.isEmpty)
+    // its own confirmation: signed alone, second: true
+    await m.sendOwner(sofa, body: body, verdict: v, confirmation: m.confirmHeld(v))
+    let signed = try Envelope.Signed(wire: try #require(server.body("api/v1/asks/decisions")))
+    #expect(signed.env["op"]?.string == "asks.decide1")
+    let sender = try #require(signed.leaves.first { $0.leaf["t"]?.string == "decision.sender" }?.leaf)
+    #expect(sender["second"]?.bool == true && sender["kind"]?.string == "owner" && sender["check"]?.string == v.sha)
+    #expect(m.confirmHeld(CirclesModel.Verdict(cls: "proceed", sha: v.sha)) == nil)
+  }
+
+  /// Only the held confirmation screen confirms: confirmHeld appears in HeldConfirmSheet and nowhere else on screen.
+  @Test func onlyTheConfirmationScreenConfirmsAHeldAnswer() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    var callers: [String] = []
+    for dir in ["Sources/SuslikUI", "Sources/Suslik", "iOS/App"] {
+      for case let f as URL in FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)! where f.pathExtension == "swift" {
+        var inSheet = false
+        for line in try String(contentsOf: f, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false) {
+          if line.hasPrefix("struct ") || line.hasPrefix("public struct ") || line.hasPrefix("private struct ") { inSheet = line.contains("struct HeldConfirmSheet") }
+          if line.contains("confirmHeld(") && !inSheet { callers.append("\(f.lastPathComponent): \(line.trimmingCharacters(in: .whitespaces))") }
+        }
+      }
+    }
+    #expect(callers.isEmpty, "\(callers)")
   }
 }

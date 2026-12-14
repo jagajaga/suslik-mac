@@ -18,7 +18,7 @@ struct AsksList: View {
       else if p == "peers" { sections.peersBack = []; sections.asksPart = .peers(.home) }
     })) {
       Section {
-        SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("title.asks"), summary: model.asksAnswer?["text"]?.string ?? "",
+        SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("title.asks"), summary: model.asksRowLine,
                        icon: "questionmark.bubble", count: model.waitingCards.count, probe: "asks list asks")
           .tag("asks")
         SectionListRow(title: model.circlesAnswer?["title"]?.string ?? model.word("title.circles"), summary: model.circlesAnswer?["text"]?.string ?? "",
@@ -35,14 +35,21 @@ struct AsksList: View {
       }
     }
     .listStyle(.sidebar)
-    // every row's title and line from the start, whichever part is open
+    // every row's title and line from the start, whichever part is open, none waiting for another
     .task {
-      await model.loadState(); await model.loadAsks(); await model.loadCircles()
+      async let circles: Void = model.loadCircles()
       // Connected Susliks' and Asked by Me's lines too, before either is opened
-      let peers = sections.store.peers
-      if peers.available == nil { await peers.probe() }
-      if peers.available == true { await peers.load(); await peers.loadAsked() }
+      async let peers: Void = loadPeers()
+      await model.loadAsksPlace()
+      await circles
+      await peers
     }
+  }
+
+  private func loadPeers() async {
+    let peers = sections.store.peers
+    if peers.available == nil { await peers.probe() }
+    if peers.available == true { await peers.load(); await peers.loadAsked() }
   }
 
   /// "3 connected · 2 waiting for you" (the row's count), "3 connected", or nothing.

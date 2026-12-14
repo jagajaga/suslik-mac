@@ -82,4 +82,17 @@ private func vector(_ name: String) throws -> Value {
     #expect(after["counts"]?["no_draft"]?.int == noDraft - 1)
     #expect(["ready", "no_draft", "held"].compactMap { after["counts"]?[$0]?.int }.reduce(0, +) == Int64(m.waitingCards.count))
   }
+
+  /// The Asks row's line is short and desk-core's: the digest's first line while cards wait, "No questions waiting."
+  /// once none do; never the page's intro (a sidebar row cut it at 900 and 1180).
+  @Test func theAsksRowSaysWhatWaitsInAFewWords() async throws {
+    let m = await circlesModel()
+    let first = try #require(m.digest?["lines"]?.array?.first?["text"]?.string)
+    #expect(m.asksRowLine == first)
+    #expect(m.asksRowLine != m.asksAnswer?["text"]?.string)
+    await m.deny(m.waitingCards.map(\.ask))
+    await m.loadAsks()
+    #expect(m.waitingCards.isEmpty)
+    #expect(m.asksRowLine == DemoCircles.word("empty.asks"))
+  }
 }

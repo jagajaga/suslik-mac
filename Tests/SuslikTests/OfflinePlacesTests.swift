@@ -50,6 +50,9 @@ extension DemoServerTests {
       Place(name: "chat", view: page(ChatView(store: store, chat: chat, inspector: .constant(nil))),
             sources: RootView.freshness(for: .all, store: store, sections: sections, files: files), shows: { !(store.messages[101] ?? []).isEmpty }),
       Place(name: "inbox", view: page(InboxList(sections: sections)), sources: sections.freshness(for: .inbox), shows: { !sections.inbox.isEmpty }),
+      // Asks' cards, as its detail shows them (its list's two rows read the same answers).
+      Place(name: "asks", view: page(AsksDetail(sections: sections)), sources: sections.freshness(for: .asks),
+            shows: { store.circles.asksAnswer != nil && !store.circles.openCards.isEmpty }),
       Place(name: "meetings", view: page(MeetingsList(sections: sections)), sources: sections.freshness(for: .meetings),
             shows: { !sections.recordings.isEmpty }),
       Place(name: "recording", view: page(RecordingPage(sections: sections, id: "rec_kickoff")), sources: [sections.recordingFresh],

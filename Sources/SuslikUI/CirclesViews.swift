@@ -541,7 +541,8 @@ struct CirclePersonPage: View {
     if !invites.isEmpty {
       MemoryRows(invites.compactMap { $0["asker"]?.string }.map(CirclesPlace.Line.init)) { l in
         let inv = invites.first { $0["asker"]?.string == l.id }!
-        MemoryRow(symbol: "link", tint: MemoryRow.blue, title: inv["line"]?.string ?? "", probe: "invite row")
+        // what the row is ("Invite"), then its state in desk-core's words ("Used", "Not opened yet")
+        MemoryRow(symbol: "link", tint: MemoryRow.blue, title: model.word("invite"), detail: inv["line"]?.string, probe: "invite row")
       }
     }
     if let link = link ?? model.ledger.askers(of: id).reversed().lazy.compactMap({ model.invites[$0] }).first {

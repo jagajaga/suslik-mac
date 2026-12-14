@@ -95,7 +95,7 @@ import Testing
   }
 
   @Test func theSidebarHasMemoryWithItsBadge() async throws {
-    #expect(SectionPlace.allCases.map(\.rawValue) == ["inbox", "meetings", "people", "graphs", "memory", "notes", "map"])
+    #expect(SectionPlace.allCases.map(\.rawValue) == ["inbox", "asks", "meetings", "people", "graphs", "memory", "notes", "map"])
     #expect(SectionPlace.memory.title == "Memory" && SectionPlace.memory.icon == "brain")
     let (store, sections) = await Self.demo()
     // A feed of this test's own: the windows other suites open meanwhile follow the shared one, each with its own demo

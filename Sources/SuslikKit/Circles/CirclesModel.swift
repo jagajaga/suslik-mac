@@ -52,13 +52,7 @@ public final class CirclesModel {
   public let askersFresh = Freshness()
   public let settingsFresh = Freshness()
   /// The device's day (YYYY-MM-DD) for "about today": injectable for tests and pictures.
-  @ObservationIgnored public var today: () -> String = {
-    let f = DateFormatter()
-    f.calendar = Calendar(identifier: .gregorian)
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    return f.string(from: Date())
-  }
+  @ObservationIgnored public var today: () -> String = { When.ymd(Date()) }
   @ObservationIgnored public var now: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
   /// Narrowings posted straight to desk-gate (`https://<asker host>/v1/narrow`), around the gateway and desk-core.
   @ObservationIgnored public var direct: (@Sendable (String, Data) async -> Void)?
@@ -76,6 +70,9 @@ public final class CirclesModel {
   }
 
   public func word(_ k: String) -> String { words[k] ?? "" }
+  /// Memory ▸ Contours, for the owner's own names of the contours a verdict or a circle names (the Store sets it).
+  @ObservationIgnored public weak var contours: ContoursModel?
+  public func contourName(_ id: String) -> String? { contours?.shown?[id: id]?.name }
   public func has(_ k: String) -> Bool { words[k] != nil }
   public var needsServer: String { word("needsServer") }
   public func dismissNotice() { notice = nil }
@@ -133,10 +130,26 @@ public final class CirclesModel {
     marks(v["marks"])
   }
 
-  /// Asks: the digest and the cards, each card checked here.
+  /// The Asks place: the cards and, beside them, the state its banners read. Neither waits for the other, so a server
+  /// that does not answer leaves what this device kept on screen ("Updating…"), not a spinner.
+  public func loadAsksPlace() async {
+    await withDiscardingTaskGroup { g in
+      if state == nil { g.addTask { await self.loadState() } }
+      g.addTask { await self.loadAsks() }
+    }
+  }
+
+  /// Asks: the digest and the cards, each card checked here. The cards are asked for at once, checked against the chains
+  /// this device kept, and checked again when the newest chains come.
   public func loadAsks() async {
-    await loadLogs()
-    if askersAnswer == nil { await loadAskers() }
+    await withDiscardingTaskGroup { g in
+      g.addTask { await self.loadLogs(); await self.recheck() }
+      if askersAnswer == nil { g.addTask { await self.loadAskers() } }
+      g.addTask { await self.fetchAsks() }
+    }
+  }
+
+  private func fetchAsks() async {
     await asksFresh.load({ [backend] in
       let a = try Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks", query: [URLQueryItem(name: "state", value: "open")], body: nil))
       let d = try? Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks/digest", query: [], body: nil))
@@ -170,8 +183,15 @@ public final class CirclesModel {
     return out
   }
 
+  /// Circles, beside the newest chains (their names), neither waiting for the other.
   public func loadCircles() async {
-    await loadLogs()
+    await withDiscardingTaskGroup { g in
+      g.addTask { await self.loadLogs() }
+      g.addTask { await self.fetchCircles() }
+    }
+  }
+
+  private func fetchCircles() async {
     await circlesFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/trust-circles", query: [], body: nil)) }) {
       [weak self] v in
       self?.circlesAnswer = v
@@ -210,6 +230,15 @@ public final class CirclesModel {
   public func circleName(_ id: String?) -> String? { id.map { ledger.circleName($0) ?? local("card.unverified_name") } }
 
   // MARK: what the screens draw
+
+  /// The Asks row's one short line, in desk-core's words: what most needs him (the digest's first line, "2 need your own
+  /// answer"), or "No questions waiting." with none; nothing more (the row's badge counts them). Not the page's intro,
+  /// which a sidebar row cuts.
+  public var asksRowLine: String {
+    guard let a = asksAnswer else { return "" }
+    if waitingCards.isEmpty { return a["empty"]?.string ?? "" }
+    return digest?["lines"]?.array?.first?["text"]?.string ?? ""
+  }
 
   /// Cards still open, with the ones decided here (and not yet acknowledged) taken out of the list.
   public var openCards: [AskCard] { cards.filter { $0.state == "open" || $0.state == "changed" } }
@@ -333,14 +362,32 @@ public final class CirclesModel {
 
   // MARK: deciding asks (spec §8.3)
 
+  /// The envelope op for deciding [n] cards (frontdesk/PROTOCOL.md): one card is `asks.decide1`, which may carry its
+  /// change leaves (Remember's widening) and an owner-written body; several are `asks.decide`, a batch the servers take
+  /// only as template decisions.
+  static func decideOp(cards n: Int) -> String { n == 1 ? "asks.decide1" : "asks.decide" }
+
+  /// Whether one card's decision leaves may go in a batch: no change leaf, no owner body.
+  static func batchable(_ leaves: [Value]) -> Bool {
+    !leaves.contains { l in
+      l["t"]?.string == "change" || (l["t"]?.string == "decision.sender" && (l["kind"]?.string == "owner" || l["body"] != nil))
+    }
+  }
+
   /// "Send N ready": every ready card in one envelope, one confirmation. Cards with a blocking flag, owner bodies and
   /// change leaves never go in a batch.
   public func sendReady(_ chosen: [AskCard]) async {
-    let batch = chosen.filter { $0.ready && !$0.blocking }
-    guard !batch.isEmpty, let ha = ledger.heads["approvers"] else { return }
-    var leaves: [Value] = []
-    for c in batch { if let l = try? c.decisionLeaves(headsApprovers: ha) { leaves += l } }
-    await signedWrite(op: "asks.decide", leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: batch.map(\.ask).joined(separator: ","),
+    let candidates = chosen.filter { $0.ready && !$0.blocking }
+    guard !candidates.isEmpty, let ha = ledger.heads["approvers"] else { return }
+    var leaves: [Value] = [], batch: [AskCard] = []
+    for c in candidates {
+      guard let l = try? c.decisionLeaves(headsApprovers: ha), Self.batchable(l) else { continue }
+      leaves += l
+      batch.append(c)
+    }
+    guard !batch.isEmpty else { return }
+    await signedWrite(op: Self.decideOp(cards: batch.count), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide,
+                      target: batch.map(\.ask).joined(separator: ","),
                       reason: word("sendReady").replacingOccurrences(of: "{n}", with: String(batch.count)))
     for c in batch { decidedHere.insert(c.ask) }
     await loadAsks()
@@ -358,7 +405,7 @@ public final class CirclesModel {
       leaves.append(leaf)
     }
     guard let d = try? c.decisionLeaves(parts: parts, partial: partial, widen: widenHash, headsApprovers: ha) else { return }
-    await signedWrite(op: "asks.decide", leaves: d + leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    await signedWrite(op: Self.decideOp(cards: 1), leaves: d + leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
     await loadAsks()
   }
 
@@ -388,7 +435,7 @@ public final class CirclesModel {
   /// "Send a polite no": the pack's refusal (no data in it), signed alone; the asker will see it.
   public func politeNo(_ c: AskCard) async {
     guard c.verified, let ha = ledger.heads["approvers"], let leaves = try? c.decisionLeaves(kind: .refusal, headsApprovers: ha) else { return }
-    await signedWrite(op: "asks.decide", leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("politeNo"))
+    await signedWrite(op: Self.decideOp(cards: 1), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("politeNo"))
     await loadAsks()
   }
 
@@ -423,22 +470,53 @@ public final class CirclesModel {
     }
   }
 
-  /// The verdict of an owner body, once draft-check signed it: (class, hash of the verdict object).
-  public func verdict(_ c: AskCard, body: String) async -> (cls: String, sha: String)? {
+  /// draft-check's verdict on an owner body: its class, the hash the decision names, and why it held (its sealed
+  /// detail opened with the audit key: the names it found, the contours it touched, how many hidden notes).
+  public struct Verdict: Sendable, Equatable {
+    public let cls: String
+    public let sha: String
+    public var names: [String] = []
+    public var contours: [String] = []
+    public var hidden = 0
+    public var held: Bool { cls == "held" }
+  }
+
+  /// His second confirmation of a held verdict, made only by the screen that showed him why it held
+  /// (`confirmHeld`): `sendOwner` signs `second: true` with one for this very verdict and refuses a held one without.
+  public struct HeldConfirmation: Sendable, Equatable {
+    let verdictSHA: String
+    fileprivate init(verdictSHA: String) { self.verdictSHA = verdictSHA }
+  }
+
+  /// The confirmation screen's "Send anyway", after it showed the held reason: nil for a verdict that did not hold.
+  public func confirmHeld(_ v: Verdict) -> HeldConfirmation? { v.held ? HeldConfirmation(verdictSHA: v.sha) : nil }
+
+  /// The verdict of an owner body, once draft-check signed it.
+  public func verdict(_ c: AskCard, body: String) async -> Verdict? {
     guard let v = try? await get("api/v1/asks/\(c.ask)/check"), ledger.state != nil,
       let o = v["verdict"].flatMap({ ComponentSig.verify(signed: $0, kind: "verdict", components: ledger.pinnedComponents.filter { $0.key == "draft-check" }) }),
       o["body_sha256"]?.string == (try? AskCard.textSHA(body)), let cls = o["class"]?.string, let sha = try? Bytes.dhash(o)
     else { return nil }
-    return (cls, sha)
+    var out = Verdict(cls: cls, sha: sha)
+    if let sealed = o["detail"]?.string, let seed = device.auditSeed(), let plain = try? Seal.open(seed: seed, purpose: "verdict", sealed),
+      let d = try? DCBOR.decode(plain) {
+      out.names = d["names"]?.array?.compactMap(\.string) ?? []
+      out.contours = d["contours"]?.array?.compactMap(\.string) ?? []
+      out.hidden = Int(d["hidden"]?.int ?? 0)
+    }
+    return out
   }
 
-  /// Sends an owner body after its check (one card, signed alone; a held verdict needs his second confirmation).
-  public func sendOwner(_ c: AskCard, body: String, verdictSHA: String, second: Bool, sentence: Bool = false) async {
+  /// Sends an owner body after its check (one card, signed alone). A failed verdict is never sent; a held one only
+  /// with his confirmation of that verdict, and then with `second: true`.
+  public func sendOwner(_ c: AskCard, body: String, verdict v: Verdict, confirmation: HeldConfirmation? = nil, sentence: Bool = false) async {
+    guard v.cls != "failed" else { return }
+    if v.held, confirmation?.verdictSHA != v.sha { return }
     guard let ha = ledger.heads["approvers"],
-      let leaves = try? c.decisionLeaves(kind: sentence ? .template : .owner, body: body, check: verdictSHA, second: second, sentence: sentence,
+      let leaves = try? c.decisionLeaves(kind: sentence ? .template : .owner, body: body, check: v.sha, second: v.held, sentence: sentence,
                                          headsApprovers: ha)
     else { return }
-    await signedWrite(op: "asks.decide", leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    await signedWrite(op: Self.decideOp(cards: 1), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
     await loadAsks()
   }
 }
