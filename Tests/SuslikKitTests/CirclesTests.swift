@@ -307,7 +307,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.confirmHeld(CirclesModel.Verdict(cls: "proceed", sha: v.sha)) == nil)
   }
 
-  /// Only the held confirmation screen confirms: confirmHeld appears in HeldConfirmSheet and nowhere else on screen.
+  /// Only the held confirmation screen confirms: confirmHeld appears in HeldConfirmScreen and nowhere else on screen.
   @Test func onlyTheConfirmationScreenConfirmsAHeldAnswer() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     var callers: [String] = []
@@ -315,7 +315,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       for case let f as URL in FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)! where f.pathExtension == "swift" {
         var inSheet = false
         for line in try String(contentsOf: f, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false) {
-          if line.hasPrefix("struct ") || line.hasPrefix("public struct ") || line.hasPrefix("private struct ") { inSheet = line.contains("struct HeldConfirmSheet") }
+          if line.hasPrefix("struct ") || line.hasPrefix("public struct ") || line.hasPrefix("private struct ") { inSheet = line.contains("struct HeldConfirmScreen") }
           if line.contains("confirmHeld(") && !inSheet { callers.append("\(f.lastPathComponent): \(line.trimmingCharacters(in: .whitespaces))") }
         }
       }

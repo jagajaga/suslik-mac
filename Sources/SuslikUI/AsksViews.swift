@@ -500,43 +500,47 @@ struct EditAnswerSheet: View {
   @State private var confirmingHeld = false
 
   var body: some View {
-    // A held answer's confirmation takes this sheet's place (its Cancel comes back here): its own screen, not a sheet
-    // stacked on this one, whose edges and glass showed through around it.
-    if confirmingHeld, let body = checked, let v = verdict {
-      HeldConfirmSheet(model: model, card: card, answer: body, verdict: v, close: { confirmingHeld = false }) { confirmation in
-        working = true
-        Task {
-          await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence)
-          working = false
-          close()
-        }
-      }
-    } else {
-      editor
-    }
-  }
-
-  private var editor: some View {
-    SecretsSheet(title: model.word(sentence ? "addSentence" : "writeOwn"), width: 520, action: actionTitle, canAct: canAct, act: act,
-                 closeTitle: model.word("cancel"), close: close) {
-      if let draft = card.body {
-        Text(model.word("draftAbove")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
-        Text(draft).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-      }
-      TextField(model.word(sentence ? "addSentence" : "writeOwn"), text: $text, axis: .vertical).lineLimit(3...10).textFieldStyle(.roundedBorder)
-        .onChange(of: text) { _, _ in checked = nil; verdict = nil }
-      if let checked {
-        Text(checked).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("checked body")
-        if let v = verdict {
-          Text(model.word(v.held ? "held" : v.cls == "failed" ? "checkFailed" : "noOverlap")).font(.callout)
-            .foregroundStyle(v.cls == "proceed" ? SecretsBadge.quietText : SecretsBadge.badText)
-        } else {
-          Text(model.word("checking")).font(.callout).foregroundStyle(SecretsBadge.quietText)
-        }
-      }
+    // A held answer's confirmation takes the editor's place in this same dialog (its Cancel comes back to the editor):
+    // its own screen, not a sheet stacked on this one, whose edges and glass showed through around it.
+    let held = heldScreen
+    SecretsSheet(title: held?.title ?? model.word(sentence ? "addSentence" : "writeOwn"), width: 520, action: held?.action ?? actionTitle,
+                 canAct: held?.canAct ?? canAct, act: { if let held { held.act() } else { act() } },
+                 closeTitle: model.word("cancel"), close: { if held != nil { confirmingHeld = false } else { close() } }) {
+      if let held { held.content } else { editor }
     }
     .sheetWidth(520)
     .onAppear { if let t = CirclesCapture.heldText, checked == nil { text = t; act() } }
+  }
+
+  /// The held confirmation, once he has asked to send a held answer.
+  private var heldScreen: HeldConfirmScreen? {
+    guard confirmingHeld, let body = checked, let v = verdict else { return nil }
+    return HeldConfirmScreen(model: model, card: card, answer: body, verdict: v) { confirmation in
+      working = true
+      Task {
+        await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence)
+        working = false
+        close()
+      }
+    }
+  }
+
+  @ViewBuilder private var editor: some View {
+    if let draft = card.body {
+      Text(model.word("draftAbove")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
+      Text(draft).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+    }
+    TextField(model.word(sentence ? "addSentence" : "writeOwn"), text: $text, axis: .vertical).lineLimit(3...10).textFieldStyle(.roundedBorder)
+      .onChange(of: text) { _, _ in checked = nil; verdict = nil }
+    if let checked {
+      Text(checked).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("checked body")
+      if let v = verdict {
+        Text(model.word(v.held ? "held" : v.cls == "failed" ? "checkFailed" : "noOverlap")).font(.callout)
+          .foregroundStyle(v.cls == "proceed" ? SecretsBadge.quietText : SecretsBadge.badText)
+      } else {
+        Text(model.word("checking")).font(.callout).foregroundStyle(SecretsBadge.quietText)
+      }
+    }
   }
 
   private var full: String {
@@ -574,40 +578,41 @@ struct EditAnswerSheet: View {
 }
 
 /// A held verdict's confirmation (spec §8.3): why draft-check held his answer (the people it names, the contours it
-/// touches), the answer itself, and "Send anyway", the only thing that signs `second: true`.
-struct HeldConfirmSheet: View {
-  @Bindable var model: CirclesModel
+/// touches), the answer itself, and "Send anyway", the only thing that signs `second: true`. Its parts, drawn by the
+/// edit dialog in the editor's place.
+@MainActor
+struct HeldConfirmScreen {
+  let model: CirclesModel
   let card: AskCard
   let answer: String
   let verdict: CirclesModel.Verdict
-  let close: () -> Void
   let confirm: (CirclesModel.HeldConfirmation) -> Void
 
-  var body: some View {
-    SecretsSheet(title: model.word("held"), width: 520, action: model.word("confirmHeld"), canAct: model.canApprove, act: {
-      if let c = model.confirmHeld(verdict) { confirm(c) }
-    }, closeTitle: model.word("cancel"), close: close) {
-      if !verdict.names.isEmpty {
-        // the names under the reason, in its own column (the label's text, not a guessed indent)
-        Label {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(model.word("namesSomeone")).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
-            Text(verdict.names.joined(separator: ", ")).font(.callout).fixedSize(horizontal: false, vertical: true)
-          }
-        } icon: { Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(SecretsBadge.badText) }
-      }
-      if !verdict.contours.isEmpty {
-        let names = verdict.contours.map { model.contourName($0) ?? model.local("card.unverified_name") }.joined(separator: ", ")
-        Label { Text(model.word("touches").replacingOccurrences(of: "{contours}", with: names)).fixedSize(horizontal: false, vertical: true) } icon: {
-          Image(systemName: "circle.dashed")
+  var title: String { model.word("held") }
+  var action: String { model.word("confirmHeld") }
+  var canAct: Bool { model.canApprove }
+  func act() { if let c = model.confirmHeld(verdict) { confirm(c) } }
+
+  @ViewBuilder var content: some View {
+    if !verdict.names.isEmpty {
+      // the names under the reason, in its own column (the label's text, not a guessed indent)
+      Label {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(model.word("namesSomeone")).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+          Text(verdict.names.joined(separator: ", ")).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(SecretsBadge.badText)
-      }
-      Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: model.personName(card.person))).font(.caption.weight(.semibold))
-        .foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
-      Text(answer).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("held body")
+      } icon: { Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(SecretsBadge.badText) }
     }
-    .sheetWidth(520)
+    if !verdict.contours.isEmpty {
+      let names = verdict.contours.map { model.contourName($0) ?? model.local("card.unverified_name") }.joined(separator: ", ")
+      Label { Text(model.word("touches").replacingOccurrences(of: "{contours}", with: names)).fixedSize(horizontal: false, vertical: true) } icon: {
+        Image(systemName: "circle.dashed")
+      }
+      .foregroundStyle(SecretsBadge.badText)
+    }
+    Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: model.personName(card.person))).font(.caption.weight(.semibold))
+      .foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
+    Text(answer).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("held body")
   }
 }
 
