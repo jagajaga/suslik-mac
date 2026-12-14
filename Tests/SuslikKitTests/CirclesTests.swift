@@ -365,6 +365,32 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.saidUnknownLanguage)
   }
 
+  // MARK: the invite link's name (PROTOCOL, the invite link, field n): unsigned, editable on the link's own card
+
+  /// The name starts as his display name for askers (the signed owner.name), and an edit reaches the link: a new
+  /// `n`, base64url of the cleaned name, after the signed fields, which stay as they were.
+  @Test func theInviteLinkCarriesHisNameAndAnEditReachesIt() async throws {
+    let m = await circlesModel()
+    #expect(m.inviteName == m.ledger.ownerName && !m.inviteName.isEmpty)
+    let signed = try #require(CirclesModel.inviteLink(host: "ask.example.net", asker: "as_TEST0001", token: Data(repeating: 7, count: 16), fingerprint: "4f2a91c0"))
+    let named = CirclesModel.named(signed, m.inviteName)
+    #expect(named.absoluteString == signed.absoluteString + "&n=" + Bytes.b64u(Data(m.inviteName.utf8)))
+    let edited = CirclesModel.named(named, "  Sam\u{202E}my ")
+    #expect(edited.absoluteString == signed.absoluteString + "&n=" + Bytes.b64u(Data("Sammy".utf8)))
+    #expect(edited.fragment?.components(separatedBy: "n=").count == 2, "one n, the edit's")
+    // nothing left after the clean: the field is left out, the signed fields stay
+    #expect(CirclesModel.named(named, "\u{200E} \u{7}").absoluteString == signed.absoluteString)
+  }
+
+  /// The card shows the link with his name, its QR too: what he shares is what he sees.
+  @Test func theInviteCardShowsAndSharesTheNamedLink() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
+    let card = try #require(src.range(of: "let link = CirclesModel.named(signed, inviteName ?? model.inviteName)").map { String(src[$0.upperBound...].prefix(1200)) })
+    #expect(card.contains("PairQR(text: link.absoluteString") && card.contains("Text(link.absoluteString)") && card.contains("Platform.copy(link.absoluteString)"))
+    #expect(!card.contains("signed.absoluteString"))
+  }
+
   @Test func rememberSignsExactlyOneWideningAndNoneWithout() async throws {
     let m = await circlesModel()
     let c = try #require(m.openCards.first { $0.widen != nil && $0.hasAllDrafts })

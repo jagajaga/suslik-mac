@@ -484,6 +484,8 @@ struct CirclePersonPage: View {
   @State private var question = ""
   @State private var preview: AskCard?
   @State private var link: URL?
+  /// The name the link carries, once he edits it (his display name until then).
+  @State private var inviteName: String?
   @State private var code: [String: String] = [:]
   @State private var wrong: Set<String> = []
   @State private var history: [(at: Int64, text: String)] = []
@@ -549,9 +551,15 @@ struct CirclePersonPage: View {
         MemoryRow(symbol: "link", tint: MemoryRow.blue, title: CirclesModel.inviteLine(inv, word: model.word), probe: "invite row")
       }
     }
-    if let link = link ?? model.ledger.askers(of: id).reversed().lazy.compactMap({ model.invites[$0] }).first {
+    if let signed = link ?? model.ledger.askers(of: id).reversed().lazy.compactMap({ model.invites[$0] }).first {
+      // the name it greets them with before sign-in: not signed, so an edit rebuilds the link and its QR in place
+      let link = CirclesModel.named(signed, inviteName ?? model.inviteName)
       GraphCard {
         VStack(alignment: .leading, spacing: 10) {
+          Text(model.word("invite.name_label")).font(.callout.weight(.semibold))
+          TextField(model.word("invite.name_label"), text: Binding(get: { inviteName ?? model.inviteName }, set: { inviteName = $0 }))
+            .textFieldStyle(.roundedBorder).labelsHidden()
+          Text(model.word("invite.name_note")).font(.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           PairQR(text: link.absoluteString, points: 200, frameName: "invite-qr", label: model.word("qr"))
           Text(link.absoluteString).font(.footnote.monospaced()).textSelection(.enabled).lineLimit(3)
           Button { Platform.copy(link.absoluteString) } label: { ContourButtonLabel(text: model.word("link"), symbol: "doc.on.doc") }.buttonStyle(.bordered)
