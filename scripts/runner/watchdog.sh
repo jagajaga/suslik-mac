@@ -11,7 +11,8 @@
 #   stopped 2 min after the job when no job runs on that runner (slot.py leftovers; $SUSLIK_RUNNERS/leftovers on,
 #   dry-run or off): the job hook would stop them only when that runner's next job starts;
 # - simulators of a runner with no job running (suslik-<what>-<runner>): shut down;
-# - the slots' simulators (suslik-ci-sim-N, slot.py) unused for 30 min: shut down (kept erased, booted on next use);
+# - the slots' simulators (suslik-ci-sim-N, slot.py) unused for 30 min: shut down (kept reset, booted on next use);
+#   between 02:00 and 05:00 a free one's full reset (a fresh clone of the golden simulator), if it had none for 12 h;
 # - compilers of this account that no CI job and no slot runs (a build by hand over ssh): nice 15, so CI keeps the
 #   cores (build by hand with `python3 $SUSLIK_RUNNERS/hooks/slot.py run cpu -- ...` to wait for a slot instead).
 #   watchdog.sh            (SUSLIK_RUNNERS: the runners' folder, default /opt/suslik-runners)

@@ -11,7 +11,7 @@
 #                                          once here and runs every test from these products (ci.yml)
 #   scripts/ios-test.sh --test-only        the unit tests from what --build-only built, without building
 # Env: IOS_DERIVED (the build directory, default .build/ios-derived); SUSLIK_SIM_UDID (a booted simulator to test on,
-# left booted: slot.py's, which erases it after the job); SUSLIK_BUILD_JOBS (compiler processes, slot.py).
+# left booted: slot.py's, which resets it after the job); SUSLIK_BUILD_JOBS (compiler processes, slot.py).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$ROOT/.build/ios-derived}"

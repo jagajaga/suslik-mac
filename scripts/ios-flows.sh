@@ -9,7 +9,7 @@
 # Env: IOS_DERIVED (build directory, default $OUT_DIR/../ios-flows-derived), IOS_DEVICES (as ios-shots.sh),
 # FLOWS_LOOKS (default "light dark"), FLOWS_ONLY (an -only-testing value, e.g. SuslikFlows/SecretKeyFlows/testFromAServicesSheet). Its simulators are
 # ios-shots.sh's own (suslik-<size>-<runner>), shut down on any exit: the Mac is shared with the Mac app's CI.
-# SUSLIK_SIM_UDID (one device only): a booted simulator to run on instead, left booted (slot.py's, erased after the job);
+# SUSLIK_SIM_UDID (one device only): a booted simulator to run on instead, left booted (slot.py's, reset after the job);
 # FLOWS_SKIP_BUILD=1: the flows are built already (scripts/ios-test.sh --build-only --flows, into IOS_DERIVED).
 set -euo pipefail
 OUT="${1:?usage: ios-flows.sh OUT_DIR}"

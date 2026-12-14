@@ -101,7 +101,7 @@ daemons of one account, set up by `scripts/runner/setup.sh`):
 The heavy jobs share the Mac through slots (`scripts/runner/slot.py`), held only while a step compiles or uses a
 simulator: at most two compiles at once (`SUSLIK_HEAVY_SLOTS`, each told to use cores / slots compiler processes, so load
 stays at the core count) and one booted iPhone simulator (`SUSLIK_SIM_SLOTS`; `suslik-ci-sim-N`, kept booted between
-jobs, erased after each, shut down after 30 minutes unused). Waiters queue by priority: main's runs, then pull
+jobs, reset after each, shut down after 30 minutes unused). Waiters queue by priority: main's runs, then pull
 requests' tests, then their release builds, then builds by hand. A build by hand on the Mac builder waits for a slot
 with `python3 /opt/suslik-runners/hooks/slot.py run cpu -- <command>` (`slot.py status` shows who holds and waits),
 and an iPhone simulator of its own boots inside the simulator slot with `slot.py run sim --device <its name> --
@@ -112,6 +112,21 @@ Only the runners' own account's processes are touched, never root's or those of 
 `stray-never-users` there (without that list nothing is moved); `slot.py nice-strays --list` shows, per account, how
 many of its processes it would touch. Jobs of other workflows (and of an older `ci.yml`) hold a
 compile slot for their whole run, from the job hook.
+
+The simulator slot's simulator is reset after each job while the slot is still held, so the next job gets it clean
+and booted. After a job that passed (`slot.py give sim --outcome ${{ job.status }}`) the reset is light and takes
+seconds: the apps a job installed are removed; privacy grants, keychain, pasteboard and status bar are reset;
+appearance, text size and contrast go back to those of the golden simulator; then its photos, contacts, locale and
+languages are checked against the golden's. A full reset replaces the simulator with a clone of the golden simulator
+(`suslik-ci-golden`, a simulator past its first boot) and boots it, holding a compile slot until it settles, so a
+boot never runs beside two builds. It runs after a job that failed, was cancelled or ended without saying, every
+20 jobs (`SUSLIK_SIM_FULL_EVERY`), nightly between 02:00 and 05:00 (the watchdog, when the slot is free), when the
+light reset finds something it cannot put back, and after every job if `sim-reset` in the runners' folder says
+`full`. The golden simulator is made again, before any clone, whenever Xcode or the iOS runtime differs from the
+one it was made with (`heavy-sim/golden.json`). Each reset adds a line to `heavy-sim/sim.N.resets`: light or full and
+why, how long, the simulator's CPU-seconds until it settled, how long it waited for a compile slot. Measured on the
+Mac builder: an erase and boot costs about 940 CPU-seconds over 7 minutes, a clone of the golden about 540 over
+2 minutes, a light reset about 20 over 20 seconds.
 
 Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
 cancelled `swift test`'s helper, an xcodebuild) and shuts down its simulators; every minute `scripts/runner/watchdog.sh`

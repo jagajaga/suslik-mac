@@ -12,7 +12,7 @@ name: CI
 #   suslik-main   main's own release builds and tests (suslik-main-2 runs nothing else, so main never waits for one).
 # The heavy jobs share the Mac through slots (scripts/runner/slot.py), held only while a step compiles or uses a
 # simulator, never for a whole job: two compiles at once (each told to use half the cores), one booted simulator
-# (kept booted between jobs and erased after each). Main's runs take a free slot first, then pull requests' tests, then
+# (kept booted between jobs and reset after each). Main's runs take a free slot first, then pull requests' tests, then
 # their release builds.
 # What a pull request runs there depends on what it touches (scripts/ci-changes.py, which says what and why in the
 # run's summary): `swift test` for the code, the release build and Suslik.app for the Mac app's code and what it is
@@ -112,7 +112,7 @@ jobs:
         run: python3 scripts/test_dmg_layout.py
       - name: The runners' job hook (never stops what is not its runner's; at most two compiling jobs at once)
         run: python3 scripts/test_job_hook.py && python3 scripts/test_heavy_slots.py
-      - name: The Mac's compile and simulator slots (scripts/runner/slot.py; main first, erased simulators)
+      - name: The Mac's compile and simulator slots (scripts/runner/slot.py; main first, reset simulators)
         run: python3 scripts/test_slots.py
       - name: A hung test shard is named and stopped, and a stopped step keeps the logs (scripts/ci-test.sh)
         run: python3 scripts/test_ci_test.py
@@ -349,7 +349,8 @@ jobs:
         if: always()
         run: scripts/runner/slot.py give cpu
       # The unit tests when iOS/ changed, the tapped flows when they or the screens they go through did, on the
-      # simulator slot's simulator: booted already, erased after the job (slot.py).
+      # simulator slot's simulator: booted already, reset after the job (slot.py: a light reset when the job passed,
+      # a full one when it did not, so give it the job's status).
       - name: Wait for the simulator slot (scripts/runner/slot.py)
         if: needs.changes.outputs.ios_test == 'true' || needs.changes.outputs.ios_flows == 'true'
         run: scripts/runner/slot.py take sim >> "$GITHUB_ENV"
@@ -371,9 +372,9 @@ jobs:
           FLOWS_LOOKS: light
           FLOWS_SKIP_BUILD: "1"
         run: IOS_DERIVED="$SUSLIK_SCRATCH" scripts/ios-flows.sh "$RUNNER_TEMP/ios-flows"
-      - name: Give the simulator slot back (its simulator is erased for the next job)
+      - name: Give the simulator slot back (its simulator is reset for the next job)
         if: always() && (needs.changes.outputs.ios_test == 'true' || needs.changes.outputs.ios_flows == 'true')
-        run: scripts/runner/slot.py give sim
+        run: scripts/runner/slot.py give sim --outcome ${{ job.status }}
       - uses: actions/upload-artifact@v7
         if: always() && needs.changes.outputs.ios_flows == 'true'
         with:
