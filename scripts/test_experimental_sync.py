@@ -81,13 +81,13 @@ class SyncTests(unittest.TestCase):
     def tip(self, branch):
         return self.git(self.dir, "--git-dir", self.remote, "rev-parse", branch)
 
-    def sync(self):
+    def sync(self, **extra):
         # The runner's checkout: a clone of the remote on main (the script fetches what it needs).
         runner = os.path.join(self.dir, "runner")
         if not os.path.exists(runner):
             self.git(self.dir, "clone", "-q", self.remote, runner)
         env = {**self.env, "GITHUB_TOKEN": "t0ken", "GITHUB_REPOSITORY": "o/r",
-               "GITHUB_API_URL": f"http://127.0.0.1:{self.srv.server_port}"}
+               "GITHUB_API_URL": f"http://127.0.0.1:{self.srv.server_port}", **extra}
         return subprocess.run(["bash", SCRIPT], cwd=runner, env=env, capture_output=True, text=True, timeout=HANG)
 
     def posts(self, path_part):
@@ -150,6 +150,31 @@ class SyncTests(unittest.TestCase):
         self.assertIn("#77 already", r.stderr)
         self.assertEqual(self.posts("/repos/o/r/issues"), [])
         self.assertEqual(self.tip("experimental"), before)
+
+    def test_a_push_merges_only_once_main_has_waited_long_enough(self):
+        # A push to main sets SYNC_MIN_LAG_HOURS: its own fresh commit waits for a later push, run or the schedule.
+        self.branch_experimental()
+        before = self.tip("experimental")
+        self.commit("b.txt", "main\n", "fix: on main", branch="main")
+        r = self.sync(SYNC_MIN_LAG_HOURS="12")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("under 12 h", r.stdout)
+        self.assertEqual(self.tip("experimental"), before)
+        self.assertEqual(Stub.seen, [])
+        # Once the oldest commit experimental lacks reached main 13 hours ago, the next push merges everything.
+        old = str(int(__import__("time").time()) - 13 * 3600)
+        self.git(self.work, "checkout", "-q", "-B", "main", "origin/main")
+        self.git(self.work, "reset", "-q", "--hard", "HEAD~1")
+        env, self.env = self.env, {**self.env, "GIT_COMMITTER_DATE": f"@{old} +0000"}
+        self.commit("b.txt", "main\n", "fix: on main, long ago")
+        self.env = env
+        self.git(self.work, "push", "-q", "-f", "origin", "HEAD:main")
+        self.commit("c.txt", "new\n", "fix: just now", branch="main")
+        r = self.sync(SYNC_MIN_LAG_HOURS="12")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        subprocess.run(["git", "--git-dir", self.remote, "merge-base", "--is-ancestor", self.tip("main"),
+                        self.tip("experimental")], check=True, env=self.env)
+        self.assertEqual(self.posts("/dispatches"), [{"ref": "experimental"}])
 
     def test_the_push_is_never_forced(self):
         with open(SCRIPT, encoding="utf-8") as f:
