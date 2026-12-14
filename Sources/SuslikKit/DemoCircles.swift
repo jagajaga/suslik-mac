@@ -140,6 +140,14 @@ struct DemoCircles: Sendable {
     return out
   }
 
+  /// (Tests) a person bound to the owner only through a peer asker (federation, `asker.peer`): no link of their own.
+  mutating func addPeerPerson(_ person: String, name: String, peer: String) {
+    let device = try! SoftwareSigner(scalarHex: Self.deviceScalar)
+    let leaves = [change("changes", "person.name", "person:\(person)", ["person": .text(person), "name_sha": .text(row(name))]),
+                  change("askers", "asker.peer", peer, ["person": .text(person)])]
+    append(leaves, signer: device)
+  }
+
   /// Signs [leaves] as the owner's device would and appends each change leaf to its chain.
   mutating func append(_ leaves: [Value], signer: SoftwareSigner) {
     ctr += 1
@@ -598,6 +606,8 @@ struct DemoCircles: Sendable {
 extension DemoBackend {
   /// (Tests) adds digest questions of [kinds] no server builds.
   func addUnbuiltDigestKinds(_ kinds: [String]) { account.circles.unbuiltKinds = kinds }
+  /// (Tests) a person bound only through the peer asker [peer].
+  func addPeerPerson(_ person: String, name: String, peer: String) { account.circles.addPeerPerson(person, name: name, peer: peer) }
   /// (Tests) what GET /v1/approvers says of each approving device, and the recovery revocations waiting.
   func setApprovers(_ states: [Value], revocations: [Value] = []) {
     account.circles.approverStates = states

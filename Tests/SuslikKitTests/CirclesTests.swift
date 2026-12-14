@@ -768,6 +768,24 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(minted != had && minted.hasPrefix("as_") && m.inviteWord(new) == m.word("asker.reinvite"))
   }
 
+  /// A peer asker (federation) is no invite's: a person bound only through one gets "invite" and a freshly minted link
+  /// asker on the first invite, never the peer's id, and the second invite reuses that link asker.
+  @Test func aPeerAskerIsNeverAnInvitesAsker() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    await server.demo.addPeerPerson("pe_ORLAAAAA", name: "Orla Kent", peer: "as_PEERORLA")
+    await m.loadLogs()
+    #expect(m.ledger.askers(of: "pe_ORLAAAAA") == ["as_PEERORLA"], "bound through the peer alone")
+    #expect(m.inviteWord("pe_ORLAAAAA") == m.word("invite"))
+    func sentAsker() throws -> String? { try server.bodies("api/v1/askers/invites").last.flatMap { try Envelope.Signed(wire: $0).leaves.first?.leaf["body"]?["asker"]?.string } }
+    _ = try #require(await m.invite("pe_ORLAAAAA"))
+    let first = try #require(try sentAsker())
+    #expect(first != "as_PEERORLA" && first.hasPrefix("as_"), "a freshly minted link asker, never the peer's")
+    #expect(m.inviteWord("pe_ORLAAAAA") == m.word("asker.reinvite"))
+    _ = try #require(await m.invite("pe_ORLAAAAA"))
+    #expect(try sentAsker() == first, "the second invite reuses the link asker")
+  }
+
   /// The circles screens have one action menu (MoreMenu): a screen that builds its own "⋯" fails here.
   @Test func theCirclesScreensHaveOneActionMenu() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
