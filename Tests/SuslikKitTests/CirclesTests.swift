@@ -200,7 +200,10 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     shown += words
     shown += Set(src.matches(of: /\bw\("([a-z_.]+)"/).map { String($0.1) }).map { m.local($0) }
     let names = data.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-    let english = shown.filter { line in names.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }.contains(/[A-Za-z]{2,}/) }
+    // a word's {placeholders} are filled where it is shown (askerWillSee's {person}, a risk's {date}), never shown as they are
+    let english = shown.filter { line in
+      names.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }.replacing(/\{[a-z_]+\}/, with: " ").contains(/[A-Za-z]{2,}/)
+    }
     #expect(english.isEmpty, "left in English: \(english)")
     #expect(shown.contains { $0.contains("Работа") }, "his circles are named in his language")
     #expect(!m.digestQuestions.isEmpty && m.digestQuestions.allSatisfy { !$0.text.contains(/[A-Za-z]{2,}/) }, "the day signer asks in his language")
