@@ -270,8 +270,9 @@ class Slots(unittest.TestCase):
         app.mkdir(parents=True)
         (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))
 
-    def resets(self, n, within=60):
-        """The first n lines of sim.1.resets, once there are n (a reset runs on after `give`, holding the slot)."""
+    def resets(self, n, within=240):
+        """The first n lines of sim.1.resets, once there are n (a reset runs on after `give`, holding the slot). A reset
+        is some 30 calls of the fake simctl, each a Python start: on a loaded CI box that took over a minute."""
         log = self.base / "heavy-sim" / "sim.1.resets"
         end = time.monotonic() + within
         while time.monotonic() < end:
@@ -281,7 +282,7 @@ class Slots(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"{n} resets never logged: {log.read_text() if log.exists() else '(none)'}")
 
-    def free_sim(self, within=60):
+    def free_sim(self, within=240):
         """Waits until the simulator slot is free (its reset has ended, not only logged)."""
         import fcntl
         end = time.monotonic() + within
