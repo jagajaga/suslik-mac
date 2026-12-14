@@ -14,7 +14,8 @@
 # - the slots' simulators (suslik-ci-sim-N, slot.py) unused for 30 min: shut down (kept reset, booted on next use);
 #   between 02:00 and 05:00 a free one's full reset (a fresh clone of the golden simulator), if it had none for 12 h;
 # - compilers of this account that no CI job and no slot runs (a build by hand over ssh): nice 15, so CI keeps the
-#   cores (build by hand with `python3 $SUSLIK_RUNNERS/hooks/slot.py run cpu -- ...` to wait for a slot instead).
+#   cores (build by hand with `python3 $SUSLIK_RUNNERS/hooks/slot.py run cpu -- ...` to wait for a slot instead);
+# - hourly, what grows with every job: runner logs older than 7 days, a removed runner's build directories (slot.py tidy).
 #   watchdog.sh            (SUSLIK_RUNNERS: the runners' folder, default /opt/suslik-runners)
 set -u
 base="${SUSLIK_RUNNERS:-/opt/suslik-runners}"
@@ -69,7 +70,7 @@ done
 hooks="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$hooks/slot.py" ]; then
   out=$(SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" idle-sims 2>&1; SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" leftovers 2>&1
-        SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" nice-strays 2>&1)
+        SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" nice-strays 2>&1; SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" tidy 2>&1)
   [ -n "$out" ] && printf '%s\n' "$out" | while read -r l; do say "$l"; done
 fi
 exit 0

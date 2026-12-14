@@ -35,6 +35,9 @@ Waiters queue by priority, then by arrival: main's runs (0) before pull requests
                                  test helper: by its command line or its directory, under that runner's _work or
                                  cache/<runner>), SUSLIK_LEFTOVER_SEC (120) after the job, with no job on that runner,
                                  only this account's; $SUSLIK_RUNNERS/leftovers "on" stops them, "dry-run" only logs
+  slot.py tidy                   (watchdog, at most hourly) deletes what the runners leave growing: every runner's
+                                 _diag logs older than SUSLIK_DIAG_DAYS (7) days, and the build directories of a
+                                 runner that is gone (cache/<name> with no <name>/_work beside it) unused for 14 days
   slot.py nice-strays [--list]   (watchdog) lowers to nice 15 the compilers no CI job and no slot runs (builds by hand
                                  over ssh) and the simulators booted by hand, so they never take the cores from CI;
                                  with $SUSLIK_RUNNERS/stray-background "on" also to the background band (taskpolicy
@@ -52,6 +55,7 @@ import os
 import plistlib
 import pwd
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -1136,6 +1140,54 @@ def stop_leftovers() -> int:
     return 0
 
 
+SHARED_CACHES = {"releases", "passed", "handoff"}      # cache/ folders of every runner's, kept by their own rules
+SCRATCH = re.compile(r"[0-9a-f]{10}(-[\w.-]+)?")      # ci-scratch.sh's per-compiler build directory
+
+
+def tidy(now: float | None = None) -> int:
+    """(watchdog) Deletes what grows on the Mac builder with every job and nothing else removes (2026-12-15: the disk
+    was 97% full): each runner's _diag/*.log older than SUSLIK_DIAG_DAYS (7) days (the runner writes two per job and
+    never deletes one: 3,800 in two weeks), and cache/<name> of a runner that no longer exists (no <name>/_work: a
+    runner renamed or removed; ci-scratch.sh only prunes its own runner's) once nothing in it changed for 14 days, if
+    it holds only ci-scratch.sh's build directories. At most once an hour (tidy.stamp)."""
+    b = base()
+    if not b:
+        return 0
+    now = time.time() if now is None else now
+    stamp = os.path.join(b, "tidy.stamp")
+    if os.path.exists(stamp) and now - os.path.getmtime(stamp) < 3600:
+        return 0
+    open(stamp, "a").close()
+    os.utime(stamp, (now, now))
+    days = num("SUSLIK_DIAG_DAYS", 7)
+    logs = 0
+    for runner in sorted(os.listdir(b)):
+        diag = os.path.join(b, runner, "_diag")
+        if not os.path.isdir(os.path.join(b, runner, "_work")) or not os.path.isdir(diag):
+            continue
+        for name in os.listdir(diag):
+            path = os.path.join(diag, name)
+            if name.endswith(".log") and os.path.isfile(path) and now - os.path.getmtime(path) > days * 86400:
+                os.unlink(path)
+                logs += 1
+    if logs:
+        print(f"tidy: deleted {logs} runner logs older than {days} days")
+    cache = os.path.join(b, "cache")
+    for name in sorted(os.listdir(cache)) if os.path.isdir(cache) else []:
+        path = os.path.join(cache, name)
+        if name in SHARED_CACHES or not os.path.isdir(path) or os.path.isdir(os.path.join(b, name, "_work")):
+            continue
+        inside = os.listdir(path)
+        if not all(SCRATCH.fullmatch(x) and os.path.isdir(os.path.join(path, x)) for x in inside):
+            continue
+        newest = max([os.path.getmtime(path)] + [os.path.getmtime(os.path.join(path, x)) for x in inside])
+        if now - newest > 14 * 86400:
+            shutil.rmtree(path, ignore_errors=True)
+            print(f"tidy: deleted the build directories of runner {name}, which is gone ({len(inside)}, unused for "
+                  f"{int((now - newest) / 86400)} days)")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__, file=sys.stderr)
@@ -1182,6 +1234,8 @@ def main(argv: list[str]) -> int:
         return idle_sims()
     if cmd == "leftovers":
         return stop_leftovers()
+    if cmd == "tidy":
+        return tidy()
     if cmd == "nice-strays":
         return nice_strays(listing="--list" in rest)
     print(__doc__, file=sys.stderr)

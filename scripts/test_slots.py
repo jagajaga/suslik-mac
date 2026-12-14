@@ -487,6 +487,40 @@ class Slots(unittest.TestCase):
         self.done(self.start("idle-sims", SUSLIK_SIM_IDLE_MIN="0"))
         self.assertIn(f"simctl shutdown {self.device()}", self.calls.read_text())
 
+    def test_tidy_deletes_old_runner_logs_and_a_gone_runners_build_directories_only(self):
+        old, new = time.time() - 15 * 86400, time.time() - 3600
+        def made(path, when, folder=False):
+            path = self.base / path
+            if folder:
+                path.mkdir(parents=True, exist_ok=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+            os.utime(path, (when, when))
+            return path
+        made("suslik-pr-1/_work", new, folder=True)
+        keep = [made("suslik-pr-1/_diag/Worker_new.log", new), made("suslik-pr-1/_diag/pages/old.log", old),
+                made("suslik-pr-1/_diag/notes.txt", old),
+                made("cache/suslik-pr-1/ee0c5633ac/obj", old), made("cache/releases/" + "a" * 40 + "-ee0c5633ac/x", old),
+                made("cache/passed/ee0c5633ac", old, folder=True), made("cache/gone-but-busy/ee0c5633ac/x", new),
+                made("cache/gone-odd/ee0c5633ac/x", old), made("cache/gone-odd/notes.txt", old)]
+        gone = [made("suslik-pr-1/_diag/Worker_old.log", old), made("suslik-pr-1/_diag/Runner_old.log", old),
+                made("cache/gone/ee0c5633ac/obj", old), made("cache/gone/ee0c5633ac-ios/obj", old)]
+        for d in ("cache/gone/ee0c5633ac", "cache/gone/ee0c5633ac-ios", "cache/gone", "cache/gone-odd",
+                  "cache/gone-odd/ee0c5633ac", "cache/suslik-pr-1", "cache/suslik-pr-1/ee0c5633ac", "cache/passed"):
+            os.utime(self.base / d, (old, old))
+        out, _ = self.done(self.start("tidy"))
+        for p in keep:
+            self.assertTrue(p.exists(), f"deleted {p.relative_to(self.base)}")
+        for p in gone:
+            self.assertFalse(p.exists(), f"kept {p.relative_to(self.base)}")
+        self.assertFalse((self.base / "cache" / "gone").exists())
+        self.assertIn("deleted 2 runner logs", out)
+        # at most hourly
+        made("suslik-pr-1/_diag/Worker_old2.log", old)
+        self.done(self.start("tidy"))
+        self.assertTrue((self.base / "suslik-pr-1/_diag/Worker_old2.log").exists(), "it ran again within the hour")
+
     def test_run_holds_a_slot_while_its_command_runs(self):
         p = self.start("run", "cpu", "--", "sh", "-c", "echo ran with $SUSLIK_BUILD_JOBS jobs in $SUSLIK_SLOT")
         out, err = self.done(p)
