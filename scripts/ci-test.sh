@@ -9,7 +9,8 @@
 # serialized suite's tests may land in different shards: no two of them ever run in one process at once, which is
 # what the trait is for.
 # Exit 1 if any shard failed; each failing shard's failed tests and issues are printed (they scroll far above the end).
-# A shard that writes nothing for SUSLIK_SHARD_QUIET seconds (240) is hung, not slow (2026-12-14: one shard sat at
+# A shard that writes nothing for SUSLIK_SHARD_QUIET seconds (420: its slowest tests take up to 210 s, more on a busy
+# Mac) is hung, not slow (2026-12-14: one shard sat at
 # under 5% CPU for its last 3 minutes until the job's time limit): its unfinished tests and the end of its log are
 # printed, its test process is sampled (macOS `sample`, test.N.sample.txt beside the logs), and it is stopped. The
 # same report comes for every shard still running when the step is stopped (its time limit, a cancelled run), and
@@ -63,7 +64,7 @@ for i in $(seq 0 $((shards - 1))); do
   pids+=($!)
 done
 out="${RUNNER_TEMP:-$tmp}"
-quiet=${SUSLIK_SHARD_QUIET:-240}
+quiet=${SUSLIK_SHARD_QUIET:-420}
 keep_logs() { [ "$out" = "$tmp" ] || cp "$tmp"/test.*.log "$out/" 2>/dev/null || true; }
 # A shard's processes of this account (its first process may be sudo's, root's: not ours to signal).
 shard_tree() {
@@ -77,25 +78,29 @@ unfinished() {   # tests a shard's log says started and not yet passed or failed
   sed -nE 's/^[✔✘] Test ([^ ]+\(.*\)) (passed|failed).*/\1/p' "$tmp/test.$1.log" | sort > "$tmp/ended.$1"
   comm -23 "$tmp/started.$1" "$tmp/ended.$1"
 }
-stuck() {   # stuck SHARD WHY: what it was doing, a sample of its test process, then it is stopped
+report() {   # report SHARD WHY: what it was doing, and a sample of its test process started (in the background)
   echo "::error::shard $1 $2; unfinished: $(unfinished "$1" | tr '\n' ' ')"
   echo "--- shard $1, the end of its log:"
   grep -vE "^(✔|↳)" "$tmp/test.$1.log" | tail -20
-  local tree; tree=$(shard_tree "${pids[$1]}")
-  if command -v sample >/dev/null && [ -n "$tree" ]; then
-    for p in $tree; do
-      case "$(ps -o comm= -p "$p" 2>/dev/null)" in *swiftpm-testing-helper*|*xctest*|*PackageTests*)
-        sample "$p" 2 -file "$out/test.$1.sample.txt" >/dev/null 2>&1 && echo "(a sample of it: test.$1.sample.txt)" ;; esac
-    done
-  fi
-  [ -n "$tree" ] && kill -TERM $tree 2>/dev/null
-}
-done_=()
-on_stop() {
-  trap - TERM INT
-  for i in $(seq 0 $((shards - 1))); do
-    [ -z "${done_[$i]:-}" ] && alive "${pids[$i]}" && stuck "$i" "still running when the step was stopped"
+  local p
+  command -v sample >/dev/null || return 0
+  for p in $(shard_tree "${pids[$1]}"); do
+    case "$(ps -o comm= -p "$p" 2>/dev/null)" in *swiftpm-testing-helper*|*xctest*|*PackageTests*)
+      sample "$p" 1 -file "$out/test.$1.sample.txt" >/dev/null 2>&1 &
+      samples+=($!)
+      echo "(a sample of it: test.$1.sample.txt)" ;; esac
   done
+}
+stop_shard() { local tree; tree=$(shard_tree "${pids[$1]}"); [ -n "$tree" ] && kill -TERM $tree 2>/dev/null; }
+done_=(); samples=()
+on_stop() {   # the runner sends INT, then TERM 7.5 s later: the samples (1 s each) run side by side
+  trap - TERM INT
+  local live=()
+  for i in $(seq 0 $((shards - 1))); do
+    if [ -z "${done_[$i]:-}" ] && alive "${pids[$i]}"; then report "$i" "still running when the step was stopped"; live+=("$i"); fi
+  done
+  [ ${#samples[@]} -gt 0 ] && wait "${samples[@]}" 2>/dev/null
+  for i in ${live[@]+"${live[@]}"}; do stop_shard "$i"; done
   keep_logs
   exit 1
 }
@@ -126,7 +131,10 @@ while [ "$left" -gt 0 ]; do
     n=$(wc -c < "$tmp/test.$i.log")
     if [ "$n" != "${size[$i]:-}" ]; then size[$i]=$n; since[$i]=$SECONDS
     elif [ $((SECONDS - ${since[$i]})) -ge "$quiet" ]; then
-      stuck "$i" "hung: no output for $quiet s"
+      report "$i" "hung: no output for $quiet s"
+      [ ${#samples[@]} -gt 0 ] && wait "${samples[@]}" 2>/dev/null      # its sample (never `wait` alone: the shards)
+      samples=()
+      stop_shard "$i"
       stopped[$i]=$SECONDS
       rc=1
     fi
