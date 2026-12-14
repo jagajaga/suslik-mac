@@ -68,8 +68,11 @@ Suslik; `scripts/test_release_channel.py` and `scripts/test_update_path.py` fail
 
 ## Keeping experimental up to date with main
 
-`.github/workflows/experimental-sync.yml` runs `scripts/experimental-sync.sh` twice a day (03:17 and 15:17 UTC) and on
-demand (Actions > Experimental sync), on a light runner:
+`.github/workflows/experimental-sync.yml` runs `scripts/experimental-sync.sh` twice a day (03:17 and 15:17 UTC), on
+every push to `main` and on demand (Actions > Experimental sync), on a light runner. A push merges only once the oldest
+commit of `main` that `experimental` lacks is 12 hours old, so a day of pushes makes an Exp build twice a day at most,
+not one per push. The pushes are what keep it going: GitHub fires this repository's schedules hours late, or skips
+them (on 14 Dec 2026 none fired at all).
 
 - `experimental` has every commit of `main` already: nothing happens;
 - `main` merges cleanly: the merge is pushed to `experimental` (never forced) and `experimental.yml` builds and
