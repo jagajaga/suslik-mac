@@ -569,7 +569,7 @@ struct PhoneMenu: View {
 
   @ViewBuilder private func row(_ p: PhonePlace) -> some View {
     let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge
-      : p == .inbox ? inbox.unread : p == .asks ? store.circles.waitingCards.count : 0
+      : p == .inbox ? inbox.unread : p == .asks ? store.circles.asksBadge : 0
     HStack {
       Label(p.title, systemImage: p.symbol)
       Spacer()

@@ -43,6 +43,12 @@ public struct DigestQuestion: Identifiable, Sendable, Equatable {
 }
 
 extension CirclesModel {
+  /// Today's automatic answers, opened with the audit key and merged (nil with none, or on a device without the key).
+  public var autoSummary: AutoSummary? {
+    guard let s = digest?["summary"], !s.isNull, let seed = device.auditSeed() else { return nil }
+    return AutoSummary.open(s, auditSeed: seed)
+  }
+
   /// The digest's questions this device could check and open (one it cannot is left out, never shown unchecked).
   public var digestQuestions: [DigestQuestion] {
     guard let seed = device.auditSeed() else { return [] }

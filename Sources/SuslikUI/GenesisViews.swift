@@ -61,7 +61,8 @@ struct GenesisSheet: View {
   }
 
   private var stepKey: String { "\(flow.step)" }
-  private var title: String { model.state?["title"]?.string ?? model.word("approvers") }
+  /// the set-up screen's own title (title.state), as the state answer carries it
+  private var title: String { model.state?["title"]?.string ?? model.word("title.state") }
 
   private var action: String? {
     switch flow.step {

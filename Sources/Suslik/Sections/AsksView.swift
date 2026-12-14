@@ -19,7 +19,7 @@ struct AsksList: View {
     })) {
       Section {
         SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("title.asks"), summary: model.asksRowLine,
-                       icon: "questionmark.bubble", count: model.waitingCards.count, probe: "asks list asks")
+                       icon: "questionmark.bubble", count: model.asksBadge, probe: "asks list asks")
           .tag("asks")
         SectionListRow(title: model.circlesAnswer?["title"]?.string ?? model.word("title.circles"), summary: model.circlesAnswer?["text"]?.string ?? "",
                        icon: "circle.circle", probe: "asks list circles")

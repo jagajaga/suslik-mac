@@ -127,6 +127,15 @@
    ],
    "out": "S\u00ed, ma\u00f1ana",
    "why": "Latin with diacritics is always allowed"
+  },
+  {
+   "body_sha256": "ce19e934e6ef75b2b4fa5de97443f31ed1e33bf829eefe768cc63b9a3c61be1a",
+   "in": "The hotel: fine.",
+   "langs": [
+    "en"
+   ],
+   "out": "The hotel: fine.",
+   "why": "a scheme name inside a word is no scheme"
   }
  ],
  "refusals": [
@@ -348,9 +357,41 @@
    ]
   },
   {
+   "char": "U+0074",
+   "code": "url",
+   "in": "call tel:+15550100",
+   "langs": [
+    "en"
+   ]
+  },
+  {
+   "char": "U+0054",
+   "code": "url",
+   "in": "call Tel:5550100",
+   "langs": [
+    "en"
+   ]
+  },
+  {
    "char": "U+006A",
    "code": "url",
    "in": "run javascript:alert",
+   "langs": [
+    "en"
+   ]
+  },
+  {
+   "char": "U+0066",
+   "code": "url",
+   "in": "open file:/etc/hosts",
+   "langs": [
+    "en"
+   ]
+  },
+  {
+   "char": "U+0064",
+   "code": "url",
+   "in": "see data:text/plain,hi",
    "langs": [
     "en"
    ]

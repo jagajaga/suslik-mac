@@ -16,6 +16,10 @@ public struct LocalWords: Sendable {
 
   public static var languages: [String] { all.keys.sorted() }
 
+  /// Words the screens need before a vendored words file has them, by key and language: each fails
+  /// CirclesWordsGuardTests until it is vendored (re-vendor, then delete it here). None now.
+  public static let fallbacks: [String: [String: String]] = [:]
+
   /// The words in [lang] (the device's language, when the file has it), English otherwise.
   public init(lang: String = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en") {
     self.lang = Self.all[lang] != nil ? lang : "en"
@@ -23,11 +27,11 @@ public struct LocalWords: Sendable {
     fallback = Self.all["en"] ?? [:]
   }
 
-  public func has(_ key: String) -> Bool { table[key] != nil || fallback[key] != nil }
+  public func has(_ key: String) -> Bool { table[key] != nil || fallback[key] != nil || Self.fallbacks[key] != nil }
 
   /// The words for [key], placeholders filled from [args] ({person}, {n}, {from}…); "" for a key the file lacks.
   public func callAsFunction(_ key: String, _ args: [String: String] = [:]) -> String {
-    var s = table[key] ?? fallback[key] ?? ""
+    var s = table[key] ?? fallback[key] ?? Self.fallbacks[key].flatMap { $0[lang] ?? $0["en"] } ?? ""
     for (k, v) in args { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
     return s
   }

@@ -322,4 +322,48 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     }
     #expect(callers.isEmpty, "\(callers)")
   }
+
+  // MARK: Remember (server review #139): what is shown is what is signed, about this card's person and ask, once
+
+  @Test func rememberIsShownFromTheLeafItSigns() async throws {
+    let m = await circlesModel()
+    let c = try #require(m.openCards.first { $0.widen != nil && $0.hasAllDrafts })
+    let w = try #require(c.widen)
+    let leaf = try #require(m.rememberLeaf(c))
+    let b = try #require(leaf["body"])
+    #expect(b["person"]?.string == c.person && b["from_ask"]?.string == c.ask)
+    let line = try #require(m.rememberLine(c))
+    #expect(line.contains(m.personName(c.person)) && line.contains(m.local.intent(b["intent"]?.string ?? "")))
+    // a different widening for the same person and ask: the line says that one, not the card's
+    var other = w.object ?? [:]
+    other["intent"] = "whereabouts"; other["precision"] = "country"
+    let shown = try #require(m.rememberLine(c, widen: .object(other)))
+    #expect(shown.contains(m.local.intent("whereabouts")) && shown != line)
+  }
+
+  @Test func rememberAboutAnotherPersonOrAskIsNeverSigned() async throws {
+    let m = await circlesModel()
+    let c = try #require(m.openCards.first { $0.widen != nil && $0.hasAllDrafts })
+    var w = try #require(c.widen?.object)
+    #expect(m.decisionLeaves(c, remember: true) != nil)
+    w["person"] = "pe_SOMEONEE"
+    #expect(m.decisionLeaves(c, remember: true, widen: .object(w)) == nil)
+    #expect(m.rememberLine(c, widen: .object(w)) == nil)
+    w["person"] = .text(c.person); w["from_ask"] = "ak_ANOTHER0"
+    #expect(m.decisionLeaves(c, remember: true, widen: .object(w)) == nil)
+    #expect(m.rememberLine(c, widen: .object(w)) == nil)
+  }
+
+  @Test func rememberSignsExactlyOneWideningAndNoneWithout() async throws {
+    let m = await circlesModel()
+    let c = try #require(m.openCards.first { $0.widen != nil && $0.hasAllDrafts })
+    let with = try #require(m.decisionLeaves(c, remember: true))
+    let widens = CirclesModel.widenLeaves(with)
+    #expect(widens.count == 1)
+    // the sender leaf names that very leaf
+    let hash = try Bytes.hex(Envelope.leafHash(try #require(widens.first)))
+    #expect(with.contains { $0["t"]?.string == "decision.sender" && $0["widen"]?.string == hash })
+    let without = try #require(m.decisionLeaves(c, remember: false))
+    #expect(CirclesModel.widenLeaves(without).isEmpty)
+  }
 }

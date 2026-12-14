@@ -167,7 +167,8 @@ struct DemoCircles: Sendable {
       Spec(person: 1, text: "Will Alex be around the week of 11 January? We'd like to plan the workshop.",
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
            body: Self.rendered["availability by day"], preview: Self.rendered["availability by day"], receipt: true, flag: false,
-           risk: [("union", ["2027-01-14", "2027-01-15"], false)], minutesAgo: 240),
+           risk: [("union", ["2027-01-14", "2027-01-15"], false)], minutesAgo: 240,
+           widen: ["person": "pe_MARCOAAA", "intent": "availability", "contour": .null, "precision": "free_busy_day", "was": "none", "once_ok": true]),
       Spec(person: 2, text: "Any tips for a long weekend in Porto? Alex always knows the good places.",
            parts: [("recommendation", nil, nil, "quotable", false, "policy_precision")], body: nil, preview: nil, receipt: false, flag: nil,
            risk: [("first_ask", [], false), ("unconfirmed_device", [], false)], minutesAgo: 30,
@@ -266,7 +267,7 @@ struct DemoCircles: Sendable {
       }
       return out(Self.page("digest", ["at": .int(ms - 3600), "next_at": .int(ms + 6 * 3600), "release_at": .null,
                                       "ready": .array(ready.map { $0["id"]! }), "counts": .object(counts.mapValues { .int(Int64($0)) }),
-                                      "lines": .array(lines), "expiring": [], "questions": .array(questions), "marks": .array(marks), "summary": .null]))
+                                      "lines": .array(lines), "expiring": [], "questions": .array(questions), "marks": .array(marks), "summary": autoSummary()]))
     case ("POST", "api/v1/asks/decisions"):
       let s = try Envelope.Signed(wire: b)
       var results: [Value] = []
@@ -401,7 +402,8 @@ struct DemoCircles: Sendable {
      "host": .text(Self.host), "can_invite": true, "invite_refused": .null,
      "people": .array(people.map { p in
        ["id": .text(p.id), "circle": .null, "registry_id": .null, "names": ["person": .text(p.name)], "widenings": [],
-        "invites": [["asker": .text(p.asker), "state": "used", "expires_at": 0, "line": .text(Self.word("line.invite.used"))]],
+        "invites": [["asker": .text(p.asker), "state": "used", "expires_at": 0, "opened_at": .int(Int64(day.addingTimeInterval(-9 * 86400).timeIntervalSince1970 * 1000)),
+                     "line": .text(Self.word("line.invite.used"))]],
         "devices": [["asker": .text(p.asker), "cred_sha256": .text(credHash(p)), "cred_pub": .text(Bytes.b64u(p.cred.publicKey.x963Representation)),
                      "state": .text(p.confirmed ? "confirmed" : "pending"), "registered_at": .int(Int64(day.timeIntervalSince1970 * 1000) - 86_400_000 * 3),
                      "line": .text(Self.word(p.confirmed ? "line.device.confirmed" : "line.device.pending"))]],
@@ -414,9 +416,13 @@ struct DemoCircles: Sendable {
   var settingsAnswer: Value {
     Self.page("settings", ["owner_name": ["value": "Alex"], "digest": ["times": ["09:00", "19:00"]],
      "quiet": ["from": "22:00", "to": "08:00"], "delivery": "slots", "send_now_line": .text(Self.word("send_now")), "urgent": ["tc_CLOSEAAA"],
-     "wording": [], "calendars": [["id": "cal_MAIN", "class": "mine", "line": "Personal: yours"], ["id": "cal_FAMILY", "class": .null, "line": "Family: not sorted yet"]],
-     "segments": ["tz": "Europe/Lisbon", "days": []], "trips": [], "budgets": [:],
-     "asker_host": ["name": .text(Self.host), "can_set": false, "line": "Set on your server"],
+     "wording": [],
+     // desk-core's lines (core_routes settings): a sorted calendar's class, the question for an unsorted one
+     "calendars": [["id": "cal_MAIN", "class": "mine", "line": .text(Self.word("mine"))],
+                   ["id": "cal_FAMILY", "class": .null, "line": .text(Self.word("isThisYourCalendar"))]],
+     "segments": ["sha": .null], "trips": [],
+     "budgets": [:],
+     "asker_host": ["name": .text(Self.host), "can_set": false, "line": .text(Self.word("line.askerHost", ["host": Self.host]))],
      "auto_explainer": ["title": .text(Self.word("title.auto")), "text": .text(Self.word("auto.explainer"))]])
   }
 
@@ -426,6 +432,22 @@ struct DemoCircles: Sendable {
   /// (frontdesk/core_words.json), vendored with the vectors (scripts/sync-circles-vectors.sh), never written here.
   /// The bodies desk-core renders for the demo's parts, by their render.json case: byte for byte its own (the asker's
   /// days as "Tue 12 Jan", the owner's name), never the demo's wording.
+  /// Today's automatic answers as desk-core keeps them (core_sched.add_summary): counts beside one sealed part per
+  /// release run, each sealed to the audit key (purpose digest); the app opens and merges them.
+  func autoSummary() -> Value {
+    let d = When.ymd(day)
+    let runs: [(sent: [Value], fell: [Value])] = [
+      ([["ask": "ak_AUTO0001", "person": "pe_MARCOAAA", "intent": "whereabouts", "body": .text(Self.rendered["whereabouts by country"]!)]], []),
+      ([], [["ask": "ak_AUTO0002", "person": "pe_PRIYAAAA", "reason": "unconfirmed"]]),
+    ]
+    let sealed: [Value] = runs.compactMap { r in
+      let part: Value = ["v": 1, "k": "auto_summary", "day": .text(d), "sent": .array(r.sent), "fell_back": .array(r.fell)]
+      return (try? Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "digest", DCBOR.encode(part))).map { .text($0) }
+    }
+    return ["day": .text(d), "sent": .int(Int64(runs.map(\.sent.count).reduce(0, +))),
+            "fell_back": .int(Int64(runs.map(\.fell.count).reduce(0, +))), "sealed": .array(sealed)]
+  }
+
   static let rendered: [String: String] = [
     "availability by day": "Alex is mostly free on Mon 11 Jan, Sat 16 Jan–Sun 17 Jan.\nAlex is busy on Tue 12 Jan–Fri 15 Jan.",
     "segments without times (no whereabouts)":

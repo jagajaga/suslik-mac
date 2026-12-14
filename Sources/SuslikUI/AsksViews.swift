@@ -106,7 +106,7 @@ struct CirclesBanners: View {
 
   private var rotationDate: String {
     guard let r = model.ledger.state?.rotations.first(where: { !$0.cancelled && !$0.settled }) else { return "" }
-    return When.dateTime(Date(timeIntervalSince1970: Double(r.effectiveMs) / 1000))
+    return When.ahead(Date(timeIntervalSince1970: Double(r.effectiveMs) / 1000))   // a moment to come
   }
 }
 
@@ -143,18 +143,19 @@ struct DigestCard: View {
             .padding(.top, 4)
           }
           // phase 3: what went out automatically today, and what fell back to him
-          if let s = d["summary"], !s.isNull {
+          // (sealed to the audit key: who got what is opened here, never kept in clear by desk-core)
+          if let s = model.autoSummary {
             Divider().padding(.vertical, 2)
             Text(model.word("dailySummary")).font(.subheadline.weight(.semibold))
-            if let line = s["line"]?.string { ContourIntro(text: line) }
-            ForEach(Array((s["sent"]?.array ?? []).enumerated()), id: \.offset) { _, x in
-              let who = model.personName(x["person"]?.string ?? "")
-              Text("\(who) · \(model.local.intent(x["intent"]?.string ?? "other")): \(x["body"]?.string ?? "")").font(.callout)
+            ContourIntro(text: model.word("summary.line").replacingOccurrences(of: "{n}", with: String(s.sentCount)))
+            ForEach(Array(s.sent.enumerated()), id: \.offset) { _, x in
+              let who = model.personName(x.person)
+              Text("\(who) · \(model.local.intent(x.intent)): \(x.body)").font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array((s["fell_back"]?.array ?? []).enumerated()), id: \.offset) { _, x in
-              let who = model.personName(x["person"]?.string ?? "")
-              Text("\(who): \(model.local.reason(x["reason"]?.string ?? "other", person: who))").font(.callout).foregroundStyle(SecretsBadge.quietText)
+            ForEach(Array(s.fellBack.enumerated()), id: \.offset) { _, x in
+              let who = model.personName(x.person)
+              Text("\(who): \(model.local.reason(x.reason, person: who))").font(.callout).foregroundStyle(SecretsBadge.quietText)
                 .fixedSize(horizontal: false, vertical: true)
             }
           }
@@ -252,7 +253,7 @@ struct AskCardView: View {
     GraphCard {
       VStack(alignment: .leading, spacing: 10) {
         header
-        TheirWords(text: card.question, translations: card.translations, translationLabel: w("card.translation"))
+        TheirWords(text: card.question, translations: card.translations, translationLabel: model.word("label.machineTranslation"))
         switch card.check {
         case .failed:
           Label { Text(w("card.failed")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "xmark.shield") }
@@ -262,6 +263,11 @@ struct AskCardView: View {
             .foregroundStyle(SecretsBadge.badText)
         case .ok:
           content
+        }
+        // what Remember would keep for them, read from the very leaf it signs
+        if card.verified, card.hasAllDrafts, card.decided == nil, !model.decidedHere.contains(card.ask), let line = model.rememberLine(card) {
+          Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "bookmark") }
+            .font(.footnote).foregroundStyle(SecretsBadge.quietText).contrastProbe("remember line")
         }
         actions
       }
@@ -274,7 +280,7 @@ struct AskCardView: View {
 
   private var answerSeen: String {
     model.word("answerSeenOn").replacingOccurrences(of: "{person}", with: person)
-      .replacingOccurrences(of: "{date}", with: When.date(Date(timeIntervalSince1970: Double(card.expiresAt) / 1000)))
+      .replacingOccurrences(of: "{date}", with: When.monthDay(Date(timeIntervalSince1970: Double(card.expiresAt) / 1000)))
   }
 
   private var header: some View {
@@ -300,7 +306,8 @@ struct AskCardView: View {
           .foregroundStyle(SecretsBadge.quietText)
         Text(body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("card body")
         if let p = card.preview, p != body {
-          Text(model.local("card.translation")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
+          // the same answer rendered in his language from the same values (bound by preview_sha256): not a translation
+          Text(model.word("label.inYourLanguage")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
           Text(p).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -399,7 +406,7 @@ struct AskCardView: View {
         Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane") }
           .buttonStyle(.borderedProminent)
       }
-      if can, card.widen != nil, card.hasAllDrafts {
+      if can, card.hasAllDrafts, model.rememberLine(card) != nil {
         Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark") }
           .buttonStyle(.bordered)
       }
@@ -416,7 +423,7 @@ struct AskCardView: View {
         if can, card.hasAllDrafts { Button(model.word("adjust")) { open(.adjust(card)) } }
         if can, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
         if can, card.partial != nil { Button(model.word("sendPartsICan")) { Task { await model.send(card, partial: true) } } }
-        if can, card.widen != nil, card.hasAllDrafts { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
+        if can, card.hasAllDrafts, model.rememberLine(card, once: true) != nil { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
         if can, card.refusal != nil { Button(model.word("politeNo")) { Task { await model.politeNo(card) } } }
         if model.canApprove, card.decided?["state"]?.string == "queued" { Button(model.word("undo")) { Task { await model.undo(card) } } }
         if model.canApprove, card.readyCode == "hold" || card.parts.contains(where: { $0.reason == "hold" }) {
@@ -493,6 +500,23 @@ struct EditAnswerSheet: View {
   @State private var confirmingHeld = false
 
   var body: some View {
+    // A held answer's confirmation takes this sheet's place (its Cancel comes back here): its own screen, not a sheet
+    // stacked on this one, whose edges and glass showed through around it.
+    if confirmingHeld, let body = checked, let v = verdict {
+      HeldConfirmSheet(model: model, card: card, answer: body, verdict: v, close: { confirmingHeld = false }) { confirmation in
+        working = true
+        Task {
+          await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence)
+          working = false
+          close()
+        }
+      }
+    } else {
+      editor
+    }
+  }
+
+  private var editor: some View {
     SecretsSheet(title: model.word(sentence ? "addSentence" : "writeOwn"), width: 520, action: actionTitle, canAct: canAct, act: act,
                  closeTitle: model.word("cancel"), close: close) {
       if let draft = card.body {
@@ -512,19 +536,6 @@ struct EditAnswerSheet: View {
       }
     }
     .sheetWidth(520)
-    .sheet(isPresented: $confirmingHeld) {
-      if let body = checked, let v = verdict {
-        HeldConfirmSheet(model: model, card: card, answer: body, verdict: v, close: { confirmingHeld = false }) { confirmation in
-          confirmingHeld = false
-          working = true
-          Task {
-            await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence)
-            working = false
-            close()
-          }
-        }
-      }
-    }
     .onAppear { if let t = CirclesCapture.heldText, checked == nil { text = t; act() } }
   }
 
@@ -573,13 +584,17 @@ struct HeldConfirmSheet: View {
   let confirm: (CirclesModel.HeldConfirmation) -> Void
 
   var body: some View {
-    SecretsSheet(title: model.word("held"), width: 480, action: model.word("confirmHeld"), canAct: model.canApprove, act: {
+    SecretsSheet(title: model.word("held"), width: 520, action: model.word("confirmHeld"), canAct: model.canApprove, act: {
       if let c = model.confirmHeld(verdict) { confirm(c) }
     }, closeTitle: model.word("cancel"), close: close) {
       if !verdict.names.isEmpty {
-        Label { Text(model.word("namesSomeone")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "person.crop.circle.badge.exclamationmark") }
-          .foregroundStyle(SecretsBadge.badText)
-        Text(verdict.names.joined(separator: ", ")).font(.callout).padding(.leading, 28).fixedSize(horizontal: false, vertical: true)
+        // the names under the reason, in its own column (the label's text, not a guessed indent)
+        Label {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(model.word("namesSomeone")).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true)
+            Text(verdict.names.joined(separator: ", ")).font(.callout).fixedSize(horizontal: false, vertical: true)
+          }
+        } icon: { Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(SecretsBadge.badText) }
       }
       if !verdict.contours.isEmpty {
         let names = verdict.contours.map { model.contourName($0) ?? model.local("card.unverified_name") }.joined(separator: ", ")
@@ -592,7 +607,7 @@ struct HeldConfirmSheet: View {
         .foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
       Text(answer).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("held body")
     }
-    .sheetWidth(480)
+    .sheetWidth(520)
   }
 }
 
