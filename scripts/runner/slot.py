@@ -7,9 +7,15 @@ Two pools, each a few slots (an flock on POOL/slot.N: the kernel frees it the mo
        the job hook's whole-job holder takes (job-hook.sh, heavy-slot.py), so the two never add up. A holder is told
        how many compiler processes to run: SUSLIK_BUILD_JOBS = cores / slots, so load stays at the core count.
   sim  a booted iPhone simulator: SUSLIK_SIM_SLOTS (default 1). Slot N owns the simulator suslik-ci-sim-N, kept booted
-       between jobs (a cold boot is a minute of every core) and erased after each (shut down, erased, booted again
-       while the slot is still held, so the next job gets it clean and booted). The watchdog shuts it down once
-       unused for SUSLIK_SIM_IDLE_MIN (30) minutes. SUSLIK_SIM_UDID names it to the holder.
+       between jobs and reset after each while the slot is still held, so the next job gets it clean and booted:
+       after a job that passed, a light reset (apps removed; privacy, keychain, pasteboard, status bar, appearance,
+       text size and contrast back to the golden simulator's; then photos, contacts, locale and languages checked
+       against it); a full one (a clone of the golden simulator, booted holding a compile slot until it settles)
+       after a job that failed or did not say, every SUSLIK_SIM_FULL_EVERY (20) jobs, nightly, when the light one
+       finds something it cannot put back, and after every job with $SUSLIK_RUNNERS/sim-reset "full". The golden
+       simulator (suslik-ci-golden: past its first boot) is made again whenever Xcode or the runtime changes. Each
+       reset adds a line to heavy-sim/sim.N.resets. The watchdog shuts it down once unused for SUSLIK_SIM_IDLE_MIN
+       (30) minutes. SUSLIK_SIM_UDID names it to the holder.
 Waiters queue by priority, then by arrival: main's runs (0) before pull requests (5) before their release builds (7,
 --prio) before a build by hand (9). Only the head of the queue takes a free slot.
 
@@ -17,12 +23,14 @@ Waiters queue by priority, then by arrival: main's runs (0) before pull requests
                                  in a job's step: waits for a slot (with --within at most MIN minutes, then fails
                                  with "no POOL slot within MIN min"), then leaves a holder running until `give` or
                                  the job's end (its Runner.Worker gone); prints KEY=VALUE lines for $GITHUB_ENV
-  slot.py give POOL              in a later step (if: always()): lets it go
+  slot.py give POOL [--outcome S]   in a later step (if: always()): lets it go; for sim, S is the job's status
+                                 (${{ job.status }}): a light reset only after "success"
   slot.py run POOL [--prio N] -- CMD...   holds a slot while CMD runs (by hand on the Mac builder:
                                  python3 /opt/suslik-runners/hooks/slot.py run cpu -- xcodebuild ...)
   slot.py run sim --device NAME -- CMD...  the sim slot for a simulator of CMD's own (it boots it; shut down after)
   slot.py status                 who holds and who waits
-  slot.py idle-sims              (watchdog) shuts down pool simulators unused for SUSLIK_SIM_IDLE_MIN minutes
+  slot.py idle-sims              (watchdog) shuts down pool simulators unused for SUSLIK_SIM_IDLE_MIN minutes; between
+                                 SUSLIK_SIM_NIGHT (2-5) o'clock, a free one's full reset if it had none for 12 hours
   slot.py leftovers              (watchdog) stops what a runner's ended or cancelled job left running (a compiler, a
                                  test helper: by its command line or its directory, under that runner's _work or
                                  cache/<runner>), SUSLIK_LEFTOVER_SEC (120) after the job, with no job on that runner,
@@ -41,9 +49,11 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import plistlib
 import pwd
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -174,25 +184,37 @@ def acquire(b: str, pool: str, prio: int, who: str, owner: int = 0, within: int 
             pass
 
 
-# The pool's simulators.
-def simctl(*args: str, check: bool = False) -> str:
-    return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, check=check).stdout
+# The pool's simulators. After each job a light reset puts the slot's simulator back to the golden simulator's state
+# without a reboot (2 s, about 20 CPU-seconds); a full reset replaces it with a clone of the golden simulator (a
+# simulator past its first boot, made once per Xcode and runtime) and boots it, holding a compile slot until it settles
+# (2026-12-14, measured on the Mac builder: an erase and boot cost 940 CPU-seconds over 7 minutes of every core, a
+# clone of the golden 543 over 2 minutes, the light reset 22 over 19 s).
+GOLDEN = "suslik-ci-golden"
+RESET_PRIO = 1      # a reset's compile slot: after main's builds, before pull requests' (the simulator waits for it)
+UI_OPTIONS = ("appearance", "content_size", "increase_contrast")
 
 
-def sim_udid(i: int, create: bool = True) -> str:
-    name = f"suslik-ci-sim-{i}"
+def num(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
+def simctl(*args: str, check: bool = False, stdin: str | None = None) -> str:
+    return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, check=check, input=stdin,
+                          stdin=None if stdin is not None else subprocess.DEVNULL).stdout
+
+
+def named(name: str) -> str:
+    """A simulator's udid by its name ("" if there is none)."""
     devs = json.loads(simctl("list", "devices", "-j") or "{}").get("devices", {})
-    for ds in devs.values():
-        for dv in ds:
-            if dv.get("name") == name and dv.get("isAvailable"):
-                return dv["udid"]
-    if not create:
-        return ""
-    runtimes = [r for r in json.loads(simctl("list", "runtimes", "-j") or "{}").get("runtimes", [])
-                if r.get("platform") == "iOS" and r.get("isAvailable")]
-    if not runtimes:
-        raise SystemExit("slot: no iOS simulator runtime")
-    return simctl("create", name, SIM_TYPE, runtimes[-1]["identifier"], check=True).strip()
+    return next((dv["udid"] for ds in devs.values() for dv in ds
+                 if dv.get("name") == name and dv.get("isAvailable", True)), "")
+
+
+def sim_udid(i: int) -> str:
+    return named(f"suslik-ci-sim-{i}")
 
 
 def sim_state(udid: str) -> str:
@@ -200,37 +222,397 @@ def sim_state(udid: str) -> str:
     return next((dv.get("state", "") for ds in devs.values() for dv in ds if dv.get("udid") == udid), "")
 
 
-def reset_script(udid: str) -> str:
-    return (f"xcrun simctl shutdown {udid} >/dev/null 2>&1; xcrun simctl erase {udid} && "
-            f"xcrun simctl boot {udid} && xcrun simctl bootstatus {udid} -b >/dev/null")
+def latest_runtime() -> dict:
+    runtimes = [r for r in json.loads(simctl("list", "runtimes", "-j") or "{}").get("runtimes", [])
+                if r.get("platform") == "iOS" and r.get("isAvailable")]
+    if not runtimes:
+        raise SystemExit("slot: no iOS simulator runtime")
+    return runtimes[-1]
+
+
+def golden_key() -> str:
+    """What the golden simulator is made with: Xcode, the iOS runtime (and its build), the device type."""
+    xcode = " ".join(subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True).stdout.split())
+    rt = latest_runtime()
+    return f"{xcode}; {rt.get('identifier', '')} {rt.get('buildversion', '')}; {SIM_TYPE}"
+
+
+def golden_stale(state: dict, key: str, udid: str) -> str:
+    """Why the golden simulator must not be cloned ("" if it may): there is none, it was made with another Xcode or
+    runtime than now (golden_key), or its device is not the one it was made as."""
+    if not state or not udid:
+        return "there is none yet"
+    if state.get("key") != key:
+        return f"made with {state.get('key')}, now {key}"
+    if state.get("udid") != udid:
+        return "its device is not the one it was made as"
+    return ""
+
+
+def read_json(path: str) -> dict:
+    try:
+        with open(path) as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path: str, v: dict) -> None:
+    with open(path + ".new", "w") as f:
+        json.dump(v, f, indent=1)
+    os.replace(path + ".new", path)
+
+
+def cpu_seconds(t: str) -> float:
+    """ps's time ([dd-][hh:]mm:ss[.ss]) in seconds."""
+    d, _, t = t.rpartition("-")
+    s = 0.0
+    for x in t.split(":"):
+        s = s * 60 + float(x)
+    return (int(d) if d.isdigit() else 0) * 86400 + s
+
+
+def device_tree(procs: dict, me: int, udid: str) -> list[int]:
+    """One simulator's processes: its launchd_sim (the one whose command names /Devices/<udid>/) and every process
+    under it, only of the account `me` (never root's), and none of another simulator's."""
+    if me == 0 or not re.fullmatch(r"[0-9A-F-]{36}", udid):
+        return []
+    kids: dict[int, list[int]] = {}
+    for pid, row in procs.items():
+        kids.setdefault(row[0], []).append(pid)
+    todo = [pid for pid, (_, uid, comm, command) in procs.items()
+            if uid == me and "launchd_sim" in (comm, os.path.basename(command.split()[0]))
+            and f"/Devices/{udid}/" in command]
+    tree: list[int] = []
+    while todo:
+        q = todo.pop()
+        if q in procs and procs[q][1] == me and q not in tree:
+            tree.append(q)
+            todo += kids.get(q, [])
+    return sorted(tree)
+
+
+def tree_cpu(udid: str) -> dict[int, float]:
+    """CPU-seconds so far of each process of the simulator (device_tree)."""
+    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,uid=,time=,ucomm=,command="], capture_output=True,
+                         text=True).stdout
+    rows, cpu = {}, {}
+    for line in out.splitlines():
+        f = line.split(None, 5)
+        if len(f) == 6 and f[0].isdigit() and f[1].isdigit() and f[2].isdigit():
+            rows[int(f[0])] = (int(f[1]), int(f[2]), f[4], f[5])
+            try:
+                cpu[int(f[0])] = cpu_seconds(f[3])
+            except ValueError:
+                cpu[int(f[0])] = 0.0
+    return {q: cpu[q] for q in device_tree(rows, os.getuid(), udid)}
+
+
+def settle(udid: str, limit: int, since: dict[int, float]) -> tuple[float | None, float]:
+    """Waits until the simulator's processes stay under half a core for SUSLIK_SIM_SETTLE_SEC (30) seconds, at most
+    `limit` seconds: (when that quiet began, or None; the CPU-seconds they used since `since`, a tree_cpu taken
+    before)."""
+    window, start = num("SUSLIK_SIM_SETTLE_SEC", 30), time.monotonic()
+    seen: dict[int, float] = {}
+    series = [(0.0, 0.0)]
+    while True:
+        for q, c in tree_cpu(udid).items():
+            seen[q] = max(seen.get(q, 0.0), c)
+        total = sum(c - since.get(q, 0.0) for q, c in seen.items())
+        now = time.monotonic() - start
+        series.append((now, total))
+        before = [x for x in series if x[0] <= now - window]
+        if before and total - before[-1][1] <= 0.5 * window:
+            return max(0.0, now - window), total
+        if now >= limit:
+            return None, total
+        time.sleep(2)
+
+
+def device_data(udid: str) -> str:
+    root = os.environ.get("SUSLIK_SIM_DEVICES") or os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
+    return os.path.join(root, udid, "data")
+
+
+def sim_facts(udid: str) -> dict:
+    """What a job can leave behind on a simulator that the light reset cannot undo, or must check it did: the apps
+    installed (by bundle id), how many photos and contacts it has, its locale and languages, its appearance, text
+    size and contrast."""
+    data = device_data(udid)
+    apps = []
+    bundles = os.path.join(data, "Containers", "Bundle", "Application")
+    for c in sorted(os.listdir(bundles)) if os.path.isdir(bundles) else []:
+        for app in os.listdir(os.path.join(bundles, c)) if os.path.isdir(os.path.join(bundles, c)) else []:
+            try:
+                with open(os.path.join(bundles, c, app, "Info.plist"), "rb") as f:
+                    apps.append(plistlib.load(f).get("CFBundleIdentifier", app))
+            except (OSError, ValueError, plistlib.InvalidFileException):
+                if app.endswith(".app"):
+                    apps.append(app)
+    photos = sum(len(files) for _, _, files in os.walk(os.path.join(data, "Media", "DCIM")))
+    try:
+        db = sqlite3.connect(f"file:{os.path.join(data, 'Library', 'AddressBook', 'AddressBook.sqlitedb')}?mode=ro",
+                             uri=True, timeout=10)
+        try:
+            contacts = db.execute("select count(*) from ABPerson").fetchone()[0]
+        finally:
+            db.close()
+    except sqlite3.Error:
+        contacts = -1
+    pref = lambda k: " ".join(simctl("spawn", udid, "defaults", "read", "-g", k).split())
+    facts = {"apps": sorted(apps), "photos": photos, "contacts": contacts, "locale": pref("AppleLocale"),
+             "languages": pref("AppleLanguages")}
+    for o in UI_OPTIONS:
+        facts[o] = simctl("ui", udid, o).strip()
+    return facts
+
+
+def light_reset(udid: str, golden: dict) -> str:
+    """Puts a booted simulator back to the golden's state (`golden`: its sim_facts) without a reboot: every app a job
+    installed removed, privacy grants, keychain, pasteboard and status bar reset, appearance, text size and contrast
+    set to the golden's. Then checks sim_facts against the golden's: "" when they match, else what differs (photos,
+    contacts, locale or languages a job changed: the full reset puts those back)."""
+    for app in sim_facts(udid)["apps"]:
+        simctl("uninstall", udid, app)
+    simctl("privacy", udid, "reset", "all")
+    simctl("keychain", udid, "reset")
+    simctl("pbcopy", udid, stdin="")
+    simctl("status_bar", udid, "clear")
+    for o in UI_OPTIONS:
+        if golden.get(o) and golden[o] not in ("unknown", "unsupported"):
+            simctl("ui", udid, o, golden[o])
+    now = sim_facts(udid)
+    return "; ".join(f"{k} {now.get(k)!r}, the golden's {v!r}" for k, v in sorted(golden.items()) if now.get(k) != v)
+
+
+def reset_mode(b: str) -> str:
+    """$SUSLIK_RUNNERS/sim-reset: "light" (the default: a light reset after a job that passed) or "full" (a full reset
+    after every job, as before the light one)."""
+    try:
+        with open(os.path.join(b, "sim-reset")) as f:
+            mode = f.read().strip()
+    except OSError:
+        return "light"
+    return "full" if mode == "full" else "light"
+
+
+def full_reason(state: dict, outcome: str, mode: str, now: float) -> str:
+    """Why the slot's simulator gets a full reset now, not a light one ("" for a light one). state: its sim.N.state
+    (light resets since the last full one, when that was); outcome: the job's (success, failure, cancelled; "" when it
+    ended without saying, "nightly" from the watchdog)."""
+    every, hours = num("SUSLIK_SIM_FULL_EVERY", 20), num("SUSLIK_SIM_FULL_HOURS", 30)
+    if mode == "full":
+        return "every job gets one ($SUSLIK_RUNNERS/sim-reset)"
+    if outcome == "nightly":
+        return "the nightly one"
+    if outcome != "success":
+        return f"the job did not pass ({outcome or 'it ended without saying'})"
+    if state.get("light", 0) + 1 >= every:
+        return f"every {every} jobs"
+    if now - state.get("last_full", 0) > hours * 3600:
+        return f"none for {hours} hours"
+    return ""
+
+
+def golden(b: str) -> tuple[str, dict]:
+    """The golden simulator (udid, its sim_facts), made again first when golden_stale says so: created, booted, left
+    to settle (its first boot: minutes of every core) and shut down. ("", {}) if it cannot be made. Called holding a
+    compile slot."""
+    d = pool_dir(b, "sim")
+    with open(os.path.join(d, "golden.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = os.path.join(d, "golden.json")
+        state, key, udid = read_json(path), golden_key(), named(GOLDEN)
+        why = golden_stale(state, key, udid)
+        if not why:
+            return udid, state.get("facts", {})
+        say(f"making the golden simulator again: {why}")
+        if udid:
+            simctl("shutdown", udid)
+            simctl("delete", udid)
+        udid = simctl("create", GOLDEN, SIM_TYPE, latest_runtime()["identifier"]).strip()
+        if not udid:
+            return "", {}
+        simctl("boot", udid)
+        simctl("bootstatus", udid, "-b")
+        settled, cpu = settle(udid, num("SUSLIK_GOLDEN_SETTLE_MAX", 900), {})
+        facts = sim_facts(udid)
+        simctl("shutdown", udid)
+        write_json(path, {"key": key, "udid": udid, "facts": facts, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                   time.gmtime()), "settled_s": settled, "cpu_s": round(cpu)})
+        say(f"golden simulator {udid}: {round(cpu)} CPU-s, " + (f"settled at {settled:.0f} s" if settled is not None
+                                                                else "not settled"))
+        return udid, facts
+
+
+def cpu_slot(b: str, what: str) -> tuple[int, int]:
+    """A compile slot for a simulator's boot (one boot is minutes of most cores): (its fd, seconds waited). After
+    SUSLIK_SIM_CPU_WAIT_MIN (30) minutes without one, -1: it boots without (whatever holds both slots could be waiting
+    for this simulator)."""
+    t = time.monotonic()
+    try:
+        wait = float(os.environ.get("SUSLIK_SIM_CPU_WAIT_MIN", "") or 30)
+        _, fd = acquire(b, "cpu", RESET_PRIO, what, within=max(1, int(60 * wait)))
+    except NoSlot as e:
+        say(f"{e}: booting without one")
+        fd = -1
+    return fd, int(time.monotonic() - t)
+
+
+def let_go(fd: int) -> None:
+    if fd >= 0:
+        os.close(fd)
+
+
+def full_reset(b: str, i: int, why: str) -> dict:
+    """Replaces suslik-ci-sim-N with a clone of the golden simulator and boots it, holding a compile slot until it
+    settles (SUSLIK_SIM_SETTLE_MAX, 300 s, at most). Without a golden one (it could not be made) a new simulator is
+    made instead (its first boot is the long one)."""
+    fd, waited = cpu_slot(b, f"suslik-ci-sim-{i}'s full reset ({why})")
+    try:
+        start = time.monotonic()
+        g, _ = golden(b)
+        name = f"suslik-ci-sim-{i}"
+        old = named(name)
+        if old:
+            simctl("shutdown", old)
+            simctl("delete", old)
+        udid = simctl("clone", g, name).strip() if g else ""
+        if not udid:
+            say("no golden simulator: a new one is made instead")
+            udid = simctl("create", name, SIM_TYPE, latest_runtime()["identifier"]).strip()
+        simctl("boot", udid)
+        simctl("bootstatus", udid, "-b")
+        settled, cpu = settle(udid, num("SUSLIK_SIM_SETTLE_MAX", 300), {})
+        return {"udid": udid, "kind": "full", "why": why, "cpu_wait_s": waited, "settled_s": settled, "cpu_s": cpu,
+                "s": time.monotonic() - start}
+    finally:
+        let_go(fd)
+
+
+def cold_boot(b: str, i: int, udid: str) -> dict:
+    """Boots the slot's simulator (shut down by the watchdog when idle) in a compile slot, until it settles."""
+    fd, waited = cpu_slot(b, f"suslik-ci-sim-{i}'s boot")
+    try:
+        start = time.monotonic()
+        simctl("boot", udid)
+        simctl("bootstatus", udid, "-b")
+        settled, cpu = settle(udid, num("SUSLIK_SIM_SETTLE_MAX", 300), {})
+        return {"udid": udid, "kind": "boot", "why": "it was shut down", "cpu_wait_s": waited, "settled_s": settled,
+                "cpu_s": cpu, "s": time.monotonic() - start}
+    finally:
+        let_go(fd)
+
+
+def record(d: str, i: int, r: dict) -> None:
+    """Notes a reset: sim.N.state (light resets since the last full one, when that was) and a line in sim.N.resets."""
+    path = os.path.join(d, f"sim.{i}.state")
+    state = read_json(path)
+    ok = bool(r.get("udid")) and sim_state(r["udid"]) == "Booted"
+    if r["kind"] == "full" and ok:
+        state = {"light": 0, "last_full": time.time()}
+    elif r["kind"] == "light":
+        state["light"] = state.get("light", 0) + 1
+    write_json(path, state)
+    settled = r.get("settled_s")
+    with open(os.path.join(d, f"sim.{i}.resets"), "a") as f:
+        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {r['kind']} {r.get('s', 0):.0f} s, "
+                f"{r.get('cpu_s', 0):.0f} CPU-s, " + (f"settled at {settled:.0f} s" if settled is not None else
+                "not settled") + f", waited {r.get('cpu_wait_s', 0)} s for a compile slot, "
+                f"{'booted' if ok else 'NOT BOOTED'}" + (f" ({r['why']})" if r.get("why") else "") + "\n")
 
 
 def sim_ready(d: str, i: int) -> str:
-    """The slot's simulator, clean and booted (a job that ended before its reset finished leaves it marked dirty)."""
+    """The slot's simulator, reset and booted (a job that ended before its reset finished leaves it marked dirty: it
+    gets a full reset now)."""
+    b = base()
+    for name in (f"sim.{i}.outcome",):      # one a job that never got its reset left
+        try:
+            os.unlink(os.path.join(d, name))
+        except FileNotFoundError:
+            pass
     udid = sim_udid(i)
     dirty = os.path.join(d, f"sim.{i}.dirty")
-    if os.path.exists(dirty):
-        say("its simulator was not erased after its last job: erasing it now")
-        subprocess.run(["/bin/sh", "-c", reset_script(udid)], check=False)
+    if not udid or os.path.exists(dirty):
+        why = "it was not reset after its last job" if udid else "there is none yet"
+        say(f"its simulator gets a full reset first: {why}")
+        r = full_reset(b, i, why)
+        record(d, i, r)
+        udid = r["udid"]
     elif sim_state(udid) != "Booted":
-        say("booting its simulator")
-        subprocess.run(["xcrun", "simctl", "boot", udid], capture_output=True)
-        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], capture_output=True)
+        say("booting its simulator (in a compile slot)")
+        record(d, i, cold_boot(b, i, udid))
     open(dirty, "w").close()
     return udid
 
 
-def after_sim(d: str, i: int, fd: int) -> None:
-    """Erases the slot's simulator and boots it again, holding the slot (fd) until done, in a process of its own: the
-    job goes on, and neither the job hook nor the runner's end-of-job cleanup stops it (no runner path in its command
-    line, its directory /, no RUNNER_TRACKING_ID)."""
-    udid = sim_udid(i)
-    script = (f"{reset_script(udid)} && rm -f {os.path.join(d, f'sim.{i}.dirty')}; "
-              f"touch {os.path.join(d, f'slot.{i}.holder')}")
+def reset(i: int, fd: int, outcome: str) -> int:
+    """The reset after a job (after_sim starts it; fd: the slot, held until it ends): a light one after a job that
+    passed, a full one when full_reason says so or the light one could not put the simulator back to the golden's
+    state. Each adds a line to sim.N.resets."""
+    b = base()
+    d = pool_dir(b, "sim")
+    start = time.monotonic()
+    print(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} reset of suslik-ci-sim-{i} after a job "
+          f"({outcome or 'it ended without saying'}), by {os.path.abspath(__file__)}", flush=True)
+    state, udid = read_json(os.path.join(d, f"sim.{i}.state")), sim_udid(i)
+    why = full_reason(state, outcome, reset_mode(b), time.time())
+    g = read_json(os.path.join(d, "golden.json"))
+    if not why and (not udid or sim_state(udid) != "Booted"):
+        why = "it was not booted"
+    stale = "" if why else golden_stale(g, golden_key(), named(GOLDEN))
+    if stale:
+        why = f"the golden simulator cannot be used ({stale})"
+    r: dict = {}
+    if not why:
+        before = tree_cpu(udid)
+        why = light_reset(udid, g.get("facts", {}))
+        if not why:
+            settled, cpu = settle(udid, num("SUSLIK_SIM_LIGHT_SETTLE_MAX", 120), before)
+            r = {"udid": udid, "kind": "light", "why": "", "settled_s": settled, "cpu_s": cpu,
+                 "s": time.monotonic() - start}
+        else:
+            why = f"the light reset left {why}"
+    if why:
+        r = full_reset(b, i, why)
+    record(d, i, r)
+    ok = bool(r["udid"]) and sim_state(r["udid"]) == "Booted"
+    if ok:
+        try:
+            os.unlink(os.path.join(d, f"sim.{i}.dirty"))
+        except FileNotFoundError:
+            pass
+    open(os.path.join(d, f"slot.{i}.holder"), "a").close()
+    os.utime(os.path.join(d, f"slot.{i}.holder"))
+    os.close(fd)
+    return 0 if ok else 1
+
+
+def after_sim(d: str, i: int, fd: int, outcome: str) -> None:
+    """Resets the slot's simulator (reset above), holding the slot (fd) until done, in a process of its own: the job
+    goes on, and neither the job hook, the runner's end-of-job cleanup nor the watchdog's leftovers stop it (a copy of
+    this script outside every runner's folder, its directory /, no RUNNER_TRACKING_ID)."""
+    copy = os.path.join(d, "slot-reset.py")
+    with open(os.path.abspath(__file__), "rb") as src, open(copy + ".new", "wb") as dst:
+        dst.write(src.read())
+    os.replace(copy + ".new", copy)
     env = {k: v for k, v in os.environ.items() if k != "RUNNER_TRACKING_ID"}
     log = open(os.path.join(d, f"sim.{i}.reset.log"), "w")
-    subprocess.Popen(["/bin/sh", "-c", script], cwd="/", env=env, pass_fds=(fd,), stdin=subprocess.DEVNULL,
-                     stdout=log, stderr=log, start_new_session=True)
+    subprocess.Popen([sys.executable, copy, "_reset", str(i), str(fd), outcome or "-"], cwd="/", env=env,
+                     pass_fds=(fd,), stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
+def job_outcome(d: str, i: int) -> str:
+    """What `give sim --outcome` said of the job ("" if it said nothing: it ended without giving the slot back)."""
+    path = os.path.join(d, f"sim.{i}.outcome")
+    try:
+        with open(path) as f:
+            out = f.read().strip()
+        os.unlink(path)
+        return out
+    except OSError:
+        return ""
 
 
 def used(pool: str, i: int) -> None:
@@ -318,11 +700,13 @@ def hold(pool: str, i: int, fd: int, job: int) -> int:
         time.sleep(2)
     used(pool, i)
     if pool == "sim":
-        after_sim(pool_dir(base(), pool), i, fd)
+        d = pool_dir(base(), pool)
+        after_sim(d, i, fd, job_outcome(d, i))
     return 0
 
 
-def give(pool: str, quiet: bool = False) -> int:
+def give(pool: str, quiet: bool = False, outcome: str = "") -> int:
+    """Lets the slot go; for the sim pool, `outcome` (the job's: success, failure, cancelled) decides its reset."""
     b = base()
     if not b:
         return 0
@@ -334,6 +718,9 @@ def give(pool: str, quiet: bool = False) -> int:
         if not quiet:
             say(f"no {pool} slot held")
         return 0
+    if pool == "sim" and outcome:
+        with open(os.path.join(pool_dir(b, pool), f"sim.{i}.outcome"), "w") as f:
+            f.write(outcome + "\n")
     if alive(holder):
         os.kill(holder, signal.SIGTERM)
         end = time.monotonic() + 30
@@ -341,7 +728,7 @@ def give(pool: str, quiet: bool = False) -> int:
             time.sleep(0.2)
     os.unlink(sf)
     if not quiet:
-        say(f"{pool} slot {i} given back" + (" (its simulator is being erased for the next job)" if pool == "sim" else ""))
+        say(f"{pool} slot {i} given back" + (" (its simulator is being reset for the next job)" if pool == "sim" else ""))
     return 0
 
 
@@ -383,7 +770,7 @@ def run(pool: str, prio: int, cmd: list[str], device: str = "") -> int:
             simctl("shutdown", udid)
         os.unlink(mark)
     elif pool == "sim":
-        after_sim(d, i, fd)
+        after_sim(d, i, fd, "success" if rc == 0 else "failure")
     return rc
 
 
@@ -416,7 +803,18 @@ def status() -> int:
     return 0
 
 
+def at_night(hour: int) -> bool:
+    """SUSLIK_SIM_NIGHT: the hours of the Mac's clock for the nightly full reset, "2-5" (02:00 to 05:00)."""
+    try:
+        lo, hi = (int(x) for x in os.environ.get("SUSLIK_SIM_NIGHT", "2-5").split("-"))
+    except ValueError:
+        lo, hi = 2, 5
+    return lo <= hour < hi
+
+
 def idle_sims() -> int:
+    """(watchdog) For each free sim slot: at night, its simulator's full reset if it had none for 12 hours; else shuts
+    it down once unused for SUSLIK_SIM_IDLE_MIN minutes."""
     b = base()
     if not b:
         return 0
@@ -433,9 +831,14 @@ def idle_sims() -> int:
             os.close(fd)
             continue
         try:
+            udid = sim_udid(i)      # only one a job made: the watchdog creates none
+            last_full = read_json(os.path.join(d, f"sim.{i}.state")).get("last_full", 0)
+            if udid and at_night(time.localtime().tm_hour) and time.time() - last_full > 12 * 3600:
+                after_sim(d, i, fd, "nightly")      # it holds the slot (fd) until done
+                print(f"nightly full reset of suslik-ci-sim-{i}")
+                continue
             last = os.path.getmtime(path + ".holder") if os.path.exists(path + ".holder") else 0
             if time.time() - last > idle:
-                udid = sim_udid(i, create=False)      # only one a job made: the watchdog creates none
                 if udid and sim_state(udid) == "Booted":
                     simctl("shutdown", udid)
                     print(f"shut down suslik-ci-sim-{i} (unused for {int((time.time() - last) / 60)} min)")
@@ -537,7 +940,7 @@ def strays(procs: dict, me: int, never: set[str], root: int, names: dict[str, st
             p = procs[p][0]
         if not ok:
             found.append((f"{exe} {pid}", [pid]))
-    ci = re.compile(r"^suslik-(ci-sim-\d+|.+-suslik-(pr|main|light)-\d+)$")
+    ci = re.compile(r"^suslik-(ci-sim-\d+|ci-golden|.+-suslik-(pr|main|light)-\d+)$")
     kids: dict[int, list[int]] = {}
     for pid, (ppid, *_rest) in procs.items():
         kids.setdefault(ppid, []).append(pid)
@@ -751,7 +1154,12 @@ def main(argv: list[str]) -> int:
     if cmd == "take":
         return take(rest[0], prio, within)
     if cmd == "give":
-        return give(rest[0])
+        outcome = ""
+        if "--outcome" in rest:
+            k = rest.index("--outcome")
+            outcome = rest[k + 1]
+            del rest[k:k + 2]
+        return give(rest[0], outcome=outcome)
     if cmd == "run":
         sep = rest.index("--") if "--" in rest else len(rest)
         opts, command = rest[:sep], rest[sep + 1:]
@@ -764,6 +1172,8 @@ def main(argv: list[str]) -> int:
             print("slot: --device is for the sim pool", file=sys.stderr)
             return 2
         return run(opts[0], prio, command or opts[1:], device)
+    if cmd == "_reset":
+        return reset(int(rest[0]), int(rest[1]), "" if rest[2] == "-" else rest[2])
     if cmd == "_hold":
         return hold(rest[0], int(rest[1]), int(rest[2]), int(rest[3]))
     if cmd == "status":
