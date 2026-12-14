@@ -576,7 +576,7 @@ struct CirclePersonPage: View {
       HStack {
         if model.canApprove {
           Button { Task { link = await model.invite(id) } } label: {
-            Label(model.word(invites.isEmpty ? "invite" : "sendAgain"), systemImage: "qrcode").frame(maxHeight: .infinity)
+            Label(model.inviteWord(id), systemImage: "qrcode").frame(maxHeight: .infinity)
           }
           .buttonStyle(.bordered)
         }
@@ -629,8 +629,8 @@ struct CirclePersonPage: View {
   }
 
   /// One of their devices: its state and when it registered, Revoke beside it, and below it the confirmation (send
-  /// the code, then type the one they read out). One whose passkey may have been copied says so, in red, with Revoke
-  /// and Re-invite (a new invite) beside it.
+  /// the code, then type the one they read out). One whose passkey may have been copied says so, in red, its Re-invite
+  /// (their asker's token replaced) and Revoke in the action menu.
   @ViewBuilder private func device(_ d: Value, hash h: String) -> some View {
     let asker = d["asker"]?.string ?? ""
     let state = model.ledger.devices(asker)[h]
@@ -641,11 +641,14 @@ struct CirclePersonPage: View {
         MemoryRow(symbol: copied ? "exclamationmark.triangle" : state == .confirmed ? "checkmark.seal" : "questionmark.circle",
                   tint: copied ? MemoryRow.red : state == .confirmed ? MemoryRow.green : MemoryRow.amber,
                   title: CirclesModel.deviceTitle(d, word: model.word), detail: CirclesModel.deviceLine(d, credSHA256: h), probe: "device row")
-        if model.canApprove, copied {
-          Button { Task { link = await model.invite(id) } } label: { ContourButtonLabel(text: model.word("asker.reinvite"), symbol: "qrcode") }
-            .buttonStyle(.borderless)
-        }
-        if model.canSign("asker.revoke"), state != .revoked {
+        if copied, model.canApprove || model.canSign("asker.revoke") {
+          // its actions in the one action menu, opening with which passkey and why
+          MoreMenu(model.word("more"), header: CirclesModel.copiedHeader(d, word: model.word)) {
+            if model.canApprove { Button(model.word("asker.reinvite")) { Task { link = await model.invite(id) } } }
+            if model.canSign("asker.revoke") { Button(model.word("revoke"), role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } }
+          }
+          .padding(.trailing, 14)
+        } else if model.canSign("asker.revoke"), state != .revoked {
           Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: {
             ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle")
           }

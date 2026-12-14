@@ -579,6 +579,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(s.leaves.count == 5)
     #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA", "pe_SAMOAAAA", "pe_NOORAAAA"])
     #expect(s.leaves.allSatisfy { $0.leaf["obj"]?.string == $0.leaf["body"]?["asker"]?.string })
+    // each person's own asker, its token replaced: no second asker for anyone
+    #expect(s.leaves.allSatisfy { l in m.ledger.askers(of: l.leaf["body"]?["person"]?.string ?? "").last == l.leaf["body"]?["asker"]?.string })
     #expect(m.invites.count == 5)
     // the token is in the link and nowhere in what was sent
     let sent = String(decoding: try #require(server.bodyData("api/v1/askers/reinvite-all")), as: UTF8.self)
@@ -742,6 +744,55 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
 
   /// The name starts as his display name for askers (the signed owner.name), and an edit reaches the link: a new
   /// `n`, base64url of the cleaned name, after the signed fields, which stay as they were.
+  /// A re-invite names the asker the person has, with a fresh token and expiry: desk-core replaces that asker's token,
+  /// so the old link stops working and their devices and any suspension stay. Only a first invite mints an asker id,
+  /// and the page keeps the newest link alone.
+  @Test func twoInvitesForOnePersonCarryOneAskerID() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    await m.loadAskers()
+    let person = "pe_PRIYAAAA"
+    let had = try #require(m.ledger.askers(of: person).last)
+    let first = try #require(await m.invite(person)), second = try #require(await m.invite(person))
+    let sent = try server.bodies("api/v1/askers/invites").map { try Envelope.Signed(wire: $0).leaves[0].leaf }
+    #expect(sent.count == 2 && sent.allSatisfy { $0["body"]?["asker"]?.string == had && $0["obj"]?.string == had })
+    #expect(sent[0]["body"]?["token_sha256"] != sent[1]["body"]?["token_sha256"], "a fresh token each time")
+    #expect(sent.allSatisfy { ($0["body"]?["expires_at"]?.int ?? 0) > m.now() }, "a fresh expiry each time")
+    #expect(first != second && m.invites[had] == second && m.ledger.askers(of: person) == [had], "the newest link, one asker")
+    #expect(m.inviteWord(person) == m.word("asker.reinvite"))
+    // only the very first invite mints one
+    let new = try #require(await m.newPerson(name: "Lena Brandt", circle: nil))
+    #expect(m.ledger.askers(of: new).isEmpty && m.inviteWord(new) == m.word("invite"))
+    _ = try #require(await m.invite(new))
+    let minted = try #require(m.ledger.askers(of: new).first)
+    #expect(minted != had && minted.hasPrefix("as_") && m.inviteWord(new) == m.word("asker.reinvite"))
+  }
+
+  /// The circles screens have one action menu (MoreMenu): a screen that builds its own "⋯" fails here.
+  @Test func theCirclesScreensHaveOneActionMenu() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    for file in ["Sources/SuslikUI/AsksViews.swift", "Sources/SuslikUI/CirclesViews.swift", "iOS/App/CirclesScreens.swift"] {
+      let src = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+      #expect(!src.contains("ellipsis"), "\(file) builds its own action menu: use MoreMenu")
+      #expect(!src.contains(".menuIndicator(.hidden)"), "\(file) builds its own action menu: use MoreMenu")
+    }
+    let asks = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    #expect(asks.contains("MoreMenu(model.word(\"more\")) {"), "the card's actions in it")
+  }
+
+  /// desk-core refuses an invite that would give a person a second link asker (422 person_has_asker): its own words
+  /// show, and nothing is kept.
+  @Test func aSecondAskerRefusedShowsTheServersWords() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    await m.loadAskers()
+    let words = "Priya Nair already has an invite link: re-invite them instead"
+    server.refuseWrites(GatewayError(status: 422, message: words, body: Data(#"{"error": "\#(words)", "code": "person_has_asker"}"#.utf8)))
+    let before = m.invites
+    #expect(await m.invite("pe_PRIYAAAA") == nil)
+    #expect(m.notice?.text == words && m.notice?.bad == true && m.invites == before)
+  }
+
   @Test func theInviteLinkCarriesHisNameAndAnEditReachesIt() async throws {
     let m = await circlesModel()
     #expect(m.inviteName == m.ledger.ownerName && !m.inviteName.isEmpty)

@@ -432,7 +432,7 @@ struct AskCardView: View {
           .buttonStyle(.bordered)
       }
       Spacer(minLength: 0)
-      Menu {
+      MoreMenu(model.word("more")) {
         if can, card.hasAllDrafts { Button(model.word("adjust")) { open(.adjust(card)) } }
         if can, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
         if can, card.partial != nil { Button(model.word("sendPartsICan")) { Task { await model.send(card, partial: true) } } }
@@ -444,11 +444,7 @@ struct AskCardView: View {
         }
         if model.canSign("asker.suspend"), card.readyCode == "suspended" { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
         Button(model.word("later")) {}
-      } label: {
-        Label(model.word("more"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)
       }
-      .menuIndicator(.hidden)
-      .fixedSize()
     }
   }
 }

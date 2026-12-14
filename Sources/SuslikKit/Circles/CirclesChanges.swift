@@ -123,12 +123,27 @@ extension CirclesModel {
     await loadAskers()
   }
 
+  /// The asker an invite for [person] names: the one they have, so a re-invite replaces its token (cutting the old
+  /// link off and keeping their devices and any suspension), and a new id only for their very first invite. A peer
+  /// asker is no invite's.
+  public func askerID(for person: String) -> String {
+    let fold = ledger.askerFold
+    return ledger.askers(of: person).last { fold[$0]?.peer != true } ?? CircleID.make("as_")
+  }
+
+  /// The person page's invite button: desk-core's "invite" for the first, "asker.reinvite" once they have an asker
+  /// (every invite signs a new token; nothing re-shares an old link).
+  public func inviteWord(_ person: String) -> String {
+    let fold = ledger.askerFold
+    return word(ledger.askers(of: person).contains { fold[$0]?.peer != true } ? "asker.reinvite" : "invite")
+  }
+
   /// An invite for [person] (needs the server: refused offline). → the link the app built itself, with the token in
   /// the fragment (`https://<host>/#i=<asker>&t=<token>&f=<fingerprint>`); the token never reaches a server. The
   /// owner's name (`&n=`) is not signed: the page shows it with `named(_:_:)`, which he may edit there.
   public func invite(_ person: String) async -> URL? {
     guard let host = askerHost, let fp = ledger.state?.fingerprint else { notice = Notice(text: word("needsServer"), bad: true); return nil }
-    let asker = CircleID.make("as_")
+    let asker = askerID(for: person)
     let token = Bytes.random(16)
     let expires = now() + 7 * 86_400_000
     let body: Value = ["asker": .text(asker), "person": .text(person), "token_sha256": .text(Bytes.hex(Bytes.sha256(token))),
@@ -327,7 +342,7 @@ extension CirclesModel {
     var leaves: [Value] = []
     var links: [String: URL] = [:]
     for p in people {
-      let asker = CircleID.make("as_"), token = Bytes.random(16)
+      let asker = askerID(for: p), token = Bytes.random(16)
       leaves.append(leaf("askers", "asker.invite", asker, ["asker": .text(asker), "person": .text(p), "token_sha256": .text(Bytes.hex(Bytes.sha256(token))),
                                                            "expires_at": .int(now() + 7 * 86_400_000), "fingerprint": .text(fp)]))
       links[asker] = Self.inviteLink(host: host, asker: asker, token: token, fingerprint: fp).map { Self.named($0, inviteName) }

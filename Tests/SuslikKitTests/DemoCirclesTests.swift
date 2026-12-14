@@ -103,7 +103,8 @@ private func vector(_ name: String) throws -> Value {
   }
 
   /// A device desk-gate refused a sign-in from (its passkey may have been copied) is flagged on its row, in desk-core's
-  /// words, with Revoke and Send again beside it; the others are not.
+  /// words; its Re-invite and Revoke (destructive) are in the action menu, whose header names the passkey and why; the
+  /// others are not.
   @Test func aCopiedPasskeyIsFlaggedOnItsRow() async throws {
     let m = await circlesModel()
     await m.loadAskers()
@@ -113,7 +114,12 @@ private func vector(_ name: String) throws -> Value {
     #expect(CirclesModel.deviceLine(dana, credSHA256: dana["cred_sha256"]!.string!).hasPrefix(DemoCircles.word("line.device.copied")))
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
-    #expect(src.contains("if model.canApprove, copied {") && src.contains("model.word(\"asker.reinvite\")"), "Re-invite beside a copied device")
+    let menu = try #require(src.range(of: "MoreMenu(model.word(\"more\"), header: CirclesModel.copiedHeader(d, word: model.word)) {")
+      .map { String(src[$0.upperBound...].prefix(400)) }, "the copied passkey's actions in the action menu, headed")
+    #expect(menu.contains("Button(model.word(\"asker.reinvite\")) { Task { link = await model.invite(id) } }"), "Re-invite: its asker's token replaced")
+    #expect(menu.contains("Button(model.word(\"revoke\"), role: .destructive)"), "Revoke, destructive")
+    let header = CirclesModel.copiedHeader(dana, word: { DemoCircles.word($0) })
+    #expect(header.hasSuffix(": " + DemoCircles.word("line.device.copied")) && header.hasPrefix(String(DemoCircles.word("device.passkey").prefix(4))))
   }
 
   /// The demo has a phone added with the recovery code: its row is marked provisional and says until when, in the

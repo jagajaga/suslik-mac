@@ -360,6 +360,12 @@ public final class CirclesModel {
   /// its line desk-core's line.device.copied): its row says so, with Revoke and a new invite beside it.
   public static func deviceCopied(_ d: Value) -> Bool { d["copied_at"].map { !$0.isNull } ?? false }
 
+  /// The copied-passkey menu's header: which passkey, then why ("Passkey · added 11 Dec: Sign-in refused: this
+  /// passkey may have been copied"), both desk-core's words.
+  public static func copiedHeader(_ d: Value, word: (String) -> String, now: Date = Date()) -> String {
+    "\(deviceTitle(d, word: word, now: now)): \(word("line.device.copied"))"
+  }
+
   public static func deviceLine(_ d: Value, credSHA256: String) -> String {
     let h = credSHA256.prefix(8).uppercased()
     let print = h.count == 8 ? "\(h.prefix(4)) \(h.suffix(4))" : String(h)
