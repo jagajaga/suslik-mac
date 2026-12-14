@@ -398,8 +398,7 @@ struct AskCardView: View {
     let days = r.dates.compactMap(Self.day)
     var cal = Calendar(identifier: .gregorian)
     cal.timeZone = .autoupdatingCurrent   // as day(_:) reads them
-    // inside the risk's sentence ("…что вас не будет чт, 14 янв.–пт, 15 янв.")
-    func f(_ d: Date) -> String { When.weekdayDay(d, calendar: cal, locale: locale, context: .middleOfSentence) }
+    func f(_ d: Date) -> String { When.weekdayDay(d, calendar: cal, locale: locale) }
     return ["person": person, "from": days.first.map(f) ?? "", "to": days.last.map(f) ?? ""]
   }
 

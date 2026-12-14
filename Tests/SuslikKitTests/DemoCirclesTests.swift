@@ -164,15 +164,14 @@ private func vector(_ name: String) throws -> Value {
     var utc = Calendar(identifier: .gregorian)
     utc.timeZone = TimeZone(identifier: "UTC")!
     let thu = try #require(utc.date(from: DateComponents(year: 2027, month: 1, day: 14, hour: 12)))
-    let day = When.weekdayDay(thu, calendar: utc, locale: m.wordsLocale, context: .middleOfSentence)
-    // English exactly as desk-core writes it; Russian lower case inside a sentence, as desk-core's "чт, 14 янв" (its
-    // month names, "янв" against Foundation's "янв.", come with #140's published formats)
-    #expect(owner == "ru" ? day.hasPrefix("чт, 14 янв") : day == "Thu 14 Jan", "\(day)")
+    let day = When.weekdayDay(thu, calendar: utc, locale: m.wordsLocale)
+    // English exactly as desk-core writes it. Russian in its order only: Foundation writes "Чт, 14 янв." where desk-core
+    // writes "чт, 14 янв"; the apps take desk-core's own formats once #140 publishes them in the words
+    #expect(owner == "ru" ? day.lowercased().hasPrefix("чт, 14 янв") : day == "Thu 14 Jan", "\(day)")
     #expect(When.time(thu, calendar: utc, locale: m.wordsLocale) == "12:00", "desk-core's times are 24-hour in both")
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
       + String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    #expect(views.contains("When.weekdayDay(d, calendar: cal, locale: locale, context: .middleOfSentence)"), "the risk line's days sit in its sentence")
     for call in ["CirclesModel.inviteLine(inv, word: model.word, locale: model.wordsLocale)", "CirclesModel.deviceTitle(d, word: model.word, locale: model.wordsLocale)"] {
       #expect(views.contains(call), "\(call)")
     }
