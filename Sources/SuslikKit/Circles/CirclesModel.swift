@@ -87,6 +87,12 @@ public final class CirclesModel {
   public func contourName(_ id: String) -> String? { contours?.shown?[id: id]?.name }
   public func has(_ k: String) -> Bool { words[k] != nil }
   public var needsServer: String { word("needsServer") }
+  /// The Asks place's and Circles' own names, in the owner's language (desk-core's title.asks and title.circles, or its
+  /// page's own title): wherever the app names them, the sidebar, the column, the phone's menu and Settings. nil before
+  /// any words came, when the app's own English name stands in.
+  public var asksTitle: String? { Self.title(asksAnswer?["title"]?.string, words["title.asks"]) }
+  public var circlesTitle: String? { Self.title(circlesAnswer?["title"]?.string, words["title.circles"]) }
+  static func title(_ page: String?, _ word: String?) -> String? { [page, word].compactMap { $0 }.first { !$0.isEmpty } }
   public func dismissNotice() { notice = nil }
 
   func learn(_ v: Value?) {

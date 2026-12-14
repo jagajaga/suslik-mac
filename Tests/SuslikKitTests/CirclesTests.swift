@@ -158,10 +158,11 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(sent.upperBound < label.lowerBound && label.upperBound < lines.lowerBound, "the label sits between the sent and the fell-back lines")
   }
 
-  /// In a Russian owner's world nothing on the Asks screen is left in English: every line the model gives it (the
-  /// row, the digest and its questions, today's automatic answers, each card's lines and circle, the words its buttons
-  /// read) has no Latin word once his data is taken out: people's names, the asker's own words, the answers going to
-  /// an English asker, and his calendar's account. The allow-list comes from that data, not from a list of words.
+  /// In a Russian owner's world nothing on circles' Asks screen is left in English: every line the model gives it (its
+  /// name, the row, the digest and its questions, today's automatic answers, each card's lines and circle, the words
+  /// its buttons read) has no Latin word once his data is taken out: people's names, the asker's own words, the answers
+  /// going to an English asker, and his calendar's account. The allow-list comes from that data, not from a list of
+  /// words. Its scope is circles' Asks screen (and, below, circles' own names in the app's chrome), not the whole app.
   @Test func aRussianOwnersAsksScreenHasNoEnglishLeftOver() async throws {
     let server = CirclesServer(lang: "ru")
     let m = CirclesModel(backend: server, device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "ru"))
@@ -177,7 +178,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let summary = try #require(m.autoSummary)
     data += summary.sent.map(\.body) + summary.sent.map { m.personName($0.person) } + summary.fellBack.map { m.personName($0.person) }
     // what the screen shows, as the views put it together
-    var shown: [String] = [m.asksRowLine, m.digest?["title"]?.string ?? "", m.digest?["text"]?.string ?? ""]
+    var shown: [String] = [m.asksTitle ?? "", m.circlesTitle ?? "", m.asksRowLine, m.digest?["title"]?.string ?? "", m.digest?["text"]?.string ?? ""]
     shown += (m.digest?["lines"]?.array ?? []).compactMap { $0["text"]?.string }
     shown += [m.word("summary.line", n: summary.sentCount), m.fellBackLabel(summary)]
     shown += summary.sent.map { m.local.intent($0.intent) } + summary.fellBack.map { m.local.reason($0.reason, person: m.personName($0.person)) }
@@ -203,6 +204,37 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(english.isEmpty, "left in English: \(english)")
     #expect(shown.contains { $0.contains("Работа") }, "his circles are named in his language")
     #expect(!m.digestQuestions.isEmpty && m.digestQuestions.allSatisfy { !$0.text.contains(/[A-Za-z]{2,}/) }, "the day signer asks in his language")
+  }
+
+  /// Circles' own names in the app's chrome (the Mac's sidebar entry and column title, the phone's menu row and screen
+  /// title, Settings ▸ Circles on both) are desk-core's words in the owner's language: the model gives them, and no
+  /// place names Asks or Circles in the app's own English except as the stand-in before any words came.
+  @Test func circlesNamesInTheChromeAreTheOwnersLanguage() async throws {
+    let m = CirclesModel(backend: CirclesServer(lang: "ru"), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "ru"))
+    #expect(m.asksTitle == nil && m.circlesTitle == nil, "before any words, the app's own name stands in")
+    await m.loadState()
+    #expect(m.asksTitle == "Вопросы" && m.circlesTitle == "Круги")
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    var named: [String] = []
+    for dir in ["Sources/Suslik", "Sources/SuslikUI", "iOS/App"] {
+      let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+      // Graphs' "Circles" are the graph's own (the people around someone), not trust circles
+      for f in files where f.pathExtension == "swift" && !f.lastPathComponent.hasPrefix("Graph") {
+        for (i, l) in try String(contentsOf: f, encoding: .utf8).components(separatedBy: "\n").enumerated()
+        where (l.contains("\"Asks\"") || l.contains("\"Circles\"")) && !l.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+          // the enum's own name, read only as the stand-in, or a stand-in after the owner's-language name
+          let standIn = l.contains("Title ?? ") || l.contains("case .asks: String(localized: \"Asks\")")
+          if !standIn { named.append("\(f.lastPathComponent):\(i + 1): \(l.trimmingCharacters(in: .whitespaces))") }
+        }
+      }
+    }
+    #expect(named.isEmpty, "named in the app's English, not the owner's language: \(named)")
+    for (file, read) in [("Sources/Suslik/Sections/SectionsColumns.swift", "circles.asksTitle"), ("Sources/Suslik/RootView.swift", "circles.asksTitle"),
+                         ("iOS/App/PhoneRoot.swift", "circles.asksTitle"), ("iOS/App/CirclesScreens.swift", "model.asksTitle"),
+                         ("Sources/Suslik/SettingsView.swift", "circles.circlesTitle"), ("iOS/App/SettingsScreen.swift", "circles.circlesTitle")] {
+      let src = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+      #expect(src.contains(read), "\(file) names circles by \(read)")
+    }
   }
 
   /// desk-core's reasons, in its order (§8.4): its holds before anything, no_approval only over what the app found

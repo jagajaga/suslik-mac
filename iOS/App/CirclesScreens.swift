@@ -15,7 +15,7 @@ struct AsksScreen: View {
       AsksPlace(model: model).padding(16)
     }
     .background(Color(uiColor: .systemGroupedBackground))
-    .navigationTitle(model.asksAnswer?["title"]?.string ?? model.word("title.asks"))
+    .navigationTitle(model.asksTitle ?? PhonePlace.asks.title)
     .navigationBarTitleDisplayMode(.inline)
     .freshness([model.asksFresh])
     .refreshable { await model.loadAsks() }

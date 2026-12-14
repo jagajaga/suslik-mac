@@ -357,7 +357,7 @@ struct RootView: View {
     case .suggestions: String(localized: "Suggestions")
     case .archive: String(localized: "Archive")
     case .folder(let id): store.folders.first { $0.id == id }?.title ?? String(localized: "Folder")
-    case .section(let s): s.title
+    case .section(let s): s == .asks ? store.circles.asksTitle ?? s.title : s.title
     }
   }
 

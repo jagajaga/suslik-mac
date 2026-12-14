@@ -12,7 +12,7 @@ struct SectionPlaces: View {
       // Asks only where the server has circles (feature: asks.list).
       ForEach(SectionPlace.allCases.filter { ($0 != .graphs || sections?.graphs.available == true) && ($0 != .asks || sections?.store.circles.available == true) },
               id: \.self) { s in
-        FolderRow(title: s.title, icon: s.icon, emoji: nil, unread: count(s), busy: busy(s), probe: "sidebar \(s.rawValue)")
+        FolderRow(title: s == .asks ? sections?.store.circles.asksTitle ?? s.title : s.title, icon: s.icon, emoji: nil, unread: count(s), busy: busy(s), probe: "sidebar \(s.rawValue)")
           .tag(Place.section(s))
       }
     }

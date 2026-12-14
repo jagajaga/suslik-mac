@@ -63,7 +63,7 @@ struct SettingsScreen: View {
         // feature: circles.settings
         // Settings ▸ Circles, where the server has circles: the shared screens (PhoneRoot pushes CirclesScreen).
         if store.circles.available == true {
-          NavigationLink(value: CirclesRoute.home) { Label("Circles", systemImage: "circle.circle") }
+          NavigationLink(value: CirclesRoute.home) { Label(store.circles.circlesTitle ?? String(localized: "Circles"), systemImage: "circle.circle") }
         }
         // feature: auth.passkeys
         NavigationLink(value: SettingsPage.passkeys) { Label("Passkeys", systemImage: "person.badge.key") }

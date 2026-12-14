@@ -555,7 +555,7 @@ struct PhoneMenu: View {
     let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge
       : p == .inbox ? inbox.unread : p == .asks ? store.circles.asksBadge : 0
     HStack {
-      Label(p.title, systemImage: p.symbol)
+      Label(p == .asks ? store.circles.asksTitle ?? p.title : p.title, systemImage: p.symbol)
       Spacer()
       if attention > 0 { Text("\(attention)").font(.caption.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(.red)) }
     }

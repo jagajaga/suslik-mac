@@ -18,7 +18,7 @@ public struct AsksPlace: View {
   public var body: some View {
     VStack(alignment: .leading, spacing: ContoursPlace.spacing) {
       #if os(macOS)
-      Text(model.asksAnswer?["title"]?.string ?? model.word("title.asks")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+      Text(model.asksTitle ?? "").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
         .contrastProbe("asks title")
       #endif
       CirclesBanners(model: model)

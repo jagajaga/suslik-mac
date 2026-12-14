@@ -99,7 +99,7 @@ struct SettingsView: View {
         // feature: circles.settings
         // Settings ▸ Circles, where the server has circles: the shared screens (CirclesPlace).
         if let store = model.store, store.circles.available == true {
-          Tab("Circles", systemImage: "circle.circle", value: SettingsTab.circles) {
+          Tab(store.circles.circlesTitle ?? String(localized: "Circles"), systemImage: "circle.circle", value: SettingsTab.circles) {
             CirclesSettingsTab(store: store).id(store.session.token)
               .frame(minWidth: 640, idealWidth: 680, maxWidth: 1000, minHeight: 560, idealHeight: 680, maxHeight: 1200)
           }
