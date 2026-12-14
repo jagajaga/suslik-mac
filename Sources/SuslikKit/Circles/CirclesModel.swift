@@ -73,14 +73,8 @@ public final class CirclesModel {
   public func word(_ k: String) -> String { words[k] ?? Self.pendingWords[k].flatMap { $0[words["lang"] ?? "en"] ?? $0["en"] } ?? "" }
   /// desk-core words a screen is built against before fd-core sends them, each with a placeholder by language:
   /// word(_:) reads desk-core's own the moment an answer carries it. CirclesWordsGuardTests fails once the vendored
-  /// core_words.json has one, so the placeholder is deleted then.
-  public static let pendingWords: [String: [String: String]] = [
-    "asker.reinvite": ["en": "Re-invite", "ru": "Пригласить заново"],
-    "line.approver.provisional": ["en": "Added with the recovery code: can't remove other devices until {date}",
-                                  "ru": "Добавлено по коду восстановления: до {date} не может удалять другие устройства"],
-    "line.approver.suspended": ["en": "Suspended until {date}: a recovery is removing it",
-                                "ru": "Приостановлено до {date}: его удаляют по коду восстановления"],
-  ]
+  /// core_words.json has one, so the placeholder is deleted then. None now.
+  public static let pendingWords: [String: [String: String]] = [:]
   /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
   /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
   public func word(_ k: String, n: Int) -> String {

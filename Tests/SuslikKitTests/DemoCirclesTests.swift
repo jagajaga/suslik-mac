@@ -122,9 +122,8 @@ private func vector(_ name: String) throws -> Value {
     for lang in ["en", "ru"] {
       let m = CirclesModel(backend: CirclesServer(lang: lang), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: lang))
       await m.loadState()
-      let served = DemoCircles.words(lang)["asker.reinvite"]?.string
-      #expect(m.word("asker.reinvite") == served ?? CirclesModel.pendingWords["asker.reinvite"]?[lang])
-      #expect(!m.word("asker.reinvite").isEmpty)
+      let served = try #require(DemoCircles.words(lang)["asker.reinvite"]?.string, "desk-core sends asker.reinvite (89a42951)")
+      #expect(m.word("asker.reinvite") == served && CirclesModel.pendingWords["asker.reinvite"] == nil)
     }
     let m = await circlesModel()
     m.learn(["words": ["asker.reinvite": "Invite again (desk-core)", "lang": "en"]])

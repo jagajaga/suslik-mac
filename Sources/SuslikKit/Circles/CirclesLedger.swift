@@ -234,7 +234,8 @@ public struct CirclesLedger: Sendable {
         continue
       }
       guard var a = out[id] else { continue }
-      let cred = r.body["cred_sha256"]?.string
+      // a device is named only by exactly 64 lowercase hex: any other value names none (a revoke carrying one is whole)
+      let cred = r.body["cred_sha256"]?.string.flatMap { Self.credOK($0) ? $0 : nil }
       // one device under two askers: revoked under both, for good
       if let cred, ["asker.pending", "asker.nonce", "asker.confirm"].contains(r.op),
          case let others = out.filter({ $0.key != id && $0.value.creds[cred] != nil }).map(\.key), !others.isEmpty {
@@ -257,6 +258,9 @@ public struct CirclesLedger: Sendable {
     }
     return out
   }
+
+  /// proto.cred_ok: a credential hash is exactly 64 lowercase hex.
+  static func credOK(_ s: String) -> Bool { s.utf8.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
 
   /// Each credential hash of [asker] with its state.
   public func devices(_ asker: String) -> [String: DeviceState] { askerFold[asker]?.creds ?? [:] }

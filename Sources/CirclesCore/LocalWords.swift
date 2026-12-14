@@ -21,13 +21,8 @@ public struct LocalWords: Sendable {
   public static let fallbacks: [String: [String: String]] = [:]
 
   /// App-local words fd-core is adding to the pack, held here until it is vendored, by key and language: unlike a
-  /// fallback, not missing yet; CirclesWordsGuardTests fails once the vendored words.json has one (delete it then).
-  public static let pending: [String: [String: String]] = [
-    "clock.ahead": ["en": "This device's clock is {minutes} min ahead of the server's. Set the time automatically, then sign again.",
-                    "ru": "Часы этого устройства спешат на {minutes} мин. Включите автоматическое время и подпишите ещё раз."],
-    "clock.behind": ["en": "This device's clock is {minutes} min behind the server's. Set the time automatically, then sign again.",
-                     "ru": "Часы этого устройства отстают на {minutes} мин. Включите автоматическое время и подпишите ещё раз."],
-  ]
+  /// fallback, not missing yet; CirclesWordsGuardTests fails once the vendored words.json has one (delete it then). None now.
+  public static let pending: [String: [String: String]] = [:]
 
   /// The words in [lang] (the device's language, when the file has it), English otherwise.
   public init(lang: String = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en") {
