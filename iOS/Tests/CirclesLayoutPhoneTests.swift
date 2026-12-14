@@ -47,13 +47,48 @@ import SuslikUI
         let out = frames.filter { $0.value.minX < -0.5 || $0.value.maxX > frame.width + 0.5 }
           .map { "\($0.key) x \(Int($0.value.minX))...\(Int($0.value.maxX))" }.sorted()
         #expect(out.isEmpty, "\(lang) \(size) \(screen): past the screen's edge (0...\(Int(frame.width))): \(out)")
-        // and what nothing probes: the page's scroll content itself is no wider than the screen
-        let scrolls = LiveRoomPhoneTests.views(UIScrollView.self, in: window).filter { $0.bounds.width > frame.width / 2 }
-        #expect(!scrolls.isEmpty, "\(lang) \(size) \(screen): no scroll view to measure")
-        let wide = scrolls.filter { $0.contentSize.width > $0.bounds.width + 0.5 }.map { "\(Int($0.contentSize.width)) in \(Int($0.bounds.width))" }
-        #expect(wide.isEmpty, "\(lang) \(size) \(screen): scroll content wider than the screen: \(wide)")
+        // and what nothing probes, as it is drawn: the page's margins hold only its background. (The scroll view's
+        // contentSize cannot tell: SwiftUI keeps it at the screen's width and centres wider content, cut on both
+        // sides.) On the SE only, the simulator these tests run on, where the window is the screen and drawn whole.
+        if size == "SE" {
+          let drawn = Self.drawnInTheMargins(window, below: 100)
+          #expect(drawn.isEmpty, "\(lang) \(size) \(screen): drawn in the margin at \(drawn.prefix(6))")
+        }
         window.isHidden = true
       }
     }
+  }
+
+  /// Points ("x,y") below [top] (and above the bottom 60) where something other than the page's background is drawn in
+  /// its margins: the first 8 pt on the left, and 7 to 14 pt from the right (clear of the scroll indicator). Every page
+  /// here pads by 16.
+  static func drawnInTheMargins(_ window: UIWindow, below top: Int) -> [String] {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { c in
+      if !window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) { window.layer.render(in: c.cgContext) }
+    }
+    guard let cg = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return ["no picture"] }
+    let (w, h) = (cg.width, cg.height)
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    let drew = px.withUnsafeMutableBytes { buf -> Bool in
+      guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+      ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+      return true
+    }
+    guard drew else { return ["no context"] }
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    UIColor.systemGroupedBackground.resolvedColor(with: window.traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a)
+    let bg = [Int(r * 255), Int(g * 255), Int(b * 255)]
+    var out: [String] = []
+    for y in stride(from: top, to: h - 60, by: 2) {   // above the bottom's scroll-edge blur
+      for x in Array(0..<8) + Array((w - 14)..<(w - 7)) {
+        let i = (y * w + x) * 4
+        if abs(Int(px[i]) - bg[0]) + abs(Int(px[i + 1]) - bg[1]) + abs(Int(px[i + 2]) - bg[2]) > 48 { out.append("\(x),\(y)"); break }
+      }
+    }
+    return out
   }
 }
