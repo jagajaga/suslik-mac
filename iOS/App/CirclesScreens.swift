@@ -103,6 +103,10 @@ extension PeersScreen {
           let demo = store.backend as? DemoBackend else { return }
     shownEveryCard = true
     await demo.demoRejoinCards()
+    // keeping it is signed by this device as an approver, which the chains say: those first (run 10's SE kept nothing
+    // and said "This device can't approve" when the list came before them)
+    if store.circles.state == nil { await store.circles.loadState() }
+    if !store.circles.canApprove { await store.circles.loadLogs() }
     let model = store.peers
     if model.available == nil { await model.probe() }
     if !model.revocationKept { await model.keepRevocation() }
