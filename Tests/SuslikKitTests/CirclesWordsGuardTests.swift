@@ -1,5 +1,6 @@
 import CirclesCore
 import Foundation
+import SuslikKit
 import Testing
 
 // feature: asks.list
@@ -16,8 +17,13 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
   /// [pack]: the language pack's keys by language; [served]: desk-core's keys by language; [localKeys], [servedKeys]:
   /// the keys the screens read from each; [fallbacks]: the keys the app holds itself for now.
   static func problems(pack: [String: Set<String>], served: [String: Set<String>], localKeys: Set<String>, servedKeys: Set<String>,
-                       countedKeys: Set<String> = [], servedLangs: [String: String] = [:], fallbacks: Set<String>) -> [String] {
+                       countedKeys: Set<String> = [], servedLangs: [String: String] = [:], fallbacks: Set<String>,
+                       pending: Set<String> = []) -> [String] {
     var out: [String] = []
+    // a desk-core word the app holds a placeholder for until fd-core sends it (CirclesModel.pendingWords)
+    for k in pending.sorted() where !served.isEmpty && served.values.allSatisfy({ $0.contains(k) }) {
+      out.append("\(k) is in the vendored core_words.json now: delete its placeholder in CirclesModel.pendingWords")
+    }
     if pack.isEmpty { out.append("the vendored words.json has no languages: is it still read?") }
     if served.isEmpty { out.append("the vendored core_words.json has no languages: is it still read?") }
     for k in fallbacks.sorted() {
@@ -35,7 +41,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
         out.append("\(k) is read by a screen but is not in the vendored words.json (\(lang))")
       }
     }
-    for k in servedKeys.sorted() {
+    for k in servedKeys.subtracting(pending).sorted() {
       for lang in served.keys.sorted() where served[lang]?.contains(k) != true {
         out.append("\(k) is read by a screen but desk-core does not send it (core_words.json, \(lang))")
       }
@@ -101,7 +107,8 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     let served = try Self.languages("core_words.json")
     let found = Self.problems(pack: try Self.keysByLanguage("words.json", under: "langs"), served: try Self.keysByLanguage("core_words.json"),
                               localKeys: keys.local, servedKeys: keys.served, countedKeys: keys.counted,
-                              servedLangs: served.compactMapValues { $0["lang"]?.string }, fallbacks: Set(LocalWords.fallbacks.keys))
+                              servedLangs: served.compactMapValues { $0["lang"]?.string }, fallbacks: Set(LocalWords.fallbacks.keys),
+                              pending: Set(CirclesModel.pendingWords.keys))
     Self.check(found)
   }
 
@@ -178,6 +185,18 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     // (not withKnownIssue: CI's test count reads only the runs that end ✔ or ✘)
     #expect(Self.verdict(["label.new is not in the vendored words.json yet", "b"]) == "label.new is not in the vendored words.json yet\nb")
     #expect(Self.verdict([]) == nil)
+  }
+
+  /// A desk-core word with a placeholder (CirclesModel.pendingWords) is not yet missing; once core_words.json has it,
+  /// the placeholder must go.
+  @Test func aPendingWordIsFineUntilDeskCoreSendsIt() {
+    #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: ["title.x", "asker.new"], servedLangs: Self.langs,
+                          fallbacks: [], pending: ["asker.new"]).isEmpty)
+    let sent = ["en": Set(["title.x", "asker.new"]), "ru": Set(["title.x", "asker.new"])]
+    #expect(Self.problems(pack: Self.pack, served: sent, localKeys: [], servedKeys: ["asker.new"], servedLangs: Self.langs, fallbacks: [],
+                          pending: ["asker.new"]) == ["asker.new is in the vendored core_words.json now: delete its placeholder in CirclesModel.pendingWords"])
+    // without the placeholder it is a missing word, as before
+    #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: ["asker.new"], servedLangs: Self.langs, fallbacks: []).count == 2)
   }
 
   @Test func aCleanSetSaysNothing() {

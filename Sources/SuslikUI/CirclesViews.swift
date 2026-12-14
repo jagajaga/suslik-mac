@@ -625,7 +625,7 @@ struct CirclePersonPage: View {
 
   /// One of their devices: its state and when it registered, Revoke beside it, and below it the confirmation (send
   /// the code, then type the one they read out). One whose passkey may have been copied says so, in red, with Revoke
-  /// and a new invite (Send again) beside it.
+  /// and Re-invite (a new invite) beside it.
   @ViewBuilder private func device(_ d: Value, hash h: String) -> some View {
     let asker = d["asker"]?.string ?? ""
     let state = model.ledger.devices(asker)[h]
@@ -637,7 +637,7 @@ struct CirclePersonPage: View {
                   tint: copied ? MemoryRow.red : state == .confirmed ? MemoryRow.green : MemoryRow.amber,
                   title: CirclesModel.deviceTitle(d, word: model.word), detail: CirclesModel.deviceLine(d, credSHA256: h), probe: "device row")
         if model.canApprove, copied {
-          Button { Task { link = await model.invite(id) } } label: { ContourButtonLabel(text: model.word("sendAgain"), symbol: "qrcode") }
+          Button { Task { link = await model.invite(id) } } label: { ContourButtonLabel(text: model.word("asker.reinvite"), symbol: "qrcode") }
             .buttonStyle(.borderless)
         }
         if model.canApprove, state != .revoked {

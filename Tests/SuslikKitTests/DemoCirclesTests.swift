@@ -113,7 +113,22 @@ private func vector(_ name: String) throws -> Value {
     #expect(CirclesModel.deviceLine(dana, credSHA256: dana["cred_sha256"]!.string!).hasPrefix(DemoCircles.word("line.device.copied")))
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
-    #expect(src.contains("if model.canApprove, copied {") && src.contains("model.word(\"sendAgain\")"), "Send again beside a copied device")
+    #expect(src.contains("if model.canApprove, copied {") && src.contains("model.word(\"asker.reinvite\")"), "Re-invite beside a copied device")
+  }
+
+  /// Re-invite reads desk-core's asker.reinvite: a placeholder in the owner's language until fd-core sends it, and
+  /// desk-core's own word the moment an answer carries it.
+  @Test func reinviteIsDeskCoresWordOnceItComes() async throws {
+    for lang in ["en", "ru"] {
+      let m = CirclesModel(backend: CirclesServer(lang: lang), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: lang))
+      await m.loadState()
+      let served = DemoCircles.words(lang)["asker.reinvite"]?.string
+      #expect(m.word("asker.reinvite") == served ?? CirclesModel.pendingWords["asker.reinvite"]?[lang])
+      #expect(!m.word("asker.reinvite").isEmpty)
+    }
+    let m = await circlesModel()
+    m.learn(["words": ["asker.reinvite": "Invite again (desk-core)", "lang": "en"]])
+    #expect(m.word("asker.reinvite") == "Invite again (desk-core)", "desk-core's word replaces the placeholder")
   }
 
   /// The demo's daily summary is sealed as desk-core seals it, and the model opens and merges its two parts.
