@@ -506,6 +506,8 @@ struct CirclePersonPage: View {
       Button { Task { link = await model.invite(id) } } label: { Label(model.word(invites.isEmpty ? "invite" : "sendAgain"), systemImage: "qrcode") }
         .buttonStyle(.bordered)
     }
+    // their Suslik, when one is connected (circles phase 4)
+    PersonPeersSection(person: id)
     // their devices
     let devices = person?["devices"]?.array ?? []
     if !devices.isEmpty {

@@ -154,6 +154,22 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures peers` (feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.revoke, asks.outgoing): Asks ▸
+      // Asked by Me in the main window at the run's size and 900x640, Settings ▸ Connected Susliks (the list, a verified
+      // and an unverified Suslik's page) at two sizes, a person's page with their Suslik, and every sheet.
+      if LaunchOptions.current.captures == "peers" {
+        let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
+        for s in [size, CGSize(width: 900, height: 640)] {
+          w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+          NotificationCenter.default.post(name: .suslikShow, object: "asked-by-me")
+          try? await Task.sleep(nanoseconds: 3_000_000_000)
+          await capture(to: "\(dir)/70-asked-by-me-\(look)-\(Int(s.width))x\(Int(s.height)).png")
+        }
+        w.orderOut(nil)
+        await capturePeers(model: model, into: dir, look: look, appearance: w.appearance)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures connections` (feature: connect.list): Settings ▸ Connections at two sizes, its sheets, a key it
       // needs opened in Settings ▸ Secrets, and Secrets as a set-up server publishes it (API keys only), in the run's look.
       if LaunchOptions.current.captures == "connections" {

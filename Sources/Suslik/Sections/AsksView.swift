@@ -10,8 +10,11 @@ struct AsksList: View {
   private var model: CirclesModel { sections.store.circles }
 
   var body: some View {
-    List(selection: Binding<String?>(get: { sections.asksPart == .asks ? "asks" : "circles" }, set: { p in
+    List(selection: Binding<String?>(get: {
+      switch sections.asksPart { case .asks: "asks"; case .circles: "circles"; case .askedByMe: "asked" }
+    }, set: { p in
       if p == "asks" { sections.asksPart = .asks } else if p == "circles" { sections.circlesBack = []; sections.asksPart = .circles(.home) }
+      else if p == "asked" { sections.asksPart = .askedByMe }
     })) {
       Section {
         SectionListRow(title: model.asksAnswer?["title"]?.string ?? model.word("asks"), summary: model.digest?["text"]?.string ?? "",
@@ -20,10 +23,24 @@ struct AsksList: View {
         SectionListRow(title: model.circlesAnswer?["title"]?.string ?? model.word("circlesSettings"), summary: model.circlesAnswer?["text"]?.string ?? "",
                        icon: "circle.circle", probe: "asks list circles")
           .tag("circles")
+        // feature: asks.outgoing
+        if sections.store.peers.available == true {
+          SectionListRow(title: String(localized: "Asked by Me"), summary: askedSummary, icon: "arrow.up.right.circle", probe: "asks list asked")
+            .tag("asked")
+        }
       }
     }
     .listStyle(.sidebar)
-    .task { await model.loadState() }
+    .task {
+      await model.loadState()
+      if sections.store.peers.available == nil { await sections.store.peers.probe() }
+    }
+  }
+
+  /// "2 waiting for an answer", or nothing.
+  private var askedSummary: String {
+    let waiting = sections.store.peers.asked.filter { $0.state == .queued || $0.state == .waiting }.count
+    return waiting > 0 ? String(localized: "\(waiting) waiting for an answer") : ""
   }
 }
 
@@ -37,6 +54,7 @@ struct AsksDetail: View {
       Group {
         switch sections.asksPart {
         case .asks: AsksPlace(model: model)
+        case .askedByMe: AskedByMePlace(model: sections.store.peers)
         case .circles(let r):
           VStack(alignment: .leading, spacing: 12) {
             if !sections.circlesBack.isEmpty {
@@ -48,6 +66,7 @@ struct AsksDetail: View {
             CirclesPlace(model: model, route: r, contourName: { id in sections.store.contours.shown?[id: id]?.name },
                          open: { sections.circlesBack.append(r); sections.asksPart = .circles($0) },
                          back: { sections.asksPart = .circles(sections.circlesBack.popLast() ?? .home) })
+              .environment(sections.store.peers)
           }
         }
       }
@@ -72,8 +91,37 @@ struct CirclesSettingsTab: View {
         }
         CirclesPlace(model: store.circles, route: route, contourName: { store.contours.shown?[id: $0]?.name },
                      open: { backStack.append(route); route = $0 }, back: { route = backStack.popLast() ?? .home })
+          .environment(store.peers)
       }
       .padding(20)
     }
+  }
+}
+
+// feature: peers.pair
+/// Settings ▸ Connected Susliks (Mac): the shared screens, in the Settings window.
+struct PeersSettingsTab: View {
+  let store: Store
+  @State private var route: PeersRoute
+  @State private var backStack: [PeersRoute]
+
+  init(store: Store, route: PeersRoute = .home) {
+    self.store = store
+    _route = State(initialValue: route)
+    _backStack = State(initialValue: route == .home ? [] : [.home])
+  }
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 12) {
+        if !backStack.isEmpty {
+          Button { route = backStack.popLast() ?? .home } label: { Label(store.circles.word("cancel"), systemImage: "chevron.left").labelStyle(.iconOnly) }
+            .buttonStyle(.borderless)
+        }
+        PeersPlace(model: store.peers, route: route, open: { backStack.append(route); route = $0 }, back: { route = backStack.popLast() ?? .home })
+      }
+      .padding(20)
+    }
+    .freshness([store.peers.peersFresh])
   }
 }

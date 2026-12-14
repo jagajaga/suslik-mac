@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CirclesCore
 import SuslikKit
 import SuslikUI
 
@@ -24,11 +25,21 @@ enum DeepLinks {
     let s = url.absoluteString
     // A setup link always asks first, in the main window: feature: auth.pair
     if let pair = PairLink(string: s) { MainWindow.show(); AppModel.shared?.receive(pair) }
+    // Another owner's Suslik invite (suslik://peer#<code>, ?c=<code>): Settings ▸ Connected Susliks asks whose it is.
+    // feature: peers.pair
+    else if url.host()?.lowercased() == "peer", let code = PeerInvite.code(in: s) { openPeerInvite(code) }
     else if let link = DeepLink(string: s) { route(link, requests: requests) }
     // Links only the search hands out (suslik://file, folder, chat/new ...): feature: search.universal
     else if let link = SuslikLink(string: s) { SearchPalette.route(link, requests: requests) }
     // One this version does not know (a newer bot's): the window, as it is.
     else { MainWindow.show() }
+  }
+
+  /// An invite to connect another owner's Suslik: held by the account's peers until Connected Susliks shows it.
+  static func openPeerInvite(_ code: String) {
+    guard let store = AppModel.shared?.store else { MainWindow.show(); return }
+    store.peers.incoming = code
+    SettingsRouter.shared.open(page: "connected-susliks")
   }
 
   /// For a view's OpenURLAction, a link it does not handle itself: ours to DeepLinks, the rest to the system.
@@ -56,7 +67,7 @@ enum DeepLinks {
 
 /// The Settings window's tabs; suslik://settings/<page> picks one (the phone's page names map onto them).
 enum SettingsTab: String, CaseIterable, Hashable {
-  case account, general, appearance, chats, thisMac, notifications, devices, readAloud, storage, connections, secure, backups, circles, tools, updates, advanced
+  case account, general, appearance, chats, thisMac, notifications, devices, readAloud, storage, connections, secure, backups, circles, peers, tools, updates, advanced
 
   init(page: String?) {
     switch page?.lowercased() {
@@ -73,6 +84,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case "updates": self = .updates
     case "backups": self = .backups
     case "circles": self = .circles
+    case "connected-susliks", "peers": self = .peers
     case "advanced", "diagnostics": self = .advanced
     case "tools", "local-tools", "mcp": self = .tools
     case "interface", "general": self = .general

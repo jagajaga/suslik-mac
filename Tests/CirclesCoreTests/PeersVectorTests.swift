@@ -138,6 +138,7 @@ import Testing
     #expect(PeerInvite.code(in: "http://home.ember-example.org/peer#\(code)") == nil)
     #expect(PeerInvite.code(in: "https://home.ember-example.org/peer") == nil)
     #expect(PeerInvite.landing(server: "https://home.ember-example.org/", code: code)?.absoluteString == "https://home.ember-example.org/peer#\(code)")
+    #expect(PeerInvite.landing(server: "demo", code: code) == nil)
   }
 }
 

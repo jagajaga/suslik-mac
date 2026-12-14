@@ -126,10 +126,12 @@ public struct PeerInvite: Equatable, Sendable {
   }
 
   /// The link the QR encodes: the landing page on this owner's own server, which hands over to the app.
+  /// nil for a server that is not an https address (the demo's).
   public static func landing(server: String, code: String) -> URL? {
     var s = server
     while s.hasSuffix("/") { s.removeLast() }
-    return URL(string: "\(s)/peer#\(code)")
+    guard let u = URL(string: "\(s)/peer#\(code)"), u.scheme == "https", u.host() != nil else { return nil }
+    return u
   }
 }
 

@@ -98,6 +98,14 @@ struct SettingsView: View {
               .frame(minWidth: 640, idealWidth: 680, maxWidth: 1000, minHeight: 560, idealHeight: 680, maxHeight: 1200)
           }
         }
+        // feature: peers.pair
+        // Settings ▸ Connected Susliks, where the server has Suslik-to-Suslik: the shared screens (PeersPlace).
+        if let store = model.store, store.circles.available == true, store.peers.available == true || store.peers.incoming != nil {
+          Tab("Connected Susliks", systemImage: "point.3.connected.trianglepath.dotted", value: SettingsTab.peers) {
+            PeersSettingsTab(store: store).id(store.session.token)
+              .frame(minWidth: 640, idealWidth: 680, maxWidth: 1000, minHeight: 560, idealHeight: 680, maxHeight: 1200)
+          }
+        }
         // feature: local_mcp.host
         Tab("Tools", systemImage: "wrench.and.screwdriver", value: SettingsTab.tools) {
           LocalToolsSettings(host: LocalTools.shared.host, callLog: LocalTools.shared.callLog)

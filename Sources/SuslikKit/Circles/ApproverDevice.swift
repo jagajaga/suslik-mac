@@ -137,6 +137,44 @@ public final class ApproverDevice: @unchecked Sendable {
     return Bytes.b64u(sender.encapsulatedKey + ct)
   }
 
+  // MARK: the pre-signed revocation (circles phase 4)
+
+  /// The key the server seals the pre-signed revocation to: this device's key-agreement key (X9.63, base64url), the
+  /// same one the audit wrap uses. The demo's stays the same for the life of the app.
+  public func revocationAgreePub() throws -> String {
+    if demo { return lock.withLock { Bytes.b64u(demoAgree.publicKey.x963Representation) } }
+    return try agreementPub()
+  }
+
+  /// Keeps the server's `wrapped` revocation as it came: sealed to this device's key-agreement key, which never leaves
+  /// the Secure Enclave. Refused (nothing kept) when it does not open, or is not a revocation of [fp].
+  public func keepRevocation(wrapped: String, fp: String?) throws {
+    guard let notice = openRevocation(wrapped), Revocation.isNotice(notice, fp: fp) else { throw ProtoError("a bad revocation wrap") }
+    keep("revocation-v1", Data(wrapped.utf8))
+  }
+
+  /// The kept revocation notice, opened without a prompt; nil when this device keeps none.
+  public func revocationNotice() -> Data? {
+    kept("revocation-v1").flatMap { openRevocation(String(decoding: $0, as: UTF8.self)) }
+  }
+
+  /// The connected Susliks' endpoints, kept beside the revocation so it can reach them without the server.
+  public var revocationEndpoints: [String] {
+    get { kept("revocation-peers-v1").flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? [] }
+    set { keep("revocation-peers-v1", (try? JSONEncoder().encode(newValue)) ?? Data("[]".utf8)) }
+  }
+
+  private func openRevocation(_ wrapped: String) -> Data? {
+    if demo { return try? Revocation.open(wrapped, key: lock.withLock { demoAgree }) }
+    guard let blob = read("agree-v1"), let ka = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob) else { return nil }
+    return try? Revocation.open(wrapped, key: ka)
+  }
+
+  private let demoAgree = P256.KeyAgreement.PrivateKey()
+  private var demoKept: [String: Data] = [:]
+  private func keep(_ account: String, _ d: Data) { if demo { lock.withLock { demoKept[account] = d } } else { write(account, d) } }
+  private func kept(_ account: String) -> Data? { demo ? lock.withLock { demoKept[account] } : read(account) }
+
   private func agreementKey() throws -> SecureEnclave.P256.KeyAgreement.PrivateKey {
     if let blob = read("agree-v1"), let k = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob) { return k }
     guard SecureEnclave.isAvailable else { throw Failure.noEnclave }
@@ -150,8 +188,8 @@ public final class ApproverDevice: @unchecked Sendable {
 
   /// Everything of circles on this device goes (signing out, "Remove this device").
   public func forget() {
-    lock.withLock { demoKey = nil; demoAudit = nil; demoCtr = 0 }
-    for a in ["approver-v1", "agree-v1", "audit-v1", "ctr-v1", "pins-v1"] {
+    lock.withLock { demoKey = nil; demoAudit = nil; demoCtr = 0; demoKept = [:] }
+    for a in ["approver-v1", "agree-v1", "audit-v1", "ctr-v1", "pins-v1", "revocation-v1", "revocation-peers-v1"] {
       SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: a] as CFDictionary)
     }
   }

@@ -22,6 +22,8 @@ struct DemoCircles: Sendable {
   var pending: [String: Value] = [:]
   var checks: [String: String] = [:]
   var day: Date = Date()
+  /// Connected Susliks (DemoPeers.swift).
+  var peerState = DemoPeers()
 
   static let deviceScalar = ApproverDevice.demoScalar
   static let auditSeed = ApproverDevice.demoAuditSeed
@@ -69,6 +71,9 @@ struct DemoCircles: Sendable {
       leaves.append(change("askers", "asker.pending", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)]))
       if p.confirmed { leaves.append(change("askers", "asker.confirm", p.asker, ["asker": .text(p.asker), "cred_sha256": .text(h)])) }
     }
+    peerState.build(nowMs: Int64(now.timeIntervalSince1970 * 1000))
+    let peers = peerState
+    leaves += peers.leaves { change($0, $1, $2, $3) }
     append(leaves, signer: device)
     buildCards(now: now)
   }
@@ -224,6 +229,7 @@ struct DemoCircles: Sendable {
   mutating func handle(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) throws -> Data {
     let b = body.flatMap { try? Value.parse(json: $0) } ?? .null
     let p = path.split(separator: "/").map(String.init)
+    if Self.isPeers(path) { return try peersRoute(method, path, body: b) }
     switch (method, path) {
     case ("GET", "api/v1/circles/state"):
       return out(["genesis": "done", "host_path": "terminal", "fingerprint": .text(fingerprint), "short_fingerprint": .text(Genesis.shortFingerprint(fingerprint)),
@@ -442,7 +448,7 @@ extension DemoBackend {
 
   /// Whether [path] is one of the circles owner routes the demo answers.
   nonisolated static func isCircles(_ path: String) -> Bool {
-    ["api/v1/circles", "api/v1/asks", "api/v1/trust-circles", "api/v1/askers", "api/v1/circles-settings", "api/v1/approvers", "api/v1/logs"]
+    ["api/v1/circles", "api/v1/asks", "api/v1/trust-circles", "api/v1/askers", "api/v1/circles-settings", "api/v1/approvers", "api/v1/logs", "api/v1/peers"]
       .contains { path == $0 || path.hasPrefix($0 + "/") }
   }
 }

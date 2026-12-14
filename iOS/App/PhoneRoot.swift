@@ -86,7 +86,8 @@ struct PhoneRoot: View {
     default: nil
     }
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil || screen.hasPrefix("peers") ? "settings"
+                           : screen == "asked-by-me" ? "asks" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
                            : screen.hasPrefix("inbox") ? "inbox"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
@@ -108,6 +109,12 @@ struct PhoneRoot: View {
     // The captures' Memory ▸ Details and a review (feature: memory.page): "memory-details", "memory-review-<kind>".
     if screen == "memory-details" { path.append(MemoryRoute.details) }
     if screen.hasPrefix("memory-review-") { path.append(MemoryRoute.review(String(screen.dropFirst("memory-review-".count)))) }
+    // The captures' Connected Susliks (feature: peers.pair, peers.verify): "peers" the list, "peers-dana" a verified
+    // Suslik's page, "peers-marco" an unverified one's; "asked-by-me" Asks ▸ Asked by Me (feature: asks.outgoing).
+    if screen == "peers" { path.append(PeersRoute.home) }
+    if screen == "peers-dana" { path.append(PeersRoute.home); path.append(PeersRoute.peer(DemoPeersShown.dana)) }
+    if screen == "peers-marco" { path.append(PeersRoute.home); path.append(PeersRoute.peer(DemoPeersShown.marco)) }
+    if screen == "asked-by-me" { path.append(AskedByMeRoute.list) }
     _menuPath = State(initialValue: path)
   }
 
@@ -206,6 +213,15 @@ struct PhoneRoot: View {
     .onChange(of: model.tabRequest, initial: true) { _, t in
       guard let t else { return }
       model.tabRequest = nil; menu = false; tab = t
+    }
+    // suslik://peer#<code> (feature: peers.pair): Settings ▸ Connected Susliks, which asks whose Suslik it is.
+    .onChange(of: model.peersRequest, initial: true) { _, r in
+      guard let r else { return }
+      model.peersRequest = nil
+      var p = NavigationPath()
+      p.append(PhonePlace.settings)
+      p.append(r)
+      menuPath = p; menu = true
     }
     // suslik://memory, people, notes (feature: deeplinks): that place in the menu.
     .onChange(of: model.placeRequest, initial: true) { _, p in
@@ -413,6 +429,7 @@ struct PhoneRoot: View {
     case .people: menuPath = NavigationPath([PhonePlace.people]); menu = true
     case .notes: menuPath = NavigationPath([PhonePlace.notes]); menu = true
     case .memory: menuPath = NavigationPath([PhonePlace.memory]); menu = true
+    case .asks: menuPath = NavigationPath([PhonePlace.asks]); menu = true
     case .settings(let page): model.settingsRequest = SettingsRequest(page: page)
     case .skill(let name, let at): searchPath.append(SkillRoute(name: name, at: at))
     case .newFolder: break
@@ -490,7 +507,7 @@ struct PhoneMenu: View {
       // whether the server has circles (Asks in the menu, Settings ▸ Circles), and Asks' count
       .task(id: store.session.token) {
         await store.circles.loadState()
-        if store.circles.available == true { await store.circles.loadAsks() }
+        if store.circles.available == true { await store.circles.loadAsks(); await store.peers.probe() }
       }
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
@@ -517,6 +534,12 @@ struct PhoneMenu: View {
       .navigationDestination(for: CirclesRoute.self) { r in
         CirclesScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
       }
+      // feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.rejoin, peers.revoke
+      .navigationDestination(for: PeersRoute.self) { r in
+        PeersScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
+      }
+      // feature: asks.outgoing
+      .navigationDestination(for: AskedByMeRoute.self) { _ in AskedByMeScreen(store: store) }
       // feature: memory.page
       .navigationDestination(for: MemoryRoute.self) { r in
         switch r {

@@ -65,6 +65,11 @@ struct SettingsScreen: View {
         if store.circles.available == true {
           NavigationLink(value: CirclesRoute.home) { Label("Circles", systemImage: "circle.circle") }
         }
+        // feature: peers.pair
+        // Settings ▸ Connected Susliks, where the server has Suslik-to-Suslik (PhoneRoot pushes PeersScreen).
+        if store.circles.available == true, store.peers.available == true {
+          NavigationLink(value: PeersRoute.home) { Label("Connected Susliks", systemImage: "point.3.connected.trianglepath.dotted") }
+        }
         // feature: auth.passkeys
         NavigationLink(value: SettingsPage.passkeys) { Label("Passkeys", systemImage: "person.badge.key") }
         NavigationLink(value: SettingsPage.updates) { Label("Updates", systemImage: "arrow.down.circle") }

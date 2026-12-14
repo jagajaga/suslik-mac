@@ -12,6 +12,15 @@ struct AsksScreen: View {
   var body: some View {
     let model = store.circles
     ScrollView {
+      // feature: asks.outgoing
+      if store.peers.available == true {
+        NavigationLink(value: AskedByMeRoute.list) {
+          MemoryRow(symbol: "arrow.up.right.circle", tint: MemoryRow.blue, title: String(localized: "Asked by Me"),
+                    detail: String(localized: "Your questions to other people's Susliks"), opens: true, probe: "asks asked by me")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16).padding(.top, 16)
+      }
       AsksPlace(model: model).padding(16)
     }
     .background(Color(uiColor: .systemGroupedBackground))
@@ -36,6 +45,7 @@ struct CirclesScreen: View {
     let model = store.circles
     ScrollView {
       CirclesPlace(model: model, route: route, contourName: { store.contours.shown?[id: $0]?.name }, open: open, back: back).padding(16)
+        .environment(store.peers)
     }
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle(CirclesPlace.title(route, model))
@@ -46,5 +56,49 @@ struct CirclesScreen: View {
       await model.loadAskers()
       await model.loadSettings()
     }
+  }
+}
+
+// iOS only: the Mac shows Connected Susliks in its Settings window (AsksView.swift); the phone pushes each screen.
+// feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.rejoin, peers.revoke
+/// A screen of Settings ▸ Connected Susliks on the phone: the shared PeersPlace (the list, or one Suslik's page).
+struct PeersScreen: View {
+  let store: Store
+  let route: PeersRoute
+  var open: (PeersRoute) -> Void = { _ in }
+  var back: () -> Void = {}
+
+  var body: some View {
+    let model = store.peers
+    ScrollView {
+      PeersPlace(model: model, route: route, open: open, back: back).padding(16)
+    }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .navigationTitle(PeersPlace.title(route, model))
+    .navigationBarTitleDisplayMode(.inline)
+    .freshness([model.peersFresh])
+    .refreshable { await model.load() }
+  }
+}
+
+/// Asks ▸ Asked by Me, pushed from Asks.
+enum AskedByMeRoute: Hashable { case list }
+
+// iOS only: the Mac shows it in its Asks section (AsksView.swift).
+// feature: asks.outgoing
+/// Asks ▸ Asked by Me on the phone: the shared AskedByMePlace, with its freshness indicator.
+struct AskedByMeScreen: View {
+  let store: Store
+
+  var body: some View {
+    let model = store.peers
+    ScrollView {
+      AskedByMePlace(model: model).padding(16)
+    }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .navigationTitle(String(localized: "Asked by Me"))
+    .navigationBarTitleDisplayMode(.inline)
+    .freshness([model.askedFresh])
+    .refreshable { await model.loadAsked() }
   }
 }

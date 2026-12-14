@@ -11,6 +11,7 @@ import Testing
     "GraphsView.swift": (2, "How You Know's words under the drawing, a floating panel's overflow"),
     "PeopleView.swift": (1, "Overview, under the person's header, tabs and divider"),
     "MeetingsView.swift": (2, "Summary and People, under the meeting's header, tabs and divider (the transcript is SuslikUI's)"),
+    "AsksView.swift": (2, "Settings ▸ Circles and Settings ▸ Connected Susliks, in the Settings window: no floating toolbar over them"),
   ]
 
   static func sections() throws -> [(String, String)] {

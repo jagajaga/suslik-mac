@@ -35,7 +35,7 @@ enum SectionPlace: String, CaseIterable, Hashable {
 }
 
 /// The Asks section's two parts.
-enum AsksPart: Hashable { case asks, circles(CirclesRoute) }
+enum AsksPart: Hashable { case asks, circles(CirclesRoute), askedByMe }
 
 /// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
 /// what is selected in each (kept while the owner goes to his chats and back).
@@ -154,7 +154,7 @@ final class Sections {
   func freshness(for place: SectionPlace) -> [Freshness] {
     switch place {
     case .inbox: [inboxFresh]
-    case .asks: [store.circles.asksFresh, store.circles.circlesFresh]
+    case .asks: asksPart == .askedByMe ? [store.peers.askedFresh] : [store.circles.asksFresh, store.circles.circlesFresh]
     case .meetings: [meetingsFresh] + (meetingSelection.count == 1 ? [recordingFresh] : [])
     case .people: [peopleFresh] + (personSelection.map { $0 != "voices" } == true ? [personFresh] : [])
     case .notes: [notesFresh] + (noteTarget != nil ? [noteFresh] : [])
@@ -453,6 +453,8 @@ final class Sections {
     case "meetings": return .meetings
     // feature: asks.list
     case "asks": asksPart = .asks; return .asks
+    // feature: asks.outgoing
+    case "asked-by-me": asksPart = .askedByMe; return .asks
     // "demo-upload:<path>": a recording sent as a drop sends it (the demo captures). feature: meetings.upload
     case "demo-upload" where LaunchOptions.current.demo:
       if let rest { uploads.add([URL(fileURLWithPath: rest)]) }

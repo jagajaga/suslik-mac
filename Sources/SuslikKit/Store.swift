@@ -176,6 +176,18 @@ public final class Store {
     return c
   }
   @ObservationIgnored private var circlesModel: CirclesModel?
+  /// Connected Susliks for this account (PeersModel.swift, circles phase 4): signs through `circles`, so it follows it
+  /// when the app moves Circles to the account's folder.
+  public var peers: PeersModel {
+    let c = circles
+    if let p = peersModel, p.circles === c { return p }
+    let p = PeersModel(circles: c, server: session.server)
+    p.incoming = peersModel?.incoming
+    if backend is DemoBackend { p.notify = { _, _ in 202 } }
+    peersModel = p
+    return p
+  }
+  @ObservationIgnored private var peersModel: PeersModel?
   /// Circles kept in [dir] (the account's folder; nil: in memory only), its keys in this app's keychain service.
   public func useCircles(dir: URL?, keychain: String) {
     circlesModel?.queue.close()
