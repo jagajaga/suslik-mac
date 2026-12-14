@@ -60,6 +60,12 @@ struct SettingsView: View {
                   .environment(\.openSecret) { SettingsRouter.shared.openSecret($0) }
                   .environment(\.openLocalTools) { SettingsRouter.shared.tab = .tools }
                   .environment(\.askSuslik) { SharedIn.post(files: [], text: $0) }
+                  // feature: addons.create_chat
+                  // The add-on chat the server made: in the main window, as a link or a notification opens a chat.
+                  .environment(\.openChat) { id in
+                    let store = model.store
+                    Task { @MainActor in await store?.knowChat(id); ShowRequests.shared.ask("chat:\(id)", from: store) }
+                  }
               }
               else { Form { Text("Not signed in.").foregroundStyle(.secondary) } }
             }

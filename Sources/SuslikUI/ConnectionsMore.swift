@@ -19,6 +19,9 @@ extension EnvironmentValues {
   /// Opens a new chat with these words in its composer (the Mac: a new chat in the main window); nil where there is
   /// no such way: the catalog leaves "Ask Suslik" out.
   @Entry public var askSuslik: ((String) -> Void)? = nil
+  /// Opens a chat the server has just made, as the chat list opens one (the Mac: the main window; the iPhone: the
+  /// Chats tab); nil where there is no such way: Your Add-ons leaves "Add Your Add-on" out.
+  @Entry public var openChat: ((Int64) -> Void)? = nil
 }
 
 /// What the catalog, the section and the first run's step open.

@@ -116,3 +116,27 @@ extension DemoBackend {
     return (source.displayTitle, Markdown.preview(first, limit: 240), [], last.isEmpty ? [] : [Markdown.preview(last, limit: 200)])
   }
 }
+
+// MARK: - "Add your add-on" (the gateway's POST /api/v1/addons/chat; feature: addons.create_chat)
+
+extension DemoBackend {
+  /// The demo server's add-on chat: its name and its greeting (the server's words; the app never writes them).
+  static let addonChatTitle = "New add-on"
+  static let addonGreeting = "Hey! Describe what you want, and I'll make it an add-on: maybe a new connection, maybe a new function."
+
+  /// A new chat, greeted, as the gateway makes it: `{"chatId": "<id>"}`. Each call is a new chat.
+  func addonChat() throws -> Data {
+    if unreachable { throw GatewayError(status: 0, message: "The server cannot be reached") }
+    nextChatId += 1
+    let now = Date().timeIntervalSince1970
+    let first = Message(id: 1, chatId: nextChatId, role: "assistant", text: Self.addonGreeting, date: now)
+    var chat = Chat(id: nextChatId, title: Self.addonChatTitle, updatedAt: now, lastMessage: first,
+                    avatar: Avatar(emoji: "🧩", category: "other", color: "#5FB8A0"))
+    chat.lastReadId = first.id
+    msgs[chat.id] = [first]
+    chatList.insert(chat, at: 0)
+    emit(.chat(chat))
+    emit(.message(first))
+    return Data(#"{"chatId":"\#(chat.id)"}"#.utf8)
+  }
+}

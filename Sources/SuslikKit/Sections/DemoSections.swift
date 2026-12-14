@@ -900,6 +900,7 @@ extension DemoBackend {
     if path == "api/v1/secrets" || path.hasPrefix("api/v1/secrets/") { return try await secretsData(method, path, body: body) }
     if path == "api/v1/connect" || path.hasPrefix("api/v1/connect/") { return try await connectData(method, path, query: query, body: body) }
     if path == "api/v1/memory/sources" || path.hasPrefix("api/v1/memory/sources/") { return try await memorySourcesData(method, path, body: body) }
+    if method == "POST", path == AddonChat.path { return try await addonChat() }
     let data = try await sections.handle(method, path, query: query, body: body, demo: self)
     return path == "api/v1/graphs/health" ? await healthWithCatalog(data) : data
   }
