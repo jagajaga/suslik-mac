@@ -15,7 +15,8 @@
 #   between 02:00 and 05:00 a free one's full reset (a fresh clone of the golden simulator), if it had none for 12 h;
 # - compilers of this account that no CI job and no slot runs (a build by hand over ssh): nice 15, so CI keeps the
 #   cores (build by hand with `python3 $SUSLIK_RUNNERS/hooks/slot.py run cpu -- ...` to wait for a slot instead);
-# - hourly, what grows with every job: runner logs older than 7 days, a removed runner's build directories (slot.py tidy).
+# - hourly, what grows with every job: runner logs older than 7 days, a removed runner's build directories (slot.py tidy);
+#   and a WARNING line when the disk has under 20 GB free.
 #   watchdog.sh            (SUSLIK_RUNNERS: the runners' folder, default /opt/suslik-runners)
 set -u
 base="${SUSLIK_RUNNERS:-/opt/suslik-runners}"

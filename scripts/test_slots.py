@@ -270,8 +270,9 @@ class Slots(unittest.TestCase):
         app.mkdir(parents=True)
         (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))
 
-    def resets(self, n, within=60):
-        """The first n lines of sim.1.resets, once there are n (a reset runs on after `give`, holding the slot)."""
+    def resets(self, n, within=240):
+        """The first n lines of sim.1.resets, once there are n (a reset runs on after `give`, holding the slot). A reset
+        is some 30 calls of the fake simctl, each a Python start: on a loaded CI box that took over a minute."""
         log = self.base / "heavy-sim" / "sim.1.resets"
         end = time.monotonic() + within
         while time.monotonic() < end:
@@ -281,7 +282,7 @@ class Slots(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"{n} resets never logged: {log.read_text() if log.exists() else '(none)'}")
 
-    def free_sim(self, within=60):
+    def free_sim(self, within=240):
         """Waits until the simulator slot is free (its reset has ended, not only logged)."""
         import fcntl
         end = time.monotonic() + within
@@ -509,13 +510,18 @@ class Slots(unittest.TestCase):
         for d in ("cache/gone/ee0c5633ac", "cache/gone/ee0c5633ac-ios", "cache/gone", "cache/gone-odd",
                   "cache/gone-odd/ee0c5633ac", "cache/suslik-pr-1", "cache/suslik-pr-1/ee0c5633ac", "cache/passed"):
             os.utime(self.base / d, (old, old))
-        out, _ = self.done(self.start("tidy"))
+        out, _ = self.done(self.start("tidy", SUSLIK_DISK_WARN_GB="0"))
         for p in keep:
             self.assertTrue(p.exists(), f"deleted {p.relative_to(self.base)}")
         for p in gone:
             self.assertFalse(p.exists(), f"kept {p.relative_to(self.base)}")
         self.assertFalse((self.base / "cache" / "gone").exists())
         self.assertIn("deleted 2 runner logs", out)
+        self.assertNotIn("WARNING", out)
+        # Under SUSLIK_DISK_WARN_GB free, it says so (once an hour, like the rest).
+        (self.base / "tidy.stamp").unlink()
+        out, _ = self.done(self.start("tidy", SUSLIK_DISK_WARN_GB="100000"))
+        self.assertRegex(out, r"WARNING: the runners' disk has [\d.]+ GB free, under 100000 GB")
         # at most hourly
         made("suslik-pr-1/_diag/Worker_old2.log", old)
         self.done(self.start("tidy"))
