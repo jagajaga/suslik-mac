@@ -102,7 +102,7 @@ public struct PeersPlace: View {
   @ViewBuilder private var home: some View {
     ContourIntro(text: String(localized: "Susliks of people you know, connected to yours. You can ask their Suslik, and they can ask yours."))
     if model.circles.canApprove {
-      HStack {
+      ButtonRow {
         Button { sheet = .connect } label: { Label("Connect a Suslik", systemImage: "qrcode") }.buttonStyle(.borderedProminent)
         #if os(iOS)
         if CodeScanner.available {
@@ -287,7 +287,7 @@ struct SafetyNumberCard: View {
           MemoryRow(symbol: "checkmark.seal", tint: MemoryRow.green, title: String(localized: "You compared these numbers and they matched."), probe: "safety verified")
         }
       } else if model.circles.canApprove {
-        HStack {
+        ButtonRow {
           Button { Task { await model.verify(peer.fp) } } label: { Label("Mark as Verified", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
             .disabled(model.working)
           #if os(iOS)
@@ -371,11 +371,8 @@ struct PeerCardView: View {
     GraphCard(padding: 0) {
       VStack(alignment: .leading, spacing: 0) {
         MemoryRow(symbol: symbol, tint: tint, title: title(who), detail: detail(peer), probe: "peer card")
-        // side by side where they fit (the Mac, a wide phone), else one under the other
-        ViewThatFits(in: .horizontal) {
-          HStack { actions }
-          VStack(alignment: .leading, spacing: 8) { actions }
-        }
+        // side by side where they fit (the Mac, a wide phone), else one under the other, each at its full size
+        ButtonRow { actions }
         .padding(.leading, 52).padding(.trailing, 12).padding(.bottom, 12)
       }
     }
