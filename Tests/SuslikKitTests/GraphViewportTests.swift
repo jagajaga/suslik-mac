@@ -419,6 +419,10 @@ import Testing
   /// A picture of all 250 people (the scene: who is drawn, what is named where) is quick enough to build each frame
   /// of a pinch in the background: the canvas never waits for it on the main thread, but a slow build would show
   /// stale names for long. On the Mac builder, debug build: well under a frame budget's few times.
+  /// Timed by this thread's CPU time, not the clock: the Mac builder runs other jobs beside the tests (a release
+  /// build, an iPhone simulator), and while this thread waits for a core the clock runs on (mac#72, 2026-12-14: 154 ms
+  /// on the clock in a busy minute). Each scene's time is the median of `timedRuns` builds, so one slow build (the
+  /// thread moved to a slower core part-way) does not decide it; the budget holds for the slowest scene.
   @Test func aSceneOf250PeopleIsQuick() async throws {
     let (a, l) = try await Self.crowd()
     #expect(a.nodes.count >= 250, "\(a.nodes.count) people")
@@ -427,14 +431,33 @@ import Testing
       var v = Self.viewport(a, l, size)
       for z in Self.zooms {
         v.zoom(toLevel: z)
-        let start = Date()
-        for _ in 0..<3 { _ = GraphScene.build(v, hover: GraphHover(), dark: true) }
-        let ms = Date().timeIntervalSince(start) * 1000 / 3
+        var cpu: [Double] = [], clock: [Double] = []
+        for _ in 0..<Self.timedRuns {
+          let start = Date()
+          cpu.append(Self.threadMs { _ = GraphScene.build(v, hover: GraphHover(), dark: true) })
+          clock.append(Date().timeIntervalSince(start) * 1000)
+        }
+        let ms = Self.median(cpu)
         worst = max(worst, ms)
-        print("scene \(Int(size.width))×\(Int(size.height)) zoom \(z): \(String(format: "%.1f", ms)) ms, \(v.shown?.visible.count ?? 0) shown")
+        print("scene \(Int(size.width))×\(Int(size.height)) zoom \(z): \(String(format: "%.1f", ms)) ms of CPU "
+              + "(\(String(format: "%.1f", Self.median(clock))) ms on the clock), \(v.shown?.visible.count ?? 0) shown")
       }
     }
-    #expect(worst < 60, "the slowest scene took \(worst) ms")
+    #expect(worst < 60, "the slowest scene took \(worst) ms of CPU (the median of \(Self.timedRuns) builds)")
+  }
+
+  /// How many times each scene is built and timed.
+  static let timedRuns = 7
+
+  static func median(_ xs: [Double]) -> Double { xs.sorted()[xs.count / 2] }
+
+  /// The CPU time this thread spends in `work`, in milliseconds.
+  static func threadMs(_ work: () -> Void) -> Double {
+    var a = timespec(), b = timespec()
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a)
+    work()
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b)
+    return Double(b.tv_sec - a.tv_sec) * 1000 + Double(b.tv_nsec - a.tv_nsec) / 1e6
   }
 
   // MARK: mutants: each check fails when the canvas is wrong
