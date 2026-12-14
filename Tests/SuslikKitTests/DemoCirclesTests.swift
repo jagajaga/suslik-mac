@@ -138,9 +138,11 @@ private func vector(_ name: String) throws -> Value {
     let keys = m.approverKeys
     #expect(keys.count == 3 && keys.first == m.device.keyID && keys[1] == phone && st.approvers[keys[2]]?.kind == "recovery", "\(keys)")
     // on fixed keys, whatever order they come in: mine first though its key sorts last, then by seq, then by key
-    let all: [(key: String, kind: String, added: Int)] = [("k_z", "hardware", 0), ("k_a", "recovery", 0), ("k_c", "hardware", 3), ("k_b", "hardware", 0)]
-    for shuffled in [all, Array(all.reversed()), [all[2], all[0], all[3], all[1]]] {
-      #expect(CirclesModel.approverOrder(shuffled, mine: "k_z") == ["k_z", "k_b", "k_c", "k_a"])
+    // k_b and k_d tie on seq (the genesis adds both): only their keys order them, whichever comes first here
+    let all: [(key: String, kind: String, added: Int)] = [("k_z", "hardware", 0), ("k_a", "recovery", 0), ("k_c", "hardware", 3),
+                                                          ("k_b", "hardware", 0), ("k_d", "hardware", 0)]
+    for shuffled in [all, Array(all.reversed()), [all[2], all[4], all[0], all[3], all[1]]] {
+      #expect(CirclesModel.approverOrder(shuffled, mine: "k_z") == ["k_z", "k_b", "k_d", "k_c", "k_a"])
     }
   }
 
