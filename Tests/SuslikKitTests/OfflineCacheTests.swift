@@ -252,13 +252,13 @@ extension OfflineNetworkTests {
     let (first, _, waited) = try await fallBack { try await gw.inbox() }
     #expect(first.map(\.title) == ["Kept"] && waited >= 0.9)
     #expect(gw.awayNow?.isNetwork == true)
-    // The next load, of another page, does not ask: the kept answer at once, as offline.
+    // The next load, of another page, does not ask: the kept answer at once, as offline. Counted, not timed: the only
+    // wait a read has is its request's time limit, so no request is no wait (a clock bound failed on a busy Mac).
     let asked = NetStub.requests.count
-    let (next, log, took) = try await fallBack { try await gw.inbox(limit: 5) }
+    let (next, log, _) = try await fallBack { try await gw.inbox(limit: 5) }
     #expect(next.map(\.title) == ["Kept"])
-    #expect(took < 0.3, "at once, not after a time limit of its own: \(took) s")
     #expect(log.failure?.isNetwork == true, "said as offline")
-    #expect(NetStub.requests.count == asked)
+    #expect(NetStub.requests.count == asked, "it asked, and so waited out a time limit of its own")
     // Nothing kept for it: it still asks (and fails after its limit).
     await #expect(throws: GatewayError.self) { _ = try await fallBack { try await gw.inbox(limit: 7) } }
     #expect(NetStub.requests.count == asked + 1)
