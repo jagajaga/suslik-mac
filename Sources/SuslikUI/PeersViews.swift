@@ -213,7 +213,9 @@ struct PeerPage: View {
       MemoryRows([p]) { p in
         MemoryRow(symbol: p.verified ? "checkmark.seal" : "exclamationmark.shield", tint: p.verified ? MemoryRow.green : MemoryRow.amber,
                   title: p.verified ? String(localized: "Verified") : String(localized: "Unverified"),
-                  detail: [PeerWords.connected(p), p.host].filter { !$0.isEmpty }.joined(separator: " · "), probe: "peer state")
+                  // when it was connected, and its host on a line of its own (a "·" left at a line's end where they
+                  // did not fit on one)
+                  detail: [PeerWords.connected(p), p.host].filter { !$0.isEmpty }.joined(separator: "\n"), probe: "peer state")
       }
       if p.person == nil {
         // the inviting side's question, until he answers it
@@ -430,7 +432,8 @@ struct PeerCardView: View {
   private func detail(_ peer: PeersModel.Peer?) -> String {
     let at = When.moment(Date(timeIntervalSince1970: Double(card.at)))
     switch card.kind {
-    case .paired: return [peer?.host ?? "", at].filter { !$0.isEmpty }.joined(separator: " · ")
+    // the host and the time a line each: a phone's width left the "·" at a line's end
+    case .paired: return [peer?.host ?? "", at].filter { !$0.isEmpty }.joined(separator: "\n")
     case .rejoin: return String(localized: "Check with its owner first, by a call or in person, that they restored it. \(at)")
     case .epochMismatch: return String(localized: "Messages between them may wait until they catch up. \(at)")
     default: return at

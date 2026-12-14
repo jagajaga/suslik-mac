@@ -38,7 +38,10 @@ struct AsksList: View {
     // every row's title and line from the start, whichever part is open
     .task {
       await model.loadState(); await model.loadAsks(); await model.loadCircles()
-      if sections.store.peers.available == nil { await sections.store.peers.probe() }
+      // Connected Susliks' and Asked by Me's lines too, before either is opened
+      let peers = sections.store.peers
+      if peers.available == nil { await peers.probe() }
+      if peers.available == true { await peers.load(); await peers.loadAsked() }
     }
   }
 
