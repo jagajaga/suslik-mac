@@ -114,6 +114,8 @@ jobs:
         run: python3 scripts/test_job_hook.py && python3 scripts/test_heavy_slots.py
       - name: The Mac's compile and simulator slots (scripts/runner/slot.py; main first, erased simulators)
         run: python3 scripts/test_slots.py
+      - name: A hung test shard is named and stopped, and a stopped step keeps the logs (scripts/ci-test.sh)
+        run: python3 scripts/test_ci_test.py
       - name: The app has only the catalog's language folders (scripts/app_languages.py, run by bundle.sh)
         run: python3 scripts/test_app_languages.py
       - name: The Mac and iPhone apps share their screens (Sources/SuslikUI)
@@ -160,22 +162,27 @@ jobs:
     runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "suslik-main"]') || fromJSON('["self-hosted", "suslik-heavy"]') }}
     # Self-hosted: the owner's repo and branches only, never a fork's pull request (scripts/check_workflows.py).
     if: github.repository_owner == 'jagajaga' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.test == 'true'
-    timeout-minutes: 20
+    # The job's limit is the sum of its steps' (below) and some: each step has its own, so a timeout names the step
+    # that ran over (2026-12-14: normal 629 s median, 971 s p90; under contention the steps' p90s sum to 1429 s).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # full, as every job here: the runners keep their workspaces
       - name: Build directory (kept on this runner)
         run: scripts/ci-scratch.sh >> "$GITHUB_ENV"
       # The build and the tests in one of the Mac's compile slots: the timed tests never share the cores with two builds.
-      - name: Wait for a compile slot (scripts/runner/slot.py)
-        run: scripts/runner/slot.py take cpu >> "$GITHUB_ENV"
+      - name: Wait for a compile slot (scripts/runner/slot.py; fails as "no cpu slot" after 25 min)
+        timeout-minutes: 26
+        run: scripts/runner/slot.py take cpu --within 25 >> "$GITHUB_ENV"
       - name: Build
+        timeout-minutes: 20
         run: |
           set -o pipefail
           swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" ${SUSLIK_BUILD_JOBS:+-j "$SUSLIK_BUILD_JOBS"} 2>&1 \
             | tee "$RUNNER_TEMP/build.log" | tail -5 \
             || { echo "--- errors:"; perl -pe 's/\e\[[0-9;]*m//g' "$RUNNER_TEMP/build.log" | grep -E -A3 ": error: " | head -120; exit 1; }
       - name: Test (three processes at once, scripts/ci-test.sh)
+        timeout-minutes: 12
         env:
           # The shrink-only guards compare with this commit (ExtensionStandardGuardTests: no sheet of its own beyond
           # the base's); on a pull request's run they fail rather than skip without it. A new branch's all-zero
@@ -198,7 +205,9 @@ jobs:
         if: always()
         with:
           name: test-logs-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/test.*.log
+          path: |
+            ${{ runner.temp }}/test.*.log
+            ${{ runner.temp }}/test.*.sample.txt
           retention-days: 7
 
   # The release, signed and notarized, for every run: a pull request builds its merge result's (the next version, the

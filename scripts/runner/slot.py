@@ -13,8 +13,10 @@ Two pools, each a few slots (an flock on POOL/slot.N: the kernel frees it the mo
 Waiters queue by priority, then by arrival: main's runs (0) before pull requests (5) before their release builds (7,
 --prio) before a build by hand (9). Only the head of the queue takes a free slot.
 
-  slot.py take POOL [--prio N]   in a job's step: waits for a slot, then leaves a holder running until `give` or the
-                                 job's end (its Runner.Worker gone); prints KEY=VALUE lines for $GITHUB_ENV
+  slot.py take POOL [--prio N] [--within MIN]
+                                 in a job's step: waits for a slot (with --within at most MIN minutes, then fails
+                                 with "no POOL slot within MIN min"), then leaves a holder running until `give` or
+                                 the job's end (its Runner.Worker gone); prints KEY=VALUE lines for $GITHUB_ENV
   slot.py give POOL              in a later step (if: always()): lets it go
   slot.py run POOL [--prio N] -- CMD...   holds a slot while CMD runs (by hand on the Mac builder:
                                  python3 /opt/suslik-runners/hooks/slot.py run cpu -- xcodebuild ...)
@@ -128,8 +130,13 @@ def tickets(d: str) -> list[tuple[int, int, int, str]]:
     return sorted(out)
 
 
-def acquire(b: str, pool: str, prio: int, who: str, owner: int = 0) -> tuple[int, int]:
-    """Waits at its place in the queue, then takes a free slot: (slot number, open fd holding its lock)."""
+class NoSlot(Exception):
+    pass
+
+
+def acquire(b: str, pool: str, prio: int, who: str, owner: int = 0, within: int = 0) -> tuple[int, int]:
+    """Waits at its place in the queue, then takes a free slot: (slot number, open fd holding its lock). within: at
+    most that many seconds (0: no limit), then NoSlot (its ticket leaves the queue)."""
     d = pool_dir(b, pool)
     os.makedirs(os.path.join(d, "queue"), exist_ok=True)
     n = count(pool)
@@ -152,6 +159,9 @@ def acquire(b: str, pool: str, prio: int, who: str, owner: int = 0) -> tuple[int
                         f.write(f"{owner or os.getpid()} {who}\n")      # the pid it lives as long as
                     say(f"{pool} slot {i} of {n} (waited {waited} s)")
                     return i, fd
+            if within and time.monotonic() - start >= within:
+                raise NoSlot(f"no {pool} slot within {within / 60:g} min "
+                             f"({next((k for k, t in enumerate(head) if t[2] == os.getpid()), 0)} ahead in the queue)")
             if not said:
                 ahead = next((k for k, t in enumerate(head) if t[2] == os.getpid()), 0)
                 say(f"waiting for one of the {n} {pool} slots on this Mac ({ahead} ahead in the queue)")
@@ -260,7 +270,7 @@ def state_file(b: str, pool: str) -> str:
     return os.path.join(b, os.environ.get("RUNNER_NAME", "local"), f"slot-{pool}")
 
 
-def take(pool: str, prio: int) -> int:
+def take(pool: str, prio: int, within: int = 0) -> int:
     b = base()
     if not b:
         say("not on the Mac builder: no slot")
@@ -271,8 +281,12 @@ def take(pool: str, prio: int) -> int:
         return 0
     give(pool, quiet=True)      # one this runner's last job left
     job = job_pid()
-    i, fd = acquire(b, pool, prio, f"{os.environ.get('RUNNER_NAME', 'local')} {os.environ.get('GITHUB_JOB', '')} "
-                                   f"{os.environ.get('GITHUB_RUN_ID', '')}", job)
+    try:
+        i, fd = acquire(b, pool, prio, f"{os.environ.get('RUNNER_NAME', 'local')} {os.environ.get('GITHUB_JOB', '')} "
+                                       f"{os.environ.get('GITHUB_RUN_ID', '')}", job, within)
+    except NoSlot as e:
+        say(str(e))
+        return 1
     d = pool_dir(b, pool)
     udid = sim_ready(d, i) if pool == "sim" else ""
     # The holder: this script again, holding the lock's fd, until `give` (SIGTERM) or the job's end.
@@ -729,8 +743,13 @@ def main(argv: list[str]) -> int:
         k = rest.index("--prio")
         prio = int(rest[k + 1])
         del rest[k:k + 2]
+    within = 0
+    if "--within" in rest:      # minutes
+        k = rest.index("--within")
+        within = int(float(rest[k + 1]) * 60)
+        del rest[k:k + 2]
     if cmd == "take":
-        return take(rest[0], prio)
+        return take(rest[0], prio, within)
     if cmd == "give":
         return give(rest[0])
     if cmd == "run":
