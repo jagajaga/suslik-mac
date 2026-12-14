@@ -621,13 +621,16 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let server = CirclesServer()
     let m = await circlesModel(server)
     await m.loadAskers()
+    let people = ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA", "pe_SAMOAAAA", "pe_NOORAAAA"]
+    let had = Dictionary(uniqueKeysWithValues: people.map { ($0, m.ledger.askers(of: $0)) })
     await m.reinviteAll()
     let s = try Envelope.Signed(wire: try #require(server.body("api/v1/askers/reinvite-all")))
     #expect(s.leaves.count == 5)
     #expect(Set(s.leaves.compactMap { $0.leaf["body"]?["person"]?.string }) == ["pe_DANAAAAA", "pe_MARCOAAA", "pe_PRIYAAAA", "pe_SAMOAAAA", "pe_NOORAAAA"])
     #expect(s.leaves.allSatisfy { $0.leaf["obj"]?.string == $0.leaf["body"]?["asker"]?.string })
-    // each person's own asker, its token replaced: no second asker for anyone
-    #expect(s.leaves.allSatisfy { l in m.ledger.askers(of: l.leaf["body"]?["person"]?.string ?? "").last == l.leaf["body"]?["asker"]?.string })
+    // each person's own asker from before, its token replaced: no second asker for anyone
+    #expect(s.leaves.allSatisfy { l in had[l.leaf["body"]?["person"]?.string ?? ""]?.last == l.leaf["body"]?["asker"]?.string })
+    #expect(people.allSatisfy { m.ledger.askers(of: $0) == had[$0] }, "no one gained a second asker")
     #expect(m.invites.count == 5)
     // the token is in the link and nowhere in what was sent
     let sent = String(decoding: try #require(server.bodyData("api/v1/askers/reinvite-all")), as: UTF8.self)
