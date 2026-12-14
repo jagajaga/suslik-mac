@@ -65,7 +65,7 @@ extension CirclesModel {
 
   /// The digest question kinds the servers build (frontdesk/desk_digest.py: the day signer's calendar and seen, the
   /// export's lapsed). "trip" and "event" are in its KINDS, but nothing builds them yet.
-  public static let digestKinds: Set<String> = ["calendar", "seen", "lapsed"]
+  nonisolated public static let digestKinds: Set<String> = ["calendar", "seen", "lapsed"]
 
   /// Signs exactly the chosen answer's change ("Seen all", "Mine", "Yes, a trip"), and moves the signer's sequence on.
   public func answer(_ q: DigestQuestion, _ a: DigestQuestion.Answer) async {
