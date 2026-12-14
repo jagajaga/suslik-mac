@@ -158,15 +158,16 @@ struct ContoursPageView: View {
         ContourIntro(text: p.text)
         ForEach(ContoursHome.parts(p), id: \.self) { part in self.part(part, p) }
       }
-        .sheet(item: $adding) { d in
-          ContourFieldsSheet(title: p.words["addContour"], drafts: [d], words: p.words, action: p.words["save"], flags: true) { list in
+        .sheet(item: $adding) { _ in
+          ContourForms.drafts(title: p.words["addContour"], drafts: Binding(get: { adding.map { [$0] } ?? [] }, set: { adding = $0.first }),
+                              words: p.words, action: p.words["save"], flags: true) { list in
             guard let d = list.first else { return }
             adding = nil
             Task { if let pv = await model.preview(.add(d)) { confirming = ContourConfirm(title: d.name, change: .add(d), preview: pv) } }
           } close: { adding = nil }
         }
         .sheet(item: $confirming) { c in
-          ContourConfirmSheet(confirm: c, cancel: model.words["cancel"]) { confirming = nil } act: {
+          ContourForms.confirm(c, cancel: model.words["cancel"]) { confirming = nil } act: {
             confirming = nil
             Task { await model.apply(c.change) }
           }
@@ -275,50 +276,59 @@ struct ContourConfirm: Identifiable {
   let preview: ContourPreview
 }
 
-/// The preview's sentence and what becomes stricter, with its own Confirm (POST …/preview's `text`, `narrows`, `confirm`).
-struct ContourConfirmSheet: View {
-  let confirm: ContourConfirm
-  let cancel: String
-  let close: () -> Void
-  let act: () -> Void
-  var body: some View {
-    SecretsSheet(title: confirm.title, width: 460, action: confirm.preview.confirm, act: act, closeTitle: cancel, close: close) {
-      Text(confirm.preview.text).fixedSize(horizontal: false, vertical: true).contrastProbe("contours preview")
-      ForEach(confirm.preview.narrows, id: \.self) { n in
+/// What Contours asks in the Settings sheet (SecretsSheet, the standard one): the preview to confirm, one or two
+/// contours to write, a line to change, the contour to merge into. Each is the standard sheet with its fields, its
+/// state held by the screen that opens it: no sheet of its own (ExtensionStandardGuardTests).
+@MainActor enum ContourForms {
+  /// The preview's sentence and what becomes stricter, with its own Confirm (POST …/preview's `text`, `narrows`,
+  /// `confirm`).
+  static func confirm(_ c: ContourConfirm, cancel: String, close: @escaping () -> Void, act: @escaping () -> Void) -> some View {
+    SecretsSheet(title: c.title, width: 460, action: c.preview.confirm, act: act, closeTitle: cancel, close: close) {
+      Text(c.preview.text).fixedSize(horizontal: false, vertical: true).contrastProbe("contours preview")
+      ForEach(c.preview.narrows, id: \.self) { n in
         Label { Text(n).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "arrow.down.forward").foregroundStyle(MemoryRow.amber) }
           .font(.callout)
       }
     }
     .sheetWidth(460)
   }
-}
 
-/// One or two contours to write (add one, split one in two): a name and a description each, and for a new one its
-/// two flags.
-struct ContourFieldsSheet: View {
-  let title: String
-  @State var drafts: [ContourDraft]
-  let words: ContourWords
-  let action: String
-  /// The flags of a new contour.
-  var flags = false
-  let done: ([ContourDraft]) -> Void
-  let close: () -> Void
-
-  init(title: String, drafts: [ContourDraft], words: ContourWords, action: String, flags: Bool = false, done: @escaping ([ContourDraft]) -> Void,
-       close: @escaping () -> Void) {
-    self.title = title; _drafts = State(initialValue: drafts); self.words = words; self.action = action; self.flags = flags
-    self.done = done; self.close = close
-  }
-
-  var body: some View {
-    SecretsSheet(title: title, width: 480, action: action, canAct: drafts.allSatisfy(\.named), act: { done(drafts) },
+  /// One or two contours to write (add one, split one in two): a name and a description each, and for a new one its
+  /// two flags.
+  static func drafts(title: String, drafts: Binding<[ContourDraft]>, words: ContourWords, action: String, flags: Bool = false,
+                     done: @escaping ([ContourDraft]) -> Void, close: @escaping () -> Void) -> some View {
+    SecretsSheet(title: title, width: 480, action: action, canAct: drafts.wrappedValue.allSatisfy(\.named), act: { done(drafts.wrappedValue) },
                  closeTitle: words["cancel"], close: close) {
-      ForEach($drafts) { $d in
-        ContourDraftFields(draft: $d, words: words, flags: flags)
-      }
+      ForEach(drafts) { $d in ContourDraftFields(draft: $d, words: words, flags: flags) }
     }
     .sheetWidth(480)
+  }
+
+  /// One line to change (a contour's name, its description).
+  static func text(title: String, field: String, text: Binding<String>, long: Bool = false, words: ContourWords, action: String,
+                   done: @escaping (String) -> Void, close: @escaping () -> Void) -> some View {
+    SecretsSheet(title: title, width: 460, action: action, canAct: !text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                 act: { done(text.wrappedValue) }, closeTitle: words["cancel"], close: close) {
+      if long {
+        TextField(field, text: text, axis: .vertical).lineLimit(3...8).textFieldStyle(.roundedBorder)
+      } else {
+        TextField(field, text: text).textFieldStyle(.roundedBorder).onSubmit { done(text.wrappedValue) }
+      }
+    }
+    .sheetWidth(460)
+  }
+
+  /// The contour [from] goes into: one of the others, picked from the same rows as the page's list.
+  static func merge(from: Contour, others: [Contour], into: Binding<String?>, words: ContourWords, done: @escaping (Contour) -> Void,
+                    close: @escaping () -> Void) -> some View {
+    SecretsSheet(title: from.name, width: 460, action: words["merge"], canAct: into.wrappedValue != nil,
+                 act: { if let c = others.first(where: { $0.id == into.wrappedValue }) { done(c) } }, closeTitle: words["cancel"], close: close) {
+      MemoryRows(others, tap: { into.wrappedValue = $0.id }) { c in
+        MemoryRow(symbol: into.wrappedValue == c.id ? "checkmark.circle.fill" : "circle", tint: into.wrappedValue == c.id ? MemoryRow.blue : MemoryRow.grey,
+                  title: c.name, detail: c.line, probe: "merge into \(c.id)")
+      }
+    }
+    .sheetWidth(460)
   }
 }
 
@@ -347,50 +357,5 @@ struct ContourDraftFields: View {
         }
       }
     }
-  }
-}
-
-/// One line to change (a contour's name, its description).
-struct ContourTextSheet: View {
-  let title: String
-  let field: String
-  @State var text: String
-  var long = false
-  let words: ContourWords
-  let action: String
-  let done: (String) -> Void
-  let close: () -> Void
-
-  var body: some View {
-    SecretsSheet(title: title, width: 460, action: action, canAct: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                 act: { done(text) }, closeTitle: words["cancel"], close: close) {
-      if long {
-        TextField(field, text: $text, axis: .vertical).lineLimit(3...8).textFieldStyle(.roundedBorder)
-      } else {
-        TextField(field, text: $text).textFieldStyle(.roundedBorder).onSubmit { done(text) }
-      }
-    }
-    .sheetWidth(460)
-  }
-}
-
-/// The contour [from] goes into: one of the others, picked from the same rows as the page's list.
-struct ContourMergeSheet: View {
-  let from: Contour
-  let others: [Contour]
-  let words: ContourWords
-  @State private var into: String?
-  let done: (Contour) -> Void
-  let close: () -> Void
-
-  var body: some View {
-    SecretsSheet(title: from.name, width: 460, action: words["merge"], canAct: into != nil,
-                 act: { if let c = others.first(where: { $0.id == into }) { done(c) } }, closeTitle: words["cancel"], close: close) {
-      MemoryRows(others, tap: { into = $0.id }) { c in
-        MemoryRow(symbol: into == c.id ? "checkmark.circle.fill" : "circle", tint: into == c.id ? MemoryRow.blue : MemoryRow.grey, title: c.name,
-                  detail: c.line, probe: "merge into \(c.id)")
-      }
-    }
-    .sheetWidth(460)
   }
 }

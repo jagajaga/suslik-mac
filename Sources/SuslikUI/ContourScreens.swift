@@ -82,6 +82,10 @@ struct ContourDetailView: View {
   var back: () -> Void
   @State private var sheet: Sheet?
   @State private var confirming: ContourConfirm?
+  /// What the open sheet edits: a name or a description, the two contours of a split, the contour to merge into.
+  @State private var text = ""
+  @State private var drafts: [ContourDraft] = []
+  @State private var into: String?
 
   enum Sheet: Identifiable {
     case rename, describe, merge, split
@@ -102,7 +106,7 @@ struct ContourDetailView: View {
     }
     .sheet(item: $sheet) { s in sheetView(s) }
     .sheet(item: $confirming) { c in
-      ContourConfirmSheet(confirm: c, cancel: model.words["cancel"]) { confirming = nil } act: {
+      ContourForms.confirm(c, cancel: model.words["cancel"]) { confirming = nil } act: {
         confirming = nil
         Task {
           guard await model.apply(c.change) else { return }
@@ -152,10 +156,10 @@ struct ContourDetailView: View {
       }
     }
     FlowLayout(spacing: 8) {
-      button(w["rename"], "pencil") { sheet = .rename }
-      button(w["description"], "text.alignleft") { sheet = .describe }
-      if p.contours.count > 1 { button(w["merge"], "arrow.triangle.merge") { sheet = .merge } }
-      button(w["split"], "arrow.triangle.branch") { sheet = .split }
+      button(w["rename"], "pencil") { text = c.name; sheet = .rename }
+      button(w["description"], "text.alignleft") { text = c.description; sheet = .describe }
+      if p.contours.count > 1 { button(w["merge"], "arrow.triangle.merge") { into = nil; sheet = .merge } }
+      button(w["split"], "arrow.triangle.branch") { drafts = [ContourDraft(name: c.name), ContourDraft()]; sheet = .split }
       Button(role: .destructive) { ask(.delete(c), title: c.name) } label: { ContourButtonLabel(text: w["delete"], symbol: "trash") }
         .buttonStyle(.bordered)
     }
@@ -170,22 +174,22 @@ struct ContourDetailView: View {
       let w = p.words
       switch s {
       case .rename:
-        ContourTextSheet(title: w["rename"], field: w["name"], text: c.name, words: w, action: w["save"]) { name in
+        ContourForms.text(title: w["rename"], field: w["name"], text: $text, words: w, action: w["save"]) { name in
           sheet = nil
           Task { await model.rename(c, to: name) }
         } close: { sheet = nil }
       case .describe:
-        ContourTextSheet(title: c.name, field: w["description"], text: c.description, long: true, words: w, action: w["save"]) { text in
+        ContourForms.text(title: c.name, field: w["description"], text: $text, long: true, words: w, action: w["save"]) { text in
           sheet = nil
           ask(.describe(c, text.trimmingCharacters(in: .whitespacesAndNewlines)), title: c.name)
         } close: { sheet = nil }
       case .merge:
-        ContourMergeSheet(from: c, others: p.contours.filter { $0.id != c.id }, words: w) { into in
+        ContourForms.merge(from: c, others: p.contours.filter { $0.id != c.id }, into: $into, words: w) { into in
           sheet = nil
           ask(.merge(c, into: into), title: c.name)
         } close: { sheet = nil }
       case .split:
-        ContourFieldsSheet(title: w["split"], drafts: [ContourDraft(name: c.name), ContourDraft()], words: w, action: w["split"]) { list in
+        ContourForms.drafts(title: w["split"], drafts: $drafts, words: w, action: w["split"]) { list in
           sheet = nil
           guard list.count == 2 else { return }
           ask(.split(c, list[0], list[1]), title: c.name)
