@@ -193,8 +193,12 @@ public enum When {
   }
 
   /// "Tue 12 Jan", the year left out: a day of a span the reader already knows the year of (the days an ask names).
-  public static func weekdayDay(_ d: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
-    d.formatted(style(calendar, locale).weekday(.abbreviated).day().month(.abbreviated))
+  /// [context] .middleOfSentence for a day inside a sentence: Russian's "чт, 14 янв.", never the standalone "Чт".
+  public static func weekdayDay(_ d: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent,
+                                context: FormatStyleCapitalizationContext = .unknown) -> String {
+    var s = style(calendar, locale).weekday(.abbreviated).day().month(.abbreviated)
+    s.capitalizationContext = context
+    return d.formatted(s)
   }
 
   /// The list's short date (time today, weekday this week, else day and month).
