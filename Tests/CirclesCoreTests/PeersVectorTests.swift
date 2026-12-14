@@ -91,7 +91,7 @@ import Testing
   static func code(_ fields: [String: Value]) -> String { Bytes.b64u(try! DCBOR.encode(.object(fields))) }
 
   static var good: [String: Value] {
-    ["v": 1, "endpoint": "https://fed.ember-example.org/federation/v1", "group": .text(Bytes.b64u(Data(repeating: 4, count: 32))),
+    ["v": 1, "endpoint": "https://fed.ember.example.org/federation/v1", "group": .text(Bytes.b64u(Data(repeating: 4, count: 32))),
      "token": .text(Bytes.b64u(Data(repeating: 5, count: 16))), "fp": .text(fp), "suite": 77]
   }
 
@@ -99,7 +99,7 @@ import Testing
     let code = Self.code(Self.good)
     let i = try PeerInvite.read(code).get()
     #expect(i.fp == Self.fp)
-    #expect(i.host == "fed.ember-example.org")
+    #expect(i.host == "fed.ember.example.org")
     #expect(i.group == Bytes.b64u(Data(repeating: 4, count: 32)))
     #expect(i.code == code)
   }
@@ -115,7 +115,7 @@ import Testing
     for k in Self.good.keys { var f = Self.good; f[k] = nil; cases.append(f) }
     var f = Self.good; f["extra"] = 1; cases.append(f)
     f = Self.good; f["v"] = 2; cases.append(f)
-    f = Self.good; f["endpoint"] = "http://fed.ember-example.org/federation/v1"; cases.append(f)
+    f = Self.good; f["endpoint"] = "http://fed.ember.example.org/federation/v1"; cases.append(f)
     f = Self.good; f["group"] = .text(Bytes.b64u(Data(repeating: 4, count: 31))); cases.append(f)
     f = Self.good; f["token"] = .text(Bytes.b64u(Data(repeating: 5, count: 32))); cases.append(f)
     f = Self.good; f["fp"] = .text(Self.fp.uppercased()); cases.append(f)
@@ -126,18 +126,18 @@ import Testing
 
   @Test func linksCarryTheCode() {
     let code = Self.code(Self.good)
-    #expect(PeerInvite.code(in: "https://home.ember-example.org/peer#\(code)") == code)
+    #expect(PeerInvite.code(in: "https://home.ember.example.org/peer#\(code)") == code)
     #expect(PeerInvite.code(in: "suslik://peer#\(code)") == code)
     #expect(PeerInvite.code(in: "suslik-exp://peer#\(code)") == code)
     #expect(PeerInvite.code(in: "  \(code)\n") == code)
     #expect(PeerInvite.code(in: "suslik://peer?c=\(code)") == code)
     #expect(PeerInvite.code(in: "suslik-exp://peer?c=\(code)") == code)
     #expect(PeerInvite.code(in: "suslik://peer?c=") == nil)
-    #expect(PeerInvite.code(in: "https://home.ember-example.org/pair?code=ABCDEFGH") == nil)
+    #expect(PeerInvite.code(in: "https://home.ember.example.org/pair?code=ABCDEFGH") == nil)
     #expect(PeerInvite.code(in: "suslik://pair#\(code)") == nil)
-    #expect(PeerInvite.code(in: "http://home.ember-example.org/peer#\(code)") == nil)
-    #expect(PeerInvite.code(in: "https://home.ember-example.org/peer") == nil)
-    #expect(PeerInvite.landing(server: "https://home.ember-example.org/", code: code)?.absoluteString == "https://home.ember-example.org/peer#\(code)")
+    #expect(PeerInvite.code(in: "http://home.ember.example.org/peer#\(code)") == nil)
+    #expect(PeerInvite.code(in: "https://home.ember.example.org/peer") == nil)
+    #expect(PeerInvite.landing(server: "https://home.ember.example.org/", code: code)?.absoluteString == "https://home.ember.example.org/peer#\(code)")
     #expect(PeerInvite.landing(server: "demo", code: code) == nil)
   }
 }
@@ -187,8 +187,8 @@ import Testing
     #expect(Revocation.isNotice(notice, fp: nil))
     #expect(!Revocation.isNotice(notice, fp: String(repeating: "cd", count: 32)))
     #expect(!Revocation.isNotice(Data(Self.vector["plaintext"]!.string!.utf8), fp: nil))
-    #expect(Revocation.noticeURL(endpoint: "https://fed.whitfield-example.net/federation/v1")?.absoluteString
-      == "https://fed.whitfield-example.net/federation/v1/notice")
-    #expect(Revocation.noticeURL(endpoint: "http://fed.whitfield-example.net/federation/v1") == nil)
+    #expect(Revocation.noticeURL(endpoint: "https://fed.whitfield.example.net/federation/v1")?.absoluteString
+      == "https://fed.whitfield.example.net/federation/v1/notice")
+    #expect(Revocation.noticeURL(endpoint: "http://fed.whitfield.example.net/federation/v1") == nil)
   }
 }

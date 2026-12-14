@@ -17,7 +17,7 @@ import Testing
 @MainActor
 func peersModel(_ server: CirclesServer = CirclesServer()) async -> PeersModel {
   let c = await circlesModel(server)
-  let m = PeersModel(circles: c, server: "https://home.alex-example.net")
+  let m = PeersModel(circles: c, server: "https://home.alex.example.net")
   await m.load()
   return m
 }
@@ -36,7 +36,7 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     #expect(m.peers.count == 3)
     let dana = try #require(m.peers.first { $0.person == "pe_DANAAAAA" })
     #expect(m.personName(dana) == "Dana Whitfield")
-    #expect(dana.verified && dana.hub == true && dana.host == "fed.whitfield-example.net")
+    #expect(dana.verified && dana.hub == true && dana.host == "fed.whitfield.example.net")
     let marco = try #require(m.peers.first { $0.person == "pe_MARCOAAA" })
     #expect(!marco.verified)
     let newcomer = try #require(m.peers.first { $0.person == nil })
@@ -98,7 +98,7 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     let m = await peersModel(server)
     await m.makeInvite()
     let inv = try #require(m.invite)
-    #expect(inv.link.absoluteString == "https://home.alex-example.net/peer#\(inv.code)")
+    #expect(inv.link.absoluteString == "https://home.alex.example.net/peer#\(inv.code)")
     let (s, leaves) = try signedLeaves(server.body("api/v1/peers/invites"))
     #expect(s.env["op"]?.string == "peer.invite")
     #expect(leaves.count == 1)
@@ -113,7 +113,7 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     let server = CirclesServer()
     let m = await peersModel(server)
     let fp = DemoPeers.fp(DemoPeers.root(seed: 0x70))
-    let payload: Value = ["v": 1, "endpoint": "https://fed.okafor-example.org/federation/v1", "group": .text(Bytes.b64u(Data(repeating: 7, count: 32))),
+    let payload: Value = ["v": 1, "endpoint": "https://fed.okafor.example.org/federation/v1", "group": .text(Bytes.b64u(Data(repeating: 7, count: 32))),
                           "token": .text(Bytes.b64u(Data(repeating: 8, count: 16))), "fp": .text(fp), "suite": 77]
     let code = Bytes.b64u(try DCBOR.encode(payload))
     let invite = try PeerInvite.read(code).get()
@@ -280,7 +280,7 @@ func signedLeaves(_ body: Value?) throws -> (env: Envelope.Signed, leaves: [Valu
     let posts = Posts()
     m.notify = { u, d in
       posts.lock.withLock { posts.list.append((u, d)) }
-      return u.host() == "suslik.rossi-example.org" ? 404 : 202
+      return u.host() == "suslik.rossi.example.org" ? 404 : 202
     }
     server.down()
     let writes = server.writes.count
@@ -343,8 +343,8 @@ extension OfflineNetworkTests {
       let path = r.url?.path() ?? ""
       let json: Value
       if path.hasSuffix("/api/v1/peers") {
-        json = ["self": ["fp": .text(String(repeating: "f", count: 64)), "endpoint": "https://fed.alex-example.net/federation/v1"],
-                "peers": [["fp": .text(fp), "endpoint": "https://fed.lindqvist-example.se/federation/v1", "verified": true, "blocked": false,
+        json = ["self": ["fp": .text(String(repeating: "f", count: 64)), "endpoint": "https://fed.alex.example.net/federation/v1"],
+                "peers": [["fp": .text(fp), "endpoint": "https://fed.lindqvist.example/federation/v1", "verified": true, "blocked": false,
                            "paired_at": 1_765_000_000, "group": "Zw", "hub": false, "state": "active", "person": "pe_ASTRIDAA", "asker": "as_ASTRIDAA"]]]
       } else if path.hasSuffix("/api/v1/peers/cards") {
         json = ["cards": []]

@@ -874,7 +874,7 @@ struct AskedRow: View {
 @MainActor public enum PeersSheetCaptures {
   public static func all(_ m: PeersModel) -> [(String, AnyView)] {
     let newcomer = m.peers.first { $0.person == nil }?.fp ?? ""
-    let invitePayload: Value = ["v": 1, "endpoint": "https://fed.okafor-example.org/federation/v1", "group": .text(Bytes.b64u(Data(repeating: 7, count: 32))),
+    let invitePayload: Value = ["v": 1, "endpoint": "https://fed.okafor.example.org/federation/v1", "group": .text(Bytes.b64u(Data(repeating: 7, count: 32))),
                                 "token": .text(Bytes.b64u(Data(repeating: 8, count: 16))), "fp": .text(String(repeating: "7c", count: 32)), "suite": 77]
     var out: [(String, AnyView)] = [("connect", AnyView(ConnectSuslikSheet(model: m, accept: { _ in }) {}))]
     if let code = try? Bytes.b64u(DCBOR.encode(invitePayload)), case .success(let inv) = PeerInvite.read(code) {

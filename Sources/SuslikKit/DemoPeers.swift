@@ -22,7 +22,7 @@ struct DemoPeers: Sendable {
 
   /// The demo owner's root (an Ed25519 public key from a fixed, invented seed).
   var root = Self.root(seed: 0x51)
-  var endpoint = "https://fed.alex-example.net/federation/v1"
+  var endpoint = "https://fed.alex.example.net/federation/v1"
   var peers: [Peer] = []
   var cards: [Value] = []
   var outgoing: [Value] = []
@@ -55,9 +55,9 @@ struct DemoPeers: Sendable {
   /// Dana's Suslik (verified, this side the hub), Marco's (not verified yet), and one that just connected and waits to
   /// be told whose it is.
   static let cast: [(seed: UInt8, endpoint: String, verified: Bool, hub: Bool, person: String?, asker: String?, daysAgo: Int64)] = [
-    (0x61, "https://fed.whitfield-example.net/federation/v1", true, true, "pe_DANAAAAA", "as_DANAPEER", 40),
-    (0x62, "https://suslik.rossi-example.org/federation/v1", false, false, "pe_MARCOAAA", "as_MARCOPER", 6),
-    (0x63, "https://home.kowalski-example.com/federation/v1", false, true, nil, nil, 0),
+    (0x61, "https://fed.whitfield.example.net/federation/v1", true, true, "pe_DANAAAAA", "as_DANAPEER", 40),
+    (0x62, "https://suslik.rossi.example.org/federation/v1", false, false, "pe_MARCOAAA", "as_MARCOPER", 6),
+    (0x63, "https://home.kowalski.example.com/federation/v1", false, true, nil, nil, 0),
   ]
 
   mutating func build(nowMs ms: Int64) {
