@@ -494,7 +494,9 @@ struct DemoCircles: Sendable {
   func autoSummary() -> Value {
     let d = When.ymd(day)
     let runs: [(sent: [Value], fell: [Value])] = [
-      ([["ask": "ak_AUTO0001", "person": "pe_MARCOAAA", "intent": "whereabouts", "body": .text(Self.rendered["whereabouts by country"]!)]], []),
+      // the preview is the owner's-language render, here the body itself (an English owner, an English asker)
+      ([["ask": "ak_AUTO0001", "person": "pe_MARCOAAA", "intent": "whereabouts", "body": .text(Self.rendered["whereabouts by country"]!),
+         "preview": .text(Self.rendered["whereabouts by country"]!)]], []),
       ([], [["ask": "ak_AUTO0002", "person": "pe_PRIYAAAA", "reason": "unconfirmed"], ["ask": "ak_AUTO0003", "person": "pe_SAMOAAAA", "reason": "no_approval"]]),
     ]
     let sealed: [Value] = runs.compactMap { r in

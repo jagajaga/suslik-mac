@@ -158,6 +158,30 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(sent.upperBound < label.lowerBound && label.upperBound < lines.lowerBound, "the label sits between the sent and the fell-back lines")
   }
 
+  /// Each sent automatic answer may carry `preview`, the owner's-language render: shown under what went, with the held
+  /// card's label, only when it differs; a part without it shows the body alone.
+  @Test func aSentAnswersOwnLanguageLineShowsOnlyWhenItDiffers() throws {
+    let seed = ApproverDevice.demoAuditSeed
+    func sealed(_ sent: [Value]) throws -> Value {
+      let part: Value = ["v": 1, "k": "auto_summary", "day": "2027-01-11", "sent": .array(sent), "fell_back": []]
+      return .text(try Seal.seal(to: Seal.publicKey(seed: seed), purpose: "digest", DCBOR.encode(part)))
+    }
+    let v: Value = ["day": "2027-01-11", "sent": 3, "fell_back": 0, "sealed": .array([
+      try sealed([["ask": "ak_1", "person": "pe_1", "intent": "whereabouts", "body": "In Spain.", "preview": "В Испании."],
+                  ["ask": "ak_2", "person": "pe_2", "intent": "whereabouts", "body": "In Spain.", "preview": "In Spain."]]),
+      try sealed([["ask": "ak_3", "person": "pe_3", "intent": "whereabouts", "body": "In Spain."]]),
+    ])]
+    let s = try #require(AutoSummary.open(v, auditSeed: seed))
+    #expect(s.sent.map(\.preview) == ["В Испании.", "In Spain.", nil])
+    #expect(s.sent.map(\.ownLanguage) == ["В Испании.", nil, nil])
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    let sent = try #require(src.range(of: "ForEach(Array(s.sent.enumerated())"))
+    let own = try #require(src.range(of: "if let p = x.ownLanguage {"))
+    let label = try #require(src.range(of: "Text(model.fellBackLabel(s))"))
+    #expect(sent.upperBound < own.lowerBound && own.upperBound < label.lowerBound, "under each sent answer, before the fell-back ones")
+  }
+
   /// In a Russian owner's world nothing on circles' Asks screen is left in English: every line the model gives it (its
   /// name, the row, the digest and its questions, today's automatic answers, each card's lines and circle, the words
   /// its buttons read) has no Latin word once his data is taken out: people's names, the asker's own words, the answers
@@ -181,6 +205,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     var shown: [String] = [m.asksTitle ?? "", m.circlesTitle ?? "", m.asksRowLine, m.digest?["title"]?.string ?? "", m.digest?["text"]?.string ?? ""]
     shown += (m.digest?["lines"]?.array ?? []).compactMap { $0["text"]?.string }
     shown += [m.word("summary.line", n: summary.sentCount), m.fellBackLabel(summary)]
+    shown += summary.sent.compactMap(\.ownLanguage)  // what went, in his language, when it is shown
     shown += summary.sent.map { m.local.intent($0.intent) } + summary.fellBack.map { m.local.reason($0.reason, person: m.personName($0.person)) }
     for q in m.digestQuestions { shown += [q.text, q.detail ?? ""] + q.answers.map(\.label) }
     for c in m.cards {

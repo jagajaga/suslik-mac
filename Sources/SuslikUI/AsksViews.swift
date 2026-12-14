@@ -156,6 +156,11 @@ struct DigestCard: View {
               let who = model.personName(x.person)
               Text("\(who) · \(model.local.intent(x.intent)): \(x.body)").font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
+              // what went, in his language, as a held card shows it: only when it differs from what went
+              if let p = x.ownLanguage {
+                Text(model.word("label.inYourLanguage")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
+                Text(p).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+              }
             }
             // the ones that came back to him, under a label of their own (not run on from the sent ones)
             if !s.fellBack.isEmpty {
