@@ -103,8 +103,14 @@ simulator: at most two compiles at once (`SUSLIK_HEAVY_SLOTS`, each told to use 
 stays at the core count) and one booted iPhone simulator (`SUSLIK_SIM_SLOTS`; `suslik-ci-sim-N`, kept booted between
 jobs, erased after each, shut down after 30 minutes unused). Waiters queue by priority: main's runs, then pull
 requests' tests, then their release builds, then builds by hand. A build by hand on the Mac builder waits for a slot
-with `python3 /opt/suslik-runners/hooks/slot.py run cpu -- <command>` (`slot.py status` shows who holds and waits);
-one that does not is lowered to nice 15 by the watchdog. Jobs of other workflows (and of an older `ci.yml`) hold a
+with `python3 /opt/suslik-runners/hooks/slot.py run cpu -- <command>` (`slot.py status` shows who holds and waits),
+and an iPhone simulator of its own boots inside the simulator slot with `slot.py run sim --device <its name> --
+<command>` (the slot's own simulator is left alone; the named one is shut down when the command ends). A compiler or a
+simulator booted by hand outside a slot is lowered to nice 15 by the watchdog, and, with `stray-background` in the
+runners' folder set to `on`, moved to the background band (efficiency cores, throttled disk; `dry-run` only logs it).
+Only the runners' own account's processes are touched, never root's or those of an account listed in
+`stray-never-users` there (without that list nothing is moved); `slot.py nice-strays --list` shows, per account, how
+many of its processes it would touch. Jobs of other workflows (and of an older `ci.yml`) hold a
 compile slot for their whole run, from the job hook.
 
 Before and after every job, `scripts/runner/job-hook.sh` kills what an earlier job on that runner left running (a
@@ -181,7 +187,7 @@ Every workflow, generated from its header comment and triggers by `scripts/docs_
 | `cancel-closed.yml` | pull_request | A pull request that is merged or closed stops its CI at once. |
 | `ci.yml` | push, pull_request, workflow_dispatch | Every pull request and push to main: one run, one verdict (the job "CI verdict", the only check a merge needs to wait for). |
 | `crash-hunt.yml` | workflow_dispatch | Runs the demo flow (the screenshot run: chats, a streamed reply, cards, Files, Favourites, the forward sheet, the person and meeting panels, quick ask, the menu bar window) many times and keeps every … |
-| `experimental-sync.yml` | schedule, workflow_dispatch | Keeps the `experimental` branch (Suslik Exp's, docs/EXPERIMENTAL.md) up to date with main: twice a day, or on demand (Actions > Experimental sync), main is merged into it when it merges cleanly, … |
+| `experimental-sync.yml` | schedule, push, workflow_dispatch | Keeps the `experimental` branch (Suslik Exp's, docs/EXPERIMENTAL.md) up to date with main: twice a day, or on demand (Actions > Experimental sync), main is merged into it when it merges cleanly, … |
 | `experimental.yml` | push, workflow_dispatch | Suslik Exp, the experimental channel's app (docs/EXPERIMENTAL.md). |
 | `ios-nightly.yml` | schedule, workflow_dispatch | Every night on main, and on demand on any branch: the iPhone app's unit tests on a simulator and its pictures on the iPhone SE and the iPhone 18 Pro Max, light and dark, on the demo backend … |
 | `ios-testflight.yml` | workflow_dispatch | On demand: archives the iPhone app (iOS/) on the Mac builder, signs it for the App Store and uploads it to TestFlight (scripts/ios-testflight.sh). |

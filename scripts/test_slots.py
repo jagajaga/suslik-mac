@@ -12,6 +12,7 @@ Every test has its own runners' folder (SUSLIK_RUNNERS) and a fake xcrun; nothin
 waiter is checked once its ticket is in the queue, not after a sleep). Runs on Linux too (flock, ps).
   python3 scripts/test_slots.py
 """
+import importlib.util
 import os
 import pathlib
 import stat
@@ -234,10 +235,98 @@ echo '{{"devices": {{"rt": [{{"name": "suslik-test-someagent", "udid": "{hand}"}
         while time.monotonic() < end and not all("Devices" in subprocess.run(["ps", "-o", "command=", "-p", str(p.pid)],
                 capture_output=True, text=True).stdout for p in sims.values()):
             time.sleep(0.05)
-        out, _ = self.done(self.start("nice-strays"))
+        out, _ = self.done(self.start("nice-strays", SUSLIK_STRAY_ROOT=str(os.getpid())))
         nice = lambda pid: int(subprocess.run(["ps", "-o", "nice=", "-p", str(pid)], capture_output=True, text=True).stdout)
         self.assertEqual(nice(sims[hand].pid), 15, out)
         self.assertLess(nice(sims[ci].pid), 15, "CI's own simulator was lowered")
+
+    def test_only_this_accounts_processes_are_ever_matched(self):
+        # The Mac builder is shared: other CI accounts, the desktop session's user, root. Each here has a compiler and
+        # a simulator booted by hand, as this account has; only this account's are ever matched.
+        spec = importlib.util.spec_from_file_location("slot", SLOT)
+        slot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(slot)
+        me, users = 4001, {4001: "builder", 4002: "other-ci", 4003: "desk", 4004: "ci-runner", 0: "root"}
+        slot.user_name = lambda uid: users.get(uid, str(uid))
+        procs, names, pid = {}, {}, 100
+        for uid in users:
+            u = f"{uid:08X}-0000-0000-0000-000000000000"
+            names[u] = f"suslik-se-{uid}"
+            procs[pid] = (1, 0, 31, uid, "swift-frontend", "/x/swift-frontend -c a.swift")
+            procs[pid + 1] = (1, 0, 31, uid, "launchd_sim", f"launchd_sim /x/Devices/{u}/data/launchd.plist")
+            procs[pid + 2] = (pid + 1, 0, 31, uid, "SpringBoard", "/x/SpringBoard")
+            procs[pid + 3] = (pid + 1, 0, 31, 4002 if uid == me else uid, "x", "/x/x")    # another's, under mine
+            pid += 10
+        never = {"other-ci", "desk", "ci-runner"}
+        found = slot.strays(procs, me, never, 0, names, set())
+        hit = [p for _, pids in found for p in pids]
+        self.assertEqual(sorted(hit), [100, 101, 102], found)
+        self.assertTrue(all(procs[p][3] == me for p in hit), "another account's process was matched")
+        # Whatever lists it gets, it never matches root's or a never-listed account's, nor any if it runs as one.
+        self.assertEqual(slot.strays(procs, 4002, never, 0, names, set()), [])
+        self.assertEqual(slot.strays(procs, 0, set(), 0, names, set()), [])
+        # A simulator a `run sim --device` holds the slot for is its own to boot; a compiler in a slot is left too.
+        held = [w for w, _ in slot.strays(procs, me, never, 0, names, {"suslik-se-4001"})]
+        self.assertEqual(held, ["swift-frontend 100"])
+        # A CI job's test shards run through sudo (root's) to the runner account's own session: still the job's.
+        procs[100] = (98, 0, 31, me, "swift-package", "/x/swift-package test")
+        procs[98] = (97, 0, 31, 0, "sudo", "sudo -n launchctl asuser 4001 sudo -n -u builder -- swift test")
+        procs[97] = (96, 0, 31, me, "bash", "bash scripts/ci-test.sh")
+        procs[96] = (1, 0, 31, me, "Runner.Worker", "/x/bin/Runner.Worker spawnclient 1 2")
+        self.assertEqual([w for w, _ in slot.strays(procs, me, never, 0, names, {"suslik-se-4001"})], [])
+        # The tests' root: nothing outside it is theirs to touch, this account's or not.
+        self.assertEqual(slot.strays(procs, me, never, 4242, names, set()), [])
+        procs[100] = (99, 0, 31, me, "swift-frontend", "/x/swift-frontend")
+        procs[99] = (1, 0, 31, me, "Python", "python3 slot.py run cpu --prio 9 -- make")
+        self.assertEqual([w for w, _ in slot.strays(procs, me, never, 0, names, set())], ["simulator suslik-se-4001"])
+
+    def test_the_background_band_is_only_logged_in_dry_run_and_only_used_with_a_never_list(self):
+        sleep = subprocess.run(["sh", "-c", "command -v sleep"], capture_output=True, text=True).stdout.strip()
+        stray = self.bin / "swift-frontend"
+        stray.symlink_to(sleep)
+        outside = subprocess.Popen([str(stray), "300"])
+        self.procs.append(outside)
+        pri = lambda: int(subprocess.run(["ps", "-o", "pri=", "-p", str(outside.pid)], capture_output=True, text=True).stdout)
+        root = dict(SUSLIK_STRAY_ROOT=str(os.getpid()))
+        self.done(self.start("nice-strays", **root))      # off (no stray-background): lowered, nothing more
+        before = pri()                                    # (Linux's pri follows nice; macOS's only the band)
+        (self.base / "stray-background").write_text("on\n")
+        out, _ = self.done(self.start("nice-strays", **root))
+        self.assertIn("no stray-never-users list", out)
+        self.assertEqual(pri(), before, "put in the background with no list of accounts it must never touch")
+        (self.base / "stray-never-users").write_text("other-ci desk  # not this account\n")
+        (self.base / "stray-background").write_text("dry-run\n")
+        out, _ = self.done(self.start("nice-strays", **root))
+        self.assertIn(f"would background: swift-frontend {outside.pid}", out)
+        self.assertEqual(pri(), before, "dry-run changed something")
+        if sys.platform == "darwin":
+            (self.base / "stray-background").write_text("on\n")
+            out, _ = self.done(self.start("nice-strays", **root))
+            self.assertIn(f"background: swift-frontend {outside.pid}", out)
+            self.assertEqual(pri(), 4, out)
+        listing, _ = self.done(self.start("nice-strays", "--list", **root))
+        self.assertIn("never touched: desk other-ci", listing)
+
+    def test_a_run_for_its_own_simulator_leaves_the_pool_simulator_alone_and_shuts_its_own_down(self):
+        t = pathlib.Path(self.tmp.name)
+        self.tool("xcrun", f"""#!/bin/sh
+echo "$*" >> {self.calls}
+case "$*" in
+  "simctl list devices -j") echo '{{"devices": {{"rt": [{{"name": "suslik-se-local", "udid": "U9", "isAvailable": true}}]}}}}' ;;
+esac
+exit 0
+""")
+        mark = self.base / "heavy-sim" / "slot.1.device"
+        out, _ = self.done(self.start("run", "sim", "--prio", "9", "--device", "suslik-se-local", "--",
+                                      "sh", "-c", f"cat {mark}; echo udid=$SUSLIK_SIM_UDID"))
+        self.assertIn("suslik-se-local", out)
+        self.assertIn("udid=U9", out)
+        calls = self.calls.read_text()
+        self.assertNotIn("create", calls, "it made the pool's simulator")
+        self.assertNotIn("erase", calls, "it erased a simulator")
+        self.assertNotIn("boot", calls, "it booted a simulator: the command's to do")
+        self.assertIn("simctl shutdown U9", calls, "its simulator was left running")
+        self.assertFalse(mark.exists(), "the slot still says it is held for that simulator")
 
     def test_the_job_hook_gives_the_step_slotted_jobs_no_whole_job_slot(self):
         lock = subprocess.Popen([sys.executable, "-c", "import fcntl,os,sys,time; os.makedirs(sys.argv[1], exist_ok=True);"

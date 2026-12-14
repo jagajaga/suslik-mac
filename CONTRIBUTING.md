@@ -11,7 +11,9 @@ app can't have it yet, `suslik/features.yml` in jagajaga/suslik says so for that
 by id with its issue, so the count goes down only by landing them. `scripts/check-features.sh` (CI) holds this:
 
 - the vendored registry (`features.yml`, `scripts/features.py`) is jagajaga/suslik's `main`
-  (`scripts/sync-features.sh` refreshes it), except this app's own rows: the pull request that lands a feature flips
+  (`scripts/sync-features.sh` refreshes it; on `experimental`, its pull requests, jagajaga/suslik's `experimental`:
+  `scripts/features_ref.py` picks the branch named like the pull request's base or the pushed branch when it is a
+  channel, `main` otherwise, and CI fails when that branch cannot be read), except this app's own rows: the pull request that lands a feature flips
   its row here (to `done`, dropping the `_deferred`), and a small jagajaga/suslik pull request copies the flip to
   `main` right after the merge. Never mark this app done in jagajaga/suslik before its code is merged. A row `main`
   has done that this branch lacks is pending: a warning on a pull request, an error on this repository's main branch;
