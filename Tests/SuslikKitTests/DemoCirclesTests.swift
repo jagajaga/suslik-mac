@@ -22,23 +22,7 @@ private func vector(_ name: String) throws -> Value {
     #expect(DemoCircles.words == vendored["en"]?.object)
   }
 
-  /// Every word the screens ask the server for is one desk-core sends: a key it lacks shows as nothing in production.
-  @Test func everyWordTheScreensReadIsOneTheServerSends() throws {
-    let words = try vector("core_words.json")["en"]?.object ?? [:]
-    let dirs = ["Sources/SuslikUI", "Sources/Suslik", "iOS/App"].map { root.appendingPathComponent($0) }
-    let pattern = try Regex(#"word\("([A-Za-z_.]+)"\)"#)
-    var missing: [String: String] = [:]
-    for dir in dirs {
-      for case let f as URL in FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)! where f.pathExtension == "swift" {
-        let text = try String(contentsOf: f, encoding: .utf8)
-        for m in text.matches(of: pattern) {
-          let key = String(m.output[1].substring ?? "")
-          if words[key] == nil { missing[key] = f.lastPathComponent }
-        }
-      }
-    }
-    #expect(missing.isEmpty, "keys desk-core does not send: \(missing)")
-  }
+  // (Every word the screens read is vendored: CirclesWordsGuardTests.)
 
   /// Each card's body, and each previous answer's, is one render.json case's body, over that case's parts.
   @Test func theBodiesAreTheRenderersOwn() async throws {
@@ -83,16 +67,56 @@ private func vector(_ name: String) throws -> Value {
     #expect(["ready", "no_draft", "held"].compactMap { after["counts"]?[$0]?.int }.reduce(0, +) == Int64(m.waitingCards.count))
   }
 
-  /// The Asks row's line is short and desk-core's: the digest's first line while cards wait, "No questions waiting."
-  /// once none do; never the page's intro (a sidebar row cut it at 900 and 1180).
-  @Test func theAsksRowSaysWhatWaitsInAFewWords() async throws {
+  /// The demo's daily summary is sealed as desk-core seals it, and the model opens and merges its two parts.
+  @Test func theDailySummaryIsSealedAndOpensHere() async throws {
     let m = await circlesModel()
-    let first = try #require(m.digest?["lines"]?.array?.first?["text"]?.string)
-    #expect(m.asksRowLine == first)
+    let raw = try #require(m.digest?["summary"])
+    #expect(raw["line"] == nil && raw["sent"]?.int == 1 && raw["sealed"]?.array?.count == 2)
+    let s = try #require(m.autoSummary)
+    #expect(s.unread == 0 && s.sent.map(\.person) == ["pe_MARCOAAA"] && s.fellBack.map(\.reason) == ["unconfirmed"])
+    #expect(DemoCircles.rendered.values.contains(s.sent[0].body))
+  }
+
+  /// The badge and the Asks row's line count from one tally: the line starts "{n} waiting for you" with the badge's
+  /// n, and what follows counts some of those n; "No questions yet" with no cards, "All answered" once none waits.
+  @Test func theBadgeAndTheAsksLineCountTheSame() async throws {
+    let m = await circlesModel()
+    let t = m.asksTally
+    #expect(m.asksBadge == t.waiting && t.waiting == 4)
+    #expect(m.asksBadge == m.waitingCards.count)
+    #expect(t.noDraft > 0 && t.noDraft <= t.waiting)
+    #expect(m.asksRowLine == DemoCircles.word("line.asks", ["n": String(m.asksBadge)]) + " · "
+            + DemoCircles.word("lines.no_draft", ["n": String(t.noDraft)]))
     #expect(m.asksRowLine != m.asksAnswer?["text"]?.string)
-    await m.deny(m.waitingCards.map(\.ask))
+    let w = { (k: String) in DemoCircles.word(k) }
+    #expect(CirclesModel.asksLine(.init(cards: 0, waiting: 0, noDraft: 0), word: w) == DemoCircles.word("line.asks.none"))
+    #expect(CirclesModel.asksLine(.init(cards: 3, waiting: 0, noDraft: 0), word: w) == DemoCircles.word("line.asks.allClear"))
+    #expect(CirclesModel.asksLine(.init(cards: 3, waiting: 2, noDraft: 0), word: w) == DemoCircles.word("line.asks", ["n": "2"]))
+    // one dismissed: the badge and the line both count one fewer
+    await m.deny([try #require(m.waitingCards.first { $0.readyCode == "no_draft" }).ask])
     await m.loadAsks()
-    #expect(m.waitingCards.isEmpty)
-    #expect(m.asksRowLine == DemoCircles.word("empty.asks"))
+    #expect(m.asksBadge == 3 && m.asksRowLine.hasPrefix(DemoCircles.word("line.asks", ["n": "3"])))
+  }
+
+  /// An invite's row says what it is and when: "Invite link: Joined on <day>", the day the reader's own.
+  @Test func anInviteSaysItIsALinkAndWhenItWasUsed() throws {
+    let opened = Date(timeIntervalSince1970: 1_799_625_600)   // 2027-01-11, UTC
+    let inv: Value = ["state": "used", "opened_at": .int(1_799_625_600_000), "line": .text(DemoCircles.word("line.invite.used"))]
+    let line = CirclesModel.inviteLine(inv, word: { DemoCircles.word($0) }, now: opened)
+    #expect(line == DemoCircles.word("inviteLink", ["link": DemoCircles.word("line.invite.used", ["date": When.monthDay(opened, now: opened)])]))
+    #expect(!line.contains("{"))
+    let unopened: Value = ["state": "not_opened", "opened_at": .null, "line": .text(DemoCircles.word("line.invite.not_opened"))]
+    #expect(CirclesModel.inviteLine(unopened, word: { DemoCircles.word($0) }) == DemoCircles.word("inviteLink", ["link": DemoCircles.word("line.invite.not_opened")]))
+  }
+
+  /// A device row names the device (its key's fingerprint) and says its state and when, as the rest of the app says a
+  /// moment: no year this year.
+  @Test func aDeviceRowSaysWhichAndWhen() {
+    let now = Date(timeIntervalSince1970: 1_797_000_000)   // 2026-12-10
+    let at = now.addingTimeInterval(-86_400 * 3)
+    let d: Value = ["line": .text(DemoCircles.word("line.device.confirmed")), "registered_at": .int(Int64(at.timeIntervalSince1970 * 1000))]
+    #expect(CirclesModel.deviceLine(d, now: now) == DemoCircles.word("line.device.confirmed") + " · " + When.dayAndTime(at, now: now))
+    #expect(!CirclesModel.deviceLine(d, now: now).contains("2026"))
+    #expect(CirclesModel.deviceTitle("4f2a91c0aa") == "4F2A 91C0")
   }
 }

@@ -23,7 +23,7 @@ struct SectionPlaces: View {
   private func count(_ s: SectionPlace) -> Int {
     switch s {
     case .inbox: sections?.inboxUnread ?? 0
-    case .asks: sections?.store.circles.waitingCards.count ?? 0
+    case .asks: sections?.store.circles.asksBadge ?? 0
     case .memory: sections?.memoryOverview.badge ?? 0
     default: 0
     }

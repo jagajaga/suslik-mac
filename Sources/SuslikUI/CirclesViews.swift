@@ -77,7 +77,7 @@ public struct CirclesPlace: View {
     ContourIntro(text: model.circlesAnswer?["text"]?.string ?? "")
     if model.state?["genesis"]?.string != "done" && model.state != nil {
       // the first run: enrol this device (the terminal's code, or trust on first use)
-      Button { sheet = .genesis } label: { Text(model.state?["title"]?.string ?? w("banner.no_genesis")).fixedSize(horizontal: false, vertical: true) }
+      Button { sheet = .genesis } label: { Text(model.word("enrol")).fixedSize(horizontal: false, vertical: true) }
         .buttonStyle(.borderedProminent)
     } else if !model.canApprove && model.state != nil {
       HStack {
@@ -442,9 +442,9 @@ struct AutoSwitches: View {
           }
         }
       }
-      if let s = model.digest?["summary"], !s.isNull {
+      if let s = model.autoSummary {
         MemoryHeading(model.word("dailySummary"))
-        ContourIntro(text: s["line"]?.string ?? "")
+        ContourIntro(text: model.word("summary.line").replacingOccurrences(of: "{n}", with: String(s.sentCount)))
       }
     }
   }
@@ -510,7 +510,7 @@ struct CirclePersonPage: View {
         HStack {
           MemoryRow(symbol: "bookmark", tint: MemoryRow.purple, title: widenLine(x, name), probe: "widening row")
           if model.canApprove {
-            Button(role: .destructive) { Task { await model.removeWidening(x) } } label: { ContourButtonLabel(text: model.word("removeDevice"), symbol: "minus.circle") }
+            Button(role: .destructive) { Task { await model.removeWidening(x) } } label: { ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle") }
               .buttonStyle(.borderless).padding(.trailing, 14)
           }
         }
@@ -541,8 +541,8 @@ struct CirclePersonPage: View {
     if !invites.isEmpty {
       MemoryRows(invites.compactMap { $0["asker"]?.string }.map(CirclesPlace.Line.init)) { l in
         let inv = invites.first { $0["asker"]?.string == l.id }!
-        // what the row is ("Invite"), then its state in desk-core's words ("Used", "Not opened yet")
-        MemoryRow(symbol: "link", tint: MemoryRow.blue, title: model.word("invite"), detail: inv["line"]?.string, probe: "invite row")
+        // "Invite link: Joined on Jan 12", in desk-core's words, its {date} the reader's day of opened_at
+        MemoryRow(symbol: "link", tint: MemoryRow.blue, title: CirclesModel.inviteLine(inv, word: model.word), probe: "invite row")
       }
     }
     if let link = link ?? model.ledger.askers(of: id).reversed().lazy.compactMap({ model.invites[$0] }).first {
@@ -562,8 +562,9 @@ struct CirclePersonPage: View {
         }
         .buttonStyle(.bordered)
         if let asker = model.ledger.askers(of: id).last, !model.ledger.askerRevoked(asker) {
+          // the person and all their devices (a device alone is revoked on its own row)
           Button(role: .destructive) { Task { await model.revoke(asker: asker) } } label: {
-            Label(model.word("revoke"), systemImage: "person.crop.circle.badge.xmark").frame(maxHeight: .infinity)
+            Label(model.word("removePerson"), systemImage: "person.crop.circle.badge.xmark").frame(maxHeight: .infinity)
           }
           .buttonStyle(.bordered)
         }
@@ -583,7 +584,7 @@ struct CirclePersonPage: View {
       MemoryHeading(model.word("history"))
       MemoryRows(history.indices.map { CirclesPlace.Line(id: String($0)) }) { l in
         let h = history[Int(l.id)!]
-        MemoryRow(symbol: "text.bubble", tint: MemoryRow.grey, title: h.text, detail: When.dateTime(Date(timeIntervalSince1970: Double(h.at) / 1000)),
+        MemoryRow(symbol: "text.bubble", tint: MemoryRow.grey, title: h.text, detail: When.dayAndTime(Date(timeIntervalSince1970: Double(h.at) / 1000)),
                   probe: "history row")
       }
     }
@@ -614,8 +615,9 @@ struct CirclePersonPage: View {
     let state = model.ledger.devices(asker)[h]
     VStack(alignment: .leading, spacing: 6) {
       HStack {
+        // the device by its key's fingerprint (desk-core names no device yet), then its state and when it registered
         MemoryRow(symbol: state == .confirmed ? "checkmark.seal" : "questionmark.circle", tint: state == .confirmed ? MemoryRow.green : MemoryRow.amber,
-                  title: d["line"]?.string ?? "", detail: When.dateTime(Date(timeIntervalSince1970: Double(d["registered_at"]?.int ?? 0) / 1000)), probe: "device row")
+                  title: CirclesModel.deviceTitle(h), detail: CirclesModel.deviceLine(d), probe: "device row")
         if model.canApprove, state != .revoked {
           Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: {
             ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle")

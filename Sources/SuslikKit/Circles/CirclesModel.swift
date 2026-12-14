@@ -135,6 +135,8 @@ public final class CirclesModel {
   public func loadAsksPlace() async {
     await withDiscardingTaskGroup { g in
       if state == nil { g.addTask { await self.loadState() } }
+      // the contours' own names, for a held answer's "Touches: …"
+      if let c = contours { g.addTask { await c.loadIfNeeded() } }
       g.addTask { await self.loadAsks() }
     }
   }
@@ -231,13 +233,60 @@ public final class CirclesModel {
 
   // MARK: what the screens draw
 
-  /// The Asks row's one short line, in desk-core's words: what most needs him (the digest's first line, "2 need your own
-  /// answer"), or "No questions waiting." with none; nothing more (the row's badge counts them). Not the page's intro,
-  /// which a sidebar row cuts.
+  /// What the Asks badge and its row's line count, from one list so they never disagree: every card (any state), and
+  /// the ones waiting for him (open, undecided, not queued, whatever their readiness: in v1 every answer is his
+  /// decision), with how many of those need his own answer.
+  public struct AsksTally: Equatable, Sendable {
+    public let cards: Int
+    public let waiting: Int
+    public let noDraft: Int
+  }
+
+  public var asksTally: AsksTally {
+    let w = waitingCards
+    return AsksTally(cards: cards.count, waiting: w.count, noDraft: w.filter { $0.readyCode == "no_draft" }.count)
+  }
+
+  /// The badge on Asks (the sidebar, the list's row, the phone's menu).
+  public var asksBadge: Int { asksTally.waiting }
+
+  /// The Asks row's line, in desk-core's words: "4 waiting for you", the same n as the badge, then what of it needs
+  /// him most ("· 2 need your own answer"); "No questions yet" with no cards, "All answered" once none waits. Not the
+  /// page's intro, which a sidebar row cuts.
   public var asksRowLine: String {
-    guard let a = asksAnswer else { return "" }
-    if waitingCards.isEmpty { return a["empty"]?.string ?? "" }
-    return digest?["lines"]?.array?.first?["text"]?.string ?? ""
+    asksAnswer == nil ? "" : Self.asksLine(asksTally, word: { self.word($0) })
+  }
+
+  /// An invite's row: inviteLink ("Invite link: {link}") around desk-core's state line, whose {date} is the reader's
+  /// day of opened_at (the first device's registration); a line without one stays as it came.
+  public static func inviteLine(_ inv: Value, word: (String) -> String, now: Date = Date()) -> String {
+    var line = inv["line"]?.string ?? ""
+    if let ms = inv["opened_at"]?.int {
+      line = line.replacingOccurrences(of: "{date}", with: When.monthDay(Date(timeIntervalSince1970: Double(ms) / 1000), now: now))
+    }
+    return word("inviteLink").replacingOccurrences(of: "{link}", with: line)
+  }
+
+  /// A device's title: its credential's fingerprint, "4F2A 91C0" (the first 8 hex digits of cred_sha256).
+  public static func deviceTitle(_ credSHA256: String) -> String {
+    let h = credSHA256.prefix(8).uppercased()
+    return h.count == 8 ? "\(h.prefix(4)) \(h.suffix(4))" : String(h)
+  }
+
+  /// A device's second line: desk-core's state, then when it registered as the rest of the app says a moment
+  /// ("Confirmed · 11 Dec, 14:29", the year only when it is another one).
+  public static func deviceLine(_ d: Value, now: Date = Date()) -> String {
+    let line = d["line"]?.string ?? ""
+    guard let ms = d["registered_at"]?.int, ms > 0 else { return line }
+    return [line, When.dayAndTime(Date(timeIntervalSince1970: Double(ms) / 1000), now: now)].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
+
+  static func asksLine(_ t: AsksTally, word: (String) -> String) -> String {
+    if t.cards == 0 { return word("line.asks.none") }
+    if t.waiting == 0 { return word("line.asks.allClear") }
+    var parts = [word("line.asks").replacingOccurrences(of: "{n}", with: String(t.waiting))]
+    if t.noDraft > 0 { parts.append(word("lines.no_draft").replacingOccurrences(of: "{n}", with: String(t.noDraft))) }
+    return parts.joined(separator: " · ")
   }
 
   /// Cards still open, with the ones decided here (and not yet acknowledged) taken out of the list.
@@ -394,20 +443,59 @@ public final class CirclesModel {
   }
 
   /// Send one card as drafted, with Remember's widening when he tapped it ([remember]); "Send at this detail once"
-  /// ([once]) widens for this answer only.
+  /// ([once]) widens for this answer only. The widening signed is the one shown (rememberLine reads the same leaf),
+  /// and only when it is about this card's person and this ask (the servers refuse another with wrong_widen, but a
+  /// fold would still record it): exactly one policy.widen leaf, or nothing is signed.
   public func send(_ c: AskCard, remember: Bool = false, once: Bool = false, parts: [Value]? = nil, partial: Bool = false) async {
-    guard c.verified, let ha = ledger.heads["approvers"] else { return }
+    guard c.verified, let all = decisionLeaves(c, remember: remember, once: once, parts: parts, partial: partial) else { return }
+    await signedWrite(op: Self.decideOp(cards: 1), leaves: all, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    await loadAsks()
+  }
+
+  /// One card's leaves as send signs them; nil when they may not be signed: a Remember that is not about this card's
+  /// person and ask, or not exactly one policy.widen leaf with Remember (none without). [widen]: the card's own.
+  func decisionLeaves(_ c: AskCard, remember: Bool, once: Bool = false, parts: [Value]? = nil, partial: Bool = false,
+                      widen: Value? = nil) -> [Value]? {
+    guard let ha = ledger.heads["approvers"] else { return nil }
     var leaves: [Value] = []
     var widenHash: String?
-    if remember, let w = c.widen {
-      let leaf = widenLeaf(person: c.person, widen: w, fromAsk: c.ask, once: once)
+    if remember {
+      guard let leaf = rememberLeaf(c, once: once, widen: widen), Self.widenFits(leaf, c) else { return nil }
       widenHash = try? Bytes.hex(Envelope.leafHash(leaf))
       leaves.append(leaf)
     }
-    guard let d = try? c.decisionLeaves(parts: parts, partial: partial, widen: widenHash, headsApprovers: ha) else { return }
-    await signedWrite(op: Self.decideOp(cards: 1), leaves: d + leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
-    await loadAsks()
+    guard let d = try? c.decisionLeaves(parts: parts, partial: partial, widen: widenHash, headsApprovers: ha) else { return nil }
+    let all = d + leaves
+    return Self.widenLeaves(all).count == (remember ? 1 : 0) ? all : nil
   }
+
+  /// The policy.widen leaf Remember signs for [c]: the card's suggested widening as it came (its person, intent or
+  /// contour, precision), from this ask.
+  public func rememberLeaf(_ c: AskCard, once: Bool = false, widen: Value? = nil) -> Value? {
+    guard let w = widen ?? c.widen else { return nil }
+    return widenLeaf(person: w["person"]?.string ?? c.person, widen: w, fromAsk: w["from_ask"]?.string ?? c.ask, once: once)
+  }
+
+  /// What Remember will sign, in the app's words, read from the leaf itself (never from the card): "Dana: their
+  /// plans, by the hour (was: none)"; nil when that leaf is not one this card may sign.
+  public func rememberLine(_ c: AskCard, once: Bool = false, widen: Value? = nil) -> String? {
+    guard let leaf = rememberLeaf(c, once: once, widen: widen), Self.widenFits(leaf, c), let b = leaf["body"] else { return nil }
+    let name = personName(b["person"]?.string ?? "")
+    if let contour = b["contour"]?.string {
+      return local("widen.contour", ["person": name, "contour": contourName(contour) ?? local("card.unverified_name")])
+    }
+    let intent = local.intent(b["intent"]?.string ?? "other"), precision = local.precision(b["precision"]?.string ?? "none")
+    if once { return local("widen.once", ["intent": intent, "precision": precision]) }
+    return local("widen.intent", ["person": name, "intent": intent, "precision": precision,
+                                  "was": local.precision((widen ?? c.widen)?["was"]?.string ?? "none")])
+  }
+
+  /// A Remember leaf this card may sign: a policy.widen about the card's own person, from the card's own ask.
+  static func widenFits(_ leaf: Value, _ c: AskCard) -> Bool {
+    leaf["op"]?.string == "policy.widen" && leaf["body"]?["person"]?.string == c.person && leaf["body"]?["from_ask"]?.string == c.ask
+  }
+
+  static func widenLeaves(_ leaves: [Value]) -> [Value] { leaves.filter { $0["op"]?.string == "policy.widen" } }
 
   func widenLeaf(person: String, widen w: Value, fromAsk: String, once: Bool) -> Value {
     let intent = w["intent"]?.string, contour = w["contour"]?.string
