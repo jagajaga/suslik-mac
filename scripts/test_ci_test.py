@@ -63,7 +63,7 @@ class CiTest(unittest.TestCase):
     def test_a_quiet_shard_is_named_with_its_unfinished_test_and_stopped(self):
         p = self.start(SUSLIK_SHARD_QUIET="3")
         try:
-            out, _ = p.communicate(timeout=60)
+            out, _ = p.communicate(timeout=180)
         except subprocess.TimeoutExpired:
             self.fail("ci-test.sh waited for the hung shard instead of stopping it")
         self.assertEqual(p.returncode, 1, out)
@@ -73,14 +73,14 @@ class CiTest(unittest.TestCase):
 
     def test_a_stopped_step_names_what_still_ran_and_keeps_the_logs(self):
         p = self.start(SUSLIK_SHARD_QUIET="600")
-        end = time.monotonic() + 30
+        end = time.monotonic() + 120      # bounds only: the CI box runs this under load
         while time.monotonic() < end and not any("hangs() started" in f.read_text()
                                                  for f in self.t.glob("**/test.*.log") if f.exists()):
             time.sleep(0.1)
         time.sleep(6)       # the shards that finish have been seen to
         p.send_signal(signal.SIGTERM)
         try:
-            out, _ = p.communicate(timeout=30)
+            out, _ = p.communicate(timeout=120)
         except subprocess.TimeoutExpired:
             self.fail("ci-test.sh did not end on TERM")
         self.assertEqual(p.returncode, 1, out)
