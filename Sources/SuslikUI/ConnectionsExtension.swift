@@ -29,14 +29,15 @@ struct ExtensionRow: View {
 
   var body: some View {
     let e = ext
-    ConnectorRowLayout(symbol: Self.symbol(e), title: e.title, badge: model.known ? Self.badge(e) : ConnectionRow.checking, probe: e.id) {
+    let unconfirmed = Self.unconfirmed(e, model)
+    ConnectorRowLayout(symbol: Self.symbol(e), title: e.title, badge: Self.shownBadge(e, model), probe: e.id) {
       Button(Self.action(e)) { open() }.disabled(!model.known || model.offline)
     } below: {
       if !e.blurb.isEmpty {
         Text(PlainText.flow(e.blurb)).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           .contrastProbe("\(e.id) blurb")
       }
-      if let line = Self.detail(e, known: model.known) {
+      if !unconfirmed, let line = Self.detail(e, known: model.known) {
         Text(line).font(.callout).foregroundStyle(e.state == .failed ? SecretsBadge.badText : Color.primary)
           .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("\(e.id) detail")
       }
@@ -58,9 +59,32 @@ struct ExtensionRow: View {
   /// The description's SF Symbol; a puzzle piece when it has none.
   static func symbol(_ e: Extension?) -> String { e?.icon.map(\.sf).flatMap { $0.isEmpty ? nil : $0 } ?? "puzzlepiece.extension" }
 
-  /// Its state, in one or two words.
+  /// A read-only row whose state no answer in this visit of the page has confirmed: nothing of the old state is shown.
+  static func unconfirmed(_ e: Extension, _ model: ConnectionsModel) -> Bool { ExtensionLayout.readOnly(e) && !model.confirmed }
+
+  /// The badge as drawn: "Checking…" before the server's states are known, "Not confirmed yet" for a read-only row
+  /// this visit has not confirmed, else its state's.
+  static func shownBadge(_ e: Extension, _ model: ConnectionsModel) -> (text: String, tone: SecretsBadge.Tone) {
+    if !model.known { return ConnectionRow.checking }
+    if unconfirmed(e, model) { return (ExtensionLayout.unconfirmed(offline: false), .off) }
+    return badge(e)
+  }
+
+  /// Its state, in one or two words. A read-only row's is its state's word alone (neutral when it needs a sign-in: that
+  /// is not a failure); one signed in but turned off is Off.
   static func badge(_ e: Extension) -> (text: String, tone: SecretsBadge.Tone) {
+    if ExtensionLayout.readOnly(e) {
+      let tone: SecretsBadge.Tone = switch e.state.drawn {
+      case .connecting: .busy
+      case .connected, .running: .good
+      case .failed: .bad
+      case .needsKeys, .late: .warn
+      case .off, .needsSignin, .unavailable, .unknown: .off
+      }
+      return (ExtensionLayout.readOnlyWord(e), tone)
+    }
     if e.login != nil { return (String(localized: "Waiting for you"), .warn) }
+    if ExtensionLayout.turnedOff(e) { return (String(localized: "Off"), .off) }
     return switch e.state.drawn {
     case .off: e.needs.isEmpty ? (e.kind == .needsNothing ? String(localized: "Off") : String(localized: "Not connected"), .off)
       : (String(localized: "Needs a key"), .warn)
@@ -75,8 +99,10 @@ struct ExtensionRow: View {
     }
   }
 
-  /// The server's line, unless it only says what the badge says, or only names the keys the Set buttons name.
+  /// The server's line, unless it only says what the badge says, or only names the keys the Set buttons name. A
+  /// read-only row's is the server's whole text (its word is the badge).
   static func detail(_ e: Extension, known: Bool) -> String? {
+    if ExtensionLayout.readOnly(e) { return known && !e.detail.isEmpty ? e.detail : nil }
     let line = ExtensionLayout.line(e, known: known)
     let d = line.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".…")).lowercased()
     if d.isEmpty || d == badge(e).text.lowercased() { return nil }
@@ -188,12 +214,18 @@ public struct ExtensionSheet: View {
 
   private func sections(_ e: Extension) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      ForEach(ExtensionLayout.sections(e, notBuilt: model.notBuilt), id: \.self) { s in
+      ForEach(shownSections(e), id: \.self) { s in
         if s != .header { Divider() }
         section(s, e)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// A read-only row this visit has not confirmed: its header only; else what ExtensionLayout gives (memory once the
+  /// states are the server's).
+  private func shownSections(_ e: Extension) -> [ExtensionLayout.Section] {
+    ExtensionRow.unconfirmed(e, connections) ? [.header] : ExtensionLayout.sections(e, notBuilt: model.notBuilt, known: connections.known)
   }
 
   @ViewBuilder private func section(_ s: ExtensionLayout.Section, _ e: Extension) -> some View {
@@ -225,14 +257,22 @@ public struct ExtensionSheet: View {
         Spacer()
       }
     }
-    let b = connections.known ? ExtensionRow.badge(e) : ConnectionRow.checking
+    let b = ExtensionRow.shownBadge(e, connections)
+    let unconfirmed = ExtensionRow.unconfirmed(e, connections)
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       SecretsBadge(text: b.text, tone: b.tone, probe: "ext badge")
       // A sign-in under way says its words in its block.
-      if e.login == nil, let line = Self.headerLine(e, known: connections.known) {
+      if e.login == nil, !unconfirmed, let line = Self.headerLine(e, known: connections.known) {
         Text(line).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("ext detail")
       }
       Spacer(minLength: 0)
+    }
+    // What is being sent, while the server answers it.
+    if let s = model.sending, let line = Self.sendingLine(s, e) { ConnectWorking(text: line) }
+    // Its old connector's last run, when it lists no runs of its own.
+    if !unconfirmed, let r = ExtensionLayout.lastRun(connections.list?.more, e) {
+      Text(MoreConnectorSheet.lastRun(r)).font(.callout).foregroundStyle(r.end.words)
+        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("ext last run")
     }
     if let f = model.failure {
       Text(f).font(.callout).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -243,6 +283,7 @@ public struct ExtensionSheet: View {
   /// The server's line beside the badge, saying each thing once: "Connected: Ann" next to "Connected" is "Ann", and a
   /// line that only names who is signed in is left to "Signed in as" below.
   static func headerLine(_ e: Extension, known: Bool) -> String? {
+    if ExtensionLayout.readOnly(e) { return ExtensionRow.detail(e, known: known) }
     guard var line = ExtensionRow.detail(e, known: known) else { return nil }
     let badge = ExtensionRow.badge(e).text
     if line.lowercased().hasPrefix(badge.lowercased() + ":") {
@@ -253,13 +294,21 @@ public struct ExtensionSheet: View {
     return line
   }
 
+  /// What the sheet waits for while [sending] (ExtensionSheetModel's key) is on its way: a sign-in and what it asks for
+  /// are checked with the service, a switch or a setting confirmed by the server; nil for what shows its own progress.
+  static func sendingLine(_ sending: String, _ e: Extension) -> String? {
+    if ["on", "settings"].contains(sending) { return String(localized: "Waiting for your server to confirm the change…") }
+    if ["memory", "account"].contains(sending) { return nil }
+    return String(localized: "Connecting… Your server checks with \(e.title); this can take up to two minutes.")
+  }
+
   // MARK: 2. Signing in: one block per way, by its kind
 
   @ViewBuilder private func signIn(_ e: Extension) -> some View {
     let blocks = ExtensionLayout.blocks(e, notBuilt: model.notBuilt)
     ForEach(Array(blocks.enumerated()), id: \.element.id) { i, b in
       VStack(alignment: .leading, spacing: 8) {
-        ConnectGroupHeader(title: ExtensionLayout.blockTitle(b.way, first: i == 0))
+        ConnectGroupHeader(title: ExtensionLayout.blockTitle(b.way, first: i == 0, signedIn: ExtensionLayout.addsAccount(e)))
         switch b.state {
         case .notBuilt:
           Label(String(localized: "Not available on your server yet: it comes with a newer version of it."), systemImage: "clock")
@@ -451,9 +500,9 @@ public struct ExtensionSheet: View {
   /// Where a key is set: the Mac's Settings ▸ Secrets; the iPhone has no Secrets page, each key opens a page of its own.
   static var keysNote: String {
     #if os(macOS)
-    String(localized: "Keys live in Settings ▸ Secrets. Once one is set, this connects by itself.")
+    String(localized: "Keys live in Settings ▸ Secrets. After you set one, come back here to check the status.")
     #else
-    String(localized: "Each key opens on a page of its own. Once one is set, this connects by itself.")
+    String(localized: "Each key opens on a page of its own. After you set one, come back here to check the status.")
     #endif
   }
 
@@ -483,12 +532,19 @@ public struct ExtensionSheet: View {
           Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
         }
         .font(.callout)
-        // Its nickname, unless the name says it already.
-        if !a.name.isEmpty && !a.label.isEmpty && !a.name.localizedCaseInsensitiveContains(a.label) {
-          Text(a.label).font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("ext account label")
+        // Its nickname, when it has a name and a nickname of its own (not the service's id).
+        if let nick = Self.nickname(a, e) {
+          Text(nick).font(.caption).foregroundStyle(SecretsBadge.quietText).contrastProbe("ext account label")
         }
       }
     }
+  }
+
+  /// "nickname home" under a signed-in name; nil without a name, a label, when the label is only the service's id, or
+  /// when the name says it already.
+  static func nickname(_ a: Extension.Account, _ e: Extension) -> String? {
+    guard !a.name.isEmpty, !a.label.isEmpty, a.label != e.id, !a.name.localizedCaseInsensitiveContains(a.label) else { return nil }
+    return String(localized: "nickname \(a.label)")
   }
 
   // MARK: 4. What Suslik keeps
@@ -549,7 +605,7 @@ public struct ExtensionSheet: View {
   static func runLine(_ r: Extension.Run) -> String {
     func when(_ t: TimeInterval) -> String { When.relative(t) }
     var parts = [r.last.map { $0.end.lastLine(when($0.at)) }
-                 ?? (r.next.map { $0 > 0 } == true ? String(localized: "Not run yet") : String(localized: "Not run yet, and no run is planned"))]
+                 ?? (r.next.map { $0 > 0 } == true ? String(localized: "Not run yet") : String(localized: "Not run yet; no run scheduled"))]
     if let n = r.next, n > 0 { parts.append(String(localized: "next \(when(n))")) }
     return parts.joined(separator: " · ")
   }

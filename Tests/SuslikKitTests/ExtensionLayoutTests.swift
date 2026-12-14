@@ -117,6 +117,163 @@ import Testing
     #expect(ExtensionLayout.line(e, known: true) == "Waiting for the browser")
   }
 
+  // MARK: As the Android app decides it (its ExtensionSheetModelTest), case for case
+
+  /// A service with a keys way that declares [declared] (no keys way when nil: a form), and [missing] keys not set.
+  static func keyed(_ state: ExtState, _ declared: [String]?, _ missing: String..., form: Bool = false, actions: [String] = []) -> Extension {
+    var ways: [SignIn.Way] = []
+    if let declared { ways.append(SignIn.Way(kind: .keys, keys: declared)) }
+    if declared == nil || form { ways.append(way(.form)) }
+    let needs = missing.map { Connection.NeededKey(key: $0, label: $0 == "SAMPLE_API_KEY" ? "Sample API key" : "Sample token") }
+    return Extension(id: "x-sample", title: "Sample", state: state, on: state == .connected, needs: needs, signin: SignIn(ways: ways), actions: actions)
+  }
+
+  /// needs[] only says which keys are not set: a key is said to be needed only when the rest of the data shows it.
+  @Test func aKeyIsSaidToBeNeededOnlyWhenTheDataShowsIt() {
+    let a = "SAMPLE_API_KEY", b = "SAMPLE_TOKEN"
+    let cases: [(String, Extension, String)] = [
+      ("its state says a key is needed, but another one is declared", Self.keyed(.needsKeys, [a], b), "Needs a key"),
+      ("both missing, one may be enough", Self.keyed(.off, [a, b], a, b), "Needs a key"),
+      ("one of two missing: it may be optional", Self.keyed(.off, [a, b], b), "Not connected"),
+      ("one of two missing, its state says a key is needed", Self.keyed(.needsKeys, [a, b], b), "Needs a key"),
+      ("connected: the missing one is optional", Self.keyed(.connected, [a, b], b), "Connected"),
+      ("a form is enough instead of the key", Self.keyed(.off, [a], a, form: true), "Not connected"),
+      ("a form too, but its state says a key is needed", Self.keyed(.needsKeys, [a], a, form: true), "Needs: Sample API key"),
+      ("more missing than declared", Self.keyed(.off, [a], a, b), "Not connected"),
+      ("more missing than declared, its state says a key is needed", Self.keyed(.needsKeys, [a], a, b), "Needs a key"),
+      ("as many as declared, but another key", Self.keyed(.off, [a], b), "Not connected"),
+      ("none declared", Self.keyed(.off, [], a), "Not connected"),
+      ("it can be turned on without the key", Self.keyed(.off, [a], a, actions: [Extension.Action.on]), "Not connected"),
+      ("exactly its one key is missing", Self.keyed(.off, [a], a), "Needs: Sample API key"),
+      ("no keys way: not set, not known to be needed", Self.keyed(.off, nil, a, b), "Not set: Sample API key, Sample token"),
+      ("no keys way, its state says the only missing key is needed", Self.keyed(.needsKeys, nil, a), "Needs: Sample API key"),
+      ("no keys way, its state does not say which", Self.keyed(.needsKeys, nil, a, b), "Not set: Sample API key, Sample token"),
+    ]
+    let wrong = cases.compactMap { name, e, said in ExtensionLayout.line(e, known: true) == said ? nil : "\(name): '\(ExtensionLayout.line(e, known: true))', not '\(said)'" }
+    #expect(wrong == [])
+    // The way alone does not say that a key is needed, or how many: one heading for one declared key or several.
+    #expect(ExtensionLayout.blockTitle(SignIn.Way(kind: .keys, keys: [a]), first: true) == "Set a key")
+    #expect(ExtensionLayout.blockTitle(SignIn.Way(kind: .keys, keys: [a, b]), first: true) == "Set a key")
+  }
+
+  /// Signed in but turned off: "Off", whatever the server's sentence; a sign-in it needs still says so.
+  @Test func turnedOffIsOffEvenWhileSignedIn() {
+    for state in [ExtState.connected, .running] {
+      var e = Extension(id: "x-sample", title: "Sample", state: state, detail: "Connected: ann@example.com", signin: SignIn(ways: [Self.way(.oauth2)]))
+      #expect(ExtensionLayout.line(e, known: true) == "Off" && ExtensionLayout.turnedOff(e), "\(state)")
+      e.on = true
+      #expect(ExtensionLayout.line(e, known: true) == "Connected: ann@example.com" && !ExtensionLayout.turnedOff(e), "\(state)")
+    }
+    let again = Extension(id: "x-sample", title: "Sample", state: .needsSignin, detail: "Sign in again, please", signin: SignIn(ways: [Self.way(.oauth2)]))
+    #expect(ExtensionLayout.line(again, known: true) == "Sign in again, please" && !ExtensionLayout.turnedOff(again))
+  }
+
+  static let linked = DemoExtensions.shownDetail
+
+  /// Read-only rows as the server sends them: no ways in, no actions, accounts, runs, memory, backup or settings.
+  static func readOnlyRow(_ state: ExtState, detail: String, on: Bool) -> Extension {
+    Extension(id: "x-calendar", title: "Calendar copy", blurb: "Copies events from the linked accounts.", state: state, detail: detail, on: on)
+  }
+
+  /// A read-only row says its state's word and the server's whole text, by the state alone (never by on); nothing
+  /// before the state is known; its page is its header only, with nothing to tap, also when it needs a sign-in.
+  @Test func aReadOnlyRowSaysItsStateAndItsWholeTextAndOffersNothing() {
+    let words: [(ExtState, String)] = [(.off, "Off"), (.connected, "Connected"), (.needsSignin, "Needs sign-in"), (.connecting, "Changing"),
+                                       (.unavailable, "Unavailable"), (.unknown, "Unavailable"), (.needsKeys, "Needs a key"), (.running, "Running"),
+                                       (.late, "Late"), (.failed, "Failed")]
+    var wrong: [String] = []
+    for (state, word) in words {
+      for text in ["", Self.linked, "Line one\nLine two, with Off and Connected in it"] {
+        for on in [true, false] {
+          let e = Self.readOnlyRow(state, detail: text, on: on)
+          let said = text.isEmpty ? word : word + "\n" + text
+          if ExtensionLayout.line(e, known: true) != said { wrong.append("\(state) on=\(on): '\(ExtensionLayout.line(e, known: true))'") }
+          if ExtensionLayout.line(e, known: false) != "" { wrong.append("\(state): said before it is known") }
+          if !ExtensionLayout.readOnly(e) || !ExtensionLayout.blocks(e, notBuilt: []).isEmpty || ExtensionLayout.sections(e, notBuilt: []) != [.header]
+            || ExtensionLayout.hasEnd(e) || ExtensionLayout.addsAccount(e) || !e.runsNow.isEmpty || ExtensionLayout.runningWay(e) != nil {
+            wrong.append("\(state) on=\(on): something to tap")
+          }
+        }
+      }
+    }
+    #expect(wrong == [])
+    #expect(ExtensionLayout.unconfirmed(offline: false) == "Not confirmed yet")
+    #expect(ExtensionLayout.unconfirmed(offline: true) == "Not confirmed yet. Your server can't be reached.")
+  }
+
+  /// Only no ways in and no actions together make a row read-only; his own never is (off, its Turn On is signed).
+  @Test func onlyARowWithNoWayInAndNoActionIsReadOnly() {
+    let text = "The service's own words"
+    for e in [Extension(id: "x-a", title: "A", state: .connected, detail: text, on: true, signin: SignIn(ways: [Self.way(.token)])),
+              Extension(id: "x-b", title: "B", state: .connected, detail: text, on: true, actions: [Extension.Action.on]),
+              Extension(id: "x-c", title: "C", state: .connected, detail: text, on: true, actions: ["sync-now"])] {
+      #expect(!ExtensionLayout.readOnly(e) && ExtensionLayout.line(e, known: true) == text, "\(e.id)")
+    }
+    let own = Extension(id: "my-sample", title: "Mine", source: .custom, state: .connected, detail: "Its own words")
+    #expect(!ExtensionLayout.readOnly(own) && ExtensionLayout.line(own, known: true) == "Off")
+  }
+
+  /// One account and no signin action (the server's answer then): signing in again is offered only when it is needed;
+  /// with the action, a token or form way adds another account.
+  @Test func signingInAgainIsOfferedWithoutTheAction() {
+    for k in [SignIn.Kind.form, .token, .oauth2] {
+      var e = Extension(id: "x-sample", title: "Sample", on: true, signin: SignIn(ways: [Self.way(k)]), accounts: [.init(label: "account", name: "Ann Example")])
+      for state in [ExtState.needsSignin, .failed] {
+        e.state = state
+        #expect(ExtensionLayout.blocks(e, notBuilt: []).map(\.state) == [.ready], "\(k) \(state)")
+        #expect(!ExtensionLayout.addsAccount(e), "the same account again, not another")
+      }
+      e.state = .connected
+      #expect(ExtensionLayout.blocks(e, notBuilt: []).isEmpty, "\(k)")
+      e.actions = [Extension.Action.signin]
+      #expect(ExtensionLayout.addsAccount(e), "\(k): the server offers more")
+      e.accounts = []
+      #expect(!ExtensionLayout.addsAccount(e), "\(k): without one yet, it is the first")
+    }
+    #expect(ExtensionLayout.blockTitle(Self.way(.token), first: true, signedIn: true) == "Add another account")
+    #expect(ExtensionLayout.blockTitle(Self.way(.form), first: false, signedIn: true) == "Or add another account")
+    #expect(ExtensionLayout.blockTitle(Self.way(.oauth2), first: true, signedIn: true) == "Sign in in the browser")
+  }
+
+  /// A run without a role is a "Run", never its id; memory waits until the states are known; without runs of its own the
+  /// sheet shows its old connector's last run.
+  @Test func runsMemoryAndTheOldLastRun() throws {
+    #expect(ExtensionLayout.runTitle(.init(id: "x-job", role: nil)) == "Run")
+    #expect(ExtensionLayout.runTitle(.init(id: "copy", role: .copy)) == "Copy")
+    #expect(ExtensionLayout.sections(Self.full, notBuilt: [], known: true).contains(.memory))
+    #expect(ExtensionLayout.sections(Self.full, notBuilt: [], known: false) == ExtensionLayout.Section.allCases.filter { $0 != .memory })
+    let more = MoreConnections(connectors: [MoreConnector(id: "x-sample", title: "Sample", state: .connected,
+                                                          lastRun: .init(at: 1_764_303_000, ok: false, message: "It did not answer"))])
+    let none = Extension(id: "x-sample", title: "Sample")
+    let r = try #require(ExtensionLayout.lastRun(more, none))
+    #expect(r.at == 1_764_303_000 && !r.ok && r.message == "It did not answer")
+    var withRuns = none
+    withRuns.runs = [.init(id: "copy", role: .copy)]
+    #expect(ExtensionLayout.lastRun(more, withRuns) == nil, "it lists its own runs")
+    #expect(ExtensionLayout.lastRun(more, Extension(id: "x-other", title: "Other")) == nil)
+    #expect(ExtensionLayout.lastRun(nil, none) == nil)
+  }
+
+  /// A read-only row is confirmed only by this visit's answers: not before one, not after a failed look, not once the
+  /// page is left (until a look asked after that answers).
+  @Test func aReadOnlyRowIsConfirmedOnlyByThisVisitsAnswer() async throws {
+    let demo = DemoBackend(wordDelay: 0)
+    let m = ConnectionsModel(backend: demo, fast: 60, slow: 60)
+    #expect(!m.confirmed)
+    await m.load()
+    #expect(m.confirmed)
+    let shown = try #require(m.list?.extensions?["demo-calendar-copy"])
+    #expect(ExtensionLayout.readOnly(shown) && shown.state == .connected && shown.detail == DemoExtensions.shownDetail)
+    m.stop()
+    #expect(!m.confirmed, "left: nothing is confirmed")
+    await m.load()
+    #expect(m.confirmed, "a look asked after coming back")
+    let away = ConnectionsModel(backend: DemoUnreachable(), fast: 60, slow: 60, seed: m.list)
+    #expect(away.confirmed, "an answer just read")
+    await away.load()
+    #expect(!away.confirmed && away.offline, "a failed look")
+  }
+
   @Test func aWebSignInTakesOnlyItsCookieFromItsHost() throws {
     func cookie(_ name: String, _ domain: String, _ value: String = "v") throws -> HTTPCookie {
       try #require(HTTPCookie(properties: [.name: name, .domain: domain, .path: "/", .value: value]))
