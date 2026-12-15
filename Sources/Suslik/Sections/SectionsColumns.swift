@@ -133,7 +133,7 @@ struct SectionListRow: View {
 
   /// A "·"-separated line of short parts wraps only after a "·": each part's own spaces no-break, so a count stays with
   /// its label ("Нужен ваш ответ: 2") and no line starts with a "·". A line of one part (a sentence) wraps as it is.
-  static func wrapsBetweenParts(_ line: String) -> String {
+  nonisolated static func wrapsBetweenParts(_ line: String) -> String {
     let parts = line.components(separatedBy: " · ")
     guard parts.count > 1 else { return line }
     return parts.map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: "\u{00A0}· ")
