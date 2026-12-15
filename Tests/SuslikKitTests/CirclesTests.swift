@@ -126,7 +126,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(held.readyCode == "suspended" && !held.ready)
   }
 
-  /// The askers chain's fold, step by step, is the one every reader has (frontdesk/vectors/askers-fold.json).
+  /// The askers chain's fold, step by step, is the one every reader has (frontdesk/vectors/askers-fold.json), the invite
+  /// token aside: a reader that opens no link keeps none.
   @Test func theAskersFoldIsEveryReadersFold() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let v = try Value.parse(json: Data(contentsOf: root.appendingPathComponent("Tests/CirclesCoreTests/Vectors/askers-fold.json")))
@@ -145,7 +146,15 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
         have[id] = ["person": a.person.map(Value.text) ?? .null, "revoked": .bool(a.revoked), "suspended": .bool(a.suspended),
                     "creds": .object(a.creds.mapValues { .text(name[$0]!) })]
       }
-      #expect(Value.object(have) == step["askers"], "step \(i) (\(step["op"]?.string ?? "")): \(step["what"]?.string ?? "")")
+      // this app opens no invite link, so it keeps no token: said here, not skipped (the vector's own rule); every
+      // asker still carries one, null for a peer
+      var want = try #require(step["askers"]?.object)
+      for (id, a) in want {
+        var o = try #require(a.object)
+        #expect(o.removeValue(forKey: "token_sha256") != nil, "step \(i): \(id) has no token_sha256")
+        want[id] = .object(o)
+      }
+      #expect(Value.object(have) == .object(want), "step \(i) (\(step["op"]?.string ?? "")): \(step["what"]?.string ?? "")")
     }
   }
 
