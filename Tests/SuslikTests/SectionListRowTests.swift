@@ -18,9 +18,9 @@ import Testing
     #expect(SectionListRow.wrapsBetweenParts("Группы людей и то, о чём каждая может спрашивать.") == "Группы людей и то, о чём каждая может спрашивать.")
   }
 
-  /// As drawn: the row's line is as tall as the same line with no limit, at the list column's widths and narrower, so no
-  /// part of it ends in an ellipsis.
-  @MainActor @Test(arguments: [160.0, 220.0, 300.0]) func aRowLineIsNeverCut(width: Double) {
+  /// As drawn: the row's line is as tall as the same line with no limit, at the list column's widths and down to one part a
+  /// line (120), so no part of it ends in an ellipsis.
+  @MainActor @Test(arguments: [120.0, 160.0, 220.0, 300.0]) func aRowLineIsNeverCut(width: Double) {
     let line = "6 вопросов ждут вас · Нужен ваш ответ: 2 · Проверить: 1 · Задержано: 2"
     func height(_ v: some View) -> CGFloat {
       let host = NSHostingView(rootView: v.frame(width: width, alignment: .leading))
