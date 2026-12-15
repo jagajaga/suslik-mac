@@ -963,7 +963,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       #expect(!src.contains(".menuIndicator(.hidden)"), "\(file) builds its own action menu: use MoreMenu")
     }
     let asks = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    #expect(asks.contains("MoreMenu(model.word(\"more\")) {"), "the card's actions in it")
+    #expect(asks.contains("MoreMenu(model.word(\"more\"), fillsRow: true) {"), "the card's actions in it, as tall as its row")
   }
 
   /// desk-core refuses an invite that would give a person a second link asker (422 person_has_asker): its own words
