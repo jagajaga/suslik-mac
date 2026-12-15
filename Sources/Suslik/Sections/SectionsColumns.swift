@@ -128,21 +128,96 @@ struct SectionListRow: View {
     .padding(.vertical, 2)
   }
 
-  /// The row's line, up to `summaryLines` lines: a count is never cut (the Russian Asks line, "6 вопросов ждут вас ·
-  /// Нужен ваш ответ: 2 · Проверить: 1 · Задержано: 2", ended "Заде…" in two lines at 1180, 15 Dec 2026).
-  static func summaryText(_ summary: String) -> some View {
-    Text(wrapsBetweenParts(summary)).font(.caption).foregroundStyle(.secondary).lineLimit(summaryLines)
-      .fixedSize(horizontal: false, vertical: true)
+  /// The row's line. A "·"-separated line of short parts ("6 waiting for you · 2 need your own answer · 1 to review")
+  /// wraps only between its parts, and drops the "·" where it wraps: a count stays with its label and each line starts
+  /// and ends with a part ("Нужен ваш ответ: 1 ·" ended a line, and before that "Заде…" ended the row, 15 Dec 2026).
+  /// A line of one part (a sentence) wraps as text does.
+  @ViewBuilder static func summaryText(_ summary: String) -> some View {
+    let parts = summary.components(separatedBy: " · ")
+    Group {
+      if parts.count > 1 { PartsLine(parts: parts) } else { Text(summary).lineLimit(3).fixedSize(horizontal: false, vertical: true) }
+    }
+    .font(.caption).foregroundStyle(.secondary)
   }
-  /// One line for each part of the longest line a row has (the Asks row: waiting, your own answer, to review, held).
-  static let summaryLines = 4
+}
 
-  /// A "·"-separated line of short parts wraps only after a "·": each part's own spaces no-break, so a count stays with
-  /// its label ("Нужен ваш ответ: 2") and no line starts with a "·". A line of one part (a sentence) wraps as it is.
-  nonisolated static func wrapsBetweenParts(_ line: String) -> String {
-    let parts = line.components(separatedBy: " · ")
-    guard parts.count > 1 else { return line }
-    return parts.map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: "\u{00A0}· ")
+/// Short parts on lines, a "·" between two parts on one line and none where a line breaks: a part that does not fit
+/// beside the last one starts the next line, whole. For layout tests, [probe] names each part's frame ("<probe> part
+/// <i>") and each "·"'s ("<probe> dot <i>", before part i; none or empty where the line breaks), in `layoutProbe`.
+struct PartsLine: View {
+  let parts: [String]
+  var probe: String? = nil
+
+  var body: some View {
+    PartsFlow {
+      ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+        if i > 0 { Dot().clipped().layoutProbe(probe.map { "\($0) dot \(i)" }) }
+        Text(part).fixedSize(horizontal: false, vertical: true).layoutProbe(probe.map { "\($0) part \(i)" })
+      }
+    }
+  }
+
+  /// The "·" between two parts: its own size where there is room for it, nothing (and, clipped, nothing drawn) where
+  /// it is offered none, at a line's break.
+  private struct Dot: View {
+    var body: some View { Squeezed { Text("·") } }
+  }
+  private struct Squeezed: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+      proposal.width == 0 ? .zero : subviews.first?.sizeThatFits(.unspecified) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+      subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+  }
+}
+
+/// PartsLine's layout: its subviews are part 0, then "·" and part for each next part.
+struct PartsFlow: Layout {
+  /// A space's width in the caption font, around each "·".
+  var gap: CGFloat = 3
+
+  struct Placed { var index: Int; var x: CGFloat; var size: CGSize }
+  struct Line { var items: [Placed] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let lines = arrange(width: proposal.width ?? .infinity, subviews).lines
+    return CGSize(width: lines.map(\.width).max() ?? 0, height: lines.reduce(0) { $0 + $1.height })
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let (lines, dropped) = arrange(width: bounds.width, subviews)
+    var y = bounds.minY
+    for line in lines {
+      for p in line.items { subviews[p.index].place(at: CGPoint(x: bounds.minX + p.x, y: y), proposal: ProposedViewSize(p.size)) }
+      y += line.height
+    }
+    // a "·" where its line breaks: offered no room, so it takes none and draws nothing
+    for i in dropped { subviews[i].place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: .zero) }
+  }
+
+  /// The lines, and the "·"s dropped where a line breaks.
+  func arrange(width: CGFloat, _ subviews: Subviews) -> (lines: [Line], dropped: [Int]) {
+    var lines: [Line] = [], cur = Line(), dropped: [Int] = []
+    for i in stride(from: 0, to: subviews.count, by: 2) {
+      let ideal = subviews[i].sizeThatFits(.unspecified)
+      // a part wider than a whole line wraps inside it
+      let part = width.isFinite && ideal.width > width ? subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+      if i == 0 { cur.items = [Placed(index: 0, x: 0, size: part)]; cur.width = part.width; cur.height = part.height; continue }
+      let dot = subviews[i - 1].sizeThatFits(.unspecified)
+      if cur.width + gap + dot.width + gap + part.width > width {
+        dropped.append(i - 1)
+        lines.append(cur); cur = Line()
+        cur.items = [Placed(index: i, x: 0, size: part)]; cur.width = part.width; cur.height = part.height
+      } else {
+        cur.items.append(Placed(index: i - 1, x: cur.width + gap, size: dot))
+        cur.items.append(Placed(index: i, x: cur.width + gap + dot.width + gap, size: part))
+        cur.width += gap + dot.width + gap + part.width
+        cur.height = max(cur.height, part.height, dot.height)
+      }
+    }
+    if !cur.items.isEmpty { lines.append(cur) }
+    return (lines, dropped)
   }
 }
 
