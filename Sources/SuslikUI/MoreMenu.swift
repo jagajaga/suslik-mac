@@ -7,11 +7,14 @@ import SwiftUI
 public struct MoreMenu<Items: View>: View {
   let label: String
   let header: String?
+  /// In a row of buttons (a card's Send, Edit, Deny, ⋯): as tall as the row, so its bezel is theirs to the pixel.
+  let fillsRow: Bool
   let items: Items
 
-  public init(_ label: String, header: String? = nil, @ViewBuilder items: () -> Items) {
+  public init(_ label: String, header: String? = nil, fillsRow: Bool = false, @ViewBuilder items: () -> Items) {
     self.label = label
     self.header = header
+    self.fillsRow = fillsRow
     self.items = items()
   }
 
@@ -20,11 +23,11 @@ public struct MoreMenu<Items: View>: View {
       if let header { Section(header) { items } } else { items }
     } label: {
       // the symbol set in text, so the button is as tall as the text buttons beside it (Send, Edit, Deny)
-      Text(Image(systemName: "ellipsis")).accessibilityLabel(label)
+      Text(Image(systemName: "ellipsis")).accessibilityLabel(label).frame(maxHeight: fillsRow ? .infinity : nil)
     }
     .menuStyle(.button)
     .buttonStyle(.bordered)
     .menuIndicator(.hidden)
-    .fixedSize()
+    .fixedSize(horizontal: true, vertical: !fillsRow)
   }
 }

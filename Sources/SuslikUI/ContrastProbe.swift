@@ -4,7 +4,21 @@ private struct ContrastProbeFrame: ViewModifier {
   public let name: String?
   @Environment(\.contrastProbe) private var probe
 
-  public func body(content: Content) -> some View {
+  public func body(content: Content) -> some View { content.modifier(ProbeFrame(name: name, probe: probe)) }
+}
+
+private struct LayoutProbeFrame: ViewModifier {
+  let name: String?
+  @Environment(\.layoutProbe) private var probe
+
+  func body(content: Content) -> some View { content.modifier(ProbeFrame(name: name, probe: probe)) }
+}
+
+private struct ProbeFrame: ViewModifier {
+  let name: String?
+  let probe: ContrastProbe?
+
+  func body(content: Content) -> some View {
     if let probe, let name {
       content.background(GeometryReader { g in
         Color.clear.onAppear { probe.frames[name] = g.frame(in: .global) }
@@ -37,10 +51,15 @@ private struct ContrastProbeFrame: ViewModifier {
 
 extension EnvironmentValues {
   @Entry public var contrastProbe: ContrastProbe?
+  /// Where pieces that are not words to measure were laid out (a card's buttons, a "·" between parts), for layout
+  /// tests: frames as `contrastProbe`'s, kept out of TextContrast.
+  @Entry public var layoutProbe: ContrastProbe?
 }
 
 extension View {
   /// Records this piece's frame for TextContrast when a capture asks (ContrastProbe); nothing otherwise.
   public func contrastProbe(_ name: String?) -> some View { modifier(ContrastProbeFrame(name: name)) }
+  /// Records this piece's frame for a layout test (`layoutProbe` in the environment); nothing otherwise.
+  public func layoutProbe(_ name: String?) -> some View { modifier(LayoutProbeFrame(name: name)) }
 }
 

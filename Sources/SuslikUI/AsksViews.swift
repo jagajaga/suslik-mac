@@ -414,28 +414,27 @@ struct AskCardView: View {
   @ViewBuilder private var actions: some View {
     let decided = card.decided != nil || model.decidedHere.contains(card.ask)
     let can = model.canApprove && card.verified && !decided && card.state != "sent"
-    // the buttons wrap where they don't fit (a Russian row is wider than a small phone), never widening the card
-    HStack(alignment: .top, spacing: 8) {
-      FlowRow {
-        if can, card.hasAllDrafts {
-          Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane") }
-            .buttonStyle(.borderedProminent)
-        }
-        if can, card.hasAllDrafts, model.rememberLine(card) != nil {
-          Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark") }
-            .buttonStyle(.bordered)
-        }
-        if can {
-          Button { open(.edit(card, sentence: false)) } label: { ContourButtonLabel(text: model.word("edit"), symbol: "square.and.pencil") }
-            .buttonStyle(.bordered)
-        }
-        if !decided {
-          Button(role: .destructive) { confirmDeny = true } label: { ContourButtonLabel(text: model.word("deny"), symbol: "xmark") }
-            .buttonStyle(.bordered)
-        }
+    // the buttons wrap where they don't fit (a Russian row is wider than a small phone), never widening the card, and
+    // read in one order on every line: Send, Remember, Edit, Deny, then ⋯ (never ⋯ before a button that wrapped).
+    // Each fills its line's height, so the ⋯ menu's bezel is the buttons' to the pixel.
+    FlowRow {
+      if can, card.hasAllDrafts {
+        Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane").frame(maxHeight: .infinity) }
+          .buttonStyle(.borderedProminent).layoutProbe("\(card.ask) send")
       }
-      Spacer(minLength: 0)
-      MoreMenu(model.word("more")) {
+      if can, card.hasAllDrafts, model.rememberLine(card) != nil {
+        Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark").frame(maxHeight: .infinity) }
+          .buttonStyle(.bordered).layoutProbe("\(card.ask) remember")
+      }
+      if can {
+        Button { open(.edit(card, sentence: false)) } label: { ContourButtonLabel(text: model.word("edit"), symbol: "square.and.pencil").frame(maxHeight: .infinity) }
+          .buttonStyle(.bordered).layoutProbe("\(card.ask) edit")
+      }
+      if !decided {
+        Button(role: .destructive) { confirmDeny = true } label: { ContourButtonLabel(text: model.word("deny"), symbol: "xmark").frame(maxHeight: .infinity) }
+          .buttonStyle(.bordered).layoutProbe("\(card.ask) deny")
+      }
+      MoreMenu(model.word("more"), fillsRow: true) {
         if can, card.hasAllDrafts { Button(model.word("adjust")) { open(.adjust(card)) } }
         if can, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
         if can, card.partial != nil { Button(model.word("sendPartsICan")) { Task { await model.send(card, partial: true) } } }
@@ -448,6 +447,7 @@ struct AskCardView: View {
         if model.canSign("asker.suspend"), card.readyCode == "suspended" { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
         Button(model.word("later")) {}
       }
+      .layoutProbe("\(card.ask) more")
     }
   }
 }
