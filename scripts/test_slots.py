@@ -6,14 +6,17 @@
 taps and its release build through notarization, pull requests queued 30-40 minutes, and load reached 140. What
 must hold: no more holders than slots; main before pull requests before their release builds; a job that already
 holds a whole-job slot (the job hook's) never waits for a second (two such jobs would wait for each other forever);
-a simulator is erased after each job before the next gets it; the job hook gives the step-slotted jobs none.
+a simulator is reset after each job before the next gets it (a light reset after a job that passed, a full one,
+booted holding a compile slot, otherwise); the job hook gives the step-slotted jobs none.
 
 Every test has its own runners' folder (SUSLIK_RUNNERS) and a fake xcrun; nothing is timed but by its outcome (a
 waiter is checked once its ticket is in the queue, not after a sleep). Runs on Linux too (flock, ps).
   python3 scripts/test_slots.py
 """
 import importlib.util
+import json
 import os
+import plistlib
 import pathlib
 import stat
 import subprocess
@@ -26,6 +29,90 @@ HERE = pathlib.Path(__file__).resolve().parent
 SLOT = HERE / "runner" / "slot.py"
 HOOK = HERE / "runner" / "job-hook.sh"
 
+# A fake xcrun simctl with devices that persist between calls (sims.json beside it), each with a data folder under
+# devices/ (what slot.py reads for apps and photos), and a fake xcodebuild. Every call is logged; a boot is logged
+# with whether the compile slot (heavy/slot.1) was held at that moment.
+FAKE_XCRUN = r'''#!PYTHON
+import fcntl, json, os, pathlib, plistlib, shutil, sys
+t = pathlib.Path(__file__).resolve().parent.parent
+lock = open(t / "sims.lock", "a")
+fcntl.flock(lock, fcntl.LOCK_EX)
+state = t / "sims.json"
+s = json.loads(state.read_text()) if state.exists() else {"n": 0, "devices": {}}
+a = sys.argv[1:]
+line = " ".join(a)
+def data(u):
+    return t / "devices" / u / "data"
+def new(name, src=None):
+    s["n"] += 1
+    u = f"U{s['n']}"
+    s["devices"][u] = {"name": name, "state": "Shutdown", "ui": {"appearance": "light", "content_size": "large",
+                                                                 "increase_contrast": "disabled"}}
+    if src:
+        shutil.copytree(data(src), data(u))
+        s["devices"][u]["ui"] = dict(s["devices"][src]["ui"])
+    else:
+        (data(u) / "Media" / "DCIM" / "100APPLE").mkdir(parents=True)
+        for k in range(2):
+            (data(u) / "Media" / "DCIM" / "100APPLE" / f"IMG_{k}.JPG").write_text("x")
+    print(u)
+    return u
+if a[:1] == ["simctl"]:
+    c, r = a[1], a[2:]
+    if c == "boot":
+        fd = os.open(t / "runners" / "heavy" / "slot.1", os.O_RDWR | os.O_CREAT)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            line += " (compile slot free)"
+        except BlockingIOError:
+            line += " (compile slot held)"
+        os.close(fd)
+    with open(t / "xcrun.log", "a") as f:
+        f.write(line + "\n")
+    if c == "list" and r[0] == "runtimes":
+        build = (t / "runtime-build").read_text().strip() if (t / "runtime-build").exists() else "B1"
+        print(json.dumps({"runtimes": [{"platform": "iOS", "isAvailable": True, "identifier": "rt", "buildversion": build}]}))
+    elif c == "list":
+        print(json.dumps({"devices": {"rt": [{"name": d["name"], "udid": u, "isAvailable": True, "state": d["state"]}
+                                             for u, d in s["devices"].items()]}}))
+    elif c == "create":
+        new(r[0])
+    elif c == "clone":
+        new(r[1], r[0])
+    elif c == "delete":
+        s["devices"].pop(r[0], None)
+        shutil.rmtree(t / "devices" / r[0], ignore_errors=True)
+    elif c == "boot" and r[0] in s["devices"]:
+        s["devices"][r[0]]["state"] = "Booted"
+    elif c == "shutdown" and r[0] in s["devices"]:
+        s["devices"][r[0]]["state"] = "Shutdown"
+    elif c == "uninstall":
+        apps = data(r[0]) / "Containers" / "Bundle" / "Application"
+        for p in apps.glob("*/*.app/Info.plist") if apps.is_dir() else []:
+            if plistlib.loads(p.read_bytes()).get("CFBundleIdentifier") == r[1]:
+                shutil.rmtree(p.parent.parent)
+    elif c == "ui" and r[0] in s["devices"]:
+        if len(r) == 3:
+            s["devices"][r[0]]["ui"][r[1]] = r[2]
+        else:
+            print(s["devices"][r[0]]["ui"].get(r[1], "unknown"))
+    elif c == "spawn" and r[1:4] == ["defaults", "read", "-g"]:
+        f = data(r[0]) / f"{r[4]}.txt"
+        print(f.read_text() if f.exists() else {"AppleLocale": "en_US", "AppleLanguages": '(\n    "en-US"\n)'}[r[4]])
+    (t / "sims.json.new").write_text(json.dumps(s))
+    os.replace(t / "sims.json.new", state)      # whole, for a test reading it meanwhile
+elif a[:1] == ["xcodebuild"] or pathlib.Path(sys.argv[0]).name == "xcodebuild":
+    v = (t / "xcode").read_text().strip() if (t / "xcode").exists() else "27.2"
+    print(f"Xcode {v}\nBuild version X{v}")
+'''
+
+
+def slot_module():
+    spec = importlib.util.spec_from_file_location("slot", SLOT)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
 
 class Slots(unittest.TestCase):
     def setUp(self):
@@ -36,16 +123,8 @@ class Slots(unittest.TestCase):
         self.bin = t / "bin"
         self.bin.mkdir()
         self.calls = t / "xcrun.log"
-        # A fake xcrun: one iPhone runtime, one device once created, every call logged.
-        self.tool("xcrun", f"""#!/bin/sh
-echo "$*" >> {self.calls}
-case "$*" in
-  "simctl list runtimes -j") echo '{{"runtimes": [{{"platform": "iOS", "isAvailable": true, "identifier": "rt"}}]}}' ;;
-  "simctl list devices -j") if [ -f {t}/made ]; then echo '{{"devices": {{"rt": [{{"name": "suslik-ci-sim-1", "udid": "U1", "isAvailable": true, "state": "Booted"}}]}}}}'; else echo '{{"devices": {{}}}}'; fi ;;
-  simctl\\ create*) touch {t}/made; echo U1 ;;
-esac
-exit 0
-""")
+        self.tool("xcrun", FAKE_XCRUN.replace("PYTHON", sys.executable))
+        self.tool("xcodebuild", FAKE_XCRUN.replace("PYTHON", sys.executable))
         for tool in ("lsof", "pgrep"):                     # nothing for the job hook's cleanup to find or stop
             self.tool(tool, "#!/bin/sh\nexit 1\n")
         self.procs = []
@@ -55,6 +134,8 @@ exit 0
             if p.poll() is None:
                 p.kill()
                 p.wait()
+        if (self.base / "heavy-sim" / "slot.1").exists():
+            self.free_sim()      # a reset a job's end started (it runs on, detached, holding the slot)
         self.tmp.cleanup()
 
     def tool(self, name, text):
@@ -65,7 +146,8 @@ exit 0
     def env(self, runner="suslik-pr-1", **extra):
         e = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "SUSLIK_", "RUNNER_"))}
         e.update(SUSLIK_RUNNERS=str(self.base), RUNNER_NAME=runner, PATH=f"{self.bin}:{os.environ['PATH']}",
-                 SUSLIK_HEAVY_SLOTS="1", SUSLIK_SIM_SLOTS="1")
+                 SUSLIK_HEAVY_SLOTS="1", SUSLIK_SIM_SLOTS="1", SUSLIK_SIM_SETTLE_SEC="0", SUSLIK_SIM_NIGHT="0-0",
+                 SUSLIK_SIM_DEVICES=str(pathlib.Path(self.tmp.name) / "devices"))
         e.update(extra)
         return e
 
@@ -112,6 +194,18 @@ exit 0
         self.assertIsNone(b.poll(), "a second holder while the only slot was held")
         self.done(self.start("give", "cpu", job=a))
         self.assertIn("cpu slot 1 of 1", self.done(b)[1])
+
+    def test_a_wait_with_a_limit_fails_as_no_slot_and_leaves_the_queue(self):
+        a = self.job()
+        self.done(self.start("take", "cpu", job=a))
+        b = self.start("take", "cpu", "--within", "0.05", runner="suslik-pr-2", job=self.job())
+        try:
+            _, err = b.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.fail("--within did not end the wait")
+        self.assertEqual(b.returncode, 1, err)
+        self.assertIn("no cpu slot within", err)
+        self.assertEqual(list((self.base / "heavy" / "queue").iterdir()), [], "its ticket stayed in the queue")
 
     def test_a_job_that_ends_frees_its_slot(self):
         a = self.job()
@@ -161,37 +255,277 @@ exit 0
             cores = int(subprocess.run(["sysctl", "-n", "hw.ncpu"], capture_output=True, text=True).stdout)
         self.assertEqual(out.strip(), f"SUSLIK_BUILD_JOBS={max(1, cores // 2)}")
 
-    def test_the_simulator_is_erased_after_a_job_before_the_next_gets_it(self):
-        a = self.job()
-        out, _ = self.done(self.start("take", "sim", job=a))
-        self.assertEqual(out.strip(), "SUSLIK_SIM_UDID=U1")
-        self.calls.write_text("")
-        self.done(self.start("give", "sim", job=a))
-        # Erased and booted again right after the job, not when the next one comes (that would be on its clock).
-        end = time.monotonic() + 60
-        while "bootstatus" not in self.calls.read_text() and time.monotonic() < end:
+    # The simulator slot's resets (2026-12-14: an erase and boot after each job cost 940 CPU-seconds over 7 minutes of
+    # every core, beside the builds; a light reset costs 22, a clone of the golden simulator 543, now booted holding a
+    # compile slot).
+    def device(self, name="suslik-ci-sim-1"):
+        sims = json.loads((pathlib.Path(self.tmp.name) / "sims.json").read_text())["devices"]
+        return next((u for u, d in sims.items() if d["name"] == name), "")
+
+    def data(self, udid):
+        return pathlib.Path(self.tmp.name) / "devices" / udid / "data"
+
+    def install(self, udid, bundle):
+        app = self.data(udid) / "Containers" / "Bundle" / "Application" / bundle / "Suslik.app"
+        app.mkdir(parents=True)
+        (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))
+
+    def resets(self, n, within=240):
+        """The first n lines of sim.1.resets, once there are n (a reset runs on after `give`, holding the slot). A reset
+        is some 30 calls of the fake simctl, each a Python start: on a loaded CI box that took over a minute."""
+        log = self.base / "heavy-sim" / "sim.1.resets"
+        end = time.monotonic() + within
+        while time.monotonic() < end:
+            lines = log.read_text().splitlines() if log.exists() else []
+            if len(lines) >= n:
+                return lines[:n]
             time.sleep(0.05)
-        self.assertIn("simctl erase", self.calls.read_text(), "the simulator was not erased after the job")
-        b = self.done(self.start("take", "sim", runner="suslik-pr-2", job=self.job()))
-        self.assertEqual(b[0].strip(), "SUSLIK_SIM_UDID=U1")
-        calls = [c.split()[:2] for c in self.calls.read_text().splitlines() if c.startswith("simctl ") and "list" not in c]
-        self.assertEqual(calls[:4], [["simctl", "shutdown"], ["simctl", "erase"], ["simctl", "boot"], ["simctl", "bootstatus"]],
-                         "the next job got the simulator before it was erased and booted")
+        self.fail(f"{n} resets never logged: {log.read_text() if log.exists() else '(none)'}")
+
+    def free_sim(self, within=240):
+        """Waits until the simulator slot is free (its reset has ended, not only logged)."""
+        import fcntl
+        end = time.monotonic() + within
+        while time.monotonic() < end:
+            with open(self.base / "heavy-sim" / "slot.1", "a") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return
+                except BlockingIOError:
+                    pass
+            time.sleep(0.05)
+        self.fail("the simulator slot was never given back")
+
+    def logged(self):
+        log = self.base / "heavy-sim" / "sim.1.resets"
+        return len(log.read_text().splitlines()) if log.exists() else 0
+
+    def job_with_sim(self, outcome="success", runner="suslik-pr-1"):
+        """A job that takes the simulator slot and gives it back with its outcome: (its udid, the calls since)."""
+        a = self.job()
+        out, _ = self.done(self.start("take", "sim", runner=runner, job=a))
+        udid = out.strip().split("=", 1)[1]
+        self.calls.write_text("")
+        give = ("give", "sim") + (("--outcome", outcome) if outcome else ())
+        if outcome is None:      # the job ends without giving the slot back
+            a.kill()
+            a.wait()
+        else:
+            self.done(self.start(*give, runner=runner, job=a))
+        return udid
+
+    def test_a_job_that_passed_gets_the_light_reset_back_to_the_golden_simulator(self):
+        udid = self.job_with_sim()
+        self.assertEqual(len(self.resets(2)), 2)      # the first take: a full one (none yet); then this job's
+        first, light = self.resets(2)
+        self.assertRegex(first, r" full .*there is none yet")
+        self.assertRegex(light, r" light .* booted$")
+        # The next job: the same simulator, with what this one installed gone and the rest reset in place.
+        self.install(udid, "me.jagajaga.suslik.ios")
+        self.install(udid, "me.jagajaga.suslik.ios.uitests.xctrunner")
+        self.calls.write_text("")
+        self.assertEqual(self.job_with_sim(), udid)
+        self.assertRegex(self.resets(3)[2], r" light ")
+        changes = [c for c in self.calls.read_text().splitlines()
+                   if c.split()[1] not in ("list",) and not (c.split()[1] == "ui" and len(c.split()) == 4)
+                   and "defaults read" not in c]
+        self.assertEqual(changes, [
+            f"simctl uninstall {udid} me.jagajaga.suslik.ios",
+            f"simctl uninstall {udid} me.jagajaga.suslik.ios.uitests.xctrunner",
+            f"simctl privacy {udid} reset all",
+            f"simctl keychain {udid} reset",
+            f"simctl pbcopy {udid}",
+            f"simctl status_bar {udid} clear",
+            f"simctl ui {udid} appearance light",
+            f"simctl ui {udid} content_size large",
+            f"simctl ui {udid} increase_contrast disabled",
+        ], "the light reset's list changed")
+        self.assertEqual(list((self.data(udid) / "Containers" / "Bundle" / "Application").iterdir()), [])
+        # It runs as a copy of slot.py outside every runner's folder: the watchdog's leftovers never stop it.
+        copy = self.base / "heavy-sim" / "slot-reset.py"
+        self.free_sim()
+        self.assertIn(f", by {copy}\n", (self.base / "heavy-sim" / "sim.1.reset.log").read_text())
+        inside = f"{self.base}/suslik-pr-1/_work/suslik-mac/suslik-mac/scripts/runner/slot.py"
+        for script, stopped in ((copy, []), (inside, [("suslik-pr-1", 4242)])):
+            procs = {4242: (1, os.getuid(), 999, "Python", f"python3 {script} _reset 1 5 success")}
+            self.assertEqual(slot_module().leftovers(procs, {4242: "/"}, os.getuid(), set(), str(self.base), set(),
+                                                     {"suslik-pr-1": 0.0}, 10_000.0, 120, set()), stopped, script)
+
+    def test_what_the_light_reset_cannot_put_back_gets_a_full_reset(self):
+        udid = self.job_with_sim()
+        self.resets(2)
+        for what, change in (("photos", lambda u: (self.data(u) / "Media" / "DCIM" / "100APPLE" / "IMG_9.JPG").write_text("x")),
+                             ("locale", lambda u: (self.data(u) / "AppleLocale.txt").write_text("de_DE")),
+                             ("appearance", None)):
+            a = self.job()
+            udid = self.done(self.start("take", "sim", job=a))[0].strip().split("=", 1)[1]
+            if change:
+                change(udid)
+            else:      # one the light reset sets back: no full reset for it
+                subprocess.run(["xcrun", "simctl", "ui", udid, "appearance", "dark"], env=self.env(), check=True)
+            n = self.logged()
+            self.calls.write_text("")
+            self.done(self.start("give", "sim", "--outcome", "success", job=a))
+            last = self.resets(n + 1)[-1]
+            if change:
+                self.assertRegex(last, rf" full .*the light reset left {what}", what)
+                self.assertIn(f"simctl delete {udid}", self.calls.read_text(), what)
+                self.assertNotEqual(self.device(), udid, what)
+            else:
+                self.assertRegex(last, r" light ", what)
+                self.assertEqual(self.device(), udid, what)
+
+    def test_a_full_reset_after_a_failed_or_silent_job_every_20_jobs_and_nightly(self):
+        self.job_with_sim()
+        self.resets(2)
+        for k, outcome in enumerate(("failure", "cancelled", None), start=3):
+            before = self.device()
+            self.job_with_sim(outcome)
+            line = self.resets(k)[-1]
+            self.assertRegex(line, r" full .*the job did not pass", outcome)
+            self.assertIn(f"simctl clone", self.calls.read_text(), outcome)
+            self.assertNotEqual(self.device(), before, f"{outcome}: the same simulator after a full reset")
+        # The rule itself: every 20th job, nightly, none for 30 hours, or every job with sim-reset "full".
+        m, now = slot_module(), 1_000_000.0
+        fresh = {"light": 0, "last_full": now}
+        self.assertEqual(m.full_reason(fresh, "success", "light", now), "")
+        self.assertEqual(m.full_reason({"light": 18, "last_full": now}, "success", "light", now), "")
+        self.assertIn("every 20 jobs", m.full_reason({"light": 19, "last_full": now}, "success", "light", now))
+        self.assertIn("nightly", m.full_reason(fresh, "nightly", "light", now))
+        self.assertIn("30 hours", m.full_reason({"light": 0, "last_full": now - 31 * 3600}, "success", "light", now))
+        self.assertIn("every job", m.full_reason(fresh, "success", "full", now))
+        self.assertIn("did not pass", m.full_reason(fresh, "", "light", now))
+        # The watchdog's nightly one: a free slot only, in the night's hours, and not twice a night.
+        self.free_sim()
+        state = self.base / "heavy-sim" / "sim.1.state"
+        state.write_text(json.dumps({"light": 0, "last_full": 0}))
+        n = len(self.resets(5))
+        self.done(self.start("idle-sims", SUSLIK_SIM_NIGHT="0-0"))
+        self.done(self.start("idle-sims", SUSLIK_SIM_NIGHT="0-24"))
+        self.assertRegex(self.resets(n + 1)[-1], r" full .*nightly")
+        self.free_sim()
+        self.done(self.start("idle-sims", SUSLIK_SIM_NIGHT="0-24"))
+        self.free_sim()
+        self.assertEqual(self.logged(), n + 1, "a second nightly reset in the same night")
+
+    def test_a_simulator_boots_only_while_its_reset_holds_a_compile_slot(self):
+        self.job_with_sim()
+        self.resets(2)
+        builder = self.job()
+        self.done(self.start("take", "cpu", job=builder))      # a build holds the only compile slot
+        a = self.job()
+        self.done(self.start("take", "sim", job=a))
+        self.calls.write_text("")
+        self.done(self.start("give", "sim", "--outcome", "failure", job=a))
+        self.queued("heavy")      # the reset waits for the compile slot ...
+        time.sleep(1)
+        self.assertNotIn("boot", self.calls.read_text(), "it booted a simulator beside the build")
+        self.done(self.start("give", "cpu", job=builder))      # ... and boots once the build gives it back
+        self.assertRegex(self.resets(3)[-1], r" full ")
+        boots = [c for c in self.calls.read_text().splitlines() if c.startswith("simctl boot ")]
+        self.assertTrue(boots)
+        for c in boots:
+            self.assertTrue(c.endswith("(compile slot held)"), c)
+        # The slot's simulator shut down while idle boots on the next take inside a compile slot too.
+        subprocess.run(["xcrun", "simctl", "shutdown", self.device()], env=self.env(), check=True)
+        self.calls.write_text("")
+        c = self.job()
+        self.done(self.start("take", "sim", job=c))
+        boots = [c for c in self.calls.read_text().splitlines() if c.startswith("simctl boot ")]
+        self.assertEqual(len(boots), 1)
+        self.assertTrue(boots[0].endswith("(compile slot held)"), boots[0])
+        # Never stuck for good: after SUSLIK_SIM_CPU_WAIT_MIN without a compile slot it boots without one.
+        self.done(self.start("give", "sim", "--outcome", "success", job=c))
+        self.free_sim()
+        builder = self.job()
+        self.done(self.start("take", "cpu", job=builder))
+        a = self.job()
+        self.done(self.start("take", "sim", job=a, SUSLIK_SIM_CPU_WAIT_MIN="0.02"))
+        n = self.logged()
+        self.done(self.start("give", "sim", "--outcome", "failure", job=a))
+        self.assertRegex(self.resets(n + 1)[-1], r" full .* booted ")
+        self.free_sim()
+        self.assertIn("no cpu slot within", (self.base / "heavy-sim" / "sim.1.reset.log").read_text())
+
+    def test_the_golden_simulator_is_made_again_when_xcode_or_the_runtime_changes_never_cloned_stale(self):
+        self.job_with_sim()
+        self.resets(2)
+        golden = self.device("suslik-ci-golden")
+        self.assertTrue(golden)
+        self.job_with_sim("failure")
+        self.assertRegex(self.resets(3)[-1], r" full ")
+        self.assertEqual(self.device("suslik-ci-golden"), golden, "the golden simulator was made again for nothing")
+        for k, change in enumerate(("runtime-build", "xcode"), start=4):
+            self.free_sim()
+            (pathlib.Path(self.tmp.name) / change).write_text("NEW")
+            self.job_with_sim("success")      # its light reset sees the golden is out of date: a full one
+            self.assertRegex(self.resets(k)[-1], r" full .*golden simulator cannot be used", change)
+            calls = self.calls.read_text().splitlines()
+            made = next(n for n, c in enumerate(calls) if c.startswith("simctl create suslik-ci-golden"))
+            clone = next(n for n, c in enumerate(calls) if c.startswith("simctl clone"))
+            self.assertLess(made, clone, f"{change}: cloned before the golden simulator was made again")
+            self.assertIn(f"simctl delete {golden}", calls, change)
+            self.assertEqual(calls[clone].split()[2], self.device("suslik-ci-golden"), change)
+            golden = self.device("suslik-ci-golden")
+        m = slot_module()
+        ok = {"key": "K", "udid": "G"}
+        self.assertEqual(m.golden_stale(ok, "K", "G"), "")
+        self.assertIn("made with", m.golden_stale(ok, "K2", "G"))
+        self.assertTrue(m.golden_stale(ok, "K", "G2"))
+        self.assertTrue(m.golden_stale({}, "K", "G"))
+        self.assertTrue(m.golden_stale(ok, "K", ""))
 
     def test_the_watchdog_shuts_an_idle_simulator_down_and_creates_none(self):
         (self.base / "heavy-sim").mkdir()
         (self.base / "heavy-sim" / "slot.1").write_text("")
         self.done(self.start("idle-sims"))
         self.assertNotIn("simctl create", self.calls.read_text() if self.calls.exists() else "")
-        a = self.job()
-        self.done(self.start("take", "sim", job=a))
-        self.done(self.start("give", "sim", job=a))
-        end = time.monotonic() + 60
-        while "bootstatus" not in self.calls.read_text() and time.monotonic() < end:
-            time.sleep(0.05)
+        self.assertNotIn("simctl clone", self.calls.read_text() if self.calls.exists() else "")
+        self.job_with_sim()
+        self.resets(2)
+        self.free_sim()
         self.calls.write_text("")
         self.done(self.start("idle-sims", SUSLIK_SIM_IDLE_MIN="0"))
-        self.assertIn("simctl shutdown U1", self.calls.read_text())
+        self.assertIn(f"simctl shutdown {self.device()}", self.calls.read_text())
+
+    def test_tidy_deletes_old_runner_logs_and_a_gone_runners_build_directories_only(self):
+        old, new = time.time() - 15 * 86400, time.time() - 3600
+        def made(path, when, folder=False):
+            path = self.base / path
+            if folder:
+                path.mkdir(parents=True, exist_ok=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+            os.utime(path, (when, when))
+            return path
+        made("suslik-pr-1/_work", new, folder=True)
+        keep = [made("suslik-pr-1/_diag/Worker_new.log", new), made("suslik-pr-1/_diag/pages/old.log", old),
+                made("suslik-pr-1/_diag/notes.txt", old),
+                made("cache/suslik-pr-1/ee0c5633ac/obj", old), made("cache/releases/" + "a" * 40 + "-ee0c5633ac/x", old),
+                made("cache/passed/ee0c5633ac", old, folder=True), made("cache/gone-but-busy/ee0c5633ac/x", new),
+                made("cache/gone-odd/ee0c5633ac/x", old), made("cache/gone-odd/notes.txt", old)]
+        gone = [made("suslik-pr-1/_diag/Worker_old.log", old), made("suslik-pr-1/_diag/Runner_old.log", old),
+                made("cache/gone/ee0c5633ac/obj", old), made("cache/gone/ee0c5633ac-ios/obj", old)]
+        for d in ("cache/gone/ee0c5633ac", "cache/gone/ee0c5633ac-ios", "cache/gone", "cache/gone-odd",
+                  "cache/gone-odd/ee0c5633ac", "cache/suslik-pr-1", "cache/suslik-pr-1/ee0c5633ac", "cache/passed"):
+            os.utime(self.base / d, (old, old))
+        out, _ = self.done(self.start("tidy", SUSLIK_DISK_WARN_GB="0"))
+        for p in keep:
+            self.assertTrue(p.exists(), f"deleted {p.relative_to(self.base)}")
+        for p in gone:
+            self.assertFalse(p.exists(), f"kept {p.relative_to(self.base)}")
+        self.assertFalse((self.base / "cache" / "gone").exists())
+        self.assertIn("deleted 2 runner logs", out)
+        self.assertNotIn("WARNING", out)
+        # Under SUSLIK_DISK_WARN_GB free, it says so (once an hour, like the rest).
+        (self.base / "tidy.stamp").unlink()
+        out, _ = self.done(self.start("tidy", SUSLIK_DISK_WARN_GB="100000"))
+        self.assertRegex(out, r"WARNING: the runners' disk has [\d.]+ GB free, under 100000 GB")
+        # at most hourly
+        made("suslik-pr-1/_diag/Worker_old2.log", old)
+        self.done(self.start("tidy"))
+        self.assertTrue((self.base / "suslik-pr-1/_diag/Worker_old2.log").exists(), "it ran again within the hour")
 
     def test_run_holds_a_slot_while_its_command_runs(self):
         p = self.start("run", "cpu", "--", "sh", "-c", "echo ran with $SUSLIK_BUILD_JOBS jobs in $SUSLIK_SLOT")
