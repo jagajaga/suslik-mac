@@ -39,7 +39,8 @@ import SuslikUI
     await SectionListRowTests.until { asks.allSatisfy { probe.frames["\($0) more"] != nil } }
     try? await Task.sleep(for: .milliseconds(300))
     // as the window server composes the window (bezels are drawn there, not in the view's own drawing): only in a
-    // session with a screen (a test run over ssh gets no picture, and measures the laid-out frames alone)
+    // screen session (scripts/screen-session.sh); a run outside one (over ssh, CI's daemon) gets no picture and checks
+    // the laid-out frames alone, which do not show a bezel drawn 1 pt short inside its frame
     let picture = WindowPicture.of([window.windowNumber]).map { NSBitmapImageRep(cgImage: $0) }
     let scale = CGFloat(picture?.pixelsWide ?? 0) / width
     var checked = 0, measured = 0
@@ -76,6 +77,8 @@ import SuslikUI
     }
     #expect(checked >= 2, "\(lang) at \(Int(width)): cards with buttons laid out: \(checked) of \(asks.count)")
     if picture != nil { #expect(measured >= 2, "\(lang) at \(Int(width)): lines of buttons measured as drawn: \(measured)") }
+    // what a green run measured: the bezels only in a screen session (scripts/screen-session.sh), the frames everywhere
+    print("AsksCardActionsTests \(lang) at \(Int(width)): \(checked) cards, \(measured) lines of buttons measured as drawn")
   }
 
   /// The pixel rows a button's bezel covers in [frame] (points, from the top left): down the column 3 pt in from its
