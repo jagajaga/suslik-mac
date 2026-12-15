@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import Suslik
 
@@ -14,5 +16,20 @@ import Testing
       == ["6 вопросов ждут вас", "Нужен ваш ответ: 2", "Проверить: 1"])
     // a sentence of one part keeps its spaces, so it still wraps between its words
     #expect(SectionListRow.wrapsBetweenParts("Группы людей и то, о чём каждая может спрашивать.") == "Группы людей и то, о чём каждая может спрашивать.")
+  }
+
+  /// As drawn: the row's line is as tall as the same line with no limit, at the list column's widths and narrower, so no
+  /// part of it ends in an ellipsis.
+  @MainActor @Test(arguments: [160.0, 220.0, 300.0]) func aRowLineIsNeverCut(width: Double) {
+    let line = "6 вопросов ждут вас · Нужен ваш ответ: 2 · Проверить: 1 · Задержано: 2"
+    func height(_ v: some View) -> CGFloat {
+      let host = NSHostingView(rootView: v.frame(width: width, alignment: .leading))
+      host.layoutSubtreeIfNeeded()
+      return host.fittingSize.height
+    }
+    let drawn = height(SectionListRow.summaryText(line))
+    let whole = height(Text(SectionListRow.wrapsBetweenParts(line)).font(.caption).fixedSize(horizontal: false, vertical: true))
+    #expect(drawn == whole, "at \(width): \(drawn) drawn of \(whole)")
+    #expect(whole > height(Text("Задержано: 2").font(.caption)) * 1.5, "at \(width) the line should take more than one line")
   }
 }

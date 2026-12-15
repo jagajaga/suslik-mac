@@ -121,15 +121,21 @@ struct SectionListRow: View {
     Label {
       VStack(alignment: .leading, spacing: 1) {
         Text(title).lineLimit(1).contrastProbe(probe.map { "\($0) title" })
-        // two lines before an ellipsis: a count is never cut ("6 waiting for you · 2 need your own answer…")
-        Text(Self.wrapsBetweenParts(summary)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-          .fixedSize(horizontal: false, vertical: true)
-          .contrastProbe(probe.map { "\($0) summary" })
+        Self.summaryText(summary).contrastProbe(probe.map { "\($0) summary" })
       }
     } icon: { Image(systemName: icon) }
     .badge(count)
     .padding(.vertical, 2)
   }
+
+  /// The row's line, up to `summaryLines` lines: a count is never cut (the Russian Asks line, "6 вопросов ждут вас ·
+  /// Нужен ваш ответ: 2 · Проверить: 1 · Задержано: 2", ended "Заде…" in two lines at 1180, 15 Dec 2026).
+  static func summaryText(_ summary: String) -> some View {
+    Text(wrapsBetweenParts(summary)).font(.caption).foregroundStyle(.secondary).lineLimit(summaryLines)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+  /// One line for each part of the longest line a row has (the Asks row: waiting, your own answer, to review, held).
+  static let summaryLines = 4
 
   /// A "·"-separated line of short parts wraps only after a "·": each part's own spaces no-break, so a count stays with
   /// its label ("Нужен ваш ответ: 2") and no line starts with a "·". A line of one part (a sentence) wraps as it is.
