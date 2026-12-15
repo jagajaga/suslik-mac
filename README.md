@@ -203,16 +203,10 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 201 | 5 | 0 | 4 |
+| Mac | 206 | 0 | 0 | 4 |
 | iPhone | 170 | 24 | 0 | 16 |
 
-**Mac: 5 gaps**, each with its issue:
-
-- `circles.calendars` partial (jagajaga/suslik-mac#69)
-- `circles.edit` partial (jagajaga/suslik-mac#69)
-- `circles.settings` partial (jagajaga/suslik-mac#69)
-- `circles.stop_all` partial (jagajaga/suslik-mac#69)
-- `circles.trips` partial (jagajaga/suslik-mac#69)
+**Mac: no gaps.** Every feature another app has is here, or is app-specific.
 
 **iPhone: 24 gaps**, each with its issue:
 
