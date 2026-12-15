@@ -34,9 +34,13 @@ public struct SignedWrite: Codable, Equatable, Sendable, Identifiable {
 public enum SignedOutcome: Equatable, Sendable {
   case done(Data)
   case later
-  /// Stale, replayed heads, a changed card: sign again from what the server holds now (its words, its code).
+  /// Stale, replayed, a changed card: sign again from what the server holds now (its words, its code).
   case again(String, code: String?)
   case refused(String, code: String?)
+  /// Signed too far from desk-core's clock (422 `clock`): its words, and its time (ms), to sign once more from.
+  case clock(String, serverTime: Int64)
+  /// Signed against heads that are not the chains' current ones (409 `heads`): its words, and the heads it holds.
+  case heads(String, heads: [String: String])
 }
 
 @MainActor @Observable
@@ -116,11 +120,11 @@ public final class SignedQueue {
     if g.isNetwork || [401, 408, 429, 502, 503, 504].contains(g.status) { return .later }
     let body = g.body.flatMap { try? Value.parse(json: $0) }
     let code = body?["code"]?.string
-    // signed too far from the server's clock: the refusal carries the server's time (ms), which the model turns into
-    // how far this device's clock is off
-    if code == "clock", let t = body?["server_time"]?.int { return .refused(String(t), code: "clock") }
+    // signed too far from the server's clock: the refusal carries the server's time (ms), to sign once more from
+    if code == "clock", let t = body?["server_time"]?.int { return .clock(PlainReason.of(g), serverTime: t) }
     if code == "desk_down" || code == "idempotency_in_progress" { return .later }
-    if g.status == 409 && ["stale", "heads", "replay"].contains(code ?? "") { return .again(PlainReason.of(g), code: code) }
+    if g.status == 409 && code == "heads" { return .heads(PlainReason.of(g), heads: body?["heads"]?.object?.compactMapValues(\.string) ?? [:]) }
+    if g.status == 409 && ["stale", "replay"].contains(code ?? "") { return .again(PlainReason.of(g), code: code) }
     return .refused(PlainReason.of(g), code: code)
   }
 

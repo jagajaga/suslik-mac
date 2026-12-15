@@ -29,6 +29,9 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   /// The server refusing every write with [e] (nil: taking them again).
   func refuseWrites(_ e: GatewayError?) { refusal.withLock { $0 = e } }
   private let refusal = Mutex<GatewayError?>(nil)
+  /// The server refusing the next writes with [es], one each, in order, then taking them as before.
+  func refuseNext(_ es: [GatewayError]) { upcoming.withLock { $0 = es } }
+  private let upcoming = Mutex<[GatewayError]>([])
   /// A gateway that changes the asks answer on its way to the app.
   func tamper(_ f: (@Sendable (Data) -> Data)?) { state.withLock { $0.tamper = f } }
   func body(_ path: String) -> Value? { state.withLock { $0.body[path] }.flatMap { try? Value.parse(json: $0) } }
@@ -44,6 +47,7 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
       return (s.down, s.tamper)
     }
     if down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
+    if method != "GET", let e = upcoming.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { throw e }
     if method != "GET", let e = refusal.withLock({ $0 }) { throw e }
     let d = try await demo.sectionsData(method, path, query: query, body: body)
     return path == "api/v1/asks" ? tamper?(d) ?? d : d
@@ -206,23 +210,122 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     return declared.reduce(rest) { $0.replacingOccurrences(of: "{\($1)}", with: " ") }.contains(/[A-Za-z]{2,}/)
   }
 
-  /// desk-core refuses a change signed more than 10 minutes from its clock (422, code clock, with its time): the
-  /// notice says how far this device's clock is off, ahead or behind, in his language, not the server's English.
-  @Test func aChangeSignedOffTheServersClockSaysHowFarOff() async throws {
+  /// desk-core's 422 `clock` (signed too far from its clock), with its time and its words.
+  static func clockRefusal(_ serverTime: Int64, _ words: String = "This device's clock is wrong. Set its time automatically, then try again.") -> GatewayError {
+    GatewayError(status: 422, message: words, body: Data(#"{"error": "\#(words)", "code": "clock", "server_time": \#(serverTime)}"#.utf8))
+  }
+
+  /// desk-core's 409 `heads` (signed against heads that are not the chains' current ones), naming the heads it holds.
+  static func headsRefusal(_ heads: [String: String], _ words: String = "The chains moved on. Try again.") -> GatewayError {
+    GatewayError(status: 409, message: words, body: Value.object(["error": .text(words), "code": "heads", "heads": .object(heads.mapValues { .text($0) })]).jsonData)
+  }
+
+  static var realNow: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+  /// The phone the demo enrolled, to remove: an approver change, sent at once.
+  static func phone(_ m: CirclesModel) async throws -> String {
+    await m.loadSettings()
+    return try #require(m.ledger.state?.approvers.keys.first { m.ledger.approverName($0) == "Alex's iPhone" })
+  }
+
+  /// An approver change sent at once and refused with `clock` is signed once more from the server's time (its env.ts
+  /// is the server_time) and sent again under its own key; taken, no refusal shows.
+  @Test func anApproverChangeOffTheServersClockIsSignedOnceMoreFromItsTime() async throws {
     let server = CirclesServer()
     let m = await circlesModel(server)
-    let t: Int64 = 1_800_000_000_000
-    m.now = { t }
-    let refusal = #"{"error": "signed more than 10 minutes from the server's clock: check this device's time, then sign again", "code": "clock", "server_time": "#
-    server.refuseWrites(GatewayError(status: 422, message: "signed more than 10 minutes from the server's clock", body: Data((refusal + "\(t - 17 * 60_000)}").utf8)))
-    await m.setOwnerName("Alex", lang: "en")
-    #expect(m.notice?.text == m.local("clock.ahead", ["minutes": "17"]) && m.notice?.bad == true)
-    #expect(m.notice?.text.contains("17") == true && m.notice?.text.contains("server's clock:") == false)
-    #expect(m.clockLine(serverTime: t + 12 * 60_000 + 20_000) == m.local("clock.behind", ["minutes": "12"]))
-    #expect(m.clockLine(serverTime: t + 10_000) == m.local("clock.behind", ["minutes": "1"]), "never 0 minutes")
-    let ru = CirclesModel(backend: server, device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "ru"))
-    ru.now = { t }
-    #expect(ru.clockLine(serverTime: t - 30 * 60_000) == "Часы этого устройства спешат на 30 мин. Включите автоматическое время и подпишите ещё раз.")
+    let phone = try await Self.phone(m)
+    let serverTime = Self.realNow
+    m.now = { serverTime + 17 * 60_000 }
+    server.refuseNext([Self.clockRefusal(serverTime)])
+    await m.removeApprover(phone)
+    let sent = server.bodies("api/v1/approvers/\(phone)")
+    #expect(sent.map { $0["env"]?["ts"]?.int } == [serverTime + 17 * 60_000, serverTime])
+    let keys = server.writes.filter { $0.path == "api/v1/approvers/\(phone)" }.map(\.key)
+    #expect(keys.count == 2 && keys[0] != keys[1], "a body signed again is a new write")
+    #expect(m.notice?.bad != true)
+  }
+
+  /// One retry, never two: refused with `clock` again, nothing more is sent and the server's own words show.
+  @Test func aSecondClockRefusalShowsTheServersWordsAndSendsNoMore() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let phone = try await Self.phone(m)
+    let words = "This device's clock is wrong. Set its time automatically, then try again."
+    server.refuseNext([Self.clockRefusal(Self.realNow - 20 * 60_000, words), Self.clockRefusal(Self.realNow - 40 * 60_000, words)])
+    await m.removeApprover(phone)
+    #expect(server.bodies("api/v1/approvers/\(phone)").count == 2)
+    #expect(m.notice?.text == words && m.notice?.bad == true)
+  }
+
+  /// A change from the outbox, signed when it was made, is never signed again from the server's time: refused with
+  /// `clock`, it is sent once and the server's words show.
+  @Test func anOutboxChangeOffTheServersClockIsNotSignedAgain() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let words = "This device's clock is wrong. Set its time automatically, then try again."
+    server.refuseNext([Self.clockRefusal(Self.realNow - 20 * 60_000, words)])
+    await m.setOwnerName("Alexa", lang: "en")
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(server.bodies("api/v1/circles/changes").count == 1 && m.queue.isEmpty)
+    #expect(m.notice?.text == words && m.notice?.bad == true)
+  }
+
+  /// `ts_order` (signed before the chain's newest approver change) is not retried: the server's words show.
+  @Test func aChangeBeforeTheChainsNewestShowsTheServersWords() async throws {
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let phone = try await Self.phone(m)
+    let words = "This device's clock is behind. Set its time automatically, then try again."
+    server.refuseNext([GatewayError(status: 422, message: words, body: Data(#"{"error": "\#(words)", "code": "ts_order", "server_time": 1, "last_ts": 2}"#.utf8))])
+    await m.removeApprover(phone)
+    #expect(server.bodies("api/v1/approvers/\(phone)").count == 1)
+    #expect(m.notice?.text == words && m.notice?.bad == true)
+  }
+
+  /// Refused with `heads`, a change sent at once is signed again at the chains' heads, read and verified again, and
+  /// sent once more, but only when they are the heads the server named; any others, it is not signed at all.
+  @Test func aChangeAtOldHeadsIsSignedAgainAtTheVerifiedOnes() async throws {
+    for verified in [true, false] {
+      let server = CirclesServer()
+      let m = await circlesModel(server)
+      let phone = try await Self.phone(m)
+      let heads = m.ledger.heads
+      #expect(!heads.isEmpty)
+      let words = "The chains moved on. Try again."
+      // heads this device cannot verify are never signed against
+      server.refuseNext([Self.headsRefusal(verified ? heads : heads.mapValues { _ in String(repeating: "f", count: 64) }, words)])
+      await m.removeApprover(phone)
+      let sent = server.bodies("api/v1/approvers/\(phone)")
+      if verified {
+        #expect(sent.count == 2 && m.notice?.bad != true)
+        #expect(sent.last?["env"]?["heads"] == .object(heads.mapValues { .text($0) }))
+        #expect(sent.first?["env"]?["ctr"] != sent.last?["env"]?["ctr"], "signed again, not sent again")
+      } else {
+        #expect(sent.count == 1 && m.notice?.text == words && m.notice?.bad == true)
+      }
+    }
+  }
+
+  /// A decision queued offline, refused with `heads` when it goes out (a restore moved the chains past its heads), is
+  /// signed again at the chains' heads and sent once under a new key; refused again, the server's words show.
+  @Test func anOfflineDecisionAtOldHeadsIsSignedAgainOnce() async throws {
+    for twice in [false, true] {
+      let server = CirclesServer()
+      let m = await circlesModel(server)
+      let card = try #require(m.readyCards.first)
+      server.down()
+      await m.send(card)
+      #expect(m.queue.pending.count == 1)
+      server.down(false)
+      let words = "The chains moved on. Try again."
+      server.refuseNext(Array(repeating: Self.headsRefusal(m.ledger.heads, words), count: twice ? 2 : 1))
+      await m.queue.flush(server)
+      try await Task.sleep(for: .milliseconds(400))
+      let keys = server.asked.filter { $0.path == "api/v1/asks/decisions" }.map(\.key)
+      #expect(keys.count == 3 && keys[0] == keys[1] && keys[2] != keys[1], "twice \(twice)")
+      #expect(m.queue.isEmpty && !m.decidedHere.contains(card.ask))
+      if twice { #expect(m.notice?.text == words && m.notice?.bad == true) } else { #expect(m.notice?.bad != true) }
+    }
   }
 
   /// A device a waiting recovery revocation names is suspended until its effective_at: the approving-devices row says
@@ -289,6 +392,9 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       #expect(CirclesModel.sentAtOnce(op: op, leaves: [leaf]) == (op != "owner.name"), "\(op)")
     }
     #expect(CirclesModel.sentAtOnce(op: "asks.decide", leaves: [Envelope.changeLeaf(chain: "approvers", op: "x", obj: "x", baseVersion: 0, body: [:])]))
+    // accepting a restore's heads is signed as it is sent, too
+    #expect(CirclesModel.sentAtOnce(op: "heads.accept", leaves: []))
+    #expect(CirclesModel.sentAtOnce(op: "x", leaves: [Envelope.changeLeaf(chain: "release", op: "heads.accept", obj: "x", baseVersion: 0, body: [:])]))
     // a circles change offline still waits to be sent
     await m.setOwnerName("Alexa", lang: "en")
     #expect(m.queue.pending.count == 1)

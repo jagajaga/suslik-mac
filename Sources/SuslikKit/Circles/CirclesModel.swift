@@ -435,10 +435,11 @@ public final class CirclesModel {
     max(approversAnswer?["counters"]?[device.keyID ?? ""]?.int ?? 0, ledger.state?.lastCounter(key: device.keyID ?? "") ?? 0)
   }
 
-  /// One envelope over [leaves], signed with one confirmation.
-  func sign(op: String, leaves: [Value], reason: String, signer: ApproverSigner? = nil) async throws -> (Envelope.Signed, ApproverSigner) {
+  /// One envelope over [leaves], signed with one confirmation, at this device's time moved by [clockOffset] (ms: the
+  /// server's time less this device's, after a `clock` refusal).
+  func sign(op: String, leaves: [Value], reason: String, signer: ApproverSigner? = nil, clockOffset: Int64 = 0) async throws -> (Envelope.Signed, ApproverSigner) {
     let s = try signer ?? device.signer(reason: reason)
-    let env = Envelope.make(op: op, key: s.keyID, ctr: device.nextCounter(floor: counterFloor), heads: ledger.heads, ts: now())
+    let env = Envelope.make(op: op, key: s.keyID, ctr: device.nextCounter(floor: counterFloor), heads: ledger.heads, ts: now() + clockOffset)
     return (try await Envelope.sign(env: env, leaves: leaves, signer: s), s)
   }
 
@@ -472,7 +473,12 @@ public final class CirclesModel {
       await afterChange(done, signer: signer)
       return done
     }
-    let o = await SignedQueue.send(w, backend)
+    // sent at once: a `clock` or `heads` refusal is signed again once, from the server's time or at the chains'
+    // verified heads, and sent again; a second refusal shows the server's words (suslik #140, client rules)
+    var o = await SignedQueue.send(w, backend)
+    if let again = await signedAgain(o, op: op, leaves: leaves, signer: signer, body: body) {
+      o = await SignedQueue.send(SignedWrite(kind: kind, method: method, path: path, body: again, target: target), backend)
+    }
     switch o {
     case .done(let d):
       let v = (try? Value.parse(json: d)) ?? .null
@@ -481,31 +487,40 @@ public final class CirclesModel {
       return v
     case .later:
       notice = Notice(text: needsServer, bad: true)
-    case .refused(let t, let code) where code == "clock":
-      notice = Notice(text: clockLine(serverTime: Int64(t) ?? now()), bad: true)
-    case .again(let t, _), .refused(let t, _):
+    case .again(let t, _), .refused(let t, _), .clock(let t, _), .heads(let t, _):
       notice = Notice(text: t, bad: true)
     }
     if kind == .decide { decidedHere.remove(target) }
     return nil
   }
 
+  /// The body to send once more after [o], signed again under [signer]: from the server's time after `clock`, at the
+  /// chains' heads read again after `heads` (only when they are the heads the server named). nil: nothing to retry.
+  func signedAgain(_ o: SignedOutcome, op: String, leaves: [Value], signer: ApproverSigner, body old: [String: Value]) async -> Value? {
+    let offset: Int64
+    switch o {
+    case .clock(_, let serverTime): offset = serverTime - now()
+    case .heads(_, let heads):
+      await loadLogs()
+      guard heads.isEmpty || heads == ledger.heads else { return nil }
+      offset = 0
+    default: return nil
+    }
+    guard let (signed, _) = try? await sign(op: op, leaves: leaves, reason: "", signer: signer, clockOffset: offset) else { return nil }
+    var body = signed.wire.object ?? [:]
+    for (k, v) in old where body[k] == nil { body[k] = v }
+    return .object(body)
+  }
+
   /// Approver changes (approver.*, recovery.*, component.*, or any leaf on the approvers chain) go out at once or
   /// not at all: desk-core takes one only signed close to its own time and after the chain's newest, so a record
   /// signed offline and sent later would be refused, or worse, land out of order.
   nonisolated static func sentAtOnce(op: String, leaves: [Value]) -> Bool {
-    ["approver.", "recovery.", "component."].contains { op.hasPrefix($0) } || leaves.contains { $0["chain"]?.string == "approvers" }
+    ["approver.", "recovery.", "component."].contains { op.hasPrefix($0) } || op == "heads.accept"
+      || leaves.contains { $0["chain"]?.string == "approvers" || $0["op"]?.string == "heads.accept" }
   }
 
   @ObservationIgnored private var lastDone: [String: Value] = [:]
-
-  /// desk-core refused a change signed more than 10 minutes from its clock (422, code clock): how far this device's
-  /// clock is off, from the server's time it sent, in whole minutes (at least 1), ahead or behind.
-  public func clockLine(serverTime: Int64) -> String {
-    let off = now() - serverTime
-    let minutes = max(1, Int((Double(abs(off)) / 60_000).rounded()))
-    return local(off > 0 ? "clock.ahead" : "clock.behind", ["minutes": String(minutes)])
-  }
 
   func took(_ w: SignedWrite, _ o: SignedOutcome) {
     switch o {
@@ -518,9 +533,30 @@ public final class CirclesModel {
         if let line = r["line"]?.string { notice = Notice(text: line, bad: r["state"]?.string == "refused") }
       }
     case .later: break
-    case .again(let t, let code), .refused(let t, let code):
+    // from the outbox, signed when it was made: at heads a restore has moved past, it is signed again at the chains'
+    // heads and sent once (a decision queued before a restore); never again from the server's time (`clock`)
+    case .heads(let t, _):
+      Task { await resend(w, o, words: t) }
+    case .again(let t, _), .refused(let t, _), .clock(let t, _):
       if w.kind == .decide { decidedHere.remove(w.target) }
-      notice = Notice(text: code == "clock" ? clockLine(serverTime: Int64(t) ?? now()) : t, bad: true)
+      notice = Notice(text: t, bad: true)
+    }
+  }
+
+  /// [w] from the outbox, refused with `heads`: signed again under a new confirmation and sent once; refused again,
+  /// the server's words show.
+  func resend(_ w: SignedWrite, _ o: SignedOutcome, words: String) async {
+    let v = (try? Value.parse(json: w.body)) ?? .null
+    let op = v["env"]?["op"]?.string ?? "", leaves = (v["leaves"]?.array ?? []).compactMap { $0["leaf"] }
+    var outcome = o
+    if let signer = try? device.signer(reason: word("save")),
+       let body = await signedAgain(o, op: op, leaves: leaves, signer: signer, body: v.object ?? [:]) {
+      outcome = await SignedQueue.send(SignedWrite(kind: w.kind, method: w.method, path: w.path, body: body, target: w.target), backend)
+    }
+    switch outcome {
+    case .done: took(w, outcome)
+    case .heads(let t, _): took(w, .refused(t, code: "heads"))
+    default: took(w, outcome)
     }
   }
 
