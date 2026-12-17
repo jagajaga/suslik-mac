@@ -80,6 +80,26 @@ import Testing
     for _ in 0..<50 where !done() { try await Task.sleep(for: .milliseconds(100)) }
   }
 
+  /// Folded while he dictates a question: the dictation ends (his words stay in the box), as nothing on the pill would
+  /// show it.
+  @Test func foldingEndsADictatedQuestion() {
+    let live = LiveCaptureSample.call()
+    live.dictating = true
+    live.question = "Who signs"
+    live.minimised = true
+    #expect(!live.dictating && live.question == "Who signs")
+  }
+
+  /// The pill says what the panel would: that the others are not heard, or that the server is out of reach.
+  @Test func thePillSaysWhenItDoesNotHearOrHasLostTheServer() {
+    let live = LiveCaptureSample.call()
+    #expect(live.pillState == .listening)
+    live.reconnecting = true
+    #expect(live.pillState == .reconnecting)
+    live.callSilent = true
+    #expect(live.pillState == .notHearing, "the transcript has a hole: said first")
+  }
+
   @Test func theEndOfTheCallBringsThePanelBack() {
     let live = LiveCaptureSample.call()
     live.minimised = true

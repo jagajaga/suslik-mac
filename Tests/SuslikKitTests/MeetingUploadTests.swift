@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import Testing
+import UniformTypeIdentifiers
 @testable import SuslikKit
 
 // feature: meetings.upload
@@ -116,7 +117,13 @@ import Testing
 
   @Test func onlyAudioAndVideo() {
     #expect(RecordingUpload.accepts(URL(fileURLWithPath: "/a/Meeting.M4A")))
-    #expect(RecordingUpload.accepts(URL(fileURLWithPath: "/a/call.mov")))
+    #expect(RecordingUpload.accepts(URL(fileURLWithPath: "/a/call.mp4")) && RecordingUpload.accepts(URL(fileURLWithPath: "/a/memo.caf")))
+    // The server's AUDIO_EXT (suslik/meetings/server/app/main.py): nothing it would refuse is offered or sent.
+    let server: Set<String> = ["m4a", "mp3", "wav", "ogg", "oga", "opus", "aac", "amr", "3gp", "flac", "webm", "mp4", "wma", "caf"]
+    #expect(RecordingUpload.extensions.isSubset(of: server), "\(RecordingUpload.extensions.subtracting(server))")
+    for refused in ["aiff", "aif", "m4v", "mov", "mkv"] { #expect(!RecordingUpload.accepts(URL(fileURLWithPath: "/a/call.\(refused)")), "\(refused)") }
+    #expect(RecordingUpload.contentTypes.count == RecordingUpload.extensions.count, "each kind has a type for the pickers")
+    #expect(!RecordingUpload.contentTypes.contains { UTType.quickTimeMovie.conforms(to: $0) || UTType.aiff.conforms(to: $0) })
     #expect(!RecordingUpload.accepts(URL(fileURLWithPath: "/a/notes.pdf")))
   }
 

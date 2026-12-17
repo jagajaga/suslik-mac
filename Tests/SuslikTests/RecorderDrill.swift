@@ -9,7 +9,7 @@ import Testing
 /// phase with SIGKILL mid-call. Synthetic sound in place of the microphone and the tap (a build Mac has neither a
 /// microphone nor anyone to allow it); the detector, the parts, the joining, the recovery and the upload are the app's.
 ///
-///   SUSLIK_RECORDER_DRILL=voice|call|record|recover SUSLIK_RECORDER_DIR=DIR SUSLIK_RECORDER_SERVER=http://127.0.0.1:PORT \
+///   SUSLIK_RECORDER_DRILL=voice|clip|call|record|recover SUSLIK_RECORDER_DIR=DIR SUSLIK_RECORDER_SERVER=http://127.0.0.1:PORT \
 ///     swift test --filter RecorderDrill
 @MainActor @Suite(.serialized) struct RecorderDrill {
   static let env = ProcessInfo.processInfo.environment
@@ -50,11 +50,11 @@ import Testing
   }
 
   /// Seconds of the call so far, in real time, in steps of 0.5 s: the tone pushed and the detector told each step.
-  static func run(_ rec: CallRecording, _ sound: FakeSound, seconds: Double, mic: Bool, each: (Double) -> Void = { _ in }) async {
+  static func run(_ rec: CallRecording, _ sound: FakeSound, seconds: Double, mic: Bool, theirs: Float = 0.25, each: (Double) -> Void = { _ in }) async {
     var t = 0.0
     while t < seconds {
       try? await Task.sleep(for: .milliseconds(500))
-      sound.push(0.5)
+      sound.push(0.5, theirs: theirs)
       rec.update(CallRecordingTests.zoom(mic: mic, playing: mic))
       rec.tick()
       t += 0.5
@@ -89,10 +89,23 @@ import Testing
       Self.log("voice: phase \(rec.phase), files after: \(files())")
       #expect(rec.phase == .idle)
       #expect(files().isEmpty)
-    case "call":
-      // A 16 s call, hung up, saved and uploaded; deleted once the server has it.
+    case "clip":
+      // A 15 s voice message in an app that keeps a silent output open, its start sound heard.
       rec.update(CallRecordingTests.zoom(mic: true))
-      await Self.run(rec, sound, seconds: 16, mic: true)
+      await Self.run(rec, sound, seconds: 1, mic: true)
+      await Self.run(rec, sound, seconds: 14, mic: true, theirs: 0) { t in if t == 13 { Self.log("clip: while held: \(rec.phase) \(files())") } }
+      rec.update(CallRecordingTests.zoom(mic: false, playing: true))
+      try await Task.sleep(for: .seconds(6))
+      rec.tick()
+      await rec.settle()
+      await rec.queue.runOnce()
+      Self.log("clip: phase \(rec.phase), files after: \(files())")
+      #expect(rec.phase == .idle)
+      #expect(files().isEmpty)
+    case "call":
+      // A call of SUSLIK_RECORDER_SECONDS (16), hung up, saved and uploaded; deleted once the server has it.
+      rec.update(CallRecordingTests.zoom(mic: true))
+      await Self.run(rec, sound, seconds: Self.env["SUSLIK_RECORDER_SECONDS"].flatMap(Double.init) ?? 16, mic: true)
       Self.log("call: \(rec.phase)")
       #expect(rec.recording)
       rec.update(CallRecordingTests.zoom(mic: false, playing: false))

@@ -426,7 +426,7 @@ struct LivePanelView: View {
   }
 }
 
-/// The panel minimised: the dot, "Listening", the call's time and whether the call is recorded too. A click brings the
+/// The panel minimised: the dot, "Listening" (or that it does not hear the others, or has lost the server), the call's time and whether the call is recorded too. A click brings the
 /// panel back.
 struct LivePill: View {
   @Bindable var live: LiveController
@@ -435,8 +435,18 @@ struct LivePill: View {
   var body: some View {
     Button { live.minimised = false } label: {
       HStack(spacing: 8) {
-        StatusDot(phase: live.phase, size: 16)
-        Text("Listening").font(.callout.weight(.semibold)).lineLimit(1)
+        switch live.pillState {
+        case .listening:
+          StatusDot(phase: live.phase, size: 16)
+          Text("Listening").font(.callout.weight(.semibold)).lineLimit(1)
+        case .notHearing:
+          // The panel under it says what to turn on.
+          Image(systemName: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Color(nsColor: .systemOrange)).frame(height: 16)
+          Text("Not hearing the others").font(.callout.weight(.semibold)).lineLimit(1)
+        case .reconnecting:
+          Image(systemName: "arrow.triangle.2.circlepath").font(.callout).foregroundStyle(Color(nsColor: .systemOrange)).frame(height: 16)
+          Text("Reconnecting…").font(.callout.weight(.semibold)).lineLimit(1)
+        }
         if let start = live.startedAt {
           TimelineView(.periodic(from: start, by: 1)) { ctx in
             Text(LiveController.clock(ctx.date.timeIntervalSince(start))).font(.callout.monospacedDigit()).foregroundStyle(.secondary)

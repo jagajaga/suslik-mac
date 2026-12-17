@@ -1361,6 +1361,12 @@ enum Screenshots {
       for recording in [true, false] {
         live.minimised = true
         shots.append(("live-pill\(recording ? "-recording" : "")", AnyView(LivePill(live: live, recording: recording)), 0))
+        for (name, silent) in [("not-hearing", true), ("reconnecting", false)] {
+          let troubled = LiveCaptureSample.call()
+          troubled.callSilent = silent
+          troubled.reconnecting = !silent
+          shots.append(("live-pill-\(name)\(recording ? "-recording" : "")", AnyView(LivePill(live: troubled, recording: recording)), 0))
+        }
       }
       for (name, view, _) in shots {
         let host = NSHostingView(rootView: view.preferredColorScheme(dark ? .dark : .light))
@@ -1794,6 +1800,7 @@ enum TextContrast {
   func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void) {}
   func stop() {}
   func confirmed() {}
+  var hearsOthers: Bool { !othersMissing }
 }
 
 /// A call well under way for `--captures live` (as LiveTestSupport.sample in the tests): connected, two people, four

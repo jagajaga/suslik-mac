@@ -58,7 +58,8 @@ import Testing
   /// once they are joined into the file that goes up. Nothing else is deleted (not at sign-out either).
   @Test func aCallIsDeletedOnlyOnceTheServerHasIt() throws {
     let shelf = try Self.code("RecordingShelf.swift")
-    #expect(shelf.components(separatedBy: "removeItem").count - 1 == 3)
+    #expect(shelf.components(separatedBy: "removeItem").count - 1 == 4)
+    #expect(shelf.contains("guard m.state == .provisional, extra > 0 else { return m }"), "only a recording not yet known to be a call is shortened")
     func lines(_ l: String...) -> String { l.joined(separator: "\n") }
     #expect(shelf.contains(lines("public func discard(_ m: CallRecordingMeta) {",
                                  "    guard m.state == .provisional else { return }",
@@ -76,10 +77,11 @@ import Testing
     let all = try (Self.kit + Self.app).map { try LiveNoAudioGuardTests.code($0).map(\.1).joined(separator: "\n") }.joined(separator: "\n")
     #expect(all.components(separatedBy: ".uploaded(").count - 1 == 1, "uploaded only by the queue")
     let app = try String(contentsOf: PluralGuardTests.root.appendingPathComponent("Sources/Suslik/SuslikApp.swift"), encoding: .utf8)
-    #expect(app.components(separatedBy: "CallRecording.shared.signedOut()").count - 1 == 2, "sign-out and pairing with another account tell the recorder")
+    #expect(app.components(separatedBy: "CallRecording.shared.signedOut()").count - 1 == 1, "sign-out tells the recorder")
+    #expect(app.components(separatedBy: "CallRecording.shared.paired(old.session, with: s)").count - 1 == 1, "and so does pairing")
     let tools = try String(contentsOf: PluralGuardTests.root.appendingPathComponent("Sources/Suslik/LocalTools.swift"), encoding: .utf8)
     #expect(tools.contains("CallRecording.shared.identified()"), "a fresh sign-in's account, once known, sends what waits")
-    #expect(all.components(separatedBy: "shelf.discard(").count - 1 == 4, "discarded only by the recorder, for a provisional recording")
+    #expect(all.components(separatedBy: "shelf.discard(").count - 1 == 3, "discarded only by the recorder, for a provisional recording")
     // A folder whose state was already changed is not provisional, so discard would keep it: the failure paths pass
     // the folder as it was made.
     #expect(!all.contains("shelf.discard(m); current = nil") && !all.contains("shelf.discard(m); return false"))
@@ -106,6 +108,15 @@ import Testing
     #expect(rec.contains("sound.start(app: app) { side, samples in pipe.add(side, samples) }"))
     let pipe = try Self.code("CallSound.swift")
     #expect(pipe.contains("mixer.add(side, samples)\n      do { try writer.write(mixer.take()) } catch { failed = true }"))
+  }
+
+  /// The real banner and the real sound tell the recorder what it needs: the others' sound wakes it, and it asks each
+  /// sound whether silence means anything.
+  @Test func theEvidenceComesFromTheRecordingItself() throws {
+    let rec = try Self.code("CallRecording.swift")
+    #expect(rec.contains("takes.mapValues { $0.sound.hearsOthers ? .listening(heard: $0.pipe.heard) : .deaf(heard: $0.pipe.heard) }"))
+    let sound = try Self.code("CallSound.swift")
+    #expect(sound.contains("var hearsOthers: Bool { tap != nil && tapHears && allowed == true }"))
   }
 
   /// The live assistant still keeps no sound: the recorder is the one new writer, and it is not in Live's folders.

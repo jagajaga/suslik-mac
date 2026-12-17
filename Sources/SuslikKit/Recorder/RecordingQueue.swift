@@ -27,7 +27,8 @@ public final class RecordingQueue {
   private var failures: [UUID: Int] = [:]
   private var notBefore: [UUID: Date] = [:]
   private var loop: Task<Void, Never>?
-  private var busy = false
+  /// A pass is under way, or about to start (set by `kick` itself, before its task runs).
+  private(set) var busy = false
   private var again = false
 
   public init(shelf: RecordingShelf, server: @escaping @MainActor () -> String?, clock: @escaping @MainActor () -> Date = { Date() },
