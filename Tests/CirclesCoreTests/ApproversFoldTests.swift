@@ -10,7 +10,7 @@ import Testing
 @Suite struct ApproversFoldTests {
   static func replay() -> (wrongTake: [(Int, String)], wrongState: [(Int, String)], steps: Int) {
     let v = V.load("approvers-fold.json")
-    let graw = V.hex(v["genesis_hex"]!.string!)
+    let graw = V.hex(v["genesis_hex"]!.string!), pin = try! Genesis.fingerprint(graw)
     let names = v["names"]!.object!.compactMapValues(\.string)
     let published = v["published"]?.object?.compactMapValues(\.string) ?? [:]
     var accepted: [Data] = []
@@ -19,7 +19,7 @@ import Testing
     for (i, s) in steps.enumerated() {
       let rec = V.hex(s["record_hex"]!.string!)
       let at = "step \(i) \(s["op"]?.string ?? "") (\(s["verdict"]?.string ?? "")): \(s["what"]?.string ?? "")"
-      let st = try? Chains.verify(genesis: graw, records: ["approvers": accepted + [rec]], published: { published[$0] })
+      let st = try? Chains.verify(genesis: graw, records: ["approvers": accepted + [rec]], pinned: pin, published: { published[$0] })
       let onReplay = s["on_replay"]?.bool ?? false
       if (st != nil) != onReplay { wrongTake.append((i, "\(at): replay \(st != nil ? "took" : "refused") it")) }
       guard s["verdict"]?.string == "accepted" else { continue }

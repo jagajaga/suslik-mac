@@ -132,6 +132,38 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     #expect(found.isEmpty, "fill a count through word(_:n:): \(found)")
   }
 
+  /// What reads a word with a placeholder fills it there, and a `line` desk-core sends is read through ServerLine, which
+  /// shows none with a placeholder left: no "{time}" reaches a screen.
+  @Test func everyPlaceholderIsFilledWhereItsWordIsRead() throws {
+    var found: [String] = [], filled = 0
+    let served = try #require(try Self.languages("core_words.json")["en"]?.object).merging(CirclesModel.pendingWords.mapValues { .text($0["en"] ?? "") }) { a, _ in a }
+    let pack = try #require(try Self.languages("words.json", under: "langs")["en"]?.object)
+    func holes(_ t: String?) -> [String] { (t ?? "").matches(of: /\{([a-z][a-z0-9_]*)\}/).map { String($0.output.1) } }
+    let call = try Regex(#"(\blocal|\bw|\bword)\("([A-Za-z_.]+)"(, n:)?"#).wordBoundaryKind(.simple)
+    for dir in Self.dirs {
+      for case let f as URL in FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)!
+      where f.pathExtension == "swift" && !["DemoCoreWordsData.swift", "ServerLine.swift"].contains(f.lastPathComponent) {
+        let text = try String(contentsOf: f, encoding: .utf8)
+        guard text.contains("CirclesModel") || text.contains("LocalWords") || text.contains("AskCard") else { continue }
+        for m in text.matches(of: call) {
+          let fn = m.output[1].substring ?? "", key = String(m.output[2].substring ?? ""), counted = m.output[3].substring != nil
+          let words = fn == "word" ? served : pack
+          let need = holes(words[key]?.string ?? words["\(key)#other"]?.string).filter { !(counted && $0 == "n") }
+          let near = text[m.range.lowerBound...].prefix(260)
+          for h in need {
+            filled += 1
+            if !near.contains("\"\(h)\"") && !near.contains("{\(h)}") && !near.contains("ServerLine") && !text[..<m.range.lowerBound].suffix(30).contains("ServerLine.filled(") {
+              found.append("\(f.lastPathComponent): \(key) is read without its {\(h)}")
+            }
+          }
+        }
+        if text.contains("CirclesModel") || text.contains("AskCard"), text.contains(#"["line"]?.string"#) { found.append("\(f.lastPathComponent) reads a line around ServerLine") }
+      }
+    }
+    #expect(filled >= 12, "the scan found \(filled) placeholders: is it still reading the screens?")
+    Self.check(found)
+  }
+
   /// The guard's one assertion: no problem.
   static func check(_ found: [String]) {
     #expect(verdict(found) == nil, "\(verdict(found) ?? "")")
@@ -228,9 +260,10 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     let lines = all.split(separator: "\n").map(String.init)
     #expect(!lines.contains { $0.contains("\"card.translation\"") }, "card.translation is the old, wrong label for both")
     let machine = lines.filter { $0.contains("\"label.machineTranslation\"") }
-    #expect(machine.count == 1 && machine.allSatisfy { $0.contains("TheirWords(") && $0.contains("translationLabel:") }, "\(machine)")
+    // the card's question, and the same question over an answer he is about to confirm
+    #expect(machine.count == 2 && machine.allSatisfy { $0.contains("TheirWords(") && $0.contains("translationLabel:") }, "\(machine)")
     let src = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    let preview = try #require(src.range(of: "if let p = card.preview").map { String(src[$0.upperBound...].prefix(400)) })
+    let preview = try #require(src.range(of: "if let preview, preview != text {").map { String(src[$0.upperBound...].prefix(400)) })
     #expect(preview.contains("\"label.inYourLanguage\"") && !preview.contains("label.machineTranslation"), "\(preview)")
     // TheirWords draws its label only beside a translation that exists
     let their = try #require(src.range(of: "struct TheirWords").map { String(src[$0.upperBound...].prefix(900)) })

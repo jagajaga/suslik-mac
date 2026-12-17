@@ -192,10 +192,10 @@ enum V {
   @Test func refusesAnotherGenesisATamperedRecordAndAGap() throws {
     let v = V.load("chain.json")
     let graw = V.hex(v["genesis_hex"]!.string!)
-    let recs = Self.records(v)
+    let recs = Self.records(v), pin = v["fingerprint"]!.string!
     #expect(throws: Chains.Failure.self) { _ = try Chains.verify(genesis: graw, records: recs, pinned: String(repeating: "0", count: 64)) }
     // the release record without the approver.add before it: signed by a key the chain does not know
-    #expect(throws: Chains.Failure.self) { _ = try Chains.verify(genesis: graw, records: ["release": recs["release"]!]) }
+    #expect(throws: Chains.Failure.self) { _ = try Chains.verify(genesis: graw, records: ["release": recs["release"]!], pinned: pin) }
     // one byte of a signature changed
     var bad = recs
     var raw = try DCBOR.decode(bad["release"]![0])
@@ -204,22 +204,23 @@ enum V {
     flipped[0] ^= 1
     raw = raw.setting("sig", .text(Bytes.b64u(flipped)))
     bad["release"] = [try DCBOR.encode(raw)]
-    #expect(throws: Chains.Failure.self) { _ = try Chains.verify(genesis: graw, records: bad) }
+    #expect(throws: Chains.Failure.self) { _ = try Chains.verify(genesis: graw, records: bad, pinned: pin) }
     // a record replayed twice: wrong position, then wrong prev
     var twice = recs
     twice["release"] = recs["release"]! + recs["release"]!
-    #expect(throws: Chains.Failure.self) { _ = try Chains.verify(genesis: graw, records: twice) }
+    #expect(throws: Chains.Failure.self) { _ = try Chains.verify(genesis: graw, records: twice, pinned: pin) }
   }
 
   @Test func marksCatchARollback() throws {
     let v = V.load("chain.json")
     let graw = V.hex(v["genesis_hex"]!.string!)
-    let st = try Chains.verify(genesis: graw, records: Self.records(v))
+    let pin = v["fingerprint"]!.string!
+    let st = try Chains.verify(genesis: graw, records: Self.records(v), pinned: pin)
     let seen = Chains.seen(st)
     #expect(Chains.check(st, against: seen) == .ok)
     var recs = Self.records(v)
     recs["release"] = []
-    let rolled = try Chains.verify(genesis: graw, records: recs)
+    let rolled = try Chains.verify(genesis: graw, records: recs, pinned: pin)
     #expect(Chains.check(rolled, against: seen) == .behind(chain: "release"))
   }
 
@@ -400,6 +401,25 @@ enum V {
     // the raw inputs of the passes that the server changed are not canonical as they are
     #expect(BodyCheck.refusal("  Hello,\tworld!  ") != nil)
     #expect(BodyCheck.refusal("Cafe\u{301} at 9") != nil)
+  }
+
+  /// What he types becomes the server's own form, byte for byte, for every text the server lets through; and no text it
+  /// refuses for a character becomes one that passes.
+  @Test func theFormIsTheServers() throws {
+    let v = V.load("canonical.json"), passes = v["passes"]!.array!
+    #expect(passes.count >= 30)
+    for p in passes {
+      let got = BodyForm.of(p["in"]!.string!), out = p["out"]!.string!
+      #expect(Array(got.unicodeScalars) == Array(out.unicodeScalars), "\(p["why"]!)")
+      #expect(try Bytes.dhash(["text": .text(got)]) == p["body_sha256"]!.string!)
+    }
+    for r in v["refusals"]!.array! where ["format", "bidi", "tag", "variation_selector", "private_use", "control", "default_ignorable"].contains(r["code"]!.string!) {
+      #expect(BodyCheck.refusal(BodyForm.of(r["in"]!.string!)) != nil, "\(r["char"]!)")
+    }
+    for (text, form) in [("See you then.\n", "See you then."), ("See  you", "See you"), ("Cafe\u{301}", "Caf\u{e9}"), ("a\r\nb", "a\nb"),
+                         ("a \n b", "a\nb"), ("a\r\n\r\n\r\nb", "a\n\nb"), (" \n", "")] {
+      #expect(Array(BodyForm.of(text).unicodeScalars) == Array(form.unicodeScalars), "\(text.debugDescription)")
+    }
   }
 }
 

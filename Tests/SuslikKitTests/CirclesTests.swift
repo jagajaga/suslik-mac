@@ -32,6 +32,12 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   /// The server refusing the next writes with [es], one each, in order, then taking them as before.
   func refuseNext(_ es: [GatewayError]) { upcoming.withLock { $0 = es } }
   private let upcoming = Mutex<[GatewayError]>([])
+  /// A gateway that takes writes and never answers them, until [on] is false.
+  func hang(_ on: Bool = true) { hung.withLock { $0 = on } }
+  private let hung = Mutex(false)
+  /// A gateway that says "done" to a write and passes nothing on.
+  func swallow(_ on: Bool = true) { swallows.withLock { $0 = on } }
+  private let swallows = Mutex(false)
   /// A gateway that changes the asks answer on its way to the app.
   func tamper(_ f: (@Sendable (Data) -> Data)?) { state.withLock { $0.tamper = f } }
   func body(_ path: String) -> Value? { state.withLock { $0.body[path] }.flatMap { try? Value.parse(json: $0) } }
@@ -49,9 +55,15 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
     if down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
     if method != "GET", let e = upcoming.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { throw e }
     if method != "GET", let e = refusal.withLock({ $0 }) { throw e }
+    while method != "GET", hung.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    if method != "GET", swallows.withLock({ $0 }) { return Data(#"{"applied":{}}"#.utf8) }
     let d = try await demo.sectionsData(method, path, query: query, body: body)
     return path == "api/v1/asks" ? tamper?(d) ?? d : d
   }
+}
+
+extension CirclesServer: DemoCirclesGenesis {
+  func circlesFingerprint() async -> String? { await demo.circlesFingerprint() }
 }
 
 @MainActor
@@ -135,7 +147,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   @Test func theAskersFoldIsEveryReadersFold() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let v = try Value.parse(json: Data(contentsOf: root.appendingPathComponent("Tests/CirclesCoreTests/Vectors/askers-fold.json")))
-    let genesis = Bytes.b64u(try Bytes.unhex(try #require(v["genesis_hex"]?.string)))
+    let graw = try Bytes.unhex(try #require(v["genesis_hex"]?.string)), genesis = Bytes.b64u(graw), pin = try Genesis.fingerprint(graw)
     let steps = try #require(v["steps"]?.array)
     #expect(steps.count >= 30)
     var recs: [Value] = []
@@ -143,7 +155,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     for (i, step) in steps.enumerated() {
       recs.append(.text(Bytes.b64u(try Bytes.unhex(try #require(step["record_hex"]?.string)))))
       var l = CirclesLedger()
-      l.take(["genesis": .text(genesis), "from": ["askers": 1], "records": ["askers": .array(recs)]], pinned: nil)
+      l.take(["genesis": .text(genesis), "from": ["askers": 1], "records": ["askers": .array(recs)]], pinned: pin)
       #expect(l.failure == nil, "step \(i): \(l.failure ?? "")")
       var have: [String: Value] = [:]
       for (id, a) in l.askerFold {
@@ -454,8 +466,9 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     await server.demo.addUnbuiltDigestKinds(["trip", "event", "weather"])
     let m = await circlesModel(server)
     let raw = (m.digest?["questions"]?.array ?? []).compactMap { $0["item"]?["obj"]?["kind"]?.string }
-    #expect(raw.sorted() == ["calendar", "event", "trip", "weather"], "the digest carries all four, signed")
-    #expect(m.digestQuestions.map(\.kind) == ["calendar"])
+    #expect(raw.sorted() == ["calendar", "event", "seen", "trip", "weather"], "the digest carries all five, signed")
+    #expect(m.digestQuestions.map(\.kind) == ["calendar", "seen"])
+    #expect(m.refusedQuestions == 0, "a kind not known here is no failed check")
     #expect(CirclesModel.digestKinds == ["calendar", "seen", "lapsed"])
   }
 
@@ -495,7 +508,9 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     shown += [m.word("summary.line", n: summary.sentCount), m.fellBackLabel(summary)]
     shown += summary.sent.compactMap(\.ownLanguage)  // what went, in his language, when it is shown
     shown += summary.sent.map { m.local.intent($0.intent) } + summary.fellBack.map { m.local.reason($0.reason, person: m.personName($0.person)) }
-    for q in m.digestQuestions { shown += [q.text, q.detail ?? ""] + q.answers.map(\.label) }
+    for q in m.digestQuestions {
+      shown += [q.text, q.detail ?? "", q.name ?? ""] + q.answers.map { m.answerLabel($0) } + q.entries.flatMap { [$0.label, $0.date, $0.time, $0.title ?? ""] }
+    }
     for c in m.cards {
       let who = m.personName(c.person)
       shown += [m.readyLine(c), m.circleName(c.circle) ?? "", m.rememberLine(c) ?? "", c.learned?["line"]?.string ?? ""]
@@ -665,14 +680,14 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   @Test func digestQuestionsAreOpenedAndAnswered() async throws {
     let server = CirclesServer()
     let m = await circlesModel(server)
-    let q = try #require(m.digestQuestions.first)
+    let q = try #require(m.digestQuestions.first), raw = try #require(m.digest?["questions"]?.array?.first)
     #expect(q.answers.map(\.id) == ["mine", "shared", "not_mine"])
     await m.answer(q, q.answers[1])
     let signed = try Envelope.Signed(wire: try #require(server.body("api/v1/circles/changes")))
     #expect(signed.leaves.first?.leaf["body"]?["class"]?.string == "shared")
-    // a replayed question (its sequence not above the last one taken) is not shown again
-    #expect(DigestQuestion.open(m.digest!["questions"]!.array!.first ?? .null, components: m.ledger.pinnedComponents, auditSeed: ApproverDevice.demoAuditSeed,
-                                lastSeq: 1) == nil)
+    // replayed by the relay, the question he answered is not shown again
+    #expect(DigestQuestion.open(raw, components: m.ledger.pinnedComponents, auditSeed: ApproverDevice.demoAuditSeed, answered: m.digestMemory.answered) == .answered)
+    #expect(m.digestQuestions.map(\.kind) == ["seen"])
   }
 
   /// The chains are replayed from the pinned genesis: another genesis is refused and nothing from it is trusted.
@@ -828,7 +843,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let server = CirclesServer()
     let m = await circlesModel(server)
     let sofa = try #require(m.openCards.first { $0.parts.first?.intent == "other" })
-    let body = try #require(await m.checkOwnerBody(sofa, text: "Sorry, I'm at the clinic with Marco Rossi that morning.", lang: "en"))
+    let body = try #require(await m.checkOwnerBody(sofa, text: "Sorry, I'm at the clinic with Marco Rossi that morning.", lang: "en").checking)
     let v = try #require(await m.verdict(sofa, body: body))
     #expect(v.held && v.names == ["Marco Rossi"] && v.contours == ["ct_hq4m7xke"])
     // one tap: nothing signed, nothing posted

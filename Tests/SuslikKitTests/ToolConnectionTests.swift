@@ -121,6 +121,9 @@ final class ToolLine: Backend, @unchecked Sendable {
   }
   private let state = Mutex(State())
   private let demo = DemoBackend(wordDelay: 0)
+  /// What answers its sections' requests (nil: none of them).
+  private let sections: (any SectionsBackend)?
+  init(sections: (any SectionsBackend)? = nil) { self.sections = sections }
   /// Who GET /api/v1/me says this is (nil: it fails), and how often it was asked (ToolAccountTests).
   let who = Mutex<AccountIdentity?>(nil)
   let meAsked = Mutex(0)
@@ -169,6 +172,11 @@ final class ToolLine: Backend, @unchecked Sendable {
     guard socket == connection else { return false }
     record(message, on: connection)
     return true
+  }
+
+  func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
+    guard let sections else { throw GatewayError(status: 501, message: "Not available") }
+    return try await sections.sectionsData(method, path, query: query, body: body)
   }
 
   private static let no = GatewayError(status: 500, message: "no")

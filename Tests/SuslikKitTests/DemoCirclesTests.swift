@@ -89,7 +89,7 @@ private func vector(_ name: String) throws -> Value {
   @Test func anOwnTextTheCheckHeldHoldsItsCard() async throws {
     let m = await circlesModel()
     let sofa = try #require(m.waitingCards.first { $0.readyCode == "no_draft" && $0.parts.first?.intent == "other" })
-    let body = try #require(await m.checkOwnerBody(sofa, text: "Sorry, I'm at the clinic with Marco Rossi that morning.", lang: "en"))
+    let body = try #require(await m.checkOwnerBody(sofa, text: "Sorry, I'm at the clinic with Marco Rossi that morning.", lang: "en").checking)
     let v = try #require(await m.verdict(sofa, body: body))
     #expect(v.held)
     await m.loadAsks()
