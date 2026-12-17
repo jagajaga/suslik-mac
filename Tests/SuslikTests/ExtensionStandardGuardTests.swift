@@ -13,7 +13,12 @@ import Testing
 ///       Secrets files, which still carry the legacy Slack workspace card, only shrink-only against the merge base;
 ///   (b) shrink-only against the merge base: no `*Sheet: View` type, in any Swift file of the apps and the kit, that
 ///       the base did not have, ExtensionSheet aside (a new screen is a new kind in the schema, drawn by
-///       ExtensionSheet, not a sheet of its own);
+///       ExtensionSheet, not a sheet of its own). One exception, read from the code and not from a list of names: a
+///       new sheet whose body is drawn by the standard dialog, SecretsSheet, as its root (only `let`s before it, only
+///       modifiers after it, a platform's own between `#if` and `#endif`). Circles' and Connected Susliks' dialogs
+///       are not Connections extensions and have no kind in the schema to be drawn by ExtensionSheet; the one
+///       standard dialog is what keeps each of them from being a one-off. A new sheet drawn any other way is reported
+///       as before;
 ///   (c) ExtensionSheet's switches are over the extension model's enums (declared in Extensions.swift and
 ///       ConnectExtensions.swift): every label an enum case, never a string, a `where` or a binding of everything;
 ///       one of them is over every sign-in kind enums.json lists. The wire enums (SignIn.Kind, Facet, …) say exactly
@@ -291,8 +296,61 @@ import Testing
   /// [path] is read by rule (b): every Swift file of the apps and their kit, wherever it is and whatever its name.
   static func inSheetScope(_ path: String) -> Bool { path.hasSuffix(".swift") && (path.hasPrefix("Sources/") || path.hasPrefix("iOS/")) }
 
+  /// The `*Sheet` types in [files] whose body is drawn by the standard dialog: `var body: some View {` whose
+  /// statements are only `let`/`var`s, then `SecretsSheet(…)`, then only modifiers (lines starting with `.`, and the
+  /// `#if`/`#endif` around a platform's own).
+  static func drawnBySecretsSheet(_ files: [String: String]) -> Set<String> {
+    var out: Set<String> = []
+    for (_, text) in files where text.contains("SecretsSheet(") {
+      let a = lex(text).shape
+      var k = 0
+      while k < a.count {
+        defer { k += 1 }
+        guard word(a, k, "struct") else { continue }
+        var j = k + "struct".count
+        while j < a.count, a[j].isWhitespace { j += 1 }
+        let start = j
+        while j < a.count, isIdent(a[j]) { j += 1 }
+        let name = String(a[start..<j])
+        guard name.hasSuffix("Sheet"), let brace = a[j...].firstIndex(of: "{") else { continue }
+        let end = closing(a, brace)
+        if bodyIsSecretsSheet(a, from: brace + 1, to: end) { out.insert(name) }
+      }
+    }
+    return out
+  }
+
+  /// Whether the type's members between [from] and [to] hold a `body` drawn by SecretsSheet at its root.
+  static func bodyIsSecretsSheet(_ a: [Character], from: Int, to: Int) -> Bool {
+    var k = from
+    while k < to {
+      // only the type's own members: a nested type's or closure's are skipped whole
+      if "({[".contains(a[k]) { k = closing(a, k) + 1; continue }
+      guard word(a, k, "var") else { k += 1; continue }
+      var j = k + 3
+      while j < to, a[j].isWhitespace { j += 1 }
+      guard word(a, j, "body") else { k += 1; continue }
+      guard let open = a[j..<to].firstIndex(of: "{") else { return false }
+      let close = closing(a, open)
+      // its top-level statements, a line each (a bracket's inside stays with the line it opened on)
+      var lines: [String] = [], line = "", m = open + 1
+      while m < close {
+        if "({[".contains(a[m]) { let c = closing(a, m); line += String(a[m...c]); m = c + 1; continue }
+        if a[m] == "\n" || a[m] == ";" { lines.append(line); line = "" } else { line.append(a[m]) }
+        m += 1
+      }
+      lines.append(line)
+      let statements = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        .drop { $0.hasPrefix("let ") || $0.hasPrefix("var ") }
+      guard let root = statements.first, root.hasPrefix("SecretsSheet(") else { return false }
+      // after it, modifiers only (a platform's own between `#if` and `#endif`)
+      return statements.dropFirst().allSatisfy { $0.hasPrefix(".") || ["#if ", "#elseif ", "#else", "#endif"].contains(where: $0.hasPrefix) }
+    }
+    return false
+  }
+
   static func newSheets(now: [String: String], base: [String: String]) -> [String] {
-    let had = Set(sheets(base).keys).union(["ExtensionSheet"])
+    let had = Set(sheets(base).keys).union(["ExtensionSheet"]).union(drawnBySecretsSheet(now))
     return sheets(now).filter { !had.contains($0.key) }.sorted { $0.key < $1.key }.map {
       "\($0.value): \($0.key) is a sheet of its own the merge base did not have (shrink-only): draw it as a kind in ExtensionSheet"
     }
@@ -718,9 +776,47 @@ import Testing
       #expect(Self.newSheets(now: files, base: files).isEmpty)
       #expect(Self.sheets(files)["ExtensionSheet"] != nil && Self.newSheets(now: now, base: [:]).allSatisfy { !$0.contains(" ExtensionSheet is ") })
     }
+    // A new one drawn by the standard dialog is not reported; one drawn by hand, or with the dialog inside something
+    // else, still is.
+    try Self.throughACopy(try Self.planted("""
+      struct FooSheet: View {
+        let close: () -> Void
+        var body: some View {
+          let title = "Foo"
+          SecretsSheet(title: title, width: 460, close: close) {
+            Text("x")
+          }
+          .sheetWidth(460)
+        }
+      }
+      struct BarSheet: View {
+        var body: some View {
+          VStack { Text("x"); Button("Done") {} }
+        }
+      }
+      struct BazSheet: View {
+        let close: () -> Void
+        var body: some View {
+          VStack { SecretsSheet(title: "Baz", close: close) { Text("x") } }
+        }
+      }
+      struct QuxSheet: View {
+        let close: () -> Void
+        var body: some View {
+          SecretsSheet(title: "Qux", close: close) { Text("x") }
+          Text("and something of its own beside it")
+        }
+      }
+      """)) { files in
+      let found = Self.newSheets(now: files, base: now)
+      #expect(!found.contains { $0.contains("FooSheet") }, "\(found.joined(separator: "\n"))")
+      #expect(["BarSheet", "BazSheet", "QuxSheet"].allSatisfy { n in found.contains { $0.contains(" \(n) is ") } },
+              "\(found.joined(separator: "\n"))")
+    }
     // Renaming one of the base's sheets is a new sheet too.
     var renamed = now
-    let (name, place) = try #require(Self.sheets(now).first { $0.key != "ExtensionSheet" })
+    let standard = Self.drawnBySecretsSheet(now)
+    let (name, place) = try #require(Self.sheets(now).first { $0.key != "ExtensionSheet" && !standard.contains($0.key) })
     let path = String(place.prefix { $0 != ":" })
     renamed[path] = renamed[path]?.replacingOccurrences(of: "struct \(name)", with: "struct Other\(name)")
     #expect(Self.newSheets(now: renamed, base: now).contains { $0.contains("Other\(name)") })

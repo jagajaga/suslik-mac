@@ -1,0 +1,126 @@
+import CirclesCore
+import Foundation
+import Observation
+
+/// Circles' signed changes made offline (spec §15.4): each is signed at once, at his tap, with the `base_version` it
+/// saw, kept in the account's folder, and sent under an `Idempotency-Key` that stays the same on every try. A decision
+/// is valid for 24 hours; a change the server finds stale comes back to be decided or signed again. What needs the
+/// server first (a preview, an invite, "Send at this precision once", a draft check) never comes here.
+public struct SignedWrite: Codable, Equatable, Sendable, Identifiable {
+  public enum Kind: String, Codable, Sendable { case decide, change, narrow }
+
+  public var id: String
+  public var kind: Kind
+  public var method: String
+  public var path: String
+  public var body: Data
+  /// What it changes: an ask id, a circle, a person, an asker.
+  public var target: String
+  public var at: Date
+  public var tries = 0
+  public var sent = false
+
+  public init(kind: Kind, method: String, path: String, body: Value, target: String, id: String = UUID().uuidString.lowercased(), at: Date = Date()) {
+    self.id = id
+    self.kind = kind
+    self.method = method
+    self.path = path
+    self.body = body.jsonData
+    self.target = target
+    self.at = at
+  }
+}
+
+public enum SignedOutcome: Equatable, Sendable {
+  case done(Data)
+  case later
+  /// Stale, replayed heads, a changed card: sign again from what the server holds now (its words, its code).
+  case again(String, code: String?)
+  case refused(String, code: String?)
+}
+
+@MainActor @Observable
+public final class SignedQueue {
+  public private(set) var pending: [SignedWrite] = []
+  @ObservationIgnored private let url: URL?
+  @ObservationIgnored private var closed = false
+  @ObservationIgnored private var running = false
+  @ObservationIgnored public var onOutcome: ((SignedWrite, SignedOutcome) -> Void)?
+
+  public init(url: URL?) {
+    self.url = url
+    if let url, let d = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode([SignedWrite].self, from: d) {
+      // a decision older than a day is no longer valid anywhere: it is dropped, and its card is decided again
+      pending = saved.filter { $0.kind != .decide || Date().timeIntervalSince($0.at) < 86_400 }
+    }
+  }
+
+  public var isEmpty: Bool { pending.isEmpty }
+  public func isPending(_ target: String) -> Bool { pending.contains { $0.target == target } }
+
+  @discardableResult
+  public func add(_ w: SignedWrite) -> SignedWrite {
+    pending.append(w)
+    save()
+    return w
+  }
+
+  public func close() { closed = true }
+
+  /// Sends what waits, oldest first; stops at the first that has to wait for the server.
+  public func flush(_ backend: SectionsBackend) async {
+    guard !closed, !running else { return }
+    running = true
+    defer { running = false }
+    var tried = Set<String>()
+    while !closed, let w = pending.first(where: { !tried.contains($0.id) }) {
+      tried.insert(w.id)
+      mark(w.id) { $0.sent = true }
+      let o = await Self.send(w, backend)
+      switch o {
+      case .later:
+        mark(w.id) { $0.tries += 1 }
+        onOutcome?(w, o)
+        return
+      default:
+        remove(w.id)
+        onOutcome?(w, o)
+      }
+    }
+  }
+
+  static func send(_ w: SignedWrite, _ backend: SectionsBackend) async -> SignedOutcome {
+    do {
+      let d = try await Idempotency.$key.withValue(w.id) { try await backend.sectionsData(w.method, w.path, query: [], body: w.body) }
+      return .done(d)
+    } catch {
+      return outcome(error)
+    }
+  }
+
+  public nonisolated static func outcome(_ e: Error) -> SignedOutcome {
+    guard let g = e as? GatewayError else { return .later }
+    if g.isNetwork || [401, 408, 429, 502, 503, 504].contains(g.status) { return .later }
+    let code = g.body.flatMap { try? Value.parse(json: $0) }?["code"]?.string
+    if code == "desk_down" || code == "idempotency_in_progress" { return .later }
+    if g.status == 409 && ["stale", "heads", "replay"].contains(code ?? "") { return .again(PlainReason.of(g), code: code) }
+    return .refused(PlainReason.of(g), code: code)
+  }
+
+  private func mark(_ id: String, _ change: (inout SignedWrite) -> Void) {
+    guard let i = pending.firstIndex(where: { $0.id == id }) else { return }
+    change(&pending[i])
+    save()
+  }
+
+  private func remove(_ id: String) {
+    pending.removeAll { $0.id == id }
+    save()
+  }
+
+  private func save() {
+    guard let url, !closed else { return }
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if let d = try? JSONEncoder().encode(pending) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
+  }
+}

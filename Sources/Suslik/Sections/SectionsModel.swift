@@ -5,11 +5,12 @@ import SuslikUI
 
 /// The sections beside the chats, as sidebar places (Mail's layout: the place, its list, the item).
 enum SectionPlace: String, CaseIterable, Hashable {
-  case inbox, meetings, people, graphs, memory, notes, map
+  case inbox, asks, meetings, people, graphs, memory, notes, map
 
   var title: String {
     switch self {
     case .inbox: String(localized: "Inbox")
+    case .asks: String(localized: "Asks")
     case .meetings: String(localized: "Meetings")
     case .people: String(localized: "People")
     case .graphs: String(localized: "Graphs")
@@ -22,6 +23,7 @@ enum SectionPlace: String, CaseIterable, Hashable {
   var icon: String {
     switch self {
     case .inbox: "tray"
+    case .asks: "questionmark.bubble"
     case .meetings: "waveform"
     case .people: "person.2"
     case .graphs: "point.3.connected.trianglepath.dotted"
@@ -31,6 +33,9 @@ enum SectionPlace: String, CaseIterable, Hashable {
     }
   }
 }
+
+/// The Asks section's two parts.
+enum AsksPart: Hashable { case asks, circles(CirclesRoute), askedByMe, peers(PeersRoute) }
 
 /// What the sections hold: the inbox (its count is the sidebar badge), the meetings, people and the notes' places, and
 /// what is selected in each (kept while the owner goes to his chats and back).
@@ -54,6 +59,11 @@ final class Sections {
   var memoryPart: MemoryPart? {
     didSet { if case .contours = memoryPart {} else if !contourBack.isEmpty { contourBack = [] } }
   }
+  /// The Asks section's part on screen, and the Circles screens he came through (feature: asks.list, circles.edit).
+  var asksPart: AsksPart = .asks
+  var circlesBack: [CirclesRoute] = []
+  /// Connected Susliks' pages opened before this one (Back). feature: peers.pair
+  var peersBack: [PeersRoute] = []
   /// The Contours screens he came through to the one shown, for Back (feature: contours.review).
   var contourBack: [ContourRoute] = []
 
@@ -146,6 +156,12 @@ final class Sections {
   func freshness(for place: SectionPlace) -> [Freshness] {
     switch place {
     case .inbox: [inboxFresh]
+    case .asks:
+      switch asksPart {
+      case .askedByMe: [store.peers.askedFresh]
+      case .peers: [store.peers.peersFresh]
+      default: [store.circles.asksFresh, store.circles.circlesFresh]
+      }
     case .meetings: [meetingsFresh] + (meetingSelection.count == 1 ? [recordingFresh] : [])
     case .people: [peopleFresh] + (personSelection.map { $0 != "voices" } == true ? [personFresh] : [])
     case .notes: [notesFresh] + (noteTarget != nil ? [noteFresh] : [])
@@ -442,6 +458,25 @@ final class Sections {
       inboxSelection = ids.last; inboxChosen = Set(ids)
       return .inbox
     case "meetings": return .meetings
+    // feature: asks.list
+    case "asks": asksPart = .asks; return .asks
+    // "circles", "circles:circle:<id>", "circles:person:<id>": Circles in the Asks section (the captures)
+    case "circles":
+      let p = (rest ?? "").split(separator: ":", maxSplits: 1).map(String.init)
+      circlesBack = []
+      switch p.first {
+      case "circle" where p.count == 2: circlesBack = [.home]; asksPart = .circles(.circle(p[1]))
+      case "person" where p.count == 2: circlesBack = [.home]; asksPart = .circles(.person(p[1]))
+      default: asksPart = .circles(.home)
+      }
+      return .asks
+    // feature: asks.outgoing
+    case "asked-by-me": asksPart = .askedByMe; return .asks
+    // "connected-susliks", "connected-susliks:<fp>": Connected Susliks in the Asks section, or one Suslik's page (the
+    // captures). An invite opened from a link waits in store.peers.incoming. feature: peers.pair
+    case "connected-susliks":
+      if let rest { peersBack = [.home]; asksPart = .peers(.peer(rest)) } else { peersBack = []; asksPart = .peers(.home) }
+      return .asks
     // "demo-upload:<path>": a recording sent as a drop sends it (the demo captures). feature: meetings.upload
     case "demo-upload" where LaunchOptions.current.demo:
       if let rest { uploads.add([URL(fileURLWithPath: rest)]) }

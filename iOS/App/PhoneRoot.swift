@@ -9,7 +9,7 @@ enum PhoneTab: String, Hashable { case chats, files, meetings, search }
 /// Every other place, as Android's side menu lists them; the menu opens from Суслик's picture at the top left of every
 /// tab (feature: settings.root).
 enum PhonePlace: String, Hashable, CaseIterable, Identifiable {
-  case memory, inbox, favourites, people, graphs, notes, settings
+  case memory, inbox, asks, favourites, people, graphs, notes, settings
   var id: String { rawValue }
 }
 
@@ -90,8 +90,13 @@ struct PhoneRoot: View {
     default: nil
     }
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
-    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
-                           : screen.hasPrefix("inbox") ? "inbox"
+    // a held verdict's own confirmation (feature: asks.decide): Edit on the sofa card, an answer naming someone, checked
+    if screen == "asks-held" { CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning." }
+    // the invite step (feature: askers.invite): a fresh link on Dana's page, scrolled to its card
+    if screen == "circles-invite" { CirclesCapture.inviteFirst = true }
+    let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil || screen.hasPrefix("peers") ? "settings"
+                           : screen == "asked-by-me" ? "asks" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
+                           : screen.hasPrefix("inbox") ? "inbox" : screen.hasPrefix("circles") ? "settings" : screen.hasPrefix("asks") ? "asks"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
     _menu = State(initialValue: screen == "menu" || place != nil)
     var path = NavigationPath()
@@ -112,6 +117,13 @@ struct PhoneRoot: View {
     // The captures' Memory ▸ Details and a review (feature: memory.page): "memory-details", "memory-review-<kind>".
     if screen == "memory-details" { path.append(MemoryRoute.details) }
     if screen.hasPrefix("memory-review-") { path.append(MemoryRoute.review(String(screen.dropFirst("memory-review-".count)))) }
+    // The captures' Connected Susliks (feature: peers.pair, peers.verify): "peers" the list, "peers-dana" a verified
+    // Suslik's page, "peers-marco" an unverified one's, "peers-cards" the list with every card that asks him to act
+    // (feature: peers.rejoin); "asked-by-me" Asks ▸ Asked by Me (feature: asks.outgoing).
+    if screen == "peers" || screen == "peers-cards" { path.append(PeersRoute.home) }
+    if screen == "peers-dana" { path.append(PeersRoute.home); path.append(PeersRoute.peer(DemoPeersShown.dana)) }
+    if screen == "peers-marco" { path.append(PeersRoute.home); path.append(PeersRoute.peer(DemoPeersShown.marco)) }
+    if screen == "asked-by-me" { path.append(AskedByMeRoute.list) }
     _menuPath = State(initialValue: path)
   }
 
@@ -210,6 +222,15 @@ struct PhoneRoot: View {
     .onChange(of: model.tabRequest, initial: true) { _, t in
       guard let t else { return }
       model.tabRequest = nil; menu = false; tab = t
+    }
+    // suslik://peer#<code> (feature: peers.pair): Settings ▸ Connected Susliks, which asks whose Suslik it is.
+    .onChange(of: model.peersRequest, initial: true) { _, r in
+      guard let r else { return }
+      model.peersRequest = nil
+      var p = NavigationPath()
+      p.append(PhonePlace.settings)
+      p.append(r)
+      menuPath = p; menu = true
     }
     // suslik://memory, people, notes (feature: deeplinks): that place in the menu.
     .onChange(of: model.placeRequest, initial: true) { _, p in
@@ -342,6 +363,16 @@ struct PhoneRoot: View {
         await store.contours.load()
         menuPath.append(c.1)
       }
+      // The captures' Asks and Circles (feature: asks.list, circles.edit): "asks", "circles", "circles-circle",
+      // "circles-person", each pushed from the menu.
+      if let screen = PhoneLaunch.current.screen, ["asks", "circles", "circles-circle", "circles-person", "circles-invite"].contains(screen) {
+        switch screen {
+        case "asks": break   // the menu opened on Asks
+        case "circles": menuPath.append(CirclesRoute.home)
+        case "circles-circle": menuPath.append(CirclesRoute.home); menuPath.append(CirclesRoute.circle("tc_CLOSEAAA"))
+        default: menuPath.append(CirclesRoute.home); menuPath.append(CirclesRoute.person("pe_DANAAAAA"))
+        }
+      }
       if let screen = PhoneLaunch.current.screen, screen.hasPrefix("backups") {
         let state = screen == "backups-key" ? DemoBackupState.keyNotConfirmed : DemoBackupState(rawValue: String(screen.dropFirst("backups-".count))) ?? .working
         await (store.backend as? DemoBackend)?.demoBackups(state)
@@ -417,6 +448,7 @@ struct PhoneRoot: View {
     case .people: menuPath = NavigationPath([PhonePlace.people]); menu = true
     case .notes: menuPath = NavigationPath([PhonePlace.notes]); menu = true
     case .memory: menuPath = NavigationPath([PhonePlace.memory]); menu = true
+    case .asks: menuPath = NavigationPath([PhonePlace.asks]); menu = true
     case .settings(let page): model.settingsRequest = SettingsRequest(page: page)
     case .skill(let name, let at): searchPath.append(SkillRoute(name: name, at: at))
     case .newFolder: break
@@ -480,7 +512,8 @@ struct PhoneMenu: View {
           .padding(.vertical, 4)
         }
         Section {
-          ForEach(PhonePlace.allCases.filter { $0 != .settings }) { p in
+          // Asks only where the server has circles (feature: asks.list)
+          ForEach(PhonePlace.allCases.filter { $0 != .settings && ($0 != .asks || store.circles.available == true) }) { p in
             NavigationLink(value: p) { row(p) }
           }
         }
@@ -490,6 +523,11 @@ struct PhoneMenu: View {
       }
       .navigationTitle("Суслик")
       .navigationBarTitleDisplayMode(.inline)
+      // whether the server has circles (Asks in the menu, Settings ▸ Circles), and Asks' count
+      .task(id: store.session.token) {
+        await store.circles.loadState()
+        if store.circles.available == true { await store.circles.loadAsks(); await store.peers.probe() }
+      }
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
       }
@@ -511,6 +549,16 @@ struct PhoneMenu: View {
       .navigationDestination(for: ContourRoute.self) { r in
         ContourScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
       }
+      // feature: circles.edit
+      .navigationDestination(for: CirclesRoute.self) { r in
+        CirclesScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
+      }
+      // feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.rejoin, peers.revoke
+      .navigationDestination(for: PeersRoute.self) { r in
+        PeersScreen(store: store, route: r, open: { path.append($0) }, back: { if !path.isEmpty { path.removeLast() } })
+      }
+      // feature: asks.outgoing
+      .navigationDestination(for: AskedByMeRoute.self) { _ in AskedByMeScreen(store: store) }
       // feature: memory.page
       .navigationDestination(for: MemoryRoute.self) { r in
         switch r {
@@ -528,7 +576,7 @@ struct PhoneMenu: View {
 
   @ViewBuilder private func row(_ p: PhonePlace) -> some View {
     let attention = p == .memory ? MemoryOverview(memoryImport: feed.status, connections: feed.connections, health: nil, setup: feed.sources).badge
-      : p == .inbox ? inbox.unread : 0
+      : p == .inbox ? inbox.unread : p == .asks ? store.circles.asksBadge : 0
     HStack {
       Label(p.title, systemImage: p.symbol)
       Spacer()
@@ -547,6 +595,7 @@ struct PhoneMenu: View {
         }
       }, openChat: { id in model.chatRequest = id }) { path.append(PhonePlace.settings); path.append(SettingsPage.connections) }
     case .inbox: InboxScreen(inbox: inbox)
+    case .asks: AsksScreen(store: store)
     case .favourites:
       FavouritesScreen(store: store) { f in model.openMessage(chatId: f.chatId, messageId: f.message.id) }
     case .settings: SettingsScreen(model: model, store: store)
@@ -562,6 +611,7 @@ extension PhonePlace {
     switch self {
     case .memory: String(localized: "Memory")
     case .inbox: String(localized: "Inbox")
+    case .asks: String(localized: "Asks")
     case .favourites: String(localized: "Favourites")
     case .people: String(localized: "People")
     case .graphs: String(localized: "Graphs")
@@ -574,6 +624,7 @@ extension PhonePlace {
     switch self {
     case .memory: "brain"
     case .inbox: "tray"
+    case .asks: "questionmark.bubble"
     case .favourites: "star"
     case .people: "person.2"
     case .graphs: "circle.hexagongrid"

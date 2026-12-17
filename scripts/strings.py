@@ -9,6 +9,8 @@ import json, os, sys
 
 # English singulars for the plural keys ("1 message", not "1 messages").
 EN_ONE = {
+ "Kept on this Mac. It goes straight to the %lld Susliks this Mac knows. They close every connection with yours, and you pair again from a new Suslik.": "Kept on this Mac. It goes straight to the one Suslik this Mac knows. It closes every connection with yours, and you pair again from a new Suslik.",
+ "Kept on this iPhone. It goes straight to the %lld Susliks this iPhone knows. They close every connection with yours, and you pair again from a new Suslik.": "Kept on this iPhone. It goes straight to the one Suslik this iPhone knows. It closes every connection with yours, and you pair again from a new Suslik.",
  "%lld days in memory": "%lld day in memory",
  "%lld Memory changes weren't sent.": "%lld Memory change wasn't sent.",
  "%lld days imported": "%lld day imported", "%lld days ready": "%lld day ready",
@@ -71,6 +73,8 @@ EN_ONE = {
 # for each name (argument number, CLDR forms with %arg for the number).
 def en(one, other): return {"one": one, "other": other}
 SUBS = {
+ "Sent to %lld of %lld Susliks.": {
+   "en": ("Sent to %1$lld of %#@susliks@.", {"susliks": (2, en("%arg Suslik", "%arg Susliks"))})},
  "The first %lld of %lld rows. Open in… shows them all.": {
    "en": ("The first %1$lld of %#@rows@. Open in… shows them all.", {"rows": (2, en("%arg row", "%arg rows"))})},
  "Remove %lld memories of %@?": {

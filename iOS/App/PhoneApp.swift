@@ -1,3 +1,4 @@
+import CirclesCore
 import SwiftUI
 import SuslikKit
 import SuslikUI
@@ -41,7 +42,7 @@ final class PhoneModel: SignInModel {
       guard store?.instance != oldValue?.instance else { return }
       chatRequest = nil; noteRequest = nil; personRequest = nil; settingsRequest = nil; inboxRequest = nil; sourcesStep = nil; skillRequest = nil
       tabRequest = nil; meetingRequest = nil; placeRequest = nil
-      mapRequest = nil
+      mapRequest = nil; peersRequest = nil
     }
   }
   /// The account's voice changes, app-wide (feature: meetings.voice_naming_progress): set with `store`.
@@ -90,6 +91,8 @@ final class PhoneModel: SignInModel {
     store.actions = ActionQueue(url: persist ? files.actions : nil)
     // Contours' changes made offline (review answers, marks, names, flags, floors, statements), as the Mac keeps them.
     store.useContours(url: persist ? files.contours : nil)
+    // feature: asks.list
+    store.useCircles(dir: persist ? files.dir : nil, keychain: AppIdentity.current.keychainService("me.jagajaga.suslik.circles"))
   }
 
   /// The in-process demo is on screen (the sign-in's "Try the Demo", or `-demo`): nothing of it is kept, and it signs
@@ -264,6 +267,9 @@ final class PhoneModel: SignInModel {
   var placeRequest: PhonePlace?
   /// A learned skill's page a link opened (suslik://skill/<name>).
   var skillRequest: SkillRoute?
+  /// Settings ▸ Connected Susliks, opened by another owner's invite (suslik://peer#<code>; the code waits in
+  /// `store.peers.incoming`). feature: peers.pair
+  var peersRequest: PeersRoute?
 
   // feature: share_in
   /// Files another app gave Suslik (its share sheet's "Open in Suslik" / "Copy to Suslik", Files' Share): PhoneRoot
@@ -277,6 +283,14 @@ final class PhoneModel: SignInModel {
   func handle(_ url: URL) {
     if url.isFileURL { sharedIn.append(url); return }
     if let link = PairLink(string: url.absoluteString) { receive(link); return }
+    // Another owner's Suslik invite (suslik://peer#<code>, ?c=<code>): Connected Susliks asks whose it is.
+    // feature: peers.pair
+    if url.host()?.lowercased() == "peer", let code = PeerInvite.code(in: url.absoluteString) {
+      guard let store else { return }
+      store.peers.incoming = code
+      peersRequest = .home
+      return
+    }
     // Google's "Back to Suslik" (the server's page after Link account) and suslik://settings/google-setup: the guided
     // setup, which is still open when he comes back from the browser.
     if url.scheme == "suslik", url.host() == "settings", url.path() == "/google-setup", store != nil { GoogleSetupRouter.shared.open() }
@@ -307,6 +321,8 @@ final class PhoneModel: SignInModel {
     case .memory?: placeRequest = .memory
     case .people?: placeRequest = .people
     case .notes?: placeRequest = .notes
+    // feature: asks.list
+    case .asks?: placeRequest = .asks
     // feature: skills
     case .skill(let name, let at)?: skillRequest = SkillRoute(name: name, at: at)
     // suslik://settings/<page> (a chat card's button, a reply's link): that page of Settings in the menu

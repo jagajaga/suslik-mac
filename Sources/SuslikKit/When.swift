@@ -188,8 +188,13 @@ public enum When {
                               locale: Locale = .autoupdatingCurrent) -> String {
     if calendar.isDate(d, inSameDayAs: now) { return String(localized: "Today") }
     if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { return String(localized: "Yesterday") }
-    let s = style(calendar, locale).weekday(.abbreviated).day().month(.abbreviated)
-    return d.formatted(sameYear(d, now, calendar) ? s : s.year())
+    return sameYear(d, now, calendar) ? weekdayDay(d, calendar: calendar, locale: locale)
+      : d.formatted(style(calendar, locale).weekday(.abbreviated).day().month(.abbreviated).year())
+  }
+
+  /// "Tue 12 Jan", the year left out: a day of a span the reader already knows the year of (the days an ask names).
+  public static func weekdayDay(_ d: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
+    d.formatted(style(calendar, locale).weekday(.abbreviated).day().month(.abbreviated))
   }
 
   /// The list's short date (time today, weekday this week, else day and month).
@@ -290,6 +295,15 @@ public enum When {
     guard t.count >= 10, p.count == 3, t.count == 10 || ["T", " "].contains(t.dropFirst(10).prefix(1)),
           (1...12).contains(p[1]), (1...31).contains(p[2]) else { return nil }
     return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+  }
+
+  /// [d]'s day in [timeZone], written as the server writes days ("2026-11-06", Gregorian whatever the reader's own
+  /// calendar is): what a request sends, never what a screen shows.
+  public static func ymd(_ d: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+    var g = Calendar(identifier: .gregorian)
+    g.timeZone = timeZone
+    let c = g.dateComponents([.year, .month, .day], from: d)
+    return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
   }
 
   /// A time with "Z" or an offset ("2026-11-06T23:30:00Z", "…+05:30", Python's microseconds too), nil otherwise.

@@ -168,6 +168,10 @@ final class AppModel {
     // feature: contours.review
     // Contours' changes made offline (review answers, marks, names, flags, floors, statements), in the account's folder.
     store.useContours(url: persistOutbox ? AccountFiles(root: dir, session: s).contours : nil)
+    // feature: asks.list
+    // Circles: the verified chains and the signed changes waiting for the server, in the account's folder.
+    store.useCircles(dir: persistOutbox ? AccountFiles(root: dir, session: s).dir : nil,
+                     keychain: AppIdentity.current.keychainService("me.jagajaga.suslik.circles"))
     // feature: notify.actions
     // Each notification says the account it is from: this one's, whichever is signed in when it is made.
     store.onBotReply = { [weak store, notifier] chat, message, shown in

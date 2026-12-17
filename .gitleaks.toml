@@ -13,3 +13,9 @@ description = "Swift type names, not keys: `key: P256.Signing.PrivateKey`"
 paths = ['''^Sources/SuslikCheck/main\.swift$''', '''^Tests/SuslikKitTests/SecretsTests\.swift$''']
 regexes = ['''key: P256\.Signing\.PrivateKey''']
 regexTarget = "match"
+
+[[allowlists]]
+description = "The copies of the front desk's shared vectors (jagajaga/suslik frontdesk/vectors, scripts/sync-circles-vectors.sh): key ids (sha256 of invented test keys) and invented enrolment and asker secrets, public test data"
+paths = ['''(^|/)Tests/CirclesCoreTests/Vectors/[a-z-]+\.json$''']
+regexes = ['''^"(key|secret_hex|enrol_secret_hex)": "[0-9a-f]{32}"$''']
+regexTarget = "match"

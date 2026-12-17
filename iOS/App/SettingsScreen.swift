@@ -60,6 +60,16 @@ struct SettingsScreen: View {
           }
         }
         NavigationLink(value: SettingsPage.devices) { Label("Devices", systemImage: "iphone.and.arrow.forward") }
+        // feature: circles.settings
+        // Settings ▸ Circles, where the server has circles: the shared screens (PhoneRoot pushes CirclesScreen).
+        if store.circles.available == true {
+          NavigationLink(value: CirclesRoute.home) { Label("Circles", systemImage: "circle.circle") }
+        }
+        // feature: peers.pair
+        // Settings ▸ Connected Susliks, where the server has Suslik-to-Suslik (PhoneRoot pushes PeersScreen).
+        if store.circles.available == true, store.peers.available == true {
+          NavigationLink(value: PeersRoute.home) { Label("Connected Susliks", systemImage: "point.3.connected.trianglepath.dotted") }
+        }
         // feature: auth.passkeys
         NavigationLink(value: SettingsPage.passkeys) { Label("Passkeys", systemImage: "person.badge.key") }
         NavigationLink(value: SettingsPage.updates) { Label("Updates", systemImage: "arrow.down.circle") }

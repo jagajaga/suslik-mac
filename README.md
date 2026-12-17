@@ -203,15 +203,42 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 185 | 0 | 0 | 4 |
-| iPhone | 170 | 3 | 0 | 16 |
+| Mac | 208 | 5 | 0 | 4 |
+| iPhone | 177 | 24 | 0 | 16 |
 
-**Mac: no gaps.** Every feature another app has is here, or is app-specific.
+**Mac: 5 gaps**, each with its issue:
 
-**iPhone: 3 gaps**, each with its issue:
+- `circles.calendars` partial (jagajaga/suslik-mac#69)
+- `circles.edit` partial (jagajaga/suslik-mac#69)
+- `circles.settings` partial (jagajaga/suslik-mac#69)
+- `circles.stop_all` partial (jagajaga/suslik-mac#69)
+- `circles.trips` partial (jagajaga/suslik-mac#69)
 
+**iPhone: 24 gaps**, each with its issue:
+
+- `approvers.manage` partial (jagajaga/suslik-mac#36)
+- `approvers.recovery` partial (jagajaga/suslik-mac#36)
+- `askers.confirm` partial (jagajaga/suslik-mac#36)
+- `askers.invite` partial (jagajaga/suslik-mac#36)
+- `askers.list` partial (jagajaga/suslik-mac#36)
+- `askers.reinvite` partial (jagajaga/suslik-mac#36)
+- `askers.revoke` partial (jagajaga/suslik-mac#36)
+- `asks.decide` partial (jagajaga/suslik-mac#36)
+- `asks.digest` partial (jagajaga/suslik-mac#36)
+- `asks.dismiss` partial (jagajaga/suslik-mac#36)
+- `asks.list` partial (jagajaga/suslik-mac#36)
+- `asks.release_hold` partial (jagajaga/suslik-mac#36)
+- `asks.undo` partial (jagajaga/suslik-mac#36)
+- `circles.calendars` partial (jagajaga/suslik-mac#36)
+- `circles.edit` partial (jagajaga/suslik-mac#36)
+- `circles.preview` partial (jagajaga/suslik-mac#36)
+- `circles.settings` partial (jagajaga/suslik-mac#36)
+- `circles.stop_all` partial (jagajaga/suslik-mac#36)
+- `circles.trips` partial (jagajaga/suslik-mac#36)
 - `graphs` partial (jagajaga/suslik-mac#33)
 - `live.control` partial (jagajaga/suslik-mac#35)
+- `logs.verify` partial (jagajaga/suslik-mac#36)
+- `people.asks_history` partial (jagajaga/suslik-mac#36)
 - `share_in` partial (jagajaga/suslik-mac#36)
 
 App-specific on purpose (not gaps):

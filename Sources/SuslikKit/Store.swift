@@ -156,6 +156,8 @@ public final class Store {
   public var contours: ContoursModel {
     if let c = contoursModel { return c }
     let c = ContoursModel(backend: backend)
+    c.signing = circles
+    circles.contours = c
     contoursModel = c
     return c
   }
@@ -164,6 +166,39 @@ public final class Store {
   public func useContours(url: URL?) {
     contoursModel?.queue.close()
     contoursModel = ContoursModel(backend: backend, queue: ContourQueue(url: url))
+    contoursModel?.signing = circles
+    circles.contours = contoursModel
+  }
+  /// Circles for this account (CirclesModel.swift): Asks, the trust circles, the people who can ask, the approving
+  /// devices. Its signed changes wait in the account's folder when the app gave it one (`useCircles`).
+  public var circles: CirclesModel {
+    if let c = circlesModel { return c }
+    let c = CirclesModel(backend: backend, device: ApproverDevice(service: "circles-memory", demo: backend is DemoBackend))
+    circlesModel = c
+    return c
+  }
+  @ObservationIgnored private var circlesModel: CirclesModel?
+  /// Connected Susliks for this account (PeersModel.swift, circles phase 4): signs through `circles`, so it follows it
+  /// when the app moves Circles to the account's folder.
+  public var peers: PeersModel {
+    let c = circles
+    if let p = peersModel, p.circles === c { return p }
+    let p = PeersModel(circles: c, server: session.server)
+    p.incoming = peersModel?.incoming
+    if backend is DemoBackend { p.notify = { _, _ in 202 } }
+    peersModel = p
+    return p
+  }
+  @ObservationIgnored private var peersModel: PeersModel?
+  /// Circles kept in [dir] (the account's folder; nil: in memory only), its keys in this app's keychain service.
+  public func useCircles(dir: URL?, keychain: String) {
+    circlesModel?.queue.close()
+    let demo = backend is DemoBackend
+    let m = CirclesModel(backend: backend, device: ApproverDevice(service: keychain, demo: demo), files: dir)
+    if !demo { m.direct = CirclesDirect.post }
+    circlesModel = m
+    contoursModel?.signing = m
+    m.contours = contoursModel
   }
   @ObservationIgnored var flushingActions = false
   /// A waiting change the server refused (the Inbox puts its items back).

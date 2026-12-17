@@ -11,6 +11,7 @@ import Testing
     "GraphsView.swift": (2, "How You Know's words under the drawing, a floating panel's overflow"),
     "PeopleView.swift": (1, "Overview, under the person's header, tabs and divider"),
     "MeetingsView.swift": (2, "Summary and People, under the meeting's header, tabs and divider (the transcript is SuslikUI's)"),
+    "AsksView.swift": (2, "Settings ▸ Circles and Settings ▸ Connected Susliks, in the Settings window (no toolbar over them); Asks, Circles and Connected Susliks in the detail are DetailScrolls"),
   ]
 
   static func sections() throws -> [(String, String)] {
@@ -40,7 +41,8 @@ import Testing
       """)
     // The pages that scroll under the toolbar are DetailScrolls.
     for (name, page) in [("MemoryView.swift", "MemoryPage"), ("GraphLists.swift", "PulsePage"), ("GraphThreads.swift", "GraphThreadsPage"),
-                         ("InboxView.swift", "InboxDetail"), ("NotesView.swift", "NotePage")] {
+                         ("InboxView.swift", "InboxDetail"), ("NotesView.swift", "NotePage"),
+                         ("AsksView.swift", "AsksDetail")] {
       let src = try #require(files.first { $0.0 == name }?.1, "\(name)")
       #expect(src.contains("struct \(page)") && (src.contains("DetailScroll {") || src.contains("DetailScroll(pinnedHeader: true) {")), "\(page) in \(name) is a DetailScroll")
     }

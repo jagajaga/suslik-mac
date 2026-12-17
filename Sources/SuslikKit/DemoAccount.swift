@@ -15,6 +15,7 @@ public struct DemoAccount: Sendable {
   var sources = DemoMemorySources()
   /// Memory ▸ Contours and its statements (DemoContours.swift).
   var contours = DemoContours()
+  var circles = DemoCircles()
   /// The Memory page's import (feature: memory.page): Gmail, as its connections have it; the captures
   /// step through the states.
   var memoryImport = MemoryImport.Demo.importingGmail

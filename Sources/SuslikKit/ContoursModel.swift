@@ -56,6 +56,10 @@ public final class ContoursModel {
   // MARK: what the screens draw
 
   /// The page with his changes still on their way (a new name, a flag) drawn as made.
+  /// Circles' signing of what changed here (`contours.set`, `statement.mark`, `quote.mark`), where the server has
+  /// circles and this device approves; nil before circles.
+  @ObservationIgnored public weak var signing: (any ContoursSigning)?
+
   public var shown: ContoursPage? {
     guard var p = page else { return nil }
     for w in queue.pending where w.kind == .patch {
@@ -136,6 +140,7 @@ public final class ContoursModel {
   /// The page: what this device kept at once, then the server's.
   public func load() async {
     await fresh.load({ [backend] in try await backend.contours() }) { [weak self] p in self?.take(p) }
+    if fresh.problem == nil, let c = shown?.contours { await signing?.contoursLoaded(c) }
   }
 
   /// Whether the server has contours, read once (the Memory page's entry).
@@ -234,7 +239,7 @@ public final class ContoursModel {
   public func saveProposal(_ list: [ContourDraft]) async -> String? {
     var refusal: String?
     let p = await online({ [backend] in try await backend.saveContours(list) }, refused: { refusal = $0 })
-    if let p { take(p); return nil }
+    if let p { take(p); await signing?.contoursChanged(shown?.contours ?? []); return nil }
     return refusal ?? notice?.text
   }
 
@@ -258,6 +263,7 @@ public final class ContoursModel {
     queue.add(ContourWrite(kind: .patch, method: "PATCH", path: "api/v1/contours/\(GraphQuery.seg(c.id))", body: body, target: c.id,
                            slot: "patch:\(c.id):\(slot)"))
     await send()
+    await signing?.contoursChanged(shown?.contours ?? [])
   }
 
   /// What [change] will cost, before he confirms it (needs the server).
@@ -290,6 +296,7 @@ public final class ContoursModel {
     })
     guard let p else { return false }
     take(p)
+    await signing?.contoursChanged(shown?.contours ?? [])
     return true
   }
 
@@ -303,6 +310,7 @@ public final class ContoursModel {
     queue.add(ContourWrite(kind: .label, method: "POST", path: "api/v1/contours/labels", body: ["items": [e]], target: item.ref,
                            slot: "label:\(item.ref):\(a.answers ? "answer" : "quote")"))
     await send()
+    if a == .quote { await signing?.quoteMarked(ref: item.ref, text: item.text, contours: item.contours.map(\.id)) }
   }
 
   // MARK: floors
@@ -332,6 +340,10 @@ public final class ContoursModel {
     queue.add(w)
     await send()
     if case .refused(let words, _) = results.removeValue(forKey: w.id) { return words }
+    // its receivers, signed once the statement has the server's id (a new one written offline waits for the next save)
+    if let sid = id ?? statements?.statements.last(where: { $0.text == t })?.id {
+      await signing?.statementSaved(id: sid, text: t, contours: contours)
+    }
     return nil
   }
 

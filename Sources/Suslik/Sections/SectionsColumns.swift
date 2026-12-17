@@ -9,7 +9,9 @@ struct SectionPlaces: View {
   var body: some View {
     Section("Suslik") {
       // Graphs only where the server has them for this account (the owner). feature: graphs
-      ForEach(SectionPlace.allCases.filter { $0 != .graphs || sections?.graphs.available == true }, id: \.self) { s in
+      // Asks only where the server has circles (feature: asks.list).
+      ForEach(SectionPlace.allCases.filter { ($0 != .graphs || sections?.graphs.available == true) && ($0 != .asks || sections?.store.circles.available == true) },
+              id: \.self) { s in
         FolderRow(title: s.title, icon: s.icon, emoji: nil, unread: count(s), busy: busy(s), probe: "sidebar \(s.rawValue)")
           .tag(Place.section(s))
       }
@@ -21,6 +23,7 @@ struct SectionPlaces: View {
   private func count(_ s: SectionPlace) -> Int {
     switch s {
     case .inbox: sections?.inboxUnread ?? 0
+    case .asks: sections?.store.circles.asksBadge ?? 0
     case .memory: sections?.memoryOverview.badge ?? 0
     default: 0
     }
@@ -44,6 +47,7 @@ struct SectionContent: View {
   var body: some View {
     switch place {
     case .inbox: InboxList(sections: sections)
+    case .asks: AsksList(sections: sections)
     case .meetings: MeetingsList(sections: sections)
     case .people: PeopleList(sections: sections)
     case .graphs: GraphsList(sections: sections)
@@ -91,6 +95,8 @@ struct SectionDetail: View {
       } else {
         ContentUnavailableView("Notes", systemImage: "note.text", description: Text("Pick a note from your vault."))
       }
+    case .asks:
+      AsksDetail(sections: sections)
     case .map:
       MeetingsMap(sections: sections)
     case .graphs:

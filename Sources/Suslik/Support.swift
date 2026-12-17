@@ -105,6 +105,17 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures circles` (feature: asks.list, circles.edit): Asks and the Circles screens, in the run's look, at the
+      // run's size and at 900x640 (captureCircles).
+      if LaunchOptions.current.captures == "circles" {
+        let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
+        for s in [size, CGSize(width: 900, height: 640)] {
+          w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+          await captureCircles(model: model, window: w, into: dir, look: look, size: s)
+        }
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures memory-queue` (feature: memory.sources): Gmail's sheet with a choice held (changed elsewhere) and a
       // Feed Now that may have started, at the run's size.
       if LaunchOptions.current.captures == "memory-queue" {
@@ -151,6 +162,28 @@ enum Screenshots {
           try? await Task.sleep(nanoseconds: 3_000_000_000)
           await capture(to: "\(dir)/\(name).png")
         }
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
+      // `--captures peers` (feature: peers.pair, peers.verify, peers.ask, peers.remove, peers.revoke, asks.outgoing): in
+      // the main window at the run's size and 900x640, Asks ▸ Connected Susliks, a verified and an unverified Suslik's
+      // page, Dana's person page with her Suslik, and Asks ▸ Asked by Me; then Settings ▸ Connected Susliks (before and
+      // after this Mac keeps the revocation) and every sheet.
+      if LaunchOptions.current.captures == "peers" {
+        let look = LaunchOptions.current.appearance == "dark" ? "dark" : "light"
+        let pages = [("69-asks-connected-susliks", "connected-susliks"), ("73-peer-verified", "connected-susliks:\(DemoPeersShown.dana)"),
+                     ("74-peer-unverified", "connected-susliks:\(DemoPeersShown.marco)"),
+                     ("75-person-their-suslik", "circles:person:pe_DANAAAAA"), ("70-asked-by-me", "asked-by-me")]
+        for s in [size, CGSize(width: 900, height: 640)] {
+          w.setFrame(NSRect(origin: CGPoint(x: w.frame.minX, y: w.frame.maxY - s.height), size: s), display: true)
+          for (name, target) in pages {
+            NotificationCenter.default.post(name: .suslikShow, object: target)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            await capture(to: "\(dir)/\(name)-\(look)-\(Int(s.width))x\(Int(s.height)).png")
+          }
+        }
+        w.orderOut(nil)
+        await capturePeers(model: model, into: dir, look: look, appearance: w.appearance)
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
@@ -849,6 +882,49 @@ enum Screenshots {
     // Away from the screens: their sheets close with them (a sheet left open kept the app from quitting).
     NotificationCenter.default.post(name: .suslikShow, object: "memory:overview")
     try? await Task.sleep(nanoseconds: 1_000_000_000)
+  }
+
+  static func captureCircles(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {
+    guard let store = model.store, store.backend is DemoBackend else { log("circles: not the demo"); return }
+    func shot(_ name: String) async {
+      await capture(to: "\(dir)/\(name)-\(look)-\(Int(size.width))x\(Int(size.height)).png")
+    }
+    func show(_ target: String, wait: Double = 2.5) async {
+      NotificationCenter.default.post(name: .suslikShow, object: target)
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+    }
+    await store.circles.loadState()
+    await store.contours.load()
+    await show("asks", wait: 3.5)
+    await shot("80-asks")
+    scrollDetail(w, by: 700)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    await shot("81-asks-cards")
+    await show("circles")
+    await shot("82-circles")
+    scrollDetail(w, by: 700)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    await shot("83-circles-devices")
+    await show("circles:circle:tc_CLOSEAAA")
+    await shot("84-circle")
+    await show("circles:person:pe_DANAAAAA", wait: 3)
+    await shot("85-person")
+    // the invite step: a fresh link, its card with the name it carries (prefilled, editable) and its QR
+    CirclesCapture.inviteFirst = true
+    await show("circles:circle:tc_CLOSEAAA", wait: 1)
+    await show("circles:person:pe_DANAAAAA", wait: 4)
+    scrollDetail(w, by: 700)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    await shot("87-invite")
+    CirclesCapture.inviteFirst = false
+    // a held verdict's own confirmation (spec §8.3): Edit on the sofa card, an answer that names someone, checked
+    CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning."
+    await show("asks", wait: 8)
+    await capture(to: "\(dir)/86-held-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+    CirclesCapture.heldText = nil
+    NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
+    try? await Task.sleep(nanoseconds: 1_000_000_000)
+    await show("chats", wait: 1)
   }
 
   static func captureMemory(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {
