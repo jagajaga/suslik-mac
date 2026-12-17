@@ -86,7 +86,7 @@ final class RecorderBanner {
   }
 }
 
-/// "Recording · Zoom 03:12  [Stop]", Start Live under it, and what it can't hear. While automatic recording is off:
+/// "Recording 03:12  [Stop]" over the app's name, Start Live under it, and what it can't hear. While automatic recording is off:
 /// "Call in Zoom" with Record and Start Live. After the call: saved, going to Meetings.
 struct RecorderBannerView: View {
   @Bindable var rec: CallRecording
@@ -123,12 +123,16 @@ struct RecorderBannerView: View {
   @ViewBuilder private var title: some View {
     switch rec.phase {
     case .recording(let app, let since):
-      HStack(spacing: 6) {
-        Text("Recording · \(app)").font(.headline).lineLimit(1).truncationMode(.tail)
-        TimelineView(.periodic(from: since, by: 1)) { ctx in
-          Text(LiveController.clock(ctx.date.timeIntervalSince(since))).font(.headline.monospacedDigit()).foregroundStyle(.secondary)
+      // "Recording" and the time are never cut; a long app name is, on its own line.
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 6) {
+          Text("Recording").font(.headline)
+          TimelineView(.periodic(from: since, by: 1)) { ctx in
+            Text(LiveController.clock(ctx.date.timeIntervalSince(since))).font(.headline.monospacedDigit()).foregroundStyle(.secondary)
+          }
         }
         .fixedSize()
+        Text(verbatim: app).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
       }
     case .offered(let app):
       Text("Call in \(app)").font(.headline).lineLimit(1).truncationMode(.tail)

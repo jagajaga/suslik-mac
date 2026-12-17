@@ -7,7 +7,7 @@ import SuslikKit
 // feature: meetings.call_record
 /// Records calls by themselves (owner, 2026-12-17: "recording always, assistance: propose"). When a call app or a
 /// browser holds the microphone and plays sound, both sides are recorded at once (a provisional recording); held for
-/// `CallDetector.confirmAfter` it is a call, and a banner says "Recording · Zoom" with Stop and Start Live (Live never
+/// `CallDetector.confirmAfter` it is a call, and a banner says "Recording" and "Zoom" with Stop and Start Live (Live never
 /// starts by itself). Let go sooner (a voice message) and the recording is deleted then, never uploaded. After the
 /// call the parts are joined and the recording goes to Meetings as Upload Recording… sends a file; it leaves this Mac
 /// only once the server holds it. Settings ▸ General ▸ Call recording turns it off, or off for some apps.
