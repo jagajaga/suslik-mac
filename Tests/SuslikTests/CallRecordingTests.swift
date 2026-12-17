@@ -291,4 +291,17 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     #expect(rec.phase == .unsaved(app: "Zoom"))
     #expect(!rec.recording)
   }
+
+  /// × during an earlier call hid that recording, not what becomes of the next: "could not be saved" is said.
+  @Test func aFailureIsSaidEvenAfterTheBannerWasHidden() throws {
+    let file = try CallSegmentsTestsDir.make().appendingPathComponent("not-a-folder")
+    try Data("x".utf8).write(to: file)
+    let (rec, _, _, _) = try CallRecordingTests.rig(shelf: RecordingShelf(root: file))
+    rec.hideBanner()
+    let t0 = Date()
+    rec.update(CallRecordingTests.zoom(mic: true), now: t0)
+    rec.tick(now: t0.addingTimeInterval(10))
+    #expect(rec.phase == .unsaved(app: "Zoom"))
+    #expect(RecorderBanner.wanted(rec, liveShown: false))
+  }
 }

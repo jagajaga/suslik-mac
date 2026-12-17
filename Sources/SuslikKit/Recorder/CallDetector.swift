@@ -4,7 +4,9 @@ import Foundation
 /// ones hold the microphone and which play sound. A call is a call app or a browser that holds the microphone for
 /// `confirmAfter` seconds without a break while it plays sound; it ends once the microphone has been free for
 /// `endAfter` seconds (a switch to AirPods is shorter and is bridged), or for `mutedFor` while the app still plays the
-/// others (a browser lets the microphone go while he is muted; the call goes on).
+/// others (an app that lets the microphone go while he is muted; the call goes on). A browser plays other tabs too (a
+/// video after the call), so it gets `browserMutedFor`: a longer mute there splits the call, a video after it is
+/// recorded for that long at most.
 ///
 /// The first seconds are not lost: the recording starts (`begin`) as soon as an app holds the microphone and plays,
 /// and is thrown away (`discard`) when the app lets the microphone go before `confirmAfter`, as a voice message does.
@@ -13,13 +15,18 @@ public struct CallDetector: Sendable {
   public static let confirmAfter: TimeInterval = 10
   public static let endAfter: TimeInterval = 5
   public static let mutedFor: TimeInterval = 600
+  public static let browserMutedFor: TimeInterval = 60
 
   /// What one app (by the name CallApps gives it) does now: holds the microphone, plays sound.
   public struct Activity: Sendable, Equatable {
     public var app: String
     public var microphone: Bool
     public var playing: Bool
-    public init(app: String, microphone: Bool, playing: Bool) { self.app = app; self.microphone = microphone; self.playing = playing }
+    /// A browser (its other tabs may play too), not a call app.
+    public var browser: Bool
+    public init(app: String, microphone: Bool, playing: Bool, browser: Bool = false) {
+      self.app = app; self.microphone = microphone; self.playing = playing; self.browser = browser
+    }
   }
 
   public enum Event: Sendable, Equatable {
@@ -59,7 +66,7 @@ public struct CallDetector: Sendable {
         out[i].microphone = out[i].microphone || p.recording
         out[i].playing = out[i].playing || p.playing
       } else {
-        out.append(Activity(app: name, microphone: p.recording, playing: p.playing))
+        out.append(Activity(app: name, microphone: p.recording, playing: p.playing, browser: CallApps.dedicatedName(p.bundleID) == nil))
       }
     }
     return out
@@ -94,7 +101,10 @@ public struct CallDetector: Sendable {
 
   private func holds(_ app: String) -> Bool { last.contains { $0.app == app && $0.microphone } }
   /// How long the microphone may be free before the call is over: longer while the app still plays the others.
-  private func gap(_ app: String) -> TimeInterval { last.contains { $0.app == app && $0.playing } ? Self.mutedFor : Self.endAfter }
+  private func gap(_ app: String) -> TimeInterval {
+    guard let a = last.first(where: { $0.app == app && $0.playing }) else { return Self.endAfter }
+    return a.browser ? Self.browserMutedFor : Self.mutedFor
+  }
 
   private mutating func step(_ now: Date) -> [Event] {
     var events: [Event] = []

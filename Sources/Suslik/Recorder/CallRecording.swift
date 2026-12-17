@@ -338,6 +338,8 @@ final class CallRecording {
   private func show(_ p: Phase) {
     if case .recording = p, !recording { bannerHidden = false }
     if case .offered = p { bannerHidden = false }
+    // × hid the recording ("it keeps recording"), not what became of it: a failure is always said.
+    if case .unsaved = p { bannerHidden = false }
     phase = p
     banner?(self)
   }

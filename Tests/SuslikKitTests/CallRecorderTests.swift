@@ -54,6 +54,18 @@ import Testing
     #expect(d.state == .idle)
   }
 
+  /// A Meet call in Chrome ends while a video plays in another tab: Chrome still plays, so the call is bridged for a
+  /// minute at most, not ten.
+  @Test func aBrowserStillPlayingEndsTheCallWithinAMinute() {
+    var d = CallDetector()
+    let chrome: (Bool) -> [CallDetector.Activity] = { [.init(app: "Chrome", microphone: $0, playing: true, browser: true)] }
+    _ = d.update(chrome(true), now: at(0))
+    #expect(d.tick(now: at(10)) == [.confirm("Chrome")])
+    #expect(d.update(chrome(false), now: at(100)).isEmpty)
+    #expect(d.nextDeadline == at(160))
+    #expect(d.tick(now: at(160)) == [.end("Chrome")])
+  }
+
   @Test func theStartIsWhenTheMicrophoneWasTakenNotWhenTheCallWasConfirmed() {
     var d = CallDetector()
     _ = d.update(Self.zoom(mic: true, playing: true), now: at(0))
@@ -90,7 +102,7 @@ import Testing
     ]
     let a = CallDetector.activity(ps)
     #expect(a.map(\.app) == ["Zoom", "FaceTime", "Chrome"], "dedicated apps first, each once; dictation is no call app")
-    #expect(a.first { $0.app == "Chrome" } == .init(app: "Chrome", microphone: true, playing: true))
+    #expect(a.first { $0.app == "Chrome" } == .init(app: "Chrome", microphone: true, playing: true, browser: true))
     #expect(a.first { $0.app == "FaceTime" } == .init(app: "FaceTime", microphone: true, playing: true), "an iPhone call taken on the Mac")
   }
 }

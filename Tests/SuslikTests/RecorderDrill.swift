@@ -27,6 +27,7 @@ import Testing
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString).m4a")
     defer { try? FileManager.default.removeItem(at: url) }
     let dir = url.deletingPathExtension()
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let w = SegmentWriter(folder: dir, seconds: 30)
     let n = Int(3 * StereoMixer.rate)
     try w.write((0..<(2 * n)).map { 0.3 * sin(Float($0 / 2) * 2 * .pi * 440 / Float(StereoMixer.rate)) })
