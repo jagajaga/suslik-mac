@@ -203,7 +203,7 @@ import Testing
     rec.update(Self.zoom(mic: false), now: at(30))
     rec.tick(now: at(35))
     rec.update(Self.zoom(mic: true), now: at(60))
-    #expect(rec.phase == .provisional(app: "Zoom"), "the next call is recorded again")
+    #expect(sound.started == 2 && shelf.all().map(\.state) == [.provisional], "the next call is recorded again")
   }
 
   /// Automatic recording off: nothing is recorded by itself; the call offers Record, which records from then on.
