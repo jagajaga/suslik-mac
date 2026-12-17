@@ -87,6 +87,10 @@ final class BufferCount: @unchecked Sendable {
 /// The owner's microphone.
 final class MicCapture: @unchecked Sendable {
   private let engine = AVAudioEngine()
+  /// Echo cancellation (Live's). The call recorder runs without it: a second voice-processing unit beside Live's
+  /// would fight it, and the recording keeps the microphone as it is.
+  private let voiceProcessing: Bool
+  init(voiceProcessing: Bool = true) { self.voiceProcessing = voiceProcessing }
   private(set) var running = false
   let meter = SoundMeter()
   let counts = BufferCount()
@@ -122,11 +126,13 @@ final class MicCapture: @unchecked Sendable {
     let sink: SoundSink = { b in meter.note(b); counts.add(b); base(b) }
     let input = engine.inputNode
     // Echo cancellation of what the speakers play (the call); other sound is not ducked.
-    do {
-      try input.setVoiceProcessingEnabled(true)
-      input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
-    } catch {
-      try? input.setVoiceProcessingEnabled(false)
+    if voiceProcessing {
+      do {
+        try input.setVoiceProcessingEnabled(true)
+        input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+      } catch {
+        try? input.setVoiceProcessingEnabled(false)
+      }
     }
     let format = input.outputFormat(forBus: 0)
     LiveDiagnostics.shared.note("mic: voice processing \(input.isVoiceProcessingEnabled), format \(format)")
@@ -238,7 +244,8 @@ final class CallAudioTap: @unchecked Sendable {
       guard let pid: pid_t = read(id, kAudioProcessPropertyPID), pid != me else { return nil }
       let bundle: String = readString(id, kAudioProcessPropertyBundleID) ?? ""
       let playing: UInt32 = read(id, kAudioProcessPropertyIsRunningOutput) ?? 0
-      return CallApps.Process(id: id, bundleID: bundle, playing: playing != 0, pid: pid)
+      let input: UInt32 = read(id, kAudioProcessPropertyIsRunningInput) ?? 0
+      return CallApps.Process(id: id, bundleID: bundle, playing: playing != 0, pid: pid, recording: input != 0)
     }
   }
 
@@ -320,6 +327,10 @@ final class CallAudioTap: @unchecked Sendable {
 
   /// Taps `pick` (the whole system output when it names no process) and hands its sound to `sink`. To tap something
   /// else, start a new CallAudioTap and stop this one once it runs (never leave the call unheard on a failed retap).
+  /// The tap's name in Core Audio (the call recorder's own tap is told apart from Live's in the diagnostics).
+  private let name: String
+  init(name: String = "Suslik live assistant") { self.name = name }
+
   func start(_ pick: CallApps.Pick, sink: @escaping SoundSink) throws {
     stop()
     let desc: CATapDescription
@@ -331,7 +342,7 @@ final class CallAudioTap: @unchecked Sendable {
     desc.uuid = UUID()
     desc.muteBehavior = .unmuted
     desc.isPrivate = true
-    desc.name = "Suslik live assistant"
+    desc.name = name
     let log = LiveDiagnostics.shared
     log.note("tap: \(pick.ids.isEmpty ? "whole system output minus Suslik" : "\(pick.name ?? "?") objects \(pick.ids)")")
     var tapID = AudioObjectID(kAudioObjectUnknown)

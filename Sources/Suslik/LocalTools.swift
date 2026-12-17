@@ -29,6 +29,8 @@ final class LocalTools {
     bridge.onIdentified = { [weak self] id, server in
       self?.identified[server] = ToolAccount.key(serverId: id.serverId, userId: id.userId, address: server)
       if saving { SessionStore.saveIdentity(id, server: server) }
+      // feature: meetings.call_record
+      if saving { CallRecording.shared.identified() }
     }
     if saving && ToolOwnerChoices.deleteSharedOldLog { bridge.removeSharedOldLog() }
   }

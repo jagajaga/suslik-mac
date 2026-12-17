@@ -63,9 +63,14 @@ import Testing
 
   @Test func aRefusalEndsItInWords() async throws {
     let url = try Self.file(100)
-    await #expect(throws: UploadFailure("The file is too big for the server.")) {
+    await #expect(throws: UploadFailure("The file is too big for the server.", refused: true)) {
       try await RecordingUpload.send(url, to: Tus(script: [1: UploadReply(status: 413)]), pause: { _ in })
     }
+    // A chunk too big for a proxy: tried again, not given up (the whole file was taken at the create).
+    await #expect(throws: UploadFailure("The file is too big for the server.")) {
+      try await RecordingUpload.send(url, to: Tus(script: [2: UploadReply(status: 413)]), pause: { _ in })
+    }
+    // A missing route may be a redeploy: tried again, not given up.
     await #expect(throws: UploadFailure("This server does not take uploads.")) {
       try await RecordingUpload.send(url, to: Tus(script: [1: UploadReply(status: 404)]), pause: { _ in })
     }

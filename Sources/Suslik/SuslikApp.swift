@@ -183,6 +183,10 @@ final class AppModel {
       let transport = GatewayLiveTransport(server: s.server, token: s.token)
       Task { await LiveRecovery.shared.run(transport: transport, mayStartSession: LiveController.noCallLive) }
     }
+    // feature: meetings.call_record
+    // Calls are recorded from now on; what an earlier run left (a call cut off by a crash, an upload not done) is
+    // finished and sent to this account's server.
+    if persistOutbox { CallRecording.shared.attach() }
     // feature: local_mcp.relay
     LocalTools.shared.attach(store)
     // The demo reports nothing (its answers are made up, and the report's gate is kept on disk).
@@ -251,6 +255,8 @@ final class AppModel {
         if persists && !demo {
           AccountFiles(root: AppModel.supportDir, session: old.session).remove(); notifier.signedOut()
           LocalTools.shared.signedOut(old.session)
+          // feature: meetings.call_record
+          CallRecording.shared.signedOut()
         }
         demo = false; AppRun.demo = LaunchOptions.current.demo
       }
@@ -291,6 +297,9 @@ final class AppModel {
         // feature: offline.cache
         // What this account kept on this Mac (its chats and pages) goes with it.
         AccountFiles(root: AppModel.supportDir, session: store.session).remove()
+        // feature: meetings.call_record
+        // A call being recorded stops and is saved; its recordings wait on this Mac for this account.
+        CallRecording.shared.signedOut()
         // feature: local_mcp.host
         // Its tools stay for its next sign-in; its call log goes (ToolOwnerChoices.signOutRemoves).
         LocalTools.shared.signedOut(store.session)

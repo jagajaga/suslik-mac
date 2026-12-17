@@ -251,9 +251,9 @@ struct GeneralSettings: View {
   @Bindable var model: AppModel
 
   /// The page's height, measured at its real width (LocalLifecycleTests.settingsPagesFitTheirContent): the content
-  /// ends at 696 pt, so 740 shows all of it. This Mac's Suslik has its own tab (LocalMacSettingsPage): in General it
+  /// ends at about 785 pt (Calls holds the call recorder's rows since 2026-12-17), so 825 shows all of it. This Mac's Suslik has its own tab (LocalMacSettingsPage): in General it
   /// made the page about 1015 pt, taller than a 13-inch screen holds, and it scrolled.
-  static let height: CGFloat = 740
+  static let height: CGFloat = 825
 
   @State private var quickAsk = HotKey.enabled
   @State private var liveShortcut = HotKey.liveEnabled
@@ -270,23 +270,77 @@ struct GeneralSettings: View {
         LabeledContent("Search chats", value: "⌘ K")
         LabeledContent("Export the chat", value: "⇧⌘ E")
       }
-      // feature: live.session
+      // feature: live.session, meetings.call_record
+      // One section for calls: the recorder and the live assistant (two sections made the page taller than a 13-inch
+      // screen holds).
       Section {
+        CallRecordingRows(rec: .shared)
         Picker("Language of calls", selection: $liveLanguage) {
           Text("Find out by itself").tag("auto")
           Text("English").tag("en")
           Text("Russian").tag("ru")
         }
-        Toggle("Shortcut ⌥⇧Space", isOn: Binding(get: { liveShortcut }, set: { liveShortcut = $0; HotKey.liveEnabled = $0 }))
+        Toggle("Live assistant shortcut ⌥⇧Space", isOn: Binding(get: { liveShortcut }, set: { liveShortcut = $0; HotKey.liveEnabled = $0 }))
       } header: {
-        Text("Live assistant")
+        Text("Calls")
       } footer: {
-        Text("Transcribes your calls on this Mac and answers your questions during them. Only the transcript is kept, never the sound.")
+        Text("Calls in call apps and browsers are recorded and sent to Meetings for a transcript and a summary; each recording leaves this Mac once the server has it. The live assistant answers your questions during a call and keeps only the transcript.")
           .font(.caption).foregroundStyle(.secondary)
       }
       UpdateSettingsSection()
       // feature: settings.telegram_mirror
       TelegramMirrorSection(backend: model.store?.backend).id(model.store?.session.token)
+    }
+  }
+}
+
+// feature: meetings.call_record
+/// Settings ▸ General ▸ Calls: recording calls by itself (on by default), and the apps never recorded.
+struct CallRecordingRows: View {
+  @Bindable var rec: CallRecording
+  /// Recordings kept on this Mac and not sent: refused, unreadable, or waiting for an account that is signed out.
+  /// Shown here to look at or delete.
+  @State private var kept: [URL] = []
+
+  private func look() {
+    let server = CallRecording.signedInAccount()
+    kept = rec.shelf.all()
+      .filter { $0.state == .refused || $0.state == .broken || ($0.state == .ready && $0.server != server) }
+      .map { rec.shelf.folder($0.id) }
+  }
+
+  /// Every call app and browser by name, once each.
+  static let apps: [String] = {
+    var out: [String] = []
+    for (_, name) in CallApps.dedicated + CallApps.browsers where !out.contains(name) { out.append(name) }
+    return out
+  }()
+
+  var body: some View {
+    Toggle("Record calls automatically", isOn: $rec.automatic)
+      .help("When it is off, a call offers Record")
+      .onAppear { look() }
+    LabeledContent("Never record calls in") {
+      Menu {
+        ForEach(Self.apps, id: \.self) { app in
+          Toggle(app, isOn: Binding(get: { rec.never.contains(app) }, set: { on in
+            var n = rec.never
+            if on { n.insert(app) } else { n.remove(app) }
+            rec.never = n
+          }))
+        }
+      } label: {
+        Text(rec.never.isEmpty ? String(localized: "No app") : rec.never.sorted().joined(separator: ", ")).lineLimit(1)
+      }
+      .fixedSize()
+      .disabled(!rec.automatic)
+    }
+    if !kept.isEmpty {
+      // One line: the page's height is fixed (the reason is in the tooltip).
+      LabeledContent("Recordings not sent") {
+        Button("Show in Finder") { FileActions.showInFinder(kept) }
+      }
+      .help("Refused by the server, unreadable, or waiting for an account that is signed out. They stay on this Mac until you delete them.")
     }
   }
 }
