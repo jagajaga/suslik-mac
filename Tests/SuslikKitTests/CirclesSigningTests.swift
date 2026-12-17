@@ -152,8 +152,8 @@ final class DirectLog: Sendable {
 }
 
 @MainActor @Suite(.serialized) struct CirclesSigningTests {
-  /// Waits up to [s] seconds for [ok].
-  static func until(_ s: Double = 3, _ ok: () -> Bool) async -> Bool {
+  /// Waits up to [s] seconds for [ok]: as long as `waitLimit` (Eventually.swift) does, on a busy Mac.
+  static func until(_ s: Double = Double(waitLimit.components.seconds), _ ok: () -> Bool) async -> Bool {
     let end = Date().addingTimeInterval(s)
     while !ok(), Date() < end { try? await Task.sleep(for: .milliseconds(20)) }
     return ok()

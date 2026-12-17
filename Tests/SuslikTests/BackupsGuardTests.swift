@@ -43,7 +43,8 @@ import Testing
   @Test func theKeySheetIsGuardedInItsSource() throws {
     let s = try Self.source(Self.page)
     #expect(!s.contains("textSelection(.enabled)"), "the key is never selectable")
-    #expect(s.contains(".background(NoCaptureWindow())"), "the Mac sheet's window is left out of capture")
+    #expect(s.contains("    sheet\n      .outOfCaptures { flow.screenshotTaken() }\n"), "the key sheet keeps itself out of captures")
+    #expect(s.contains("#if os(macOS)\n    background(NoCaptureWindow())\n"), "which on the Mac leaves its window out")
     #expect(s.contains("@Environment(\\.isSceneCaptured)") && s.contains("captured || phase != .active"), "blank while captured, and in the app switcher")
     #expect(s.contains("ScreenshotNotice.name") && s.contains("flow.screenshotTaken()"), "hidden after a screenshot")
     #expect(s.contains("Hidden because a screenshot was taken"))

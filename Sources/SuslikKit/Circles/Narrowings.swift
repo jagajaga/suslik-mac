@@ -41,6 +41,8 @@ public final class Narrowings {
   @ObservationIgnored private let url: URL?
   @ObservationIgnored private var closed = false
   @ObservationIgnored private var running: Set<String> = []
+  /// Being tried when `tryNow` came: that try began before the network was back, so its failure earns no wait.
+  @ObservationIgnored private var hurried: Set<String> = []
   nonisolated static let maxHosts = 4
   /// How long the direct path is tried once the gateway has the change; with neither path confirmed, for as long as it takes.
   nonisolated static let keepFor: TimeInterval = 7 * 86_400
@@ -100,8 +102,8 @@ public final class Narrowings {
     expire(now)
     let due = items.filter { n in n.next <= now && !running.contains(n.id) && hosts.contains { !n.took.contains($0) } }
     guard !closed, !due.isEmpty else { return }
-    running.formUnion(due.map(\.id))
-    defer { running.subtract(due.map(\.id)) }
+    let ids = Set(due.map(\.id))
+    running.formUnion(ids)
     let hosts = hosts
     await withTaskGroup(of: (String, String, DirectAnswer).self) { g in
       for n in due { for h in hosts where !n.took.contains(h) { g.addTask { (n.id, h, await post(h, n.wire)) } } }
@@ -113,13 +115,20 @@ public final class Narrowings {
       change(n.id) {
         guard !$0.took.isSuperset(of: hosts) else { return }
         $0.tries += 1
-        $0.next = now.addingTimeInterval(min(300, 5 * pow(2, Double(min($0.tries - 1, 10)))))
+        $0.next = hurried.contains(n.id) ? .distantPast : now.addingTimeInterval(min(300, 5 * pow(2, Double(min($0.tries - 1, 10)))))
       }
     }
+    let again = !hurried.isDisjoint(with: ids)
+    hurried.subtract(ids)
+    running.subtract(ids)
+    if again { await drain(post, now: now) }
   }
 
   /// The app was opened, or the network is back: the long waits a dead network earned do not hold these up any more.
-  public func tryNow() { for i in items.indices { items[i].next = .distantPast } }
+  public func tryNow() {
+    for i in items.indices { items[i].next = .distantPast }
+    hurried.formUnion(running)
+  }
 
   private func expire(_ now: Date) {
     let before = items.count

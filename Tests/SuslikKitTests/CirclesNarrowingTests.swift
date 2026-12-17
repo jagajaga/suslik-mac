@@ -1,5 +1,6 @@
 import CirclesCore
 import Foundation
+import Synchronization
 import Testing
 @testable import SuslikKit
 
@@ -227,6 +228,27 @@ import Testing
     n.tryNow()
     await n.drain(direct.post, now: at)
     #expect(n.items.first?.direct == true)
+  }
+
+  /// The network back while a try from before it still hangs: that try's failure earns no wait, the next goes out at once.
+  @Test func aTryHangingWhenTheNetworkComesBackIsTriedAgainAtOnce() async throws {
+    let n = Narrowings(url: nil), t = Date(), tries = Mutex(0)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    n.learn("ask.example.net")
+    n.add(narrowing(at: t))
+    let run = Task {
+      await n.drain({ _, _ in
+        let first = tries.withLock { $0 += 1; return $0 == 1 }
+        guard first else { return .confirmed }
+        for await _ in gate { break }
+        return .later
+      }, now: t)
+    }
+    #expect(await CirclesSigningTests.until { tries.withLock { $0 } == 1 })
+    n.tryNow()
+    open.yield()
+    await run.value
+    #expect(tries.withLock { $0 } == 2 && n.items.first?.direct == true, "\(n.items)")
   }
 
   /// An approver change is taken only within 30 s of its signing: unconfirmed, it is let go after that; a stop never is.
