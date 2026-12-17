@@ -993,7 +993,6 @@ public final class Store {
 
   private func runOutbox() async {
     // Circles on its own beat: a server that hangs on a message must not hold Stop all back.
-    // feature: circles.stop_all
     async let circles: Void = runCircles()
     while !Task.isCancelled {
       await flushOutbox()
