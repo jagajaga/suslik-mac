@@ -123,7 +123,11 @@ public enum RecordingUpload {
           (at, offset, recording) = try await create()
           await progress(offset, size)
         case 400, 401, 403, 413, 415:
-          throw failure(r)
+          // A chunk refused (a proxy's body limit under the chunk's size) says nothing for good about the file: only
+          // the create, which gives the whole size and kind, can refuse it for good.
+          var f = failure(r)
+          f.refused = false
+          throw f
         default:
           throw URLError(.badServerResponse)  // 5xx, 408, 429: try again
         }

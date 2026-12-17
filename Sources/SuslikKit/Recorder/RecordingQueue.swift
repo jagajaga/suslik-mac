@@ -79,15 +79,19 @@ public final class RecordingQueue {
     return waiting.min()
   }
 
-  /// Try now: every waiting recording is due at once.
+  /// Try now: every waiting recording is due at once. A pass under way goes round once more; a loop waiting for the
+  /// next retry is replaced. `busy` is set here, before the task starts, so two kicks in a row make one pass, and a
+  /// pass is never cancelled mid-upload (its recording would be left marked as on its way).
   public func kick() {
     notBefore = [:]
     if busy { again = true; return }
+    busy = true
     loop?.cancel()
     loop = Task { [weak self] in await self?.run() }
   }
 
   private func run() async {
+    guard !Task.isCancelled else { busy = false; return }
     busy = true
     var next: Date?
     repeat {

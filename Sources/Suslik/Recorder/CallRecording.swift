@@ -13,7 +13,7 @@ import SuslikKit
 /// only once the server holds it. Settings ▸ General ▸ Call recording turns it off, or off for some apps.
 @MainActor @Observable
 final class CallRecording {
-  static let shared = CallRecording(shelf: .standard, sound: { MacCallSound() }, server: CallRecording.signedInServer,
+  static let shared = CallRecording(shelf: .standard, sound: { MacCallSound() }, server: CallRecording.signedInAccount,
                                     send: CallRecording.upload, defaults: .standard, watcher: CallWatcher())
 
   enum Phase: Equatable {
@@ -126,7 +126,8 @@ final class CallRecording {
   /// Signing out: a call being recorded stops and is saved. This account's recordings not sent yet stay on this Mac
   /// and go up when it signs in again (a sign-out to fix a token loses no call); none goes to another account's
   /// server, as the queue sends each only to its own. Settings lists them meanwhile, to look at or delete.
-  func signedOut(server: String) {
+  func signedOut(account: String?) {
+    guard let server = account else { return }
     guard let m = current, m.server == server else { return }
     detector.decline()
     save(Date())
@@ -367,17 +368,23 @@ final class CallRecording {
 
   @ObservationIgnored private let network = NWPathMonitor()
 
-  /// The server of the account signed in (not the demo's).
-  static func signedInServer() -> String? {
-    guard let s = AppModel.shared?.store?.session.server, s != "demo", !s.isEmpty else { return nil }
-    return s
+  /// The account signed in (not the demo's): its server and user, so a recording goes to the user it was recorded
+  /// under, never to another user of that server. Nil until the server has said who this is (nothing is recorded).
+  static func signedInAccount() -> String? {
+    guard let s = AppModel.shared?.store?.session else { return nil }
+    return account(s)
+  }
+
+  static func account(_ s: Session) -> String? {
+    guard s.server != "demo", !s.server.isEmpty, let user = s.userId else { return nil }
+    return "\(s.server) user \(user)"
   }
 
   /// Sends a recording as Upload Recording… does, to the signed-in server (the queue sends each only to its own).
   static let upload: RecordingQueue.Send = { file, meta in
     // Only to the server it was recorded under: the account may have changed while the queue waited.
     guard let backend = await MainActor.run(body: { () -> SectionsBackend? in
-      guard signedInServer() == meta.server else { return nil }
+      guard signedInAccount() == meta.server else { return nil }
       return AppModel.shared?.store?.backend
     }) else {
       throw UploadFailure(String(localized: "Not signed in."))

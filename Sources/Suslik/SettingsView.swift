@@ -303,7 +303,7 @@ struct CallRecordingRows: View {
   @State private var kept: [URL] = []
 
   private func look() {
-    let server = CallRecording.signedInServer()
+    let server = CallRecording.signedInAccount()
     kept = rec.shelf.all()
       .filter { $0.state == .refused || $0.state == .broken || ($0.state == .ready && $0.server != server) }
       .map { rec.shelf.folder($0.id) }

@@ -119,11 +119,19 @@ final class MacCallSound: CallSound {
   private var retaps = 0
 
   private func retap(_ sink: @escaping SoundSink) {
-    guard let tap, let current = tap.tapped else { return }
+    retaps += 1
+    guard let tap else {
+      // No tap could be made at the start (the output device switching, not allowed): the whole output is tried again
+      // every 10 s, so the rest of the call has the others once it can.
+      guard retaps % 5 == 0 else { return }
+      let whole = CallAudioTap(name: "Suslik call recorder")
+      if (try? whole.start(.everything, sink: sink)) != nil { self.tap = whole; othersMissing = false }
+      return
+    }
+    guard let current = tap.tapped else { return }
     let procs = CallAudioTap.processes()
     let hearing = tap.meter.hearing
     othersMissing = CallApps.probablyNotAllowed(current: current, processes: procs, hearing: hearing)
-    retaps += 1
     var next = CallApps.next(current: current, widened: widened, processes: procs, hearing: hearing)
     // Not allowed, as it seems: the whole output is tapped again every 10 s (as Live does), so allowing System Audio
     // Recording in Settings takes effect in this call, not only the next.

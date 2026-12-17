@@ -12,7 +12,7 @@ public struct CallRecordingMeta: Codable, Sendable, Equatable, Identifiable {
     case ready
     /// Nothing in it could be read: kept, and shown, never uploaded.
     case broken
-    /// The server refuses it for good (this account may not upload, the file is too big): kept on this Mac, not tried
+    /// The server refuses it for good (the file is too big, or of a kind it does not take): kept on this Mac, not tried
     /// again; `reason` says why.
     case refused
   }
@@ -21,7 +21,8 @@ public struct CallRecordingMeta: Codable, Sendable, Equatable, Identifiable {
   public var app: String
   public var start: Date
   public var end: Date?
-  /// The server it was recorded under: it goes only there.
+  /// The account it was recorded under (its server and user, CallRecording.account): it goes only to that account,
+  /// never to another user of the same server.
   public var server: String
   public var state: State
   /// The joined file's name in the folder (once ready).

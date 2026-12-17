@@ -384,6 +384,27 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     #expect(await q.runOnce(now: start) == start.addingTimeInterval(135))
   }
 
+  /// Kicks in a row (sign-in, the network, the leftovers at launch): one pass sends the recording; none is cut off
+  /// mid-upload and left behind.
+  @Test func kicksInARowSendItOnceAndCutNothingOff() async throws {
+    let s = try RecordingShelfTests.shelf()
+    defer { try? FileManager.default.removeItem(at: s.root) }
+    _ = try Self.ready(s, server: "https://a")
+    let sent = Sent()
+    let cut = Box(0)
+    let q = RecordingQueue(shelf: s, server: { "https://a" }) { file, _ in
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { cut.value += 1; throw error }
+      try sent.add(file.lastPathComponent)
+    }
+    q.kick()
+    q.kick()
+    q.kick()
+    for _ in 0..<40 where !s.all().isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(cut.value == 0, "no upload cut off")
+    #expect(sent.files.count == 1)
+    #expect(s.all().isEmpty)
+  }
+
   /// Signed into another account while the queue sent one: the rest of the first account's wait for it.
   @Test func anAccountChangeMidPassStopsTheSending() async throws {
     let s = try RecordingShelfTests.shelf()

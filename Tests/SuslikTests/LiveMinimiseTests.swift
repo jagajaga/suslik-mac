@@ -57,6 +57,24 @@ import Testing
     #expect(banner.top - s.top < fine.minY + s.bottom, "the banner's card starts under the panel's card")
   }
 
+  /// The banner beside the live panel: under it when it fits, else to its left, never off the screen nor over it.
+  @Test func theBannerFindsRoomBesideThePanel() {
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+    let s = FloatingCard.space
+    let panelSize = FloatingCard.window(CGSize(width: LivePanelView.width, height: LivePanelView.listeningHeight))
+    let size = FloatingCard.window(CGSize(width: RecorderBannerView.width, height: 120))
+    func card(_ c: (top: CGFloat, right: CGFloat)) -> CGRect {
+      CGRect(x: c.right - size.width + s.leading, y: c.top - size.height + s.bottom, width: RecorderBannerView.width, height: 120)
+    }
+    func panelCard(_ p: CGRect) -> CGRect { CGRect(x: p.minX + s.leading, y: p.minY + s.bottom, width: LivePanelView.width, height: LivePanelView.listeningHeight) }
+    for origin in [CGPoint(x: 1000, y: 875 - panelSize.height + s.top - 12), CGPoint(x: 1000, y: -40), CGPoint(x: -20, y: -40)] {
+      let panel = CGRect(origin: origin, size: panelSize)
+      let c = card(RecorderBanner.spot(panel: panel, size: size, visible: screen))
+      #expect(screen.contains(c), "on the screen: \(c) for a panel at \(origin)")
+      #expect(!c.intersects(panelCard(panel)), "not over the panel: \(c) for a panel at \(origin)")
+    }
+  }
+
   /// Waits up to 5 s for `done` (the window's next layout).
   static func until(_ done: () -> Bool) async throws {
     for _ in 0..<50 where !done() { try await Task.sleep(for: .milliseconds(100)) }

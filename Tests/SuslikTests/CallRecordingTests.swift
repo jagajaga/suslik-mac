@@ -167,6 +167,16 @@ import Testing
     #expect(!RecorderBanner.wanted(rec, liveShown: false), "no banner for what may be a voice message")
   }
 
+  /// A recording belongs to the user it was recorded under: another user of the same server never gets it, and before
+  /// the server has said who this is nothing is recorded.
+  @Test func aRecordingIsTheUsersNotTheServers() {
+    let a = Session(server: "https://s", token: "t", ownerName: "", botName: "", userId: 1)
+    let b = Session(server: "https://s", token: "t", ownerName: "", botName: "", userId: 2)
+    #expect(CallRecording.account(a) != nil && CallRecording.account(a) != CallRecording.account(b))
+    #expect(CallRecording.account(Session(server: "https://s", token: "t", ownerName: "", botName: "")) == nil)
+    #expect(CallRecording.account(Session(server: "demo", token: "t", ownerName: "", botName: "", userId: 1)) == nil)
+  }
+
   /// Signing out mid-call: the recording stops and is saved, and waits on this Mac for that account (a sign-out to
   /// fix a token loses no call); it goes to no other account's server.
   @Test func signingOutStopsTheCallAndKeepsItForThatAccount() async throws {
@@ -179,7 +189,7 @@ import Testing
     rec.tick(now: at(10))
     #expect(rec.recording)
     signedIn.server = nil
-    rec.signedOut(server: "https://a")
+    rec.signedOut(account: "https://a")
     await rec.settle()
     #expect(!rec.recording)
     #expect(shelf.all().map(\.state) == [.ready], "kept")

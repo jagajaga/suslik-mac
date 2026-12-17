@@ -46,11 +46,29 @@ final class RecorderBanner {
     (panel.minY + FloatingCard.space.bottom - 8 + FloatingCard.space.top, panel.maxX)
   }
 
+  /// Where the banner's window goes while the live panel is up (its corner, top and right): under the panel; when it
+  /// does not fit there (the panel low on the screen), left of it with their tops in line, else right of it; and on
+  /// the screen whatever happens.
+  static func spot(panel: CGRect, size: CGSize, visible: CGRect) -> (top: CGFloat, right: CGFloat) {
+    func frame(_ c: (top: CGFloat, right: CGFloat)) -> CGRect { CGRect(x: c.right - size.width, y: c.top - size.height, width: size.width, height: size.height) }
+    let sp = FloatingCard.space
+    let under = corner(under: panel)
+    let left = (top: panel.maxY, right: panel.minX + sp.leading - 8 + sp.trailing)
+    let right = (top: panel.maxY, right: panel.maxX - sp.trailing + 8 + size.width - sp.leading)
+    let c = [under, left, right].first { LivePanel.inside(frame($0), visible) == frame($0).origin } ?? under
+    let o = LivePanel.inside(frame(c), visible)
+    return (o.y + size.height, o.x + size.width)
+  }
+
   private func place() {
     guard let w = window else { return }
     if let p = LivePanel.shared.window, p.isVisible {
       if home == nil, let t = top, let r = right { home = (t, r) }
-      move(w, Self.corner(under: p.frame))
+      if let visible = (p.screen ?? NSScreen.main)?.visibleFrame {
+        move(w, Self.spot(panel: p.frame, size: w.frame.size, visible: visible))
+      } else {
+        move(w, Self.corner(under: p.frame))
+      }
     } else if let h = home {
       home = nil
       move(w, h)
