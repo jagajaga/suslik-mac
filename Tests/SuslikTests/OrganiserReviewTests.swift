@@ -55,8 +55,22 @@ import Testing
     // The sheet uses them, not the server's title (which says it before any Keep).
     let src = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("Sources/SuslikUI/OrganiserViews.swift"), encoding: .utf8)
-    #expect(src.contains("SecretsSheet(title: Self.heading(items, kept: kept)"))
-    #expect(src.contains("action: Self.action(archiving: n)"))
+    #expect(src.contains("SecretsSheet(title: Self.heading(items, kept: kept, folders: folders)"))
+    #expect(src.contains("action: Self.action(archiving: n, folders: folders)"))
+  }
+
+  /// With the folder part the title and the button say it; off, they are as without it.
+  @Test func theTitleAndButtonSayTheFolders() async throws {
+    let one = [OrganiserItem(chatId: 1, title: "Old trip", reason: "Trip is over"), OrganiserItem(chatId: 2, title: "Tax", reason: "Filed")]
+    #expect(OrganiserReview.heading(one, kept: [], folders: true) == "Archive 2 chats and tidy folders?")
+    #expect(OrganiserReview.heading(one, kept: [1, 2], folders: true) == "Tidy your folders?")
+    #expect(OrganiserReview.heading([], kept: [], folders: false) == "Tidy your folders?")
+    #expect(OrganiserReview.action(archiving: 2, folders: true) == "Archive 2 and Tidy")
+    #expect(OrganiserReview.action(archiving: 0, folders: true) == "Tidy Folders")
+    #expect(OrganiserReview.action(archiving: 2, folders: false) == "Archive 2")
+    #expect(TidyNowUndoNotice.words(TidyNowUndo(id: 1, count: 2)) == "Archived 2 chats")
+    #expect(TidyNowUndoNotice.words(TidyNowUndo(id: 1, count: 5, folders: true)) == "Archived 5 chats, tidied folders")
+    #expect(TidyNowUndoNotice.words(TidyNowUndo(id: 1, count: 0, folders: true)) == "Tidied your folders")
   }
 
   /// "last opened Oct 31" never breaks across lines: no breaking space after "opened" or inside the day.

@@ -2136,6 +2136,29 @@
         }
       }
     },
+    "Archive %lld and Tidy": {},
+    "Archive %lld chats and tidy folders?": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld chat and tidy folders?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld chats and tidy folders?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Archive %lld chats?": {
       "localizations": {
         "en": {
@@ -2173,6 +2196,28 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Archived %lld chats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Archived %lld chats, tidied folders": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archived %lld chat, tidied folders"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archived %lld chats, tidied folders"
                 }
               }
             }
@@ -2935,6 +2980,7 @@
     },
     "Dismiss %lld…": {},
     "Dismiss (⌫ in the list)": {},
+    "Do Both": {},
     "Document": {},
     "Documents": {},
     "Does not look right: %@": {},
@@ -5427,10 +5473,13 @@
         }
       }
     },
+    "Tidied your folders": {},
     "Tidy Chats": {},
     "Tidy Chats Now": {},
+    "Tidy Folders": {},
     "Tidy Up": {},
     "Tidy Up %@": {},
+    "Tidy chats and folders?": {},
     "Tidy up · %lld groups of similar chats": {
       "localizations": {
         "en": {
@@ -5453,6 +5502,7 @@
         }
       }
     },
+    "Tidy your folders?": {},
     "Tied to %lld of your people": {},
     "Time zone": {},
     "Timeline Export": {},

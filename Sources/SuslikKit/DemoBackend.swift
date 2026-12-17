@@ -64,6 +64,8 @@ public actor DemoBackend: Backend {
   public internal(set) var organiserTidies = 0
   /// What each approval left out (the chats he kept).
   public internal(set) var organiserExcludes: [[Int64]] = []
+  /// What each approval said about the folders (nil: nothing).
+  public internal(set) var organiserFolderSays: [Bool?] = []
   public internal(set) var organiserJobUndos = 0
   public internal(set) var organiserLevelSets: [String] = []
   var organiserTidyHeld = false
