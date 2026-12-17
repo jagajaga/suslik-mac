@@ -51,6 +51,60 @@ import Testing
     #expect(OrganiserView.decode(try JSONEncoder().encode(v)) == v)
   }
 
+  @Test func decodesTheFolderPart() throws {
+    let json = """
+      {"enabled": true, "preview": {"count": 0, "items": [], "title": "Tidy your folders?", "folders":
+        {"before": 10, "after": 2, "text": "10 folders become 2", "detail": "Each chat goes in one folder.", "rows": [
+          {"id": 4, "title": "Travel", "emoji": "🧳", "chats": 24, "yours": false, "was": "Trips", "from": [{"title": "Golvik", "emoji": ""}, {"title": "Hotels"}]},
+          {"id": 5, "title": "Cabin", "chats": 1, "yours": true}]}},
+       "note": {"run": 3, "count": 2, "text": "Filed A, B in Travel", "detail": "Undo takes them out again."}}
+      """
+    let v = try #require(OrganiserView.decode(Data(json.utf8)))
+    let f = try #require(v.preview?.folders)
+    #expect(v.preview?.isEmpty == false)
+    #expect(f.line == "10 folders become 2" && f.before == 10 && f.after == 2)
+    #expect(f.rows.map(\.name) == ["🧳 Travel", "Cabin"])
+    #expect(f.rows.map(\.line) == ["24 chats · was Trips · with Golvik, Hotels", "1 chat · yours, stays as it is"])
+    #expect(v.note?.detail == "Undo takes them out again.")
+    #expect(OrganiserView.decode(try JSONEncoder().encode(v)) == v)
+    let none = OrganiserView.decode(Data(#"{"enabled": true, "preview": {"items": [], "folders": null}}"#.utf8))
+    #expect(none?.preview?.isEmpty == true)
+  }
+
+  /// Only folders to tidy: the card, then approved with them; nothing is archiving, and the note's Undo puts them back.
+  @Test func onlyFolders() async throws {
+    let s = await store()
+    let b = try #require(s.backend as? DemoBackend)
+    await b.offerFolders(only: true)
+    await s.refresh()
+    guard case .preview(let p)? = s.organiserCard else { Issue.record("no preview card"); return }
+    #expect(p.items.isEmpty && p.text == "Suslik can tidy your folders: 10 folders become 4")
+    let chats = s.chats.map(\.id)
+    let task = try #require(s.approveOrganiser(exclude: [], folders: true))
+    #expect(s.organiser.archiving == nil, "no \"Archiving 0 chats…\"")
+    await task.value
+    #expect(await b.organiserFolderSays == [true])
+    #expect(s.chats.map(\.id) == chats)
+    guard case .note(let n)? = s.organiserCard else { Issue.record("no note card"); return }
+    #expect(n.text == "10 folders are now 4" && n.detail == "Each chat is in one folder now.")
+    #expect(await s.undoOrganiser() == nil)
+    #expect(s.organiser.note == nil)
+  }
+
+  /// What is sent about the folders: the switch when the preview showed them, nothing when it did not.
+  @Test func foldersAreNamedOnlyWhenShown() async throws {
+    let s = await store()
+    let b = try #require(s.backend as? DemoBackend)
+    await s.approveOrganiser(exclude: [], folders: true)?.value
+    let t = await store()
+    let c = try #require(t.backend as? DemoBackend)
+    await c.offerFolders()
+    await t.refresh()
+    await t.approveOrganiser(exclude: [], folders: false)?.value
+    #expect(await b.organiserFolderSays == [nil])
+    #expect(await c.organiserFolderSays == [false])
+  }
+
   @Test func aMissingOrNullPartIsEmpty() throws {
     let v = try #require(OrganiserView.decode(Data(#"{"preview": null, "note": null}"#.utf8)))
     #expect(v == OrganiserView())

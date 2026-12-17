@@ -464,6 +464,14 @@ struct ChatsScreen: View {
     if !archived, let screen = PhoneLaunch.current.screen, screen.hasPrefix("organiser") {
       for _ in 0..<50 where store.organiserCard == nil { try? await Task.sleep(for: .milliseconds(100)) }
       if screen == "organiser" { reviewingOrganiser = true; return }
+      // The folder part: beside the chats, alone, and done (the note with Undo).
+      if screen.hasPrefix("organiser-folders") {
+        await (store.backend as? DemoBackend)?.offerFolders(only: screen != "organiser-folders")
+        for _ in 0..<50 where store.organiser.preview?.folders == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        if screen == "organiser-folders-done" { store.approveOrganiser(exclude: [], folders: true) }
+        else { reviewingOrganiser = true }
+        return
+      }
       if screen == "organiser-archiving" { await (store.backend as? DemoBackend)?.holdOrganiser(true) }
       // The job stops after its first chat: the other one back in the list, why, and Try again.
       if screen == "organiser-failed" { await (store.backend as? DemoBackend)?.failOrganiser(true) }

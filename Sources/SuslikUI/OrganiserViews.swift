@@ -21,11 +21,12 @@ public struct OrganiserEntry: View {
     Group {
       switch card {
       case .preview(let p):
-        SuggestionBanner(icon: "archivebox", title: p.text, detail: p.items.prefix(3).map(\.title).joined(separator: ", "), detailLines: 1) {
+        SuggestionBanner(icon: "archivebox", title: p.text, detail: p.items.isEmpty ? p.folders?.detail ?? "" : p.items.prefix(3).map(\.title).joined(separator: ", "),
+                         detailLines: p.items.isEmpty ? 2 : 1) {
           Button("Review…", action: review).buttonStyle(.borderedProminent)
         }
       case .note(let n):
-        SuggestionBanner(icon: "checkmark.circle", title: n.text, detail: String(localized: "They're in Archive, each with the reason."),
+        SuggestionBanner(icon: "checkmark.circle", title: n.text, detail: n.detail.isEmpty ? String(localized: "They're in Archive, each with the reason.") : n.detail,
                          detailLines: 2, busy: undoing) {
           Button("Undo") {
             undoing = true
@@ -69,7 +70,8 @@ public struct OrganiserEntry: View {
 /// The organiser's one review sheet (in the shared SecretsSheet), for the first run's preview (Review… on the card) and
 /// for Tidy Chats Now (feature: chats.tidy_now, [tidyNow]): looking, then the chats it would archive, each with its
 /// reason on one line and Keep (on: it stays in the list, and the organiser leaves it alone from then on); "Archive N"
-/// archives the rest and updates as Keep is turned on and off. A Tidy that finds nothing says so, with OK.
+/// archives the rest and updates as Keep is turned on and off. When the preview would change his folders too, they come
+/// first: Tidy Folders, on, and each folder as it would be; the title and the button then say it. A Tidy that finds nothing says so, with OK.
 public struct OrganiserReview: View {
   let store: Store
   /// Tidy Chats Now's sheet: its state is the store's `tidyNow`.
@@ -77,6 +79,8 @@ public struct OrganiserReview: View {
   let close: () -> Void
   /// The chats he keeps.
   @State private var kept: Set<Int64> = []
+  /// Tidy Folders is on.
+  @State private var tidiesFolders = true
   @State private var height: CGFloat = 0
 
   public init(store: Store, tidyNow: Bool = false, close: @escaping () -> Void) {
@@ -98,10 +102,16 @@ public struct OrganiserReview: View {
 
   /// "Archive 4 chats?": the same N as the Archive button, live with Keep (the server's title says it before any Keep).
   static func title(archiving n: Int) -> String { String(localized: "Archive \(n) chats?") }
-  /// The sheet's title for [items] with [kept] on.
-  static func heading(_ items: [OrganiserItem], kept: Set<Int64>) -> String { title(archiving: archiving(items, kept: kept)) }
-  /// "Archive 4".
-  static func action(archiving n: Int) -> String { String(localized: "Archive \(n)") }
+  /// The sheet's title for [items] with [kept] on; [folders]: they are tidied too ("Tidy your folders?" when only they are).
+  static func heading(_ items: [OrganiserItem], kept: Set<Int64>, folders: Bool = false) -> String {
+    let n = archiving(items, kept: kept)
+    return n == 0 && (folders || items.isEmpty) ? String(localized: "Tidy your folders?") : title(archiving: n)
+  }
+  /// "Archive 4"; "Archive 4 and Tidy" with the folders, "Tidy Folders" with only them.
+  static func action(archiving n: Int, folders: Bool = false) -> String {
+    guard folders else { return String(localized: "Archive \(n)") }
+    return n == 0 ? String(localized: "Tidy Folders") : String(localized: "Archive \(n) and Tidy")
+  }
 
   /// "last opened Oct 31" in the device's own way of writing a day, held together: it never breaks across lines
   /// (no-break spaces after "opened" and inside the day); nil when he never opened it.
@@ -140,15 +150,18 @@ public struct OrganiserReview: View {
     let manual = preview?.manual == true
     // A short title that counts what Archive archives, as Keep is turned on and off (the first run's sentence leads
     // its content: the iPhone's bar cut it, "Suslik can ar…").
-    return SecretsSheet(title: Self.heading(items, kept: kept), width: 500,
-                        action: Self.action(archiving: n), canAct: n > 0, act: approve,
+    let folders = preview?.folders != nil && tidiesFolders
+    return SecretsSheet(title: Self.heading(items, kept: kept, folders: folders), width: 500,
+                        action: Self.action(archiving: n, folders: folders), canAct: n > 0 || folders, act: approve,
                         closeTitle: manual ? String(localized: "Cancel") : String(localized: "Not Now"), close: notNow) {
       VStack(alignment: .leading, spacing: 4) {
         if !manual, let text = preview?.text, !text.isEmpty {
           Text(text).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
         }
-        Text("Turn on Keep for a chat you want in the list: Suslik won't archive it again.")
-          .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if !items.isEmpty {
+          Text("Turn on Keep for a chat you want in the list: Suslik won't archive it again.")
+            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
       }
       list
     }
@@ -169,6 +182,10 @@ public struct OrganiserReview: View {
 
   private var rows: some View {
     VStack(alignment: .leading, spacing: 10) {
+      if let f = preview?.folders {
+        OrganiserFoldersPart(folders: f, on: $tidiesFolders)
+        if !items.isEmpty { Divider() }
+      }
       ForEach(items) { it in
         OrganiserKeepRow(item: it, keep: Binding(get: { kept.contains(it.chatId) }, set: { on in
           if on { kept.insert(it.chatId) } else { kept.remove(it.chatId) }
@@ -180,12 +197,12 @@ public struct OrganiserReview: View {
   }
 
   /// Closes at once: the card says "Archiving N chats…" while the server archives them (a failure shows there).
-  private func approve() { Self.archive(store, kept: kept, close: close) }
+  private func approve() { Self.archive(store, kept: kept, folders: tidiesFolders, close: close) }
 
   /// The sheet's Archive: the request goes (the kept chats left out), the sheet closes in the same moment
   /// (OrganiserReviewTests).
-  static func archive(_ store: Store, kept: Set<Int64>, close: @escaping () -> Void) {
-    store.approveOrganiser(exclude: kept)
+  static func archive(_ store: Store, kept: Set<Int64>, folders: Bool = true, close: @escaping () -> Void) {
+    store.approveOrganiser(exclude: kept, folders: folders)
     close()
   }
 
@@ -246,6 +263,44 @@ public struct OrganiserKeepRow: View {
   }
 }
 
+/// The preview's folder part in the review: Tidy Folders with "19 folders become 8", then each folder as it would be
+/// with what goes in it (gone while the switch is off), and what happens to the chats.
+struct OrganiserFoldersPart: View {
+  let folders: OrganiserFolders
+  @Binding var on: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Tidy Folders").font(.body.weight(.medium))
+          Text(folders.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Toggle("Tidy Folders", isOn: $on)
+          .toggleStyle(.switch)
+          .labelsHidden()
+          #if os(macOS)
+          .controlSize(.small)
+          #endif
+      }
+      if on {
+        ForEach(folders.rows) { f in
+          VStack(alignment: .leading, spacing: 2) {
+            Text(f.name).lineLimit(1).truncationMode(.tail)
+            Text(f.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
+          .accessibilityElement(children: .combine)
+        }
+        if !folders.detail.isEmpty {
+          Text(folders.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+    .accessibilityIdentifier("organiser-folders")
+  }
+}
+
 // feature: chats.tidy_now
 extension View {
   /// Tidy Chats Now's sheet over this view, open while the store's `tidyNow` is (the Mac's window, the iPhone's chat
@@ -264,9 +319,15 @@ public struct TidyNowUndoNotice: View {
 
   public init(store: Store, maxWidth: CGFloat = 420) { self.store = store; self.maxWidth = maxWidth }
 
+  /// "Archived 5 chats", "Archived 5 chats, tidied folders", "Tidied your folders".
+  static func words(_ u: TidyNowUndo) -> String {
+    guard u.folders else { return String(localized: "Archived \(u.count) chats") }
+    return u.count == 0 ? String(localized: "Tidied your folders") : String(localized: "Archived \(u.count) chats, tidied folders")
+  }
+
   public var body: some View {
     if let u = store.tidyNowUndo {
-      FootNotice(symbol: "archivebox", tint: .accentColor, text: String(localized: "Archived \(u.count) chats"), lines: 1, maxWidth: maxWidth,
+      FootNotice(symbol: "archivebox", tint: .accentColor, text: Self.words(u), lines: 1, maxWidth: maxWidth,
                  button: String(localized: "Undo"), action: { Task { await store.undoTidyNow() } }, close: { store.dismissTidyNowUndo(u.id) })
         .task(id: u.id) {
           try? await Task.sleep(for: TidyNowUndo.lasts)

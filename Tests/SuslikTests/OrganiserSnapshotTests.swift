@@ -53,6 +53,26 @@ import SuslikUI
         try Offscreen.write(await Offscreen.draw(sidebar(.archive), size: NSSize(width: width, height: 420), look: look, settle: 1),
                             "\(dir)/organiser-archive-\(Int(width))-\(name).png")
       }
+      // The folder part: beside the chats, then alone with its card, and tidied.
+      for only in [false, true] {
+        let tidying = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"),
+                            backend: DemoBackend(wordDelay: 0, organiser: true), outbox: Outbox(url: nil))
+        await (tidying.backend as? DemoBackend)?.offerFolders(only: only)
+        await tidying.refresh()
+        let what = only ? "folders-only" : "folders"
+        try Offscreen.write(await Offscreen.draw(OrganiserReview(store: tidying, close: {}), size: NSSize(width: 500, height: 540), look: look, settle: 1),
+                            "\(dir)/organiser-\(what)-sheet-\(name).png")
+        guard only else { continue }
+        for done in [false, true] {
+          if done { await tidying.approveOrganiser(exclude: [], folders: true)?.value }
+          for width in [280, 400] as [CGFloat] {
+            let side = SidebarView(store: tidying, selection: .constant(nil), chosen: .constant([]), place: .constant(.all),
+                                   finder: SearchPaletteModel(backend: tidying.backend, presentation: .list))
+            try Offscreen.write(await Offscreen.draw(side, size: NSSize(width: width, height: 520), look: look, settle: 1),
+                                "\(dir)/organiser-folders-\(done ? "done" : "card")-\(Int(width))-\(name).png")
+          }
+        }
+      }
       // feature: chats.folders.suggestions
       // A job that stops after its first chat: the other two back in All Chats, why, Try again.
       let failing = Store(session: Session(server: "demo", token: "demo", ownerName: "A", botName: "B"),

@@ -2136,6 +2136,7 @@
         }
       }
     },
+    "Archive %lld and Tidy": {},
     "Archive %lld chats?": {
       "localizations": {
         "en": {
@@ -2173,6 +2174,28 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Archived %lld chats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Archived %lld chats, tidied folders": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archived %lld chat, tidied folders"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archived %lld chats, tidied folders"
                 }
               }
             }
@@ -5427,8 +5450,10 @@
         }
       }
     },
+    "Tidied your folders": {},
     "Tidy Chats": {},
     "Tidy Chats Now": {},
+    "Tidy Folders": {},
     "Tidy Up": {},
     "Tidy Up %@": {},
     "Tidy up · %lld groups of similar chats": {
@@ -5453,6 +5478,7 @@
         }
       }
     },
+    "Tidy your folders?": {},
     "Tied to %lld of your people": {},
     "Time zone": {},
     "Timeline Export": {},
