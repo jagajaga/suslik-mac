@@ -203,13 +203,28 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 206 | 0 | 0 | 4 |
-| iPhone | 170 | 24 | 0 | 16 |
+| Mac | 206 | 0 | 7 | 4 |
+| iPhone | 170 | 24 | 7 | 16 |
 
-**Mac: no gaps.** Every feature another app has is here, or is app-specific.
+**Mac: 7 gaps**, each with its issue:
 
-**iPhone: 24 gaps**, each with its issue:
+- `asks.outgoing` missing (jagajaga/suslik-mac#69)
+- `peers.ask` missing (jagajaga/suslik-mac#69)
+- `peers.pair` missing (jagajaga/suslik-mac#69)
+- `peers.rejoin` missing (jagajaga/suslik-mac#69)
+- `peers.remove` missing (jagajaga/suslik-mac#69)
+- `peers.revoke` missing (jagajaga/suslik-mac#69)
+- `peers.verify` missing (jagajaga/suslik-mac#69)
 
+**iPhone: 31 gaps**, each with its issue:
+
+- `asks.outgoing` missing (jagajaga/suslik-mac#69)
+- `peers.ask` missing (jagajaga/suslik-mac#69)
+- `peers.pair` missing (jagajaga/suslik-mac#69)
+- `peers.rejoin` missing (jagajaga/suslik-mac#69)
+- `peers.remove` missing (jagajaga/suslik-mac#69)
+- `peers.revoke` missing (jagajaga/suslik-mac#69)
+- `peers.verify` missing (jagajaga/suslik-mac#69)
 - `approvers.manage` partial (jagajaga/suslik-mac#36)
 - `approvers.recovery` partial (jagajaga/suslik-mac#36)
 - `askers.confirm` partial (jagajaga/suslik-mac#36)
