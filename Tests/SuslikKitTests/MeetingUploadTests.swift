@@ -15,6 +15,7 @@ import Testing
   final class Tus: SectionsBackend, @unchecked Sendable {
     let state = Mutex<(data: Data, length: Int64, calls: [String], n: Int)>((Data(), 0, [], 0))
     let script: [Int: UploadReply]
+    let metadata = Mutex<[String: String]>([:])
     init(script: [Int: UploadReply] = [:]) { self.script = script }
 
     func meetingsUpload(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> UploadReply {
@@ -28,7 +29,12 @@ import Testing
         }
         let at = ["Upload-Offset": String(s.data.count), "Location": "https://gw.example/api/v1/meetings/v1/uploads/abc"]
         switch method {
-        case "POST": s.length = Int64(headers["Upload-Length"] ?? "") ?? 0; return UploadReply(status: 201, headers: at)
+        case "POST":
+          let pairs = (headers["Upload-Metadata"] ?? "").split(separator: ",").map { $0.split(separator: " ").map(String.init) }
+          metadata.withLock { m in
+            m = Dictionary(uniqueKeysWithValues: pairs.map { ($0[0], String(decoding: Data(base64Encoded: $0[1]) ?? Data(), as: UTF8.self)) })
+          }
+          s.length = Int64(headers["Upload-Length"] ?? "") ?? 0; return UploadReply(status: 201, headers: at)
         case "HEAD": return UploadReply(status: 200, headers: at)
         default:
           guard headers["Upload-Offset"] == String(s.data.count) else { return UploadReply(status: 409, headers: at) }
@@ -50,6 +56,26 @@ import Testing
     #expect(tus.state.withLock { $0.data } == (try Data(contentsOf: url)))
     #expect(tus.state.withLock { $0.calls } == ["POST /v1/uploads", "PATCH /v1/uploads/abc", "PATCH /v1/uploads/abc", "PATCH /v1/uploads/abc"])
     #expect(sent.withLock { $0 }.last == Int64(RecordingUpload.chunk * 2 + 1000))
+  }
+
+  /// A call recording says what it is called and which side is whose; any other file says neither.
+  @Test func onlyACallRecordingSendsItsTitleAndChannels() async throws {
+    let url = try Self.file(2000)
+    let start = Date(timeIntervalSince1970: 1_797_514_220)
+    let tus = Tus()
+    _ = try await RecordingUpload.send(url, to: tus, recordedAt: start, call: .init(app: "Zoom"), pause: { _ in })
+    let sent = tus.metadata.withLock { $0 }
+    #expect(sent["title"] == "Zoom call" && sent["channels"] == "me,them")
+    #expect(sent["filename"] == url.lastPathComponent && sent["recorded_at"] == RecordingUpload.stamp(start))
+    let plain = Tus()
+    _ = try await RecordingUpload.send(url, to: plain, pause: { _ in })
+    #expect(Set(plain.metadata.withLock { $0 }.keys) == ["sha256", "filename", "recorded_at"])
+  }
+
+  @Test func theTimeCarriesTheDevicesOffset() throws {
+    let start = Date(timeIntervalSince1970: 1_797_514_220)
+    #expect(RecordingUpload.stamp(start, in: try #require(TimeZone(secondsFromGMT: 3600))).hasSuffix("+01:00"))
+    #expect(ISO8601DateFormatter().date(from: RecordingUpload.stamp(start)) == start)
   }
 
   @Test func aLostAnswerAsksWhereTheServerIsAndGoesOn() async throws {

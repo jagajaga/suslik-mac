@@ -392,7 +392,7 @@ final class CallRecording {
     }) else {
       throw UploadFailure(String(localized: "Not signed in."))
     }
-    _ = try await RecordingUpload.send(file, to: backend, recordedAt: meta.start)
+    _ = try await RecordingUpload.send(file, to: backend, recordedAt: meta.start, call: .init(app: meta.app))
   }
 }
 
