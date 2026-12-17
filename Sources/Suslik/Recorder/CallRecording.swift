@@ -123,17 +123,14 @@ final class CallRecording {
 
   /// The app quits: the part being written is closed, so all of the call so far survives; the next launch joins and
   /// sends it (its meta still says recording).
-  /// Signing out: a call being recorded stops, and this account's recordings go from this Mac with the rest of what it
-  /// kept here (none is sent to the next account's server: the queue sends each only to its own).
+  /// Signing out: a call being recorded stops and is saved. This account's recordings not sent yet stay on this Mac
+  /// and go up when it signs in again (a sign-out to fix a token loses no call); none goes to another account's
+  /// server, as the queue sends each only to its own. Settings lists them meanwhile, to look at or delete.
   func signedOut(server: String) {
-    if let m = current, m.server == server {
-      stopSound()
-      current = nil
-      detector.decline()
-      schedule()
-    }
-    shelf.forget(server: server)
-    show(.idle)
+    guard let m = current, m.server == server else { return }
+    detector.decline()
+    save(Date())
+    schedule()
   }
 
   func appWillQuit() {
@@ -356,7 +353,8 @@ final class CallRecording {
       NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
         MainActor.assumeIsolated { CallRecording.shared.appWillQuit() }
       }
-      network.pathUpdateHandler = { path in
+      // Called on the monitor's queue: @Sendable, so it is not taken for the main actor's.
+      network.pathUpdateHandler = { @Sendable path in
         guard path.status == .satisfied else { return }
         DispatchQueue.main.async { MainActor.assumeIsolated { CallRecording.shared.queue.kick() } }
       }

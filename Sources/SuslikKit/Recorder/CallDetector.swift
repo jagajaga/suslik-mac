@@ -3,7 +3,8 @@ import Foundation
 /// Tells a call from everything else that uses the microphone, from what Core Audio says about each process: which
 /// ones hold the microphone and which play sound. A call is a call app or a browser that holds the microphone for
 /// `confirmAfter` seconds without a break while it plays sound; it ends once the microphone has been free for
-/// `endAfter` seconds (a mute or a switch to AirPods is shorter and is bridged).
+/// `endAfter` seconds (a switch to AirPods is shorter and is bridged), or for `mutedFor` while the app still plays the
+/// others (a browser lets the microphone go while he is muted; the call goes on).
 ///
 /// The first seconds are not lost: the recording starts (`begin`) as soon as an app holds the microphone and plays,
 /// and is thrown away (`discard`) when the app lets the microphone go before `confirmAfter`, as a voice message does.
@@ -11,6 +12,7 @@ import Foundation
 public struct CallDetector: Sendable {
   public static let confirmAfter: TimeInterval = 10
   public static let endAfter: TimeInterval = 5
+  public static let mutedFor: TimeInterval = 600
 
   /// What one app (by the name CallApps gives it) does now: holds the microphone, plays sound.
   public struct Activity: Sendable, Equatable {
@@ -69,7 +71,7 @@ public struct CallDetector: Sendable {
     switch state {
     case .idle: nil
     case .provisional(_, let since): since.addingTimeInterval(Self.confirmAfter)
-    case .call(_, _, let free), .declined(_, let free): free?.addingTimeInterval(Self.endAfter)
+    case .call(let app, _, let free), .declined(let app, let free): free?.addingTimeInterval(gap(app))
     }
   }
 
@@ -91,6 +93,8 @@ public struct CallDetector: Sendable {
   }
 
   private func holds(_ app: String) -> Bool { last.contains { $0.app == app && $0.microphone } }
+  /// How long the microphone may be free before the call is over: longer while the app still plays the others.
+  private func gap(_ app: String) -> TimeInterval { last.contains { $0.app == app && $0.playing } ? Self.mutedFor : Self.endAfter }
 
   private mutating func step(_ now: Date) -> [Event] {
     var events: [Event] = []
@@ -108,7 +112,7 @@ public struct CallDetector: Sendable {
     case .call(let app, let since, let free):
       if holds(app) {
         state = .call(app: app, since: since, freeSince: nil)
-      } else if let free, now.timeIntervalSince(free) >= Self.endAfter {
+      } else if let free, now.timeIntervalSince(free) >= gap(app) {
         state = .idle
         events.append(.end(app))
       } else {
@@ -117,7 +121,7 @@ public struct CallDetector: Sendable {
     case .declined(let app, let free):
       if holds(app) {
         state = .declined(app: app, freeSince: nil)
-      } else if let free, now.timeIntervalSince(free) >= Self.endAfter {
+      } else if let free, now.timeIntervalSince(free) >= gap(app) {
         state = .idle
         events.append(.end(app))
       } else {

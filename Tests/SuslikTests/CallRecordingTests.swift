@@ -45,13 +45,14 @@ import Testing
     [CallApps.Process(id: 7, bundleID: "us.zoom.xos", playing: playing, pid: 70, recording: mic)]
   }
 
-  static func rig(automatic: Bool = true, shelf: RecordingShelf? = nil) throws -> (CallRecording, FakeSound, Uploads, RecordingShelf) {
+  static func rig(automatic: Bool = true, shelf: RecordingShelf? = nil, server: @escaping @MainActor () -> String? = { "https://a" })
+    throws -> (CallRecording, FakeSound, Uploads, RecordingShelf) {
     let shelf = try shelf ?? RecordingShelf(root: CallSegmentsTestsDir.make())
     let sound = FakeSound()
     let uploads = Uploads()
     let defaults = try #require(UserDefaults(suiteName: "callrec-\(UUID().uuidString)"))
     defaults.set(automatic, forKey: CallRecording.autoKey)
-    let rec = CallRecording(shelf: shelf, sound: { sound }, server: { "https://a" }, send: { file, meta in
+    let rec = CallRecording(shelf: shelf, sound: { sound }, server: server, send: { file, meta in
       let seconds = CallSegments.duration(file) ?? 0
       let fail = await MainActor.run { uploads.fail }
       if fail { throw UploadFailure("The server did not take it (503).") }
@@ -74,7 +75,7 @@ import Testing
     sound.push(5)
     #expect(sound.confirmations == 0, "nothing asked for a voice message")
     #expect(shelf.all().map(\.state) == [.provisional], "the first seconds are recorded")
-    rec.update(Self.zoom(mic: false), now: at(5))
+    rec.update(Self.zoom(mic: false, playing: false), now: at(5))
     rec.tick(now: at(30))
     await rec.settle()
     #expect(rec.phase == .idle)
@@ -100,7 +101,7 @@ import Testing
     #expect(sound.confirmations == 1, "a call: the permissions are asked now")
     #expect(shelf.all().map(\.state) == [.recording])
     sound.push(3)
-    rec.update(Self.zoom(mic: false), now: at(13))
+    rec.update(Self.zoom(mic: false, playing: false), now: at(13))
     rec.tick(now: at(18))
     #expect(rec.phase == .saving(app: "Zoom"))
     await rec.settle()
@@ -131,7 +132,7 @@ import Testing
     rec.update(Self.zoom(mic: true), now: at(0))
     sound.push(11)
     rec.tick(now: at(10))
-    rec.update(Self.zoom(mic: false), now: at(11))
+    rec.update(Self.zoom(mic: false, playing: false), now: at(11))
     rec.tick(now: at(16))
     #expect(rec.phase == .saving(app: "Zoom"))
     let telegram = [CallApps.Process(id: 8, bundleID: "ru.keepcoder.Telegram", playing: true, pid: 80, recording: true)]
@@ -166,23 +167,30 @@ import Testing
     #expect(!RecorderBanner.wanted(rec, liveShown: false), "no banner for what may be a voice message")
   }
 
-  /// Signing out mid-call: the recording stops and that account's recordings go from this Mac.
-  @Test func signingOutStopsTheCallAndForgetsItsRecordings() async throws {
-    let (rec, sound, uploads, shelf) = try Self.rig()
+  /// Signing out mid-call: the recording stops and is saved, and waits on this Mac for that account (a sign-out to
+  /// fix a token loses no call); it goes to no other account's server.
+  @Test func signingOutStopsTheCallAndKeepsItForThatAccount() async throws {
+    final class SignedIn { var server: String? = "https://a" }
+    let signedIn = SignedIn()
+    let (rec, sound, uploads, shelf) = try Self.rig(server: { signedIn.server })
     defer { try? FileManager.default.removeItem(at: shelf.root) }
     rec.update(Self.zoom(mic: true), now: at(0))
     sound.push(11)
     rec.tick(now: at(10))
     #expect(rec.recording)
+    signedIn.server = nil
     rec.signedOut(server: "https://a")
     await rec.settle()
-    #expect(!rec.recording && rec.phase == .idle)
-    #expect(shelf.all().isEmpty)
-    #expect(((try? FileManager.default.contentsOfDirectory(atPath: shelf.root.path)) ?? []).isEmpty, "no file left")
-    await rec.queue.runOnce()
-    #expect(uploads.sent.isEmpty)
+    #expect(!rec.recording)
+    #expect(shelf.all().map(\.state) == [.ready], "kept")
     rec.update(Self.zoom(mic: true), now: at(20))
     #expect(sound.started == 1, "the rest of that call is not recorded")
+    signedIn.server = "https://b"
+    await rec.queue.runOnce()
+    #expect(uploads.sent.isEmpty, "not to another account")
+    signedIn.server = "https://a"
+    await rec.queue.runOnce()
+    #expect(uploads.sent.count == 1 && shelf.all().isEmpty, "sent once that account is back")
   }
 
   /// Stop: what was recorded is kept and sent, the rest of the call is not recorded, and it is not picked up again.
@@ -200,7 +208,7 @@ import Testing
     await rec.queue.runOnce()
     #expect(uploads.sent.count == 1)
     #expect(abs((uploads.sent.first?.seconds ?? 0) - 12) < 0.3)
-    rec.update(Self.zoom(mic: false), now: at(30))
+    rec.update(Self.zoom(mic: false, playing: false), now: at(30))
     rec.tick(now: at(35))
     rec.update(Self.zoom(mic: true), now: at(60))
     #expect(sound.started == 2 && shelf.all().map(\.state) == [.provisional], "the next call is recorded again")

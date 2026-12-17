@@ -66,7 +66,8 @@ import Testing
     await #expect(throws: UploadFailure("The file is too big for the server.", refused: true)) {
       try await RecordingUpload.send(url, to: Tus(script: [1: UploadReply(status: 413)]), pause: { _ in })
     }
-    await #expect(throws: UploadFailure("This server does not take uploads.", refused: true)) {
+    // A missing route may be a redeploy: tried again, not given up.
+    await #expect(throws: UploadFailure("This server does not take uploads.")) {
       try await RecordingUpload.send(url, to: Tus(script: [1: UploadReply(status: 404)]), pause: { _ in })
     }
   }

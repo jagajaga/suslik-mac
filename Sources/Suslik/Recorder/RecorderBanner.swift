@@ -36,7 +36,33 @@ final class RecorderBanner {
   private(set) var window: RecorderBannerWindow?
   private var top: CGFloat?
   private var right: CGFloat?
+  /// Where it was before it moved under the live panel (it goes back when the panel goes).
+  private var home: (top: CGFloat, right: CGFloat)?
   private var watch: Timer?
+
+  /// The banner's window corner (top, right) under the live panel's window: its card 8 points under the panel's card,
+  /// their right edges in line, so it never covers the panel.
+  static func corner(under panel: CGRect) -> (top: CGFloat, right: CGFloat) {
+    (panel.minY + FloatingCard.space.bottom - 8 + FloatingCard.space.top, panel.maxX)
+  }
+
+  private func place() {
+    guard let w = window else { return }
+    if let p = LivePanel.shared.window, p.isVisible {
+      if home == nil, let t = top, let r = right { home = (t, r) }
+      move(w, Self.corner(under: p.frame))
+    } else if let h = home {
+      home = nil
+      move(w, h)
+    }
+  }
+
+  private func move(_ w: NSWindow, _ c: (top: CGFloat, right: CGFloat)) {
+    top = c.top
+    right = c.right
+    let o = CGPoint(x: c.right - w.frame.width, y: c.top - w.frame.height)
+    if abs(w.frame.minX - o.x) > 0.5 || abs(w.frame.minY - o.y) > 0.5 { w.setFrameOrigin(o) }
+  }
 
   /// Whether the banner is up. Live's listening panel says Recording and stops it, so a plain recording needs no
   /// banner then; anything more (Record, a problem, how the save went) is the banner's to say.
@@ -52,7 +78,7 @@ final class RecorderBanner {
   func update(_ rec: CallRecording) {
     rec.refresh()
     let liveShown = LivePanel.shared.window?.isVisible == true && LiveController.shared.listening
-    if Self.wanted(rec, liveShown: liveShown) { show(rec) } else { window?.orderOut(nil) }
+    if Self.wanted(rec, liveShown: liveShown) { show(rec); place() } else { window?.orderOut(nil) }
     // While the banner is wanted the live panel may open or close: look again now and then (it is cheap and only runs
     // while a call is going on).
     watch?.invalidate()

@@ -19,13 +19,42 @@ import Testing
     fflush(stdout)
   }
 
+  /// The real CallWatcher: Core Audio calls its listeners on their own queue, and they must reach the main actor
+  /// without a trap. Another process starts playing (afplay, a synthetic tone): the process list changes.
+  ///   SUSLIK_RECORDER_WATCH=1 swift test --filter RecorderDrill/theWatcherHearsAnotherProcess
+  @Test func theWatcherHearsAnotherProcess() async throws {
+    guard Self.env["SUSLIK_RECORDER_WATCH"] == "1" else { return }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString).m4a")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let dir = url.deletingPathExtension()
+    let w = SegmentWriter(folder: dir, seconds: 30)
+    let n = Int(3 * StereoMixer.rate)
+    try w.write((0..<(2 * n)).map { 0.3 * sin(Float($0 / 2) * 2 * .pi * 440 / Float(StereoMixer.rate)) })
+    w.close()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    final class Seen { var calls = 0; var offMain = 0 }
+    let seen = Seen()
+    let watcher = CallWatcher()
+    watcher.start { seen.calls += 1; if !Thread.isMainThread { seen.offMain += 1 } }
+    defer { watcher.stop() }
+    let play = Process()
+    play.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
+    play.arguments = [dir.appendingPathComponent("part-0001.m4a").path]
+    try play.run()
+    for _ in 0..<50 where seen.calls == 0 { try await Task.sleep(for: .milliseconds(100)) }
+    play.terminate()
+    Self.log("watch: \(seen.calls) calls, \(seen.offMain) off the main thread, afplay \(play.isRunning ? "running" : "ended \(play.terminationStatus)")")
+    #expect(seen.calls > 0, "Core Audio's change reached the watcher")
+    #expect(seen.offMain == 0)
+  }
+
   /// Seconds of the call so far, in real time, in steps of 0.5 s: the tone pushed and the detector told each step.
   static func run(_ rec: CallRecording, _ sound: FakeSound, seconds: Double, mic: Bool, each: (Double) -> Void = { _ in }) async {
     var t = 0.0
     while t < seconds {
       try? await Task.sleep(for: .milliseconds(500))
       sound.push(0.5)
-      rec.update(CallRecordingTests.zoom(mic: mic))
+      rec.update(CallRecordingTests.zoom(mic: mic, playing: mic))
       rec.tick()
       t += 0.5
       each(t)
@@ -51,7 +80,7 @@ import Testing
       // A voice message: the microphone held 5 s while sound plays, then let go.
       rec.update(CallRecordingTests.zoom(mic: true))
       await Self.run(rec, sound, seconds: 5, mic: true) { t in if t == 2.5 { Self.log("voice: while held: \(files())") } }
-      rec.update(CallRecordingTests.zoom(mic: false))
+      rec.update(CallRecordingTests.zoom(mic: false, playing: false))
       try await Task.sleep(for: .seconds(6))
       rec.tick()
       await rec.settle()
@@ -65,7 +94,7 @@ import Testing
       await Self.run(rec, sound, seconds: 16, mic: true)
       Self.log("call: \(rec.phase)")
       #expect(rec.recording)
-      rec.update(CallRecordingTests.zoom(mic: false))
+      rec.update(CallRecordingTests.zoom(mic: false, playing: false))
       try await Task.sleep(for: .seconds(5.5))
       rec.tick()
       await rec.settle()

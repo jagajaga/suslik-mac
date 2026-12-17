@@ -64,7 +64,10 @@ final class LivePanel {
         MainActor.assumeIsolated {
           guard let w = self.window, let top = self.top else { return }
           let x = self.right.map { $0 - w.frame.width } ?? w.frame.minX
-          if abs(w.frame.maxY - top) > 0.5 || abs(w.frame.minX - x) > 0.5 { w.setFrameOrigin(CGPoint(x: x, y: top - w.frame.height)) }
+          var o = CGPoint(x: x, y: top - w.frame.height)
+          // Restored from a pill dragged near an edge: the whole panel stays on the screen.
+          if let visible = (w.screen ?? NSScreen.main)?.visibleFrame { o = Self.inside(CGRect(origin: o, size: w.frame.size), visible) }
+          if abs(w.frame.minY - o.y) > 0.5 || abs(w.frame.minX - o.x) > 0.5 { w.setFrameOrigin(o) }
         }
       }
       NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: w, queue: .main) { _ in
@@ -79,6 +82,19 @@ final class LivePanel {
       // After SwiftUI has put the view up (on the first show it subscribes only now).
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { NotificationCenter.default.post(name: .suslikLiveFocusAsk, object: nil) }
     }
+  }
+
+  /// Where a window of a floating card goes so that its card (the window less its shadow's space) is all on the
+  /// screen: moved in from the edge it crosses, else left where it is.
+  static func inside(_ window: CGRect, _ visible: CGRect) -> CGPoint {
+    let s = FloatingCard.space
+    let card = CGRect(x: window.minX + s.leading, y: window.minY + s.bottom,
+                      width: window.width - s.leading - s.trailing, height: window.height - s.top - s.bottom)
+    func shift(_ lo: CGFloat, _ hi: CGFloat, _ min: CGFloat, _ max: CGFloat) -> CGFloat {
+      lo < min ? min - lo : hi > max ? max - hi : 0
+    }
+    return CGPoint(x: window.minX + shift(card.minX, card.maxX, visible.minX, visible.maxX),
+                   y: window.minY + shift(card.minY, card.maxY, visible.minY, visible.maxY))
   }
 
   /// ⌥⇧Space: hides the panel while it is in front; else opens it (a new call after a finished one).

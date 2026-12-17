@@ -30,10 +30,15 @@ final class CallWatcher {
 
   private func add(_ obj: AudioObjectID, _ selector: AudioObjectPropertySelector) {
     var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-    let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-      DispatchQueue.main.async { MainActor.assumeIsolated { self?.fire(list: selector == kAudioHardwarePropertyProcessObjectList) } }
-    }
+    let list = selector == kAudioHardwarePropertyProcessObjectList
+    // Core Audio calls it on `queue`: a @Sendable block, so it is not taken for the main actor's and checked there.
+    let block: AudioObjectPropertyListenerBlock = Self.block { [weak self] in self?.fire(list: list) }
     if AudioObjectAddPropertyListenerBlock(obj, &addr, queue, block) == noErr { listening.append((obj, addr, block)) }
+  }
+
+  /// A listener that hops to the main actor (made outside it, so it carries no main-actor isolation).
+  private nonisolated static func block(_ fire: @escaping @MainActor () -> Void) -> AudioObjectPropertyListenerBlock {
+    { @Sendable _, _ in DispatchQueue.main.async { MainActor.assumeIsolated { fire() } } }
   }
 
   private func fire(list: Bool) {

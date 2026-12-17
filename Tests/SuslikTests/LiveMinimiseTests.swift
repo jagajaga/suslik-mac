@@ -39,6 +39,24 @@ import Testing
     #expect(!live.minimised)
   }
 
+  /// A pill dragged to the bottom left, restored: the panel grows from its corner, and is moved in so that its card is
+  /// all on the screen. A card already on the screen stays where it is.
+  @Test func aRestoredPanelStaysOnTheScreen() {
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+    let s = FloatingCard.space
+    let size = FloatingCard.window(CGSize(width: LivePanelView.width, height: LivePanelView.listeningHeight))
+    let grown = CGRect(origin: CGPoint(x: -s.leading + 4 - size.width + 200, y: 40 - size.height), size: size)
+    let o = LivePanel.inside(grown, screen)
+    let card = CGRect(x: o.x + s.leading, y: o.y + s.bottom, width: LivePanelView.width, height: LivePanelView.listeningHeight)
+    #expect(screen.contains(card), "\(card)")
+    let fine = CGRect(origin: CGPoint(x: 600, y: 200), size: size)
+    #expect(LivePanel.inside(fine, screen) == fine.origin)
+    // The recorder's banner goes under the panel, never over it.
+    let banner = RecorderBanner.corner(under: fine)
+    #expect(banner.right == fine.maxX)
+    #expect(banner.top - s.top < fine.minY + s.bottom, "the banner's card starts under the panel's card")
+  }
+
   /// Waits up to 5 s for `done` (the window's next layout).
   static func until(_ done: () -> Bool) async throws {
     for _ in 0..<50 where !done() { try await Task.sleep(for: .milliseconds(100)) }

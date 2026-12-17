@@ -298,11 +298,15 @@ struct GeneralSettings: View {
 /// Settings ▸ General ▸ Calls: recording calls by itself (on by default), and the apps never recorded.
 struct CallRecordingRows: View {
   @Bindable var rec: CallRecording
-  /// Recordings the server refused, or that could not be read: kept on this Mac, shown here to look at or delete.
+  /// Recordings kept on this Mac and not sent: refused, unreadable, or waiting for an account that is signed out.
+  /// Shown here to look at or delete.
   @State private var kept: [URL] = []
 
   private func look() {
-    kept = rec.shelf.all().filter { $0.state == .refused || $0.state == .broken }.map { rec.shelf.folder($0.id) }
+    let server = CallRecording.signedInServer()
+    kept = rec.shelf.all()
+      .filter { $0.state == .refused || $0.state == .broken || ($0.state == .ready && $0.server != server) }
+      .map { rec.shelf.folder($0.id) }
   }
 
   /// Every call app and browser by name, once each.
@@ -332,12 +336,11 @@ struct CallRecordingRows: View {
       .disabled(!rec.automatic)
     }
     if !kept.isEmpty {
-      LabeledContent {
+      // One line: the page's height is fixed (the reason is in the tooltip).
+      LabeledContent("Recordings not sent") {
         Button("Show in Finder") { FileActions.showInFinder(kept) }
-      } label: {
-        Text("Recordings not sent")
-        Text("The server refused them, or they could not be read. They stay on this Mac until you delete them.")
       }
+      .help("Refused by the server, unreadable, or waiting for an account that is signed out. They stay on this Mac until you delete them.")
     }
   }
 }

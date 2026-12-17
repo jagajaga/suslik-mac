@@ -37,11 +37,16 @@ import Testing
     #expect(d.update(Self.zoom(mic: true, playing: true), now: at(0)) == [.begin("Zoom")])
     #expect(d.tick(now: at(9.9)).isEmpty)
     #expect(d.tick(now: at(10)) == [.confirm("Zoom")])
-    // A mute or a switch to AirPods: 3 s without the microphone is bridged.
-    #expect(d.update(Self.zoom(mic: false, playing: true), now: at(60)).isEmpty)
+    // A switch to AirPods: 3 s with neither the microphone nor sound is bridged.
+    #expect(d.update(Self.zoom(mic: false, playing: false), now: at(60)).isEmpty)
     #expect(d.nextDeadline == at(65))
     #expect(d.update(Self.zoom(mic: true, playing: true), now: at(63)).isEmpty)
     #expect(d.nextDeadline == nil)
+    // Muted for minutes while the others talk (a browser lets the microphone go): the call goes on.
+    #expect(d.update(Self.zoom(mic: false, playing: true), now: at(70)).isEmpty)
+    #expect(d.nextDeadline == at(670))
+    #expect(d.tick(now: at(300)).isEmpty)
+    #expect(d.update(Self.zoom(mic: true, playing: true), now: at(300)).isEmpty)
     // Hung up.
     #expect(d.update(Self.zoom(mic: false, playing: false), now: at(120)).isEmpty)
     #expect(d.tick(now: at(124.9)).isEmpty)
@@ -68,7 +73,7 @@ import Testing
     _ = d.tick(now: at(10))
     d.decline()
     #expect(d.update(Self.zoom(mic: true, playing: true), now: at(30)).isEmpty)
-    #expect(d.update(Self.zoom(mic: false, playing: true), now: at(40)).isEmpty)
+    #expect(d.update(Self.zoom(mic: false, playing: false), now: at(40)).isEmpty)
     #expect(d.tick(now: at(45)) == [.end("Zoom")])
     // The next call is recorded again.
     #expect(d.update(Self.zoom(mic: true, playing: true), now: at(100)) == [.begin("Zoom")])
@@ -335,7 +340,7 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     #expect(s.all().count == 2)
   }
 
-  /// The server refuses it for good (403, 413…): kept on this Mac, never tried again.
+  /// The server refuses it for good (too big, a kind it does not take): kept on this Mac, never tried again.
   @Test func aRefusedRecordingIsKeptAndNotTriedAgain() async throws {
     let s = try RecordingShelfTests.shelf()
     defer { try? FileManager.default.removeItem(at: s.root) }
@@ -343,11 +348,11 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     let sent = Sent()
     let q = RecordingQueue(shelf: s, server: { "https://a" }) { file, _ in
       try sent.add(file.lastPathComponent)
-      throw UploadFailure("Only the owner can upload meetings.", refused: true)
+      throw UploadFailure("The file is too big for the server.", refused: true)
     }
     #expect(await q.runOnce() == nil)
     #expect(s.all().map(\.state) == [.refused])
-    #expect(s.all().first?.reason == "Only the owner can upload meetings.")
+    #expect(s.all().first?.reason == "The file is too big for the server.")
     await q.runOnce(now: Date().addingTimeInterval(3600))
     #expect(sent.files.count == 1)
     #expect(FileManager.default.fileExists(atPath: s.folder(m.id).path))
@@ -382,17 +387,6 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     await q.runOnce()
     #expect(sent.files.count == 1, "the second is not sent to the new account")
     #expect(s.all().count == 1)
-  }
-
-  @Test func signingOutForgetsThatAccountsRecordingsOnly() throws {
-    let s = try RecordingShelfTests.shelf()
-    defer { try? FileManager.default.removeItem(at: s.root) }
-    _ = try Self.ready(s, server: "https://a")
-    let b = try Self.ready(s, server: "https://b")
-    _ = try s.create(app: "Zoom", start: Date(), server: "https://a")
-    s.forget(server: "https://a")
-    #expect(s.all().map(\.id) == [b.id])
-    #expect(try FileManager.default.contentsOfDirectory(atPath: s.root.path).count == 1)
   }
 
   @Test func backoffDoublesUpToFifteenMinutes() {
