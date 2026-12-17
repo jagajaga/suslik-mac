@@ -113,12 +113,13 @@ public struct DemoOrganiser {
     var note: OrganiserNote?
     if approved, job == nil, let last = runs.last {
       let names = last.chatIds.compactMap { id in chats.first { $0.id == id } }.map { Self.clip($0.displayTitle, 24) }
-      note = OrganiserNote(run: last.run, at: last.at, count: names.count,
-                           text: "Archived \(names.prefix(2).joined(separator: ", "))\(names.count > 2 ? " + \(names.count - 2)" : "")",
-                           detail: "They're in Archive, each with the reason.")
-      if foldersRun == last.run {
-        note?.text = names.isEmpty ? Self.foldersDone : "\(note?.text ?? ""); \(Self.foldersDone)"
-        if names.isEmpty { note?.detail = "Each chat is in one folder now." }
+      let tidied = foldersRun == last.run
+      let archived = "Archived \(names.prefix(2).joined(separator: ", "))\(names.count > 2 ? " + \(names.count - 2)" : "")"
+      if tidied, names.isEmpty {
+        note = OrganiserNote(run: last.run, at: last.at, count: 0, text: Self.foldersDone, detail: "Each chat is in one folder now.")
+      } else {
+        note = OrganiserNote(run: last.run, at: last.at, count: names.count, text: tidied ? "\(archived); \(Self.foldersDone)" : archived,
+                             detail: "They're in Archive, each with the reason.")
       }
     }
     return OrganiserView(
