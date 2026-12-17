@@ -23,7 +23,10 @@ ROOT = HERE.parent
 # swift test list: three tests; swift test --filter F: each test in F starts and passes, but hangs() starts and hangs.
 # STUB_MODE=known: hangs() passes too, and b() passes with a known issue, as swift-testing prints it (━).
 # STUB_MODE=missing: hangs() passes too, and the process that has b() ends before it, with no summary and no failure.
+# The mode is written into the stub, not passed in the environment: on a runner that is a launchd daemon ci-test.sh starts
+# the shards through sudo, which resets it (the stub then hung, and two tests here timed out on CI only).
 SWIFT = r"""#!/bin/bash
+STUB_MODE=""
 if [ "$2" = list ]; then printf 'S/hangs()\nS/a()\nS/b()\n'; exit 0; fi
 f=""; while [ $# -gt 0 ]; do [ "$1" = --filter ] && f="$2"; shift; done
 n=0; mark="✔"; known=""
@@ -48,9 +51,9 @@ class CiTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         t = pathlib.Path(self.tmp.name)
         (t / "bin").mkdir()
-        s = t / "bin" / "swift"
-        s.write_text(SWIFT)
-        s.chmod(s.stat().st_mode | stat.S_IEXEC)
+        self.stub = t / "bin" / "swift"
+        self.stub.write_text(SWIFT)
+        self.stub.chmod(self.stub.stat().st_mode | stat.S_IEXEC)
         (t / "build").mkdir()
         (t / "out").mkdir()
         self.t = t
@@ -59,6 +62,9 @@ class CiTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def mode(self, name, swift=SWIFT):
+        self.stub.write_text(swift.replace('STUB_MODE=""', f'STUB_MODE="{name}"', 1))
 
     def start(self, **extra):
         # its own process group, so a test that fails leaves no stub behind: the group is the test's to stop
@@ -97,7 +103,8 @@ class CiTest(unittest.TestCase):
 
     def test_a_run_that_passes_with_a_known_issue_counts_and_is_timed(self):
         # 2026-12-15: 1876 of 1876 tests ran and passed, and the step failed with "only 1864 of the 1876 tests ran"
-        p = self.start(STUB_MODE="known")
+        self.mode("known")
+        p = self.start()
         out, _ = p.communicate(timeout=180)
         self.assertIn("3 of 3 tests ran", out)
         self.assertEqual(p.returncode, 0, out)
@@ -105,18 +112,19 @@ class CiTest(unittest.TestCase):
 
     def test_a_test_that_passed_with_a_known_issue_is_not_unfinished(self):
         (self.t / "build" / "durations.tsv").write_text("hangs()\t9\na()\t1\nb()\t1\n")
-        stub = self.t / "bin" / "swift"      # b() passes with a known issue, then the same process hangs
-        stub.write_text(SWIFT.replace('"hangs()" "a()" "b()"', '"a()" "b()" "hangs()"').replace(
+        # b() passes with a known issue, then the same process hangs
+        self.mode("known", SWIFT.replace('"hangs()" "a()" "b()"', '"a()" "b()" "hangs()"').replace(
             '"$t$STUB_MODE" = "hangs()"', '"$t" = "hangs()"'))
         p = subprocess.Popen(["bash", str(ROOT / "scripts" / "ci-test.sh"), "1"], cwd=ROOT,
-                             env=dict(self.env, STUB_MODE="known", SUSLIK_SHARD_QUIET="3"),
+                             env=dict(self.env, SUSLIK_SHARD_QUIET="3"),
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         self.addCleanup(lambda: subprocess.run(["kill", "-9", f"-{p.pid}"], capture_output=True))
         out, _ = p.communicate(timeout=180)
         self.assertRegex(out, r"unfinished: hangs\(\) *\n")
 
     def test_a_test_that_never_ran_fails_the_step(self):
-        p = self.start(STUB_MODE="missing")
+        self.mode("missing")
+        p = self.start()
         out, _ = p.communicate(timeout=180)
         self.assertEqual(p.returncode, 1, out)
         self.assertIn("::error::only 2 of the 3 tests ran", out)
