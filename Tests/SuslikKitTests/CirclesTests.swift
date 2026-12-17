@@ -277,7 +277,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let words = "This device's clock is wrong. Set its time automatically, then try again."
     server.refuseNext([Self.clockRefusal(Self.realNow - 20 * 60_000, words)])
     await m.setOwnerName("Alexa", lang: "en")
-    try await Task.sleep(for: .milliseconds(300))
+    await until("the server's words") { m.notice?.text == words && m.queue.isEmpty }
+    await never("signed again", within: .milliseconds(300)) { server.bodies("api/v1/circles/changes").count > 1 }
     #expect(server.bodies("api/v1/circles/changes").count == 1 && m.queue.isEmpty)
     #expect(m.notice?.text == words && m.notice?.bad == true)
   }
@@ -332,8 +333,12 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       let words = "The chains moved on. Try again."
       server.refuseNext(Array(repeating: Self.headsRefusal(m.ledger.heads, words), count: twice ? 2 : 1))
       await m.queue.flush(server)
-      try await Task.sleep(for: .milliseconds(400))
-      let keys = server.asked.filter { $0.path == "api/v1/asks/decisions" }.map(\.key)
+      // the answer to the one it signed again has come, not only been asked for
+      let posted = { server.asked.filter { $0.path == "api/v1/asks/decisions" }.map(\.key) }
+      await until("the second answer") {
+        posted().count >= 3 && m.queue.isEmpty && !m.decidedHere.contains(card.ask) && (!twice || m.notice?.text == words)
+      }
+      let keys = posted()
       #expect(keys.count == 3 && keys[0] == keys[1] && keys[2] != keys[1], "twice \(twice)")
       #expect(m.queue.isEmpty && !m.decidedHere.contains(card.ask))
       if twice { #expect(m.notice?.text == words && m.notice?.bad == true) } else { #expect(m.notice?.bad != true) }
