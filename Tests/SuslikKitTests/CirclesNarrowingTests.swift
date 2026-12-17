@@ -97,6 +97,38 @@ import Testing
     #expect(out == ["api/v1/circles/changes", "api/v1/asks/decisions"], "Stop all before the decision: \(out)")
   }
 
+  /// A server that failed, or a proxy in front of it, refused nothing: Stop all, a decision and a change stay signed in the
+  /// outbox, through a restart too, and the very same envelopes go out on the next try. Only a real refusal ends one.
+  @Test(arguments: [408, 429, 500, 501, 502, 503, 504, 520, 524, 530]) func aServersFailureEndsNoSignedWrite(_ status: Int) async throws {
+    let dir = CirclesSigningTests.folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later), dir: dir)
+    server.refuseWrites(GatewayError(status: status, message: "Try later.", body: Data(#"{"error":"Try later.","code":"internal"}"#.utf8)))
+    await m.stopAll()
+    await m.send(try #require(m.readyCards.first))
+    await m.setSetting("digest", ["09:00"])
+    let kept = m.queue.pending
+    #expect(kept.map(\.kind) == [.narrow, .decide, .change], "\(status): \(kept.map(\.path))")
+    #expect(Self.stop(m)?.confirmed == false)
+    m.queue.close()
+    m.narrowings.close()
+    server.refuseWrites(nil)
+    let again = await Self.model(server, DirectLog(.later), dir: dir)
+    #expect(again.queue.pending == kept)
+    let before = server.writes.count
+    await again.queue.flush(server)
+    #expect(again.queue.isEmpty && server.writes.dropFirst(before).map(\.path) == kept.map(\.path), "\(status)")
+    await again.loadLogs()
+    #expect(again.ledger.stopAll)
+  }
+
+  @Test(arguments: [400, 403, 404, 409, 413, 422]) func aRefusalEndsASignedWrite(_ status: Int) async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later))
+    server.refuseWrites(GatewayError(status: status, message: "No.", body: Data(#"{"error":"No.","code":"x"}"#.utf8)))
+    await m.stopAll()
+    #expect(m.queue.isEmpty && m.notice?.text == "No.", "\(status)")
+  }
+
   // MARK: two paths, neither waiting for the other
 
   /// A gateway that never answers holds nothing back: the asker page has the stop, and the app says it is that one.

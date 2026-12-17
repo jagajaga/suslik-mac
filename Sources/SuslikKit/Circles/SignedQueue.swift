@@ -144,7 +144,8 @@ public final class SignedQueue {
 
   public nonisolated static func outcome(_ e: Error) -> SignedOutcome {
     guard let g = e as? GatewayError else { return .later }
-    if g.isNetwork || [401, 408, 429, 502, 503, 504].contains(g.status) { return .later }
+    // only an answer that refuses ends a signed write: any 5xx (a proxy's own 52x too) says nothing about the change itself
+    if g.isNetwork || g.status >= 500 || [401, 408, 429].contains(g.status) { return .later }
     let body = g.body.flatMap { try? Value.parse(json: $0) }
     let code = body?["code"]?.string
     // signed too far from the server's clock: the refusal carries the server's time (ms), to sign once more from
