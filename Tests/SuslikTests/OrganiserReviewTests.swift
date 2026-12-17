@@ -62,7 +62,7 @@ import Testing
   /// With the folder part the title and the button say it; off, they are as without it.
   @Test func theTitleAndButtonSayTheFolders() async throws {
     let one = [OrganiserItem(chatId: 1, title: "Old trip", reason: "Trip is over"), OrganiserItem(chatId: 2, title: "Tax", reason: "Filed")]
-    #expect(OrganiserReview.heading(one, kept: [], folders: true) == "Archive 2 chats?")
+    #expect(OrganiserReview.heading(one, kept: [], folders: true) == "Archive 2 chats and tidy folders?")
     #expect(OrganiserReview.heading(one, kept: [1, 2], folders: true) == "Tidy your folders?")
     #expect(OrganiserReview.heading([], kept: [], folders: false) == "Tidy your folders?")
     #expect(OrganiserReview.action(archiving: 2, folders: true) == "Archive 2 and Tidy")

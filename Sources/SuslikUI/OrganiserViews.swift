@@ -21,7 +21,7 @@ public struct OrganiserEntry: View {
     Group {
       switch card {
       case .preview(let p):
-        SuggestionBanner(icon: "archivebox", title: p.text, detail: p.items.isEmpty ? p.folders?.detail ?? "" : p.items.prefix(3).map(\.title).joined(separator: ", "),
+        SuggestionBanner(icon: p.items.isEmpty ? "folder" : "archivebox", title: p.text, detail: p.items.isEmpty ? p.folders?.detail ?? "" : p.items.prefix(3).map(\.title).joined(separator: ", "),
                          detailLines: p.items.isEmpty ? 2 : 1) {
           Button("Review…", action: review).buttonStyle(.borderedProminent)
         }
@@ -105,12 +105,19 @@ public struct OrganiserReview: View {
   /// The sheet's title for [items] with [kept] on; [folders]: they are tidied too ("Tidy your folders?" when only they are).
   static func heading(_ items: [OrganiserItem], kept: Set<Int64>, folders: Bool = false) -> String {
     let n = archiving(items, kept: kept)
-    return n == 0 && (folders || items.isEmpty) ? String(localized: "Tidy your folders?") : title(archiving: n)
+    if n == 0 && (folders || items.isEmpty) { return String(localized: "Tidy your folders?") }
+    return folders ? String(localized: "Archive \(n) chats and tidy folders?") : title(archiving: n)
   }
-  /// "Archive 4"; "Archive 4 and Tidy" with the folders, "Tidy Folders" with only them.
+  /// "Archive 4"; "Archive 4 and Tidy" with the folders, "Tidy Folders" with only them. On the iPhone the buttons share
+  /// the bar with the title, which says it all: "Do Both" (the longer words pushed the title off an iPhone SE).
   static func action(archiving n: Int, folders: Bool = false) -> String {
     guard folders else { return String(localized: "Archive \(n)") }
-    return n == 0 ? String(localized: "Tidy Folders") : String(localized: "Archive \(n) and Tidy")
+    if n == 0 { return String(localized: "Tidy Folders") }
+    #if os(iOS)
+    return String(localized: "Do Both")
+    #else
+    return String(localized: "Archive \(n) and Tidy")
+    #endif
   }
 
   /// "last opened Oct 31" in the device's own way of writing a day, held together: it never breaks across lines
@@ -154,16 +161,19 @@ public struct OrganiserReview: View {
     return SecretsSheet(title: Self.heading(items, kept: kept, folders: folders), width: 500,
                         action: Self.action(archiving: n, folders: folders), canAct: n > 0 || folders, act: approve,
                         closeTitle: manual ? String(localized: "Cancel") : String(localized: "Not Now"), close: notNow) {
-      VStack(alignment: .leading, spacing: 4) {
-        if !manual, let text = preview?.text, !text.isEmpty {
-          Text(text).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-        }
-        if !items.isEmpty {
-          Text("Turn on Keep for a chat you want in the list: Suslik won't archive it again.")
-            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-      }
+      if preview?.folders == nil { intro }
       list
+    }
+  }
+
+  /// What the chats under it are, and what Keep does; after the folder part when there is one.
+  private var intro: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if let p = preview, !p.manual, !p.text.isEmpty {
+        Text(p.text).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+      }
+      Text("Turn on Keep for a chat you want in the list: Suslik won't archive it again.")
+        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
   }
 
@@ -184,7 +194,10 @@ public struct OrganiserReview: View {
     VStack(alignment: .leading, spacing: 10) {
       if let f = preview?.folders {
         OrganiserFoldersPart(folders: f, on: $tidiesFolders)
-        if !items.isEmpty { Divider() }
+        if !items.isEmpty {
+          Divider()
+          intro
+        }
       }
       ForEach(items) { it in
         OrganiserKeepRow(item: it, keep: Binding(get: { kept.contains(it.chatId) }, set: { on in
