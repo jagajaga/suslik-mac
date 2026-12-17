@@ -17,7 +17,7 @@ import Testing
 /// and writes down each write exactly as the app handed it over.
 final class AppWritesServer: SectionsBackend, @unchecked Sendable {
   struct Label: Sendable {
-    var name: String, screen: String, expect = "taken", copied: String? = nil
+    var name: String, screen: String, expect = "taken", copied: String? = nil, more: [String: Value] = [:]
   }
   private struct State: Sendable {
     var demo: DemoCircles
@@ -32,6 +32,9 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     var wrong: [String] = []
     var lastDirect: Value?
     var last: (outcome: String, body: Value, method: String, path: String)?
+    /// The real server's answers to every GET, from a later round on.
+    var answers: [String: Value] = [:]
+    var queued: Set<String> = []
   }
   private let state: Mutex<State>
   private let contours = DemoBackend(wordDelay: 0)
@@ -44,6 +47,25 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     d.records = d.records.mapValues { _ in [] }
     d.content = [:]; d.people = []; d.cards = []; d.approverStates = []; d.recoveryBlob = nil
     state = Mutex(State(demo: d))
+  }
+
+  /// The server as the file of the rounds before this one left it: [out] is what the real one answers now.
+  init(file: Value, out: Value) throws {
+    let answers = out["answers"]?.object ?? [:], logs = answers["GET /api/v1/logs"] ?? .null
+    components = try (file["components"]?.object ?? [:]).mapValues { try P256.Signing.PrivateKey(rawRepresentation: try Bytes.unhex($0.string ?? "")) }
+    var d = DemoCircles(lang: "en")
+    d.keys = components
+    d.genesis = try Bytes.unb64u(logs["genesis"]?.string ?? "")
+    d.records = try (logs["records"]?.object ?? [:]).mapValues { try ($0.array ?? []).map { try Bytes.unb64u($0.string ?? "") } }
+    d.content = try (logs["content"]?.object ?? [:]).mapValues { try Bytes.unb64u($0.string ?? "") }
+    d.people = []; d.cards = []; d.approverStates = []; d.recoveryBlob = nil
+    var s = State(demo: d)
+    s.genesis = "done"
+    s.steps = file["steps"]?.array ?? []
+    s.clock = max(out["now"]?.int ?? 0, s.steps.last.flatMap { ($0["at"] ?? $0["sent"])?.int } ?? 0) + 60_000
+    s.demo.day = Date(timeIntervalSince1970: Double(s.clock) / 1000)
+    s.answers = answers
+    state = Mutex(s)
   }
 
   var clock: Int64 { state.withLock { $0.clock } }
@@ -74,11 +96,12 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
       s.steps.append(["world": "opens", "asker": .text(asker), "token": .text(token), "cred_key": .text(Bytes.hex(key.rawRepresentation)), "at": .int(s.clock)])
     }
   }
-  func asks(_ ask: String, _ asker: String, _ text: String, _ parse: [Value]) {
-    state.withLock { s in
-      s.steps.append(["world": "asks", "ask": .text(ask), "asker": .text(asker), "text": .text(text), "owner_only": false, "lang": "en", "tz": "UTC",
-                      "parse": .array(parse), "at": .int(s.clock), "card": .null])
-    }
+  func world(_ kind: String, _ o: [String: Value]) {
+    state.withLock { s in s.steps.append(.object(o.merging(["world": .text(kind), "at": .int(s.clock)]) { $1 })) }
+  }
+  func asks(_ ask: String, _ asker: String, _ key: P256.Signing.PrivateKey, _ text: String, _ parse: [Value]) {
+    world("asks", ["ask": .text(ask), "asker": .text(asker), "cred_key": .text(Bytes.hex(key.rawRepresentation)), "text": .text(text),
+                   "owner_only": false, "lang": "en", "tz": "UTC", "parse": .array(parse), "card": .null])
   }
 
   func signed(_ component: String, _ kind: String, _ obj: Value) -> Value {
@@ -97,6 +120,7 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
                               "sent": .int(s.clock), "expect": .text(l.expect)]
     if gate { o["to"] = "gate" }
     if let c = l.copied { o["copied_from"] = .text(c) }
+    o.merge(l.more) { $1 }
     s.steps.append(.object(o))
   }
 
@@ -124,6 +148,10 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     if s.down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
     let b = body.flatMap { try? Value.parse(json: $0) } ?? .null
     if method == "GET" {
+      if !s.answers.isEmpty, !path.hasSuffix("/logs"), !path.contains("/pending") {
+        guard let v = s.answers["GET /" + path], v["refused"] == nil else { throw GatewayError(status: 404, message: "Not found") }
+        return v.jsonData
+      }
       switch path {
       case "api/v1/circles/genesis": return genesis(&s).jsonData
       case "api/v1/circles/state" where s.genesis != "done":
@@ -159,12 +187,20 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
         try s.demo.take(b)
         return Value.object(["applied": s.demo.applied, "words": .object(s.demo.words), "host": .text(DemoCircles.host)]).jsonData
       }
+      // until its slot an answer is taken back once; what the card is comes from the real server, so the demo has none
+      if let u = leaves(b).first(where: { $0["op"]?.string == "asks.undo" })?["body"]?["ask"]?.string, s.queued.remove(u) == nil {
+        throw DemoRoutes.refuse(422, "too_late", "the answer has gone")
+      }
+      for l in leaves(b) where l["t"]?.string == "decision.sender" { s.queued.insert(l["ask"]?.string ?? "") }
+      if path.hasSuffix("/preview") { return Data("{}".utf8) }
       return try s.demo.handle(method, path, query: query, body: body)
     } catch let e as GatewayError {
       outcome = "refused:\(Self.code(e))"
       throw e
     }
   }
+
+  private func leaves(_ b: Value) -> [Value] { (b["leaves"]?.array ?? []).compactMap { $0["leaf"] } }
 
   private static func code(_ e: GatewayError) -> String { e.body.flatMap { try? Value.parse(json: $0) }?["code"]?.string ?? e.message }
 
@@ -257,11 +293,12 @@ enum AppWrites {
   let server: AppWritesServer
   /// What was signed here, as "<the app's function>:<op>" for each change it signed and for its envelope.
   private(set) var signedBy: Set<String> = []
-  var models: [CirclesModel] = []
+  private(set) var numbered: [(n: UInt8, m: CirclesModel)] = []
   /// Kept beside the file for the next round, never in it.
   var keep: [String: Value] = [:]
 
   init() { server = AppWritesServer() }
+  init(server: AppWritesServer, keep: [String: Value]) { self.server = server; self.keep = keep }
 
   func device(_ n: UInt8) -> CirclesModel {
     let scalar = Bytes.hex(Bytes.sha256(Data("app-writes device \(n)".utf8)))
@@ -270,15 +307,15 @@ enum AppWrites {
     m.now = { server.clock }
     m.today = { When.ymd(Date(timeIntervalSince1970: Double(server.clock) / 1000)) }
     m.direct = { await server.direct($0, $1) }
-    models.append(m)
+    numbered.append((n, m))
     return m
   }
 
   /// One tap of his: [act] sends exactly the writes named, [name]'s first, then [then].
   /// [gate]: what desk-gate says to the copy of a narrowing. [gateway] false: the server is away, only that copy goes.
-  func step(_ name: String, _ screen: String, by f: String, expect: String = "taken", copied: String? = nil, gate: String = "taken", gateway: Bool = true,
+  func step(_ name: String, _ screen: String, by f: String, expect: String = "taken", copied: String? = nil, more: [String: Value] = [:], gate: String = "taken", gateway: Bool = true,
             then: [(name: String, expect: String)] = [], after: ((Value) -> Value?)? = nil, _ act: () async -> Void) async {
-    server.begin(name, screen, gateway ? [.init(name: name, screen: screen, expect: expect, copied: copied)]
+    server.begin(name, screen, gateway ? [.init(name: name, screen: screen, expect: expect, copied: copied, more: more)]
       + then.map { .init(name: $0.name, screen: screen, expect: $0.expect) } : [], gate: gate)
     server.down(!gateway)
     await act()
@@ -294,7 +331,7 @@ enum AppWrites {
   /// The direct path posts beside the gateway: the next tap waits until it has everything.
   func settle() async {
     for _ in 0..<400 {
-      if models.allSatisfy({ $0.narrowings.items.allSatisfy { !$0.took.isEmpty } }) { return }
+      if numbered.allSatisfy({ $0.m.narrowings.items.allSatisfy { !$0.took.isEmpty } }) { return }
       try? await Task.sleep(for: .milliseconds(5))
     }
   }
@@ -319,7 +356,7 @@ enum AppWrites {
     return p
   }
 
-  // MARK: round 1: from his first set-up to the first questions
+  // MARK: round 1: from his first set-up to his calendar (AppWritesRounds.swift goes on from there)
 
   func firstRound() async throws {
     let m = device(1), settings = "Settings > Circles", people = "Settings > Circles > Anna Example"
@@ -491,22 +528,32 @@ enum AppWrites {
     await step("Remove the recovered device while the server is away", "Settings > Circles > Devices", by: "removeApprover", gateway: false) { await m.removeApprover(third) }
     await step("Remove the recovered device again, the server is back", "Settings > Circles > Devices", by: "removeApprover", gate: known) { await m.removeApprover(third) }
 
+    // what no screen of this app sets yet, and what desk-core drafts nothing without: his name and his home
+    let others = "this phase has no screen for it; the settings that come next have"
+    await step("His name on the answers", "none in this app", by: "setOwnerName", copied: others) { await m.setOwnerName("Alex", lang: "en") }
+    let home = ContentRow(#"{"days":{},"tz":"UTC"}"#)
+    await step("His home time zone", "none in this app", by: "elsewhere", copied: others) {
+      await elsewhere(m, "changes", "home.set", "home", ["sha": .text(home.hash)], content: [home])
+    }
+    server.world("calendar", ["id": "mine@calendar.example", "name": "Mine", "busy": ["2028-02-02", "2028-02-11"], "until": "2028-06-01"])
+    server.tick()
+
     keep["audit"] = .text(Bytes.hex(m.device.auditSeed() ?? Data()))
     keep["pin"] = m.device.pinnedFingerprint.map(Value.text) ?? .null
-    keep["ctr"] = .int(m.device.nextCounter(floor: 0))
-    keep["clock"] = .int(server.clock)
     keep["ids"] = ["anna": .text(anna), "boris": .text(boris), "friends": .text(friends), "annaAsks": .text(annaAsks), "borisAsks": .text(borisAsks)]
+  }
 
-    // the first questions: their cards come from the real server
-    let days: Value = ["from": "2028-01-04", "to": "2028-01-05"]
-    let free: Value = ["intent": "availability", "range": days, "slot": .null, "topic": .null]
-    let more: Value = ["intent": "other", "range": .null, "slot": .null, "topic": .null]
-    for (i, (who, text, parse)) in [(annaAsks, "Is Alex free on 4 or 5 January?", [free]), (borisAsks, "Is Alex around on 4 or 5 January?", [free]),
-                                    (annaAsks, "Can Alex help me move a sofa, and is he free on 4 or 5 January?", [more, free]),
-                                    (borisAsks, "Can Alex lend me his drill?", [more])].enumerated() {
-      server.asks("ak_" + String(repeating: "A", count: 15) + ["A", "B", "C", "D"][i], who, text, parse)
-      server.tick()
-    }
+  /// A change no screen of this app makes, as another app of his signs it: the envelope and its leaves are this app's
+  /// own, only what the change says is written here.
+  func elsewhere(_ m: CirclesModel, _ chain: String, _ op: String, _ obj: String, _ body: Value, content: [ContentRow] = []) async {
+    let ctr = m.device.nextCounter(floor: m.counterFloor)
+    guard let signer = try? m.device.signer(reason: ""),
+      let signed = try? await Envelope.sign(env: Envelope.make(op: op, key: signer.keyID, ctr: ctr, heads: m.ledger.heads, ts: m.now()),
+                                            leaves: [m.leaf(chain, op, obj, body)], signer: signer)
+    else { return }
+    let all = (signed.wire.object ?? [:]).merging(CirclesModel.content(content)) { $1 }
+    _ = try? await server.sectionsData("POST", "api/v1/circles/changes", query: [], body: Value.object(all).jsonData)
+    await m.loadLogs()
   }
 
   /// The token of the link this device made last for [asker] (it is in the link only).
@@ -537,7 +584,7 @@ enum AppWrites {
   static let settingsLater = "Settings > Circles has no control for it yet; it comes with the settings that are still missing"
   static let peers = "Suslik-to-Suslik is phase 4: the apps have no screen for it"
   static let notOffered: [String: String] = [
-    "owner.name": settingsLater, "settings.set": settingsLater, "wording.set": settingsLater, "budgets.set": settingsLater, "home.set": settingsLater, "lift.stop": settingsLater,
+    "settings.set": settingsLater, "wording.set": settingsLater, "budgets.set": settingsLater,
     "heads.accept": "after a restore only, no screen yet",
     "person.registry": "people are the front desk's own records; the app links none to a registry",
     "parse.substitute": "Adjust is hidden until the server returns the new text to show first", "slot.accept": "Adjust is hidden until the server returns the new text to show first",
@@ -554,19 +601,17 @@ enum AppWrites {
 }
 
 @MainActor @Suite(.serialized) struct AppWritesTests {
-  /// Every write up to the first questions, in order from his own first set-up: each is taken, or refused where it must be.
+  /// Every write up to his calendar, in order from his own first set-up: each is taken, or refused where it must be.
   @Test func everyWriteIsTakenAsTheServerTakesIt() async throws {
     let env = ProcessInfo.processInfo.environment
     let r = AppWritesRecorder()
     var thrown: (any Error)?
     do { try await r.firstRound() } catch { thrown = error }
-    if let dir = env["APP_WRITES_DIR"].map(URL.init(fileURLWithPath:)) {
-      try r.file(commit: env["APP_WRITES_COMMIT"] ?? "").jsonData.write(to: dir.appendingPathComponent("apple.json"))
-      try Value.object(r.keep).jsonData.write(to: dir.appendingPathComponent("apple.keep.json"))
-    }
+    if let dir = env["APP_WRITES_DIR"].map(URL.init(fileURLWithPath:)) { try r.write(dir, commit: env["APP_WRITES_COMMIT"] ?? "") }
     #expect(thrown == nil)
     #expect(r.server.wrong.isEmpty, "\(r.server.wrong.joined(separator: "\n"))")
-    #expect(Set(r.server.steps.compactMap { $0["name"]?.string }).count == r.server.steps.filter { $0["world"] == nil }.count)
+    let writes = r.server.steps.filter { $0["world"] == nil }
+    #expect(Set(writes.compactMap { $0["name"]?.string }).count == writes.count)
     // and nothing the app signs is left out of the list: the rest of it needs cards, which the demo has
     let listed = r.signedBy.union(try await withCards())
     #expect(listed.count > 30)
