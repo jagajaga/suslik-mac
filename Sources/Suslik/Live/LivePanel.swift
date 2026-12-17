@@ -425,7 +425,8 @@ struct LivePill: View {
           }
         }
         if recording {
-          Text("· Recording").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+          Text(verbatim: "·").font(.callout).foregroundStyle(.secondary)
+          Text("Recording").font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
       }
       .fixedSize()
