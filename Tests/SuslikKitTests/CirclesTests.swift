@@ -92,6 +92,29 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(m.banner == nil)
   }
 
+  /// An answer taken back, or refused on its way because the card had changed: desk-core opens the ask again and still
+  /// sends the old decision beside it. The card is one to answer as any other; only an answer on its way isn't.
+  @Test(arguments: [("undone", "Taken back", true), ("changed", "", true), ("refused", "Not sent", true), ("queued", "Will send soon", false),
+                    ("undoing", "Taking it back", false), ("suspended", "Held", false), ("sent", "Sent", false)])
+  func aCardThatCameBackIsAnsweredAnew(state: String, line: String, open: Bool) async throws {
+    let server = CirclesServer(), dana = "ak_DEMO0AAAAAAAAAAA"
+    server.tamper { d in
+      guard let v = try? Value.parse(json: d), let cards = v["cards"]?.array else { return d }
+      let old: Value = ["state": .text(state), "slot_at": .int(1_795_620_000_000), "line": .text(line)]
+      return v.setting("cards", .array(cards.map { $0["card"]?["obj"]?["ask"]?.string == dana ? $0.setting("decided", old) : $0 })).jsonData
+    }
+    let m = await circlesModel(server)
+    let c = try #require(m.cards.first { $0.ask == dana })
+    #expect(c.hasAnswer == !open && c.ready && c.decided?["state"]?.string == state)
+    #expect(m.waitingCards.contains { $0.ask == dana } == open && m.readyCards.contains { $0.ask == dana } == open)
+    #expect(m.asksTally.waiting == (open ? 6 : 5))
+    // sent again as any card
+    guard open else { return }
+    server.tamper(nil)
+    #expect(await m.sendReady([c]))
+    #expect(server.body("api/v1/asks/decisions") != nil)
+  }
+
   /// A card desk-core holds for want of a first-answer proof (no_approval) is held here too, under its own line: the
   /// app can't see the proof, so it takes the reason as given; it only ever holds a card back.
   @Test func aCardWithNoApprovalIsHeldUnderItsOwnLine() async throws {

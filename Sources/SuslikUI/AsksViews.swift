@@ -143,7 +143,7 @@ struct DigestCard: View {
           ForEach(Array((d["lines"]?.array ?? []).enumerated()), id: \.offset) { _, l in
             Text(ServerLine.filled(l["text"]?.string) ?? "").font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           }
-          let noDraft = model.openCards.filter { $0.readyCode == "no_draft" && $0.decided == nil && !model.decidedHere.contains($0.ask) }
+          let noDraft = model.openCards.filter { $0.readyCode == "no_draft" && !$0.hasAnswer && !model.decidedHere.contains($0.ask) }
           if model.canApprove, n > 0 || !noDraft.isEmpty {
             FlowRow {
               if n > 0 {
@@ -310,7 +310,7 @@ struct AskCardView: View {
           content
         }
         // what Remember would keep for them, read from the very leaf it signs
-        if CirclesModel.offersRemember, card.verified, card.hasAllDrafts, card.decided == nil, !model.decidedHere.contains(card.ask), let line = model.rememberLine(card) {
+        if CirclesModel.offersRemember, card.verified, card.hasAllDrafts, !card.hasAnswer, !model.decidedHere.contains(card.ask), let line = model.rememberLine(card) {
           Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "bookmark") }
             .font(.footnote).foregroundStyle(SecretsBadge.quietText).contrastProbe("remember line")
         }
@@ -371,17 +371,17 @@ struct AskCardView: View {
   }
 
   @ViewBuilder private var readyLine: some View {
-    if let d = card.decided {
+    if let d = card.decided, card.hasAnswer {
       HStack(alignment: .firstTextBaseline) {
         if let line = AskCard.decidedLine(d, locale: model.wordsLocale) {
           Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "paperplane") }.font(.callout).foregroundStyle(MemoryRow.green)
         }
-        if d["state"]?.string != "undone" { addToCalendar }
+        addToCalendar
       }
     } else if model.decidedHere.contains(card.ask) {
       Label { Text(model.word("willSendOnline")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "icloud.slash") }
         .font(.callout).foregroundStyle(SecretsBadge.quietText)
-    } else if card.state == "changed" {
+    } else if card.state == "changed" || card.decided?["state"]?.string == "changed" {
       Label { Text(model.word("askChanged")) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }.font(.callout).foregroundStyle(MemoryRow.amber)
     } else {
       Label { Text(model.readyLine(card)).fixedSize(horizontal: false, vertical: true) } icon: {
@@ -430,7 +430,7 @@ struct AskCardView: View {
   }
 
   @ViewBuilder private var actions: some View {
-    let decided = card.decided != nil || model.decidedHere.contains(card.ask)
+    let decided = card.hasAnswer || model.decidedHere.contains(card.ask)
     let can = model.canApprove && card.verified && !decided && card.state != "sent"
     // the buttons wrap where they don't fit (a Russian row is wider than a small phone), never widening the card, and
     // read in one order on every line: Send, Remember, Edit, Deny, then ⋯ (never ⋯ before a button that wrapped).

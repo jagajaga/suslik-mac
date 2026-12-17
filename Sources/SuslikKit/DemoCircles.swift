@@ -344,7 +344,7 @@ struct DemoCircles: Sendable {
     case ("GET", "api/v1/asks/digest"):
       // desk-core's digest (core_decide.digest): every count from the open cards, and its lines.<kind> for the non-zero ones
       let ms = Int64(day.timeIntervalSince1970)
-      let waiting = openCards.filter { decided[$0["card"]!["obj"]!["ask"]!.string!] == nil }.map { $0["card"]!["obj"]! }
+      let waiting = openCards.filter { ["undone", nil].contains(decided[$0["card"]!["obj"]!["ask"]!.string!]) }.map { $0["card"]!["obj"]! }
       let ready = waiting.filter { $0["ready"]?.bool == true }
       // each card by its ready_reason's group (digest_groups.json), as desk-core counts
       let group = { (g: String) in waiting.filter { $0["ready"]?.bool != true && DigestGroups.group($0["ready_reason"]?.string ?? "") == g }.count }

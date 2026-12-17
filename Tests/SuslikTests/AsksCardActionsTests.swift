@@ -3,7 +3,7 @@ import CirclesCore
 import Foundation
 import SwiftUI
 import Testing
-import SuslikKit
+@testable import SuslikKit
 import SuslikUI
 @testable import Suslik
 
@@ -79,6 +79,50 @@ import SuslikUI
     if picture != nil { #expect(measured >= 2, "\(lang) at \(Int(width)): lines of buttons measured as drawn: \(measured)") }
     // what a green run measured: the bezels only in a screen session (scripts/screen-session.sh), the frames everywhere
     print("AsksCardActionsTests \(lang) at \(Int(width)): \(checked) cards, \(measured) lines of buttons measured as drawn")
+  }
+
+  /// The demo's desk-core, with an old decision beside Dana's open ask as the server leaves one there: taken back by
+  /// himself ("undone"), or refused on its way because the card had changed ("changed", which has no line).
+  final class CameBack: SectionsBackend, DemoCirclesGenesis, Sendable {
+    let demo = DemoBackend(wordDelay: 0, circlesLang: "en")
+    static let ask = "ak_DEMO0AAAAAAAAAAA"
+    let state: String
+    init(_ state: String) { self.state = state }
+    func circlesFingerprint() async -> String? { await demo.circlesFingerprint() }
+
+    func sectionsData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) async throws -> Data {
+      let d = try await demo.sectionsData(method, path, query: query, body: body)
+      guard method == "GET", path == "api/v1/asks", let v = try? Value.parse(json: d), let cards = v["cards"]?.array else { return d }
+      let old: Value = ["state": .text(state), "slot_at": .int(1_795_620_000_000), "line": .text(state == "undone" ? "Taken back" : "")]
+      return v.setting("cards", .array(cards.map { c in
+        c["card"]?["obj"]?["ask"]?.string == Self.ask && c["decided"]?.isNull != false ? c.setting("decided", old) : c
+      })).jsonData
+    }
+  }
+
+  /// A card that came back has its buttons again, and the Send he presses sends it: only an answer on its way has none.
+  @Test(arguments: ["undone", "changed"]) func aCardThatCameBackIsSentWithItsButton(state: String) async throws {
+    let m = CirclesModel(backend: CameBack(state), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "en"))
+    await m.loadState()
+    await m.loadAsks()
+    #expect(m.cards.first { $0.ask == CameBack.ask }?.decided?["state"]?.string == state)
+    let probe = ContrastProbe(), size = NSSize(width: 671, height: 4000)
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let host = NSHostingView(rootView: AsksPlace(model: m).frame(width: size.width, alignment: .topLeading).frame(maxHeight: .infinity, alignment: .top)
+      .environment(\.layoutProbe, probe))
+    window.contentView = host
+    window.orderFrontRegardless()
+    host.layoutSubtreeIfNeeded()
+    func buttons() -> [String] { Self.order.filter { probe.frames["\(CameBack.ask) \($0)"] != nil } }
+    await SectionListRowTests.until { !buttons().isEmpty }
+    #expect(buttons() == ["send", "edit", "deny", "more"], "\(state)")
+    let f = try #require(probe.frames["\(CameBack.ask) send"]), at = NSPoint(x: f.midX, y: size.height - f.midY)
+    TableSelectionTests.press(window, from: at, to: at)
+    await SectionListRowTests.until { m.cards.first { $0.ask == CameBack.ask }?.hasAnswer == true && buttons() == ["more"] }
+    #expect(m.cards.first { $0.ask == CameBack.ask }?.decided?["state"]?.string == "queued", "\(state): pressed, and sent")
+    #expect(buttons() == ["more"], "its answer is on its way")
   }
 
   /// The pixel rows a button's bezel covers in [frame] (points, from the top left): down the column 3 pt in from its

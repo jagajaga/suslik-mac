@@ -456,9 +456,9 @@ public final class CirclesModel {
 
   /// Cards still open, with the ones decided here (and not yet acknowledged) taken out of the list.
   public var openCards: [AskCard] { cards.filter { $0.state == "open" || $0.state == "changed" } }
-  public var readyCards: [AskCard] { openCards.filter { $0.ready && !decidedHere.contains($0.ask) && $0.decided == nil } }
+  public var readyCards: [AskCard] { openCards.filter { $0.ready && !decidedHere.contains($0.ask) && !$0.hasAnswer } }
   /// The cards still waiting for him, ready or not: the Asks badge everywhere (the list shows one card each).
-  public var waitingCards: [AskCard] { openCards.filter { !decidedHere.contains($0.ask) && $0.decided == nil } }
+  public var waitingCards: [AskCard] { openCards.filter { !decidedHere.contains($0.ask) && !$0.hasAnswer } }
 
   /// The person's cards, grouped in the order they first asked.
   public var batches: [(person: String, cards: [AskCard])] {

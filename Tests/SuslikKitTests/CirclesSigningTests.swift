@@ -508,7 +508,7 @@ final class DirectLog: Sendable {
       #expect(AskCard.canUndo(d))
     }
     #expect(!c.canUndo)
-    for state in ["sent", "undone"] { #expect(!AskCard.canUndo(["state": .text(state), "slot_at": .null, "line": "Sent"])) }
+    for state in ["sent", "undone", "changed", "refused"] { #expect(!AskCard.canUndo(["state": .text(state), "slot_at": .null, "line": "Sent"])) }
     let views = try source("Sources/SuslikUI/AsksViews.swift")
     #expect(views.contains("AskCard.decidedLine(d") && views.contains("card.canUndo { Button"))
   }

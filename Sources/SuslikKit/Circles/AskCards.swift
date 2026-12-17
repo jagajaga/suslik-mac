@@ -72,6 +72,11 @@ public struct AskCard: Identifiable, Sendable {
   /// The server's extras, never trusted for anything that leaves: the previous ask, the decision's progress, learned.
   public var previous: Value? { item["previous"].flatMap { $0.isNull ? Value?.none : $0 } }
   public var decided: Value? { item["decided"].flatMap { $0.isNull ? Value?.none : $0 } }
+  /// Whether the ask has its answer: on its way, held, or sent. One taken back, or refused on its way (a card that
+  /// changed), is open again, and desk-core still sends the old decision beside it ("undone", "changed"): that one is
+  /// answered anew.
+  public var hasAnswer: Bool { Self.hasAnswer(decided) }
+  static func hasAnswer(_ d: Value?) -> Bool { ["queued", "undoing", "suspended", "sent"].contains(d?["state"]?.string) }
   /// desk-core's line about a decided answer. It may come as the word list has it ("Will send at {time}"); the time is
   /// `slot_at`, which is null until desk-gate reports when the answer goes out: then only a line without one is shown.
   public static func decidedLine(_ d: Value, locale: Locale = .autoupdatingCurrent) -> String? {
@@ -79,7 +84,7 @@ public struct AskCard: Identifiable, Sendable {
   }
   /// An answer can be taken back until desk-gate has sent it, whether or not its time is known.
   public var canUndo: Bool { Self.canUndo(decided) }
-  static func canUndo(_ d: Value?) -> Bool { d.map { !["sent", "undone"].contains($0["state"]?.string ?? "sent") } ?? false }
+  static func canUndo(_ d: Value?) -> Bool { hasAnswer(d) && (d?["state"]?.string ?? "sent") != "sent" }
   public var learned: Value? { item["learned"].flatMap { $0.isNull ? Value?.none : $0 } }
   public var nameHint: String? { item["names"]?["person"]?.string }
   /// An answer desk-core proposes beside the card's own body: "Send the parts I can answer" (its drafted parts alone) or
