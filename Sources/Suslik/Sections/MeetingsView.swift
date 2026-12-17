@@ -121,7 +121,7 @@ enum MeetingUploadPanel {
     p.message = String(localized: "Pick audio or video recordings of meetings. They are transcribed and summarised on your server.")
     p.allowsMultipleSelection = true
     p.canChooseDirectories = false
-    p.allowedContentTypes = [.audio, .movie, .audiovisualContent]
+    p.allowedContentTypes = RecordingUpload.contentTypes
     guard p.runModal() == .OK else { return }
     uploads.add(p.urls)
   }

@@ -1,3 +1,4 @@
+import AppKit
 @preconcurrency import AVFoundation
 import AudioToolbox
 import CoreAudio
@@ -217,6 +218,19 @@ final class TapFormat: @unchecked Sendable {
   }
 }
 
+/// The app a WebKit helper process works for: what the system holds responsible for it (the app Privacy & Security
+/// names when a page asks for the microphone). Found at run time; nil when it does not say.
+enum WebKitHost {
+  private typealias Responsible = @convention(c) (pid_t) -> pid_t
+  private static let responsible: Responsible? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid")
+    .map { unsafeBitCast($0, to: Responsible.self) }
+
+  static func bundleID(of pid: pid_t) -> String? {
+    guard let host = responsible?(pid), host > 0, host != pid else { return nil }
+    return NSRunningApplication(processIdentifier: host)?.bundleIdentifier
+  }
+}
+
 /// Core Audio's processes with sound, and the tap on the call's ones.
 final class CallAudioTap: @unchecked Sendable {
   private var tap = AudioObjectID(kAudioObjectUnknown)
@@ -242,7 +256,8 @@ final class CallAudioTap: @unchecked Sendable {
     let me = ProcessInfo.processInfo.processIdentifier
     return ids.compactMap { id in
       guard let pid: pid_t = read(id, kAudioProcessPropertyPID), pid != me else { return nil }
-      let bundle: String = readString(id, kAudioProcessPropertyBundleID) ?? ""
+      let own: String = readString(id, kAudioProcessPropertyBundleID) ?? ""
+      let bundle = CallApps.isWebKitHelper(own) ? CallApps.owner(own, host: WebKitHost.bundleID(of: pid)) : own
       let playing: UInt32 = read(id, kAudioProcessPropertyIsRunningOutput) ?? 0
       let input: UInt32 = read(id, kAudioProcessPropertyIsRunningInput) ?? 0
       return CallApps.Process(id: id, bundleID: bundle, playing: playing != 0, pid: pid, recording: input != 0)

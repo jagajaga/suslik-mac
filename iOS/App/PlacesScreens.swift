@@ -361,7 +361,7 @@ struct MeetingsScreen: View {
       mapRequest = nil
       mapShown = r
     }
-    .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .movie, .audiovisualContent], allowsMultipleSelection: true) { r in
+    .fileImporter(isPresented: $picking, allowedContentTypes: RecordingUpload.contentTypes, allowsMultipleSelection: true) { r in
       if case .success(let urls) = r { uploads.add(urls) }
     }
     .scrollEdgeEffectStyle(.hard, for: .all)

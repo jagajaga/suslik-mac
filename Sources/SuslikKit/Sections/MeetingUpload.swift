@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
 /// One answer of the meetings proxy's resumable uploads (tus 1.0.0): its status and headers (names lowercased).
 public struct UploadReply: Sendable, Equatable {
@@ -33,9 +34,10 @@ public enum RecordingUpload {
   /// Failures in a row (without progress) before it gives up; the row then offers Try Again.
   static let tries = 5
 
-  /// The audio and video a recording may be (what Meeting Sync takes; the server checks again).
-  public static let extensions: Set<String> = ["m4a", "mp3", "wav", "aac", "ogg", "opus", "flac", "amr", "caf", "aiff", "aif", "webm",
-                                               "mp4", "m4v", "mov", "3gp", "mkv"]
+  /// The audio and video a recording may be: no kind the server refuses (its AUDIO_EXT, suslik/meetings/server/app/main.py).
+  public static let extensions: Set<String> = ["m4a", "mp3", "wav", "aac", "ogg", "opus", "flac", "amr", "caf", "webm", "mp4", "3gp"]
+  /// The same for a file picker: what it lets him pick is what goes up.
+  public static let contentTypes: [UTType] = extensions.sorted().compactMap { UTType(filenameExtension: $0) }
   public static func accepts(_ url: URL) -> Bool { extensions.contains(url.pathExtension.lowercased()) }
 
   /// The file's SHA-256 in lowercase hex, read 1 MB at a time.

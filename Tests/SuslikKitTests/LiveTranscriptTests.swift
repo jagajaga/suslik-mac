@@ -162,6 +162,13 @@ import Testing
       ("com.microsoft.teams2", "Microsoft Teams"), ("us.zoom.xos", "Zoom"),
     ]
     for (id, name) in ids { #expect(CallApps.name(id) == name, "\(id)") }
+    // WebKit's helpers are their host app's: a call app built on a web view is itself, not Safari; a mail window's is no
+    // call app; with no host known it is Safari's, as before.
+    #expect(CallApps.name(CallApps.owner("com.apple.WebKit.GPU", host: "com.microsoft.teams2")) == "Microsoft Teams")
+    #expect(CallApps.name(CallApps.owner("com.apple.WebKit.GPU", host: "com.apple.Safari")) == "Safari")
+    #expect(CallApps.name(CallApps.owner("com.apple.WebKit.WebContent", host: "com.apple.mail")) == nil)
+    #expect(CallApps.name(CallApps.owner("com.apple.WebKit.GPU", host: nil)) == "Safari")
+    #expect(CallApps.owner("us.zoom.xos", host: "com.apple.Safari") == "us.zoom.xos")
     for id in ["com.apple.Music", "com.spotify.client", "", "com.apple.WebKit.Networking"] { #expect(CallApps.name(id) == nil, "\(id)") }
   }
 

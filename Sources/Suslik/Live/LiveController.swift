@@ -77,7 +77,12 @@ final class LiveController {
   // feature: live.panel
   /// The panel folded to its pill (the minimise button): it still says it listens; a click brings the panel back, and
   /// it comes back by itself when the call ends.
-  var minimised = false
+  /// Folding it ends a dictated question (the words so far stay in the box): nothing on the pill would show that the
+  /// microphone still writes there.
+  var minimised = false { didSet { if minimised { endDictation() } } }
+  /// What the pill says: that it listens only while it does.
+  enum PillState: Equatable { case listening, notHearing, reconnecting }
+  var pillState: PillState { callSilent ? .notHearing : reconnecting ? .reconnecting : .listening }
   /// What Stop is doing now, shown under "Finishing the call…" (nil otherwise).
   var endingStep: String?
   /// How long the panel waits on Stop for the gateway's word before it ends in a clear card ("still saving"): the
