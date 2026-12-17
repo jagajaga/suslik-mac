@@ -67,7 +67,6 @@ import Testing
                                  "    guard m.state == .ready else { return }",
                                  "    try? FileManager.default.removeItem(at: folder(m.id))")))
     #expect(shelf.contains(lines("if seconds > 0 {", "      m.state = .ready", "      m.file = name", "      try save(m)",
-                                 "      // Only what is in the joined file (a part it could not read stays until the folder goes with the upload).",
                                  "      for p in joined { try? FileManager.default.removeItem(at: p) }")))
     let seg = try Self.code("RecorderSegments.swift")
     #expect(seg.components(separatedBy: "removeItem").count - 1 == 2, "the joining's own temporary file and the file it replaces")
@@ -76,7 +75,10 @@ import Testing
     #expect(queue.contains(lines("try await send(file, m)", "        shelf.uploaded(m)")))
     let all = try (Self.kit + Self.app).map { try LiveNoAudioGuardTests.code($0).map(\.1).joined(separator: "\n") }.joined(separator: "\n")
     #expect(all.components(separatedBy: ".uploaded(").count - 1 == 1, "uploaded only by the queue")
-    #expect(all.components(separatedBy: "shelf.discard(").count - 1 == 2, "discarded only by the recorder, for a provisional recording")
+    #expect(all.components(separatedBy: "shelf.discard(").count - 1 == 4, "discarded only by the recorder, for a provisional recording")
+    // A folder whose state was already changed is not provisional, so discard would keep it: the failure paths pass
+    // the folder as it was made.
+    #expect(!all.contains("shelf.discard(m); current = nil") && !all.contains("shelf.discard(m); return false"))
   }
 
   /// Sending: the recorder talks to no server itself; its recordings go through RecordingUpload.send only.

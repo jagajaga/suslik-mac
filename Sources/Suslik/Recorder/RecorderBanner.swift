@@ -133,7 +133,7 @@ struct RecorderBannerView: View {
     case .offered(let app):
       Text("Call in \(app)").font(.headline).lineLimit(1).truncationMode(.tail)
     case .saving:
-      Text("Saving the call…").font(.headline)
+      Text("Saving the recording…").font(.headline)
     case .saved:
       VStack(alignment: .leading, spacing: 2) {
         Text("Call saved").font(.headline)

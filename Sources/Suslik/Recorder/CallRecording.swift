@@ -155,10 +155,12 @@ final class CallRecording {
   }
 
   private func confirm(_ app: String) {
-    if var m = current, m.state == .provisional {
+    if let made = current, made.state == .provisional {
+      var m = made
       m.state = .recording
       guard (try? shelf.save(m)) != nil else {
-        stopSound(); shelf.discard(m); current = nil
+        // Its folder is still the provisional one that was made: that is what goes.
+        stopSound(); shelf.discard(made); current = nil
         show(.unsaved(app: app))
         return
       }
@@ -240,10 +242,11 @@ final class CallRecording {
   /// Starts recording into a new folder; false when its folder could not be made (nothing is recorded then).
   @discardableResult
   private func record(app: String, since: Date, server: String, state: CallRecordingMeta.State) -> Bool {
-    guard current == nil, var m = try? shelf.create(app: app, start: since, server: server) else { return false }
+    guard current == nil, let made = try? shelf.create(app: app, start: since, server: server) else { return false }
+    var m = made
     if state != .provisional {
       m.state = state
-      guard (try? shelf.save(m)) != nil else { shelf.discard(m); return false }
+      guard (try? shelf.save(m)) != nil else { shelf.discard(made); return false }
     }
     current = m
     let pipe = RecorderPipe(folder: shelf.folder(m.id), seconds: partSeconds)
