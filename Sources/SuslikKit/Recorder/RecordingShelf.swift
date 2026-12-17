@@ -96,6 +96,11 @@ public struct RecordingShelf: Sendable {
     try? FileManager.default.removeItem(at: folder(m.id))
   }
 
+  /// Signed out: that account's recordings go from this Mac, sent or not, with the rest of what it kept here.
+  public func forget(server: String) {
+    for m in all() where m.server == server { try? FileManager.default.removeItem(at: folder(m.id)) }
+  }
+
   /// The call is over: its parts joined into one file, named after the app and the start. Nothing readable → broken.
   public func finish(_ m: CallRecordingMeta, end: Date, calendar: Calendar = .autoupdatingCurrent) throws -> CallRecordingMeta {
     var m = m

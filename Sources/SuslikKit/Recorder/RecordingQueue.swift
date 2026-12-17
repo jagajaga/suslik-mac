@@ -22,15 +22,19 @@ public final class RecordingQueue {
   private let shelf: RecordingShelf
   private let send: Send
   private let server: @MainActor () -> String?
+  /// The time now (tests set it).
+  private let clock: @MainActor () -> Date
   private var failures: [UUID: Int] = [:]
   private var notBefore: [UUID: Date] = [:]
   private var loop: Task<Void, Never>?
   private var busy = false
   private var again = false
 
-  public init(shelf: RecordingShelf, server: @escaping @MainActor () -> String?, send: @escaping Send) {
+  public init(shelf: RecordingShelf, server: @escaping @MainActor () -> String?, clock: @escaping @MainActor () -> Date = { Date() },
+              send: @escaping Send) {
     self.shelf = shelf
     self.server = server
+    self.clock = clock
     self.send = send
   }
 
@@ -46,6 +50,8 @@ public final class RecordingQueue {
       if let t = notBefore[m.id], t > now { continue }
       // Already on its way (a kick while a pass sends it).
       if status[m.id] == .uploading { continue }
+      // Signed out, or into another account, while the one before was sent.
+      guard server() == m.server else { break }
       guard let file = shelf.file(m) else { continue }
       status[m.id] = .uploading
       do {
@@ -63,7 +69,8 @@ public final class RecordingQueue {
       } catch {
         let n = (failures[m.id] ?? 0) + 1
         failures[m.id] = n
-        let at = now.addingTimeInterval(Self.backoff(n))
+        // From when it failed: a long upload that failed is not tried again at once.
+        let at = max(now, clock()).addingTimeInterval(Self.backoff(n))
         notBefore[m.id] = at
         status[m.id] = .waiting(reason: (error as? UploadFailure)?.message ?? PlainReason.of(error), retry: at)
       }

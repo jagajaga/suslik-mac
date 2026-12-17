@@ -15,20 +15,24 @@ public struct StereoMixer: Sendable {
   private var mine: [Float] = []
   private var theirs: [Float] = []
   private var begun: Set<Side> = []
+  /// Samples each side has had so far, silence included.
+  private var had: [Side: Int] = [:]
 
   public init(maxLag: Int = Int(StereoMixer.rate / 4)) { self.maxLag = maxLag }
 
   /// A side's first samples, `late` seconds after the recording started (its first buffer's end, less its own length):
-  /// that side begins with that much silence. Once per side.
+  /// that side begins with that much silence, less what `take` already filled it with while it had not begun. Once
+  /// per side.
   public mutating func begin(_ side: Side, late: Double) {
     guard !begun.contains(side) else { return }
     begun.insert(side)
-    add(side, [Float](repeating: 0, count: max(0, Int(late * Self.rate))))
+    add(side, [Float](repeating: 0, count: max(0, Int(late * Self.rate) - had[side, default: 0])))
   }
 
   public func hasBegun(_ side: Side) -> Bool { begun.contains(side) }
 
   public mutating func add(_ side: Side, _ samples: [Float]) {
+    had[side, default: 0] += samples.count
     switch side {
     case .mine: mine += samples
     case .theirs: theirs += samples
@@ -37,8 +41,8 @@ public struct StereoMixer: Sendable {
 
   /// The frames both sides have now, interleaved (left, right, left, right…).
   public mutating func take() -> [Float] {
-    if mine.count - theirs.count > maxLag { theirs += [Float](repeating: 0, count: mine.count - theirs.count) }
-    if theirs.count - mine.count > maxLag { mine += [Float](repeating: 0, count: theirs.count - mine.count) }
+    if mine.count - theirs.count > maxLag { add(.theirs, [Float](repeating: 0, count: mine.count - theirs.count)) }
+    if theirs.count - mine.count > maxLag { add(.mine, [Float](repeating: 0, count: theirs.count - mine.count)) }
     return interleave(min(mine.count, theirs.count))
   }
 

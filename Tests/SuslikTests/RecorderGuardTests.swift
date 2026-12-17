@@ -55,10 +55,12 @@ import Testing
   }
 
   /// Deleting: a provisional recording (not a call) at once; a ready one only once it is uploaded; a call's parts only
-  /// once they are joined into the file that goes up. Nothing else is deleted.
+  /// once they are joined into the file that goes up; an account's recordings when it signs out. Nothing else is deleted.
   @Test func aCallIsDeletedOnlyOnceTheServerHasIt() throws {
     let shelf = try Self.code("RecordingShelf.swift")
-    #expect(shelf.components(separatedBy: "removeItem").count - 1 == 3)
+    #expect(shelf.components(separatedBy: "removeItem").count - 1 == 4)
+    #expect(shelf.contains(lines("public func forget(server: String) {",
+                                 "    for m in all() where m.server == server { try? FileManager.default.removeItem(at: folder(m.id)) }")))
     func lines(_ l: String...) -> String { l.joined(separator: "\n") }
     #expect(shelf.contains(lines("public func discard(_ m: CallRecordingMeta) {",
                                  "    guard m.state == .provisional else { return }",
@@ -75,6 +77,9 @@ import Testing
     #expect(queue.contains(lines("try await send(file, m)", "        shelf.uploaded(m)")))
     let all = try (Self.kit + Self.app).map { try LiveNoAudioGuardTests.code($0).map(\.1).joined(separator: "\n") }.joined(separator: "\n")
     #expect(all.components(separatedBy: ".uploaded(").count - 1 == 1, "uploaded only by the queue")
+    #expect(all.components(separatedBy: ".forget(server:").count - 1 == 1, "forgotten only at sign-out")
+    let app = try String(contentsOf: PluralGuardTests.root.appendingPathComponent("Sources/Suslik/SuslikApp.swift"), encoding: .utf8)
+    #expect(app.contains("CallRecording.shared.signedOut(server: store.session.server)"), "sign-out tells the recorder")
     #expect(all.components(separatedBy: "shelf.discard(").count - 1 == 4, "discarded only by the recorder, for a provisional recording")
     // A folder whose state was already changed is not provisional, so discard would keep it: the failure paths pass
     // the folder as it was made.

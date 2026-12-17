@@ -295,6 +295,9 @@ final class AppModel {
         // feature: offline.cache
         // What this account kept on this Mac (its chats and pages) goes with it.
         AccountFiles(root: AppModel.supportDir, session: store.session).remove()
+        // feature: meetings.call_record
+        // Its call recordings too, and a call being recorded stops.
+        CallRecording.shared.signedOut(server: store.session.server)
         // feature: local_mcp.host
         // Its tools stay for its next sign-in; its call log goes (ToolOwnerChoices.signOutRemoves).
         LocalTools.shared.signedOut(store.session)

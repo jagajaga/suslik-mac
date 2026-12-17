@@ -84,7 +84,7 @@ public enum CallSegments {
   }
 
   /// Joins the readable parts, in order, into `output` (one stereo AAC m4a), one part open at a time; a part that
-  /// cannot be read is left out. Returns the parts joined and their seconds (none: nothing readable, no file made).
+  /// cannot be opened is left out, and one that fails partway gives what was read before it failed. Returns the parts joined and their seconds (none: nothing readable, no file made).
   @discardableResult
   public static func join(_ parts: [URL], into output: URL) throws -> (parts: [URL], seconds: Double) {
     let temp = output.deletingLastPathComponent().appendingPathComponent(".joining.m4a")
@@ -97,15 +97,18 @@ public enum CallSegments {
       if out == nil { out = try AVAudioFile(forWriting: temp, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false) }
       guard let out else { break }
       let chunk: AVAudioFrameCount = 48_000
+      var read: AVAudioFramePosition = 0
       while part.framePosition < part.length {
         guard let b = AVAudioPCMBuffer(pcmFormat: part.processingFormat, frameCapacity: chunk) else { break }
-        try part.read(into: b, frameCount: chunk)
-        if b.frameLength == 0 { break }
+        // A part damaged partway (a disk that filled up) ends where it can no longer be read.
+        guard (try? part.read(into: b, frameCount: chunk)) != nil, b.frameLength > 0 else { break }
         try out.write(from: b)
-        frames += AVAudioFramePosition(b.frameLength)
+        read += AVAudioFramePosition(b.frameLength)
       }
       part.close()
-      joined.append(url)
+      frames += read
+      // A part nothing could be read from stays until its folder goes with the upload.
+      if read > 0 { joined.append(url) }
     }
     guard let out else { return ([], 0) }
     out.close()

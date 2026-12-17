@@ -38,15 +38,21 @@ final class RecorderBanner {
   private var right: CGFloat?
   private var watch: Timer?
 
+  /// Whether the banner is up. Live's listening panel says Recording and stops it, so a plain recording needs no
+  /// banner then; anything more (Record, a problem, how the save went) is the banner's to say.
+  static func wanted(_ rec: CallRecording, liveShown: Bool) -> Bool {
+    let plainRecording = rec.phase.isRecording && !rec.othersMissing && !rec.micMissing && !rec.writeFailed
+    return switch rec.phase {
+    case .recording, .offered, .saving, .saved, .unsaved: !rec.bannerHidden && !(liveShown && plainRecording)
+    default: false
+    }
+  }
+
   /// Called on each change of the recorder's phase.
   func update(_ rec: CallRecording) {
     rec.refresh()
     let liveShown = LivePanel.shared.window?.isVisible == true && LiveController.shared.listening
-    let wanted: Bool = switch rec.phase {
-    case .recording, .offered, .saving, .saved, .unsaved: !rec.bannerHidden && !liveShown
-    default: false
-    }
-    if wanted { show(rec) } else { window?.orderOut(nil) }
+    if Self.wanted(rec, liveShown: liveShown) { show(rec) } else { window?.orderOut(nil) }
     // While the banner is wanted the live panel may open or close: look again now and then (it is cheap and only runs
     // while a call is going on).
     watch?.invalidate()

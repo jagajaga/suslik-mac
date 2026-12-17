@@ -23,15 +23,25 @@ import Testing
     try await Task.sleep(for: .milliseconds(200))
     let panel = w.frame
     #expect(panel.height > 400, "the listening panel: \(panel)")
-    live.minimised = true
-    try await Task.sleep(for: .milliseconds(600))
-    let pill = w.frame
     let space = FloatingCard.space
+    live.minimised = true
+    // The window follows its view on the next layout: under a loaded test machine that may take a while.
+    try await Self.until { w.frame.height < 60 + space.top + space.bottom }
+    let pill = w.frame
     #expect(pill.height < 60 + space.top + space.bottom && pill.width < panel.width, "the pill: \(pill)")
     #expect(abs(pill.maxX - panel.maxX) < 1 && abs(pill.maxY - panel.maxY) < 1, "the top right corner moved: \(panel) → \(pill)")
     live.minimised = false
-    try await Task.sleep(for: .milliseconds(600))
+    try await Self.until { abs(w.frame.height - panel.height) < 1 }
     #expect(abs(w.frame.height - panel.height) < 1 && abs(w.frame.maxX - panel.maxX) < 1 && abs(w.frame.maxY - panel.maxY) < 1)
+    // The shortcut (or Quick Ask's Show) while folded: the panel with its ask field, not the pill.
+    live.minimised = true
+    LivePanel.shared.show(focusAsk: true)
+    #expect(!live.minimised)
+  }
+
+  /// Waits up to 5 s for `done` (the window's next layout).
+  static func until(_ done: () -> Bool) async throws {
+    for _ in 0..<50 where !done() { try await Task.sleep(for: .milliseconds(100)) }
   }
 
   @Test func theEndOfTheCallBringsThePanelBack() {

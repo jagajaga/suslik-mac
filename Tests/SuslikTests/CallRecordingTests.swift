@@ -123,6 +123,68 @@ import Testing
     #expect(banners.first == .recording(app: "Zoom", since: at(0)))
   }
 
+  /// A voice message while the last call is being saved: the banner still says Saving, then Saved, and the voice
+  /// message (gone at once) does not take its place.
+  @Test func aVoiceMessageDuringTheSaveKeepsItsBanner() async throws {
+    let (rec, sound, _, shelf) = try Self.rig()
+    defer { try? FileManager.default.removeItem(at: shelf.root) }
+    rec.update(Self.zoom(mic: true), now: at(0))
+    sound.push(11)
+    rec.tick(now: at(10))
+    rec.update(Self.zoom(mic: false), now: at(11))
+    rec.tick(now: at(16))
+    #expect(rec.phase == .saving(app: "Zoom"))
+    let telegram = [CallApps.Process(id: 8, bundleID: "ru.keepcoder.Telegram", playing: true, pid: 80, recording: true)]
+    rec.update(telegram, now: at(17))
+    #expect(rec.phase == .saving(app: "Zoom"), "still saying Saving")
+    await rec.settle()
+    #expect(rec.phase == .saved(app: "Zoom"))
+    sound.push(3)
+    rec.update([], now: at(20))
+    rec.tick(now: at(40))
+    await rec.settle()
+    #expect(rec.phase == .saved(app: "Zoom"), "the voice message went without a word")
+    #expect(shelf.all().map(\.state) == [.ready], "only the call is kept")
+  }
+
+  /// While Live listens its panel says Recording, so a plain recording has no banner; Record, a problem and the save's
+  /// outcome still do.
+  @Test func theBannerStepsAsideForLiveOnlyWhenItHasNothingMoreToSay() throws {
+    let (rec, sound, _, shelf) = try Self.rig()
+    defer { try? FileManager.default.removeItem(at: shelf.root) }
+    rec.preview(.recording(app: "Zoom", since: at(0)), sound: sound)
+    #expect(RecorderBanner.wanted(rec, liveShown: false))
+    #expect(!RecorderBanner.wanted(rec, liveShown: true))
+    sound.othersMissing = true
+    #expect(RecorderBanner.wanted(rec, liveShown: true), "a problem is said")
+    sound.othersMissing = false
+    for p in [CallRecording.Phase.offered(app: "Zoom"), .saving(app: "Zoom"), .saved(app: "Zoom"), .unsaved(app: "Zoom")] {
+      rec.preview(p, sound: sound)
+      #expect(RecorderBanner.wanted(rec, liveShown: true), "\(p)")
+    }
+    rec.preview(.provisional(app: "Zoom"), sound: sound)
+    #expect(!RecorderBanner.wanted(rec, liveShown: false), "no banner for what may be a voice message")
+  }
+
+  /// Signing out mid-call: the recording stops and that account's recordings go from this Mac.
+  @Test func signingOutStopsTheCallAndForgetsItsRecordings() async throws {
+    let (rec, sound, uploads, shelf) = try Self.rig()
+    defer { try? FileManager.default.removeItem(at: shelf.root) }
+    rec.update(Self.zoom(mic: true), now: at(0))
+    sound.push(11)
+    rec.tick(now: at(10))
+    #expect(rec.recording)
+    rec.signedOut(server: "https://a")
+    await rec.settle()
+    #expect(!rec.recording && rec.phase == .idle)
+    #expect(shelf.all().isEmpty)
+    #expect(((try? FileManager.default.contentsOfDirectory(atPath: shelf.root.path)) ?? []).isEmpty, "no file left")
+    await rec.queue.runOnce()
+    #expect(uploads.sent.isEmpty)
+    rec.update(Self.zoom(mic: true), now: at(20))
+    #expect(sound.started == 1, "the rest of that call is not recorded")
+  }
+
   /// Stop: what was recorded is kept and sent, the rest of the call is not recorded, and it is not picked up again.
   @Test func stopKeepsWhatWasRecordedAndRecordsNoMore() async throws {
     let (rec, sound, uploads, shelf) = try Self.rig()

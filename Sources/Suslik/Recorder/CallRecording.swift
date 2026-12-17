@@ -31,6 +31,16 @@ final class CallRecording {
     case saved(app: String)
     /// It could not be recorded or saved (the folder can't be written, nothing readable): the banner says so until ×.
     case unsaved(app: String)
+
+    var isRecording: Bool { if case .recording = self { true } else { false } }
+
+    /// What happened to the last call, on the banner (a voice message must not take its place).
+    var saysAnOutcome: Bool {
+      switch self {
+      case .saving, .saved, .unsaved: true
+      default: false
+      }
+    }
   }
 
   private(set) var phase: Phase = .idle
@@ -113,6 +123,19 @@ final class CallRecording {
 
   /// The app quits: the part being written is closed, so all of the call so far survives; the next launch joins and
   /// sends it (its meta still says recording).
+  /// Signing out: a call being recorded stops, and this account's recordings go from this Mac with the rest of what it
+  /// kept here (none is sent to the next account's server: the queue sends each only to its own).
+  func signedOut(server: String) {
+    if let m = current, m.server == server {
+      stopSound()
+      current = nil
+      detector.decline()
+      schedule()
+    }
+    shelf.forget(server: server)
+    show(.idle)
+  }
+
   func appWillQuit() {
     pipe?.close()
     soundNow?.stop()
@@ -151,7 +174,9 @@ final class CallRecording {
 
   private func begin(_ app: String, _ now: Date) {
     guard automatic, let server = server() else { return }
-    if record(app: app, since: now, server: server, state: .provisional) { phase = .provisional(app: app) }
+    // A call being saved, or one that could not be, keeps the banner: a voice message must not hide that.
+    guard record(app: app, since: now, server: server, state: .provisional), !phase.saysAnOutcome else { return }
+    phase = .provisional(app: app)
   }
 
   private func confirm(_ app: String) {
@@ -182,7 +207,7 @@ final class CallRecording {
     stopSound()
     shelf.discard(m)
     current = nil
-    phase = .idle
+    if case .provisional = phase { phase = .idle }
   }
 
   private func end(_ app: String, _ now: Date) {
@@ -350,7 +375,11 @@ final class CallRecording {
 
   /// Sends a recording as Upload Recording… does, to the signed-in server (the queue sends each only to its own).
   static let upload: RecordingQueue.Send = { file, meta in
-    guard let backend = await MainActor.run(body: { AppModel.shared?.store?.backend }) else {
+    // Only to the server it was recorded under: the account may have changed while the queue waited.
+    guard let backend = await MainActor.run(body: { () -> SectionsBackend? in
+      guard signedInServer() == meta.server else { return nil }
+      return AppModel.shared?.store?.backend
+    }) else {
       throw UploadFailure(String(localized: "Not signed in."))
     }
     _ = try await RecordingUpload.send(file, to: backend, recordedAt: meta.start)

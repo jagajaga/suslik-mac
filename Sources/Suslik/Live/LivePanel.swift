@@ -47,6 +47,8 @@ final class LivePanel {
   private var right: CGFloat?
 
   func show(focusAsk: Bool = false) {
+    // The shortcut and Quick Ask's Show want the panel with its ask field, not the pill.
+    LiveController.shared.minimised = false
     if window == nil {
       let w = LivePanelWindow.make(size: Self.size)
       // The window takes the view's size: tall while listening, just the text before and after.

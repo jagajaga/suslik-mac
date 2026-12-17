@@ -143,7 +143,8 @@ final class RecorderPipe: @unchecked Sendable {
   private var mixer = StereoMixer()
   private let writer: SegmentWriter
   private var open = true
-  private let started = Date()
+  /// When the first side's first sound began: the file starts there, and the other side lines up with it.
+  private var started: Date?
   /// A part could not be written (the disk is full): the banner says so.
   private(set) var failed = false
 
@@ -154,9 +155,11 @@ final class RecorderPipe: @unchecked Sendable {
     let arrived = Date()
     queue.async { [self] in
       guard open else { return }
-      // A side's first buffer: it lines up with the other by when it arrived.
+      // A side's first buffer: it lines up with the other by when it arrived (the first side starts the file).
       if !mixer.hasBegun(side) {
-        mixer.begin(side, late: arrived.timeIntervalSince(started) - Double(samples.count) / StereoMixer.rate)
+        let began = arrived.addingTimeInterval(-Double(samples.count) / StereoMixer.rate)
+        if started == nil { started = began }
+        mixer.begin(side, late: began.timeIntervalSince(started ?? began))
       }
       mixer.add(side, samples)
       do { try writer.write(mixer.take()) } catch { failed = true }

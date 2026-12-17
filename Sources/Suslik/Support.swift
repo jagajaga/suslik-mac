@@ -1344,11 +1344,14 @@ enum Screenshots {
       ("unsaved", .unsaved(app: "Microsoft Teams"), nil),
     ]
     let live = LiveCaptureSample.call()
+    // The pictures' recorder keeps nothing: its folder is its own and goes afterwards.
+    let shelfRoot = FileManager.default.temporaryDirectory.appendingPathComponent("recorder-captures-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: shelfRoot) }
     for (backName, colour) in [("on-white", NSColor.white), ("on-black", NSColor.black)] {
       var shots: [(String, AnyView, CGFloat)] = []
       for (state, phase, sound) in states {
         for width in [RecorderBannerView.width, 320] {
-          let rec = CallRecording(shelf: RecordingShelf(root: FileManager.default.temporaryDirectory.appendingPathComponent("recorder-captures")),
+          let rec = CallRecording(shelf: RecordingShelf(root: shelfRoot),
                                   sound: { PreviewSound() }, server: { nil }, send: { _, _ in }, defaults: UserDefaults(suiteName: "recorder-captures") ?? .standard,
                                   watcher: nil)
           rec.preview(phase, sound: sound)

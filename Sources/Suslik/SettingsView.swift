@@ -298,6 +298,12 @@ struct GeneralSettings: View {
 /// Settings ▸ General ▸ Calls: recording calls by itself (on by default), and the apps never recorded.
 struct CallRecordingRows: View {
   @Bindable var rec: CallRecording
+  /// Recordings the server refused, or that could not be read: kept on this Mac, shown here to look at or delete.
+  @State private var kept: [URL] = []
+
+  private func look() {
+    kept = rec.shelf.all().filter { $0.state == .refused || $0.state == .broken }.map { rec.shelf.folder($0.id) }
+  }
 
   /// Every call app and browser by name, once each.
   static let apps: [String] = {
@@ -309,6 +315,7 @@ struct CallRecordingRows: View {
   var body: some View {
     Toggle("Record calls automatically", isOn: $rec.automatic)
       .help("When it is off, a call offers Record")
+      .onAppear { look() }
     LabeledContent("Never record calls in") {
       Menu {
         ForEach(Self.apps, id: \.self) { app in
@@ -323,6 +330,14 @@ struct CallRecordingRows: View {
       }
       .fixedSize()
       .disabled(!rec.automatic)
+    }
+    if !kept.isEmpty {
+      LabeledContent {
+        Button("Show in Finder") { FileActions.showInFinder(kept) }
+      } label: {
+        Text("Recordings not sent")
+        Text("The server refused them, or they could not be read. They stay on this Mac until you delete them.")
+      }
     }
   }
 }

@@ -125,6 +125,23 @@ import Testing
     #expect(m.flush().isEmpty, "once per side")
   }
 
+  /// The tap starts only once the call is confirmed (10 s in): the right side was already filled with silence while
+  /// it waited, so it begins with no more; the two sides stay in time and there is no gap.
+  @Test func aSideFilledWhileItWaitedIsNotFilledAgain() {
+    var m = StereoMixer(maxLag: 100)
+    m.begin(.mine, late: 0)
+    var out: [Float] = []
+    for _ in 0..<10 { m.add(.mine, [Float](repeating: 1, count: 1000)); out += m.take() }
+    #expect(out.count == 10_000 * 2, "the microphone was not held back")
+    m.begin(.theirs, late: 10_000 / StereoMixer.rate)
+    m.add(.theirs, [Float](repeating: 0.5, count: 500))
+    m.add(.mine, [Float](repeating: 1, count: 500))
+    out += m.take()
+    #expect(out.count == 10_500 * 2)
+    #expect(out[2 * 10_000] == 1 && out[2 * 10_000 + 1] == 0.5, "both sides at 10 s: no second silence")
+    #expect(!stride(from: 0, to: out.count, by: 2).contains { out[$0] == 0 }, "his side never silent")
+  }
+
   @Test func theEndFillsTheShorterSide() {
     var m = StereoMixer()
     m.add(.mine, [1, 2])
@@ -260,6 +277,13 @@ func peaks(_ url: URL) throws -> (Float, Float) {
 }
 
 @MainActor @Suite struct RecordingQueueTests {
+  final class Box<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v: T
+    init(_ v: T) { self.v = v }
+    var value: T { get { lock.withLock { v } } set { lock.withLock { v = newValue } } }
+  }
+
   final class Sent: @unchecked Sendable {
     let lock = NSLock()
     var files: [String] = []
@@ -281,8 +305,8 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     let m = try Self.ready(s, server: "https://a")
     let sent = Sent()
     sent.fail = true
-    let q = RecordingQueue(shelf: s, server: { "https://a" }) { file, _ in try sent.add(file.lastPathComponent) }
     let now = Date()
+    let q = RecordingQueue(shelf: s, server: { "https://a" }, clock: { now }) { file, _ in try sent.add(file.lastPathComponent) }
     let next = await q.runOnce(now: now)
     #expect(sent.files.count == 1)
     #expect(s.all().map(\.id) == [m.id], "a failed upload keeps the recording")
@@ -327,6 +351,48 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     await q.runOnce(now: Date().addingTimeInterval(3600))
     #expect(sent.files.count == 1)
     #expect(FileManager.default.fileExists(atPath: s.folder(m.id).path))
+  }
+
+  /// A 100 MB upload that fails after two minutes is tried again 15 s after it failed, not at once.
+  @Test func theWaitCountsFromTheFailure() async throws {
+    let s = try RecordingShelfTests.shelf()
+    defer { try? FileManager.default.removeItem(at: s.root) }
+    _ = try Self.ready(s, server: "https://a")
+    let start = Date()
+    let t = Box(start)
+    let q = RecordingQueue(shelf: s, server: { "https://a" }, clock: { t.value }) { _, _ in
+      t.value = start.addingTimeInterval(120)
+      throw UploadFailure("The server did not take it (503).")
+    }
+    #expect(await q.runOnce(now: start) == start.addingTimeInterval(135))
+  }
+
+  /// Signed into another account while the queue sent one: the rest of the first account's wait for it.
+  @Test func anAccountChangeMidPassStopsTheSending() async throws {
+    let s = try RecordingShelfTests.shelf()
+    defer { try? FileManager.default.removeItem(at: s.root) }
+    _ = try Self.ready(s, server: "https://a")
+    _ = try Self.ready(s, server: "https://a")
+    let current = Box("https://a")
+    let sent = Sent()
+    let q = RecordingQueue(shelf: s, server: { current.value }) { file, _ in
+      try sent.add(file.lastPathComponent)
+      current.value = "https://b"
+    }
+    await q.runOnce()
+    #expect(sent.files.count == 1, "the second is not sent to the new account")
+    #expect(s.all().count == 1)
+  }
+
+  @Test func signingOutForgetsThatAccountsRecordingsOnly() throws {
+    let s = try RecordingShelfTests.shelf()
+    defer { try? FileManager.default.removeItem(at: s.root) }
+    _ = try Self.ready(s, server: "https://a")
+    let b = try Self.ready(s, server: "https://b")
+    _ = try s.create(app: "Zoom", start: Date(), server: "https://a")
+    s.forget(server: "https://a")
+    #expect(s.all().map(\.id) == [b.id])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: s.root.path).count == 1)
   }
 
   @Test func backoffDoublesUpToFifteenMinutes() {
