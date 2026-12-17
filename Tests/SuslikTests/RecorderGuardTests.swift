@@ -95,7 +95,7 @@ import Testing
     #expect(hits.isEmpty, "The recorder sends only through RecordingUpload.send:\n\(hits.joined(separator: "\n"))")
     let rec = try Self.code("CallRecording.swift")
     #expect(rec.components(separatedBy: "RecordingUpload.send(").count - 1 == 1)
-    #expect(rec.contains("_ = try await RecordingUpload.send(file, to: backend, recordedAt: meta.start)"))
+    #expect(rec.contains("_ = try await RecordingUpload.send(file, to: backend, recordedAt: meta.start, call: .init(app: meta.app))"))
     #expect(rec.contains("send: CallRecording.upload,"))
   }
 

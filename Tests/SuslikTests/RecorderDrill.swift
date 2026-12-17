@@ -69,7 +69,7 @@ import Testing
     let sound = FakeSound()
     let defaults = try #require(UserDefaults(suiteName: "callrec-drill-\(UUID().uuidString)"))
     let rec = CallRecording(shelf: shelf, sound: { sound }, server: { server }, send: { file, meta in
-      _ = try await RecordingUpload.send(file, to: GatewayClient(server: server, token: "drill"), recordedAt: meta.start)
+      _ = try await RecordingUpload.send(file, to: GatewayClient(server: server, token: "drill"), recordedAt: meta.start, call: .init(app: meta.app))
     }, defaults: defaults, watcher: nil)
     rec.partSeconds = 5
     rec.sendsBySelf = false

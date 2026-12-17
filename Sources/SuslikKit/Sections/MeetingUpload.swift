@@ -72,9 +72,26 @@ public enum RecordingUpload {
     }
   }
 
-  /// Sends [file] and returns the new recording's id (nil when the server did not say). [progress] gets the bytes the
+  /// What the server is told about a call the recorder made: its name until the summary gives it one, and that the left
+  /// channel is the owner's microphone and the right the call (StereoMixer), so the server tells the two sides apart.
+  /// A server that does not know these keys ignores them.
+  public struct Call: Sendable, Equatable {
+    public var app: String
+    public init(app: String) { self.app = app }
+    var metadata: [(String, String)] { [("title", "\(app) call"), ("channels", "me,them")] }
+  }
+
+  /// When it was recorded, with this device's UTC offset: the server dates the meeting where he was.
+  static func stamp(_ date: Date, in zone: TimeZone = .autoupdatingCurrent) -> String {
+    let f = ISO8601DateFormatter()
+    f.timeZone = zone
+    return f.string(from: date)
+  }
+
+  /// Sends [file] and returns the new recording's id (nil when the server did not say). [call]: what else to say of a
+  /// call recording, whose [recordedAt] is then its start. [progress] gets the bytes the
   /// server holds and the file's size; [pause] waits between tries (tests skip it).
-  @concurrent public static func send(_ file: URL, to backend: SectionsBackend, recordedAt: Date? = nil,
+  @concurrent public static func send(_ file: URL, to backend: SectionsBackend, recordedAt: Date? = nil, call: Call? = nil,
                           pause: @Sendable (Double) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1e9)) },
                           progress: @Sendable (Int64, Int64) async -> Void = { _, _ in }) async throws -> String? {
     let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
@@ -82,7 +99,7 @@ public enum RecordingUpload {
     guard size > 0 else { throw UploadFailure(String(localized: "The file is empty.")) }
     let sha = try sha256(of: file)
     let when = recordedAt ?? (attrs[.creationDate] as? Date) ?? (attrs[.modificationDate] as? Date) ?? Date()
-    let stamp = ISO8601DateFormatter().string(from: when)
+    let stamp = stamp(when)
     let fh = try FileHandle(forReadingFrom: file)
     defer { try? fh.close() }
     func base(_ extra: [String: String] = [:]) -> [String: String] { ["Tus-Resumable": tus].merging(extra) { _, b in b } }
@@ -90,7 +107,7 @@ public enum RecordingUpload {
     func create() async throws -> (String, Int64, String?) {
       let r = try await backend.meetingsUpload("POST", "/v1/uploads", headers: base([
         "Upload-Length": String(size),
-        "Upload-Metadata": metadata([("sha256", sha), ("filename", file.lastPathComponent), ("recorded_at", stamp)]),
+        "Upload-Metadata": metadata([("sha256", sha), ("filename", file.lastPathComponent), ("recorded_at", stamp)] + (call?.metadata ?? [])),
       ]), body: nil)
       guard r.status == 201 || r.status == 200 else { throw failure(r) }
       return (path(r.header("Location"), sha: sha), Int64(r.header("Upload-Offset") ?? "") ?? 0, r.header("X-Recording-Id"))
