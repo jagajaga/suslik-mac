@@ -24,7 +24,7 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     var clock: Int64 = 1_830_000_000_000
     var steps: [Value] = []
     var labels: [Label] = []
-    var action = "", screen = ""
+    var action = "", screen = "", gate = "taken"
     var genesis = "waiting"
     var down = false
     var opened: [(asker: String, key: P256.Signing.PrivateKey, at: Int64)] = []
@@ -56,8 +56,9 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
   func tick(_ ms: Int64 = 60_000) { state.withLock { $0.clock += ms; $0.demo.day = Date(timeIntervalSince1970: Double($0.clock) / 1000) } }
   func ask(_ q: [Value]) { state.withLock { $0.questions = q } }
 
-  func begin(_ labels: [Label]) {
-    state.withLock { $0.labels = labels; $0.action = labels[0].name; $0.screen = labels[0].screen; $0.last = nil }
+  /// The next tap: the writes it sends to the gateway, in order, and what desk-gate says to its own copy ([gate]).
+  func begin(_ action: String, _ screen: String, _ labels: [Label], gate: String = "taken") {
+    state.withLock { $0.labels = labels; $0.action = action; $0.screen = screen; $0.gate = gate; $0.last = nil }
   }
   func end() { state.withLock { s in s.wrong += s.labels.map { "\($0.name): the app sent nothing" }; s.labels = [] } }
   /// What the server must show after the last write of the app's to the gateway.
@@ -103,9 +104,10 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
   @Sendable func direct(_ host: String, _ body: Data) async -> DirectAnswer {
     let v = (try? Value.parse(json: body)) ?? .null
     state.withLock { s in
-      let what = v["env"]?["op"]?.string == "heads.min" ? "the newest heads, to the asker page" : "to the asker page"
-      if v["env"]?["op"]?.string == "heads.min" { s.lastDirect = v }
-      Self.write(&s, Label(name: "\(s.action): \(what)", screen: s.screen), "POST", "v1/narrow", v, gate: true)
+      let heads = v["env"]?["op"]?.string == "heads.min"
+      if heads { s.lastDirect = v }
+      Self.write(&s, Label(name: "\(s.action): \(heads ? "the newest heads, " : "")to the asker page", screen: s.screen, expect: heads ? "taken" : s.gate),
+                 "POST", "v1/narrow", v, gate: true)
     }
     return .confirmed
   }
@@ -239,7 +241,7 @@ enum AppWrites {
         func close() {
           let ops = body.matches(of: /(?:leaf\("\w+", |changeLeaf\(chain: [^,]+, op: |sign\w*\(op: )"([\w.]+)"/).map { String($0.1) }
           out.formUnion(ops.map { "\(name):\($0)" })
-          if ops.isEmpty, body.contains(/\bsign\w*\(op: /) { out.insert("\(name):") }
+          if ops.isEmpty, body.contains(/\bsign\w*\(op:/) { out.insert("\(name):") }
         }
         for line in src.split(separator: "\n", omittingEmptySubsequences: false) {
           if let m = line.firstMatch(of: /^ {0,4}(?:[@\w()]+ )*func (\w+)/) { close(); name = String(m.1); body = "" } else { body += line + "\n" }
@@ -273,11 +275,15 @@ enum AppWrites {
   }
 
   /// One tap of his: [act] sends exactly the writes named, [name]'s first, then [then].
-  func step(_ name: String, _ screen: String, by f: String, expect: String = "taken", copied: String? = nil,
+  /// [gate]: what desk-gate says to the copy of a narrowing. [gateway] false: the server is away, only that copy goes.
+  func step(_ name: String, _ screen: String, by f: String, expect: String = "taken", copied: String? = nil, gate: String = "taken", gateway: Bool = true,
             then: [(name: String, expect: String)] = [], after: ((Value) -> Value?)? = nil, _ act: () async -> Void) async {
-    server.begin([.init(name: name, screen: screen, expect: expect, copied: copied)] + then.map { .init(name: $0.name, screen: screen, expect: $0.expect) })
+    server.begin(name, screen, gateway ? [.init(name: name, screen: screen, expect: expect, copied: copied)]
+      + then.map { .init(name: $0.name, screen: screen, expect: $0.expect) } : [], gate: gate)
+    server.down(!gateway)
     await act()
     await settle()
+    server.down(false)
     server.end()
     if let l = server.last { signedBy.formUnion(AppWrites.signed(f, l.body)) }
     if let v = server.lastDirect { signedBy.formUnion(AppWrites.signed("afterChange", v)) }
@@ -393,11 +399,9 @@ enum AppWrites {
     let phone = P256.Signing.PrivateKey(), laptop = P256.Signing.PrivateKey(), other = P256.Signing.PrivateKey()
     try await confirm(m, annaAsks, phone, "Anna's phone", people)
     await step("Invite a person again, for their second device", people, by: "invite") { _ = await m.invite(anna) }
-    server.opens(annaAsks, token(m, annaAsks), laptop)
-    server.tick()
-    await m.loadAskers()
-    let laptopSHA = try Asker.credentialHash(Keys.pub(laptop.publicKey))
-    await step("Remove one device of a person", people, by: "revoke") { await m.revoke(asker: annaAsks, credSHA256: laptopSHA) }
+    try await confirm(m, annaAsks, laptop, "Anna's laptop", people)
+    let phoneSHA = try Asker.credentialHash(Keys.pub(phone.publicKey))
+    await step("Remove one device of a person", people, by: "revoke") { await m.revoke(asker: annaAsks, credSHA256: phoneSHA) }
     try await confirm(m, borisAsks, other, "Boris's phone", "Settings > Circles > Boris Sample")
 
     // the rest of Settings > Circles
@@ -415,7 +419,7 @@ enum AppWrites {
       question("day-signer", ["v": 1, "kind": "seen", "text": "Calendar changes: 1", "detail": "", "answers": [
         ["id": "seen_all", "label": "Seen all", "change": ["chain": "changes", "op": "calendar.seen", "obj": "seen", "body": ["items": [seen]]]]],
         "entries": [["item": seen, "kind": "new", "label": "new", "date": "Tue 4 Jan", "time": "08:30", "title": "Team breakfast"]]], seq: 2, m),
-      question("desk-export", ["v": 1, "kind": "lapsed", "text": "A quotable fact changed: \(fact.ref)", "detail": "", "answers": [
+      question("desk-export", ["v": 1, "kind": "lapsed", "text": .text("A quotable fact changed: \(fact.ref)"), "detail": "", "answers": [
         ["id": "withdraw", "label": "Revoke", "change": ["chain": "release", "op": "quote.mark", "obj": .text("quote:\(fact.ref)"),
                                                           "body": ["key": .text(fact.ref), "sha256": .null, "contours": [], "receivers": ["circles": [], "people": []]]]]]], seq: 1, m),
     ])
@@ -466,7 +470,9 @@ enum AppWrites {
     }
     await m.loadLogs()
     let second = try #require(m2.device.keyID)
-    await step("Remove an approving device", "Settings > Circles > Devices", by: "removeApprover") { await m.removeApprover(second) }
+    // the server had it first, so desk-gate read the revocation from the chain before the copy came: there is nothing to add
+    let known = "refused:gate_unknown_key"
+    await step("Remove an approving device", "Settings > Circles > Devices", by: "removeApprover", gate: known) { await m.removeApprover(second) }
     await step("The removed device turns a switch on before it knows", "Settings > Circles > Friends (the removed device)", by: "setAuto", expect: "refused:not_approver") {
       await m2.setAuto(friends, "availability", on: true)
     }
@@ -482,7 +488,8 @@ enum AppWrites {
     #expect(why == nil, "recovered")
     await m.loadLogs()
     let third = try #require(m3.device.keyID)
-    await step("Remove the recovered device", "Settings > Circles > Devices", by: "removeApprover") { await m.removeApprover(third) }
+    await step("Remove the recovered device while the server is away", "Settings > Circles > Devices", by: "removeApprover", gateway: false) { await m.removeApprover(third) }
+    await step("Remove the recovered device again, the server is back", "Settings > Circles > Devices", by: "removeApprover", gate: known) { await m.removeApprover(third) }
 
     keep["audit"] = .text(Bytes.hex(m.device.auditSeed() ?? Data()))
     keep["pin"] = m.device.pinnedFingerprint.map(Value.text) ?? .null

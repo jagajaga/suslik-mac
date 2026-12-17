@@ -268,6 +268,26 @@ import Testing
     #expect(n.items.isEmpty, "the gateway has it: not forever")
   }
 
+  /// The asker page has an approver's removal from the chain and refuses its copy (`unknown_key`): once the server has it,
+  /// the post is settled when its 30 s are over. No further try, also not when the network is back, and still confirmed.
+  @Test func anApproverChangeTheServerHasIsNotPostedForEver() async throws {
+    let n = Narrowings(url: nil), direct = DirectLog(.later), t = Date()
+    n.learn("ask.example.net")
+    n.add(narrowing("a", op: "approver.revoke", at: t))
+    n.add(narrowing("b", at: t))
+    n.gateway("a", .confirmed)
+    n.gateway("b", .confirmed)
+    await n.drain(direct.post, now: t.addingTimeInterval(29))
+    #expect(direct.ops().count == 2, "within its 30 s it is tried")
+    for s in [31.0, 600, 86_400] {
+      n.tryNow()
+      await n.drain(direct.post, now: t.addingTimeInterval(s))
+    }
+    #expect(direct.posts.count == 5, "only the stop is still tried")
+    let a = try #require(n.items.first { $0.id == "a" })
+    #expect(a.confirmed && !a.direct && a.gateway == .confirmed)
+  }
+
   /// desk-gate's answer and nothing else confirms: 202 with a count above zero.
   @Test func onlyDeskGatesAnswerConfirms() {
     func says(_ status: Int, _ body: String) -> DirectAnswer { CirclesDirect.answer(status, Data(body.utf8)) }

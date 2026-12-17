@@ -49,7 +49,7 @@ import Testing
   private func code(_ method: String, _ path: String, _ leaves: [Value], op: String? = nil, content: Value? = nil, extra: [String: Value] = [:],
                     have: Int = 0) async throws -> String? {
     let signer = SoftwareSigner()
-    let env = Envelope.make(op: op ?? leaves[0]["op"]?.string ?? "", key: signer.keyID, ctr: 1, heads: [:], ts: 0)
+    let env = Envelope.make(op: op ?? leaves[0]["op"]?.string ?? "", key: signer.keyID, ctr: 1, heads: Dictionary(uniqueKeysWithValues: Envelope.chains.map { ($0, String(repeating: "0", count: 64)) }), ts: 0)
     var b = try await Envelope.sign(env: env, leaves: leaves, signer: signer).wire.object ?? [:]
     if let content { b["content"] = content }
     for (k, v) in extra { b[k] = v }
@@ -86,7 +86,7 @@ import Testing
     #expect(try await code("PATCH", "api/v1/trust-circles/tc_A", [name]) == "bad_content")
     #expect(try await code("PATCH", "api/v1/trust-circles/tc_A", [name], content: .object([row.hash: other.row])) == "bad_content")
     // a text leaf only where a text is checked
-    let text: Value = ["t": "text", "salt": "s", "sha256": "x"]
+    let text: Value = ["t": "text", "salt": .text(Bytes.salt()), "sha256": .text(String(repeating: "a", count: 64))]
     #expect(try await code("POST", "api/v1/asks/ak_A/check", [text], op: "draft.check", extra: ["text": "x", "lang": "en"]) == nil)
     #expect(try await code("POST", "api/v1/circles/changes", [text], op: "draft.check") == "bad_leaf")
   }

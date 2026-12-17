@@ -191,7 +191,7 @@ extension CirclesModel {
     }
     leaves.append(Envelope.changeLeaf(chain: "askers", op: "asker.nonce", obj: obj, baseVersion: base + leaves.count,
                                       body: ["asker": .text(asker), "cred_sha256": .text(credSHA256), "nonce": .text(nonce), "ts": .int(now())]))
-    await signedWrite(op: "asker.nonce", leaves: leaves, path: "api/v1/askers/\(asker)/nonce", target: asker, reason: word("confirmDevice"))
+    await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/askers/\(asker)/nonce", target: asker, reason: word("confirmDevice"))
     await loadAskers()
   }
 

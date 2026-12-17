@@ -100,7 +100,12 @@ public final class Narrowings {
   /// ended. [now]: one that failed is tried again after 5 s, then twice as long each time, up to 5 minutes.
   public func drain(_ post: @escaping @Sendable (String, Data) async -> DirectAnswer, now: Date = Date()) async {
     expire(now)
-    let due = items.filter { n in n.next <= now && !running.contains(n.id) && hosts.contains { !n.took.contains($0) } }
+    // an approver change the server has is settled once its 30 s are over: the asker page reads it from the chain, and
+    // refuses the copy (`unknown_key`) from the moment it has
+    let due = items.filter { n in
+      n.next <= now && !running.contains(n.id) && hosts.contains { !n.took.contains($0) }
+        && !(n.op.hasPrefix("approver.") && now.timeIntervalSince(n.at) > Self.approverFor)
+    }
     guard !closed, !due.isEmpty else { return }
     let ids = Set(due.map(\.id))
     running.formUnion(ids)
