@@ -23,10 +23,14 @@ public struct AsksPlace: View {
       #endif
       CirclesBanners(model: model)
       if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad)) }
+      NarrowRows(model: model)
       if model.asksAnswer == nil {
         if model.asksFresh.problem != nil { LoadProblemView(freshness: model.asksFresh) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
       } else {
         DigestCard(model: model, sendReady: { sheet = .ready })
+        if model.refusedQuestions > 0 {
+          ContourNotice(notice: .init(text: model.word("digest.unverified"), bad: true))
+        }
         ForEach(model.digestQuestions) { q in DigestQuestionCard(model: model, question: q) }
         if model.openCards.isEmpty {
           ContourIntro(text: model.asksAnswer?["empty"]?.string ?? "")
@@ -39,7 +43,7 @@ public struct AsksPlace: View {
         }
         ForEach(Array((model.asksAnswer?["collapsed"]?.array ?? []).enumerated()), id: \.offset) { _, c in
           MemoryRows([Line(id: c["person"]?.string ?? "")]) { _ in
-            MemoryRow(symbol: "rectangle.stack", tint: MemoryRow.grey, title: c["line"]?.string ?? "", probe: "asks collapsed")
+            MemoryRow(symbol: "rectangle.stack", tint: MemoryRow.grey, title: ServerLine.filled(c, ["person": model.personName(c["person"]?.string ?? "")]) ?? "", probe: "asks collapsed")
           }
         }
       }
@@ -51,13 +55,19 @@ public struct AsksPlace: View {
       if CirclesCapture.heldText != nil, sheet == nil, let c = model.openCards.first(where: { $0.parts.first?.intent == "other" }) {
         sheet = .edit(c, sentence: false)
       }
+      if sheet == nil, let s = CirclesCapture.sheet {
+        let kind: AskCard.Proposal.Kind = s == .partial ? .partial : .refusal
+        for c in model.openCards where sheet == nil {
+          if s == .refused, c.ready { sheet = .edit(c, sentence: false) } else if s != .refused, let p = model.proposal(c, kind) { sheet = .proposal(c, p) }
+        }
+      }
     }
     .onReceive(NotificationCenter.default.publisher(for: CirclesCapture.done)) { _ in sheet = nil }
     .sheet(item: $sheet) { s in
       switch s {
       case .ready: SendReadySheet(model: model) { sheet = nil }
       case .edit(let c, let sentence): EditAnswerSheet(model: model, card: c, sentence: sentence) { sheet = nil }
-      case .adjust(let c): AdjustSheet(model: model, card: c) { sheet = nil }
+      case .proposal(let c, let p): ProposalSheet(model: model, card: c, proposal: p) { sheet = nil }
       }
     }
   }
@@ -69,6 +79,10 @@ public struct AsksPlace: View {
 /// the demo's draft-check holds, typed into Edit and checked; `done` closes it again.
 public enum CirclesCapture {
   @MainActor public static var heldText: String?
+  /// An answer's own sheet opened by itself (the Mac's 88 to 90, the iPhone's "asks-partial", "asks-refusal" and
+  /// "asks-refused"): the parts he can answer, the polite no, and his own words with a link in them, refused.
+  public enum Sheet: String, Sendable { case partial = "asks-partial", refusal = "asks-refusal", refused = "asks-refused" }
+  @MainActor public static var sheet: Sheet?
   /// The captures' invite step (the Mac's 87-invite, the iPhone's "circles-invite"): the person page makes a link on
   /// opening, and the iPhone's screen scrolls to its card (`inviteCard`).
   @MainActor public static var inviteFirst = false
@@ -79,12 +93,12 @@ public enum CirclesCapture {
 enum AskSheet: Identifiable {
   case ready
   case edit(AskCard, sentence: Bool)
-  case adjust(AskCard)
+  case proposal(AskCard, AskCard.Proposal)
   var id: String {
     switch self {
     case .ready: "ready"
     case .edit(let c, let s): "edit:\(c.ask):\(s)"
-    case .adjust(let c): "adjust:\(c.ask)"
+    case .proposal(let c, let p): "\(p.kind.rawValue):\(c.ask)"
     }
   }
 }
@@ -127,7 +141,7 @@ struct DigestCard: View {
           Text(d["title"]?.string ?? "").font(.headline).contrastProbe("digest title")
           ContourIntro(text: d["text"]?.string ?? "")
           ForEach(Array((d["lines"]?.array ?? []).enumerated()), id: \.offset) { _, l in
-            Text(l["text"]?.string ?? "").font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            Text(ServerLine.filled(l["text"]?.string) ?? "").font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           }
           let noDraft = model.openCards.filter { $0.readyCode == "no_draft" && $0.decided == nil && !model.decidedHere.contains($0.ask) }
           if model.canApprove, n > 0 || !noDraft.isEmpty {
@@ -178,7 +192,8 @@ struct DigestCard: View {
   }
 }
 
-/// A sealed calendar, trip or new-event question from the digest, in the words its signer sealed, with its answers.
+/// A sealed calendar question from the digest, in the words its signer sealed: one row per thing its answer signs, and
+/// answers named by the change each signs.
 struct DigestQuestionCard: View {
   @Bindable var model: CirclesModel
   let question: DigestQuestion
@@ -189,9 +204,26 @@ struct DigestQuestionCard: View {
         Label { Text(question.text).fixedSize(horizontal: false, vertical: true).contrastProbe("digest question") } icon: {
           Image(systemName: question.kind == "trip" ? "airplane" : "calendar").foregroundStyle(MemoryRow.blue)
         }
+        // the calendar it is about, by name, when the question's own words (which he may have reworded) do not say it
+        if let n = question.name, !question.text.contains(n) { Text(n).fixedSize(horizontal: false, vertical: true) }
         if let d = question.detail, !d.isEmpty { ContourIntro(text: d) }
+        // all of each entry, never cut: "Seen all" signs exactly these
+        ForEach(question.entries) { e in
+          Label {
+            VStack(alignment: .leading, spacing: 1) {
+              Text(e.title ?? e.label).foregroundStyle(.primary).contrastProbe("seen entry")
+              Text([e.title == nil ? nil : e.label, e.date, e.time].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(SecretsBadge.quietText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+          } icon: {
+            Image(systemName: e.kind == "removed" ? "calendar.badge.minus" : e.kind == "new" ? "calendar.badge.plus" : "calendar.badge.clock")
+              .foregroundStyle(SecretsBadge.quietText)
+          }
+          .font(.callout).accessibilityElement(children: .combine)
+        }
         if model.canApprove {
-          FlowButtons(items: question.answers.map { ($0.id, $0.label) }) { id in
+          FlowButtons(items: question.answers.map { ($0.id, model.answerLabel($0)) }) { id in
             if let a = question.answers.first(where: { $0.id == id }) { Task { await model.answer(question, a) } }
           }
         }
@@ -278,7 +310,7 @@ struct AskCardView: View {
           content
         }
         // what Remember would keep for them, read from the very leaf it signs
-        if card.verified, card.hasAllDrafts, card.decided == nil, !model.decidedHere.contains(card.ask), let line = model.rememberLine(card) {
+        if CirclesModel.offersRemember, card.verified, card.hasAllDrafts, card.decided == nil, !model.decidedHere.contains(card.ask), let line = model.rememberLine(card) {
           Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "bookmark") }
             .font(.footnote).foregroundStyle(SecretsBadge.quietText).contrastProbe("remember line")
         }
@@ -287,7 +319,7 @@ struct AskCardView: View {
     }
     .confirmationDialog(answerSeen, isPresented: $confirmDeny) {
       Button(model.word("deny"), role: .destructive) { Task { await model.deny([card.ask]) } }
-      if card.refusal != nil, card.verified, model.canApprove { Button(model.word("politeNo")) { Task { await model.politeNo(card) } } }
+      if let p = model.proposal(card, .refusal), model.canApprove { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
     } message: { Text(answerSeen) }
   }
 
@@ -314,23 +346,9 @@ struct AskCardView: View {
 
   @ViewBuilder private var content: some View {
     if let body = card.body {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: person)).font(.caption.weight(.semibold))
-          .foregroundStyle(SecretsBadge.quietText)
-        Text(body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("card body")
-        if let p = card.preview, p != body {
-          // the same answer rendered in his language from the same values (bound by preview_sha256): not a translation
-          Text(model.word("label.inYourLanguage")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
-          Text(p).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-        }
-      }
+      AnswerText(model: model, person: person, text: body, preview: card.preview, probe: "card body")
     }
-    ForEach(card.parts.filter { !$0.draft }, id: \.n) { p in
-      Label { Text("\(w.intent(p.intent)): \(w.reason(p.reason ?? "other", person: person))").fixedSize(horizontal: false, vertical: true) } icon: {
-        Image(systemName: "pencil.line")
-      }
-      .font(.callout).foregroundStyle(SecretsBadge.quietText)
-    }
+    ForEach(card.parts.filter { !$0.draft }, id: \.n) { p in PartLeftOut(model: model, part: p, person: person) }
     // an unconfirmed device is already said under their name
     ForEach(Array(card.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
       if let line = w.risk(r.code, Self.riskArgs(r, person: person, locale: model.wordsLocale), n: r.dates.count) {
@@ -338,7 +356,7 @@ struct AskCardView: View {
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
       }
     }
-    if let l = card.learned?["line"]?.string {
+    if let l = ServerLine.filled(card.learned, ["person": person]) {
       Label { Text(l).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "wand.and.stars") }
         .font(.callout).foregroundStyle(MemoryRow.purple)
     }
@@ -353,11 +371,11 @@ struct AskCardView: View {
   }
 
   @ViewBuilder private var readyLine: some View {
-    if let d = card.decided, let raw = d["line"]?.string {
-      // desk-core sends decided.<state> as written ("Will send at {time}"); the time is its slot_at, here
-      let line = raw.replacingOccurrences(of: "{time}", with: d["slot_at"]?.int.map { When.time(Date(timeIntervalSince1970: Double($0) / 1000), locale: model.wordsLocale) } ?? "")
+    if let d = card.decided {
       HStack(alignment: .firstTextBaseline) {
-        Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "paperplane") }.font(.callout).foregroundStyle(MemoryRow.green)
+        if let line = AskCard.decidedLine(d, locale: model.wordsLocale) {
+          Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "paperplane") }.font(.callout).foregroundStyle(MemoryRow.green)
+        }
         if d["state"]?.string != "undone" { addToCalendar }
       }
     } else if model.decidedHere.contains(card.ask) {
@@ -422,7 +440,7 @@ struct AskCardView: View {
         Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane").frame(maxHeight: .infinity) }
           .buttonStyle(.borderedProminent).layoutProbe("\(card.ask) send")
       }
-      if can, card.hasAllDrafts, model.rememberLine(card) != nil {
+      if CirclesModel.offersRemember, can, card.hasAllDrafts, model.rememberLine(card) != nil {
         Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark").frame(maxHeight: .infinity) }
           .buttonStyle(.bordered).layoutProbe("\(card.ask) remember")
       }
@@ -435,12 +453,11 @@ struct AskCardView: View {
           .buttonStyle(.bordered).layoutProbe("\(card.ask) deny")
       }
       MoreMenu(model.word("more"), fillsRow: true) {
-        if can, card.hasAllDrafts { Button(model.word("adjust")) { open(.adjust(card)) } }
         if can, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
-        if can, card.partial != nil { Button(model.word("sendPartsICan")) { Task { await model.send(card, partial: true) } } }
-        if can, card.hasAllDrafts, model.rememberLine(card, once: true) != nil { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
-        if can, card.refusal != nil { Button(model.word("politeNo")) { Task { await model.politeNo(card) } } }
-        if model.canApprove, card.decided?["state"]?.string == "queued" { Button(model.word("undo")) { Task { await model.undo(card) } } }
+        if can, let p = model.proposal(card, .partial) { Button(model.word("sendPartsICan")) { open(.proposal(card, p)) } }
+        if CirclesModel.offersRemember, can, card.hasAllDrafts, model.rememberLine(card, once: true) != nil { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
+        if can, let p = model.proposal(card, .refusal) { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
+        if model.canApprove, card.canUndo { Button(model.word("undo")) { Task { await model.undo(card) } } }
         if model.canApprove, card.readyCode == "hold" || card.parts.contains(where: { $0.reason == "hold" }) {
           Button(model.word("releaseHold")) { Task { await model.releaseHold(card) } }
         }
@@ -454,6 +471,93 @@ struct AskCardView: View {
 
 // MARK: - sheets
 
+/// Why a sheet's Send did not go (cancelled, refused): the sheet stays with what he wrote, and says so.
+struct NotSent: View {
+  let text: String?
+  var body: some View {
+    if let text, !text.isEmpty {
+      Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.circle") }
+        .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("not sent")
+    }
+  }
+}
+
+/// What goes out, exactly as it is signed: "{person} will see", the text, and under it the same answer in his language
+/// when that differs (bound by preview_sha256: not a translation). The card, the proposals, the edit dialog and its held
+/// confirmation all draw it here.
+struct AnswerText: View {
+  @Bindable var model: CirclesModel
+  let person: String
+  let text: String
+  var preview: String?
+  let probe: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: person)).font(.caption.weight(.semibold))
+        .foregroundStyle(SecretsBadge.quietText)
+      Text(text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe(probe)
+      if let preview, preview != text {
+        Text(model.word("label.inYourLanguage")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
+        Text(preview).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+}
+
+/// "Send the parts I can answer" and "Send a polite no" (spec §8.2): the exact text and its preview, the parts left out
+/// and why, then Send. A text with hidden characters says so and cannot be sent.
+struct ProposalSheet: View {
+  @Bindable var model: CirclesModel
+  let card: AskCard
+  let proposal: AskCard.Proposal
+  let close: () -> Void
+  @State private var sending = false
+  @State private var notSent: String?
+
+  var body: some View {
+    let w = model.local, person = model.personName(card.person)
+    SecretsSheet(title: model.word(proposal.kind == .partial ? "sendPartsICan" : "politeNo"), width: 520, action: model.word("send"),
+                 canAct: proposal.sound && model.canApprove && !sending, act: send, closeTitle: model.word("cancel"), close: close) {
+      TheirWords(text: card.question, translations: card.translations, translationLabel: model.word("label.machineTranslation"))
+      AnswerText(model: model, person: person, text: proposal.text, preview: proposal.preview, probe: "proposal body")
+      if !proposal.leftOut.isEmpty {
+        Text(model.word("leftOut")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
+        ForEach(proposal.leftOut, id: \.n) { p in PartLeftOut(model: model, part: p, person: person) }
+      }
+      if !proposal.sound {
+        Label { Text(w("card.failed")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "xmark.shield") }
+          .foregroundStyle(SecretsBadge.badText)
+      }
+      NotSent(text: notSent)
+    }
+    .sheetWidth(520)
+  }
+
+  private func send() {
+    sending = true
+    notSent = nil
+    Task {
+      if await model.send(proposal, of: card) { close() } else { notSent = model.notice?.text }
+      sending = false
+    }
+  }
+}
+
+/// A part of the question the answer leaves out, and why.
+struct PartLeftOut: View {
+  @Bindable var model: CirclesModel
+  let part: AskCard.Part
+  let person: String
+
+  var body: some View {
+    Label { Text("\(model.local.intent(part.intent)): \(model.local.reason(part.reason ?? "other", person: person))").fixedSize(horizontal: false, vertical: true) } icon: {
+      Image(systemName: "pencil.line")
+    }
+    .font(.callout).foregroundStyle(SecretsBadge.quietText)
+  }
+}
+
 /// "Send N ready": every ready card's full text and its recipient, above one Send and one confirmation (spec §8.5:
 /// never a count alone).
 struct SendReadySheet: View {
@@ -461,6 +565,7 @@ struct SendReadySheet: View {
   let close: () -> Void
   @State private var chosen: Set<String> = []
   @State private var sending = false
+  @State private var notSent: String?
 
   var body: some View {
     let cards = model.readyCards
@@ -481,6 +586,7 @@ struct SendReadySheet: View {
           }
         }
       }
+      NotSent(text: notSent)
     }
     .sheetWidth(520)
     .onAppear { chosen = Set(cards.map(\.ask)) }
@@ -489,10 +595,10 @@ struct SendReadySheet: View {
   private func send() {
     sending = true
     let batch = model.readyCards.filter { chosen.contains($0.ask) }
+    notSent = nil
     Task {
-      await model.sendReady(batch)
+      if await model.sendReady(batch) { close() } else { notSent = model.notice?.text }
       sending = false
-      close()
     }
   }
 }
@@ -507,8 +613,11 @@ struct EditAnswerSheet: View {
   let close: () -> Void
   @State private var text = ""
   @State private var checked: String?
+  /// The server's own form of his text, shown in the field: his next tap signs it as it is.
+  @State private var proposed: String?
   @State private var verdict: CirclesModel.Verdict?
   @State private var working = false
+  @State private var notSent: String?
   /// A held verdict: its own screen, with why it held, before anything is signed (spec §8.3, `second: true`).
   @State private var confirmingHeld = false
 
@@ -520,20 +629,23 @@ struct EditAnswerSheet: View {
                  canAct: held?.canAct ?? canAct, act: { if let held { held.act() } else { act() } },
                  closeTitle: model.word("cancel"), close: { if held != nil { confirmingHeld = false } else { close() } }) {
       if let held { held.content } else { editor }
+      NotSent(text: notSent)
     }
     .sheetWidth(520)
-    .onAppear { if let t = CirclesCapture.heldText, checked == nil { text = t; act() } }
+    .onAppear {
+      let typed = CirclesCapture.sheet == .refused ? "Here: https://example.net/trip" : CirclesCapture.heldText
+      if let typed, checked == nil { text = typed; act() }
+    }
   }
 
   /// The held confirmation, once he has asked to send a held answer.
   private var heldScreen: HeldConfirmScreen? {
-    guard confirmingHeld, let body = checked, let v = verdict else { return nil }
-    return HeldConfirmScreen(model: model, card: card, answer: body, verdict: v) { confirmation in
+    guard confirmingHeld, let body = checked, let v = verdict, let shown else { return nil }
+    return HeldConfirmScreen(model: model, card: card, answer: shown, verdict: v) { confirmation in
       working = true
       Task {
-        await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence)
+        if await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence) { close() } else { notSent = model.notice?.text }
         working = false
-        close()
       }
     }
   }
@@ -544,9 +656,9 @@ struct EditAnswerSheet: View {
       Text(draft).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
     }
     TextField(model.word(sentence ? "addSentence" : "writeOwn"), text: $text, axis: .vertical).lineLimit(3...10).textFieldStyle(.roundedBorder)
-      .onChange(of: text) { _, _ in checked = nil; verdict = nil }
-    if let checked {
-      Text(checked).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("checked body")
+      .onChange(of: text) { _, t in if t != checked { checked = nil; verdict = nil } }
+    if let shown {
+      AnswerText(model: model, person: model.personName(card.person), text: shown.text, preview: shown.preview, probe: "checked body")
       if let v = verdict {
         Text(model.word(v.held ? "held" : v.cls == "failed" ? "checkFailed" : "noOverlap")).font(.callout)
           .foregroundStyle(v.cls == "proceed" ? SecretsBadge.quietText : SecretsBadge.badText)
@@ -556,10 +668,9 @@ struct EditAnswerSheet: View {
     }
   }
 
-  private var full: String {
-    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    return sentence ? [card.body ?? "", t].joined(separator: " ") : t
-  }
+  /// What will go out once he sends: his own words, or the answer as drafted with his checked sentence under it; the same
+  /// texts the decision signs.
+  private var shown: (text: String, preview: String)? { checked.flatMap { try? card.texts(sentence ? .sentence($0) : .owner($0)) } }
   private var actionTitle: String { checked == nil ? model.word("review") : model.word("send") }
   private var canAct: Bool {
     !working && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (checked == nil || (verdict != nil && verdict?.cls != "failed"))
@@ -567,12 +678,24 @@ struct EditAnswerSheet: View {
 
   private func act() {
     working = true
+    notSent = nil
     Task {
       defer { working = false }
       if checked == nil {
-        guard let body = await model.checkOwnerBody(card, text: full, lang: card.lang),
-          BodyCheck.refusal(body) == nil
-        else { return }
+        // the field holds exactly what he signs before the signature is asked for
+        let form = text == proposed ? text : CirclesModel.ownerForm(text)
+        text = form
+        let body: String
+        switch await model.checkOwnerBody(card, text: form, lang: card.lang) {
+        case .checking(let t): body = t
+        case .proposed(let t):
+          text = t
+          proposed = t
+          notSent = model.word("body.proposed")
+          return
+        case .refused(let why): notSent = why; return
+        case .failed: notSent = model.notice?.text; return
+        }
         checked = body
         for _ in 0..<20 where verdict == nil {
           verdict = await model.verdict(card, body: body)
@@ -584,8 +707,7 @@ struct EditAnswerSheet: View {
       guard let body = checked, let v = verdict, v.cls != "failed" else { return }
       // held: never in this tap; its own screen says why, and only its "Send anyway" confirms
       if v.held { confirmingHeld = true; return }
-      await model.sendOwner(card, body: body, verdict: v, sentence: sentence)
-      close()
+      if await model.sendOwner(card, body: body, verdict: v, sentence: sentence) { close() } else { notSent = model.notice?.text }
     }
   }
 }
@@ -597,7 +719,7 @@ struct EditAnswerSheet: View {
 struct HeldConfirmScreen {
   let model: CirclesModel
   let card: AskCard
-  let answer: String
+  let answer: (text: String, preview: String)
   let verdict: CirclesModel.Verdict
   let confirm: (CirclesModel.HeldConfirmation) -> Void
 
@@ -617,67 +739,12 @@ struct HeldConfirmScreen {
       } icon: { Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(SecretsBadge.badText) }
     }
     if !verdict.contours.isEmpty {
-      let names = verdict.contours.map { model.contourName($0) ?? model.local("card.unverified_name") }.joined(separator: ", ")
+      let names = verdict.contours.map { model.contourName($0) }.joined(separator: ", ")
       Label { Text(model.word("touches").replacingOccurrences(of: "{contours}", with: names)).fixedSize(horizontal: false, vertical: true) } icon: {
         Image(systemName: "circle.dashed")
       }
       .foregroundStyle(SecretsBadge.badText)
     }
-    Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: model.personName(card.person))).font(.caption.weight(.semibold))
-      .foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
-    Text(answer).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("held body")
-  }
-}
-
-/// Adjust (spec §8.3): structured edits that keep the answer a template the sender re-renders: drop a part, a
-/// coarser precision. The intents and precisions are the app's own words for those ids.
-struct AdjustSheet: View {
-  @Bindable var model: CirclesModel
-  let card: AskCard
-  let close: () -> Void
-  @State private var keep: Set<Int> = []
-  @State private var precision: [Int: String] = [:]
-
-  var body: some View {
-    let w = model.local
-    SecretsSheet(title: model.word("adjust"), width: 480, action: model.word("send"), canAct: !keep.isEmpty, act: send,
-                 closeTitle: model.word("cancel"), close: close) {
-      ForEach(card.parts.filter(\.draft), id: \.n) { p in
-        GraphCard {
-          VStack(alignment: .leading, spacing: 6) {
-            Toggle(w.intent(p.intent), isOn: Binding(get: { keep.contains(p.n) }, set: { if $0 { keep.insert(p.n) } else { keep.remove(p.n) } }))
-            let options = AdjustSheet.coarser(p.intent, p.precision)
-            if options.count > 1 {
-              Picker(w.intent(p.intent), selection: Binding(get: { precision[p.n] ?? p.precision }, set: { precision[p.n] = $0 })) {
-                ForEach(options, id: \.self) { Text(w.precision($0)).tag($0) }
-              }
-              .labelsHidden()
-            }
-          }
-        }
-      }
-    }
-    .sheetWidth(480)
-    .onAppear { keep = Set(card.parts.filter(\.draft).map(\.n)) }
-  }
-
-  /// The precisions at or below [p] for [intent], coarsest first (only narrowing).
-  static func coarser(_ intent: String, _ p: String) -> [String] {
-    let ladder = ["availability": ["free_busy_day", "free_busy_travel_day", "segments"], "plans": ["free_busy_day", "free_busy_travel_day", "segments"],
-                  "meeting_request": ["free_busy_day", "free_busy_travel_day", "segments"], "whereabouts": ["country", "city"]][intent] ?? [p]
-    guard let i = ladder.firstIndex(of: p) else { return [p] }
-    return Array(ladder[...i])
-  }
-
-  private func send() {
-    let parts: [Value] = card.parts.filter { keep.contains($0.n) }.map { p in
-      var o: [String: Value] = ["n": .int(Int64(p.n))]
-      if let x = precision[p.n], x != p.precision { o["precision"] = .text(x) }
-      return .object(o)
-    }
-    Task {
-      await model.send(card, parts: parts)
-      close()
-    }
+    AnswerText(model: model, person: model.personName(card.person), text: answer.text, preview: answer.preview, probe: "held body").padding(.top, 4)
   }
 }

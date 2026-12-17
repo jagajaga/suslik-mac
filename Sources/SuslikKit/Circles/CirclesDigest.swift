@@ -19,26 +19,127 @@ public struct DigestQuestion: Identifiable, Sendable, Equatable {
   public let seq: Int64
   public let text: String
   public let detail: String?
+  /// A "calendar" question's calendar, by name (a question that does not name one is refused); nil for any other kind.
+  public let name: String?
   public let answers: [Answer]
+  /// "Seen all": one entry per signed item, in the signed order; empty for any other kind.
+  public let entries: [Entry]
 
-  /// Checks the signature against the genesis key of [from], the sealed bytes against `sealed_sha256`, a sequence
-  /// above the last one this device took from that signer, and opens the seal with the audit key.
-  public static func open(_ q: Value, components: [String: String], auditSeed: Data, lastSeq: Int64) -> DigestQuestion? {
+  /// One calendar change "Seen all" signs, as its row is drawn: what happened to the event, when it is, and its title
+  /// (nil exactly for a removed one: the day signer keeps no titles).
+  public struct Entry: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let kind: String
+    public let label: String
+    public let date: String
+    public let time: String
+    public let title: String?
+  }
+
+  /// The calendar a "calendar" question asks about (its hash), from the very change its answers sign.
+  public var calendar: String? { kind == "calendar" ? answers.first?.change["body"]?["calendar"]?.string : nil }
+
+  /// What became of a question the server relayed.
+  public enum Opened: Sendable, Equatable {
+    case question(DigestQuestion)
+    /// Checked, and answered on this device already.
+    case answered
+    /// Checked, of a kind this app does not know: nothing to show and nothing to answer.
+    case unknown
+    /// It failed a check: the screen says so, and never what it claims.
+    case refused
+  }
+
+  /// Checks the signature against the genesis key of [from], the sealed text against `sealed_sha256` (the hash of that
+  /// text's own ASCII, as the signer wrote it: PROTOCOL.md §9), a sequence above the one this device answered that same
+  /// question at, and opens the seal with the audit key.
+  public static func open(_ q: Value, components: [String: String], auditSeed: Data, answered: [String: Int64]) -> Opened {
     guard let from = q["from"]?.string, ["day-signer", "desk-export"].contains(from), let item = q["item"], item["by"]?.string == from,
       let o = ComponentSig.verify(signed: item, kind: "digest", components: components.filter { $0.key == from }), o["k"]?.string == "digest",
-      let sealed = q["sealed"]?.string, let raw = try? Bytes.unb64u(sealed), Bytes.hex(Bytes.sha256(raw)) == o["sealed_sha256"]?.string,
-      let seq = o["seq"]?.int, seq > lastSeq,
-      let plain = try? Seal.open(seed: auditSeed, purpose: "digest", sealed), let p = try? DCBOR.decode(plain), p["v"]?.int == 1,
-      let text = p["text"]?.string
+      let sealed = q["sealed"]?.string, Bytes.hex(Bytes.sha256(Data(sealed.utf8))) == o["sealed_sha256"]?.string,
+      let id = o["id"]?.string, !id.isEmpty, let seq = o["seq"]?.int, let kind = o["kind"]?.string
+    else { return .refused }
+    if seq <= answered[DigestMemory.key(from, id)] ?? -1 { return .answered }
+    guard let plain = try? Seal.open(seed: auditSeed, purpose: "digest", sealed), let p = try? DCBOR.decode(plain), p["kind"]?.string == kind
+    else { return .refused }
+    guard CirclesModel.digestKinds.contains(kind) else { return .unknown }
+    guard let text = OneLine.clean(p["text"]?.string), let answers = Self.answers(from: from, p) else { return .refused }
+    // "seen": its entries are the list, drawn one row each; the prose detail, which could say otherwise, is not drawn
+    return .question(DigestQuestion(
+      id: id, kind: kind, from: from, seq: seq, text: text, detail: kind == "seen" ? nil : OneLine.clean(p["detail"]?.string),
+      name: kind == "calendar" ? p["name"]?.string : nil, answers: answers,
+      entries: kind == "seen" ? Self.entries(p["entries"], items: answers.first?.change["body"]?["items"]) ?? [] : []))
+  }
+
+  /// The answers of an opened question, only when each is exactly the change its signer builds for that kind
+  /// (frontdesk/desk_digest.py); nil drops the whole question. A signer proposes and this device decides what it
+  /// signs (spec §8.2 "The app signs only what it shows"), so a button never carries another change than its own:
+  /// - the day signer's "calendar": three answers, each `calendar.classify` of one and the same calendar, as the class
+  ///   the answer is named by;
+  /// - the day signer's "seen": one answer, `calendar.seen` of the very list on screen, one entry for each item;
+  /// - the export's "lapsed": one answer, `quote.mark` with `sha256: null`, which withdraws the mark.
+  static func answers(from: String, _ p: Value) -> [Answer]? {
+    guard let o = p.object, o["v"]?.int == 1, let kind = o["kind"]?.string,
+      Set(o.keys) == Set(["v", "kind", "text", "detail", "answers"] + (kind == "seen" ? ["entries"] : kind == "calendar" ? ["name"] : [])),
+      kind != "calendar" || OneLine.exact(o["name"]?.string) != nil, let text = o["text"]?.string, !text.isEmpty, o["detail"]?.string != nil, let list = o["answers"]?.array
     else { return nil }
-    let answers = (p["answers"]?.array ?? []).compactMap { a -> Answer? in
-      guard let id = a["id"]?.string, let label = a["label"]?.string, let c = a["change"], let chain = c["chain"]?.string,
-        ["changes", "release"].contains(chain), c["op"]?.string != nil, c["obj"]?.string != nil, c["body"]?.object != nil
+    var out: [Answer] = []
+    for a in list {
+      guard let x = a.object, Set(x.keys) == ["id", "label", "change"], let id = x["id"]?.string, let label = x["label"]?.string,
+        label.contains(where: { !$0.isWhitespace }), let c = x["change"]?.object, Set(c.keys) == ["chain", "op", "obj", "body"],
+        let obj = c["obj"]?.string, let body = c["body"]?.object, !out.contains(where: { $0.id == id })
       else { return nil }
-      return Answer(id: id, label: label, change: c)
+      let chain = c["chain"]?.string, op = c["op"]?.string
+      let fits = switch (from, kind) {
+      case ("day-signer", "calendar"):
+        chain == "changes" && op == "calendar.classify" && Set(body.keys) == ["calendar", "class"] && Self.classes.contains(id)
+          && body["class"]?.string == id && body["calendar"]?.string.map { Self.isHash($0) && obj == "calendar:\($0)" } == true
+      case ("day-signer", "seen"):
+        id == "seen_all" && chain == "changes" && op == "calendar.seen" && obj == "seen" && Set(body.keys) == ["items"]
+          && Self.entries(o["entries"], items: body["items"]) != nil
+      case ("desk-export", "lapsed"):
+        id == "withdraw" && chain == "release" && op == "quote.mark" && Set(body.keys) == ["key", "sha256", "contours", "receivers"]
+          && body["sha256"]?.isNull == true && body["key"]?.string.map { !$0.isEmpty && obj == "quote:\($0)" && text.contains($0) } == true
+          && body["contours"]?.array?.allSatisfy { $0.string != nil } == true && Self.isReceivers(body["receivers"])
+      default: false
+      }
+      guard fits else { return nil }
+      out.append(Answer(id: id, label: label, change: x["change"]!))
     }
-    return DigestQuestion(id: o["id"]?.string ?? "", kind: o["kind"]?.string ?? p["kind"]?.string ?? "", from: from, seq: seq, text: text,
-                          detail: p["detail"]?.string, answers: answers)
+    switch kind {
+    case "calendar": return Set(out.map(\.id)) == Self.classes && Set(out.map { $0.change["obj"] }).count == 1 ? out : nil
+    default: return out.count == 1 ? out : nil
+    }
+  }
+
+  static let classes: Set<String> = ["mine", "shared", "not_mine"]
+
+  static func isHash(_ s: String) -> Bool { s.count == 64 && s.allSatisfy { "0123456789abcdef".contains($0) } }
+
+  /// The rows of a "seen" question (PROTOCOL.md §9): one entry per signed item, in the same order, each naming its
+  /// whole item (`[event id, updated, event_sha]`, or `[event id, "", ""]` for a removed event), no event twice, at most
+  /// 200 of them, a title at most 200 characters long; nil for anything else, as he would sign what he was not shown. Both lists may be empty: the first "Seen all" of
+  /// an empty calendar.
+  static func entries(_ entries: Value?, items: Value?) -> [Entry]? {
+    guard let entries = entries?.array, let items = items?.array, entries.count == items.count, items.count <= 200 else { return nil }
+    var ids = Set<String>(), out: [Entry] = []
+    for (e, i) in zip(entries, items) {
+      guard let o = e.object, Set(o.keys) == ["item", "kind", "label", "date", "time", "title"], o["item"] == i,
+        let t = i.array?.map(\.string), t.count == 3, let id = t[0], !id.isEmpty, let updated = t[1], let sha = t[2], ids.insert(id).inserted,
+        let kind = o["kind"]?.string, kind == "removed" ? updated.isEmpty && sha.isEmpty : ["new", "changed"].contains(kind) && !updated.isEmpty && isHash(sha),
+        let label = OneLine.exact(o["label"]?.string), let date = OneLine.exact(o["date"]?.string), let time = OneLine.exact(o["time"]?.string)
+      else { return nil }
+      let title = OneLine.exact(o["title"]?.string)
+      guard kind == "removed" ? o["title"]?.isNull == true : title.map({ $0.unicodeScalars.count <= 200 }) == true else { return nil }
+      out.append(Entry(id: id, kind: kind, label: label, date: date, time: time, title: title))
+    }
+    return out
+  }
+
+  /// A mark's receivers: circles and people by id, or none named.
+  static func isReceivers(_ v: Value?) -> Bool {
+    guard let o = v?.object, Set(o.keys) == ["circles", "people"] else { return false }
+    return o.values.allSatisfy { $0.array?.allSatisfy { $0.string != nil } == true }
   }
 }
 
@@ -52,27 +153,46 @@ extension CirclesModel {
   /// The label over the answers that came back to him instead of going automatically (desk-core's counted word).
   public func fellBackLabel(_ s: AutoSummary) -> String { word("summary.fell_back", n: s.fellBack.count) }
 
-  /// The digest's questions this device could check and open (one it cannot is left out, never shown unchecked), of
-  /// the kinds a server builds: a trip, a new event or a kind this app does not know shows nothing, no card and no
-  /// answer to tap.
-  public var digestQuestions: [DigestQuestion] {
-    guard let seed = device.auditSeed() else { return [] }
+  /// What this device made of each question in the digest.
+  private var openedQuestions: [DigestQuestion.Opened] {
+    // without the audit key or a pinned genesis nothing can be checked here: the banner says which
+    guard pinned, let seed = device.auditSeed() else { return [] }
     let comps = ledger.pinnedComponents
-    return (digest?["questions"]?.array ?? []).compactMap { q in
-      DigestQuestion.open(q, components: comps, auditSeed: seed, lastSeq: digestSeqs[q["from"]?.string ?? ""] ?? -1)
-    }.filter { Self.digestKinds.contains($0.kind) }
+    return (digest?["questions"]?.array ?? []).map { DigestQuestion.open($0, components: comps, auditSeed: seed, answered: digestMemory.answered) }
+  }
+
+  /// The digest's questions this device checked and opened, of the kinds a server builds.
+  public var digestQuestions: [DigestQuestion] {
+    openedQuestions.compactMap { if case .question(let q) = $0 { q } else { nil } }
+      // a calendar sorted already: a question from before, shown again by the relay
+      .filter { q in q.calendar.map { ledger.calendarClass($0) == nil } != false }
+  }
+
+  /// How many of the digest's questions failed their check: said on screen, never dropped in silence.
+  public var refusedQuestions: Int { openedQuestions.filter { $0 == .refused }.count }
+
+  /// An answer's button, said from the change it signs, never by the label that came with it: a question could call
+  /// "Not mine" "Mine".
+  public func answerLabel(_ a: DigestQuestion.Answer) -> String {
+    switch a.change["op"]?.string {
+    case "calendar.classify": a.change["body"]?["class"]?.string.map(classWord) ?? ""
+    case "calendar.seen": word("seenAll")
+    case "quote.mark": word("revoke")
+    default: ""
+    }
   }
 
   /// The digest question kinds the servers build (frontdesk/desk_digest.py: the day signer's calendar and seen, the
   /// export's lapsed). "trip" and "event" are in its KINDS, but nothing builds them yet.
   nonisolated public static let digestKinds: Set<String> = ["calendar", "seen", "lapsed"]
 
-  /// Signs exactly the chosen answer's change ("Seen all", "Mine", "Yes, a trip"), and moves the signer's sequence on.
+  /// Signs exactly the chosen answer's change ("Seen all", "Mine"), and remembers that this question is answered.
   public func answer(_ q: DigestQuestion, _ a: DigestQuestion.Answer) async {
     guard let chain = a.change["chain"]?.string, let op = a.change["op"]?.string, let obj = a.change["obj"]?.string, let body = a.change["body"] else { return }
     let l = Envelope.changeLeaf(chain: chain, op: op, obj: obj, baseVersion: ledger.version(chain, obj), body: body)
-    await signedWrite(op: op, leaves: [l], path: "api/v1/circles/changes", target: "digest:\(q.id)", reason: a.label)
-    digestSeqs[q.from] = max(digestSeqs[q.from] ?? -1, q.seq)
+    // cancelled or refused, the question stays: only an answer that went, or waits to go, closes it
+    let w = await signed(op: op, leaves: [l], path: "api/v1/circles/changes", target: "digest:\(q.id)", reason: answerLabel(a))
+    if w.kept { remember { $0.answered[DigestMemory.key(q.from, q.id)] = q.seq } }
     await loadAsks()
   }
 
@@ -93,10 +213,10 @@ extension CirclesModel {
     return try? TypedCode.encode(secret)
   }
 
-  /// The enrolled device: the code typed, the waiting keys checked under it. → (pub, agree pub) to compare and add.
+  /// The enrolled device: the code typed or the QR scanned, the waiting keys (`{"pending": …}`) checked under it. → (pub, agree pub) to compare and add.
   public func takePending(code: String) async -> (pub: String, agree: String, secret: Data)? {
-    guard let secret = try? TypedCode.decode(code), let v = try? await get("api/v1/approvers/pending"), let pub = v["pub"]?.string,
-      let agree = v["agree_pub"]?.string, let enc = try? DCBOR.encode(["pub": .text(pub), "agree_pub": .text(agree)])
+    guard let secret = Self.deviceSecret(code), let v = try? await get("api/v1/approvers/pending")["pending"], let pub = v["pub"]?.string,
+      (try? Keys.publicKey(pub)) != nil, let agree = v["agree_pub"]?.string, let enc = try? DCBOR.encode(["pub": .text(pub), "agree_pub": .text(agree)])
     else { return nil }
     let mac = Bytes.b64u(Data(HMAC<SHA256>.authenticationCode(for: Data("suslik-approver-v1".utf8) + enc, using: SymmetricKey(data: secret))))
     guard v["mac"]?.string == mac else { return nil }
@@ -104,18 +224,19 @@ extension CirclesModel {
   }
 
   /// The enrolled device, after `approver.add`: the pins (the genesis fingerprint) back to the new device, under the
-  /// same secret, so the new device never takes them from the server alone.
-  public func sendPins(secret: Data) async {
-    guard let fp = ledger.state?.fingerprint, let enc = try? DCBOR.encode(["fingerprint": .text(fp)]) else { return }
+  /// same secret, so the new device never takes them from the server alone. → whether the relay has them.
+  public func sendPins(secret: Data) async -> Bool {
+    guard pinned, let fp = device.pinnedFingerprint, let enc = try? DCBOR.encode(["fingerprint": .text(fp)]) else { return false }
     let mac = Bytes.b64u(Data(HMAC<SHA256>.authenticationCode(for: Data("suslik-pins-v1".utf8) + enc, using: SymmetricKey(data: secret))))
     let body: Value = ["pins": ["fingerprint": .text(fp)], "mac": .text(mac)]
-    _ = try? await backend.sectionsData("POST", "api/v1/approvers/pending/pins", query: [], body: body.jsonData)
+    return (try? await backend.sectionsData("POST", "api/v1/approvers/pending/pins", query: [], body: body.jsonData)) != nil
   }
 
-  /// The new device: the pins, checked under its own secret, pinned; then its audit wrap taken from the chain.
+  /// The new device: the pins (`{"pins": null | {"pins", "mac"}}`), checked under its own secret, pinned; then its audit
+  /// wrap taken from the chain, which only replays from that pin.
   public func takePins() async -> Bool {
-    guard let secret = pendingSecret, let v = try? await get("api/v1/approvers/pending/pins"), let fp = v["pins"]?["fingerprint"]?.string,
-      let enc = try? DCBOR.encode(["fingerprint": .text(fp)])
+    guard let secret = pendingSecret, let v = try? await get("api/v1/approvers/pending/pins")["pins"], let pins = v["pins"],
+      let fp = pins["fingerprint"]?.string, DigestQuestion.isHash(fp), let enc = try? DCBOR.encode(pins)
     else { return false }
     let mac = Bytes.b64u(Data(HMAC<SHA256>.authenticationCode(for: Data("suslik-pins-v1".utf8) + enc, using: SymmetricKey(data: secret))))
     guard v["mac"]?.string == mac else { return false }

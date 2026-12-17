@@ -36,7 +36,7 @@ struct CirclesScreen: View {
     let model = store.circles
     ScrollViewReader { proxy in
       ScrollView {
-        CirclesPlace(model: model, route: route, contourName: { store.contours.shown?[id: $0]?.name }, open: open, back: back).padding(16)
+        CirclesPlace(model: model, route: route, open: open, back: back).padding(16)
       }
       // the captures' invite step: its card once the link is made
       .onChange(of: model.invites.count) { _, _ in
@@ -47,7 +47,6 @@ struct CirclesScreen: View {
     .navigationTitle(CirclesPlace.title(route, model))
     .navigationBarTitleDisplayMode(.inline)
     // the contours' own names, for a circle's "Where answers may come from"
-    .task { await store.contours.loadIfNeeded() }
     .refreshable {
       await model.loadLogs()
       await model.loadCircles()

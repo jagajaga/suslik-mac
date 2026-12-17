@@ -41,9 +41,8 @@ public enum Recovery {
     return Derived(recoverySeed: out.prefix(32), blobKey: SymmetricKey(data: out.suffix(32)))
   }
 
-  /// What the blob holds: the recovery approver's P-256 scalar, every audit-key seed (newest last) and the pins:
-  /// `{components: hex(sha256(dCBOR(components))), recovery_pub}` (the genesis's own fingerprint would be circular: the
-  /// genesis names the blob by hash).
+  /// What the blob holds: the recovery approver's P-256 scalar, every audit-key seed (newest last) and the pins
+  /// ([pins]).
   public struct Contents: Sendable, Equatable {
     public var recoveryApprover: String  // hex P-256 scalar
     public var auditSeeds: [String]  // hex
@@ -57,6 +56,39 @@ public enum Recovery {
       .object(["recovery_approver": .text(recoveryApprover), "audit_seeds": .array(auditSeeds.map { .text($0) }),
                "pins": .object(pins.mapValues { .text($0) })])
     }
+  }
+
+  /// The pins a blob carries (PROTOCOL.md §14): `{components: hex(H(dCBOR(genesis.components))), recovery_pub, genesis}`,
+  /// where `genesis` is hex(H(dCBOR(the bundle without blob_sha256 and hmac))): it covers the approvers, the audit key,
+  /// the time and the salt. The fingerprint itself would be circular (the bundle names the blob by hash, and the hmac
+  /// covers that name), so those two are left out.
+  public static func pins(genesis bundle: Value, recoveryPub: String) throws -> [String: String] {
+    guard var o = bundle.object, let components = o["components"] else { throw ProtoError("a genesis has components") }
+    o["blob_sha256"] = nil
+    o["hmac"] = nil
+    return ["components": Bytes.hex(Bytes.sha256(try DCBOR.encode(components))), "recovery_pub": recoveryPub,
+            "genesis": Bytes.hex(Bytes.sha256(try DCBOR.encode(.object(o))))]
+  }
+
+  /// Whether a blob this device opened belongs to the chains a server sent (spec §8.2 "Recovery"), before anything of
+  /// theirs is trusted: the pins are the ones of [st]'s genesis and of the recovery key in force (the genesis's, or
+  /// the one a signed rotation that took effect put in its place), that record names these very blob bytes, the code
+  /// derives that recovery key, and the blob's recovery approver is the one in force.
+  public static func fits(_ c: Contents, _ d: Derived, blobSHA256: String, state st: Chains.State, now: Int64) -> Bool {
+    let turn = st.rotations.last { !$0.cancelled && $0.effectiveMs <= now }
+    let record = turn.flatMap { t in st.records["approvers"]?.first { $0.seq == t.seq } }
+    let named = turn == nil ? st.genesis["blob_sha256"]?.string : record?.body["blob_sha256"]?.string
+    let approver = turn?.newKey ?? st.genesis["approvers"]?.array?.first { $0["kind"]?.string == "recovery" }?["key"]?.string
+    guard pinsFit(c.pins, derived: d.recoveryPub, state: st, now: now), named == blobSHA256, let approver, let rk = try? SoftwareSigner(scalarHex: c.recoveryApprover)
+    else { return false }
+    return rk.keyID == approver
+  }
+
+  /// The pins alone: exactly the three of [st]'s genesis and the recovery key in force at [now], which the code derives
+  /// too (Vectors/app/app-signing.json "recovery").
+  static func pinsFit(_ have: [String: String], derived: String, state st: Chains.State, now: Int64) -> Bool {
+    let recoveryPub = st.effectiveRecoveryPub(now: now)
+    return (try? pins(genesis: st.genesis, recoveryPub: recoveryPub)) == have && derived == recoveryPub
   }
 
   /// A new blob for `contents` under the code: `{v: 1, salt, nonce, ct}`, with a fresh salt.

@@ -1,4 +1,5 @@
 import SwiftUI
+import CirclesCore
 import SuslikKit
 
 // feature: settings.backups
@@ -328,11 +329,7 @@ public struct KeyPanel: View {
 
   public var body: some View {
     sheet
-      #if os(macOS)
-      .background(NoCaptureWindow())
-      #else
-      .onReceive(NotificationCenter.default.publisher(for: ScreenshotNotice.name)) { _ in flow.screenshotTaken() }
-      #endif
+      .outOfCaptures { flow.screenshotTaken() }
       .task { if flow.step == .asking && flow.key == nil && !flow.working && flow.problem == nil { await flow.start() } }
       // Closing drops the key and what was typed.
       .onDisappear { flow.close(); typed = [:]; code = "" }
@@ -360,15 +357,11 @@ public struct KeyPanel: View {
                    close: finish, back: copyButton) {
         Text(flow.spec.intro).fixedSize(horizontal: false, vertical: true).contrastProbe("key intro")
         if flow.hiddenAfterScreenshot {
-          Label("Hidden because a screenshot was taken", systemImage: "eye.slash").foregroundStyle(SecretsBadge.warnText)
-            .fixedSize(horizontal: false, vertical: true)
+          HiddenAfterScreenshot()
         } else if let k = flow.key {
           KeyGrid(groups: k.groups, hidden: hidden)
         }
-        if flow.copied {
-          Text("Copied. The clipboard is cleared in 1 minute.").font(.callout).foregroundStyle(SecretsBadge.quietText)
-            .fixedSize(horizontal: false, vertical: true)
-        }
+        if flow.copied { CopiedForAMinute() }
       }
     case .confirming:
       SecretsSheet(title: flow.spec.title, width: 520, action: String(localized: "Confirm"), canAct: canConfirm, act: confirm, close: finish) {
@@ -451,6 +444,74 @@ public struct KeyPanel: View {
     flow.close()
     typed = [:]
     close()
+  }
+}
+
+extension View {
+  /// Keeps what this view shows out of pictures, as far as the system lets it: the Mac leaves its window out of
+  /// screenshots, recordings and screen sharing; the iPhone says when a screenshot was taken ([screenshot]).
+  @ViewBuilder func outOfCaptures(screenshot: @escaping () -> Void) -> some View {
+    #if os(macOS)
+    background(NoCaptureWindow())
+    #else
+    onReceive(NotificationCenter.default.publisher(for: ScreenshotNotice.name)) { _ in screenshot() }
+    #endif
+  }
+}
+
+struct HiddenAfterScreenshot: View {
+  var body: some View {
+    Label("Hidden because a screenshot was taken", systemImage: "eye.slash").foregroundStyle(SecretsBadge.warnText)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+struct CopiedForAMinute: View {
+  var body: some View {
+    Text("Copied. The clipboard is cleared in 1 minute.").font(.callout).foregroundStyle(SecretsBadge.quietText)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+// feature: approvers.recovery, approvers.manage
+/// A one-time code on screen (circles' recovery code, a new device's code and its QR), under the key sheet's own
+/// protection: the same grid, never selectable, out of captures, blanked while the screen is captured or the app is not in
+/// front, gone after a screenshot; Copy keeps it on this device and clears it in a minute.
+struct GuardedCode: View {
+  let code: String
+  /// What the QR beside it holds (the same secret), and its spoken label.
+  var qr: (text: String, label: String)?
+  @State private var gone = false
+  @State private var copied = false
+  @Environment(\.scenePhase) private var phase
+  #if os(iOS)
+  @Environment(\.isSceneCaptured) private var captured
+  #endif
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      if gone {
+        HiddenAfterScreenshot()
+      } else {
+        if let qr {
+          if hidden { RoundedRectangle(cornerRadius: 8).fill(.quaternary).frame(width: 200, height: 200) } else {
+            PairQR(text: qr.text, points: 200, frameName: "device-qr", label: qr.label).privacySensitive()
+          }
+        }
+        KeyGrid(groups: TypedCode.grouped(code).components(separatedBy: " "), hidden: hidden)
+        Button { KeyGuard.copy(code); copied = true } label: { Text("Copy") }.buttonStyle(.bordered)
+        if copied { CopiedForAMinute() }
+      }
+    }
+    .outOfCaptures { gone = true }
+  }
+
+  private var hidden: Bool {
+    #if os(iOS)
+    captured || phase != .active
+    #else
+    false
+    #endif
   }
 }
 

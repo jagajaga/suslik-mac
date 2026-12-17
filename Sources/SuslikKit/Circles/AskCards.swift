@@ -72,17 +72,49 @@ public struct AskCard: Identifiable, Sendable {
   /// The server's extras, never trusted for anything that leaves: the previous ask, the decision's progress, learned.
   public var previous: Value? { item["previous"].flatMap { $0.isNull ? Value?.none : $0 } }
   public var decided: Value? { item["decided"].flatMap { $0.isNull ? Value?.none : $0 } }
+  /// desk-core's line about a decided answer. It may come as the word list has it ("Will send at {time}"); the time is
+  /// `slot_at`, which is null until desk-gate reports when the answer goes out: then only a line without one is shown.
+  public static func decidedLine(_ d: Value, locale: Locale = .autoupdatingCurrent) -> String? {
+    ServerLine.filled(d, d["slot_at"]?.int.map { ["time": When.time(Date(timeIntervalSince1970: Double($0) / 1000), locale: locale)] } ?? [:])
+  }
+  /// An answer can be taken back until desk-gate has sent it, whether or not its time is known.
+  public var canUndo: Bool { Self.canUndo(decided) }
+  static func canUndo(_ d: Value?) -> Bool { d.map { !["sent", "undone"].contains($0["state"]?.string ?? "sent") } ?? false }
   public var learned: Value? { item["learned"].flatMap { $0.isNull ? Value?.none : $0 } }
   public var nameHint: String? { item["names"]?["person"]?.string }
-  /// "Send the parts I can answer": the drafted parts as one template body, with the parts it keeps.
-  public var partial: (parts: [Value], text: String, preview: String)? {
-    guard let p = item["partial"], let t = p["text"]?.string, let parts = p["parts"]?.array else { return nil }
-    return (parts, t, p["preview"]?.string ?? t)
+  /// An answer desk-core proposes beside the card's own body: "Send the parts I can answer" (its drafted parts alone) or
+  /// the polite no. Its sheet shows exactly this text, the preview and the parts left out, and Send signs exactly it
+  /// (spec §8.2 "The app signs only what it shows").
+  public struct Proposal: Identifiable, Equatable, Sendable {
+    public enum Kind: String, Sendable { case partial, refusal }
+    public let kind: Kind
+    public let text: String
+    public let preview: String
+    /// Partial: the parts it answers, and the ones it leaves out.
+    public let answered: [Part]
+    public let leftOut: [Part]
+    public var id: String { kind.rawValue }
+    /// Whether the text may be signed as it is: no hidden or look-alike characters (BodyCheck), in it or its preview.
+    public var sound: Bool { BodyCheck.refusal(text) == nil && BodyCheck.refusal(preview) == nil }
   }
-  /// The polite no: the language pack's refusal, with the owner-language preview, re-rendered by the sender.
-  public var refusal: (text: String, preview: String)? {
-    guard let r = item["refusal"], let t = r["text"]?.string else { return nil }
-    return (t, r["preview"]?.string ?? t)
+
+  /// Parts as a decision names them: each by its number alone.
+  static func named(_ parts: [Part]) -> [Value] { parts.map { .object(["n": .int(Int64($0.n))]) } }
+
+  /// The server's [kind] proposal on this card; nil when it sent none, or one whose parts are not exactly the card's own
+  /// drafted ones (`partial.parts`, each `{n}` alone).
+  public func proposal(_ kind: Proposal.Kind) -> Proposal? {
+    switch kind {
+    case .partial:
+      let drafted = parts.filter(\.draft)
+      guard someDrafts, let p = item["partial"], let text = p["text"]?.string,
+        p["parts"]?.array == Self.named(drafted)
+      else { return nil }
+      return Proposal(kind: kind, text: text, preview: p["preview"]?.string ?? text, answered: drafted, leftOut: parts.filter { !$0.draft })
+    case .refusal:
+      guard let r = item["refusal"], let text = r["text"]?.string else { return nil }
+      return Proposal(kind: kind, text: text, preview: r["preview"]?.string ?? text, answered: [], leftOut: [])
+    }
   }
   public var verified: Bool { check == .ok }
   public var blocking: Bool { risks.contains { $0.blocking } }
@@ -153,10 +185,12 @@ public struct AskCard: Identifiable, Sendable {
       check = o["v"]?.int.map { $0 > 1 } == true ? .update : .failed("not a card")
     } else {
       // desk-core's signature, against the key the genesis (or a verified component.add) holds
-      if ComponentSig.verify(signed: signed, kind: "card", components: comps.filter { $0.key == "desk-core" }) == nil || signed["by"]?.string != "desk-core" {
+      if !Self.isDeskCores(signed, components: comps) {
         fail("card signature")
       }
       if item["card_sha256"]?.string.map({ $0 != cardHash }) == true { fail("card hash") }
+      // the answer and its preview as they would be signed: nothing hidden in them
+      if let text = b?["text"]?.string, [text, b?["preview"]?.string ?? text].contains(where: { BodyCheck.refusal($0) != nil }) { fail("body") }
       // the question, as the asker signed it
       if (try? Asker.askSHA256(questionAsk)) != askSHA256 { fail("question hash") }
       // the person this asker was invited for, by an owner-signed record
@@ -254,36 +288,62 @@ public struct AskCard: Identifiable, Sendable {
   /// body_sha256 and preview_sha256 (PR jagajaga/suslik#126): dhash({"text": T}).
   public static func textSHA(_ t: String) throws -> String { try Bytes.dhash(["text": .text(t)]) }
 
-  /// The leaves for sending this card as [kind]. [parts]: "Send the parts I can answer" or Adjust; [widen]: the hash of
-  /// a `policy.widen` change leaf in the same envelope (Remember).
-  /// [partial]: "Send the parts I can answer" (the card's `partial` body and its part list). [sentence]: "Add a
-  /// sentence", a template decision carrying the whole checked body (template part plus his sentence) and its check.
-  public func decisionLeaves(kind: Kind = .template, body overrideBody: String? = nil, check: String? = nil, second: Bool = false,
-                             parts sendParts: [Value]? = nil, partial usePartial: Bool = false, sentence: Bool = false,
-                             widen widenHash: String? = nil, headsApprovers: String) throws -> [Value] {
-    let text: String, previewText: String
-    var parts = sendParts
-    switch kind {
-    case .template where usePartial:
-      guard let p = partial else { throw ProtoError("no partial body") }
-      (text, previewText, parts) = (p.text, p.preview, p.parts)
-    case .template where sentence:
-      guard let overrideBody else { throw ProtoError("no body") }
-      (text, previewText) = (overrideBody, overrideBody)
-    case .template:
+  /// A card counts only when desk-core signed it as itself, never under another component's key, valid as that may be.
+  static func isDeskCores(_ signed: Value, components: [String: String]) -> Bool {
+    signed["by"]?.string == "desk-core" && ComponentSig.verify(signed: signed, kind: "card", components: components.filter { $0.key == "desk-core" }) != nil
+  }
+
+  /// What he decided to send.
+  public enum Decision: Equatable, Sendable {
+    /// The card's own body, as drafted.
+    case drafted
+    /// His own words instead of it (Edit), checked by draft-check.
+    case owner(String)
+    /// "Add a sentence": the body as drafted with his sentence under it; draft-check read the sentence alone.
+    case sentence(String)
+    /// "Send the parts I can answer" or the polite no, as its sheet showed it.
+    case proposal(Proposal)
+  }
+
+  /// A template answer with his sentence under it, as the sender puts them together (render.with_sentence).
+  public static func withSentence(_ template: String, _ sentence: String) -> String { template + "\n\n" + sentence }
+
+  /// The text that goes out for [d] and its preview in his language: what the screens show and what is hashed. Throws for
+  /// one that is not there, or that holds a character the canonical form never lets through.
+  public func texts(_ d: Decision) throws -> (text: String, preview: String) {
+    let out: (text: String, preview: String)
+    switch d {
+    case .drafted, .sentence:
       guard let body else { throw ProtoError("no template body") }
-      (text, previewText) = (body, preview ?? body)
-    case .owner:
-      guard let overrideBody else { throw ProtoError("no body") }
-      (text, previewText) = (overrideBody, overrideBody)
-    case .refusal:
-      guard let r = refusal else { throw ProtoError("no refusal") }
-      (text, previewText) = (r.text, r.preview)
+      out = if case .sentence(let s) = d { (Self.withSentence(body, s), Self.withSentence(preview ?? body, s)) } else { (body, preview ?? body) }
+    case .owner(let t): out = (t, t)
+    case .proposal(let p):
+      guard proposal(p.kind) == p else { throw ProtoError("not this card's proposal") }
+      out = (p.text, p.preview)
+    }
+    guard BodyCheck.refusal(out.text) == nil, BodyCheck.refusal(out.preview) == nil else { throw ProtoError("a character that may not be sent") }
+    return out
+  }
+
+  /// The leaves for sending this card as [d]. [check], [second]: draft-check's verdict on his own words, and his second
+  /// confirmation of a held one. [widen]: the hash of a `policy.widen` change leaf in the same envelope (Remember).
+  public func decisionLeaves(_ d: Decision = .drafted, check: String? = nil, second: Bool = false, widen widenHash: String? = nil,
+                             headsApprovers: String) throws -> [Value] {
+    let t = try texts(d)
+    let kind: Kind, own: String?, sent: [Value]?
+    switch d {
+    case .drafted: (kind, own, sent) = (.template, nil, nil)
+    case .owner(let s): (kind, own, sent) = (.owner, s, nil)
+    case .sentence(let s):
+      guard !s.isEmpty, BodyCheck.refusal(s) == nil else { throw ProtoError("no sentence") }
+      (kind, own, sent) = (.template, s, nil)
+    case .proposal(let p):
+      (kind, own, sent) = p.kind == .refusal ? (.refusal, nil, nil) : (.template, nil, Self.named(p.answered))
     }
     let to: Value = ["channel": .text(channel), "asker": .text(asker), "person": .text(person)]
     return try Self.decisionPair(ask: ask, askSHA256: askSHA256, kind: kind.rawValue, cardSHA256: cardSHA256, to: to,
-                                 bodySHA256: try Self.textSHA(text), previewSHA256: try Self.textSHA(previewText), headsApprovers: headsApprovers,
-                                 body: kind == .owner || sentence ? text : nil, check: check, second: second, parts: parts, flagged: blocking, widen: widenHash)
+                                 bodySHA256: try Self.textSHA(t.text), previewSHA256: try Self.textSHA(t.preview), headsApprovers: headsApprovers,
+                                 body: own, check: check, second: second, parts: sent, flagged: blocking, widen: widenHash)
   }
 
   /// One decision's two leaves, as desk-core and the senders take them (frontdesk/PROTOCOL.md, envelope.json): the page

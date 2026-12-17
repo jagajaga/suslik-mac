@@ -903,6 +903,21 @@ enum Screenshots {
     NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
     try? await Task.sleep(nanoseconds: 1_000_000_000)
     await show("chats", wait: 1)
+    // the parts he can answer, the polite no, and his own words refused for a link: each sheet with the text it signs
+    for (n, s) in [("88-partial", CirclesCapture.Sheet.partial), ("89-polite-no", .refusal), ("90-refused", .refused)] {
+      CirclesCapture.sheet = s
+      await show("asks", wait: 4)
+      await capture(to: "\(dir)/\(n)-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+      CirclesCapture.sheet = nil
+      NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+      await show("chats", wait: 1)
+    }
+    // Stop all, and which paths have it
+    await store.circles.stopAll()
+    await show("asks", wait: 3)
+    await shot("91-stopped")
+    await show("chats", wait: 1)
   }
 
   static func captureMemory(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {

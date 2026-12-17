@@ -36,7 +36,7 @@ struct GenesisSheet: View {
         Text(w("tofu.text")).fixedSize(horizontal: false, vertical: true).contrastProbe("tofu text")
       case .recovery(let code):
         ContourIntro(text: model.word("recoveryShown"))
-        Text(TypedCode.grouped(code)).font(.title3.monospaced()).textSelection(.enabled).contrastProbe("recovery code")
+        GuardedCode(code: code)
       case .typeBack:
         ContourIntro(text: model.word("recoveryTypeBack"))
         TextField(model.word("typeCode"), text: $back).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
@@ -93,27 +93,32 @@ struct GenesisSheet: View {
   }
 }
 
-/// Adding a device both ways (spec §8.2): this device shows its own QR and a typed code for an enrolled one to take;
-/// an enrolled device scans the other's QR (phones) or types its code (the Mac), compares, and signs `approver.add`.
+/// Adding a device both ways (spec §8.2): the new device shows its one-time code, also as a QR; an enrolled device scans
+/// it (phones) or types it (the Mac), compares the new device's number, and signs `approver.add`. Scanned or typed, the
+/// code does the same: the new device's keys and this one's pins go through the relay under it, so neither device takes
+/// the other's word from the server.
 struct AddDeviceSheet: View {
   @Bindable var model: CirclesModel
   let close: () -> Void
   @State private var offered: String?
-  @State private var qr: String?
   @State private var typed = ""
   @State private var name = ""
-  @State private var found: (pub: String, agree: String, secret: Data?)?
-  @State private var failed = false
+  @State private var found: (pub: String, agree: String, secret: Data)?
+  /// The new device is signed in; only its pins still have to reach it.
+  @State private var added = false
+  @State private var working = false
+  @State private var problem: String?
   @State private var scanning = false
 
   var body: some View {
     SecretsSheet(title: model.word("addDevice"), width: 500, action: model.canApprove ? model.word("confirm") : nil,
-                 canAct: model.canApprove && (found != nil ? !name.isEmpty : !typed.isEmpty), act: act, closeTitle: model.word("cancel"), close: close) {
+                 canAct: model.canApprove && !working && (found != nil ? !name.isEmpty : !typed.isEmpty), act: act, closeTitle: model.word("cancel"),
+                 close: close) {
       if model.canApprove {
         if let f = found {
           Text(model.local("genesis.compare")).fixedSize(horizontal: false, vertical: true)
-          Text(Genesis.shortFingerprint(Bytes.hex(Bytes.sha256((try? Bytes.unb64u(f.pub)) ?? Data())))).font(.title3.monospaced())
-          TextField(model.word("name"), text: $name).textFieldStyle(.roundedBorder)
+          Text(Self.number(f.pub)).font(.title3.monospaced())
+          TextField(model.word("name"), text: $name).textFieldStyle(.roundedBorder).disabled(added)
         } else {
           TextField(model.word("typeCode"), text: $typed).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
           #if os(iOS)
@@ -122,22 +127,19 @@ struct AddDeviceSheet: View {
           }
           #endif
         }
-        if failed { Text(model.local("genesis.mismatch")).foregroundStyle(SecretsBadge.badText) }
-      } else {
-        // the new device: its QR and its code, for the enrolled one
-        if let qr { PairQR(text: qr, points: 200, frameName: "device-qr", label: model.word("qr")) }
-        if let offered { Text(TypedCode.grouped(offered)).font(.title3.monospaced()).textSelection(.enabled) }
-        if offered != nil, let pub = model.device.pub {
-          Text(Genesis.shortFingerprint(Bytes.hex(Bytes.sha256((try? Bytes.unb64u(pub)) ?? Data())))).font(.callout.monospaced())
-            .foregroundStyle(SecretsBadge.quietText)
-        }
+      } else if let offered {
+        // the new device: its code and QR, for the enrolled one, and its own number to compare
+        GuardedCode(code: offered, qr: (CirclesModel.deviceQR(code: offered), model.word("qr")))
+        if let pub = model.device.pub { Text(Self.number(pub)).font(.callout.monospaced()).foregroundStyle(SecretsBadge.quietText) }
       }
+      if working { ProgressView().controlSize(.small) }
+      if let problem { Text(problem).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
     }
     .sheetWidth(500)
     .task {
       guard !model.canApprove else { return }
-      qr = try? model.deviceQR()
       offered = await model.offerThisDevice()
+      if offered == nil { problem = model.needsServer; return }
       // the pins come back from the enrolled device once it signed
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(3))
@@ -146,28 +148,36 @@ struct AddDeviceSheet: View {
     }
     #if os(iOS)
     .sheet(isPresented: $scanning) {
-      CodeScanner { text in
-        scanning = false
-        if let k = CirclesModel.parseDeviceQR(text) { found = (k.pub, k.agree, nil) } else { failed = true }
-      }
+      CodeScanner { text in scanning = false; take(text) }
     }
     #endif
   }
 
-  private func act() {
-    failed = false
-    Task {
-      if let f = found {
-        if await model.addApprover(pub: f.pub, agreementPub: f.agree, name: name) {
-          if let s = f.secret { await model.sendPins(secret: s) }
-          close()
-        } else { failed = true }
-      } else if let k = await model.takePending(code: typed) {
-        found = (k.pub, k.agree, k.secret)
-      } else {
-        failed = true
-      }
+  /// The short number both devices show for the new device's key.
+  static func number(_ pub: String) -> String { Genesis.shortFingerprint(Bytes.hex(Bytes.sha256((try? Bytes.unb64u(pub)) ?? Data()))) }
+
+  /// The new device's code, typed or scanned: its keys from the relay, checked under it.
+  private func take(_ code: String) {
+    run {
+      found = await model.takePending(code: code)
+      if found == nil { problem = model.local("genesis.mismatch") }
     }
+  }
+
+  private func act() {
+    guard let f = found else { take(typed); return }
+    run {
+      if !added { added = await model.addApprover(pub: f.pub, agreementPub: f.agree, name: name) }
+      guard added else { problem = model.notice?.text ?? model.local("genesis.mismatch"); return }
+      // signed once: a relay that did not take the pins is only asked again
+      if await model.sendPins(secret: f.secret) { close() } else { problem = model.needsServer }
+    }
+  }
+
+  private func run(_ f: @escaping @MainActor () async -> Void) {
+    problem = nil
+    working = true
+    Task { await f(); working = false }
   }
 }
 
@@ -246,7 +256,7 @@ struct RotateRecoverySheet: View {
     SecretsSheet(title: model.word("newRecoveryCode"), width: 500, action: action, canAct: canAct, act: act, closeTitle: model.word("cancel"), close: close) {
       if let shown, typedBack == nil {
         ContourIntro(text: model.word("recoveryShown"))
-        Text(TypedCode.grouped(shown)).font(.title3.monospaced()).textSelection(.enabled).contrastProbe("recovery code")
+        GuardedCode(code: shown)
       } else if shown != nil {
         ContourIntro(text: model.word("recoveryTypeBack"))
         TextField(model.word("typeCode"), text: Binding(get: { typedBack ?? "" }, set: { typedBack = $0; problem = nil }))

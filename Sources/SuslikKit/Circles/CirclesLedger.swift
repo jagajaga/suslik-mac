@@ -27,8 +27,14 @@ public struct CirclesLedger: Sendable {
 
   /// Takes a `GET /api/v1/logs` answer and replays everything from the pinned genesis. A chain that does not verify, a
   /// genesis other than the pinned one, or a chain behind what this device saw leaves the verified state as it was and
-  /// says why (nothing is trusted from that answer).
+  /// says why (nothing is trusted from that answer). With no pin there is nothing to replay from: the verified state
+  /// goes, so no card, name or proof shows as verified, and nothing can be signed (spec §8.2 "Adding a device").
   public mutating func take(_ answer: Value, pinned: String?, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+    guard let pinned else {
+      state = nil
+      failure = "no pin"
+      return
+    }
     do {
       guard let g = answer["genesis"]?.string else { throw ProtoError("no genesis") }
       let graw = try Bytes.unb64u(g)
@@ -44,10 +50,7 @@ public struct CirclesLedger: Sendable {
       }
       var rows = content
       for (h, row) in answer["content"]?.object ?? [:] {
-        guard let raw = row.string.flatMap({ try? Bytes.unb64u($0) }), Bytes.hex(Bytes.sha256(raw)) == h,
-          let v = try? DCBOR.decode(raw), let text = v["text"]?.string, v.object?.count == 2, v["salt"] != nil
-        else { continue }
-        rows[h] = text
+        if let text = row.string.flatMap({ try? Bytes.unb64u($0) }).flatMap({ Self.contentText(h, $0) }) { rows[h] = text }
       }
       var st = try Chains.verify(genesis: graw, records: next, pinned: pinned)
       Chains.settleRotations(&st, now: now)
@@ -63,6 +66,12 @@ public struct CirclesLedger: Sendable {
     } catch {
       failure = "\(error)"
     }
+  }
+
+  /// The text of a content row, only of the very row a record names by [hash]: exactly {salt, text}.
+  static func contentText(_ hash: String, _ raw: Data) -> String? {
+    guard Bytes.hex(Bytes.sha256(raw)) == hash, let v = try? DCBOR.decode(raw), v.object?.count == 2, v["salt"] != nil else { return nil }
+    return v["text"]?.string
   }
 
   // MARK: what a new envelope signs against
@@ -83,20 +92,19 @@ public struct CirclesLedger: Sendable {
 
   // MARK: names, from owner-signed records only
 
-  public func personName(_ id: String) -> String? {
-    newest("changes", "person.name", where: { $0.body["person"]?.string == id }).flatMap { $0.body["name_sha"]?.string }.flatMap { content[$0] }
-  }
+  public func personName(_ id: String) -> String? { name("person.name", "person", id) }
+  public func circleName(_ id: String) -> String? { name("circle.name", "circle", id) }
+  /// A contour's name as the owner signed it (op `contour.name`), never Memory ▸ Contours' unsigned one; nil until he has.
+  public func contourName(_ id: String) -> String? { name("contour.name", "contour", id) }
+  public func approverName(_ key: String) -> String? { name("approver.name", "key", key) }
 
-  public func circleName(_ id: String) -> String? {
-    newest("changes", "circle.name", where: { $0.body["circle"]?.string == id }).flatMap { $0.body["name_sha"]?.string }.flatMap { content[$0] }
+  /// The newest signed name of one object, as a screen draws it; a blank one is none.
+  private func name(_ op: String, _ key: String, _ id: String) -> String? {
+    OneLine.clean(newest("changes", op, where: { $0.body[key]?.string == id }).flatMap { $0.body["name_sha"]?.string }.flatMap { content[$0] })
   }
 
   public func circleUrgent(_ id: String) -> Bool {
     newest("changes", "circle.name", where: { $0.body["circle"]?.string == id })?.body["urgent"]?.bool ?? false
-  }
-
-  public func approverName(_ key: String) -> String? {
-    newest("changes", "approver.name", where: { $0.body["key"]?.string == key }).flatMap { $0.body["name_sha"]?.string }.flatMap { content[$0] }
   }
 
   public var ownerName: String? {
@@ -178,6 +186,34 @@ public struct CirclesLedger: Sendable {
     var out: [String: Value] = [:]
     for c in r.body["contours"]?.array ?? [] { if let id = c["id"]?.string { out[id] = c } }
     return out
+  }
+
+  // MARK: calendars and trips
+
+  /// How he sorted a calendar (`calendar.classify`): mine, shared or not_mine; nil while he has not.
+  public func calendarClass(_ id: String) -> String? {
+    newest("changes", "calendar.classify", where: { $0.body["calendar"]?.string == id })?.body["class"]?.string
+  }
+
+  /// A trip as he signed it: its dates, country and city from the content row its record names; nil fields when this
+  /// device does not have that row.
+  public struct Trip: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let from: String?
+    public let to: String?
+    public let country: String?
+    public let city: String?
+  }
+
+  /// The standing trips, newest record per trip, in the order they start.
+  public var trips: [Trip] {
+    var byObj: [String: Chains.Record] = [:]
+    for r in records("release", op: "trip.confirm") { byObj[r.obj] = r }
+    return byObj.values.filter { $0.body["deleted"]?.bool != true }.compactMap { r in
+      guard let id = r.body["trip"]?.string else { return nil }
+      let t = r.body["sha"]?.string.flatMap { content[$0] }.flatMap { try? Value.parse(json: Data($0.utf8)) }
+      return Trip(id: id, from: t?["from"]?.string, to: t?["to"]?.string, country: OneLine.clean(t?["country"]?.string), city: OneLine.clean(t?["city"]?.string))
+    }.sorted { ($0.from ?? "", $0.id) < ($1.from ?? "", $1.id) }
   }
 
   // MARK: askers and their devices (the askers chain)

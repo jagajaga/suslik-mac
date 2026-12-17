@@ -1,0 +1,145 @@
+import CirclesCore
+import Foundation
+import Observation
+
+/// What desk-gate said to a narrowing posted straight to it: `confirmed` (it took it: 202 with how many it applied), or
+/// `later` (no answer, or any other one: a refusal there reads like every refusal, so it is tried again).
+public enum DirectAnswer: Equatable, Sendable { case confirmed, later }
+
+/// One signed narrowing (Stop all, a revoke, a switch off, an undo, `heads.min`) on its way to desk-gate by the direct
+/// path (spec §8.2 "The narrowing path"), beside the same envelope's way through the gateway. Each path is tried on its
+/// own until it confirms, so a dead or hijacked gateway cannot hold a stop back, and the screen says which one has it.
+public struct Narrowing: Codable, Equatable, Sendable, Identifiable {
+  public enum Gateway: String, Codable, Sendable { case waiting, confirmed, refused }
+
+  /// The gateway write's id (SignedWrite), which settles `gateway`.
+  public var id: String
+  public var op: String
+  public var target: String
+  /// The signed envelope as it is posted.
+  public var wire: Data
+  public var at: Date
+  public var gateway: Gateway
+  /// The hosts that took this very envelope.
+  public var took: Set<String> = []
+  /// Whether the asker page has the change, in this envelope or an earlier signature of it: said only by the first host
+  /// this device learned, as a later one may be a hijacked gateway's own.
+  public var direct = false
+  public var tries = 0
+  public var next = Date.distantPast
+
+  public var confirmed: Bool { direct || gateway == .confirmed }
+}
+
+/// The narrowings of one account, kept in its folder, with the asker hosts this device knows.
+@MainActor @Observable
+public final class Narrowings {
+  public private(set) var items: [Narrowing] = []
+  /// The asker page's hosts, in the order this device learned them. A host the gateway names later is added, never put in
+  /// the first one's place: a hijacked gateway could otherwise send a stop to a host of its own.
+  public private(set) var hosts: [String] = []
+  @ObservationIgnored private let url: URL?
+  @ObservationIgnored private var closed = false
+  @ObservationIgnored private var running: Set<String> = []
+  nonisolated static let maxHosts = 4
+  /// How long the direct path is tried once the gateway has the change; with neither path confirmed, for as long as it takes.
+  nonisolated static let keepFor: TimeInterval = 7 * 86_400
+  /// An approver change is taken only within 30 s of its signing (frontdesk/chains.py APPROVER_SKEW_MS), so a later try
+  /// could only be refused.
+  nonisolated static let approverFor: TimeInterval = 30
+
+  private struct Kept: Codable { var items: [Narrowing]; var hosts: [String] }
+
+  public init(url: URL?) {
+    self.url = url
+    if let url, let d = try? Data(contentsOf: url), let k = try? JSONDecoder().decode(Kept.self, from: d) {
+      hosts = k.hosts
+      // one that both paths settled was shown before the app closed
+      items = k.items.filter { !($0.direct && $0.gateway != .waiting) }
+      tryNow()
+    }
+  }
+
+  public func close() { closed = true }
+
+  /// A host name and nothing else: no port, path, user or other scheme can ride in on it.
+  nonisolated static func isHost(_ h: String) -> Bool {
+    h.count <= 253 && h.contains(".") && h.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
+  }
+
+  /// A host the gateway or a verified record names: added once.
+  public func learn(_ host: String?) {
+    guard let host, Self.isHost(host), !hosts.contains(host) else { return }
+    hosts.append(host)
+    if hosts.count > Self.maxHosts { hosts.remove(at: 1) }
+    save()
+  }
+
+  public func add(_ n: Narrowing) {
+    // only the newest floor matters
+    if n.op == "heads.min" { items.removeAll { $0.op == "heads.min" } }
+    items.append(n)
+    save()
+  }
+
+  /// The change signed again (a `clock` or `heads` refusal): the new envelope goes out on this path too.
+  public func resigned(_ id: String, as newID: String, wire: Data) {
+    change(id) { $0.id = newID; $0.wire = wire; $0.took = []; $0.tries = 0; $0.next = .distantPast; $0.gateway = .waiting }
+  }
+
+  public func gateway(_ id: String, _ g: Narrowing.Gateway) { change(id) { $0.gateway = g } }
+
+  public func dismiss(_ id: String) {
+    items.removeAll { $0.id == id }
+    save()
+  }
+
+  /// Posts every narrowing that is due to each host that has not taken it yet, all at once; returns when those tries
+  /// ended. [now]: one that failed is tried again after 5 s, then twice as long each time, up to 5 minutes.
+  public func drain(_ post: @escaping @Sendable (String, Data) async -> DirectAnswer, now: Date = Date()) async {
+    expire(now)
+    let due = items.filter { n in n.next <= now && !running.contains(n.id) && hosts.contains { !n.took.contains($0) } }
+    guard !closed, !due.isEmpty else { return }
+    running.formUnion(due.map(\.id))
+    defer { running.subtract(due.map(\.id)) }
+    let hosts = hosts
+    await withTaskGroup(of: (String, String, DirectAnswer).self) { g in
+      for n in due { for h in hosts where !n.took.contains(h) { g.addTask { (n.id, h, await post(h, n.wire)) } } }
+      for await (id, host, answer) in g where answer == .confirmed {
+        change(id) { $0.took.insert(host); if host == hosts.first { $0.direct = true } }
+      }
+    }
+    for n in due {
+      change(n.id) {
+        guard !$0.took.isSuperset(of: hosts) else { return }
+        $0.tries += 1
+        $0.next = now.addingTimeInterval(min(300, 5 * pow(2, Double(min($0.tries - 1, 10)))))
+      }
+    }
+  }
+
+  /// The app was opened, or the network is back: the long waits a dead network earned do not hold these up any more.
+  public func tryNow() { for i in items.indices { items[i].next = .distantPast } }
+
+  private func expire(_ now: Date) {
+    let before = items.count
+    items.removeAll { n in
+      let age = now.timeIntervalSince(n.at)
+      if n.op.hasPrefix("approver."), !n.confirmed { return age > Self.approverFor }
+      return age > Self.keepFor && n.confirmed
+    }
+    if items.count != before { save() }
+  }
+
+  private func change(_ id: String, _ f: (inout Narrowing) -> Void) {
+    guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+    f(&items[i])
+    save()
+  }
+
+  private func save() {
+    guard let url, !closed else { return }
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if let d = try? JSONEncoder().encode(Kept(items: items, hosts: hosts)) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
+  }
+}

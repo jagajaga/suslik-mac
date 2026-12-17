@@ -95,13 +95,15 @@ public enum Chains {
   /// Replays the chains from `genesis` (the bytes of anchor/genesis.cbor, whose hash the app pinned). `records` holds
   /// each chain's record files in order. `published` gives a component's own published key when the reader can see it
   /// (the app cannot: a `component.add` then stands on the owner's signature alone).
-  public static func verify(genesis graw: Data, records files: [String: [Data]], published: ((String) -> String?)? = nil,
-                            pinned fingerprint: String? = nil) throws -> State {
+  /// [pinned] is the genesis fingerprint this device enrolled with: without one there is nothing to replay from, so
+  /// there is no default (a genesis is never taken because a server sent it).
+  public static func verify(genesis graw: Data, records files: [String: [Data]], pinned fingerprint: String,
+                            published: ((String) -> String?)? = nil) throws -> State {
     let g: Value
     do { g = try DCBOR.decode(graw) } catch { throw Failure("the genesis is not well formed: \(error)") }
     do { try Genesis.check(g) } catch { throw Failure("\(error)") }
     let gh = try Genesis.fingerprint(graw)
-    if let fingerprint, fingerprint != gh { throw Failure("the genesis is not the one this device enrolled with") }
+    if fingerprint != gh { throw Failure("the genesis is not the one this device enrolled with") }
     var st = State(genesis: g, fingerprint: gh, recoveryPub: g["recovery_pub"]!.string!, auditPub: g["audit_pub"]!.string!)
     for a in g["approvers"]!.array! {
       st.approvers[a["key"]!.string!] = Approver(key: a["key"]!.string!, pub: a["pub"]!.string!, kind: a["kind"]!.string!, added: 0)

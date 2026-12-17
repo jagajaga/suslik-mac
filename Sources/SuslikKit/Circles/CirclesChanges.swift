@@ -251,7 +251,10 @@ extension CirclesModel {
     await loadSettings()
   }
 
+  /// A calendar's class from Settings: only one a verified digest question named on this device, so he reads which
+  /// calendar it is; a wrong tap is put right the same way.
   public func classifyCalendar(_ id: String, _ cls: String) async {
+    guard digestMemory.calendars[id] != nil, DigestQuestion.classes.contains(cls) else { return }
     await signedWrite(op: "calendar.classify", leaves: [leaf("changes", "calendar.classify", "calendar:\(id)", ["calendar": .text(id), "class": .text(cls)])],
                       path: "api/v1/circles/changes", target: "calendar:\(id)", reason: word("save"))
     await loadSettings()
@@ -302,7 +305,7 @@ extension CirclesModel {
     await loadSettings()
   }
 
-  /// This device adds another one, whose keys it took from that device's own QR (never from a server):
+  /// This device adds another one, whose keys it checked under that device's own secret (takePending):
   /// `approver.add` with the audit key sealed to the new device.
   public func addApprover(pub: String, agreementPub: String, name: String) async -> Bool {
     guard let key = try? Keys.keyID(pub), let seed = device.auditSeed(), let wrap = try? ApproverDevice.wrapAudit(seeds: [seed], to: agreementPub) else {
@@ -317,17 +320,16 @@ extension CirclesModel {
     return v != nil
   }
 
-  /// "Approve on this device", the new device's side: the QR text another device scans, with this device's approver
-  /// and key-agreement public keys (`suslik-device:v1:<pub>:<agree pub>`).
-  public func deviceQR() throws -> String {
-    let pub = try device.ensure()
-    return "suslik-device:v1:\(pub):\(try device.agreementPub())"
-  }
+  /// The QR a new device shows (PROTOCOL.md §14, as Android writes it): the one-time secret as its typed code behind a
+  /// prefix. The keys themselves wait at the relay under that secret's mac, and the pins come back under it, so the
+  /// secret never reaches the server and scanning does exactly what typing does.
+  nonisolated public static let deviceQRPrefix = "suslik-approver:v1:"
+  nonisolated public static func deviceQR(code: String) -> String { deviceQRPrefix + code }
 
-  public static func parseDeviceQR(_ s: String) -> (pub: String, agree: String)? {
-    let p = s.split(separator: ":").map(String.init)
-    guard p.count == 4, p[0] == "suslik-device", p[1] == "v1", (try? Keys.publicKey(p[2])) != nil else { return nil }
-    return (p[2], p[3])
+  /// The new device's secret, from its QR or its typed code.
+  nonisolated static func deviceSecret(_ text: String) -> Data? {
+    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return try? TypedCode.decode(t.hasPrefix(deviceQRPrefix) ? String(t.dropFirst(deviceQRPrefix.count)) : t)
   }
 }
 
@@ -355,14 +357,25 @@ extension CirclesModel {
     await loadAskers()
   }
 
-  /// A person's past questions and answers, sealed to the audit key (purpose `history`), opened here.
-  public func history(_ person: String) async -> [(at: Int64, text: String)] {
+  /// One line of a person's history: what they asked, or what went back.
+  public struct HistoryLine: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let at: Int64
+    public let asked: Bool
+    public let text: String
+  }
+
+  /// A person's past questions and answers, newest first: desk-core's audit rows, each `{question}`, `{do, body}` (his
+  /// answer) or `{auto}` (an automatic one), sealed to the audit key (purpose `audit`) and opened here. A row with no
+  /// words in it (a card signed, a device registered) says nothing to him and is not listed.
+  public func history(_ person: String) async -> [HistoryLine] {
     guard let seed = device.auditSeed(), let v = try? await get("api/v1/circles/people/\(person)/asks") else { return [] }
     learn(v)
-    return (v["items"]?.array ?? []).compactMap { i in
-      guard let s = i["sealed"]?.string, let d = try? Seal.open(seed: seed, purpose: "history", s) else { return nil }
-      let text = (try? DCBOR.decode(d))?["text"]?.string ?? String(decoding: d, as: UTF8.self)
-      return (i["at"]?.int ?? 0, text)
+    return (v["items"]?.array ?? []).enumerated().compactMap { i, x in
+      guard let s = x["sealed"]?.string, let d = try? Seal.open(seed: seed, purpose: "audit", s), let o = try? DCBOR.decode(d) else { return nil }
+      let at = x["at"]?.int ?? 0
+      if let q = o["question"]?.string { return HistoryLine(id: i, at: at, asked: true, text: q) }
+      return (o["body"]?.string ?? o["auto"]?.string).map { HistoryLine(id: i, at: at, asked: false, text: $0) }
     }
   }
 
@@ -382,15 +395,18 @@ extension CirclesModel {
   /// audit key and blob are made; the old recovery approver signs `recovery.rotate`, which takes effect after 24 hours
   /// unless cancelled. → the new code to show once, or nil (the notice says why).
   public func rotateRecovery(current typed: String) async -> String? {
+    guard pinned else { notice = Notice(text: local("banner.not_approver"), bad: true); return nil }
     guard let code = try? TypedCode.decode(typed), let v = try? await get("api/v1/approvers/recovery"),
       let blobBytes = v["blob"]?.string.flatMap({ try? Bytes.unb64u($0) }), let blob = try? DCBOR.decode(blobBytes),
       let (contents, _) = try? Recovery.openBlob(blob, code: code), let oldKey = try? SoftwareSigner(scalarHex: contents.recoveryApprover)
     else { notice = Notice(text: local("genesis.mismatch"), bad: true); return nil }
     let newCode = Bytes.random(16), newApprover = SoftwareSigner(), auditSeed = Bytes.random(32), salt = Bytes.random(16)
+    // the new blob pins the genesis this device holds (an older blob without the third pin is replaced by one with it)
     guard let derived = try? Recovery.derive(code: newCode, salt: salt),
+      let pins = ledger.state.flatMap({ try? Recovery.pins(genesis: $0.genesis, recoveryPub: derived.recoveryPub) }),
       let (newBlob, _) = try? Recovery.makeBlob(code: newCode, contents: .init(recoveryApprover: newApprover.scalarHex,
                                                                                 auditSeeds: contents.auditSeeds + [Bytes.hex(auditSeed)],
-                                                                                pins: ["components": contents.pins["components"] ?? "", "recovery_pub": derived.recoveryPub]),
+                                                                                pins: pins),
                                                 salt: salt),
       let newBytes = try? DCBOR.encode(newBlob), let auditPub = try? Seal.publicKey(seed: auditSeed)
     else { return nil }

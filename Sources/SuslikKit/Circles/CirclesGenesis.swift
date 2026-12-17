@@ -118,22 +118,21 @@ public final class GenesisFlow {
       let pub = try model.device.ensure()
       let auditSeed = Bytes.random(32)
       let recoveryApprover = SoftwareSigner()
-      let compsHash = Bytes.hex(Bytes.sha256(try DCBOR.encode(.object(comps.mapValues { .text($0) }))))
-      // The blob's pins: the components hash and the recovery key (the genesis names the blob by hash, so it cannot hold
-      // the genesis's own fingerprint). The recovery key comes from the same derivation, so it is derived first.
+      // In this order: everything the blob's pins cover (the bundle without blob_sha256 and hmac, Recovery.pins), the
+      // blob, its hash, the hmac. The recovery key comes from the blob's own derivation, so it is derived first.
       let salt = Bytes.random(16)
       let recoveryPub = try Recovery.derive(code: code, salt: salt).recoveryPub
-      let (blob, derived) = try Recovery.makeBlob(code: code, contents: .init(recoveryApprover: recoveryApprover.scalarHex, auditSeeds: [Bytes.hex(auditSeed)],
-                                                                               pins: ["components": compsHash, "recovery_pub": recoveryPub]), salt: salt)
-      let blobBytes = try DCBOR.encode(blob)
       var bundle: Value = [
         "v": 1,
         "approvers": [["key": .text(try Keys.keyID(pub)), "pub": .text(pub), "kind": "hardware"],
                       ["key": .text(recoveryApprover.keyID), "pub": .text(recoveryApprover.pub), "kind": "recovery"]],
-        "audit_pub": .text(try Seal.publicKey(seed: auditSeed)), "recovery_pub": .text(derived.recoveryPub),
-        "components": .object(comps.mapValues { .text($0) }), "blob_sha256": .text(Bytes.hex(Bytes.sha256(blobBytes))),
-        "ts": .int(model.now()), "salt": .text(Bytes.salt()), "hmac": "",
+        "audit_pub": .text(try Seal.publicKey(seed: auditSeed)), "recovery_pub": .text(recoveryPub),
+        "components": .object(comps.mapValues { .text($0) }), "ts": .int(model.now()), "salt": .text(Bytes.salt()),
       ]
+      let (blob, _) = try Recovery.makeBlob(code: code, contents: .init(recoveryApprover: recoveryApprover.scalarHex, auditSeeds: [Bytes.hex(auditSeed)],
+                                                                         pins: try Recovery.pins(genesis: bundle, recoveryPub: recoveryPub)), salt: salt)
+      let blobBytes = try DCBOR.encode(blob)
+      bundle = bundle.setting("blob_sha256", .text(Bytes.hex(Bytes.sha256(blobBytes))))
       bundle = bundle.setting("hmac", .text(try Genesis.mac(secret: secret, bundle: bundle)))
       let fp = try Genesis.fingerprint(try DCBOR.encode(bundle))
       bundleFingerprint = fp
@@ -177,24 +176,25 @@ public final class GenesisFlow {
 // MARK: - the recovery code
 
 extension CirclesModel {
-  /// Recovery on a new device (spec §8.2 "Recovery"): the blob is fetched, checked against the hash the chains name,
-  /// opened with the typed code; the recovery approver key (decrypted, used once, discarded) signs `approver.add` for
-  /// this device with the newest audit key sealed to it. → nil when done, else why not.
+  /// Recovery on a new device (spec §8.2 "Recovery"): the blob is fetched and opened with the typed code, and before
+  /// anything the server sent is trusted its pins are compared with the genesis and the recovery key in force
+  /// (Recovery.fits). They differ: nothing is pinned, kept or signed, and the screen says so. Then the recovery approver
+  /// key (decrypted, used once, discarded) signs `approver.add` for this device with the newest audit key sealed to it.
+  /// → nil when done, else why not.
   public func recover(code typed: String) async -> String? {
     guard let code = try? TypedCode.decode(typed) else { return local("genesis.mismatch") }
     guard let v = try? await get("api/v1/approvers/recovery"), let blobB64 = v["blob"]?.string, let blobBytes = try? Bytes.unb64u(blobB64),
       let blob = try? DCBOR.decode(blobBytes)
     else { return needsServer }
-    // The genesis this blob belongs to: the logs' genesis names it by hash (or a later recovery.rotate does).
+    // the chains replayed from the genesis the server sent: trusted only once the blob's own pins name it
     guard let logs = try? await get("api/v1/logs"), let g = logs["genesis"]?.string.flatMap({ try? Bytes.unb64u($0) }),
-      let gv = try? DCBOR.decode(g), let fp = try? Genesis.fingerprint(g)
+      let fp = try? Genesis.fingerprint(g)
     else { return needsServer }
-    let sha = Bytes.hex(Bytes.sha256(blobBytes))
     var l = CirclesLedger()
     l.take(logs, pinned: fp, now: now())
-    let named = gv["blob_sha256"]?.string == sha || l.records("approvers", op: "recovery.rotate").contains { $0.body["blob_sha256"]?.string == sha }
-    guard named, let (contents, _) = try? Recovery.openBlob(blob, code: code), let rk = try? SoftwareSigner(scalarHex: contents.recoveryApprover),
-      let pub = try? device.ensure(), let key = try? Keys.keyID(pub)
+    guard let st = l.state, let (contents, derived) = try? Recovery.openBlob(blob, code: code),
+      Recovery.fits(contents, derived, blobSHA256: Bytes.hex(Bytes.sha256(blobBytes)), state: st, now: now()),
+      let rk = try? SoftwareSigner(scalarHex: contents.recoveryApprover), let pub = try? device.ensure(), let key = try? Keys.keyID(pub)
     else { return local("genesis.mismatch") }
     device.pinnedFingerprint = fp
     ledger = l

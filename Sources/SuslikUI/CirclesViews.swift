@@ -19,13 +19,10 @@ public struct CirclesPlace: View {
   let route: CirclesRoute
   var open: (CirclesRoute) -> Void
   var back: () -> Void
-  /// A contour's name, from Memory ▸ Contours (the owner's own names).
-  var contourName: (String) -> String?
   @State private var sheet: CirclesSheet?
 
-  public init(model: CirclesModel, route: CirclesRoute, contourName: @escaping (String) -> String?, open: @escaping (CirclesRoute) -> Void,
-              back: @escaping () -> Void) {
-    self.model = model; self.route = route; self.contourName = contourName; self.open = open; self.back = back
+  public init(model: CirclesModel, route: CirclesRoute, open: @escaping (CirclesRoute) -> Void, back: @escaping () -> Void) {
+    self.model = model; self.route = route; self.open = open; self.back = back
   }
 
   public var body: some View {
@@ -36,9 +33,10 @@ public struct CirclesPlace: View {
       #endif
       CirclesBanners(model: model)
       if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad)) }
+      NarrowRows(model: model)
       switch route {
       case .home: home
-      case .circle(let id): CircleEditor(model: model, id: id, contourName: contourName, back: back)
+      case .circle(let id): CircleEditor(model: model, id: id, back: back)
       case .person(let id): CirclePersonPage(model: model, id: id)
       }
     }
@@ -125,11 +123,7 @@ public struct CirclesPlace: View {
   }
 
   /// The circle's policy in the app's own words for its ids.
-  private func policyLine(_ id: String) -> String {
-    guard let p = model.ledger.policy(id) else { return "" }
-    let w = model.local
-    return p.intents.filter { $0.value != "none" }.sorted { $0.key < $1.key }.map { "\(w.intent($0.key)): \(w.precision($0.value))" }.joined(separator: "; ")
-  }
+  private func policyLine(_ id: String) -> String { PolicyText.intents(model, model.ledger.policy(id)).joined(separator: "; ") }
 
   @ViewBuilder private var approvers: some View {
     let st = model.ledger.state
@@ -153,7 +147,7 @@ public struct CirclesPlace: View {
     // feature: approvers.recovery
     if let r = model.approversAnswer?["rotation"], !r.isNull {
       HStack {
-        MemoryRow(symbol: "clock.badge.exclamationmark", tint: MemoryRow.amber, title: r["line"]?.string ?? model.local("banner.rotation_pending"),
+        MemoryRow(symbol: "clock.badge.exclamationmark", tint: MemoryRow.amber, title: model.rotationLine(r),
                   probe: "rotation row")
         if model.canApprove, let seq = r["seq"]?.int {
           Button(role: .destructive) { Task { await model.cancelRotation(seq: Int(seq)) } } label: {
@@ -179,24 +173,25 @@ public struct CirclesPlace: View {
       ("digest", model.word("digestTimes"), (s?["digest"]?["times"]?.array ?? []).compactMap(\.string).joined(separator: ", ")),
       ("quiet", model.word("quietHours"), s?["quiet"].map { "\($0["from"]?.string ?? "")–\($0["to"]?.string ?? "")" } ?? ""),
       ("delivery", model.word("delivery"), s?["send_now_line"]?.string ?? ""),
-      ("host", model.word("askerHost"), s?["asker_host"]?["line"]?.string ?? ""),
+      ("host", model.word("askerHost"), ServerLine.filled(s?["asker_host"]) ?? ""),
     ]
     MemoryRows(rows.map { Line(id: $0.0) }) { r in
       let x = rows.first { $0.0 == r.id }!
       MemoryRow(symbol: Self.symbol(r.id), tint: MemoryRow.grey, title: x.1, detail: x.2, probe: "circles setting \(r.id)")
     }
     // feature: circles.calendars
-    let cals = s?["calendars"]?.array ?? []
+    let cals = model.calendarRows
     MemoryHeading(model.word("calendars"))
     if cals.isEmpty, s != nil {
       ContourIntro(text: model.word("empty.calendars"))
     } else {
-      MemoryRows(cals.compactMap { $0["id"]?.string }.map(Line.init)) { c in
-        let cal = cals.first { $0["id"]?.string == c.id }!
+      MemoryRows(cals.map { Line(id: $0.id) }) { c in
+        let cal = cals.first { $0.id == c.id }!
         VStack(alignment: .leading, spacing: 6) {
-          MemoryRow(symbol: "calendar", tint: cal["class"]?.isNull == false ? MemoryRow.blue : MemoryRow.amber, title: cal["line"]?.string ?? "", probe: "calendar row")
-          if model.canApprove, cal["class"]?.isNull != false {
-            FlowButtons(items: [("mine", model.word("mine")), ("shared", model.word("shared")), ("not_mine", model.word("notMine"))]) { cls in
+          MemoryRow(symbol: "calendar", tint: cal.cls == nil ? MemoryRow.amber : MemoryRow.blue, title: cal.title, detail: cal.detail, probe: "calendar row")
+          // only a calendar a verified question named here: under its name, so a wrong tap can be put right
+          if model.canApprove, cal.named {
+            FlowButtons(items: ["mine", "shared", "not_mine"].filter { $0 != cal.cls }.map { ($0, model.classWord($0)) }) { cls in
               Task { await model.classifyCalendar(c.id, cls) }
             }
             .padding(.leading, 54).padding(.bottom, 10)
@@ -205,14 +200,15 @@ public struct CirclesPlace: View {
       }
     }
     // feature: circles.trips
-    let trips = s?["trips"]?.array ?? []
+    let trips = model.ledger.trips
     MemoryHeading(model.word("trips"))
     if trips.isEmpty, s != nil {
       ContourIntro(text: model.word("empty.trips"))
     } else {
-      MemoryRows(trips.compactMap { $0["id"]?.string }.map(Line.init)) { t in
-        let trip = trips.first { $0["id"]?.string == t.id }!
-        MemoryRow(symbol: "airplane", tint: MemoryRow.blue, title: trip["line"]?.string ?? "", detail: trip["detail"]?.string, probe: "trip row")
+      MemoryRows(trips.map { Line(id: $0.id) }) { t in
+        let trip = trips.first { $0.id == t.id }!
+        MemoryRow(symbol: "airplane", tint: MemoryRow.blue, title: Self.tripTitle(trip) ?? model.local("card.unverified_name"),
+                  detail: Self.tripDays(trip, locale: model.wordsLocale), probe: "trip row")
       }
     }
     if model.canApprove {
@@ -224,6 +220,16 @@ public struct CirclesPlace: View {
       Button(role: .destructive) { Task { await model.stopAll() } } label: { Label(model.word("stopAll"), systemImage: "hand.raised") }
         .buttonStyle(.bordered)
     }
+  }
+
+  /// A trip's place and days, from the content row he signed.
+  static func tripTitle(_ t: CirclesLedger.Trip) -> String? {
+    let place = [t.city, t.country].compactMap { $0 }.joined(separator: ", ")
+    return place.isEmpty ? nil : place
+  }
+  static func tripDays(_ t: CirclesLedger.Trip, locale: Locale) -> String? {
+    guard let f = t.from.flatMap(AskCardView.day), let to = t.to.flatMap(AskCardView.day) else { return nil }
+    return "\(When.monthDay(f, locale: locale)) – \(When.monthDay(to, locale: locale))"
   }
 
   static func symbol(_ id: String) -> String {
@@ -250,7 +256,6 @@ enum CirclesSheet: String, Identifiable {
 struct CircleEditor: View {
   @Bindable var model: CirclesModel
   let id: String
-  var contourName: (String) -> String?
   var back: () -> Void
   @State private var draft: CircleDraft?
   /// The circle as the chains had it when the draft was last refreshed: an untouched draft follows the chains (they may
@@ -261,14 +266,14 @@ struct CircleEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: ContoursPlace.spacing) {
       if let d = Binding($draft) {
-        CircleFields(model: model, draft: d, contourName: contourName)
+        CircleFields(model: model, draft: d, was: base?.policy)
         if model.canApprove {
           HStack {
             Button(role: .destructive) { confirmDelete = true } label: { ContourButtonLabel(text: model.word("delete"), symbol: "trash") }
               .buttonStyle(.bordered)
             Spacer(minLength: 0)
             Button { save() } label: { ContourButtonLabel(text: model.word("save"), symbol: "checkmark") }
-              .buttonStyle(.borderedProminent).disabled(draft == base)
+              .buttonStyle(.borderedProminent).disabled(draft == base || !savable)
           }
         }
         AutoSwitches(model: model, id: id)
@@ -281,6 +286,12 @@ struct CircleEditor: View {
     .confirmationDialog(model.word("delete"), isPresented: $confirmDelete) {
       Button(model.word("delete"), role: .destructive) { Task { await model.deleteCircle(id); back() } }
     }
+  }
+
+  /// Nothing is saved that the form does not show a row for, or that grants from something unnamed.
+  private var savable: Bool {
+    guard let d = draft, !d.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+    return d.policy == base?.policy || model.maySave(d.policy, was: base?.policy)
   }
 
   private func refresh() {
@@ -316,21 +327,42 @@ struct CircleDraft: Equatable {
   }
 }
 
-/// The fields of a circle: its name, urgent, intents and precision, contours, members.
+/// A policy's lines as text, from the one place that makes them (CirclesModel.policyLines).
+enum PolicyText {
+  @MainActor static func intents(_ m: CirclesModel, _ p: CirclesLedger.Policy?) -> [String] {
+    guard let p else { return [] }
+    guard let lines = m.policyLines(p) else { return [m.word("grant.unshown")] }
+    return lines.filter { if case .intent = $0.kind { true } else { false } }.map(\.text)
+  }
+}
+
+/// The fields of a circle: its name, urgent, intents and precision, contours, members. Every thing the policy says has a
+/// row here, whether or not the server lists it, so what Save signs is what is on screen.
 struct CircleFields: View {
   @Bindable var model: CirclesModel
   @Binding var draft: CircleDraft
-  var contourName: (String) -> String?
+  /// The circle's signed policy (nil: a new circle), for what may stay.
+  var was: CirclesLedger.Policy?
 
   /// How much of an intent the circle may learn, as a menu of its precisions (its title is the caller's).
   private func intentChoice(_ intent: String) -> some View {
     let w = model.local
-    let options = (model.circlesAnswer?["intents"]?.array ?? []).first { $0["id"]?.string == intent }?["precisions"]?.array?.compactMap(\.string) ?? ["none"]
     let value = draft.policy.intents[intent] ?? "none"
-    return Picker(w.intent(intent), selection: Binding(get: { value }, set: { draft.policy.intents[intent] = $0 })) {
-      ForEach(options, id: \.self) { Text(w.precision($0)).tag($0) }
+    return Picker(w.intent(intent), selection: Binding(get: { value }, set: { draft.policy.intents[intent] = $0 == "none" ? nil : $0 })) {
+      ForEach(CirclesModel.precisions(intent), id: \.self) { Text(w.precision($0)).tag($0) }
     }
     .choiceMenu(w.precision(value))
+  }
+
+  /// The contours to switch: the server's list, and any the policy holds beside it.
+  private var contours: [String] {
+    let listed = (model.circlesAnswer?["contours"]?.array ?? []).compactMap { $0["id"]?.string }
+    return listed + draft.policy.contours.filter { !listed.contains($0) }
+  }
+
+  private func neverOut(_ c: String) -> Bool {
+    model.ledger.signedContours[c]?["never_out"]?.bool == true
+      || (model.circlesAnswer?["contours"]?.array ?? []).first { $0["id"]?.string == c }?["never_out"]?.bool == true
   }
 
   var body: some View {
@@ -342,25 +374,25 @@ struct CircleFields: View {
     }
     Toggle(model.word("urgent"), isOn: $draft.urgent)
     MemoryHeading(model.word("whatTheyCanAsk"))
-    // "Start from": a preset fills what they can ask and where from; he changes it from there
-    let presets = model.circlesAnswer?["presets"]?.array ?? []
+    // "Start from": a preset fills what they can ask and where from; he changes it from there. Each is named by every
+    // line of the policy it puts in the form, never by the server's own sentence for it
+    let presets = (model.circlesAnswer?["presets"]?.array ?? []).compactMap { $0["policy"].flatMap(model.preset) }
     if !presets.isEmpty {
       Menu {
         ForEach(Array(presets.enumerated()), id: \.offset) { _, p in
-          Button(p["line"]?.string ?? "") { if let v = p["policy"] { draft.policy = CirclesLedger.Policy(v) } }
+          Button(p.lines.map(\.text).joined(separator: "\n")) { draft.policy = p.policy }
         }
       } label: {
         Label(model.word("presets"), systemImage: "wand.and.stars")
       }
       .fixedSize()
     }
-    let ids = (model.circlesAnswer?["intents"]?.array ?? []).compactMap { $0["id"]?.string }
     // each intent's title beside its choice, in one column, where every choice fits whole; each title above its choice
     // where one would not (a narrow window, a phone)
     GraphCard {
       ViewThatFits(in: .horizontal) {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
-          ForEach(ids, id: \.self) { intent in
+          ForEach(CirclesModel.intentOrder, id: \.self) { intent in
             GridRow {
               Text(w.intent(intent))
               // one width for every choice: the widest one's
@@ -370,7 +402,7 @@ struct CircleFields: View {
         }
         .fixedSize(horizontal: true, vertical: false)
         VStack(alignment: .leading, spacing: 12) {
-          ForEach(ids, id: \.self) { intent in
+          ForEach(CirclesModel.intentOrder, id: \.self) { intent in
             VStack(alignment: .leading, spacing: 4) {
               Text(w.intent(intent))
               intentChoice(intent)
@@ -379,16 +411,18 @@ struct CircleFields: View {
         }
       }
     }
+    GraphCard { Toggle(model.word("quotesAuto"), isOn: $draft.policy.quotesAuto) }
     MemoryHeading(model.word("whereFrom"))
-    let contours = model.circlesAnswer?["contours"]?.array ?? []
     GraphCard {
       VStack(alignment: .leading, spacing: 8) {
-        ForEach(contours.compactMap { $0["id"]?.string }, id: \.self) { c in
-          let never = contours.first { $0["id"]?.string == c }?["never_out"]?.bool == true
-          Toggle(contourName(c) ?? model.local("card.unverified_name"), isOn: Binding(
+        ForEach(contours, id: \.self) { c in
+          let on = draft.policy.contours.contains(c)
+          // one without a signed name can only be switched off
+          Toggle(model.contourName(c), isOn: Binding(
             get: { draft.policy.contours.contains(c) },
             set: { on in if on { draft.policy.contours.append(c) } else { draft.policy.contours.removeAll { $0 == c } } }))
-            .disabled(never)
+            .disabled(!on && (neverOut(c) || model.ledger.contourName(c) == nil))
+          if on, model.ledger.contourName(c) == nil { ContourIntro(text: model.word("name.unsigned")) }
         }
       }
     }
@@ -402,13 +436,41 @@ struct CircleFields: View {
         }
       }
     }
+    if draft.policy != was, let why = model.policyRefusal(draft.policy, was: was) {
+      Label { Text(model.word(why)).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle") }
+        .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("policy refused")
+    }
     MemoryHeading(model.word("members"))
     let people = (model.askersAnswer?["people"]?.array ?? []).compactMap { $0["id"]?.string }
+    let shown = people + draft.members.filter { !people.contains($0) }
     GraphCard {
       VStack(alignment: .leading, spacing: 8) {
-        ForEach(people, id: \.self) { p in
+        ForEach(shown, id: \.self) { p in
+          let on = draft.members.contains(p)
           Toggle(model.personName(p), isOn: Binding(get: { draft.members.contains(p) },
                                                    set: { on in if on { draft.members.append(p) } else { draft.members.removeAll { $0 == p } } }))
+            .disabled(!on && model.ledger.personName(p) == nil)
+        }
+      }
+    }
+  }
+}
+
+/// What he stopped or took back, until a path confirms it: what it was, and "Not sent yet" or which path has it.
+struct NarrowRows: View {
+  @Bindable var model: CirclesModel
+  var body: some View {
+    let lines = model.narrowLines
+    if !lines.isEmpty {
+      MemoryRows(lines.map { CirclesPlace.Line(id: $0.id) }) { l in
+        let x = lines.first { $0.id == l.id }!
+        HStack {
+          MemoryRow(symbol: x.confirmed ? "hand.raised.fill" : "clock.arrow.circlepath", tint: x.confirmed ? MemoryRow.green : MemoryRow.amber,
+                    title: x.title, detail: x.detail, probe: "narrowing row")
+          if x.confirmed {
+            Button { model.narrowings.dismiss(x.id) } label: { ContourButtonLabel(text: model.word("done"), symbol: "checkmark") }
+              .buttonStyle(.borderless).padding(.trailing, 14)
+          }
         }
       }
     }
@@ -438,7 +500,7 @@ struct AutoSwitches: View {
                 .disabled(r["allowed"]?.bool != true || !model.canApprove)
               HStack(spacing: 6) {
                 if r["recommended"]?.bool == true { Text(model.word("autoRecommended")).font(.footnote.weight(.semibold)).foregroundStyle(MemoryRow.green) }
-                Text(r["line"]?.string ?? "").font(.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+                Text(ServerLine.filled(r) ?? "").font(.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
               }
             }
           }
@@ -460,8 +522,8 @@ struct NewCircleSheet: View {
 
   var body: some View {
     SecretsSheet(title: model.word("newCircle"), width: 520, action: model.word("save"),
-                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty, act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
-      CircleFields(model: model, draft: $draft, contourName: { _ in nil })
+                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && model.maySave(draft.policy, was: nil), act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
+      CircleFields(model: model, draft: $draft, was: nil)
     }
     .sheetWidth(520)
   }
@@ -486,7 +548,7 @@ struct CirclePersonPage: View {
   @State private var inviteName: String?
   @State private var code: [String: String] = [:]
   @State private var wrong: Set<String> = []
-  @State private var history: [(at: Int64, text: String)] = []
+  @State private var history: [CirclesModel.HistoryLine] = []
 
   private var person: Value? { (model.askersAnswer?["people"]?.array ?? []).first { $0["id"]?.string == id } }
 
@@ -505,8 +567,7 @@ struct CirclePersonPage: View {
     // their policy, in the app's words
     MemoryHeading(model.word("policy"))
     let policy = circle.flatMap { model.ledger.policy($0) }
-    let lines = (policy?.intents ?? [:]).filter { $0.value != "none" }.sorted { $0.key < $1.key }.map { "\(w.intent($0.key)): \(w.precision($0.value))" }
-    ContourIntro(text: lines.joined(separator: "\n"))
+    ContourIntro(text: PolicyText.intents(model, policy).joined(separator: "\n"))
     let widenings = model.ledger.widenings(id)
     if !widenings.isEmpty {
       MemoryRows(widenings.map { CirclesPlace.Line(id: $0.obj) }) { l in
@@ -595,10 +656,10 @@ struct CirclePersonPage: View {
     // feature: people.asks_history
     if !history.isEmpty {
       MemoryHeading(model.word("history"))
-      MemoryRows(history.indices.map { CirclesPlace.Line(id: String($0)) }) { l in
-        let h = history[Int(l.id)!]
-        MemoryRow(symbol: "text.bubble", tint: MemoryRow.grey, title: h.text, detail: When.dayAndTime(Date(timeIntervalSince1970: Double(h.at) / 1000), locale: model.wordsLocale),
-                  probe: "history row")
+      MemoryRows(history.map { CirclesPlace.Line(id: String($0.id)) }) { l in
+        let h = history.first { String($0.id) == l.id }!
+        MemoryRow(symbol: h.asked ? "bubble.left" : "paperplane", tint: h.asked ? MemoryRow.blue : MemoryRow.green, title: h.text,
+                  detail: When.dayAndTime(Date(timeIntervalSince1970: Double(h.at) / 1000), locale: model.wordsLocale), probe: "history row")
       }
     }
   }
@@ -617,7 +678,7 @@ struct CirclePersonPage: View {
 
   private func widenLine(_ x: CirclesLedger.Widening, _ name: String) -> String {
     let w = model.local
-    if let c = x.contour { return w("widen.contour", ["person": name, "contour": c]) }
+    if let c = x.contour { return w("widen.contour", ["person": name, "contour": model.contourName(c)]) }
     // a standing Remember says what was remembered for whom (widen.confirm), not what it widened from
     return w("widen.confirm", ["person": name, "intent": w.intent(x.intent ?? "other"), "precision": w.precision(x.precision ?? "none")])
   }

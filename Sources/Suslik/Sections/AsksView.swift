@@ -50,11 +50,10 @@ struct AsksDetail: View {
               }
               .buttonStyle(.borderless)
             }
-            CirclesPlace(model: model, route: r, contourName: { id in sections.store.contours.shown?[id: id]?.name },
+            CirclesPlace(model: model, route: r,
                          open: { sections.circlesBack.append(r); sections.asksPart = .circles($0) },
                          back: { sections.asksPart = .circles(sections.circlesBack.popLast() ?? .home) })
               // the contours' own names, for a circle's "Where answers may come from"
-              .task { await sections.store.contours.loadIfNeeded() }
           }
         }
       }
@@ -79,9 +78,8 @@ struct CirclesSettingsTab: View {
           Button { route = backStack.popLast() ?? .home } label: { Label(store.circles.word("cancel"), systemImage: "chevron.left").labelStyle(.iconOnly) }
             .buttonStyle(.borderless)
         }
-        CirclesPlace(model: store.circles, route: route, contourName: { store.contours.shown?[id: $0]?.name },
+        CirclesPlace(model: store.circles, route: route,
                      open: { backStack.append(route); route = $0 }, back: { route = backStack.popLast() ?? .home })
-          .task { await store.contours.loadIfNeeded() }
       }
       .padding(20)
     }

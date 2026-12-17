@@ -16,7 +16,10 @@ import Security
 /// - the counter each envelope takes (`ctr`), never reused.
 /// The demo, the tests and a device without a Secure Enclave in tests use software keys and no prompt.
 public final class ApproverDevice: @unchecked Sendable {
-  public enum Failure: Error, Equatable { case noEnclave, noPrompt, notMade, cancelled }
+  public enum Failure: Error, Equatable { case noEnclave, noPrompt, notMade, cancelled, notPinned
+    /// Not signed: the app cannot show all of it, or it grants from something without a signed name (the word to show).
+    case unshown(String)
+  }
 
   private let service: String
   private let demo: Bool
@@ -24,6 +27,14 @@ public final class ApproverDevice: @unchecked Sendable {
   private var demoKey: SoftwareSigner?
   private var demoAudit: Data?
   private var demoCtr: Int64 = 0
+  private var demoAgree: P256.KeyAgreement.PrivateKey?
+  /// The demo's confirmation before its software key signs (none by default): the demo app's `--circles-prompt` asks
+  /// for Touch ID or Face ID here, and the tests cancel it. A real device's key asks in the Secure Enclave.
+  public var demoPrompt: (@Sendable (String) async throws -> Void)? {
+    get { lock.withLock { prompt } }
+    set { lock.withLock { prompt = newValue } }
+  }
+  private var prompt: (@Sendable (String) async throws -> Void)?
 
   /// The demo's device key: the same scalar the demo server put in its genesis (DemoCircles).
   /// This device's own name (the Mac's computer name, the iPhone's), for its row before a signed name exists.
@@ -38,11 +49,12 @@ public final class ApproverDevice: @unchecked Sendable {
   public static let demoScalar = "2b4f0e9a7c3d51e8f6a2b9c4d7e0f13a5c8b2e6d9f1a4c7e0b3d6f9a2c5e8b1d"
   public static let demoAuditSeed = Data(repeating: 0x5A, count: 32)
 
-  public init(service: String, demo: Bool) {
+  /// [scalar]: a demo device's key, the demo owner's unless a test gives another.
+  public init(service: String, demo: Bool, scalar: String = demoScalar) {
     self.service = service
     self.demo = demo
     if demo {
-      demoKey = try? SoftwareSigner(scalarHex: Self.demoScalar)
+      demoKey = try? SoftwareSigner(scalarHex: scalar)
       demoAudit = Self.demoAuditSeed
     }
   }
@@ -82,7 +94,7 @@ public final class ApproverDevice: @unchecked Sendable {
   public func signer(reason: String) throws -> ApproverSigner {
     if demo {
       guard let k = lock.withLock({ demoKey }) else { throw Failure.notMade }
-      return k
+      return lock.withLock { prompt }.map { PromptedSigner(key: k, reason: reason, prompt: $0) } ?? k
     }
     guard let blob = read("approver-v1"), let p = pub else { throw Failure.notMade }
     return EnclaveSigner(blob: blob, pub: p, reason: reason)
@@ -123,7 +135,7 @@ public final class ApproverDevice: @unchecked Sendable {
   /// This device's key-agreement public key (X9.63, base64url): what another device seals the audit key to when it
   /// adds this one (`approver.add`'s `audit_wrap`).
   public func agreementPub() throws -> String {
-    if demo { return Bytes.b64u(P256.KeyAgreement.PrivateKey().publicKey.x963Representation) }
+    if demo { return Bytes.b64u(demoAgreement().publicKey.x963Representation) }
     return Bytes.b64u(try agreementKey().publicKey.x963Representation)
   }
 
@@ -131,10 +143,10 @@ public final class ApproverDevice: @unchecked Sendable {
   public func takeAuditWrap(_ wrap: String) throws {
     let raw = try Bytes.unb64u(wrap)
     guard raw.count > 65 else { throw ProtoError("a bad audit wrap") }
-    if demo { return }
-    let ka = try agreementKey()
-    var r = try HPKE.Recipient(privateKey: ka, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("suslik-audit-wrap-v1".utf8),
-                               encapsulatedKey: raw.prefix(65))
+    let info = Data("suslik-audit-wrap-v1".utf8)
+    var r = demo
+      ? try HPKE.Recipient(privateKey: demoAgreement(), ciphersuite: .P256_SHA256_AES_GCM_256, info: info, encapsulatedKey: raw.prefix(65))
+      : try HPKE.Recipient(privateKey: try agreementKey(), ciphersuite: .P256_SHA256_AES_GCM_256, info: info, encapsulatedKey: raw.prefix(65))
     let v = try DCBOR.decode(try r.open(raw.dropFirst(65)))
     guard let newest = v["audit_seeds"]?.array?.last?.string else { throw ProtoError("a bad audit wrap") }
     try keepAudit(seed: try Bytes.unhex(newest))
@@ -147,6 +159,14 @@ public final class ApproverDevice: @unchecked Sendable {
     var sender = try HPKE.Sender(recipientKey: pub, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("suslik-audit-wrap-v1".utf8))
     let ct = try sender.seal(try DCBOR.encode(["audit_seeds": .array(seeds.map { .text(Bytes.hex($0)) })]))
     return Bytes.b64u(sender.encapsulatedKey + ct)
+  }
+
+  private func demoAgreement() -> P256.KeyAgreement.PrivateKey {
+    lock.withLock {
+      let k = demoAgree ?? P256.KeyAgreement.PrivateKey()
+      demoAgree = k
+      return k
+    }
   }
 
   private func agreementKey() throws -> SecureEnclave.P256.KeyAgreement.PrivateKey {
@@ -162,7 +182,7 @@ public final class ApproverDevice: @unchecked Sendable {
 
   /// Everything of circles on this device goes (signing out, "Remove this device").
   public func forget() {
-    lock.withLock { demoKey = nil; demoAudit = nil; demoCtr = 0 }
+    lock.withLock { demoKey = nil; demoAudit = nil; demoCtr = 0; demoAgree = nil; demoPin = nil }
     for a in ["approver-v1", "agree-v1", "audit-v1", "ctr-v1", "pins-v1"] {
       SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: a] as CFDictionary)
     }
@@ -171,7 +191,8 @@ public final class ApproverDevice: @unchecked Sendable {
   // MARK: the pins: the genesis this device enrolled with
 
   /// The genesis fingerprint this device pinned at enrolment (or took from the device that added it): every chain is
-  /// replayed from it, whatever a server says later.
+  /// replayed from it, whatever a server says later. nil when there is none, or the keychain could not be read: then
+  /// nothing is shown as verified and nothing is signed (CirclesModel).
   public var pinnedFingerprint: String? {
     get { demo ? lock.withLock { demoPin } : read("pins-v1").flatMap { String(data: $0, encoding: .utf8) } }
     set {
@@ -182,6 +203,20 @@ public final class ApproverDevice: @unchecked Sendable {
     }
   }
   private var demoPin: String?
+
+  /// Whether this is the demo's own device, the one its genesis names: the only device the demo pins for (a second
+  /// demo device is added as a real one is).
+  var isDemoOwner: Bool { demo && lock.withLock { demoKey?.scalarHex == Self.demoScalar } }
+
+  /// Touch ID, Face ID or the passcode, once; `Failure.cancelled` when he cancels it.
+  public static func confirm(_ reason: String, _ ctx: LAContext = LAContext()) async throws {
+    guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { throw Failure.noPrompt }
+    do {
+      try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+    } catch let e as LAError where e.code == .userCancel || e.code == .appCancel || e.code == .systemCancel {
+      throw Failure.cancelled
+    }
+  }
 
   // MARK: the keychain
 
@@ -219,15 +254,34 @@ final class EnclaveSigner: ApproverSigner, @unchecked Sendable {
 
   func sign(_ message: Data) async throws -> String {
     if !lock.withLock({ evaluated }) {
-      guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { throw ApproverDevice.Failure.noPrompt }
-      do {
-        try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
-      } catch let e as LAError where e.code == .userCancel || e.code == .appCancel || e.code == .systemCancel {
-        throw ApproverDevice.Failure.cancelled
-      }
+      try await ApproverDevice.confirm(reason, ctx)
       lock.withLock { evaluated = true }
     }
     let k = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob, authenticationContext: ctx)
     return Bytes.b64u(try k.signature(for: message).rawRepresentation)
+  }
+}
+
+/// The demo's software key behind a confirmation, as the Secure Enclave key is: asked once per Save.
+final class PromptedSigner: ApproverSigner, @unchecked Sendable {
+  let key: SoftwareSigner
+  let reason: String
+  let prompt: @Sendable (String) async throws -> Void
+  private var confirmed = false
+  private let lock = NSLock()
+  var pub: String { key.pub }
+
+  init(key: SoftwareSigner, reason: String, prompt: @escaping @Sendable (String) async throws -> Void) {
+    self.key = key
+    self.reason = reason
+    self.prompt = prompt
+  }
+
+  func sign(_ message: Data) async throws -> String {
+    if !lock.withLock({ confirmed }) {
+      try await prompt(reason)
+      lock.withLock { confirmed = true }
+    }
+    return try await key.sign(message)
   }
 }
