@@ -76,7 +76,20 @@ public struct RecordingShelf: Sendable {
     return folder(m.id).appendingPathComponent(f)
   }
 
-  /// Not a call (the microphone went before `CallDetector.confirmAfter`): its folder goes at once.
+  /// A provisional recording that proves to be a call after a long silence keeps its last `seconds` (CallDetector.leadIn):
+  /// the parts before them go, and it starts that much later.
+  public func keepLast(_ seconds: Double, of m: CallRecordingMeta, partSeconds: Double) -> CallRecordingMeta {
+    let parts = CallSegments.parts(in: folder(m.id))
+    // The last part is still being written: one more than the seconds need.
+    let extra = parts.count - Int((seconds / partSeconds).rounded(.up)) - 1
+    guard m.state == .provisional, extra > 0 else { return m }
+    for p in parts.prefix(extra) { try? FileManager.default.removeItem(at: p) }
+    var m = m
+    m.start = m.start.addingTimeInterval(Double(extra) * partSeconds)
+    return m
+  }
+
+  /// Not a call (CallDetector.Event.discard): its folder goes at once.
   public func discard(_ m: CallRecordingMeta) {
     guard m.state == .provisional else { return }
     try? FileManager.default.removeItem(at: folder(m.id))

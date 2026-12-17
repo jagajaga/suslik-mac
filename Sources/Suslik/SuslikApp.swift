@@ -256,7 +256,8 @@ final class AppModel {
           AccountFiles(root: AppModel.supportDir, session: old.session).remove(); notifier.signedOut()
           LocalTools.shared.signedOut(old.session)
           // feature: meetings.call_record
-          CallRecording.shared.signedOut()
+          // Another account stops the call being recorded; the same one, paired again, goes on.
+          CallRecording.shared.paired(old.session, with: s)
         }
         demo = false; AppRun.demo = LaunchOptions.current.demo
       }

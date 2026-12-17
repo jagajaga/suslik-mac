@@ -72,6 +72,35 @@ public enum CallApps {
     public static let everything = Pick(ids: [], name: nil)
   }
 
+  /// The bundle id an audio process counts as. WebKit plays and records for whoever shows the page: Safari, but also any
+  /// app with a web view (a call app built on one, a mail window). Such a helper is its host app's, when the system says
+  /// which that is, never "Safari" by itself.
+  public static func owner(_ bundleID: String, host: String?) -> String {
+    guard isWebKitHelper(bundleID), let host, !host.isEmpty else { return bundleID }
+    return host
+  }
+
+  public static func isWebKitHelper(_ bundleID: String) -> Bool { bundleID.lowercased().hasPrefix("com.apple.webkit.") }
+
+  /// The processes of one app (by its name here) to tap while it is not yet known whether it is in a call: its own
+  /// sound only, so nothing else that plays (a song, another tab's video in another browser) counts as the others.
+  /// Nil: the app has no process to tap. Those playing, else all of them.
+  public static func pick(_ processes: [Process], of app: String) -> Pick? {
+    let own = processes.filter { name($0.bundleID) == app }
+    let playing = own.filter(\.playing)
+    let ids = (playing.isEmpty ? own : playing).map(\.id).sorted()
+    return ids.isEmpty ? nil : Pick(ids: ids, name: app)
+  }
+
+  /// What to tap next of that app, or nil to keep the running tap: a process of it that started playing is added, a
+  /// stalled tap is made again; never the whole output.
+  public static func next(current: Pick, processes: [Process], of app: String, hearing: Hearing) -> Pick? {
+    guard let desired = pick(processes, of: app) else { return nil }
+    let news = processes.contains { $0.playing && desired.ids.contains($0.id) && !current.ids.contains($0.id) }
+    guard hearing.stalled || news else { return nil }
+    return merge(desired, keeping: current, processes)
+  }
+
   public static func name(_ bundleID: String) -> String? {
     let b = bundleID.lowercased()
     return (dedicated + browsers).first { b.hasPrefix($0.prefix.lowercased()) }?.name
