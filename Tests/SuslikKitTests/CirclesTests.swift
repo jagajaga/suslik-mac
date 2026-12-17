@@ -35,6 +35,9 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   /// A gateway that takes writes and never answers them, until [on] is false.
   func hang(_ on: Bool = true) { hung.withLock { $0 = on } }
   private let hung = Mutex(false)
+  /// The answer to [path] waits until another, or none, is held.
+  func hold(_ path: String?) { held.withLock { $0 = path } }
+  private let held = Mutex<String?>(nil)
   /// A gateway that says "done" to a write and passes nothing on.
   func swallow(_ on: Bool = true) { swallows.withLock { $0 = on } }
   private let swallows = Mutex(false)
@@ -56,6 +59,7 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
     if method != "GET", let e = upcoming.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { throw e }
     if method != "GET", let e = refusal.withLock({ $0 }) { throw e }
     while method != "GET", hung.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    while held.withLock({ $0 }) == path { try await Task.sleep(for: .milliseconds(10)) }
     if method != "GET", swallows.withLock({ $0 }) { return Data(#"{"applied":{}}"#.utf8) }
     let d = try await demo.sectionsData(method, path, query: query, body: body)
     return path == "api/v1/asks" ? tamper?(d) ?? d : d

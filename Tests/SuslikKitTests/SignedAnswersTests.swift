@@ -12,12 +12,15 @@ import Testing
   final class Answers: Sendable {
     private let of = Mutex<[String: Value]>([:])
     private let demo = Mutex<DemoCircles?>(nil)
+    private let redrafted = Mutex<Set<String>>([])
+    /// The server drafts [ask] again: a card with another hash.
+    func redraft(_ ask: String) { redrafted.withLock { _ = $0.insert(ask) } }
     func sign(as d: DemoCircles) { demo.withLock { $0 = d } }
     private func more(_ c: Value) -> Value {
       guard let demo = demo.withLock({ $0 }), let o = c["card"]?["obj"], var parts = o["parts"]?.array, !parts.isEmpty else { return c }
       let i = parts.firstIndex { $0["status"]?.string != "draft" } ?? 0
       parts[i] = parts[i].setting("intent", "meeting_request").setting("slot", ["start": "2027-01-12T18:00", "minutes": 60])
-      let o2 = o.setting("parts", .array(parts)).setting("risk", [["code": "first_ask", "dates": [], "blocking": false]])
+      let o2 = o.setting("parts", .array(parts)).setting("risk", redrafted.withLock { $0.contains(o["ask"]?.string ?? "") } ? [] : [["code": "first_ask", "dates": [], "blocking": false]])
       return c.setting("card", demo.signed("desk-core", "card", o2)).setting("card_sha256", .text((try? Bytes.dhash(o2)) ?? ""))
     }
     func set(_ ask: String, _ d: Value) { of.withLock { $0[ask] = d } }
@@ -178,6 +181,54 @@ import Testing
     #expect(m.face(try card(m, c.ask)).text == "Not this week.")
   }
 
+  /// Signed here, never taken and not waiting any more: the answer the server has is another one.
+  // feature: asks.decide
+  @Test func aTextTheServerNeverTookIsNotItsAnswer() async throws {
+    let m = await start(), c = try some(m), no = try #require(m.proposal(c, .refusal))
+    _ = await m.keeping([(c, .proposal(no))]) { .queued }
+    let kept = try #require(m.signedAnswers[c.ask])
+    #expect(!kept.taken && !m.decidedHere.contains(c.ask))
+    answers.set(c.ask, "queued", at: nil)
+    await m.loadAsks()
+    #expect(m.face(try card(m, c.ask)) == AnswerFace(elsewhere: true))
+  }
+
+  /// The server drafted the ask again since: with no time to know it by, the answer it has now may be to the new card.
+  // feature: asks.decide
+  @Test func anAnswerToAnotherCardIsNotThisOne() async throws {
+    let m = await start(), c = try some(m), no = try #require(m.proposal(c, .refusal))
+    #expect(await m.send(no, of: c))
+    answers.set(c.ask, "queued", at: nil)
+    await m.loadAsks()
+    #expect(m.face(try card(m, c.ask)).text == no.text)
+    answers.redraft(c.ask)
+    await m.loadAsks()
+    let now = try card(m, c.ask)
+    #expect(now.verified && now.cardSHA256 != c.cardSHA256)
+    #expect(m.face(now) == AnswerFace(elsewhere: true))
+  }
+
+  /// Undone and answered again on another device, and the cards come before the chains that say so: the other answer's
+  /// time is never taken for this one's.
+  // feature: asks.undo
+  @Test func aTimeThatComesBeforeTheUndoIsNotThisAnswers() async throws {
+    let m = await start(), c = try some(m)
+    #expect(await m.send(try #require(m.proposal(c, .refusal)), of: c))
+    #expect(m.signedAnswers[c.ask]?.taken == true)
+    let other = await start(files: false)
+    await other.undo(try card(other, c.ask))
+    answers.set(c.ask, "queued", at: 2_000)
+    server.hold("api/v1/logs")
+    let load = Task { await m.loadAsks() }
+    await until("the cards have come, the chains not") { m.cards.contains { $0.ask == c.ask && $0.decided?["slot_at"]?.int == 2_000 } }
+    server.hold(nil)
+    await load.value
+    for _ in 0..<2 {
+      #expect(m.face(try card(m, c.ask)) == AnswerFace(elsewhere: true))
+      await m.loadAsks()
+    }
+  }
+
   /// Undone, then answered on another device: this one's text is not the answer any more. The other answer's time is not
   /// taken for this one's either.
   // feature: asks.undo
@@ -237,6 +288,20 @@ import Testing
     #expect(await m.send(no, of: c))
     m.signedTaken([c.ask], [["ask": .text(c.ask), "state": "refused", "line": "No."]])
     #expect(m.signedAnswers[c.ask] == nil)
+  }
+
+  /// Signed offline and refused once it got there: the card is a draft again, and the text is gone.
+  // feature: asks.decide
+  @Test func anAnswerRefusedLaterIsNotKept() async throws {
+    let m = await start(), c = try some(m), no = try #require(m.proposal(c, .refusal))
+    server.down()
+    #expect(await m.send(no, of: c))
+    #expect(m.decidedHere.contains(c.ask) && m.signedAnswers[c.ask] != nil)
+    server.refuseWrites(GatewayError(status: 422, message: "No.", body: Data(#"{"error":"No.","code":"x"}"#.utf8)))
+    server.down(false)
+    await m.queue.flush(server)
+    #expect(!m.decidedHere.contains(c.ask) && m.signedAnswers.isEmpty)
+    #expect(m.face(try card(m, c.ask)).text == c.body)
   }
 
   /// Refused at heads a restore moved past, it is signed again and sent once: it is this device's answer still.
