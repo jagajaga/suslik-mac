@@ -592,12 +592,14 @@ enum AppWrites {
     "parse.substitute": "Adjust is hidden until the server returns the new text to show first", "slot.accept": "Adjust is hidden until the server returns the new text to show first",
     "asker.peer": peers, "root.pin": peers, "peer.invite": peers, "peer.accept": peers, "peer.remove": peers, "peer.verify": peers, "peer.rejoin": peers, "peer.add": peers,
     "peer.ask": peers, "peer.revocation": peers,
+    "asks.decide": "desk-core passes no receipt on, so the app calls no card ready and Send N ready is not on screen",
     "direct:asker.nonce": "desk-core hands the nonce to the asker page; the app sends it to the server only",
   ]
 
   func file(commit: String) -> Value {
     ["v": 1, "app": "apple", "commit": .text(commit), "host": .text(DemoCircles.host), "secret": .text(Bytes.hex(server.secret)),
-     "components": .object(server.components.mapValues { .text(Bytes.hex($0.rawRepresentation)) }),
+     // the switches for automatic answers are on screen, and off on a server that has none yet
+     "auto_answers": true, "components": .object(server.components.mapValues { .text(Bytes.hex($0.rawRepresentation)) }),
      "not_offered": .object(Self.notOffered.mapValues { .text($0) }), "steps": .array(server.steps)]
   }
 }

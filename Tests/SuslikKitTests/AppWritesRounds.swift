@@ -152,28 +152,39 @@ extension AppWritesRecorder {
       try asksFree("H", 17, more: true)
       try asksFree("I", 19, by: "borisAsks", on: "Boris's phone")
     case 13:
-      let ready = m.readyCards
-      guard ready.count == 2 else { throw ProtoError("\(ready.count) ready, not 2: \(m.cards.map { "\($0.ask.suffix(1)) \($0.readyCode) \($0.check)" })") }
-      await step("Send 2 ready answers at once", "Asks > Send 2 ready", by: "sendReady") { _ = await m.sendReady(ready) }
-      let c = try card(m, "H")
-      let some = try #require(m.proposal(c, .partial), "no partial answer on the card")
-      await step("Send the parts he can answer", "Asks > a card > Send the parts I can answer", by: "send") { _ = await m.send(some, of: c) }
+      let friends = id("friends")
+      var p = try #require(m.ledger.policy(friends))
+      p.tripLeadDays += 1
+      await step("Say trips a day earlier, with questions waiting", "Settings > Circles > Friends", by: "saveCircle") {
+        await m.saveCircle(friends, name: nil, urgent: nil, policy: p, members: nil)
+      }
+    case 14:
       let deny = try card(m, "I")
       await step("Deny", "Asks > a card > Deny", by: "deny") { await m.deny([deny.ask]) }
       let free: Value = ["intent": "availability", "range": ["from": "2028-02-21", "to": "2028-02-21"], "slot": .null, "topic": .null]
       await step("See what a person would get", "Settings > Circles > Anna Example > What would they get?", by: "preview", more: ["parse": [free]]) {
         _ = await m.preview(id("anna"), text: "Is Alex free on 21 February?", lang: "en", tz: "UTC")
       }
+      // three within two hours, while the day signer's flag statements hold: two to send and one in part
+      try asksFree("N", 21)
+      try asksFree("O", 23, after: 1_500_000)
+      try asksFree("P", 25, more: true, after: 1_500_000)
       // four ranges within the hour put him on hold
-      for (i, l) in ["J", "K", "L", "M"].enumerated() { try asksFree(l, 22 + i, by: "borisAsks", on: "Boris's phone", after: i == 0 ? 86_700_000 : 600_000) }
-    case 14:
+      for (i, l) in ["J", "K", "L", "M"].enumerated() { try asksFree(l, 22 + i, by: "borisAsks", on: "Boris's phone", after: 600_000) }
+    case 15:
+      // desk-core passes no receipt on (core_routes: "receipt": None), so no card is ever ready here and "Send N ready" is
+      // not on screen: each goes by itself. Once it does, this round has the batch to record as well.
+      guard m.readyCards.isEmpty else { throw ProtoError("a card is ready now: record Send N ready, and take asks.decide out of notOffered") }
+      try await sends(m, "N", "Send one of two waiting answers")
+      try await sends(m, "O", "Send the other one")
+      let part = try card(m, "P")
+      let some = try #require(m.proposal(part, .partial), "no partial answer on the card")
+      await step("Send the parts he can answer", "Asks > a card > Send the parts I can answer", by: "send") { _ = await m.send(some, of: part) }
       let c = try #require(m.cards.first { $0.person == id("boris") && $0.readyCode == "hold" }, "nobody is on hold: \(m.cards.map(\.readyCode))")
       await step("Release the hold", "Asks > a held card > Release", by: "releaseHold") { await m.releaseHold(c) }
       await step("Another app suspends a person's device", "none in this app", by: "elsewhere", copied: "the app only lifts a suspension") {
         await elsewhere(m, "askers", "asker.suspend", id("borisAsks"), ["asker": .text(id("borisAsks")), "on": true])
       }
-    case 15:
-      let c = try #require(m.cards.first { $0.readyCode == "suspended" }, "nobody is suspended: \(m.cards.map(\.readyCode))")
       await step("Lift the suspension", "Asks > a suspended card > Lift suspension", by: "liftSuspension") { await m.liftSuspension(c) }
     default: throw ProtoError("no round \(n)")
     }
