@@ -106,7 +106,14 @@ public struct OrganiserReview: View {
   static func heading(_ items: [OrganiserItem], kept: Set<Int64>, folders: Bool = false) -> String {
     let n = archiving(items, kept: kept)
     if n == 0 && (folders || items.isEmpty) { return String(localized: "Tidy your folders?") }
-    return folders ? String(localized: "Archive \(n) chats and tidy folders?") : title(archiving: n)
+    guard folders else { return title(archiving: n) }
+    // The iPhone's bar shares its width with two buttons: the count is in the sheet's first line (an iPhone SE cut
+    // "Archive 3 chats and tidy folde…").
+    #if os(iOS)
+    return String(localized: "Tidy chats and folders?")
+    #else
+    return String(localized: "Archive \(n) chats and tidy folders?")
+    #endif
   }
   /// "Archive 4"; "Archive 4 and Tidy" with the folders, "Tidy Folders" with only them. On the iPhone the buttons share
   /// the bar with the title, which says it all: "Do Both" (the longer words pushed the title off an iPhone SE).
