@@ -166,6 +166,8 @@ struct RecorderBannerView: View {
         .fixedSize()
         Text(verbatim: app).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
       }
+      // The room up to Stop is the name's before the spacer's.
+      .layoutPriority(1)
     case .offered(let app):
       Text("Call in \(app)").font(.headline).lineLimit(1).truncationMode(.tail)
     case .saving:
