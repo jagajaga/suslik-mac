@@ -100,7 +100,7 @@ import Testing
     var two = CallDetector()
     _ = two.update(Self.zoom(mic: true, playing: true), now: at(0))
     _ = two.update(Self.zoom(mic: false, playing: true), evidence: Self.heard(0.5), now: at(20))
-    _ = two.update(Self.zoom(mic: true, playing: true), evidence: Self.heard(4.5), now: at(24))
+    #expect(two.update(Self.zoom(mic: true, playing: true), evidence: Self.heard(4.5), now: at(24)).isEmpty, "4 s were between his holds")
     #expect(two.tick(evidence: Self.heard(5), now: at(30)).isEmpty, "0.5 s and 0.5 s were in his holds")
     var deaf = CallDetector()
     _ = deaf.update(Self.zoom(mic: true, playing: true), now: at(0))
