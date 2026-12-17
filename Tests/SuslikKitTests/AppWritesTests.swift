@@ -371,6 +371,9 @@ enum AppWrites {
     await step("First set-up: this device makes the keys", "Settings > Circles > Set up", by: "send") { _ = await flow.typedBack(recovery) }
     await flow.follow()
     keep["recovery"] = .text(recovery)
+    // known: a new recovery code swaps this device's audit key at once, though it counts a day later and can be cancelled
+    // (the next change, which keeps every audit key, ends that); the rounds go on with the one that is in force
+    keep["audit"] = .text(Bytes.hex(m.device.auditSeed() ?? Data()))
 
     // Memory > Contours
     let c = ContoursModel(backend: server)
@@ -538,7 +541,6 @@ enum AppWrites {
     server.world("calendar", ["id": "mine@calendar.example", "name": "Mine", "busy": ["2028-02-02", "2028-02-11"], "until": "2028-06-01"])
     server.tick()
 
-    keep["audit"] = .text(Bytes.hex(m.device.auditSeed() ?? Data()))
     keep["pin"] = m.device.pinnedFingerprint.map(Value.text) ?? .null
     keep["ids"] = ["anna": .text(anna), "boris": .text(boris), "friends": .text(friends), "annaAsks": .text(annaAsks), "borisAsks": .text(borisAsks)]
   }
