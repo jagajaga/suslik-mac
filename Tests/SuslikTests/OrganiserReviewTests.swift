@@ -68,7 +68,7 @@ import Testing
     #expect(OrganiserReview.action(archiving: 2, folders: true) == "Archive 2 and Tidy")
     #expect(OrganiserReview.action(archiving: 0, folders: true) == "Tidy Folders")
     #expect(OrganiserReview.action(archiving: 2, folders: false) == "Archive 2")
-    #expect(TidyNowUndoNotice.words(TidyNowUndo(id: 1, count: 1)) == "Archived 1 chat")
+    #expect(TidyNowUndoNotice.words(TidyNowUndo(id: 1, count: 2)) == "Archived 2 chats")
     #expect(TidyNowUndoNotice.words(TidyNowUndo(id: 1, count: 5, folders: true)) == "Archived 5 chats, tidied folders")
     #expect(TidyNowUndoNotice.words(TidyNowUndo(id: 1, count: 0, folders: true)) == "Tidied your folders")
   }
