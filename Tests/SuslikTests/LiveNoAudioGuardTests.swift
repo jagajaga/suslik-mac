@@ -54,10 +54,11 @@ import Testing
     for t in ["Data", "URL", "Any"] { #expect(!entry.contains(": \(t)"), "Entry carries \(t)") }
   }
 
-  /// Only the voice messages (recorder, Ogg Opus codec for playing them) and the demo's made-up voice notes make sound
-  /// files in the whole app.
+  /// Only the voice messages (recorder, Ogg Opus codec for playing them), the demo's made-up voice notes and the call
+  /// recorder's parts (RecorderSegments.swift, held to its own folder and the meeting upload by RecorderGuardTests) make
+  /// sound files in the whole app.
   @Test func noNewSoundFileWriters() throws {
-    let allowed: Set<String> = ["Voice.swift", "OggOpus.swift", "DemoAnswers.swift"]
+    let allowed: Set<String> = ["Voice.swift", "OggOpus.swift", "DemoAnswers.swift", "RecorderSegments.swift"]
     var hits: [String] = []
     for f in Self.files("Sources") where !allowed.contains(f.lastPathComponent) {
       for (n, l) in try Self.code(f) where ["AVAudioRecorder(", "AVAudioFile(forWriting", "ExtAudioFileCreate", "AudioFileCreate", "AVAssetWriter("].contains(where: { l.contains($0) }) {

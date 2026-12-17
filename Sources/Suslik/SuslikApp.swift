@@ -183,6 +183,10 @@ final class AppModel {
       let transport = GatewayLiveTransport(server: s.server, token: s.token)
       Task { await LiveRecovery.shared.run(transport: transport, mayStartSession: LiveController.noCallLive) }
     }
+    // feature: meetings.call_record
+    // Calls are recorded from now on; what an earlier run left (a call cut off by a crash, an upload not done) is
+    // finished and sent to this account's server.
+    if persistOutbox { CallRecording.shared.attach() }
     // feature: local_mcp.relay
     LocalTools.shared.attach(store)
     // The demo reports nothing (its answers are made up, and the report's gate is kept on disk).

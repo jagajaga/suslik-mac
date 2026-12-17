@@ -16,6 +16,7 @@ public enum CallApps {
     ("com.tdesktop.Telegram", "Telegram"),
     ("com.apple.FaceTime", "FaceTime"),
     ("com.apple.avconferenced", "FaceTime"),  // FaceTime's calls play from this daemon
+    ("com.apple.telephonyutilities.callservicesd", "FaceTime"),  // an iPhone's call taken on the Mac
     ("com.tinyspeck.slackmacgap", "Slack"),
     ("com.hnc.Discord", "Discord"),
     ("net.whatsapp.WhatsApp", "WhatsApp"),
@@ -55,7 +56,11 @@ public enum CallApps {
     public var playing: Bool
     /// The Unix process (0 when not known).
     public var pid: Int32
-    public init(id: UInt32, bundleID: String, playing: Bool, pid: Int32 = 0) { self.id = id; self.bundleID = bundleID; self.playing = playing; self.pid = pid }
+    /// It holds the microphone now (Core Audio's IsRunningInput): the call recorder's sign of a call.
+    public var recording: Bool
+    public init(id: UInt32, bundleID: String, playing: Bool, pid: Int32 = 0, recording: Bool = false) {
+      self.id = id; self.bundleID = bundleID; self.playing = playing; self.pid = pid; self.recording = recording
+    }
   }
 
   public struct Pick: Sendable, Equatable {

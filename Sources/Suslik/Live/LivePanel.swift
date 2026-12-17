@@ -41,8 +41,10 @@ final class LivePanel {
   private(set) var window: LivePanelWindow?
   static let size = FloatingCard.window(CGSize(width: LivePanelView.width, height: LivePanelView.listeningHeight))
 
-  /// The panel's top edge: it keeps its place when its height follows what it shows (short before and after a call).
+  /// The panel's top and right edges: it keeps its place when its size follows what it shows (short before and after
+  /// a call, the pill when minimised).
   private var top: CGFloat?
+  private var right: CGFloat?
 
   func show(focusAsk: Bool = false) {
     if window == nil {
@@ -53,16 +55,18 @@ final class LivePanel {
       // The card 12 points from the screen's top right corner (its window reaches past it by the shadow's space).
       if let screen = NSScreen.main?.visibleFrame {
         top = screen.maxY - 12 + FloatingCard.space.top
-        w.setFrameOrigin(CGPoint(x: screen.maxX - 12 + FloatingCard.space.trailing - w.frame.width, y: top! - w.frame.height))
+        right = screen.maxX - 12 + FloatingCard.space.trailing
+        w.setFrameOrigin(CGPoint(x: right! - w.frame.width, y: top! - w.frame.height))
       }
       NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { _ in
         MainActor.assumeIsolated {
           guard let w = self.window, let top = self.top else { return }
-          if abs(w.frame.maxY - top) > 0.5 { w.setFrameOrigin(CGPoint(x: w.frame.minX, y: top - w.frame.height)) }
+          let x = self.right.map { $0 - w.frame.width } ?? w.frame.minX
+          if abs(w.frame.maxY - top) > 0.5 || abs(w.frame.minX - x) > 0.5 { w.setFrameOrigin(CGPoint(x: x, y: top - w.frame.height)) }
         }
       }
       NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: w, queue: .main) { _ in
-        MainActor.assumeIsolated { self.top = self.window?.frame.maxY }
+        MainActor.assumeIsolated { self.top = self.window?.frame.maxY; self.right = self.window?.frame.maxX }
       }
       window = w
     }
@@ -108,6 +112,14 @@ struct LivePanelView: View {
   static let listeningHeight: CGFloat = 580
 
   var body: some View {
+    if live.minimised && live.listening {
+      LivePill(live: live, recording: CallRecording.shared.recording)
+    } else {
+      panel
+    }
+  }
+
+  private var panel: some View {
     VStack(alignment: .leading, spacing: 0) {
       header
       Divider().opacity(0.5)
@@ -143,6 +155,16 @@ struct LivePanelView: View {
           }
         }
         Spacer(minLength: 8)
+        if live.listening {
+          // Folds the panel to its pill; the call goes on.
+          Button { live.minimised = true } label: {
+            Image(systemName: "minus").font(.caption.weight(.semibold)).foregroundStyle(Self.headerIcon)
+              .frame(width: 20, height: 20).contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .help("Minimise (it keeps listening)")
+          .accessibilityIdentifier("live.minimise")
+        }
         // feature: live.session
         Menu {
           Button("Send Live Diagnostics") { live.sendDiagnostics() }
@@ -197,10 +219,12 @@ struct LivePanelView: View {
   /// The ⋯ and × symbols: the same secondary label colour in both looks.
   static let headerIcon = Color(nsColor: .secondaryLabelColor)
 
-  /// "Hearing Zoom · Northwind pilot": what it hears and the calendar event.
+  /// "Hearing Zoom · Recording · Northwind pilot": what it hears, whether the call recorder records the call too, and
+  /// the calendar event.
   private var callLine: String {
-    if live.room { return [String(localized: "Listening to the room"), live.event?.title].compactMap { $0 }.joined(separator: " · ") }
-    return [live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"), live.event?.title].compactMap { $0 }.joined(separator: " · ")
+    let rec = CallRecording.shared.recording ? String(localized: "Recording") : nil
+    if live.room { return [String(localized: "Listening to the room"), rec, live.event?.title].compactMap { $0 }.joined(separator: " · ") }
+    return [live.source.map { String(localized: "Hearing \($0)") } ?? String(localized: "Hearing all sound on this Mac"), rec, live.event?.title].compactMap { $0 }.joined(separator: " · ")
   }
 
   private var title: String {
@@ -379,6 +403,37 @@ struct LivePanelView: View {
   }
 }
 
+/// The panel minimised: the dot, "Listening", the call's time and whether the call is recorded too. A click brings the
+/// panel back.
+struct LivePill: View {
+  @Bindable var live: LiveController
+  let recording: Bool
+
+  var body: some View {
+    Button { live.minimised = false } label: {
+      HStack(spacing: 8) {
+        StatusDot(phase: live.phase, size: 16)
+        Text("Listening").font(.callout.weight(.semibold)).lineLimit(1)
+        if let start = live.startedAt {
+          TimelineView(.periodic(from: start, by: 1)) { ctx in
+            Text(LiveController.clock(ctx.date.timeIntervalSince(start))).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+          }
+        }
+        if recording {
+          Text("· Recording").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+      .fixedSize()
+      .padding(.horizontal, 14).padding(.vertical, 9)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help("Show the live assistant")
+    .accessibilityIdentifier("live.pill")
+    .floatingCard()
+  }
+}
+
 /// After ⋯ ▸ Send Live Diagnostics: a small confirmation of its own (a tinted capsule with its symbol), so it does not
 /// read as the call's status line.
 private struct DiagnosticsConfirmation: View {
@@ -454,8 +509,9 @@ private struct LevelBar: View {
 }
 
 /// Stop: red whether or not the panel is the key window (a prominent button greys out in an inactive panel, and this
-/// one is inactive whenever he is in the call app).
-private struct StopButton: View {
+/// one is inactive whenever he is in the call app). The live panel's and the call recorder's banner's.
+struct StopButton: View {
+  var help: LocalizedStringKey = "Stop listening. Suslik tries to make a meeting if enough was written down."
   let action: () -> Void
   @State private var hover = false
   var body: some View {
@@ -468,13 +524,20 @@ private struct StopButton: View {
     }
     .buttonStyle(.plain)
     .onHover { hover = $0 }
-    .help("Stop listening. Suslik tries to make a meeting if enough was written down.")
+    .help(help)
   }
 }
 
-private struct StatusDot: View {
-  let phase: LiveController.Phase
-  var body: some View {
+/// A state's coloured dot in its halo: the live panel's, its pill's and the call recorder's banner's.
+struct StatusDot: View {
+  let color: Color
+  let label: Text
+  /// The halo's diameter (the dot is about two fifths of it).
+  var size: CGFloat = 22
+
+  init(color: Color, label: Text, size: CGFloat = 22) { self.color = color; self.label = label; self.size = size }
+
+  init(phase: LiveController.Phase, size: CGFloat = 22) {
     let color: Color = switch phase {
     case .listening: .red
     case .preparing, .ending: .orange
@@ -482,11 +545,15 @@ private struct StatusDot: View {
     case .ended(let s, _): s == "saved" ? .green : .secondary
     default: .secondary
     }
+    self.init(color: color, label: phase == .listening ? Text("Listening") : Text("Not listening"), size: size)
+  }
+
+  var body: some View {
     ZStack {
-      Circle().fill(color.opacity(0.22)).frame(width: 22, height: 22)
-      Circle().fill(color).frame(width: 9, height: 9)
+      Circle().fill(color.opacity(0.22)).frame(width: size, height: size)
+      Circle().fill(color).frame(width: (size * 9 / 22).rounded(), height: (size * 9 / 22).rounded())
     }
-    .accessibilityLabel(phase == .listening ? Text("Listening") : Text("Not listening"))
+    .accessibilityLabel(label)
   }
 }
 

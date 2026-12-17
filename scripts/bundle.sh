@@ -113,10 +113,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Suslik</string>
-  <!-- Voice messages: the composer's microphone button. -->
-  <key>NSMicrophoneUsageDescription</key><string>Suslik records voice messages for the bot when you hold or click the microphone button, and transcribes your side of a call while the live assistant listens. Sound is never saved.</string>
-  <!-- The live assistant (Live/LiveAudio.swift): the call app's sound through a Core Audio process tap. -->
-  <key>NSAudioCaptureUsageDescription</key><string>The live assistant transcribes the call app's sound on this Mac while you ask it to listen. Only the transcript is kept, never the sound.</string>
+  <!-- Voice messages: the composer's microphone button; the call recorder (Recorder/); the live assistant. -->
+  <key>NSMicrophoneUsageDescription</key><string>Suslik records voice messages for the bot when you hold or click the microphone button, records your side of your calls for Meetings, and transcribes it while the live assistant listens.</string>
+  <!-- The call recorder (Recorder/CallSound.swift) and the live assistant (Live/LiveAudio.swift): the call app's sound
+       through a Core Audio process tap. -->
+  <key>NSAudioCaptureUsageDescription</key><string>Suslik records the call app's sound on this Mac for Meetings, and the live assistant transcribes it while you ask it to listen.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>The live assistant turns the call's speech into text on this Mac.</string>
   <!-- suslik:// links (chats, meetings, people, notes, settings…) open in the app (SuslikKit DeepLink); Suslik Exp's are
        suslik-exp:// (SuslikKit AppIdentity). -->

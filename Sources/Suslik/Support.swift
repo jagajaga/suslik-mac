@@ -216,6 +216,14 @@ enum Screenshots {
         log("captures done in \(Int(Date().timeIntervalSince(started))) s")
         NSApp.terminate(nil); return
       }
+      // `--captures recorder` (feature: meetings.call_record): the call recorder's banner in each state and the live
+      // panel's pill, on white and on black, at two widths (captureRecorder).
+      if LaunchOptions.current.captures == "recorder" {
+        w.orderOut(nil)
+        await captureRecorder(into: dir)
+        log("captures done in \(Int(Date().timeIntervalSince(started))) s")
+        NSApp.terminate(nil); return
+      }
       // `--captures live`: the live assistant's panel in its own window (captureLive).
       if LaunchOptions.current.captures == "live" {
         w.orderOut(nil)
@@ -1316,6 +1324,71 @@ enum Screenshots {
     }
   }
 
+  // feature: meetings.call_record
+  /// The banner (recording, recording without the others' sound, offered with automatic recording off, saved) at its
+  /// width and at 320, and the live panel's pill (with and without the recording), each in its window over white and
+  /// over black, as the app shows them; their edges checked as the live panel's are.
+  static func captureRecorder(into dir: String) async {
+    let dark = LaunchOptions.current.appearance == "dark"
+    NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let screen = (CaptureDisplay.screen ?? NSScreen.main)?.frame ?? NSRect(x: 0, y: 0, width: 1024, height: 768)
+    let since = Date().addingTimeInterval(-192)
+    let noOthers = PreviewSound(othersMissing: true)
+    let states: [(String, CallRecording.Phase, CallSound?)] = [
+      ("recording", .recording(app: "Zoom", since: since), nil),
+      ("recording-long-name", .recording(app: "Microsoft Teams", since: since.addingTimeInterval(-3600)), nil),
+      ("recording-mic-only", .recording(app: "Google Meet", since: since), noOthers),
+      ("offered", .offered(app: "Slack"), nil),
+      ("saved", .saved(app: "Zoom"), nil),
+    ]
+    let live = LiveCaptureSample.call()
+    for (backName, colour) in [("on-white", NSColor.white), ("on-black", NSColor.black)] {
+      var shots: [(String, AnyView, CGFloat)] = []
+      for (state, phase, sound) in states {
+        for width in [RecorderBannerView.width, 320] {
+          let rec = CallRecording(shelf: RecordingShelf(root: FileManager.default.temporaryDirectory.appendingPathComponent("recorder-captures")),
+                                  sound: { PreviewSound() }, server: { nil }, send: { _, _ in }, defaults: UserDefaults(suiteName: "recorder-captures") ?? .standard,
+                                  watcher: nil)
+          rec.preview(phase, sound: sound)
+          shots.append(("recorder-\(state)-\(Int(width))", AnyView(RecorderBannerView(rec: rec, live: LiveController(), width: width)), width))
+        }
+      }
+      for recording in [true, false] {
+        live.minimised = true
+        shots.append(("live-pill\(recording ? "-recording" : "")", AnyView(LivePill(live: live, recording: recording)), 0))
+      }
+      for (name, view, _) in shots {
+        let host = NSHostingView(rootView: view.preferredColorScheme(dark ? .dark : .light))
+        let size = host.fittingSize
+        let origin = CGPoint(x: screen.minX + 80, y: screen.maxY - 80 - size.height)
+        let back = NSWindow(contentRect: NSRect(x: origin.x - 40, y: origin.y - 40, width: size.width + 80, height: size.height + 80),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+        back.backgroundColor = colour
+        back.isOpaque = true
+        back.orderFrontRegardless()
+        let panel = RecorderBannerWindow.make(size: size)
+        panel.sharingType = .readOnly   // the app's banner is left out of every picture; this one is for the record
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        let file = "\(name)-\(dark ? "dark" : "light")-\(backName)"
+        if let picture = WindowPicture.of([panel.windowNumber, back.windowNumber]),
+           let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) {
+          try? png.write(to: URL(fileURLWithPath: "\(dir)/\(file).png"))
+          log("\(file): \(picture.width)x\(picture.height), window \(panel.frame) at \(panel.backingScaleFactor)x")
+          let scale = CGFloat(picture.width) / back.frame.width
+          Self.logEdge(file, picture, window: CGRect(x: 40 * scale, y: 40 * scale, width: size.width * scale, height: size.height * scale).integral, back: colour)
+        } else {
+          log("\(file): no window picture")
+        }
+        panel.orderOut(nil)
+        back.orderOut(nil)
+      }
+    }
+  }
+
   /// The live panel's window edge in a capture (feature: live.panel): the largest difference, in 8-bit levels, between
   /// the one-pixel ring just inside [window] (pixels of [picture]) and the [back] colour behind it. More than 2 and the
   /// window shows as a frame around the card (its shadow cut off): the log says "shadow cut", looks.yml fails on it.
@@ -1706,6 +1779,15 @@ enum TextContrast {
     let top = ratios.suffix(max(1, ratios.count / 100))
     return top.reduce(0, +) / Double(top.count)
   }
+}
+
+/// A call's sound for the recorder's pictures: nothing heard, its hints as given.
+@MainActor final class PreviewSound: CallSound {
+  let micMissing: Bool
+  let othersMissing: Bool
+  init(micMissing: Bool = false, othersMissing: Bool = false) { self.micMissing = micMissing; self.othersMissing = othersMissing }
+  func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void) {}
+  func stop() {}
 }
 
 /// A call well under way for `--captures live` (as LiveTestSupport.sample in the tests): connected, two people, four

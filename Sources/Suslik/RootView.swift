@@ -260,6 +260,9 @@ struct RootView: View {
       store.checkLive()
     }
     .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in store.checkLive() }
+    // feature: meetings.call_record
+    // A call's recording is on the server: the list shows its meeting processing.
+    .onReceive(NotificationCenter.default.publisher(for: .suslikCallRecordingUploaded)) { _ in Task { await sections.loadMeetings(force: true) } }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in store.appActive = false }
     .onReceive(NotificationCenter.default.publisher(for: .suslikForward)) { n in
       if let m = n.object as? Message { forwarding = Forwarding(messages: [m]) }

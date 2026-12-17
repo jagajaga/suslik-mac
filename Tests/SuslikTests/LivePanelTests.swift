@@ -80,7 +80,7 @@ import Testing
     ("start", "Text(\"\(start)\")\n        .font(.callout).fixedSize(horizontal: false, vertical: true)"),
     ("the warning right under the consent line", warningLine),
     ("listening and ending share that view", "case .listening, .ending: listening\n"),
-    ("Stop's tooltip", ".help(\"\(stopHelp)\")"),
+    ("Stop's tooltip", "var help: LocalizedStringKey = \"\(stopHelp)\""),
     ("Stop's action", "StopButton { live.stop() }"),
     ("Stop's label", "Label(\"Stop\", systemImage: \"stop.fill\")"),
     ("ending title", "case .ending: String(localized: \"\(ending)\")"),

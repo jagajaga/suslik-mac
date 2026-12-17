@@ -1,0 +1,98 @@
+import Foundation
+import Testing
+@testable import Suslik
+@testable import SuslikKit
+
+// feature: meetings.call_record
+/// The call recorder on a real Mac, in real time, uploading over HTTP: scripts/recorder-e2e.sh runs each phase as its
+/// own test process against a stub of the meetings service's uploads (scripts/tus_stub.py), and kills the `record`
+/// phase with SIGKILL mid-call. Synthetic sound in place of the microphone and the tap (a build Mac has neither a
+/// microphone nor anyone to allow it); the detector, the parts, the joining, the recovery and the upload are the app's.
+///
+///   SUSLIK_RECORDER_DRILL=voice|call|record|recover SUSLIK_RECORDER_DIR=DIR SUSLIK_RECORDER_SERVER=http://127.0.0.1:PORT \
+///     swift test --filter RecorderDrill
+@MainActor @Suite(.serialized) struct RecorderDrill {
+  static let env = ProcessInfo.processInfo.environment
+
+  static func log(_ s: String) {
+    print("[drill] \(s)")
+    fflush(stdout)
+  }
+
+  /// Seconds of the call so far, in real time, in steps of 0.5 s: the tone pushed and the detector told each step.
+  static func run(_ rec: CallRecording, _ sound: FakeSound, seconds: Double, mic: Bool, each: (Double) -> Void = { _ in }) async {
+    var t = 0.0
+    while t < seconds {
+      try? await Task.sleep(for: .milliseconds(500))
+      sound.push(0.5)
+      rec.update(CallRecordingTests.zoom(mic: mic))
+      rec.tick()
+      t += 0.5
+      each(t)
+    }
+  }
+
+  @Test func drill() async throws {
+    guard let phase = Self.env["SUSLIK_RECORDER_DRILL"], let dir = Self.env["SUSLIK_RECORDER_DIR"],
+          let server = Self.env["SUSLIK_RECORDER_SERVER"] else { return }
+    let shelf = RecordingShelf(root: URL(fileURLWithPath: dir))
+    let sound = FakeSound()
+    let defaults = try #require(UserDefaults(suiteName: "callrec-drill-\(UUID().uuidString)"))
+    let rec = CallRecording(shelf: shelf, sound: { sound }, server: { server }, send: { file, meta in
+      _ = try await RecordingUpload.send(file, to: GatewayClient(server: server, token: "drill"), recordedAt: meta.start)
+    }, defaults: defaults, watcher: nil)
+    rec.partSeconds = 5
+    rec.sendsBySelf = false
+    func files() -> [String] {
+      (FileManager.default.enumerator(atPath: dir)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".m4a") || $0.hasSuffix(".json") }.sorted()
+    }
+    switch phase {
+    case "voice":
+      // A voice message: the microphone held 5 s while sound plays, then let go.
+      rec.update(CallRecordingTests.zoom(mic: true))
+      await Self.run(rec, sound, seconds: 5, mic: true) { t in if t == 2.5 { Self.log("voice: while held: \(files())") } }
+      rec.update(CallRecordingTests.zoom(mic: false))
+      try await Task.sleep(for: .seconds(6))
+      rec.tick()
+      await rec.settle()
+      await rec.queue.runOnce()
+      Self.log("voice: phase \(rec.phase), files after: \(files())")
+      #expect(rec.phase == .idle)
+      #expect(files().isEmpty)
+    case "call":
+      // A 16 s call, hung up, saved and uploaded; deleted once the server has it.
+      rec.update(CallRecordingTests.zoom(mic: true))
+      await Self.run(rec, sound, seconds: 16, mic: true)
+      Self.log("call: \(rec.phase)")
+      #expect(rec.recording)
+      rec.update(CallRecordingTests.zoom(mic: false))
+      try await Task.sleep(for: .seconds(5.5))
+      rec.tick()
+      await rec.settle()
+      Self.log("call: saved: \(files())")
+      let ready = shelf.all()
+      #expect(ready.map(\.state) == [.ready])
+      if let m = ready.first, let f = shelf.file(m) { Self.log("call: joined \(f.lastPathComponent), \(CallSegments.duration(f) ?? 0) s") }
+      await rec.queue.runOnce()
+      Self.log("call: after upload: \(files()), status \(rec.queue.status)")
+      #expect(files().isEmpty)
+    case "record":
+      // A call that is killed (SIGKILL from the script) once at least three parts are closed.
+      rec.update(CallRecordingTests.zoom(mic: true))
+      await Self.run(rec, sound, seconds: 120, mic: true) { t in
+        let parts = shelf.all().first.map { CallSegments.parts(in: shelf.folder($0.id)) } ?? []
+        let closed = parts.filter { CallSegments.duration($0) != nil }.count
+        Self.log(String(format: "record: t=%.1f %@ closed parts %d of %d", t, "\(rec.phase)", closed, parts.count))
+      }
+    case "recover":
+      Self.log("recover: before: \(files())")
+      rec.start()
+      for m in shelf.all() { Self.log("recover: \(m.state) \(m.file ?? "-") \(shelf.file(m).flatMap(CallSegments.duration) ?? 0) s") }
+      await rec.queue.runOnce()
+      Self.log("recover: after upload: \(files()), status \(rec.queue.status)")
+      #expect(files().isEmpty)
+    default:
+      Issue.record("unknown phase \(phase)")
+    }
+  }
+}

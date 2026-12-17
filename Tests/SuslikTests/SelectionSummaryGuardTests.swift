@@ -46,7 +46,7 @@ import SwiftUI
       for (i, l) in lines.enumerated() where l.contains(".glassEffect(.regular, in: .rect(cornerRadius: 26))") || l.contains("glassEffect(.regular, in: .rect(cornerRadius: 26))") {
         if !(f.lastPathComponent == "QuickAsk.swift" && lines[max(0, i - 2)...i].contains { $0.contains("func floatingCard") }) { own.append("\(f.lastPathComponent):\(i + 1)") }
       }
-      if ["QuickAsk.swift", "SearchPalette.swift", "LivePanel.swift"].contains(f.lastPathComponent) {
+      if ["QuickAsk.swift", "SearchPalette.swift", "LivePanel.swift", "RecorderBanner.swift"].contains(f.lastPathComponent) {
         #expect(lines.contains { $0.contains(".floatingCard()") }, "\(f.lastPathComponent) should use floatingCard()")
       }
     }

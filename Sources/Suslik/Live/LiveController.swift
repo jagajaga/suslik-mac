@@ -74,6 +74,10 @@ final class LiveController {
   var reconnecting = false
 
   var listening: Bool { phase == .listening }
+  // feature: live.panel
+  /// The panel folded to its pill (the minimise button): it still says it listens; a click brings the panel back, and
+  /// it comes back by itself when the call ends.
+  var minimised = false
   /// What Stop is doing now, shown under "Finishing the call…" (nil otherwise).
   var endingStep: String?
   /// How long the panel waits on Stop for the gateway's word before it ends in a clear card ("still saving"): the
@@ -167,6 +171,7 @@ final class LiveController {
 
   private func reset() {
     lines = []; partial = [:]; answers = []; question = ""; dictating = false; micOff = false; callSilent = false; reconnecting = false
+    minimised = false
     callLevel = 0; micLevel = 0; widened = false; heardCount = [:]; lineCount = [:]
     event = nil; people = []; notice = nil; diagnosticsNote = nil; language = nil; source = nil; startedAt = nil
     held = [:]; segmenter = LiveSegmenter(); bleed = BleedFilter(); pickers = [:]; channelLocale = [:]
@@ -308,6 +313,7 @@ final class LiveController {
   func stop(discard: Bool = false) {
     guard listening else { if case .preparing = phase { Task { await teardown(); phase = .idle } }; return }
     phase = .ending
+    minimised = false
     LiveDiagnostics.shared.note("stop\(discard ? " (discard)" : "")")
     endingStep = String(localized: "Sending the rest of the transcript…")
     Task {

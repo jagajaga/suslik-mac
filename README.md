@@ -190,8 +190,8 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 180 | 0 | 0 | 4 |
-| iPhone | 165 | 3 | 0 | 16 |
+| Mac | 181 | 0 | 0 | 4 |
+| iPhone | 165 | 3 | 0 | 17 |
 
 **Mac: no gaps.** Every feature another app has is here, or is app-specific.
 
@@ -206,6 +206,7 @@ App-specific on purpose (not gaps):
 - `auth.passkey_sign_in` (not on Mac or iPhone): Android-only by owner decision: passkeys on Apple need an associated domain on each self-hosted server
 - `auth.passkeys.add` (not on Mac or iPhone): Android-only by owner decision: passkeys on Apple need an associated domain on each self-hosted server
 - `chat.newline_key` (not on Android or iPhone): A hardware keyboard's Shift-Return; a phone's on-screen Enter already makes a new line
+- `meetings.call_record` (not on Android or iPhone): Phones can't record another app's call
 - `meetings.upload.settings` (not on Mac or iPhone): Android's own recorder app writes to a folder the app watches; the Mac and the iPhone upload a picked file
 - `updates.self` (not on iPhone): The App Store and TestFlight update the iPhone app
 - `quick_ask` (not on Android or iPhone): A global keyboard shortcut and a floating panel over every app are a desktop thing

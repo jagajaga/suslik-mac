@@ -1,0 +1,145 @@
+@preconcurrency import AVFoundation
+import Foundation
+import Observation
+import SuslikKit
+
+// feature: meetings.call_record
+/// Where a call's two sides come from, as 48 kHz mono samples: his microphone ("mine") and the call app's sound
+/// ("theirs"). The app's is `MacCallSound`; tests give a synthetic one.
+@MainActor
+protocol CallSound: AnyObject {
+  /// Starts hearing; each side's samples go to `sink` (from any queue).
+  func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void)
+  func stop()
+  /// The microphone could not be used (not allowed, none): the others only.
+  var micMissing: Bool { get }
+  /// The others are probably not heard (System Audio Recording not allowed): his microphone only.
+  var othersMissing: Bool { get }
+}
+
+/// One side's buffers, in any format, as 48 kHz mono floats.
+final class MonoResampler: @unchecked Sendable {
+  private let lock = NSLock()
+  private var converter: AVAudioConverter?
+  private var from: AVAudioFormat?
+  static let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: StereoMixer.rate, channels: 1, interleaved: false)!
+
+  func convert(_ b: AVAudioPCMBuffer) -> [Float] {
+    lock.withLock {
+      if from != b.format {
+        from = b.format
+        converter = AVAudioConverter(from: b.format, to: Self.target)
+        converter?.downmix = true
+      }
+      guard let c = converter, b.frameLength > 0 else { return [] }
+      let capacity = AVAudioFrameCount(Double(b.frameLength) * StereoMixer.rate / b.format.sampleRate) + 1024
+      guard let out = AVAudioPCMBuffer(pcmFormat: Self.target, frameCapacity: capacity) else { return [] }
+      var given = false
+      var error: NSError?
+      c.convert(to: out, error: &error) { _, status in
+        if given { status.pointee = .noDataNow; return nil }
+        given = true
+        status.pointee = .haveData
+        return b
+      }
+      guard error == nil, let d = out.floatChannelData else { return [] }
+      return Array(UnsafeBufferPointer(start: d[0], count: Int(out.frameLength)))
+    }
+  }
+}
+
+/// The Mac's own: the microphone without voice processing (Live's runs beside it with its own), and a process tap on
+/// the call's apps (the whole output when none plays), retapped as Live's is (CallApps.next).
+@MainActor @Observable
+final class MacCallSound: CallSound {
+  private var mic: MicCapture?
+  private var tap: CallAudioTap?
+  private var widened = false
+  private var ticker: Task<Void, Never>?
+  private(set) var micMissing = false
+  private(set) var othersMissing = false
+  private var stopped = false
+
+  func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void) {
+    stopped = false
+    let mine = MonoResampler(), theirs = MonoResampler()
+    let toMine: SoundSink = { b in sink(.mine, mine.convert(b)) }
+    let toTheirs: SoundSink = { b in sink(.theirs, theirs.convert(b)) }
+    Task {
+      if await MicCapture.requestPermission() {
+        let m = MicCapture(voiceProcessing: false)
+        do {
+          try m.start(toMine)
+          // Stopped while the permission was asked: nothing more to hear.
+          if stopped { m.stop() } else { mic = m }
+        } catch { micMissing = true }
+      } else {
+        micMissing = true
+      }
+    }
+    let pick = CallApps.pick(CallAudioTap.processes())
+    let t = CallAudioTap(name: "Suslik call recorder")
+    do { try t.start(pick, sink: toTheirs); tap = t } catch {
+      let whole = CallAudioTap(name: "Suslik call recorder")
+      if (try? whole.start(.everything, sink: toTheirs)) != nil { tap = whole } else { othersMissing = true }
+    }
+    ticker = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(2))
+        self?.retap(toTheirs)
+      }
+    }
+  }
+
+  /// Every 2 s while recording: the call's sound followed as Live follows it (a stalled tap made again, an app that
+  /// starts playing added, a silent app's tap widened to the whole output), and whether System Audio Recording is
+  /// probably not allowed.
+  private func retap(_ sink: @escaping SoundSink) {
+    guard let tap, let current = tap.tapped else { return }
+    let procs = CallAudioTap.processes()
+    let hearing = tap.meter.hearing
+    othersMissing = CallApps.probablyNotAllowed(current: current, processes: procs, hearing: hearing)
+    guard let next = CallApps.next(current: current, widened: widened, processes: procs, hearing: hearing) else { return }
+    if !current.ids.isEmpty, next.ids.isEmpty, !hearing.stalled { widened = true }
+    let fresh = CallAudioTap(name: "Suslik call recorder")
+    guard (try? fresh.start(next, sink: sink)) != nil else { return }
+    tap.stop()
+    self.tap = fresh
+  }
+
+  func stop() {
+    stopped = true
+    ticker?.cancel(); ticker = nil
+    mic?.stop(); mic = nil
+    tap?.stop(); tap = nil
+  }
+}
+
+/// The samples of both sides lined up (StereoMixer) and written in parts (SegmentWriter), on a queue of its own.
+final class RecorderPipe: @unchecked Sendable {
+  private let queue = DispatchQueue(label: "suslik.recorder.write")
+  private var mixer = StereoMixer()
+  private let writer: SegmentWriter
+  private var open = true
+
+  init(folder: URL, seconds: Double = CallSegments.seconds) { writer = SegmentWriter(folder: folder, seconds: seconds) }
+
+  func add(_ side: StereoMixer.Side, _ samples: [Float]) {
+    guard !samples.isEmpty else { return }
+    queue.async { [self] in
+      guard open else { return }
+      mixer.add(side, samples)
+      try? writer.write(mixer.take())
+    }
+  }
+
+  /// The rest written and the last part closed (the end of the call, Stop, the app quitting).
+  func close() {
+    queue.sync {
+      guard open else { return }
+      open = false
+      try? writer.write(mixer.flush())
+      writer.close()
+    }
+  }
+}
