@@ -24,6 +24,9 @@ extension CirclesModel {
     Envelope.changeLeaf(chain: chain, op: op, obj: obj, baseVersion: ledger.version(chain, obj), body: body)
   }
 
+  /// An envelope's op is its first leaf's op (docs/API.md "Signed changes"): desk-core refuses any other.
+  static func op(_ leaves: [Value]) -> String { leaves.first?["op"]?.string ?? "" }
+
   static func content(_ rows: [ContentRow]) -> [String: Value] {
     rows.isEmpty ? [:] : ["content": .object(Dictionary(uniqueKeysWithValues: rows.map { ($0.hash, $0.row) }))]
   }
@@ -38,7 +41,7 @@ extension CirclesModel {
     var leaves = [leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash), "urgent": .bool(urgent)]),
                   leaf("release", "policy.set", "policy:\(id)", policyBody(id, policy))]
     if !members.isEmpty { leaves.append(leaf("release", "circle.members", "members:\(id)", ["circle": .text(id), "people": .array(members.map { .text($0) })])) }
-    let v = await signedWrite(op: "circle.save", leaves: leaves, path: "api/v1/trust-circles", extra: Self.content([row]), target: id, reason: word("save"))
+    let v = await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/trust-circles", extra: Self.content([row]), target: id, reason: word("save"))
     await loadCircles()
     return v == nil && queue.isPending(id) == false ? nil : id
   }
@@ -64,7 +67,7 @@ extension CirclesModel {
     if let members { leaves.append(leaf("release", "circle.members", "members:\(id)", ["circle": .text(id), "people": .array(members.map { .text($0) })])) }
     guard !leaves.isEmpty else { return }
     let path = members != nil && name == nil && policy == nil ? "api/v1/trust-circles/\(id)/members" : "api/v1/trust-circles/\(id)"
-    await signedWrite(op: "circle.save", leaves: leaves, method: path.hasSuffix("/members") ? "PUT" : "PATCH", path: path,
+    await signedWrite(op: Self.op(leaves), leaves: leaves, method: path.hasSuffix("/members") ? "PUT" : "PATCH", path: path,
                       extra: Self.content(rows), target: id, reason: word("save"))
     await loadCircles()
   }
@@ -103,7 +106,7 @@ extension CirclesModel {
       let people = ledger.members(circle) + [id]
       leaves.append(leaf("release", "circle.members", "members:\(circle)", ["circle": .text(circle), "people": .array(people.map { .text($0) })]))
     }
-    let v = await signedWrite(op: "person.save", leaves: leaves, path: "api/v1/circles/people", extra: Self.content([row]), target: id, reason: word("save"))
+    let v = await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/circles/people", extra: Self.content([row]), target: id, reason: word("save"))
     await loadAskers()
     return v != nil || queue.isPending(id) ? id : nil
   }

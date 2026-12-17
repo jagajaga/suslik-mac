@@ -311,6 +311,8 @@ struct DemoCircles: Sendable {
   mutating func handle(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) throws -> Data {
     let b = body.flatMap { try? Value.parse(json: $0) } ?? .null
     let p = path.split(separator: "/").map(String.init)
+    // the same envelope sent again (its answer was lost) is taken as the first time; every other one as desk-core takes it
+    if !taken(b), let no = DemoRoutes.refusal(method, path, b, version: { version($0, $1) }, known: { content[$0] != nil }) { throw no }
     switch (method, path) {
     case ("GET", "api/v1/circles/state"):
       return out(page("state", ["genesis": "done", "host_path": "terminal", "fingerprint": .text(fingerprint), "short_fingerprint": .text(Genesis.shortFingerprint(fingerprint)),
@@ -462,8 +464,14 @@ struct DemoCircles: Sendable {
     throw GatewayError(status: 404, message: "Not found")
   }
 
+  /// Whether this very envelope is on the chains already.
+  func taken(_ b: Value) -> Bool {
+    guard let leaf = (try? Envelope.Signed(wire: b))?.leaves.first?.leaf, let chain = leaf["chain"]?.string else { return false }
+    return (records[chain] ?? []).contains { (try? DCBOR.decode($0))?["leaf"] == leaf }
+  }
+
   mutating func take(_ b: Value) throws {
-    guard b["env"] != nil else { return }
+    guard b["env"] != nil, !taken(b) else { return }
     let s = try Envelope.Signed(wire: b)
     for (h, row) in b["content"]?.object ?? [:] {
       if let r = try? DCBOR.encode(row), Bytes.hex(Bytes.sha256(r)) == h { content[h] = r }
