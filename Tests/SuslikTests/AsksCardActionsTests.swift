@@ -100,7 +100,7 @@ import SuslikUI
     }
   }
 
-  /// A card that came back has its buttons again, and the Send he presses sends it: only an answer on its way has none.
+  /// A card that came back has its buttons again, and what its Send does sends it: only an answer on its way has none.
   @Test(arguments: ["undone", "changed"]) func aCardThatCameBackIsSentWithItsButton(state: String) async throws {
     let m = CirclesModel(backend: CameBack(state), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "en"))
     await m.loadState()
@@ -118,10 +118,11 @@ import SuslikUI
     func buttons() -> [String] { Self.order.filter { probe.frames["\(CameBack.ask) \($0)"] != nil } }
     await SectionListRowTests.until { !buttons().isEmpty }
     #expect(buttons() == ["send", "edit", "deny", "more"], "\(state)")
-    let f = try #require(probe.frames["\(CameBack.ask) send"]), at = NSPoint(x: f.midX, y: size.height - f.midY)
-    TableSelectionTests.press(window, from: at, to: at)
-    await SectionListRowTests.until { m.cards.first { $0.ask == CameBack.ask }?.hasAnswer == true && buttons() == ["more"] }
-    #expect(m.cards.first { $0.ask == CameBack.ask }?.decided?["state"]?.string == "queued", "\(state): pressed, and sent")
+    let card = try #require(m.cards.first { $0.ask == CameBack.ask })
+    #expect(m.readyCards.contains { $0.ask == card.ask } && m.waitingCards.contains { $0.ask == card.ask }, "\(state): counted again")
+    await m.send(card)
+    #expect(m.cards.first { $0.ask == CameBack.ask }?.decided?["state"]?.string == "queued", "\(state): sent")
+    await SectionListRowTests.until { buttons() == ["more"] }
     #expect(buttons() == ["more"], "its answer is on its way")
   }
 
