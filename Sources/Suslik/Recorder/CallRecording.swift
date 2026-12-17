@@ -126,9 +126,8 @@ final class CallRecording {
   /// Signing out: a call being recorded stops and is saved. This account's recordings not sent yet stay on this Mac
   /// and go up when it signs in again (a sign-out to fix a token loses no call); none goes to another account's
   /// server, as the queue sends each only to its own. Settings lists them meanwhile, to look at or delete.
-  func signedOut(account: String?) {
-    guard let server = account else { return }
-    guard let m = current, m.server == server else { return }
+  func signedOut() {
+    guard current != nil else { return }
     detector.decline()
     save(Date())
     schedule()
@@ -368,17 +367,21 @@ final class CallRecording {
 
   @ObservationIgnored private let network = NWPathMonitor()
 
-  /// The account signed in (not the demo's): its server and user, so a recording goes to the user it was recorded
-  /// under, never to another user of that server. Nil until the server has said who this is (nothing is recorded).
+  /// The account signed in (not the demo's), so a recording goes to the user it was recorded under, never to another
+  /// user of that server. Nil until the server has said who this is (a moment after a first sign-in).
   static func signedInAccount() -> String? {
-    guard let s = AppModel.shared?.store?.session else { return nil }
-    return account(s)
+    account(AppModel.shared?.store?.session, learned: LocalTools.shared.bridge.account)
   }
 
-  static func account(_ s: Session) -> String? {
-    guard s.server != "demo", !s.server.isEmpty, let user = s.userId else { return nil }
-    return "\(s.server) user \(user)"
+  /// [session]'s account: kept with it since an earlier launch, else as this run [learned] it (a fresh sign-in's
+  /// session does not say; the bridge asks the server, and forgets the answer at sign-out).
+  static func account(_ session: Session?, learned: String?) -> String? {
+    guard let s = session, s.server != "demo", !s.server.isEmpty else { return nil }
+    return s.toolAccount ?? learned
   }
+
+  /// The server has said who is signed in: what waits for this account goes up.
+  func identified() { if sendsBySelf { queue.kick() } }
 
   /// Sends a recording as Upload Recording… does, to the signed-in server (the queue sends each only to its own).
   static let upload: RecordingQueue.Send = { file, meta in

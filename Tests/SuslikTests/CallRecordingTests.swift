@@ -167,14 +167,31 @@ import Testing
     #expect(!RecorderBanner.wanted(rec, liveShown: false), "no banner for what may be a voice message")
   }
 
-  /// A recording belongs to the user it was recorded under: another user of the same server never gets it, and before
-  /// the server has said who this is nothing is recorded.
-  @Test func aRecordingIsTheUsersNotTheServers() {
-    let a = Session(server: "https://s", token: "t", ownerName: "", botName: "", userId: 1)
-    let b = Session(server: "https://s", token: "t", ownerName: "", botName: "", userId: 2)
-    #expect(CallRecording.account(a) != nil && CallRecording.account(a) != CallRecording.account(b))
-    #expect(CallRecording.account(Session(server: "https://s", token: "t", ownerName: "", botName: "")) == nil)
-    #expect(CallRecording.account(Session(server: "demo", token: "t", ownerName: "", botName: "", userId: 1)) == nil)
+  /// A fresh sign-in's session does not say who it is: once the server has, calls are recorded and sent, under the
+  /// same account as after a relaunch; another user of the same server is another account, and signing out forgets it.
+  @Test func aFreshSignInRecordsOnceTheServerSaysWhoItIs() async throws {
+    func session(_ user: Int64?) -> Session { Session(server: "https://s", token: "t", ownerName: "", botName: "", userId: user) }
+    let bridge = LocalToolsBridge(host: LocalToolsHost(folder: nil), logRoot: nil)
+    let source = NSObject()
+    let (rec, sound, uploads, shelf) = try Self.rig(server: { CallRecording.account(session(nil), learned: bridge.account) })
+    defer { try? FileManager.default.removeItem(at: shelf.root) }
+    #expect(CallRecording.account(session(nil), learned: nil) == nil)
+    bridge.attach(source: source, backend: GatewayClient(server: "https://s", token: "t"), address: "https://s", account: nil,
+                  identify: { AccountIdentity(serverId: nil, userId: 1) }, mayClaim: false)
+    for _ in 0..<50 where bridge.account == nil { try await Task.sleep(for: .milliseconds(20)) }
+    rec.update(Self.zoom(mic: true), now: at(0))
+    sound.push(11)
+    rec.tick(now: at(10))
+    #expect(rec.recording)
+    rec.stop()
+    await rec.settle()
+    #expect(shelf.all().map(\.server) == [try #require(CallRecording.account(session(1), learned: nil))], "as after a relaunch")
+    #expect(CallRecording.account(session(2), learned: nil) != CallRecording.account(session(1), learned: nil))
+    await rec.queue.runOnce()
+    #expect(uploads.sent.count == 1)
+    bridge.detach()
+    #expect(CallRecording.account(session(nil), learned: bridge.account) == nil)
+    #expect(CallRecording.account(Session(server: "demo", token: "t", ownerName: "", botName: "", userId: 1), learned: "x") == nil)
   }
 
   /// Signing out mid-call: the recording stops and is saved, and waits on this Mac for that account (a sign-out to
@@ -189,7 +206,7 @@ import Testing
     rec.tick(now: at(10))
     #expect(rec.recording)
     signedIn.server = nil
-    rec.signedOut(account: "https://a")
+    rec.signedOut()
     await rec.settle()
     #expect(!rec.recording)
     #expect(shelf.all().map(\.state) == [.ready], "kept")

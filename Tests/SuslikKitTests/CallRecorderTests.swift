@@ -23,6 +23,21 @@ import Testing
     #expect(d.nextDeadline == nil)
   }
 
+  /// A 20 s voice message whose start sound overlaps the microphone: silent at 10 s, so it is no call.
+  @Test func aLongVoiceMessageWithAStartSoundIsNoCall() {
+    var d = CallDetector()
+    #expect(d.update(Self.zoom(mic: true, playing: true), now: at(0)) == [.begin("Zoom")])
+    #expect(d.update(Self.zoom(mic: true, playing: false), now: at(1)).isEmpty)
+    #expect(d.nextDeadline == nil, "nothing to wait for while it is silent")
+    #expect(d.tick(now: at(10)).isEmpty)
+    #expect(d.update(Self.zoom(mic: false, playing: false), now: at(20)) == [.discard("Zoom")])
+    // A call that was silent at 10 s (still connecting) is one as soon as the others are heard, from its first second.
+    _ = d.update(Self.zoom(mic: true, playing: true), now: at(100))
+    _ = d.update(Self.zoom(mic: true, playing: false), now: at(102))
+    #expect(d.update(Self.zoom(mic: true, playing: true), now: at(115)) == [.confirm("Zoom")])
+    #expect(d.state == .call(app: "Zoom", since: at(100), freeSince: nil))
+  }
+
   @Test func aLongHoldWithoutSoundIsNoCall() {
     // A 15 s voice message, nothing playing: no recording at all.
     var d = CallDetector()

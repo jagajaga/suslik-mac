@@ -77,7 +77,8 @@ public struct CallDetector: Sendable {
   public var nextDeadline: Date? {
     switch state {
     case .idle: nil
-    case .provisional(_, let since): since.addingTimeInterval(Self.confirmAfter)
+    // Silent: no deadline; it is a call once the app plays again (a change Core Audio tells), or never.
+    case .provisional(let app, let since): plays(app) ? since.addingTimeInterval(Self.confirmAfter) : nil
     case .call(let app, _, let free), .declined(let app, let free): free?.addingTimeInterval(gap(app))
     }
   }
@@ -100,6 +101,7 @@ public struct CallDetector: Sendable {
   }
 
   private func holds(_ app: String) -> Bool { last.contains { $0.app == app && $0.microphone } }
+  private func plays(_ app: String) -> Bool { last.contains { $0.app == app && $0.playing } }
   /// How long the microphone may be free before the call is over: longer while the app still plays the others.
   private func gap(_ app: String) -> TimeInterval {
     guard let a = last.first(where: { $0.app == app && $0.playing }) else { return Self.endAfter }
@@ -115,7 +117,7 @@ public struct CallDetector: Sendable {
       if !holds(app) {
         state = .idle
         events.append(.discard(app))
-      } else if now.timeIntervalSince(since) >= Self.confirmAfter {
+      } else if plays(app), now.timeIntervalSince(since) >= Self.confirmAfter {
         state = .call(app: app, since: since, freeSince: nil)
         events.append(.confirm(app))
       }

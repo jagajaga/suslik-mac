@@ -76,7 +76,9 @@ import Testing
     let all = try (Self.kit + Self.app).map { try LiveNoAudioGuardTests.code($0).map(\.1).joined(separator: "\n") }.joined(separator: "\n")
     #expect(all.components(separatedBy: ".uploaded(").count - 1 == 1, "uploaded only by the queue")
     let app = try String(contentsOf: PluralGuardTests.root.appendingPathComponent("Sources/Suslik/SuslikApp.swift"), encoding: .utf8)
-    #expect(app.contains("CallRecording.shared.signedOut(account: CallRecording.account(store.session))"), "sign-out tells the recorder")
+    #expect(app.components(separatedBy: "CallRecording.shared.signedOut()").count - 1 == 2, "sign-out and pairing with another account tell the recorder")
+    let tools = try String(contentsOf: PluralGuardTests.root.appendingPathComponent("Sources/Suslik/LocalTools.swift"), encoding: .utf8)
+    #expect(tools.contains("CallRecording.shared.identified()"), "a fresh sign-in's account, once known, sends what waits")
     #expect(all.components(separatedBy: "shelf.discard(").count - 1 == 4, "discarded only by the recorder, for a provisional recording")
     // A folder whose state was already changed is not provisional, so discard would keep it: the failure paths pass
     // the folder as it was made.

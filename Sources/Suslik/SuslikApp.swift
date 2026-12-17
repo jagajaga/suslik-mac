@@ -255,6 +255,8 @@ final class AppModel {
         if persists && !demo {
           AccountFiles(root: AppModel.supportDir, session: old.session).remove(); notifier.signedOut()
           LocalTools.shared.signedOut(old.session)
+          // feature: meetings.call_record
+          CallRecording.shared.signedOut()
         }
         demo = false; AppRun.demo = LaunchOptions.current.demo
       }
@@ -297,7 +299,7 @@ final class AppModel {
         AccountFiles(root: AppModel.supportDir, session: store.session).remove()
         // feature: meetings.call_record
         // A call being recorded stops and is saved; its recordings wait on this Mac for this account.
-        CallRecording.shared.signedOut(account: CallRecording.account(store.session))
+        CallRecording.shared.signedOut()
         // feature: local_mcp.host
         // Its tools stay for its next sign-in; its call log goes (ToolOwnerChoices.signOutRemoves).
         LocalTools.shared.signedOut(store.session)

@@ -21,7 +21,7 @@ public struct CallRecordingMeta: Codable, Sendable, Equatable, Identifiable {
   public var app: String
   public var start: Date
   public var end: Date?
-  /// The account it was recorded under (its server and user, CallRecording.account): it goes only to that account,
+  /// The account it was recorded under (ToolAccount.key: its server and user): it goes only to that account,
   /// never to another user of the same server.
   public var server: String
   public var state: State
