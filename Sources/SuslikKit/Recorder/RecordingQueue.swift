@@ -56,6 +56,10 @@ public final class RecordingQueue {
       } catch is CancellationError {
         status[m.id] = nil
         return nil
+      } catch let f as UploadFailure where f.refused {
+        // Refused for good: trying every 15 minutes for ever would not change it.
+        shelf.refused(m, reason: f.message)
+        status[m.id] = nil; failures[m.id] = nil; notBefore[m.id] = nil
       } catch {
         let n = (failures[m.id] ?? 0) + 1
         failures[m.id] = n

@@ -28,8 +28,8 @@ final class RecorderBannerWindow: NSPanel {
 }
 
 /// Shows the banner while the recorder has something to say (a call recorded or offered, a recording saved), at the
-/// screen's top right where the live panel goes; hidden while the live panel shows (its header and pill say
-/// "Recording" then) and after its ×.
+/// screen's top right where the live panel goes; hidden while the live assistant listens in its panel (its header and
+/// pill say "Recording" then, and its ⋯ menu stops the recording) and after its ×.
 @MainActor
 final class RecorderBanner {
   static let shared = RecorderBanner()
@@ -40,9 +40,10 @@ final class RecorderBanner {
 
   /// Called on each change of the recorder's phase.
   func update(_ rec: CallRecording) {
-    let liveShown = LivePanel.shared.window?.isVisible == true
+    rec.refresh()
+    let liveShown = LivePanel.shared.window?.isVisible == true && LiveController.shared.listening
     let wanted: Bool = switch rec.phase {
-    case .recording, .offered, .saved: !rec.bannerHidden && !liveShown
+    case .recording, .offered, .saving, .saved, .unsaved: !rec.bannerHidden && !liveShown
     default: false
     }
     if wanted { show(rec) } else { window?.orderOut(nil) }
@@ -50,7 +51,7 @@ final class RecorderBanner {
     // while a call is going on).
     watch?.invalidate()
     switch rec.phase {
-    case .recording, .offered, .saved:
+    case .recording, .offered, .saving, .saved, .unsaved:
       watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in MainActor.assumeIsolated { self.update(rec) } }
     default:
       watch = nil
@@ -114,6 +115,7 @@ struct RecorderBannerView: View {
     switch rec.phase {
     case .recording: StatusDot(color: .red, label: Text("Recording"))
     case .saved: StatusDot(color: .green, label: Text("Saved"))
+    case .saving: StatusDot(color: .orange, label: Text("Saving"))
     default: StatusDot(color: .orange, label: Text("Not recording"))
     }
   }
@@ -130,11 +132,19 @@ struct RecorderBannerView: View {
       }
     case .offered(let app):
       Text("Call in \(app)").font(.headline).lineLimit(1).truncationMode(.tail)
+    case .saving:
+      Text("Saving the call…").font(.headline)
     case .saved:
       VStack(alignment: .leading, spacing: 2) {
         Text("Call saved").font(.headline)
         Text("It goes to Meetings, where it gets a transcript and a summary.").font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
+      }
+    case .unsaved(let app):
+      VStack(alignment: .leading, spacing: 2) {
+        Text("The call in \(app) could not be saved").font(.headline).fixedSize(horizontal: false, vertical: true)
+        Text("Suslik could not write it on this Mac. What it has stays there, and it tries again when it next starts.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
     default:
       EmptyView()
@@ -173,6 +183,9 @@ struct RecorderBannerView: View {
       if rec.recording, rec.othersMissing {
         hint("Recording your microphone only. Turn Suslik on in Privacy & Security ▸ Screen & System Audio Recording ▸ System Audio Recording Only.",
              action: LiveController.openAudioRecordingSettings)
+      }
+      if rec.recording, rec.writeFailed {
+        hint("Can't write the recording on this Mac. The disk may be full.", action: { if let u = URL(string: "x-apple.systempreferences:com.apple.settings.Storage") { Platform.open(u) } })
       }
       if rec.recording, rec.micMissing {
         hint("The microphone is off: only the others are recorded.", action: LiveController.openMicrophoneSettings)

@@ -110,6 +110,21 @@ import Testing
     #expect(m.take() == [0, 0.5, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0.5])
   }
 
+  @Test func aSideThatStartsLateBeginsWithThatMuchSilence() {
+    var m = StereoMixer(maxLag: 1_000_000)
+    m.begin(.theirs, late: 0)
+    m.add(.theirs, [Float](repeating: 1, count: 4800))
+    // The microphone's first buffer arrives 0.05 s after the tap's: its samples line up with that time.
+    m.begin(.mine, late: 0.05)
+    m.add(.mine, [Float](repeating: 0.5, count: 2400))
+    let out = m.take()
+    #expect(out.count == 4800 * 2)
+    #expect(out[0] == 0 && out[1] == 1, "his side silent at first")
+    #expect(out[2 * 2399] == 0 && out[2 * 2400] == 0.5, "his voice from 0.05 s")
+    m.begin(.mine, late: 9)
+    #expect(m.flush().isEmpty, "once per side")
+  }
+
   @Test func theEndFillsTheShorterSide() {
     var m = StereoMixer()
     m.add(.mine, [1, 2])
@@ -160,7 +175,8 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     #expect(parts.map(\.lastPathComponent) == ["part-0001.m4a", "part-0002.m4a", "part-0003.m4a"])
     for p in parts { #expect(CallSegments.duration(p) != nil, "\(p.lastPathComponent) plays on its own") }
     let out = dir.appendingPathComponent("joined.m4a")
-    let seconds = try CallSegments.join(parts, into: out)
+    let (joined, seconds) = try CallSegments.join(parts, into: out)
+    #expect(joined == parts)
     #expect(abs(seconds - 5) < 0.2, "\(seconds)")
     #expect(abs((CallSegments.duration(out) ?? 0) - 5) < 0.2)
     let (l, r) = try peaks(out)
@@ -223,7 +239,8 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     #expect(r.state == .ready)
     let file = try #require(s.file(r))
     #expect(abs((CallSegments.duration(file) ?? 0) - 4) < 0.2, "the two closed parts: \(CallSegments.duration(file) ?? 0)")
-    #expect(CallSegments.parts(in: s.folder(m.id)).isEmpty, "the parts go once joined")
+    #expect(CallSegments.parts(in: s.folder(m.id)).map(\.lastPathComponent) == ["part-0003.m4a"],
+            "the joined parts go; the unreadable one goes with the folder once uploaded")
     #expect(file.lastPathComponent.hasPrefix("Zoom call "))
   }
 
@@ -294,18 +311,25 @@ func peaks(_ url: URL) throws -> (Float, Float) {
     #expect(s.all().count == 2)
   }
 
+  /// The server refuses it for good (403, 413…): kept on this Mac, never tried again.
+  @Test func aRefusedRecordingIsKeptAndNotTriedAgain() async throws {
+    let s = try RecordingShelfTests.shelf()
+    defer { try? FileManager.default.removeItem(at: s.root) }
+    let m = try Self.ready(s, server: "https://a")
+    let sent = Sent()
+    let q = RecordingQueue(shelf: s, server: { "https://a" }) { file, _ in
+      try sent.add(file.lastPathComponent)
+      throw UploadFailure("Only the owner can upload meetings.", refused: true)
+    }
+    #expect(await q.runOnce() == nil)
+    #expect(s.all().map(\.state) == [.refused])
+    #expect(s.all().first?.reason == "Only the owner can upload meetings.")
+    await q.runOnce(now: Date().addingTimeInterval(3600))
+    #expect(sent.files.count == 1)
+    #expect(FileManager.default.fileExists(atPath: s.folder(m.id).path))
+  }
+
   @Test func backoffDoublesUpToFifteenMinutes() {
     #expect((1...8).map(RecordingQueue.backoff) == [15, 30, 60, 120, 240, 480, 900, 900])
-  }
-}
-
-@Suite struct BrowserMeetingsTests {
-  @Test func callServicesAreNamedFromTheTab() {
-    #expect(BrowserMeetings.name(["https://meet.google.com/abc-defg-hij"]) == "Google Meet")
-    #expect(BrowserMeetings.name(["https://example.com", "https://us05web.zoom.us/wc/123/join"]) == "Zoom")
-    #expect(BrowserMeetings.name(["https://zoom.us/pricing"]) == nil)
-    #expect(BrowserMeetings.name(["https://web.telegram.org/a/"]) == "Telegram")
-    #expect(BrowserMeetings.name(["https://web.whatsapp.com/"]) == "WhatsApp")
-    #expect(BrowserMeetings.name(["https://evilmeet.google.com.example.org/"]) == nil)
   }
 }

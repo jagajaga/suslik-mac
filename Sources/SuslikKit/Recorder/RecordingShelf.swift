@@ -12,6 +12,9 @@ public struct CallRecordingMeta: Codable, Sendable, Equatable, Identifiable {
     case ready
     /// Nothing in it could be read: kept, and shown, never uploaded.
     case broken
+    /// The server refuses it for good (this account may not upload, the file is too big): kept on this Mac, not tried
+    /// again; `reason` says why.
+    case refused
   }
   public var id: UUID
   /// "Zoom", "Google Meet".
@@ -23,6 +26,8 @@ public struct CallRecordingMeta: Codable, Sendable, Equatable, Identifiable {
   public var state: State
   /// The joined file's name in the folder (once ready).
   public var file: String?
+  /// Why the server refused it (refused only).
+  public var reason: String?
 
   public init(id: UUID = UUID(), app: String, start: Date, end: Date? = nil, server: String, state: State, file: String? = nil) {
     self.id = id; self.app = app; self.start = start; self.end = end; self.server = server; self.state = state; self.file = file
@@ -76,6 +81,15 @@ public struct RecordingShelf: Sendable {
     try? FileManager.default.removeItem(at: folder(m.id))
   }
 
+  /// The server refuses it for good: kept, never tried again.
+  public func refused(_ m: CallRecordingMeta, reason: String) {
+    guard m.state == .ready else { return }
+    var m = m
+    m.state = .refused
+    m.reason = reason
+    try? save(m)
+  }
+
   /// The server holds it (RecordingUpload.send returned): its folder goes.
   public func uploaded(_ m: CallRecordingMeta) {
     guard m.state == .ready else { return }
@@ -89,12 +103,13 @@ public struct RecordingShelf: Sendable {
     let dir = folder(m.id)
     let parts = CallSegments.parts(in: dir)
     let name = Self.fileName(app: m.app, start: m.start, calendar: calendar)
-    let seconds = try CallSegments.join(parts, into: dir.appendingPathComponent(name))
+    let (joined, seconds) = try CallSegments.join(parts, into: dir.appendingPathComponent(name))
     if seconds > 0 {
       m.state = .ready
       m.file = name
       try save(m)
-      for p in parts { try? FileManager.default.removeItem(at: p) }
+      // Only what is in the joined file (a part it could not read stays until the folder goes with the upload).
+      for p in joined { try? FileManager.default.removeItem(at: p) }
     } else {
       m.state = .broken
       try save(m)
@@ -104,9 +119,10 @@ public struct RecordingShelf: Sendable {
 
   /// At launch: what an earlier run left. A provisional recording was no call yet: it goes. A recording cut off
   /// mid-call (a crash, a power cut, a force quit) is finished from its closed parts, its end the last part's time.
-  public func recover(calendar: Calendar = .autoupdatingCurrent) -> [CallRecordingMeta] {
+  /// `found`: the recordings to look at (those on disk at launch, read before a new call can start one); all by default.
+  public func recover(_ found: [CallRecordingMeta]? = nil, calendar: Calendar = .autoupdatingCurrent) -> [CallRecordingMeta] {
     var out: [CallRecordingMeta] = []
-    for m in all() {
+    for m in found ?? all() {
       switch m.state {
       case .provisional:
         discard(m)
@@ -114,7 +130,7 @@ public struct RecordingShelf: Sendable {
         let parts = CallSegments.parts(in: folder(m.id))
         let last = parts.compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }.max()
         if let done = try? finish(m, end: last ?? m.start, calendar: calendar) { out.append(done) }
-      case .ready, .broken:
+      case .ready, .broken, .refused:
         out.append(m)
       }
     }

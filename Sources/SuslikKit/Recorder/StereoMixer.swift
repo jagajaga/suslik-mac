@@ -2,17 +2,31 @@ import Foundation
 
 /// Lines up the two sides of a call into stereo frames: his microphone on the left, the other people (the call app's
 /// sound) on the right, both mono at one rate. The sides arrive in buffers of their own sizes and times; frames go out
-/// once both sides have them. A side that falls more than `maxLag` behind (a microphone that is off, a tap that
-/// stalled, System Audio Recording not allowed) is filled with silence, so the other side is never held back for long.
+/// once both sides have them. A side that starts later than the other (the microphone starts after its permission and
+/// its engine) begins with that much silence (`started`), so the two line up in time; a side that falls more than
+/// `maxLag` behind afterwards (a microphone that is off, a tap that stalled, System Audio Recording not allowed, the
+/// two clocks drifting) is filled with silence, so the other side is never held back for long.
 public struct StereoMixer: Sendable {
-  public enum Side: Sendable { case mine, theirs }
+  public enum Side: Sendable, Hashable { case mine, theirs }
   public static let rate: Double = 48_000
-  /// Frames one side may lead by before the other is filled with silence (one second).
+  /// Frames one side may lead by before the other is filled with silence (a quarter of a second: more than either
+  /// side's buffers, little enough not to be heard as an echo of the conversation).
   public let maxLag: Int
   private var mine: [Float] = []
   private var theirs: [Float] = []
+  private var begun: Set<Side> = []
 
-  public init(maxLag: Int = Int(StereoMixer.rate)) { self.maxLag = maxLag }
+  public init(maxLag: Int = Int(StereoMixer.rate / 4)) { self.maxLag = maxLag }
+
+  /// A side's first samples, `late` seconds after the recording started (its first buffer's end, less its own length):
+  /// that side begins with that much silence. Once per side.
+  public mutating func begin(_ side: Side, late: Double) {
+    guard !begun.contains(side) else { return }
+    begun.insert(side)
+    add(side, [Float](repeating: 0, count: max(0, Int(late * Self.rate))))
+  }
+
+  public func hasBegun(_ side: Side) -> Bool { begun.contains(side) }
 
   public mutating func add(_ side: Side, _ samples: [Float]) {
     switch side {

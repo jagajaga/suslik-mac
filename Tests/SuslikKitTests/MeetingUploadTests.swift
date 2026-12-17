@@ -63,10 +63,10 @@ import Testing
 
   @Test func aRefusalEndsItInWords() async throws {
     let url = try Self.file(100)
-    await #expect(throws: UploadFailure("The file is too big for the server.")) {
+    await #expect(throws: UploadFailure("The file is too big for the server.", refused: true)) {
       try await RecordingUpload.send(url, to: Tus(script: [1: UploadReply(status: 413)]), pause: { _ in })
     }
-    await #expect(throws: UploadFailure("This server does not take uploads.")) {
+    await #expect(throws: UploadFailure("This server does not take uploads.", refused: true)) {
       try await RecordingUpload.send(url, to: Tus(script: [1: UploadReply(status: 404)]), pause: { _ in })
     }
   }

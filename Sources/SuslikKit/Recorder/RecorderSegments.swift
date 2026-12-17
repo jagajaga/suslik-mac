@@ -83,31 +83,34 @@ public enum CallSegments {
     return Double(f.length) / f.processingFormat.sampleRate
   }
 
-  /// Joins the readable parts, in order, into `output` (one stereo AAC m4a); a part that cannot be read is left out.
-  /// Returns the seconds joined (0: nothing readable, and no file is made).
+  /// Joins the readable parts, in order, into `output` (one stereo AAC m4a), one part open at a time; a part that
+  /// cannot be read is left out. Returns the parts joined and their seconds (none: nothing readable, no file made).
   @discardableResult
-  public static func join(_ parts: [URL], into output: URL) throws -> Double {
-    let readable = parts.compactMap { try? AVAudioFile(forReading: $0) }.filter { $0.length > 0 }
-    guard !readable.isEmpty else { return 0 }
+  public static func join(_ parts: [URL], into output: URL) throws -> (parts: [URL], seconds: Double) {
     let temp = output.deletingLastPathComponent().appendingPathComponent(".joining.m4a")
     try? FileManager.default.removeItem(at: temp)
     var frames: AVAudioFramePosition = 0
-    do {
-      let out = try AVAudioFile(forWriting: temp, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-      for part in readable {
-        let chunk: AVAudioFrameCount = 48_000
-        while part.framePosition < part.length {
-          guard let b = AVAudioPCMBuffer(pcmFormat: part.processingFormat, frameCapacity: chunk) else { break }
-          try part.read(into: b, frameCount: chunk)
-          if b.frameLength == 0 { break }
-          try out.write(from: b)
-          frames += AVAudioFramePosition(b.frameLength)
-        }
+    var joined: [URL] = []
+    var out: AVAudioFile?
+    for url in parts {
+      guard let part = try? AVAudioFile(forReading: url), part.length > 0 else { continue }
+      if out == nil { out = try AVAudioFile(forWriting: temp, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false) }
+      guard let out else { break }
+      let chunk: AVAudioFrameCount = 48_000
+      while part.framePosition < part.length {
+        guard let b = AVAudioPCMBuffer(pcmFormat: part.processingFormat, frameCapacity: chunk) else { break }
+        try part.read(into: b, frameCount: chunk)
+        if b.frameLength == 0 { break }
+        try out.write(from: b)
+        frames += AVAudioFramePosition(b.frameLength)
       }
-      out.close()
+      part.close()
+      joined.append(url)
     }
+    guard let out else { return ([], 0) }
+    out.close()
     try? FileManager.default.removeItem(at: output)
     try FileManager.default.moveItem(at: temp, to: output)
-    return Double(frames) / StereoMixer.rate
+    return (joined, Double(frames) / StereoMixer.rate)
   }
 }

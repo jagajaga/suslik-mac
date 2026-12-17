@@ -1,5 +1,4 @@
 import AppKit
-import CoreServices
 import Foundation
 import Network
 import Observation
@@ -26,14 +25,20 @@ final class CallRecording {
     case offered(app: String)
     /// Stop was pressed, or Record was not: nothing more of this call.
     case declined(app: String)
-    /// The call is over: its recording is saved and goes to Meetings (the banner says so for a moment).
+    /// The call is over: its parts are being joined.
+    case saving(app: String)
+    /// Saved, and going to Meetings (the banner says so for a moment).
     case saved(app: String)
+    /// It could not be recorded or saved (the folder can't be written, nothing readable): the banner says so until ×.
+    case unsaved(app: String)
   }
 
   private(set) var phase: Phase = .idle
   /// The banner was closed with ×: hidden until the next call (the recording goes on).
   var bannerHidden = false
   var micMissing: Bool { soundNow?.micMissing ?? false }
+  /// A part could not be written (a full disk): read each second while the banner shows (`refresh`).
+  private(set) var writeFailed = false
   var othersMissing: Bool { soundNow?.othersMissing ?? false }
   let queue: RecordingQueue
   let shelf: RecordingShelf
@@ -91,7 +96,15 @@ final class CallRecording {
   func start() {
     if !started {
       started = true
-      _ = shelf.recover()
+      // What an earlier run left, read now (before a new call can add its own) and finished off the main thread: joining
+      // a long call's parts takes a while.
+      let leftovers = shelf.all(), shelf = shelf, queue = queue, kick = sendsBySelf
+      if !leftovers.isEmpty {
+        finishing.append(Task.detached {
+          _ = shelf.recover(leftovers)
+          if kick { await MainActor.run { queue.kick() } }
+        })
+      }
       watcher?.start { [weak self] in self?.update(CallAudioTap.processes()) }
       if watcher != nil { update(CallAudioTap.processes()) }
     }
@@ -138,24 +151,27 @@ final class CallRecording {
 
   private func begin(_ app: String, _ now: Date) {
     guard automatic, let server = server() else { return }
-    record(app: app, since: now, server: server, state: .provisional)
-    phase = .provisional(app: app)
+    if record(app: app, since: now, server: server, state: .provisional) { phase = .provisional(app: app) }
   }
 
   private func confirm(_ app: String) {
     if var m = current, m.state == .provisional {
       m.state = .recording
-      m.app = BrowserTab.callName(app) ?? app
-      try? shelf.save(m)
+      guard (try? shelf.save(m)) != nil else {
+        stopSound(); shelf.discard(m); current = nil
+        show(.unsaved(app: app))
+        return
+      }
       current = m
+      // A call: the permissions a voice message must not ask for are asked now.
+      soundNow?.confirmed()
       show(.recording(app: m.app, since: m.start))
     } else if automatic {
-      // Signed in only now: nothing provisional to keep.
+      // Signed in only now, or the provisional recording could not start: from now on.
       guard let server = server() else { return }
-      record(app: app, since: Date(), server: server, state: .recording)
-      show(.recording(app: app, since: current?.start ?? Date()))
+      startConfirmed(app)
     } else {
-      show(.offered(app: BrowserTab.callName(app) ?? app))
+      show(.offered(app: app))
     }
   }
 
@@ -170,8 +186,12 @@ final class CallRecording {
   private func end(_ app: String, _ now: Date) {
     if current != nil {
       save(now)
+    } else if case .saving = phase {
+      // Stopped earlier: its saving shows to the end.
     } else if case .saved = phase {
       // Stopped earlier: the "saved" line stays its few seconds.
+    } else if case .unsaved = phase {
+      // The problem stays until ×.
     } else {
       show(.idle)
     }
@@ -189,9 +209,24 @@ final class CallRecording {
 
   /// Record (automatic recording off): from now on.
   func recordNow() {
-    guard case .offered(let app) = phase, let server = server() else { return }
-    record(app: app, since: Date(), server: server, state: .recording)
-    show(.recording(app: app, since: current?.start ?? Date()))
+    guard case .offered(let app) = phase, server() != nil else { return }
+    startConfirmed(app)
+  }
+
+  private func startConfirmed(_ app: String) {
+    guard let server = server() else { return }
+    if record(app: app, since: Date(), server: server, state: .recording), let m = current {
+      soundNow?.confirmed()
+      show(.recording(app: app, since: m.start))
+    } else {
+      show(.unsaved(app: app))
+    }
+  }
+
+  /// The banner's problems, read each second while it shows.
+  func refresh() {
+    let failed = pipe?.writeFailed ?? false
+    if failed != writeFailed { writeFailed = failed }
   }
 
   /// The banner's ×: hidden for this call; the recording goes on.
@@ -202,15 +237,22 @@ final class CallRecording {
 
   // MARK: - recording
 
-  private func record(app: String, since: Date, server: String, state: CallRecordingMeta.State) {
-    guard current == nil, var m = try? shelf.create(app: app, start: since, server: server) else { return }
-    if state != .provisional { m.state = state; try? shelf.save(m) }
+  /// Starts recording into a new folder; false when its folder could not be made (nothing is recorded then).
+  @discardableResult
+  private func record(app: String, since: Date, server: String, state: CallRecordingMeta.State) -> Bool {
+    guard current == nil, var m = try? shelf.create(app: app, start: since, server: server) else { return false }
+    if state != .provisional {
+      m.state = state
+      guard (try? shelf.save(m)) != nil else { shelf.discard(m); return false }
+    }
     current = m
     let pipe = RecorderPipe(folder: shelf.folder(m.id), seconds: partSeconds)
     self.pipe = pipe
     let sound = makeSound()
     soundNow = sound
     sound.start(app: app) { side, samples in pipe.add(side, samples) }
+    writeFailed = false
+    return true
   }
 
   private func stopSound() {
@@ -220,7 +262,8 @@ final class CallRecording {
     pipe = nil
   }
 
-  /// The call is over (or Stop): the parts are joined in the background, then sent.
+  /// The call is over (or Stop): the parts are joined in the background, then sent. The banner says "Saving", then
+  /// "Saved" once the file is made, or that it could not be saved (it stays on this Mac; the next start tries again).
   private func save(_ end: Date) {
     guard let m = current else { return }
     stopSound()
@@ -231,12 +274,21 @@ final class CallRecording {
       show(.idle)
       return
     }
-    show(.saved(app: m.app))
+    show(.saving(app: m.app))
     let t = Task.detached {
-      _ = try? shelf.finish(m, end: end)
-      if kick { await MainActor.run { queue.kick() } }
+      let done = try? shelf.finish(m, end: end)
+      await MainActor.run {
+        if kick { queue.kick() }
+        self.saved(m.app, ok: done?.state == .ready)
+      }
     }
     finishing.append(t)
+  }
+
+  private func saved(_ app: String, ok: Bool) {
+    guard case .saving(let showing) = phase, showing == app else { return }
+    show(ok ? .saved(app: app) : .unsaved(app: app))
+    guard ok else { return }
     savedFade?.cancel()
     savedFade = Task { [weak self] in
       try? await Task.sleep(for: .seconds(6))
@@ -299,36 +351,6 @@ final class CallRecording {
       throw UploadFailure(String(localized: "Not signed in."))
     }
     _ = try await RecordingUpload.send(file, to: backend, recordedAt: meta.start)
-  }
-}
-
-/// The call service in a browser's front tab ("Google Meet" for Chrome), read only when the browser already lets
-/// Suslik ask it: Suslik never asks for Automation itself.
-enum BrowserTab {
-  /// Browser names (CallApps) → the bundle id that answers AppleScript and the script for its front tab's address.
-  static let scripts: [String: (bundle: String, script: String)] = [
-    "Chrome": ("com.google.Chrome", "tell application id \"com.google.Chrome\" to get URL of active tab of front window"),
-    "Edge": ("com.microsoft.edgemac", "tell application id \"com.microsoft.edgemac\" to get URL of active tab of front window"),
-    "Brave": ("com.brave.Browser", "tell application id \"com.brave.Browser\" to get URL of active tab of front window"),
-    "Arc": ("company.thebrowser.Browser", "tell application id \"company.thebrowser.Browser\" to get URL of active tab of front window"),
-    "Safari": ("com.apple.Safari", "tell application id \"com.apple.Safari\" to get URL of front document"),
-  ]
-
-  @MainActor static func callName(_ app: String) -> String? {
-    guard let s = scripts[app], allowed(s.bundle) else { return nil }
-    var error: NSDictionary?
-    guard let url = NSAppleScript(source: s.script)?.executeAndReturnError(&error).stringValue else { return nil }
-    return BrowserMeetings.name([url])
-  }
-
-  /// Whether Automation of `bundle` is already allowed (never asks: askUserIfNeeded is false).
-  static func allowed(_ bundle: String) -> Bool {
-    guard NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first != nil else { return false }
-    var target = AEAddressDesc()
-    let made = bundle.withCString { AECreateDesc(typeApplicationBundleID, $0, strlen($0), &target) }
-    guard made == noErr else { return false }
-    defer { AEDisposeDesc(&target) }
-    return AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, false) == noErr
   }
 }
 

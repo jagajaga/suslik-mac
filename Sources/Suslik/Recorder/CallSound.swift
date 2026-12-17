@@ -11,6 +11,9 @@ protocol CallSound: AnyObject {
   /// Starts hearing; each side's samples go to `sink` (from any queue).
   func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void)
   func stop()
+  /// It is a call (held 10 s): what may ask for a permission starts now; until then only what is already allowed
+  /// runs, so a voice message never brings up a permission prompt.
+  func confirmed()
   /// The microphone could not be used (not allowed, none): the others only.
   var micMissing: Bool { get }
   /// The others are probably not heard (System Audio Recording not allowed): his microphone only.
@@ -60,29 +63,48 @@ final class MacCallSound: CallSound {
   private(set) var othersMissing = false
   private var stopped = false
 
+  @ObservationIgnored private var toMine: SoundSink?
+  @ObservationIgnored private var toTheirs: SoundSink?
+  /// The first call has been recorded: System Audio Recording has been asked for (the tap asks the first time).
+  static let askedKey = "callRecorderAskedSystemAudio"
+
   func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void) {
     stopped = false
     let mine = MonoResampler(), theirs = MonoResampler()
-    let toMine: SoundSink = { b in sink(.mine, mine.convert(b)) }
-    let toTheirs: SoundSink = { b in sink(.theirs, theirs.convert(b)) }
-    Task {
-      if await MicCapture.requestPermission() {
-        let m = MicCapture(voiceProcessing: false)
-        do {
-          try m.start(toMine)
-          // Stopped while the permission was asked: nothing more to hear.
-          if stopped { m.stop() } else { mic = m }
-        } catch { micMissing = true }
-      } else {
-        micMissing = true
+    toMine = { b in sink(.mine, mine.convert(b)) }
+    toTheirs = { b in sink(.theirs, theirs.convert(b)) }
+    // Before the call is confirmed, only what asks nothing: the microphone if it is allowed, the tap once it was asked.
+    if MicCapture.permission == .authorized { startMic() }
+    if UserDefaults.standard.bool(forKey: Self.askedKey) { startTap() }
+  }
+
+  func confirmed() {
+    if mic == nil, !micMissing {
+      Task {
+        if await MicCapture.requestPermission() { if !stopped, mic == nil { startMic() } } else { micMissing = true }
       }
     }
+    if tap == nil, !othersMissing {
+      UserDefaults.standard.set(true, forKey: Self.askedKey)
+      startTap()
+    }
+  }
+
+  private func startMic() {
+    guard let toMine else { return }
+    let m = MicCapture(voiceProcessing: false)
+    do { try m.start(toMine); mic = m } catch { micMissing = true }
+  }
+
+  private func startTap() {
+    guard let toTheirs, tap == nil else { return }
     let pick = CallApps.pick(CallAudioTap.processes())
     let t = CallAudioTap(name: "Suslik call recorder")
     do { try t.start(pick, sink: toTheirs); tap = t } catch {
       let whole = CallAudioTap(name: "Suslik call recorder")
       if (try? whole.start(.everything, sink: toTheirs)) != nil { tap = whole } else { othersMissing = true }
     }
+    ticker?.cancel()
     ticker = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(2))
@@ -121,17 +143,28 @@ final class RecorderPipe: @unchecked Sendable {
   private var mixer = StereoMixer()
   private let writer: SegmentWriter
   private var open = true
+  private let started = Date()
+  /// A part could not be written (the disk is full): the banner says so.
+  private(set) var failed = false
 
   init(folder: URL, seconds: Double = CallSegments.seconds) { writer = SegmentWriter(folder: folder, seconds: seconds) }
 
   func add(_ side: StereoMixer.Side, _ samples: [Float]) {
     guard !samples.isEmpty else { return }
+    let arrived = Date()
     queue.async { [self] in
       guard open else { return }
+      // A side's first buffer: it lines up with the other by when it arrived.
+      if !mixer.hasBegun(side) {
+        mixer.begin(side, late: arrived.timeIntervalSince(started) - Double(samples.count) / StereoMixer.rate)
+      }
       mixer.add(side, samples)
-      try? writer.write(mixer.take())
+      do { try writer.write(mixer.take()) } catch { failed = true }
     }
   }
+
+  /// Whether a part could not be written so far.
+  var writeFailed: Bool { queue.sync { failed } }
 
   /// The rest written and the last part closed (the end of the call, Stop, the app quitting).
   func close() {

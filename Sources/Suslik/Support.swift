@@ -1339,7 +1339,9 @@ enum Screenshots {
       ("recording-long-name", .recording(app: "Microsoft Teams", since: since.addingTimeInterval(-3600)), nil),
       ("recording-mic-only", .recording(app: "Google Meet", since: since), noOthers),
       ("offered", .offered(app: "Slack"), nil),
+      ("saving", .saving(app: "Zoom"), nil),
       ("saved", .saved(app: "Zoom"), nil),
+      ("unsaved", .unsaved(app: "Microsoft Teams"), nil),
     ]
     let live = LiveCaptureSample.call()
     for (backName, colour) in [("on-white", NSColor.white), ("on-black", NSColor.black)] {
@@ -1788,6 +1790,7 @@ enum TextContrast {
   init(micMissing: Bool = false, othersMissing: Bool = false) { self.micMissing = micMissing; self.othersMissing = othersMissing }
   func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void) {}
   func stop() {}
+  func confirmed() {}
 }
 
 /// A call well under way for `--captures live` (as LiveTestSupport.sample in the tests): connected, two people, four

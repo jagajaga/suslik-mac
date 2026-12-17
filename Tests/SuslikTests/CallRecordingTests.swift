@@ -16,6 +16,8 @@ import Testing
 
   func start(app: String, sink: @escaping @Sendable (StereoMixer.Side, [Float]) -> Void) { self.sink = sink; started += 1 }
   func stop() { sink = nil }
+  private(set) var confirmations = 0
+  func confirmed() { confirmations += 1 }
 
   /// `seconds` of a tone: his side at 0.5, theirs at 0.25, in 0.1 s buffers taking turns (as the microphone and the
   /// tap deliver them).
@@ -70,6 +72,7 @@ import Testing
     rec.update(Self.zoom(mic: true), now: at(0))
     #expect(rec.phase == .provisional(app: "Zoom"))
     sound.push(5)
+    #expect(sound.confirmations == 0, "nothing asked for a voice message")
     #expect(shelf.all().map(\.state) == [.provisional], "the first seconds are recorded")
     rec.update(Self.zoom(mic: false), now: at(5))
     rec.tick(now: at(30))
@@ -94,12 +97,14 @@ import Testing
     rec.tick(now: at(10))
     #expect(rec.phase == .recording(app: "Zoom", since: at(0)))
     #expect(rec.recording)
+    #expect(sound.confirmations == 1, "a call: the permissions are asked now")
     #expect(shelf.all().map(\.state) == [.recording])
     sound.push(3)
     rec.update(Self.zoom(mic: false), now: at(13))
     rec.tick(now: at(18))
-    #expect(rec.phase == .saved(app: "Zoom"))
+    #expect(rec.phase == .saving(app: "Zoom"))
     await rec.settle()
+    #expect(rec.phase == .saved(app: "Zoom"))
     let m = try #require(shelf.all().first)
     #expect(m.state == .ready)
     let file = try #require(shelf.file(m))
@@ -176,6 +181,7 @@ import Testing
     #expect(shelf.all().map(\.state) == [.recording])
     let (next, _, uploads, _) = try Self.rig(shelf: shelf)
     next.start()
+    await next.settle()
     await next.queue.runOnce()
     #expect(uploads.sent.count == 1)
     #expect(abs((uploads.sent.first?.seconds ?? 0) - 13.5) < 0.3)
@@ -200,4 +206,19 @@ func peaks(_ url: URL) throws -> (Float, Float) {
   var l: Float = 0, r: Float = 0
   for i in 0..<Int(b.frameLength) { l = max(l, abs(ch[0][i])); r = max(r, abs(ch[1][i])) }
   return (l, r)
+}
+
+@MainActor @Suite struct CallRecordingProblemTests {
+  /// The folder can't be written: the banner never says "Recording", it says the call could not be recorded.
+  @Test func aFolderThatCantBeWrittenIsNeverShownAsRecording() throws {
+    let file = try CallSegmentsTestsDir.make().appendingPathComponent("not-a-folder")
+    try Data("x".utf8).write(to: file)
+    let (rec, _, _, _) = try CallRecordingTests.rig(shelf: RecordingShelf(root: file))
+    let t0 = Date()
+    rec.update(CallRecordingTests.zoom(mic: true), now: t0)
+    #expect(rec.phase == .idle)
+    rec.tick(now: t0.addingTimeInterval(10))
+    #expect(rec.phase == .unsaved(app: "Zoom"))
+    #expect(!rec.recording)
+  }
 }

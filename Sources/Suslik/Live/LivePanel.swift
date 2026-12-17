@@ -167,6 +167,11 @@ struct LivePanelView: View {
         }
         // feature: live.session
         Menu {
+          // feature: meetings.call_record
+          // The recorder's banner hides while the panel listens: its Stop is here.
+          if CallRecording.shared.recording {
+            Button("Stop Recording the Call") { CallRecording.shared.stop() }
+          }
           Button("Send Live Diagnostics") { live.sendDiagnostics() }
         } label: {
           Image(systemName: "ellipsis").font(.caption.weight(.semibold)).foregroundStyle(Self.headerIcon)

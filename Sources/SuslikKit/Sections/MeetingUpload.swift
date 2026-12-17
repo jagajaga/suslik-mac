@@ -16,7 +16,10 @@ public struct UploadReply: Sendable, Equatable {
 /// Why a recording did not go up, in the words a row shows.
 public struct UploadFailure: Error, Equatable, Sendable {
   public var message: String
-  public init(_ message: String) { self.message = message }
+  /// Trying again will not help (the server refuses this account's uploads, this kind of file or its size); a call
+  /// recording stops being retried.
+  public var refused: Bool
+  public init(_ message: String, refused: Bool = false) { self.message = message; self.refused = refused }
 }
 
 /// A recording picked or dropped on this device, sent to Meeting Sync through the gateway's /api/v1/meetings proxy as
@@ -61,10 +64,10 @@ public enum RecordingUpload {
   static func failure(_ r: UploadReply) -> UploadFailure {
     switch r.status {
     case 401: UploadFailure(String(localized: "Sign in again to upload."))
-    case 403: UploadFailure(String(localized: "Only the owner can upload meetings."))
-    case 404, 405, 501: UploadFailure(String(localized: "This server does not take uploads."))
-    case 413: UploadFailure(String(localized: "The file is too big for the server."))
-    case 415: UploadFailure(String(localized: "The server does not take this kind of file."))
+    case 403: UploadFailure(String(localized: "Only the owner can upload meetings."), refused: true)
+    case 404, 405, 501: UploadFailure(String(localized: "This server does not take uploads."), refused: true)
+    case 413: UploadFailure(String(localized: "The file is too big for the server."), refused: true)
+    case 415: UploadFailure(String(localized: "The server does not take this kind of file."), refused: true)
     default: UploadFailure(String(localized: "The server did not take it (\(r.status))."))
     }
   }

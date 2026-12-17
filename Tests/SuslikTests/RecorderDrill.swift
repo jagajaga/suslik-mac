@@ -87,6 +87,7 @@ import Testing
     case "recover":
       Self.log("recover: before: \(files())")
       rec.start()
+      await rec.settle()
       for m in shelf.all() { Self.log("recover: \(m.state) \(m.file ?? "-") \(shelf.file(m).flatMap(CallSegments.duration) ?? 0) s") }
       await rec.queue.runOnce()
       Self.log("recover: after upload: \(files()), status \(rec.queue.status)")

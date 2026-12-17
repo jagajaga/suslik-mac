@@ -45,7 +45,7 @@ import Testing
     let shelf = try Self.code("RecordingShelf.swift")
     #expect(shelf.components(separatedBy: ".write(to").count - 1 == 1)
     #expect(shelf.contains("try data.write(to: folder(m.id).appendingPathComponent(\"meta.json\"), options: .atomic)"))
-    #expect(shelf.contains("try CallSegments.join(parts, into: dir.appendingPathComponent(name))"))
+    #expect(shelf.contains("let (joined, seconds) = try CallSegments.join(parts, into: dir.appendingPathComponent(name))"))
     #expect(shelf.contains("public func folder(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString) }"))
     #expect(RecordingShelf.standard.root == AppIdentity.current.supportDirectory.appendingPathComponent("Recordings", isDirectory: true))
     // The recorder's own recordings are made through the shelf it was given, nowhere else.
@@ -67,7 +67,8 @@ import Testing
                                  "    guard m.state == .ready else { return }",
                                  "    try? FileManager.default.removeItem(at: folder(m.id))")))
     #expect(shelf.contains(lines("if seconds > 0 {", "      m.state = .ready", "      m.file = name", "      try save(m)",
-                                 "      for p in parts { try? FileManager.default.removeItem(at: p) }")))
+                                 "      // Only what is in the joined file (a part it could not read stays until the folder goes with the upload).",
+                                 "      for p in joined { try? FileManager.default.removeItem(at: p) }")))
     let seg = try Self.code("RecorderSegments.swift")
     #expect(seg.components(separatedBy: "removeItem").count - 1 == 2, "the joining's own temporary file and the file it replaces")
     // `uploaded` is called once, right after the upload returned.
@@ -98,7 +99,7 @@ import Testing
     #expect(rec.components(separatedBy: "sound.start(").count - 1 == 1)
     #expect(rec.contains("sound.start(app: app) { side, samples in pipe.add(side, samples) }"))
     let pipe = try Self.code("CallSound.swift")
-    #expect(pipe.contains("mixer.add(side, samples)\n      try? writer.write(mixer.take())"))
+    #expect(pipe.contains("mixer.add(side, samples)\n      do { try writer.write(mixer.take()) } catch { failed = true }"))
   }
 
   /// The live assistant still keeps no sound: the recorder is the one new writer, and it is not in Live's folders.
