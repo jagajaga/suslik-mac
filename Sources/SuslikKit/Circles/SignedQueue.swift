@@ -47,7 +47,7 @@ public enum SignedOutcome: Equatable, Sendable {
 public final class SignedQueue {
   public private(set) var pending: [SignedWrite] = []
   @ObservationIgnored private let url: URL?
-  @ObservationIgnored private var closed = false
+  @ObservationIgnored private(set) var closed = false
   @ObservationIgnored private var flushing: Task<Void, Never>?
   /// A flush is under way (how many, as each waits for the one before).
   @ObservationIgnored private var flushCount = 0

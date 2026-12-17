@@ -345,18 +345,23 @@ struct AskCardView: View {
   }
 
   @ViewBuilder private var content: some View {
-    if let body = card.body {
-      AnswerText(model: model, person: person, text: body, preview: card.preview, probe: "card body")
+    // the draft, or what was signed once it is answered
+    let face = model.face(card)
+    if let body = face.text {
+      AnswerText(model: model, person: person, text: body, preview: face.preview, probe: "card body")
+    } else if face.elsewhere {
+      Text(model.word("answer.notHere").replacingOccurrences(of: "{device}", with: Platform.deviceKind)).font(.callout)
+        .foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("answer not here")
     }
-    ForEach(card.parts.filter { !$0.draft }, id: \.n) { p in PartLeftOut(model: model, part: p, person: person) }
+    ForEach(face.leftOut, id: \.n) { p in PartLeftOut(model: model, part: p, person: person) }
     // an unconfirmed device is already said under their name
-    ForEach(Array(card.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
+    ForEach(Array(face.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
       if let line = w.risk(r.code, Self.riskArgs(r, person: person, locale: model.wordsLocale), n: r.dates.count) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: r.blocking ? "exclamationmark.octagon" : "info.circle") }
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
       }
     }
-    if let l = ServerLine.filled(card.learned, ["person": person]) {
+    if let l = ServerLine.filled(face.learned, ["person": person]) {
       Label { Text(l).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "wand.and.stars") }
         .font(.callout).foregroundStyle(MemoryRow.purple)
     }
@@ -395,7 +400,7 @@ struct AskCardView: View {
   /// "Add to calendar" for an accepted meeting slot (spec §7.7): the device's own calendar, a title from the language
   /// pack's template (the asker's signed name and nothing of theirs), offered once the answer is on its way.
   @ViewBuilder private var addToCalendar: some View {
-    if let slot = card.parts.first(where: { $0.intent == "meeting_request" && $0.slotStart != nil }), let start = slot.slotStart.flatMap(CalendarAdd.start) {
+    if let slot = model.face(card).slot, let start = slot.slotStart.flatMap(CalendarAdd.start) {
       // the language pack's words (§15.2); an older pack without them: the symbol alone, and their name as the title
       let label = w("calendar.add")
       Button {
@@ -430,8 +435,8 @@ struct AskCardView: View {
   }
 
   @ViewBuilder private var actions: some View {
-    let decided = card.hasAnswer || model.decidedHere.contains(card.ask)
-    let can = model.canApprove && card.verified && !decided && card.state != "sent"
+    let decided = model.answered(card)
+    let can = model.canApprove && card.verified && !decided
     // the buttons wrap where they don't fit (a Russian row is wider than a small phone), never widening the card, and
     // read in one order on every line: Send, Remember, Edit, Deny, then ⋯ (never ⋯ before a button that wrapped).
     // Each fills its line's height, so the ⋯ menu's bezel is the buttons' to the pixel.

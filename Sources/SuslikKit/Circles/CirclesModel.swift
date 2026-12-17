@@ -46,6 +46,9 @@ public final class CirclesModel {
   public internal(set) var invites: [String: URL] = [:]
   /// The calendars the digest's verified questions named, and the questions answered here (DigestMemory).
   public internal(set) var digestMemory = DigestMemory()
+  /// The answers this device signed, by ask, for the cards that wait or were sent (SignedAnswers).
+  public internal(set) var signedAnswers: [String: SignedAnswer] = [:]
+  var signedAnswersFile: URL? { files?.appendingPathComponent("circles-signed.json") }
   /// The one-time secret of "Approve on this device" while it waits for the enrolled device.
   @ObservationIgnored var pendingSecret: Data?
   public let asksFresh = Freshness()
@@ -73,6 +76,7 @@ public final class CirclesModel {
     for f in [asksFresh, circlesFresh, askersFresh, settingsFresh] { f.keeps = backend.keepsAnswers }
     if let files { ledger = CirclesLedger.load(from: files.appendingPathComponent("circles-ledger.json"), pinned: device.pinnedFingerprint) }
     if let files { digestMemory = DigestMemory.load(from: files.appendingPathComponent("circles-digest.json")) }
+    if let f = signedAnswersFile { signedAnswers = Self.loadSigned(f) }
     decidedHere = Set(queue.pending.filter { $0.kind == .decide }.flatMap { Self.asks(of: $0.target) })
     if !queue.droppedApprover.isEmpty {
       Self.log.notice("dropped \(self.queue.droppedApprover.count) approver change(s) left signed in the outbox: never sent")
@@ -99,6 +103,7 @@ public final class CirclesModel {
     "name.unsigned": ["en": "This name isn't confirmed yet, so you can turn it off but not on",
                       "ru": "Это название ещё не подтверждено, поэтому его можно выключить, но не включить"],
     "leftOut": ["en": "Left out", "ru": "Не войдёт в ответ"],
+    "answer.notHere": ["en": "Answered. The text isn't on this {device}.", "ru": "Ответ дан. Текста нет на этом {device}."],
     "sign.cancelled": ["en": "Not signed. Nothing was sent.", "ru": "Не подписано. Ничего не отправлено."],
     "body.url": ["en": "Links can't be sent. Take the link out and try again.", "ru": "Ссылки отправлять нельзя. Уберите ссылку и попробуйте снова."],
     "body.long": ["en": "This is too long to send. Shorten it to 2,000 characters.", "ru": "Текст слишком длинный. Сократите его до 2000 знаков."],
@@ -265,9 +270,10 @@ public final class CirclesModel {
   /// The chains, from what this device holds on: replayed, checked against what it saw, kept.
   public func loadLogs() async {
     if device.isDemoOwner, device.pinnedFingerprint == nil { device.pinnedFingerprint = await (backend as? DemoCirclesGenesis)?.circlesFingerprint() }
-    let pin = device.pinnedFingerprint
+    let pin = device.pinnedFingerprint, seen = cards
     guard let v = try? await get("api/v1/logs", ["since": ledger.since]) else { return }
     ledger.take(v, pinned: pin, now: now())
+    learnSlots(seen)
     // with no pin the kept chains stay as they are on disk: nothing was checked
     if pin != nil, let files { ledger.save(to: files.appendingPathComponent("circles-ledger.json")) }
     learn(v)
@@ -664,7 +670,10 @@ public final class CirclesModel {
       let v = (try? Value.parse(json: d)) ?? .null
       learn(v)
       narrowings.gateway(w.id, .confirmed)
-      if w.kind == .decide { decidedHere.subtract(Self.asks(of: w.target)) }
+      if w.kind == .decide {
+        signedTaken(Self.asks(of: w.target), v["results"]?.array ?? [])
+        decidedHere.subtract(Self.asks(of: w.target))
+      }
       for r in v["results"]?.array ?? [] where r["state"]?.string != "queued" {
         if let line = ServerLine.filled(r) { notice = Notice(text: line, bad: r["state"]?.string == "refused") }
       }
@@ -690,7 +699,10 @@ public final class CirclesModel {
 
   /// [w] is not going to the gateway any more: its cards open again, and a narrowing is left to the direct path.
   private func settled(_ w: SignedWrite) {
-    if w.kind == .decide { decidedHere.subtract(Self.asks(of: w.target)) }
+    if w.kind == .decide {
+      decidedHere.subtract(Self.asks(of: w.target))
+      forgetSigned(Self.asks(of: w.target))
+    }
     narrowings.gateway(w.id, .refused)
     signers[w.id] = nil
   }
@@ -783,8 +795,10 @@ public final class CirclesModel {
       batch.append(c)
     }
     guard !batch.isEmpty else { return false }
-    let w = await signed(op: Self.decideOp(cards: batch.count), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide,
-                         target: batch.map(\.ask).joined(separator: ","), reason: word("sendReady", n: batch.count))
+    let w = await keeping(batch.map { ($0, .drafted) }) {
+      await signed(op: Self.decideOp(cards: batch.count), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide,
+                   target: batch.map(\.ask).joined(separator: ","), reason: word("sendReady", n: batch.count))
+    }
     await loadAsks()
     return w.kept
   }
@@ -796,7 +810,9 @@ public final class CirclesModel {
   public func send(_ c: AskCard, remember: Bool = false, once: Bool = false) async {
     guard !(remember || once) || Self.offersRemember else { return }
     guard c.verified, let all = decisionLeaves(c, remember: remember, once: once) else { return }
-    await signedWrite(op: Self.decideOp(cards: 1), leaves: all, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    _ = await keeping([(c, .drafted)]) {
+      await signed(op: Self.decideOp(cards: 1), leaves: all, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    }
     await loadAsks()
   }
 
@@ -906,8 +922,10 @@ public final class CirclesModel {
   @discardableResult
   public func send(_ p: AskCard.Proposal, of c: AskCard) async -> Bool {
     guard proposal(c, p.kind) == p, let ha = ledger.heads["approvers"], let leaves = try? c.decisionLeaves(.proposal(p), headsApprovers: ha) else { return false }
-    let w = await signed(op: Self.decideOp(cards: 1), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask,
-                         reason: word(p.kind == .refusal ? "politeNo" : "sendPartsICan"))
+    let w = await keeping([(c, .proposal(p))]) {
+      await signed(op: Self.decideOp(cards: 1), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask,
+                   reason: word(p.kind == .refusal ? "politeNo" : "sendPartsICan"))
+    }
     await loadAsks()
     return w.kept
   }
@@ -1059,7 +1077,9 @@ public final class CirclesModel {
     guard let ha = ledger.heads["approvers"],
       let leaves = try? c.decisionLeaves(sentence ? .sentence(body) : .owner(body), check: v.sha, second: v.held, headsApprovers: ha)
     else { return false }
-    let w = await signed(op: Self.decideOp(cards: 1), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    let w = await keeping([(c, sentence ? .sentence(body) : .owner(body))]) {
+      await signed(op: Self.decideOp(cards: 1), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
+    }
     await loadAsks()
     return w.kept
   }

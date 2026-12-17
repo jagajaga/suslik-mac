@@ -553,7 +553,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(plain.count > 20 && !counted.isEmpty, "the screen's words were found")
     // each word with the placeholders it declares: the ones its English source has, filled where it is shown
     let en = DemoCircles.words("en"), enLocal = LocalWords(lang: "en")
-    let words: [(String, Set<String>)] = plain.map { (m.word($0), Self.placeholders(en[$0]?.string)) }
+    let words: [(String, Set<String>)] = plain.map { (m.word($0), Self.placeholders(en[$0]?.string ?? CirclesModel.pendingWords[$0]?["en"])) }
       + counted.map { (m.word($0, n: 2), Self.placeholders(en["\($0)#other"]?.string)) }
     #expect(!words.contains { $0.0.isEmpty }, "every word on the screen is in the ru pack")
     let local = Set(src.matches(of: /\bw\("([a-z_.]+)"/).map { String($0.1) }).map { (m.local($0), Self.placeholders(enLocal($0))) }
