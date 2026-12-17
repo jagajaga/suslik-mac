@@ -19,3 +19,9 @@ description = "The copies of the front desk's shared vectors (jagajaga/suslik fr
 paths = ['''(^|/)Tests/CirclesCoreTests/Vectors/[a-z-]+\.json$''']
 regexes = ['''^"(key|secret_hex|enrol_secret_hex)": "[0-9a-f]{32}"$''']
 regexTarget = "match"
+
+[[allowlists]]
+description = "What the front desk's own code answered to invented data (scripts/circles_recorded_answers.py): key ids (sha256 of throwaway test keys) and the one made-up passkey assertion of ask.example.test"
+paths = ['''(^|/)Tests/CirclesCoreTests/Vectors/app/recorded\.json$''']
+regexes = ['''^"key": "[0-9a-f]{32}"$''', '''^"authenticatorData": "cP5S7zbtfZxsckwDYiwp1Fs2x_dfqYKWSjDZBkaLYY4FAAAABw"$''']
+regexTarget = "match"
