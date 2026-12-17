@@ -194,7 +194,31 @@ final class DirectLog: Sendable {
     #expect(d3.pinnedFingerprint == nil)
   }
 
+  /// The genesis names the blob by its bytes: one that opens under his code and carries the right pins, but is not the
+  /// one it names, is not his blob.
+  @Test func aBlobTheGenesisDoesNotNameIsNotHis() async throws {
+    let mine = DemoBackend(wordDelay: 0, recoverable: true), now = Int64(Date().timeIntervalSince1970 * 1000)
+    let logs = try Value.parse(json: try await mine.sectionsData("GET", "api/v1/logs", query: [], body: nil))
+    let answer = try Value.parse(json: try await mine.sectionsData("GET", "api/v1/approvers/recovery", query: [], body: nil))
+    let bytes = try Bytes.unb64u(answer["blob"]?.string ?? "")
+    let (contents, derived) = try Recovery.openBlob(try DCBOR.decode(bytes), code: DemoCircles.recoveryCode)
+    var l = CirclesLedger()
+    l.take(logs, pinned: await mine.circlesFingerprint(), now: now)
+    let st = try #require(l.state)
+    #expect(Recovery.fits(contents, derived, blobSHA256: Bytes.hex(Bytes.sha256(bytes)), state: st, now: now))
+    #expect(!Recovery.fits(contents, derived, blobSHA256: Bytes.hex(Bytes.sha256(bytes + Data([0]))), state: st, now: now))
+  }
+
   // MARK: no pin (H2)
+
+  /// A pin that goes (a keychain that cannot be read) takes what was verified under it along: no name stays on screen.
+  @Test func aPinThatGoesTakesWhatItVerifiedWithIt() async throws {
+    let server = CirclesServer(), m = await circlesModel(server)
+    #expect(m.ledger.state != nil && !m.ledger.circleIDs.isEmpty)
+    var l = m.ledger
+    l.take(try await Self.answers(server)["api/v1/logs"]!, pinned: nil)
+    #expect(l.state == nil && l.circleIDs.isEmpty)
+  }
 
   /// A device with no pin verifies nothing and signs nothing, whatever the server sends.
   @Test func withNoPinNothingIsVerifiedOrSigned() async throws {
@@ -227,6 +251,7 @@ final class DirectLog: Sendable {
     let d = try Self.newDevice(), new = CirclesModel(backend: server.demo, device: d)
     await new.loadState()
     let code = try #require(await new.offerThisDevice())
+    #expect(CirclesModel.deviceQR(code: code) == "suslik-approver:v1:" + code)
     let found = try #require(await owner.takePending(code: CirclesModel.deviceQR(code: code)))
     #expect(try found.pub == d.pub && found.agree == (try d.agreementPub()))
     #expect(await owner.addApprover(pub: found.pub, agreementPub: found.agree, name: "Alex's iPad"))
@@ -292,6 +317,8 @@ final class DirectLog: Sendable {
     #expect(await m.send(other, of: sofa) == false && server.writes.isEmpty, "another text than the card's")
     other = AskCard.Proposal(kind: .partial, text: p.text, preview: p.preview, answered: p.answered, leftOut: [])
     #expect(await m.send(other, of: sofa) == false && server.writes.isEmpty, "another list of what is left out")
+    let heads = try #require(m.ledger.heads["approvers"])
+    #expect((try? sofa.decisionLeaves(.proposal(other), headsApprovers: heads)) == nil, "the leaves are made for the card's own only")
     #expect(await m.send(p, of: sofa))
     let posted = try #require(server.body("api/v1/asks/decisions")), leaf = try #require(try Envelope.Signed(wire: posted).leaves.last?.leaf)
     #expect(leaf["body_sha256"]?.string == (try AskCard.textSHA(p.text)) && leaf["parts"] == [["n": 1]] && leaf["kind"]?.string == "template")

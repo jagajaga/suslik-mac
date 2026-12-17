@@ -1,0 +1,93 @@
+import CirclesCore
+import Foundation
+import Testing
+@testable import SuslikKit
+
+// feature: circles.edit
+// The demo's table of signed writes (DemoRoutes) is desk-core's own (frontdesk/vectors/writes.json, generated from its
+// handlers), and the demo refuses what that table and verify_envelope refuse.
+@Suite struct DemoRoutesTests {
+  static let table: Value = {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    return (try? Value.parse(json: Data(contentsOf: root.appendingPathComponent("CirclesCoreTests/Vectors/writes.json")))) ?? .null
+  }()
+  static func strings(_ v: Value?) -> Set<String> { Set((v?.array ?? []).compactMap(\.string)) }
+
+  @Test func theDemosRoutesAreTheServers() throws {
+    let routes = try #require(Self.table["routes"]?.array)
+    #expect(routes.count > 20)
+    for r in routes {
+      let method = r["method"]?.string ?? "", path = String((r["path"]?.string ?? "").dropFirst())
+      let named = path.split(separator: "/").map { $0.hasPrefix(":") ? "x1" : String($0) }.joined(separator: "/")
+      let mine = try #require(DemoRoutes.route(method, named), "the demo has no \(method) \(path)")
+      #expect(mine.ops == Self.strings(r["ops"]), "\(method) \(path)")
+      let envOps = mine.decision ? DemoRoutes.decide : mine.text.map { [$0] } ?? mine.ops
+      #expect(envOps == Self.strings(r["env_op"]), "\(method) \(path)")
+      #expect(mine.once == !Self.strings(r["once"]).isEmpty, "\(method) \(path)")
+      // release-hold's change names the ask's person, not the path's ask
+      if !path.hasSuffix("/release-hold") { #expect((mine.subject != nil) == (r["of_path"]?.bool == true), "\(method) \(path)") }
+    }
+  }
+
+  @Test func everyChangeIsOnTheServersChainAndObject() throws {
+    let ops = try #require(Self.table["ops"]?.object)
+    let routed = (Self.table["routes"]?.array ?? []).reduce(into: Set<String>()) { $0.formUnion(Self.strings($1["ops"])) }
+    let body: Value = .object(Dictionary(uniqueKeysWithValues: ["key", "asker", "circle", "person", "intent", "lang", "scope", "trip", "ask", "calendar"].map { ($0, .text("<\($0)>")) }))
+    for op in routed where op != "statement.mark" {
+      let mine = try #require(DemoRoutes.object(op, body), "the demo has no \(op)")
+      let obj = ops[op]?["obj"]?.string?.replacingOccurrences(of: "<intent or contour>", with: "<intent>")
+      #expect(mine.chain == ops[op]?["chain"]?.string && mine.obj == obj, "\(op)")
+    }
+  }
+
+  private func leaf(_ op: String, _ body: Value, at v: Int = 0, obj: String? = nil) -> Value {
+    let o = DemoRoutes.object(op, body)
+    return Envelope.changeLeaf(chain: o?.chain ?? "release", op: op, obj: obj ?? o?.obj ?? "", baseVersion: v, body: body)
+  }
+
+  /// desk-core's code for [leaves] sent to [path] under [op] (the first leaf's, unless given); nil: taken.
+  private func code(_ method: String, _ path: String, _ leaves: [Value], op: String? = nil, content: Value? = nil, extra: [String: Value] = [:],
+                    have: Int = 0) async throws -> String? {
+    let signer = SoftwareSigner()
+    let env = Envelope.make(op: op ?? leaves[0]["op"]?.string ?? "", key: signer.keyID, ctr: 1, heads: [:], ts: 0)
+    var b = try await Envelope.sign(env: env, leaves: leaves, signer: signer).wire.object ?? [:]
+    if let content { b["content"] = content }
+    for (k, v) in extra { b[k] = v }
+    return DemoRoutes.refusal(method, path, .object(b), version: { _, _ in have }, known: { _ in false })?.body.flatMap { try? Value.parse(json: $0) }?["code"]?.string
+  }
+
+  @Test func theDemoRefusesWhatTheServerRefuses() async throws {
+    let a: Value = ["circle": "tc_A", "people": []], b: Value = ["circle": "tc_B", "people": []]
+    let members = leaf("circle.members", a)
+    #expect(try await code("PUT", "api/v1/trust-circles/tc_A/members", [members]) == nil)
+    #expect(try await code("PUT", "api/v1/trust-circles/tc_B/members", [members]) == "bad_leaf", "the path names another circle")
+    #expect(try await code("PUT", "api/v1/trust-circles/tc_A/policy", [members]) == "op_not_here")
+    #expect(try await code("POST", "api/v1/nowhere/at/all", [members]) == "not_found")
+    #expect(try await code("POST", "api/v1/circles/changes", [members, leaf("circle.members", b)]) == nil, "a move")
+    #expect(try await code("POST", "api/v1/circles/changes", [members], op: "circle.save") == "op_not_here", "an op of the app's own")
+    #expect(try await code("POST", "api/v1/circles/changes", [members, leaf("stop.all", ["on": true])], op: "stop.all") == "bad_envelope", "not the first leaf's op")
+    #expect(try await code("POST", "api/v1/circles/changes", [leaf("circle.members", a, obj: "members:tc_B")]) == "op_not_here", "its object is another one")
+    #expect(try await code("POST", "api/v1/circles/changes", [members], extra: ["reason": "x"]) == "bad_envelope", "a field the server does not know")
+    // versions: from the chain, then counting the envelope's own
+    #expect(try await code("PUT", "api/v1/trust-circles/tc_A/members", [members], have: 1) == "stale")
+    let pending = leaf("asker.pending", ["asker": "as_A", "cred_sha256": "x"], at: 3)
+    for (v, want) in [(4, nil), (3, "stale"), (5, "stale")] as [(Int, String?)] {
+      let nonce = leaf("asker.nonce", ["asker": "as_A", "cred_sha256": "x", "nonce": "n", "ts": 0], at: v)
+      #expect(try await code("POST", "api/v1/askers/as_A/nonce", [pending, nonce], have: 3) == want)
+    }
+    let add = { (v: Int) in self.leaf("approver.add", ["key": "k"], at: v) }
+    #expect(try await code("POST", "api/v1/approvers", [add(0), add(1)]) == "stale", "no second one on the approvers chain")
+    let confirm = leaf("asker.confirm", ["asker": "as_A", "cred_sha256": "x"]), again = leaf("asker.confirm", ["asker": "as_A", "cred_sha256": "x"], at: 1)
+    #expect(try await code("POST", "api/v1/askers/as_A/confirm", [confirm, again]) == "bad_leaf", "one at a time")
+    // a name needs its text, and that very text
+    let row = ContentRow("Friends"), other = ContentRow("Family")
+    let name = leaf("circle.name", ["circle": "tc_A", "name_sha": .text(row.hash)])
+    #expect(try await code("PATCH", "api/v1/trust-circles/tc_A", [name], content: .object([row.hash: row.row])) == nil)
+    #expect(try await code("PATCH", "api/v1/trust-circles/tc_A", [name]) == "bad_content")
+    #expect(try await code("PATCH", "api/v1/trust-circles/tc_A", [name], content: .object([row.hash: other.row])) == "bad_content")
+    // a text leaf only where a text is checked
+    let text: Value = ["t": "text", "salt": "s", "sha256": "x"]
+    #expect(try await code("POST", "api/v1/asks/ak_A/check", [text], op: "draft.check", extra: ["text": "x", "lang": "en"]) == nil)
+    #expect(try await code("POST", "api/v1/circles/changes", [text], op: "draft.check") == "bad_leaf")
+  }
+}

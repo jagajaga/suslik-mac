@@ -1,9 +1,10 @@
 import CirclesCore
 import Foundation
 
-/// What desk-core takes on each route that writes a signed change (frontdesk/core_routes.py, core_ops.py and
-/// core_desk.verify_envelope): which changes, on which object, over which version, under which op. The demo refuses
-/// everything else with the same answer, so a change the real server would refuse fails here first.
+/// What desk-core takes on each route that writes a signed change (its own list: frontdesk/vectors/writes.json, which
+/// DemoRoutesTests compares, and core_desk.verify_envelope): which changes, on which object, over which version, under
+/// which op. The demo refuses everything else with the same answer, so a change the real server would refuse fails here
+/// first.
 enum DemoRoutes {
   /// `CHANGES_ROUTE`: the ops `POST circles/changes` takes.
   static let changes: Set<String> = ["asker.suspend", "contours.set", "policy.widen", "circle.members", "wording.set", "budgets.set", "owner.name",
@@ -14,8 +15,8 @@ enum DemoRoutes {
   static let besideDecision: Set<String> = ["policy.widen", "parse.substitute", "slot.accept"], decide: Set<String> = ["asks.decide", "asks.decide1"]
 
   /// [ops]: the changes it takes. [text]: the op of a signed text (an own answer to check, a preview), no change at all.
-  /// [subject]: the field each leaf must name the path's id in. [extra]: what rides beside the envelope.
-  struct Route { var ops: Set<String> = []; var text: String? = nil; var decision = false; var subject: (key: String, id: String)? = nil; var extra: Set<String> = [] }
+  /// [subject]: the field each leaf must name the path's id in. [once]: one change and no more. [extra]: what rides beside the envelope.
+  struct Route { var ops: Set<String> = []; var text: String? = nil; var decision = false; var subject: (key: String, id: String)? = nil; var once = false; var extra: Set<String> = [] }
 
   /// [path] without its query; nil: no route that takes a signature.
   static func route(_ method: String, _ path: String) -> Route? {
@@ -23,7 +24,7 @@ enum DemoRoutes {
     guard p.count > 2, p[0] == "api", p[1] == "v1" else { return nil }
     switch (method, p.dropFirst(2).first!, p.count) {
     case ("POST", "approvers", 3): return Route(ops: ["approver.add", "approver.name"], extra: ["agree_pub", "wraps"])
-    case ("DELETE", "approvers", 4): return Route(ops: ["approver.revoke"], subject: ("key", p[3]), extra: ["wraps"])
+    case ("DELETE", "approvers", 4): return Route(ops: ["approver.revoke"], subject: ("key", p[3]), once: true, extra: ["wraps"])
     case ("POST", "approvers", 5) where p[4] == "rotate": return Route(ops: ["recovery.rotate"], extra: ["blob", "wraps"])
     case ("POST", "approvers", 5) where p[4] == "cancel": return Route(ops: ["recovery.cancel"], extra: ["wraps"])
     case ("POST", "trust-circles", 3): return Route(ops: ["circle.name", "policy.set", "circle.members"])
@@ -36,13 +37,13 @@ enum DemoRoutes {
     case ("POST", "circles", 4) where p[3] == "changes": return Route(ops: changes)
     case ("POST", "askers", 4): return ["invites", "reinvite-all"].contains(p[3]) ? Route(ops: ["asker.invite"]) : nil
     case ("POST", "askers", 5) where p[4] == "nonce": return Route(ops: ["asker.pending", "asker.nonce"], subject: ("asker", p[3]))
-    case ("POST", "askers", 5) where p[4] == "confirm": return Route(ops: ["asker.confirm"], subject: ("asker", p[3]))
-    case ("DELETE", "askers", 4): return Route(ops: ["asker.revoke"], subject: ("asker", p[3]))
+    case ("POST", "askers", 5) where p[4] == "confirm": return Route(ops: ["asker.confirm"], subject: ("asker", p[3]), once: true)
+    case ("DELETE", "askers", 4): return Route(ops: ["asker.revoke"], subject: ("asker", p[3]), once: true)
     case ("POST", "circles", 6) where p[3] == "people" && p[5] == "preview": return Route(text: "preview", extra: ["ask"])
     case ("POST", "asks", 4) where p[3] == "decisions": return Route(ops: besideDecision, decision: true)
     case ("POST", "asks", 5) where p[4] == "check": return Route(text: "draft.check", extra: ["text", "lang"])
-    case ("POST", "asks", 5) where p[4] == "undo": return Route(ops: ["asks.undo"], subject: ("ask", p[3]))
-    case ("POST", "asks", 5) where p[4] == "release-hold": return Route(ops: ["hold.lift"])
+    case ("POST", "asks", 5) where p[4] == "undo": return Route(ops: ["asks.undo"], subject: ("ask", p[3]), once: true)
+    case ("POST", "asks", 5) where p[4] == "release-hold": return Route(ops: ["hold.lift"], once: true)
     default: return nil
     }
   }
@@ -137,6 +138,7 @@ enum DemoRoutes {
       }
       first = first ?? op
     }
+    if r.once, s.leaves.count != 1 { return refuse(400, "bad_leaf", "one change") }
     if r.decision { return nil }
     if let text = r.text { return envOp == text ? nil : refuse(400, "op_not_here", "the envelope's op") }
     guard r.ops.contains(envOp) else { return refuse(400, "op_not_here", "the envelope's op") }
