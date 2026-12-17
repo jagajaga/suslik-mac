@@ -20,6 +20,20 @@ public struct DemoOrganiser {
   var jobRun: Int64?
   /// His approval while it is archived in the background, a chat at a time (as the gateway's job).
   var job: Job?
+  /// Tests and captures: the preview has a folder part too (offerFolders).
+  var folders = false
+  /// The run that tidied them.
+  var foldersRun: Int64?
+  static let foldersDone = "10 folders are now 4"
+  static let folderPart = OrganiserFolders(
+    before: 10, after: 4, text: "10 folders become 4",
+    detail: "Each chat goes in one folder, its best one; chats you filed stay. 2 open folder questions close.",
+    rows: [
+      OrganiserFolder(id: 1, title: "Travel", emoji: "🧳", chats: 24, was: "Trips", from: ["Golvik", "Flights and hotels"]),
+      OrganiserFolder(id: 2, title: "Suppliers", emoji: "📦", chats: 11, from: ["Invoices"]),
+      OrganiserFolder(id: 3, title: "Cabin", emoji: "🏡", chats: 9, yours: true),
+      OrganiserFolder(id: 4, title: "Work", emoji: "💼", chats: 17, from: ["Meetings", "Follow-ups", "Quarterly planning"]),
+    ])
   /// Captures: the job waits here (after the chats archived so far) until it is let go.
   var hold = false
   /// Tests and captures: the job stops after its first chat on a failure, as the gateway's does (Try again carries on).
@@ -58,7 +72,7 @@ public struct DemoOrganiser {
   static let levels: [OrganiserLevel] = [
     OrganiserLevel(id: "gentle", title: "Gentle", detail: "Only chats that are clearly done; Suslik asks the model about the rest"),
     OrganiserLevel(id: "normal", title: "Normal", detail: "Also feeds after a week unopened and chats that went quiet for their rhythm"),
-    OrganiserLevel(id: "aggressive", title: "Aggressive", detail: "Feeds after 2 days unopened, one-offs after 5 days, fading chats soon"),
+    OrganiserLevel(id: "aggressive", title: "Aggressive", detail: "Keeps only what you used in the last 7 days, pinned, kept, or waiting for you"),
   ]
 
   /// What a Tidy at [level] offers of the demo's chats (the gateway's planRules, in a few lines): at Gentle the clearly
@@ -100,14 +114,19 @@ public struct DemoOrganiser {
     if approved, job == nil, let last = runs.last {
       let names = last.chatIds.compactMap { id in chats.first { $0.id == id } }.map { Self.clip($0.displayTitle, 24) }
       note = OrganiserNote(run: last.run, at: last.at, count: names.count,
-                           text: "Archived \(names.prefix(2).joined(separator: ", "))\(names.count > 2 ? " + \(names.count - 2)" : "")")
+                           text: "Archived \(names.prefix(2).joined(separator: ", "))\(names.count > 2 ? " + \(names.count - 2)" : "")",
+                           detail: "They're in Archive, each with the reason.")
+      if foldersRun == last.run {
+        note?.text = names.isEmpty ? Self.foldersDone : "\(note?.text ?? ""); \(Self.foldersDone)"
+        if names.isEmpty { note?.detail = "Each chat is in one folder now." }
+      }
     }
     return OrganiserView(
       enabled: enabled, approved: approved,
       preview: live.map {
-        let title = "Archive \(EnglishCount.of(count, "chat"))?"
-        return OrganiserPreview(count: count, text: manual ? title : "Suslik can archive \(EnglishCount.of(count, "chat")) you haven't needed",
-                                items: $0, manual: manual, title: title)
+        let title = count == 0 && folders ? "Tidy your folders?" : "Archive \(EnglishCount.of(count, "chat"))?"
+        return OrganiserPreview(count: count, text: count == 0 && folders ? "Suslik can tidy your folders: \(Self.folderPart.text)" : manual ? title : "Suslik can archive \(EnglishCount.of(count, "chat")) you haven't needed",
+                                items: $0, manual: manual, title: title, folders: folders ? Self.folderPart : nil)
       },
       note: note,
       archiving: job.map { j in
@@ -134,9 +153,10 @@ extension DemoBackend {
   }
 
   /// As the gateway: the approval is recorded and answered at once; the chats are archived after it (runOrganiserJob).
-  public func approveOrganiser(exclude: [Int64]) async throws -> OrganiserView {
+  public func approveOrganiser(exclude: [Int64], folders: Bool?) async throws -> OrganiserView {
     organiserApproves += 1
     organiserExcludes.append(exclude)
+    organiserFolderSays.append(folders)
     while organiserAnswerHeld { try? await Task.sleep(for: .milliseconds(5)) }
     try requireOrganiser()
     if organiserDemo.job?.failed != nil { // Try again: the job carries on with the chats still to archive
@@ -152,7 +172,15 @@ extension DemoBackend {
     let excluded = Set(exclude)
     for id in exclude where !organiserDemo.keep.contains(id) { organiserDemo.keep.append(id) }
     let left = items.filter { !excluded.contains($0.chatId) }
-    organiserDemo.job = DemoOrganiser.Job(count: left.count, left: left, run: organiserDemo.nextRun)
+    if left.isEmpty, organiserDemo.folders, folders == true { // only the folders: done at once
+      organiserDemo.runs.append((organiserDemo.nextRun, Date().timeIntervalSince1970, []))
+    } else {
+      organiserDemo.job = DemoOrganiser.Job(count: left.count, left: left, run: organiserDemo.nextRun)
+    }
+    if let folders { // not said (an app that does not show them): they stay offered
+      if folders, organiserDemo.folders { organiserDemo.foldersRun = organiserDemo.nextRun }
+      organiserDemo.folders = false
+    }
     organiserDemo.jobRun = organiserDemo.nextRun
     organiserDemo.nextRun += 1
     organiserDemo.preview = nil
@@ -167,6 +195,13 @@ extension DemoBackend {
 
   /// Tests: approve answers only once let go (false), as a server slow to answer.
   public func holdOrganiserAnswer(_ on: Bool) { organiserAnswerHeld = on }
+
+  /// Tests and captures: the preview has a folder part, beside its chats or alone.
+  public func offerFolders(only: Bool = false) {
+    organiserDemo.folders = true
+    if only { organiserDemo.preview = [] }
+    emit(.organiser(organiserView))
+  }
 
   /// Captures: the demo's archiving waits (true) after the chats archived so far, or goes on (false).
   public func holdOrganiser(_ on: Bool) { organiserDemo.hold = on }

@@ -40,6 +40,78 @@ public struct OrganiserItem: Codable, Hashable, Sendable, Identifiable {
   }
 }
 
+/// A folder as it would be after the preview's folder part.
+public struct OrganiserFolder: Codable, Hashable, Sendable, Identifiable {
+  /// A folder merged into it.
+  public struct Merged: Codable, Hashable, Sendable {
+    public var title: String
+    public init(title: String) { self.title = title }
+  }
+  public var id: Int64
+  public var title: String = ""
+  public var emoji: String = ""
+  /// How many chats would be in it.
+  public var chats: Int = 0
+  /// One he made or named: never merged, renamed or deleted.
+  public var yours = false
+  /// Its title now when that changes; "" when not.
+  public var was: String = ""
+  public var from: [Merged] = []
+
+  public init(id: Int64, title: String, emoji: String = "", chats: Int = 0, yours: Bool = false, was: String = "", from: [String] = []) {
+    self.id = id; self.title = title; self.emoji = emoji; self.chats = chats; self.yours = yours; self.was = was; self.from = from.map(Merged.init)
+  }
+
+  public init(from d: Decoder) throws {
+    let c = try d.container(keyedBy: CodingKeys.self)
+    id = try c.decode(Int64.self, forKey: .id)
+    title = try c.decode(String.self, forKey: .title)
+    emoji = (try? c.decode(String.self, forKey: .emoji)) ?? ""
+    chats = (try? c.decode(Int.self, forKey: .chats)) ?? 0
+    yours = (try? c.decode(Bool.self, forKey: .yours)) ?? false
+    was = (try? c.decode(String.self, forKey: .was)) ?? ""
+    from = (try? c.decode([Merged].self, forKey: .from)) ?? []
+  }
+
+  /// "🧳 Travel"
+  public var name: String { emoji.isEmpty ? title : "\(emoji) \(title)" }
+  /// The row's second line: "24 chats · was Trips · with Flights, Hotels"; "9 chats · yours, stays as it is".
+  public var line: String {
+    var parts = [EnglishCount.of(chats, "chat")]
+    if yours { parts.append("yours, stays as it is") }
+    if !was.isEmpty { parts.append("was \(was)") }
+    if !from.isEmpty { parts.append("with \(from.map(\.title).joined(separator: ", "))") }
+    return parts.joined(separator: " · ")
+  }
+}
+
+/// The preview's folder part: his folders as approving would leave them, only when he says so (approve's `folders`).
+public struct OrganiserFolders: Codable, Hashable, Sendable {
+  public var before: Int = 0
+  public var after: Int = 0
+  /// "19 folders become 8"
+  public var text: String = ""
+  /// What happens to the chats.
+  public var detail: String = ""
+  public var rows: [OrganiserFolder] = []
+
+  public init(before: Int, after: Int, text: String, detail: String = "", rows: [OrganiserFolder]) {
+    self.before = before; self.after = after; self.text = text; self.detail = detail; self.rows = rows
+  }
+
+  public init(from d: Decoder) throws {
+    let c = try d.container(keyedBy: CodingKeys.self)
+    rows = try c.decode([OrganiserFolder].self, forKey: .rows)
+    before = (try? c.decode(Int.self, forKey: .before)) ?? 0
+    after = (try? c.decode(Int.self, forKey: .after)) ?? rows.count
+    text = (try? c.decode(String.self, forKey: .text)) ?? ""
+    detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+  }
+
+  /// "19 folders become 8", as the line beside the switch.
+  public var line: String { text.prefix(1).uppercased() + text.dropFirst() }
+}
+
 /// What the organiser would archive, until he approves it: the first run's list, a raised level's, or the one Tidy
 /// Chats Now asked for (manual).
 public struct OrganiserPreview: Codable, Hashable, Sendable {
@@ -51,10 +123,15 @@ public struct OrganiserPreview: Codable, Hashable, Sendable {
   public var manual = false
   /// "Archive 5 chats?", the sheet's title; "" from an older server.
   public var title: String = ""
+  /// What it would do to his folders; nil when nothing (and from an older server).
+  public var folders: OrganiserFolders?
 
-  public init(count: Int, text: String, items: [OrganiserItem], manual: Bool = false, title: String = "") {
-    self.count = count; self.text = text; self.items = items; self.manual = manual; self.title = title
+  public init(count: Int, text: String, items: [OrganiserItem], manual: Bool = false, title: String = "", folders: OrganiserFolders? = nil) {
+    self.count = count; self.text = text; self.items = items; self.manual = manual; self.title = title; self.folders = folders
   }
+
+  /// Nothing in it to approve.
+  public var isEmpty: Bool { items.isEmpty && folders == nil }
 
   public init(from d: Decoder) throws {
     let c = try d.container(keyedBy: CodingKeys.self)
@@ -63,6 +140,7 @@ public struct OrganiserPreview: Codable, Hashable, Sendable {
     text = (try? c.decode(String.self, forKey: .text)) ?? ""
     manual = (try? c.decode(Bool.self, forKey: .manual)) ?? false
     title = (try? c.decode(String.self, forKey: .title)) ?? ""
+    folders = (try? c.decodeIfPresent(OrganiserFolders.self, forKey: .folders)).flatMap { $0 }.flatMap { $0.rows.isEmpty ? nil : $0 }
   }
 }
 
@@ -91,8 +169,12 @@ public struct OrganiserNote: Codable, Hashable, Sendable {
   public var count: Int = 0
   /// "Archived Old trip, Tax 2024 + 6"
   public var text: String = ""
+  /// "They're in Archive, each with the reason."; "" from an older server.
+  public var detail: String = ""
 
-  public init(run: Int64, at: TimeInterval = 0, count: Int, text: String) { self.run = run; self.at = at; self.count = count; self.text = text }
+  public init(run: Int64, at: TimeInterval = 0, count: Int, text: String, detail: String = "") {
+    self.run = run; self.at = at; self.count = count; self.text = text; self.detail = detail
+  }
 
   public init(from d: Decoder) throws {
     let c = try d.container(keyedBy: CodingKeys.self)
@@ -100,6 +182,7 @@ public struct OrganiserNote: Codable, Hashable, Sendable {
     at = (try? c.decode(TimeInterval.self, forKey: .at)) ?? 0
     count = (try? c.decode(Int.self, forKey: .count)) ?? 0
     text = (try? c.decode(String.self, forKey: .text)) ?? ""
+    detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
   }
 }
 
@@ -223,8 +306,10 @@ extension GatewayClient {
     try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser")))
   }
 
-  public func approveOrganiser(exclude: [Int64]) async throws -> OrganiserView {
-    try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/approve", method: "POST", json: ["exclude": exclude])))
+  public func approveOrganiser(exclude: [Int64], folders: Bool?) async throws -> OrganiserView {
+    var body: [String: Any] = ["exclude": exclude]
+    if let folders { body["folders"] = folders } // only when the preview showed them
+    return try JSONDecoder().decode(OrganiserView.self, from: try await call(try request("api/v1/organiser/approve", method: "POST", json: body)))
   }
 
   public func undoOrganiser(run: Int64) async throws -> OrganiserView {
@@ -255,7 +340,7 @@ extension Store {
   /// say (or he closed it).
   public var organiserCard: OrganiserCard? {
     if let a = organiser.archiving { return .archiving(a, note: organiser.note) }
-    if let p = organiser.preview, !p.items.isEmpty, !organiserPreviewHidden { return .preview(p) }
+    if let p = organiser.preview, !p.isEmpty, !organiserPreviewHidden { return .preview(p) }
     if let n = organiser.note, n.run != organiserNoteHidden { return .note(n) }
     return nil
   }
@@ -320,43 +405,46 @@ extension Store {
   /// answer, each leaving the list by its own chat event, and then sends the note with Undo. Pressed again while it
   /// runs: nothing. After a failure ("Archived 2 of 12 chats: …") it is Try again. When the request fails, the card
   /// is put back as it was and [lastError] says why. Returns the request's task (tests wait on it), nil when nothing
-  /// was sent.
+  /// was sent. [folders]: the preview's folder part, on or off; with no chat to archive only that goes, and the note
+  /// with Undo is the answer.
   @discardableResult
-  public func approveOrganiser(exclude: Set<Int64>) -> Task<Void, Never>? {
+  public func approveOrganiser(exclude: Set<Int64>, folders: Bool = false) -> Task<Void, Never>? {
     guard !organiserApproving else { return nil }
     let before = organiser
     var v = organiser
     var excluded: [Int64] = []
+    var sayFolders: Bool?
     if let a = v.archiving {
       guard a.failed else { return nil }
       v.archiving = OrganiserArchiving.running(a.count)
       v.archiving?.done = a.done; v.archiving?.archived = a.archived
     } else {
-      guard let p = v.preview, !p.items.isEmpty else { return nil }
+      guard let p = v.preview, !p.isEmpty else { return nil }
+      sayFolders = p.folders == nil ? nil : folders
       excluded = p.items.map(\.chatId).filter { exclude.contains($0) }
       // A Tidy's Archive: "Archived N chats" with Undo at once, while the server archives them (feature: chats.tidy_now).
-      if p.manual, p.items.count > excluded.count {
+      if p.manual, p.items.count > excluded.count || sayFolders == true {
         tidyNowUndoNumber += 1
-        tidyNowUndo = TidyNowUndo(id: tidyNowUndoNumber, count: p.items.count - excluded.count)
+        tidyNowUndo = TidyNowUndo(id: tidyNowUndoNumber, count: p.items.count - excluded.count, folders: sayFolders == true)
       }
       v.preview = nil
       v.note = nil
       v.approved = true
       for id in excluded where !v.keepVisible.contains(id) { v.keepVisible.append(id) }
-      v.archiving = OrganiserArchiving.running(p.items.count - excluded.count)
+      v.archiving = p.items.count > excluded.count ? OrganiserArchiving.running(p.items.count - excluded.count) : nil
     }
     let guess = v
     organiserApproving = true
     setOrganiser(guess)
     // The chats leave the list for the Archive now; they stay there until the server's job has ended.
     let carryOn = before.archiving != nil // Try again: the same approval goes on, with the chats that came back
-    archiveHold.archive(carryOn ? [] : (before.preview?.items.map(\.chatId) ?? []).filter { !exclude.contains($0) }, carryOn: carryOn)
+    if guess.archiving != nil { archiveHold.archive(carryOn ? [] : (before.preview?.items.map(\.chatId) ?? []).filter { !exclude.contains($0) }, carryOn: carryOn) }
     showHold()
     let undo = tidyNowUndo?.id
     let task = Task {
       defer { organiserApproving = false }
       do {
-        let answer = try await backend.approveOrganiser(exclude: excluded)
+        let answer = try await backend.approveOrganiser(exclude: excluded, folders: sayFolders)
         archiveHold.accepted()
         // A live event already said more (progress, or done): it stays.
         if organiser == guess { setOrganiser(answer) }
@@ -411,7 +499,7 @@ extension Store {
         let v = try await backend.tidyOrganiser()
         setOrganiser(v)
         guard tidyNow == .looking else { return } // closed while it looked
-        tidyNow = v.preview?.items.isEmpty == false ? .review : .nothing
+        tidyNow = v.preview?.isEmpty == false ? .review : .nothing
       } catch {
         guard tidyNow == .looking else { return }
         tidyNow = .failed(Self.organiserWords(error))
@@ -498,6 +586,8 @@ public enum TidyNowState: Equatable, Sendable {
 public struct TidyNowUndo: Equatable, Sendable {
   public let id: Int
   public let count: Int
+  /// His folders were tidied with it.
+  public var folders = false
   /// How long it stays.
   public static let lasts: Duration = .seconds(10)
 }
