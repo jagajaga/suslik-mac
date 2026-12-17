@@ -75,7 +75,7 @@ shard_tree() {
 alive() { ps -o stat= -p "$1" 2>/dev/null | grep -qv Z; }
 unfinished() {   # tests a shard's log says started and not yet passed or failed
   sed -nE 's/^◇ Test ([^ ]+\(.*\)) started\.$/\1/p' "$tmp/test.$1.log" | sort > "$tmp/started.$1"
-  sed -nE 's/^[✔✘] Test ([^ ]+\(.*\)) (passed|failed).*/\1/p' "$tmp/test.$1.log" | sort > "$tmp/ended.$1"
+  sed -nE 's/^[✔✘━] Test ([^ ]+\(.*\)) (passed|failed).*/\1/p' "$tmp/test.$1.log" | sort > "$tmp/ended.$1"
   comm -23 "$tmp/started.$1" "$tmp/ended.$1"
 }
 report() {   # report SHARD WHY: what it was doing, and a sample of its test process started (in the background)
@@ -142,8 +142,8 @@ while [ "$left" -gt 0 ]; do
   if [ "$left" -gt 0 ]; then sleep 5 & wait $!; fi      # the trap runs during the sleep, not only after it
 done
 # Every listed test ran: a test bundle that never started (its process gone before its first test) leaves no line
-# and, for swift test, no failure.
-ran=$(cat "$tmp"/test.*.log | sed -nE 's/^[✔✘] Test run with ([0-9]+) tests? .*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+# and, for swift test, no failure. swift-testing ends a run, or a test, that passed with a known issue with ━, not ✔.
+ran=$(cat "$tmp"/test.*.log | sed -nE 's/^[✔✘━] Test run with ([0-9]+) tests? .*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
 listed=$(grep -c / "$tmp/list")
 echo "$ran of $listed tests ran"
 if [ "$ran" -lt "$listed" ]; then
@@ -152,7 +152,7 @@ if [ "$ran" -lt "$listed" ]; then
   for i in $(seq 0 $((shards - 1))); do echo "--- shard $i, the end:"; grep -vE "^(◇|✔|↳)" "$tmp/test.$i.log" | tail -15; done
 fi
 # How long each test took (by its function name), for the next run's deal.
-cat "$tmp"/test.*.log | sed -nE 's/^[✔✘] Test ([^ ]+\(.*\)).* (passed|failed) after ([0-9.]+) seconds.*/\1	\3/p' > "$build/durations.tsv.new" \
+cat "$tmp"/test.*.log | sed -nE 's/^[✔✘━] Test ([^ ]+\(.*\)).* (passed|failed) after ([0-9.]+) seconds.*/\1	\3/p' > "$build/durations.tsv.new" \
   && [ -s "$build/durations.tsv.new" ] && mv "$build/durations.tsv.new" "$build/durations.tsv"
 echo "slowest:"; sort -t "$(printf '\t')" -k2 -rn "$build/durations.tsv" 2>/dev/null | head -5
 keep_logs

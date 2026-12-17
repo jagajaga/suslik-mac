@@ -21,18 +21,25 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 
 # swift test list: three tests; swift test --filter F: each test in F starts and passes, but hangs() starts and hangs.
+# STUB_MODE=known: hangs() passes too, and b() passes with a known issue, as swift-testing prints it (━).
+# STUB_MODE=missing: hangs() passes too, and the process that has b() ends before it, with no summary and no failure.
 SWIFT = r"""#!/bin/bash
 if [ "$2" = list ]; then printf 'S/hangs()\nS/a()\nS/b()\n'; exit 0; fi
 f=""; while [ $# -gt 0 ]; do [ "$1" = --filter ] && f="$2"; shift; done
-n=0
+n=0; mark="✔"; known=""
 for t in "hangs()" "a()" "b()"; do
-  case "$f" in *"${t%%(*}"*) ;; *) continue ;; esac
+  case "$f" in *"/${t%%(*}\\("*) ;; *) continue ;; esac
+  [ "$t$STUB_MODE" = "b()missing" ] && exit 0
   echo "◇ Test $t started."
-  [ "$t" = "hangs()" ] && { sleep 300; exit 0; }
-  echo "✔ Test $t passed after 0.001 seconds."
+  [ "$t$STUB_MODE" = "hangs()" ] && { sleep 300; exit 0; }
+  if [ "$t$STUB_MODE" = "b()known" ]; then
+    mark="━"; known=" with 1 known issue"
+    echo "━ Test $t recorded a known issue at T.swift:1:1: Expectation failed: x"
+  fi
+  echo "$mark Test $t passed after 0.001 seconds$known."
   n=$((n + 1))
 done
-echo "✔ Test run with $n tests passed after 0.01 seconds."
+echo "$mark Test run with $n tests passed after 0.01 seconds$known."
 """
 
 
@@ -87,6 +94,32 @@ class CiTest(unittest.TestCase):
         self.assertRegex(out, r"::error::shard \d still running when the step was stopped; unfinished: hangs\(\)")
         self.assertEqual(sorted(f.name for f in (self.t / "out").glob("test.*.log")),
                          ["test.0.log", "test.1.log", "test.2.log"], "the shards' logs were not kept")
+
+    def test_a_run_that_passes_with_a_known_issue_counts_and_is_timed(self):
+        # 2026-12-15: 1876 of 1876 tests ran and passed, and the step failed with "only 1864 of the 1876 tests ran"
+        p = self.start(STUB_MODE="known")
+        out, _ = p.communicate(timeout=180)
+        self.assertIn("3 of 3 tests ran", out)
+        self.assertEqual(p.returncode, 0, out)
+        self.assertIn("b()\t0.001\n", (self.t / "build" / "durations.tsv").read_text())
+
+    def test_a_test_that_passed_with_a_known_issue_is_not_unfinished(self):
+        (self.t / "build" / "durations.tsv").write_text("hangs()\t9\na()\t1\nb()\t1\n")
+        stub = self.t / "bin" / "swift"      # b() passes with a known issue, then the same process hangs
+        stub.write_text(SWIFT.replace('"hangs()" "a()" "b()"', '"a()" "b()" "hangs()"').replace(
+            '"$t$STUB_MODE" = "hangs()"', '"$t" = "hangs()"'))
+        p = subprocess.Popen(["bash", str(ROOT / "scripts" / "ci-test.sh"), "1"], cwd=ROOT,
+                             env=dict(self.env, STUB_MODE="known", SUSLIK_SHARD_QUIET="3"),
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", f"-{p.pid}"], capture_output=True))
+        out, _ = p.communicate(timeout=180)
+        self.assertRegex(out, r"unfinished: hangs\(\) *\n")
+
+    def test_a_test_that_never_ran_fails_the_step(self):
+        p = self.start(STUB_MODE="missing")
+        out, _ = p.communicate(timeout=180)
+        self.assertEqual(p.returncode, 1, out)
+        self.assertIn("::error::only 2 of the 3 tests ran", out)
 
 
 if __name__ == "__main__":
