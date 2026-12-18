@@ -15,11 +15,18 @@
 # printed, its test process is sampled (macOS `sample`, test.N.sample.txt beside the logs), and it is stopped. The
 # same report comes for every shard still running when the step is stopped (its time limit, a cancelled run), and
 # the shards' logs are kept in RUNNER_TEMP either way.
+# First, whether this Mac can write a completely protected file (SUSLIK_PROTECTED_PROBE, default
+# scripts/runner/protected-files.py): while its screen session is locked it cannot, and the cache tests would fail
+# with no word about why, so the step fails at once and says so.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 shards=${1:-3}
 build="${SUSLIK_SCRATCH:-.build}"
 scratch=(--scratch-path "$build")
+if ! why=$("${SUSLIK_PROTECTED_PROBE:-scripts/runner/protected-files.py}" 2>&1); then
+  echo "::error::$why"
+  exit 1
+fi
 tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ci-test.XXXXXX")
 swift test list --skip-build "${scratch[@]}" 2>"$tmp/list.err" > "$tmp/list" \
   || { cat "$tmp/list.err"; echo "::error::swift test list failed"; exit 1; }

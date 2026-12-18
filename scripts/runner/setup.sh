@@ -97,6 +97,7 @@ case "${1:-}" in
     install -m 755 "$HERE/watchdog.sh" "$BASE/hooks/watchdog.sh"
     install -m 755 "$HERE/heavy-slot.py" "$BASE/hooks/heavy-slot.py"
     install -m 755 "$HERE/slot.py" "$BASE/hooks/slot.py"
+    install -m 755 "$HERE/protected-files.py" "$BASE/hooks/protected-files.py"
     tmp="$(mktemp)"
     cat > "$tmp" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

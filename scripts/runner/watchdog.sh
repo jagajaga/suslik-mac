@@ -16,7 +16,9 @@
 # - compilers of this account that no CI job and no slot runs (a build by hand over ssh): nice 15, so CI keeps the
 #   cores (build by hand with `python3 $SUSLIK_RUNNERS/hooks/slot.py run cpu -- ...` to wait for a slot instead);
 # - hourly, what grows with every job: runner logs older than 7 days, a removed runner's build directories (slot.py tidy);
-#   and a WARNING line when the disk has under 20 GB free.
+#   and a WARNING line when the disk has under 20 GB free;
+# - a WARNING line when this Mac stops being able to write a completely protected file (its screen session was
+#   locked: the cache tests fail until someone at the Mac unlocks it, protected-files.py), and a line when it can again.
 #   watchdog.sh            (SUSLIK_RUNNERS: the runners' folder, default /opt/suslik-runners)
 set -u
 base="${SUSLIK_RUNNERS:-/opt/suslik-runners}"
@@ -73,5 +75,13 @@ if [ -f "$hooks/slot.py" ]; then
   out=$(SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" idle-sims 2>&1; SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" leftovers 2>&1
         SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" nice-strays 2>&1; SUSLIK_RUNNERS="$base" python3 "$hooks/slot.py" tidy 2>&1)
   [ -n "$out" ] && printf '%s\n' "$out" | while read -r l; do say "$l"; done
+fi
+if [ -f "$hooks/protected-files.py" ]; then
+  locked="$base/protected-files.locked"
+  if why=$(python3 "$hooks/protected-files.py" 2>&1); then
+    [ -f "$locked" ] && { rm -f "$locked"; say "this Mac can write completely protected files again"; }
+  elif [ ! -f "$locked" ]; then
+    touch "$locked"; say "WARNING: $why"
+  fi
 fi
 exit 0
