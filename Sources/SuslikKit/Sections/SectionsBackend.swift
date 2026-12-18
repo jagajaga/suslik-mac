@@ -277,6 +277,7 @@ extension GatewayClient: SectionsBackend {
     r.httpMethod = method
     if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+    TimeZoneReport.mark(&r, api: apiPrefix)
     let answer: URLResponse
     if let body { answer = try await session.upload(for: r, from: body).1 } else { answer = try await session.data(for: r).1 }
     guard let h = answer as? HTTPURLResponse else { throw URLError(.badServerResponse) }
