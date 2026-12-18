@@ -138,7 +138,9 @@ public final class ContourQueue {
   /// How a failure is taken: no answer and "later" wait; a 409 with the contour is a conflict; the rest is refused.
   public nonisolated static func outcome(_ e: Error) -> ContourOutcome {
     guard let g = e as? GatewayError else { return .later }
-    if g.isNetwork || [401, 408, 429, 502, 503, 504].contains(g.status) { return .later }
+    // a proxy's own 52x is no answer of the server's: the edit waits. The server's 500 is one: it is said, as an edit
+    // that waited behind it would hold the others back with nothing to show for it.
+    if g.isNetwork || g.status >= 502 || [401, 408, 429].contains(g.status) { return .later }
     let j = g.body.flatMap { try? J.parse($0) } ?? J(nil)
     if g.status == 409 {
       if j["error"].str == "idempotency_in_progress" { return .later }

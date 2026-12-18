@@ -397,7 +397,7 @@ extension View {
     #if os(macOS)
     frame(width: points)
     #else
-    frame(maxWidth: .infinity, alignment: .leading).presentationDetents([.medium, .large])
+    frame(maxWidth: .infinity, alignment: .leading).modifier(SheetHeight())
     #endif
   }
 
@@ -729,3 +729,28 @@ extension Color {
     #endif
   }
 }
+
+#if os(iOS)
+/// A sheet is half the screen high while all it says fits there above its button, else at its whole height: "Send the
+/// parts I can answer" hid what is left out of the answer below its edge. Once whole it stays so (it doesn't jump back
+/// when a line goes).
+private struct SheetHeight: ViewModifier {
+  @State private var whole = false
+  func body(content: Content) -> some View {
+    content.presentationDetents(whole ? [.large] : [.medium, .large]).onPreferenceChange(SheetNeeds.self) { if $0 > Self.half { whole = true } }
+  }
+
+  /// What a half-height sheet shows on this phone: half its screen, less the gap the system leaves under it.
+  static var half: CGFloat {
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    return (scene?.screen.bounds.height ?? 0) / 2 - 8
+  }
+}
+
+/// The height the standard sheet (SecretsSheet) needs to show all it says, its bars with it. Not what is out of sight
+/// now: a sheet on its way up has no height yet.
+struct SheetNeeds: PreferenceKey {
+  static let defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+#endif

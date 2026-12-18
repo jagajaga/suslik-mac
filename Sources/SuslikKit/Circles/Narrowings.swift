@@ -29,6 +29,8 @@ public struct Narrowing: Codable, Equatable, Sendable, Identifiable {
   public var next = Date.distantPast
 
   public var confirmed: Bool { direct || gateway == .confirmed }
+  /// The asker page has it and the server does not: stopped there, not in what the server itself does.
+  public var serverRefused: Bool { direct && gateway == .refused }
 }
 
 /// The narrowings of one account, kept in its folder, with the asker hosts this device knows.
@@ -38,6 +40,9 @@ public final class Narrowings {
   /// The asker page's hosts, in the order this device learned them. A host the gateway names later is added, never put in
   /// the first one's place: a hijacked gateway could otherwise send a stop to a host of its own.
   public private(set) var hosts: [String] = []
+  /// The leaf hash of every Stop all a host took from this device. The asker page holds a stop by that hash until a lift
+  /// names it, also one the server never recorded, or recorded signed again (CirclesModel.stopsToLift).
+  public private(set) var stops: [String] = []
   @ObservationIgnored private let url: URL?
   @ObservationIgnored private var closed = false
   @ObservationIgnored private var running: Set<String> = []
@@ -50,14 +55,15 @@ public final class Narrowings {
   /// could only be refused.
   nonisolated static let approverFor: TimeInterval = 30
 
-  private struct Kept: Codable { var items: [Narrowing]; var hosts: [String] }
+  private struct Kept: Codable { var items: [Narrowing]; var hosts: [String]; var stops: [String]? }
 
   public init(url: URL?) {
     self.url = url
     if let url, let d = try? Data(contentsOf: url), let k = try? JSONDecoder().decode(Kept.self, from: d) {
       hosts = k.hosts.filter(Self.isReal)
-      // one that both paths settled was shown before the app closed
-      items = k.items.filter { !($0.direct && $0.gateway != .waiting) }
+      stops = k.stops ?? []
+      // one that both paths have was shown before the app closed; one the server refused stays until he dismisses it
+      items = k.items.filter { !($0.direct && $0.gateway == .confirmed) }
       tryNow()
     }
   }
@@ -88,12 +94,25 @@ public final class Narrowings {
     save()
   }
 
-  /// The change signed again (a `clock` or `heads` refusal): the new envelope goes out on this path too.
+  /// The change signed again (a `clock`, `heads` or `stale` refusal): the new envelope goes out on this path too, to the
+  /// hosts that did not take the first one. A host that has it already stopped, and would only hold it twice.
   public func resigned(_ id: String, as newID: String, wire: Data) {
-    change(id) { $0.id = newID; $0.wire = wire; $0.took = []; $0.tries = 0; $0.next = .distantPast; $0.gateway = .waiting }
+    change(id) { $0.id = newID; $0.wire = wire; $0.tries = 0; $0.next = .distantPast; $0.gateway = .waiting }
   }
 
   public func gateway(_ id: String, _ g: Narrowing.Gateway) { change(id) { $0.gateway = g } }
+
+  /// The Stop all leaves of the envelope [wire], by hash.
+  nonisolated static func stopLeaves(_ wire: Data) -> [String] {
+    guard let v = try? Value.parse(json: wire), let s = try? Envelope.Signed(wire: v) else { return [] }
+    return s.leaves.map(\.leaf).filter { $0["op"]?.string == "stop.all" }.compactMap { try? Bytes.hex(Envelope.leafHash($0)) }
+  }
+
+  /// His stops are lifted: the rows that said which path had them are over.
+  func stopsLifted() {
+    items.removeAll { $0.op == "stop.all" && $0.gateway != .waiting }
+    save()
+  }
 
   public func dismiss(_ id: String) {
     items.removeAll { $0.id == id }
@@ -114,10 +133,12 @@ public final class Narrowings {
     let ids = Set(due.map(\.id))
     running.formUnion(ids)
     let hosts = hosts
-    await withTaskGroup(of: (String, String, DirectAnswer).self) { g in
-      for n in due { for h in hosts where !n.took.contains(h) { g.addTask { (n.id, h, await post(h, n.wire)) } } }
-      for await (id, host, answer) in g where answer == .confirmed {
-        change(id) { $0.took.insert(host); if host == hosts.first { $0.direct = true } }
+    await withTaskGroup(of: (Narrowing, String, DirectAnswer).self) { g in
+      for n in due { for h in hosts where !n.took.contains(h) { g.addTask { (n, h, await post(h, n.wire)) } } }
+      for await (n, host, answer) in g where answer == .confirmed {
+        for s in Self.stopLeaves(n.wire) where !stops.contains(s) { stops.append(s) }
+        change(n.id) { $0.took.insert(host); if host == hosts.first { $0.direct = true } }
+        save()
       }
     }
     for n in due {
@@ -158,6 +179,6 @@ public final class Narrowings {
   private func save() {
     guard let url, !closed else { return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if let d = try? JSONEncoder().encode(Kept(items: items, hosts: hosts)) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
+    if let d = try? JSONEncoder().encode(Kept(items: items, hosts: hosts, stops: stops)) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
   }
 }

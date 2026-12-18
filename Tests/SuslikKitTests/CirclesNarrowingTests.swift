@@ -10,7 +10,7 @@ import Testing
 // narrowing path"): kept before either path is tried, sent on both, tried again until confirmed, and said to be sent only
 // by the path that has it. Every name is invented.
 
-@MainActor @Suite(.serialized) struct CirclesNarrowingTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct CirclesNarrowingTests {
   static let host = DemoCircles.host
 
   /// The owner's app on [server] with its files in [dir], online and up to date, then its direct path as given.
@@ -21,7 +21,7 @@ import Testing
     await m.loadAsks()
     return m
   }
-  static func stop(_ m: CirclesModel) -> CirclesModel.NarrowLine? { m.narrowLines.first { $0.title == m.word("stopAll") } }
+  static func stop(_ m: CirclesModel) -> CirclesModel.NarrowLine? { m.narrowLines.first(where: \.stop) }
 
   // MARK: closed and opened again
 
@@ -45,10 +45,15 @@ import Testing
     await first.circles.loadLogs()
     server.down()
     await first.circles.stopAll()
-    let waiting = CirclesModel.pendingWords["narrow.waiting"]!["en"]!
+    let waiting = first.circles.word("narrow.waiting")
     #expect(first.circles.narrowLines.map(\.detail) == [waiting] && !first.circles.narrowLines[0].confirmed)
     // the app closes
     first.stop()
+    // the direct path has failed often enough to wait an hour: opening the app shortens that
+    while (first.circles.narrowings.items.first?.next ?? .distantFuture) < Date().addingTimeInterval(1800) {
+      await first.circles.narrowings.drain(direct.post, now: Date().addingTimeInterval(3600))
+      try await Task.sleep(for: .milliseconds(10))  // a try of its own may be under way
+    }
     first.circles.queue.close()
     first.circles.narrowings.close()
     let tried = direct.posts.count
@@ -59,11 +64,17 @@ import Testing
     defer { again.stop() }
     #expect(await CirclesSigningTests.until { direct.posts.count > tried }, "tried on the direct path at launch")
     #expect(again.circles.narrowLines.map(\.detail) == [waiting] && !again.circles.queue.isEmpty)
+    // and so does the network coming back: without it the next try would be in an hour
+    #expect(await CirclesSigningTests.until {
+      if (again.circles.narrowings.items.first?.next ?? .distantFuture) > Date().addingTimeInterval(1800) { return true }
+      Task { await again.circles.narrowings.drain(direct.post, now: Date().addingTimeInterval(3600)) }
+      return false
+    })
     // the network is back: the live stream connects, and nothing else happens
     server.down(false)
     direct.answer(.confirmed)
     line.say(.hello(connected: true))
-    let both = [CirclesModel.pendingWords["narrow.server"]!["en"]!, CirclesModel.pendingWords["narrow.page"]!["en"]!].joined(separator: "\n")
+    let both = [first.circles.word("narrow.server"), first.circles.word("narrow.page")].joined(separator: "\n")
     #expect(await CirclesSigningTests.until { again.circles.narrowLines.first?.detail == both }, "\(again.circles.narrowLines)")
     #expect(again.circles.queue.isEmpty && again.circles.narrowLines.first?.confirmed == true)
     await again.circles.loadLogs()
@@ -144,6 +155,145 @@ import Testing
     #expect(Self.stop(m)?.detail == m.word("narrow.server") + "\n" + m.word("narrow.page"))
   }
 
+  /// The asker page took it and the server refused it: one line says both, never as done, also after a restart, until he
+  /// dismisses it.
+  @Test func aStopTheServerRefusedIsNotShownAsDone() async throws {
+    let dir = CirclesSigningTests.folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let server = CirclesServer(lang: "ru"), direct = DirectLog(.later), m = await Self.model(server, direct, dir: dir)
+    server.refuseWrites(GatewayError(status: 403, message: "No.", body: Data(#"{"error":"No.","code":"x"}"#.utf8)))
+    await m.stopAll()
+    #expect(Self.stop(m)?.detail == m.word("narrow.waiting") && Self.stop(m)?.refused == false, "neither path has it")
+    direct.answer(.confirmed)
+    m.sendWaiting(again: true)
+    #expect(await CirclesSigningTests.until { Self.stop(m)?.detail == "Страница для спрашивающих получила, но сервер отклонил" }, "\(m.narrowLines)")
+    #expect(Self.stop(m)?.confirmed == false && Self.stop(m)?.refused == true)
+    m.narrowings.close()
+    let kept = Narrowings(url: dir.appendingPathComponent("circles-direct.json"))
+    #expect(kept.items.map(\.serverRefused) == [true], "\(kept.items)")
+    kept.dismiss(kept.items[0].id)
+    #expect(kept.items.isEmpty)
+  }
+
+  // MARK: lifted
+
+  nonisolated static let no = GatewayError(status: 403, message: "No.", body: Data(#"{"error":"No.","code":"x"}"#.utf8))
+
+  /// The stops an envelope lifts, and the versions its leaves name.
+  private static func lifts(_ body: Value?) -> (stops: [String], versions: [Int64]) {
+    let leaves = (body?["leaves"]?.array ?? []).compactMap { $0["leaf"] }
+    #expect(leaves.allSatisfy { $0["op"]?.string == "lift.stop" && $0["chain"]?.string == "release" && $0["obj"]?.string == "stop" })
+    return (leaves.compactMap { $0["body"]?["stop"]?.string }, leaves.compactMap { $0["base_version"]?.int })
+  }
+
+  /// Two stops stand, his own and another device's: while they do, no answer leaves this device, and one tap with one
+  /// confirmation lifts both. Cancelled or refused, everything stays stopped.
+  @Test func oneTapLiftsEveryStop() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog()), other = await Self.model(server, DirectLog())
+    #expect(!m.stopped)
+    await m.stopAll()
+    await other.loadLogs()
+    await other.stopAll()
+    await m.loadLogs()
+    let standing = m.ledger.standingStops
+    #expect(m.stopped && standing.count == 2 && Set(standing).count == 2)
+    let card = try #require(m.readyCards.first), before = server.writes.count
+    await m.send(card)
+    #expect(server.writes.count == before && m.notice?.text == m.word("stop.detail") && m.queue.isEmpty && !m.decidedHere.contains(card.ask), "nothing signed, nothing sent")
+    let asked = Mutex(0)
+    m.device.demoPrompt = { @Sendable _ in throw ApproverDevice.Failure.cancelled }
+    await m.liftStops()
+    #expect(m.stopped && server.writes.count == before, "cancelled")
+    m.device.demoPrompt = { @Sendable _ in asked.withLock { $0 += 1 } }
+    server.refuseNext([Self.no])
+    await m.liftStops()
+    #expect(m.stopped && m.ledger.standingStops == standing && m.notice?.text == "No.", "refused")
+    asked.withLock { $0 = 0 }
+    await m.liftStops()
+    let sent = Self.lifts(server.bodies("api/v1/circles/changes").last)
+    #expect(sent.stops == standing && sent.versions == [2, 3] && asked.withLock { $0 } == 1, "\(sent)")
+    #expect(!m.stopped && m.ledger.standingStops.isEmpty && m.narrowLines.isEmpty, "\(m.narrowLines)")
+    await m.send(card)
+    #expect(m.cards.first { $0.ask == card.ask }?.hasAnswer == true, "and answers go again")
+  }
+
+  /// Two taps are one row: it says what he pressed until a path has it, then how things stand. "Discard" and "Done" mean
+  /// both.
+  @Test func twoStopsAreOneRow() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later))
+    server.down()
+    await m.stopAll()
+    await m.stopAll()
+    #expect(await CirclesSigningTests.until { m.narrowings.items.count == 2 && m.queue.pending.count == 2 })
+    let waits = try #require(Self.stop(m))
+    #expect(m.narrowLines.count == 1 && waits.title == m.word("stopAll") && waits.detail == m.word("narrow.waiting") && !m.stopped)
+    m.discard(waits)
+    #expect(m.narrowLines.isEmpty && m.queue.isEmpty && m.narrowings.items.isEmpty)
+    server.down(false)
+    await m.stopAll()
+    await m.stopAll()
+    #expect(await CirclesSigningTests.until { Self.stop(m)?.confirmed == true && m.queue.isEmpty })
+    let on = try #require(Self.stop(m))
+    #expect(m.narrowLines.count == 1 && on.title == "All answers are stopped" && on.detail == m.word("narrow.server") && m.stopped)
+    m.dismiss(on)
+    #expect(m.narrowLines.isEmpty && m.stopped, "the card that lifts them stays")
+  }
+
+  /// One lifted by another app leaves the other standing.
+  @Test func theOlderStopStillHolds() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog())
+    await m.stopAll()
+    await m.stopAll()
+    let standing = m.ledger.standingStops, newest = try #require(standing.last)
+    #expect(standing.count == 2)
+    await m.signedWrite(op: "lift.stop", leaves: [m.leaf("release", "lift.stop", "stop", ["stop": .text(newest)])], path: "api/v1/circles/changes", target: "stop", reason: "")
+    #expect(m.ledger.standingStops == [standing[0]] && m.stopped)
+  }
+
+  /// The asker page took the stop and the server refused it: no record of it is on the chain, and the page holds it all
+  /// the same. It is lifted by its leaf, also after a restart.
+  @Test func aStopOnlyTheAskerPageHasIsLifted() async throws {
+    let dir = CirclesSigningTests.folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let server = CirclesServer(lang: "en"), direct = DirectLog(), first = await Self.model(server, direct, dir: dir)
+    server.refuseWrites(Self.no)
+    await first.stopAll()
+    #expect(await CirclesSigningTests.until { Self.stop(first)?.refused == true })
+    let wire = try #require(direct.posts.first { $0.op == "stop.all" }?.wire)
+    let leaf = try #require(try Envelope.Signed(wire: Value.parse(json: wire)).leaves.first?.leaf)
+    #expect(first.stopped && !first.ledger.stopAll)
+    first.narrowings.dismiss(try #require(Self.stop(first)?.id))
+    first.queue.close()
+    first.narrowings.close()
+    server.refuseWrites(nil)
+    let m = await Self.model(server, DirectLog(), dir: dir)
+    #expect(m.stopped, "kept, though he dismissed its row")
+    await m.liftStops()
+    #expect(Self.lifts(server.bodies("api/v1/circles/changes").last).stops == [Bytes.hex(try Envelope.leafHash(leaf))])
+    #expect(!m.stopped)
+  }
+
+  /// A stop the server does not have yet is not lifted: it would stop everything again once it arrives. Once there it is
+  /// one stop, named by its record alone.
+  @Test func aStopOnItsWayIsNotLifted() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog())
+    server.down()
+    await m.stopAll()
+    #expect(await CirclesSigningTests.until { !m.narrowings.stops.isEmpty })
+    server.down(false)
+    let before = server.writes.count
+    #expect(m.stopsToLift.isEmpty)
+    await m.liftStops()
+    #expect(server.writes.count == before)
+    await m.queue.flush(server)
+    await m.loadLogs()
+    #expect(m.stopsToLift == m.ledger.standingStops && m.stopsToLift.count == 1)
+    // nor is a lift of anything that isn't a stop ever signed
+    await #expect(throws: ApproverDevice.Failure.unshown("grant.unshown")) {
+      _ = try await m.sign(op: "lift.stop", leaves: [m.leaf("release", "lift.stop", "stop", ["stop": .text(String(repeating: "0", count: 64))])], reason: "")
+    }
+  }
+
   /// Both outboxes hold it before the first post: the app closed in that moment still sends it.
   @Test func itIsKeptBeforeItIsSent() async throws {
     let dir = CirclesSigningTests.folder()
@@ -181,6 +331,128 @@ import Testing
     server.down(false)
     await m.queue.flush(server)
     #expect(server.writes.dropFirst(before).map(\.path) == ["api/v1/trust-circles/tc_WORKAAAA/auto", "api/v1/circles/changes", "api/v1/asks/decisions"])
+  }
+
+  /// A write the server does not answer holds a narrowing back for `passAfter` at most: then it is sent beside it. The
+  /// hanging one is not sent again meanwhile, and what is no narrowing waits behind it.
+  @Test func aNarrowingPassesAWriteThatHangs() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later)), start = server.writes.count
+    #expect(m.queue.passAfter == .seconds(8))
+    m.queue.passAfter = .milliseconds(100)
+    server.hang(at: "api/v1/asks/decisions")
+    let cards = m.readyCards
+    let first = Task { await m.send(cards[0]) }
+    #expect(await CirclesSigningTests.until { server.writes.count == start + 1 })
+    let second = Task { await m.send(cards[1]) }
+    let stop = Task { await m.stopAll() }
+    #expect(await CirclesSigningTests.until { Self.stop(m)?.detail == m.word("narrow.server") }, "\(m.narrowLines)")
+    #expect(server.writes.dropFirst(start).map(\.path) == ["api/v1/asks/decisions", "api/v1/circles/changes"])
+    server.hang(at: nil)
+    for t in [first, second, stop] { await t.value }
+    #expect(m.queue.isEmpty)
+    #expect(server.writes.dropFirst(start).map(\.path).filter { $0 == "api/v1/asks/decisions" }.count == 2, "each decision once")
+  }
+
+  /// Switched on, then off before its answer: the "on" may have arrived, so a row says he took it back, until the server
+  /// answers the "off" or the "on" itself, also after a restart. One that certainly never arrived leaves no row.
+  @Test func anOnThatMayHaveArrivedIsSaidToBeTakenBack() async throws {
+    let lost = GatewayError(status: 0, message: "lost", urlCode: .networkConnectionLost), off = GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet)
+    for (first, shown) in [(lost, true), (GatewayError.timedOut(after: 30), true), (GatewayError(status: 503, message: "x"), true),
+                           (off, false), (GatewayError(status: 401, message: "x"), false), (GatewayError(status: 429, message: "x"), false)] {
+      let dir = CirclesSigningTests.folder()
+      defer { try? FileManager.default.removeItem(at: dir) }
+      let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later), dir: dir)
+      server.refuseNext([first, off])
+      await m.setAuto("tc_WORKAAAA", "availability", on: true)
+      await m.setAuto("tc_WORKAAAA", "availability", on: false)
+      #expect(m.waitingLines.filter(\.takenBack).map(\.detail) == (shown ? ["Taken back. It may have reached your server first."] : []), "\(first)")
+      #expect(SignedQueue(url: dir.appendingPathComponent("circles-queue.json")).takenBack.count == (shown ? 1 : 0), "kept on disk")
+      #expect(m.queue.pending.map(\.kind) == [.narrow], "never sent again")
+      await m.queue.flush(server)
+      #expect(m.queue.takenBack.isEmpty && m.queue.isEmpty, "the server answered the off")
+    }
+  }
+
+  /// Taken back while it is still out: its late answer ends the row; taken, the log shows it.
+  @Test func aLateAnswerEndsTheTakenBackRow() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later)), start = server.writes.count
+    server.hang(at: Self.auto)
+    let on = Task { await m.setAuto("tc_WORKAAAA", "availability", on: true) }
+    #expect(await CirclesSigningTests.until { server.writes.count == start + 1 })
+    let off = Task { await m.setAuto("tc_WORKAAAA", "availability", on: false) }
+    #expect(await CirclesSigningTests.until { m.waitingLines.contains(where: \.takenBack) }, "\(m.waitingLines)")
+    server.hang(at: nil)
+    await on.value
+    await off.value
+    #expect(await CirclesSigningTests.until { m.queue.takenBack.isEmpty && m.queue.isEmpty })
+    await m.loadLogs()
+    #expect(!m.ledger.autoOn("tc_WORKAAAA", "availability"), "his last word")
+  }
+
+  /// Signed again after `stale`: a host that took the first envelope is not asked to hold a second one.
+  @Test func anAskerPageThatHasItGetsNoSecondOne() {
+    let n = Narrowings(url: nil)
+    n.learn("ask.example.net")
+    var it = narrowing()
+    it.took = ["ask.example.net"]
+    it.direct = true
+    n.add(it)
+    n.resigned("n1", as: "n2", wire: Data("again".utf8))
+    #expect(n.items.map(\.id) == ["n2"] && n.items[0].took == ["ask.example.net"] && n.items[0].gateway == .waiting)
+  }
+
+  // MARK: switched off over a state it did not see
+
+  nonisolated static let stale = GatewayError(status: 409, message: "Read the logs again.", body: Data(#"{"error":"Read the logs again.","code":"stale"}"#.utf8))
+  static let auto = "api/v1/trust-circles/tc_WORKAAAA/auto"
+
+  /// Switched on by another of his devices, then off here: the off names the version before the on, and the server refuses it. It is
+  /// signed again once over the log's own version, under the same confirmation; a second refusal stays on the screen.
+  @Test func aSwitchOffTheServerCallsStaleIsSignedAgainOnce() async throws {
+    for twice in [false, true] {
+      let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later)), other = await Self.model(server, DirectLog(.later))
+      await other.setAuto("tc_WORKAAAA", "availability", on: true)
+      let asked = Mutex(0)
+      m.device.demoPrompt = { @Sendable _ in asked.withLock { $0 += 1 } }
+      // once: the demo server's own refusal, as desk-core makes it
+      if twice { server.refuseNext([Self.stale, Self.stale]) }
+      await m.setAuto("tc_WORKAAAA", "availability", on: false)
+      #expect(await CirclesSigningTests.until { server.bodies(Self.auto).count == 3 && (twice ? m.notice?.text == "Read the logs again." : m.narrowLines.first?.confirmed == true) },
+              "\(server.bodies(Self.auto).count) \(m.narrowLines) \(m.notice?.text ?? "")")
+      let leaves = server.bodies(Self.auto).compactMap { $0["leaves"]?.array?.first?["leaf"] }
+      #expect(leaves.map { $0["base_version"]?.int } == [0, 0, 1] && leaves.map { $0["body"]?["on"]?.bool } == [true, false, false])
+      #expect(asked.withLock { $0 } == 1, "one confirmation")
+      await m.loadLogs()
+      #expect(m.ledger.autoOn("tc_WORKAAAA", "availability") == twice)
+      #expect(m.narrowLines.first?.confirmed == !twice && m.queue.isEmpty)
+    }
+  }
+
+  /// Refused as stale because the server has this very "off" already: done, and nothing is signed. With nothing newer in
+  /// the log, another signature would only be refused again: none is made.
+  @Test func aStaleOffIsNotSignedInVain() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later))
+    server.loseAnswers(1)
+    await m.setAuto("tc_WORKAAAA", "availability", on: false)
+    #expect(m.queue.pending.count == 1)
+    server.refuseNext([Self.stale])
+    await m.queue.flush(server)
+    #expect(await CirclesSigningTests.until { m.narrowLines.first?.confirmed == true }, "\(m.narrowLines)")
+    #expect(server.bodies(Self.auto).count == 2)
+
+    let other = CirclesServer(lang: "en"), n = await Self.model(other, DirectLog(.later))
+    other.refuseNext([Self.stale])
+    await n.setAuto("tc_WORKAAAA", "availability", on: false)
+    #expect(await CirclesSigningTests.until { n.notice?.text == "Read the logs again." })
+    #expect(other.bodies(Self.auto).count == 1 && n.narrowLines.first?.confirmed == false)
+  }
+
+  /// Only what means the same over any state is signed again: never an "on", a lifted suspension or a policy.
+  @Test func onlyWhatClosesIsSignedAgainOverANewerState() {
+    func one(_ op: String, _ body: Value) -> Bool { CirclesModel.restates([Envelope.changeLeaf(chain: "release", op: op, obj: "x", baseVersion: 0, body: body)]) }
+    #expect(one("stop.all", [:]) && one("asker.revoke", ["asker": "as_A"]) && one("auto_switch.set", ["on": false]) && one("asker.suspend", ["on": true]))
+    #expect(!one("auto_switch.set", ["on": true]) && !one("asker.suspend", ["on": false]) && !one("policy.set", [:]) && !one("policy.widen", ["void": true]))
+    #expect(!CirclesModel.restates([]))
   }
 
   // MARK: which host counts, and the tries
@@ -342,7 +614,7 @@ import Testing
     await m.queue.flush(server)
     #expect(await CirclesSigningTests.until { m.narrowLines.first?.confirmed == true && m.queue.isEmpty && Self.stop(m)?.detail.contains(m.word("narrow.page")) == true })
     let last = try #require(direct.posts.last { $0.op == "stop.all" }?.wire), sent = try #require(server.bodies("api/v1/circles/changes").last)
-    #expect(try last != old && (try Value.parse(json: last))["sig"] == sent["sig"], "the very envelope the gateway took")
+    #expect(try last != old && (Value.parse(json: last))["sig"] == sent["sig"], "the very envelope the gateway took")
   }
 
   // MARK: the floor (heads.min)

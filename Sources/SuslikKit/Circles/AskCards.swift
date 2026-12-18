@@ -62,7 +62,18 @@ public struct AskCard: Identifiable, Sendable {
   public let translations: [String]
   /// Whether the asker chose "No AI reads this" (no parse).
   public let noAI: Bool
-  public let flagVerifiedClear: Bool
+  /// What the day signer says about the days the drafted answer tells: true, something on them is hidden, new, not sorted
+  /// yet or can't be read now; false, nothing is. nil without a statement that counts (its own signature, this person, every told day, not
+  /// run out): then the draft is still being checked and can't be sent (`draftMayGo`). Only this says so, never the
+  /// card's own `risk`.
+  public let flag: Bool?
+  /// Until when that statement holds (the day signer writes one for two hours, `not_after`); nil without one. After
+  /// that the card is no longer ready, and desk-core draws it again at its next look; nothing about it failed.
+  public let flagUntil: Int64?
+  /// The first and the last day that statement speaks of (at least every told day); empty without one that holds.
+  public let flagDays: [String]
+  /// Whether the drafted answer tells any days at all: one that tells none needs no statement.
+  public let tellsDays: Bool
   public let deviceConfirmed: Bool
   public let answeredBefore: Bool
   public let widen: Value?
@@ -76,7 +87,7 @@ public struct AskCard: Identifiable, Sendable {
   /// changed), is open again, and desk-core still sends the old decision beside it ("undone", "changed"): that one is
   /// answered anew.
   public var hasAnswer: Bool { Self.hasAnswer(decided) }
-  static func hasAnswer(_ d: Value?) -> Bool { ["queued", "undoing", "suspended", "sent"].contains(d?["state"]?.string) }
+  static func hasAnswer(_ d: Value?) -> Bool { ["queued", "undoing", "suspended", "cosign", "sent"].contains(d?["state"]?.string) }
   /// desk-core's line about a decided answer. It may come as the word list has it ("Will send at {time}"); the time is
   /// `slot_at`, which is null until desk-gate reports when the answer goes out: then only a line without one is shown.
   public static func decidedLine(_ d: Value, locale: Locale = .autoupdatingCurrent) -> String? {
@@ -84,6 +95,8 @@ public struct AskCard: Identifiable, Sendable {
   }
   /// An answer can be taken back until desk-gate has sent it, whether or not its time is known.
   public var canUndo: Bool { Self.canUndo(decided) }
+  /// A decided answer held back because a part of the server has not read his changes: its line says which.
+  public var answerWaits: Bool { decided?["waits_for"]?.array?.isEmpty == false }
   static func canUndo(_ d: Value?) -> Bool { hasAnswer(d) && (d?["state"]?.string ?? "sent") != "sent" }
   public var learned: Value? { item["learned"].flatMap { $0.isNull ? Value?.none : $0 } }
   public var nameHint: String? { item["names"]?["person"]?.string }
@@ -106,6 +119,37 @@ public struct AskCard: Identifiable, Sendable {
   /// Parts as a decision names them: each by its number alone.
   static func named(_ parts: [Part]) -> [Value] { parts.map { .object(["n": .int(Int64($0.n))]) } }
 
+  /// The intents whose answer tells something about days: free or busy, plans, a meeting, where he is (render.told_days).
+  static let tellingIntents: Set<String> = ["availability", "plans", "meeting_request", "whereabouts"]
+
+  /// The first and the last day the drafted parts tell: what the day signer's statement must cover.
+  static func told(_ parts: [Part]) -> (from: String, to: String)? {
+    let days = parts.filter { $0.draft && tellingIntents.contains($0.intent) && $0.from != nil && $0.to != nil }
+    guard let from = days.compactMap(\.from).min(), let to = days.compactMap(\.to).max() else { return nil }
+    return (from, to)
+  }
+
+  /// Whether the answer as drafted may be sent, whole, in part or with a sentence under it: it tells no days, or the day
+  /// signer has looked at them. His own words and the polite no tell none of ours and always may.
+  public var draftMayGo: Bool { !tellsDays || flag != nil }
+
+  /// Their person is on hold: the card's own reason says it, as a held card has no parts.
+  public var onHold: Bool { readyCode == "hold" || parts.contains { $0.reason == "hold" } }
+
+  /// The risks as the screens say them: the day signer's warning with its days from the statement, never from the card's
+  /// own list.
+  public var saidRisks: [Risk] {
+    (blocking ? [Risk(code: "blocking_run", dates: flagDays, blocking: true)] : []) + risks.filter { $0.code != "blocking_run" }
+  }
+
+  /// Whether [o] shows him the same answer to the same question, from the same person on the same device and channel: a
+  /// card drawn again with nothing new on it.
+  public func saysTheSame(as o: AskCard) -> Bool {
+    body == o.body && preview == o.preview && parts == o.parts && askSHA256 == o.askSHA256
+      && asker == o.asker && person == o.person && channel == o.channel && state == o.state && check == o.check
+      && flag == o.flag && saidRisks == o.saidRisks
+  }
+
   /// The server's [kind] proposal on this card; nil when it sent none, or one whose parts are not exactly the card's own
   /// drafted ones (`partial.parts`, each `{n}` alone).
   public func proposal(_ kind: Proposal.Kind) -> Proposal? {
@@ -122,7 +166,7 @@ public struct AskCard: Identifiable, Sendable {
     }
   }
   public var verified: Bool { check == .ok }
-  public var blocking: Bool { risks.contains { $0.blocking } }
+  public var blocking: Bool { flag == true }
   public var hasAllDrafts: Bool { body != nil && parts.allSatisfy(\.draft) }
   public var someDrafts: Bool { parts.contains(where: \.draft) && parts.contains { !$0.draft } }
 
@@ -181,7 +225,9 @@ public struct AskCard: Identifiable, Sendable {
     let qa = q["ask"] ?? .null, cardHash = cardSHA256
     var failure: String?
     var parse: Value?
-    var flagClear = false
+    var said: Bool?
+    var flagEnd: Int64?
+    var flagSpan: [String] = []
     var answered = false
     var confirmed = false
     func fail(_ s: String) { if failure == nil { failure = s } }
@@ -226,12 +272,15 @@ public struct AskCard: Identifiable, Sendable {
           fail("parse signature")
         }
       }
-      // the flag statement: only a verified, explicit "no flag" pre-ticks
+      // the flag statement: one that isn't the day signer's, or is about someone else, is a failed check. One that
+      // doesn't cover every told day says nothing about this answer, and one past its two hours no longer does: the
+      // answer as drafted then waits for the next, and nothing failed
       if let f = o["flag"], !f.isNull {
-        if let fo = ComponentSig.verify(signed: f, kind: "flags", components: comps.filter { $0.key == "day-signer" }), fo["person"]?.string == person,
-          (fo["not_after"]?.int ?? 0) > ctx.now
+        if let fo = ComponentSig.verify(signed: f, kind: "flags", components: comps.filter { $0.key == "day-signer" }), fo["k"]?.string == "flags",
+          fo["person"]?.string == person, let from = fo["from"]?.string, let to = fo["to"]?.string, let until = fo["not_after"]?.int,
+          let says = fo["flag"]?.bool
         {
-          flagClear = fo["flag"]?.bool == false
+          if let told = Self.told(parts), from <= told.from, told.to <= to { (said, flagEnd, flagSpan) = (says, until, [from, to]) }
         } else {
           fail("flag signature")
         }
@@ -245,8 +294,13 @@ public struct AskCard: Identifiable, Sendable {
       check = failure.map(Check.failed) ?? .ok
     }
     translations = parse?["translations"]?.array?.compactMap { $0["text"]?.string } ?? []
-    noAI = parse == nil && o["parse"]?.isNull != false
-    flagVerifiedClear = flagClear
+    noAI = ownerOnly && parse == nil
+    flagUntil = flagEnd
+    let flagOver = flagEnd.map { $0 <= ctx.now } ?? false
+    let days = Self.told(parts) != nil
+    tellsDays = days
+    flag = flagOver ? nil : said
+    flagDays = flagOver ? [] : flagSpan
     deviceConfirmed = confirmed
     answeredBefore = answered
 
@@ -260,9 +314,14 @@ public struct AskCard: Identifiable, Sendable {
     if check != .ok { code = "no_draft" }
     else if ownerOnly { code = "owner_only" }
     else if !(body != nil && parts.allSatisfy(\.draft)) || parts.isEmpty { code = "no_draft" }
-    else if risks.contains(where: \.blocking) || !flagClear { code = "blocking" }
+    // no Send for the draft: why comes before anything else about it
+    else if days && said == nil { code = "checking" }
+    else if days && flagOver { code = "stale" }
+    else if said == true { code = "blocking" }
     else if !confirmed { code = "unconfirmed" }
-    else if !answered { code = "first_ask" }
+    // without the sender's receipt only desk-core's own word says it is the first; a card that doesn't say so is still
+    // checked on its own
+    else if !answered { code = risks.contains { $0.code == "first_ask" } ? "first_ask" : "blocking" }
     else if parts.contains(where: { p in p.from.map { $0 <= ctx.today } == true && p.to.map { ctx.today <= $0 } == true }) { code = "today" }
     else if parts.contains(where: \.quote) && policy?.quotesAuto != true { code = "quote" }
     else if parts.contains(where: { p in
@@ -283,6 +342,8 @@ public struct AskCard: Identifiable, Sendable {
     guard let r = server else { return own }
     if ["hold", "over_budget", "suspended", "check_held"].contains(r) { return r }
     if r == "no_approval", ["ready", "today", "quote"].contains(own) { return r }
+    // why there is no draft: the model could not be reached (desk-core asks it again by itself), or gave up on this one
+    if ["unread", "unreadable"].contains(r), own == "no_draft" { return r }
     return own
   }
 
@@ -330,11 +391,22 @@ public struct AskCard: Identifiable, Sendable {
     return out
   }
 
+  /// Whether the drafted answer with [sentence] under it is longer than an answer may be.
+  public func tooLong(with sentence: String) -> Bool {
+    body.map { b in [b, preview ?? b].contains { Self.withSentence($0, sentence).unicodeScalars.count > BodyCheck.longest } } ?? false
+  }
+
   /// The leaves for sending this card as [d]. [check], [second]: draft-check's verdict on his own words, and his second
   /// confirmation of a held one. [widen]: the hash of a `policy.widen` change leaf in the same envelope (Remember).
   public func decisionLeaves(_ d: Decision = .drafted, check: String? = nil, second: Bool = false, widen widenHash: String? = nil,
                              headsApprovers: String) throws -> [Value] {
     let t = try texts(d)
+    let telling = switch d {
+    case .drafted, .sentence: tellsDays
+    case .proposal(let p): p.kind == .partial && tellsDays
+    case .owner: false
+    }
+    guard !telling || flag != nil else { throw ProtoError("its days are still being checked") }
     let kind: Kind, own: String?, sent: [Value]?
     switch d {
     case .drafted: (kind, own, sent) = (.template, nil, nil)
@@ -348,7 +420,7 @@ public struct AskCard: Identifiable, Sendable {
     let to: Value = ["channel": .text(channel), "asker": .text(asker), "person": .text(person)]
     return try Self.decisionPair(ask: ask, askSHA256: askSHA256, kind: kind.rawValue, cardSHA256: cardSHA256, to: to,
                                  bodySHA256: try Self.textSHA(t.text), previewSHA256: try Self.textSHA(t.preview), headsApprovers: headsApprovers,
-                                 body: own, check: check, second: second, parts: sent, flagged: blocking, widen: widenHash)
+                                 body: own, check: check, second: second, parts: sent, flagged: telling && blocking, widen: widenHash)
   }
 
   /// One decision's two leaves, as desk-core and the senders take them (frontdesk/PROTOCOL.md, envelope.json): the page

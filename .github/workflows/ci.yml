@@ -130,6 +130,12 @@ jobs:
         # fails when that branch cannot be read (scripts/features_ref.py chooses it; nothing here overrides it). Only a
         # push to main is strict about rows main has.
         run: scripts/check-features.sh
+      - name: The shared circles cases are the server's (Tests/CirclesCoreTests/Vectors against jagajaga/suslik's experimental)
+        # A change to the server's vectors fails here until scripts/sync-circles-vectors.sh copies it; the pinned hashes
+        # alone (CirclesVectorCopyTests) only say the copies are what SOURCE names.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: SUSLIK_VECTORS_REF=experimental scripts/sync-circles-vectors.sh --check
       - name: The documents match the code (generated tables, links, paths)
         run: python3 scripts/docs_check.py && python3 scripts/test_docs_check.py
       - name: gitleaks (pinned, checksum-verified)

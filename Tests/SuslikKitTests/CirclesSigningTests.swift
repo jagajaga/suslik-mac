@@ -34,7 +34,7 @@ private func source(_ path: String) throws -> String { try String(contentsOf: ro
   }
   static let keys = ["day-signer": Keys.pub(key.publicKey), "desk-export": Keys.pub(key.publicKey)]
   static func open(_ plain: Value, from: String, answered: [String: Int64] = [:], seq: Int64 = 1) throws -> DigestQuestion.Opened {
-    DigestQuestion.open(try relayed(plain, from: from, seq: seq), components: keys, auditSeed: audit, answered: answered)
+    DigestQuestion.open(try relayed(plain, from: from, seq: seq), components: keys, auditSeeds: [audit], answered: answered)
   }
 
   /// A digest question is a card with buttons only when each button signs the one change its signer and kind may ask
@@ -52,6 +52,38 @@ private func source(_ path: String) throws -> String { try String(contentsOf: ro
       #expect(q.answers.map(\.change) == plain["answers"]!.array!.map { $0["change"]! }, "\(name)")
       if q.kind == "seen" { #expect(q.entries.map(\.id) == q.answers[0].change["body"]!["items"]!.array!.map { $0.array![0].string! }, "\(name)") }
     }
+  }
+
+  /// A calendar's question that is right in every way but one opens nothing: two buttons that sign each other's class
+  /// ("Mine" signing "Not mine"), the third button about another calendar, a field nobody shows. The server's cases each
+  /// break a second rule too, so these rules had nothing that held them.
+  @Test func aCalendarsQuestionWrongInOneWayIsRefused() throws {
+    let right = try #require(Self.v["digest"]?["cases"]?.array?.first { $0["ok"]?.bool == true && $0["question"]?["kind"]?.string == "calendar" }?["question"]?.object)
+    func opens(_ q: [String: Value]) throws -> Bool {
+      if case .question = try Self.open(.object(q), from: "day-signer") { return true }
+      return false
+    }
+    func changed(_ edit: (inout [[String: Value]]) -> Void) throws -> [String: Value] {
+      var answers = try #require(right["answers"]?.array).map { $0.object ?? [:] }, q = right
+      edit(&answers)
+      q["answers"] = .array(answers.map { .object($0) })
+      return q
+    }
+    #expect(try opens(right))
+    #expect(try opens(changed { $0.reverse() }), "the order is the server's")
+    let swapped = try changed { a in (a[0]["change"], a[1]["change"]) = (a[1]["change"], a[0]["change"]) }
+    #expect(try !opens(swapped), "each button signs the other's class")
+    let other = String(repeating: "0a", count: 32)
+    let two = try changed { a in
+      var change = a[2]["change"]?.object ?? [:], body = change["body"]?.object ?? [:]
+      body["calendar"] = .text(other)
+      (change["obj"], change["body"]) = (.text("calendar:\(other)"), .object(body))
+      a[2]["change"] = .object(change)
+    }
+    #expect(try !opens(two), "two calendars behind one question")
+    var more = right
+    more["note"] = .text("This also lets Dana read it.")
+    #expect(try !opens(more), "a field the app does not show")
   }
 
   /// A button says what its change is, whatever label came with it.
@@ -181,12 +213,12 @@ final class DirectLog: Sendable {
     let device = try Self.newDevice()
     let m = CirclesModel(backend: hijacked, device: device)
     #expect(await m.recover(code: code) == m.local("genesis.mismatch"))
-    #expect(device.pinnedFingerprint == nil && device.auditSeed() == nil && m.ledger.state == nil && hijacked.posted.isEmpty)
+    #expect(device.pinnedFingerprint == nil && device.auditSeeds().isEmpty && m.ledger.state == nil && hijacked.posted.isEmpty)
     // his own server: pinned, the audit key taken, this device added by the recovery approver
     let d2 = try Self.newDevice(), own = CirclesModel(backend: mine, device: d2)
     await own.loadState()
     #expect(await own.recover(code: code) == nil)
-    #expect(d2.pinnedFingerprint == (await mine.circlesFingerprint()) && d2.auditSeed() == ApproverDevice.demoAuditSeed)
+    #expect(d2.pinnedFingerprint == (await mine.circlesFingerprint()) && d2.auditSeeds() == [ApproverDevice.demoAuditSeed])
     #expect(own.canApprove)
     // a wrong code opens nothing
     let d3 = try Self.newDevice()
@@ -251,19 +283,46 @@ final class DirectLog: Sendable {
     let d = try Self.newDevice(), new = CirclesModel(backend: server.demo, device: d)
     await new.loadState()
     let code = try #require(await new.offerThisDevice())
+    // the QR names what it is, as Android writes and reads it: the code alone would scan as any text
     #expect(CirclesModel.deviceQR(code: code) == "suslik-approver:v1:" + code)
     let found = try #require(await owner.takePending(code: CirclesModel.deviceQR(code: code)))
-    #expect(try found.pub == d.pub && found.agree == (try d.agreementPub()))
+    #expect(try found.pub == d.pub && found.agree == d.agreementPub())
     #expect(await owner.addApprover(pub: found.pub, agreementPub: found.agree, name: "Alex's iPad"))
     #expect(await owner.sendPins(secret: found.secret))
     #expect(await new.takePins())
-    #expect(d.pinnedFingerprint == owner.device.pinnedFingerprint && d.auditSeed() == ApproverDevice.demoAuditSeed && new.canApprove)
+    #expect(d.pinnedFingerprint == owner.device.pinnedFingerprint && d.auditSeeds() == [ApproverDevice.demoAuditSeed] && new.canApprove)
     // pins the server wrote itself are under no secret it knows
     let d2 = try Self.newDevice(), victim = CirclesModel(backend: server.demo, device: d2)
     _ = try #require(await victim.offerThisDevice())
     let forged: Value = ["pins": ["fingerprint": .text(String(repeating: "a", count: 64))], "mac": .text(Bytes.b64u(Data(count: 32)))]
     _ = try await server.demo.sectionsData("POST", "api/v1/approvers/pending/pins", query: [], body: forged.jsonData)
     #expect(await victim.takePins() == false && d2.pinnedFingerprint == nil)
+  }
+
+  // MARK: two changes of one object in one envelope
+
+  /// Confirming a new device signs `asker.pending` and `asker.nonce` at once, both on the asker: each names the stored
+  /// version and the leaves of that object before it. The demo takes exactly that, as desk-core does: a stale first one, a
+  /// gap or a version named twice refuses the whole envelope, and nothing of it is kept.
+  @Test func twoChangesOfOneObjectCountUpInTheirEnvelope() async throws {
+    let server = CirclesServer(lang: "en"), m = await circlesModel(server), asker = "as_PRIYAAAA"
+    let path = "api/v1/askers/\(asker)/nonce", cred = String(repeating: "5c", count: 32), n = m.ledger.version("askers", asker)
+    func leaves(_ a: Int, _ b: Int) -> [Value] {
+      [Envelope.changeLeaf(chain: "askers", op: "asker.pending", obj: asker, baseVersion: a, body: ["asker": .text(asker), "cred_sha256": .text(cred)]),
+       Envelope.changeLeaf(chain: "askers", op: "asker.nonce", obj: asker, baseVersion: b,
+                           body: ["asker": .text(asker), "cred_sha256": .text(cred), "nonce": .text(Bytes.b64u(Data(repeating: 1, count: 8))), "ts": .int(m.now())])]
+    }
+    for (a, b) in [(n, n), (n, n + 2), (n - 1, n), (n + 1, n + 2)] {
+      let (s, _) = try await m.sign(op: "asker.nonce", leaves: leaves(a, b), reason: "")
+      await #expect(throws: GatewayError.self, "\(a), \(b)") { _ = try await server.sectionsData("POST", path, query: [], body: s.wire.jsonData) }
+    }
+    await m.loadLogs()
+    #expect(m.ledger.version("askers", asker) == n && m.ledger.devices(asker)[cred] == nil)
+    await m.sendNonce(asker: asker, credSHA256: cred)
+    let sent = try Envelope.Signed(wire: try #require(server.body(path))).leaves.map(\.leaf)
+    #expect(sent.map { $0["op"]?.string } == ["asker.pending", "asker.nonce"] && sent.map { $0["base_version"]?.int } == [Int64(n), Int64(n) + 1])
+    await m.loadLogs()
+    #expect(m.ledger.devices(asker)[cred] == .nonceSent && m.ledger.version("askers", asker) == n + 2)
   }
 
   // MARK: cancelled or refused (H6)
@@ -406,7 +465,25 @@ final class DirectLog: Sendable {
     let preset = try #require(m.preset(p.value))
     #expect(preset.policy.contours == ["ct_ts5v4nby"] && preset.lines.count == 5)
     p.intents["astrology"] = "segments"
-    #expect(m.policyLines(p) == nil && m.preset(p.value) == nil && m.policyRefusal(p, was: p) == "grant.unshown")
+    #expect(m.policyLines(p) == nil && m.preset(p.value) == nil && m.policyRefusal(p, was: nil) == "grant.unshown")
+  }
+
+  /// A circle whose signed policy holds an intent or a precision this app has no word for can still be narrowed: that part
+  /// has a row by its id, stays as it is or goes, and nothing else may widen beside it.
+  @Test func somethingUnknownStillLetsHimTakeBack() async throws {
+    let m = await circlesModel(CirclesServer(lang: "en"))
+    var was = CirclesLedger.Policy()
+    was.intents = ["availability": "segments", "whereabouts": "street", "astrology": "signs"]
+    was.contours = ["ct_ts5v4nby"]
+    func why(_ f: (inout CirclesLedger.Policy) -> Void) -> String? { var p = was; f(&p); return m.policyRefusal(p, was: was) }
+    #expect(why { $0.intents["availability"] = "free_busy_day" } == nil && why { $0.contours = [] } == nil)
+    #expect(why { $0.intents["astrology"] = "none" } == nil && why { $0.intents["whereabouts"] = "none" } == nil)
+    #expect(why { $0.intents["astrology"] = "houses" } == "grant.unshown" && why { $0.intents["plans"] = "free_busy_day" } == "grant.unshown")
+    #expect(why { $0.intents["whereabouts"] = "house" } == "grant.unshown" && why { $0.quotesAuto = true } == "grant.unshown")
+    #expect(CirclesModel.intentRows(was) == CirclesModel.intentOrder + ["astrology"] && CirclesModel.intentRows(nil) == CirclesModel.intentOrder)
+    #expect(CirclesModel.choices("whereabouts", signed: "street") == ["none", "country", "city", "street"] && CirclesModel.choices("astrology", signed: "signs") == ["none", "signs"])
+    let lines = try #require(m.policyLines(was, signed: true)).map(\.text)
+    #expect(lines.contains { $0.contains("street") } && lines.contains { $0.contains("signs") })
   }
 
   /// A circle that already holds a contour without a signed name takes only changes that let out no more.
@@ -527,8 +604,8 @@ final class DirectLog: Sendable {
       #expect(sent["text"]?.string.map { Array($0.unicodeScalars) } == Array(form.unicodeScalars))
     }
     // the editor puts that form in its field before it asks for a signature, for his own answer and for a sentence alike
-    let views = try source("Sources/SuslikUI/AsksViews.swift")
-    let form = try #require(views.range(of: "let form = text == proposed ? text : CirclesModel.ownerForm(text)\n        text = form"))
+    let views = try source("Sources/SuslikKit/Circles/OwnAnswer.swift")
+    let form = try #require(views.range(of: "let form = text == proposed ? text : CirclesModel.ownerForm(text)\n    text = form"))
     let check = try #require(views.range(of: "model.checkOwnerBody(card, text: form"))
     #expect(form.upperBound < check.lowerBound && views.components(separatedBy: "checkOwnerBody(").count == 2)
   }
@@ -564,8 +641,9 @@ final class DirectLog: Sendable {
       guard case .refused(let why) = await m.checkOwnerBody(c, text: "Not now", lang: lang) else { Issue.record("not refused"); return }
       #expect(why.hasSuffix("U+0430 CYRILLIC SMALL LETTER A") && !why.contains("{") && !why.contains("mixed_script"))
     }
-    let views = try source("Sources/SuslikUI/AsksViews.swift")
-    #expect(views.contains("case .refused(let why): notSent = why; return"))
+    // and the sheet shows it under the text
+    let sheet = try source("Sources/SuslikKit/Circles/OwnAnswer.swift"), views = try source("Sources/SuslikUI/AsksViews.swift")
+    #expect(sheet.contains("case .refused(let why): notSent = why; return") && views.contains("NotSent(text: own.notSent)"))
   }
 
   // MARK: server lines

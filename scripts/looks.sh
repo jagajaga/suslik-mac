@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 look="$1"; size="$2"; lang="${3:-en}"; limit="${LOOKS_LIMIT:-420}"
-d="out/screenshots/$look-$size"; [ "$lang" = en ] || d="$d-$lang"; d="$d${LOOKS_CAPTURES:+-$LOOKS_CAPTURES}"
+d="out/screenshots/$look-$size"; [ "$lang" = en ] || d="$d-$lang"; d="$d${LOOKS_CAPTURES:+-$LOOKS_CAPTURES}${LOOKS_NEEDS:+-needs}${LOOKS_BEHIND:+-behind}${LOOKS_CIRCLES:+-$LOOKS_CIRCLES}"
 # the locale goes with the language, so a ru run formats its dates and times as a Russian Mac does
 case "$lang" in en) locale=en_US ;; *) locale="${lang}_$(tr a-z A-Z <<<"$lang")" ;; esac
 rm -rf "$d"
@@ -17,7 +17,7 @@ rm -rf "$d"
 # Mac has no monitor).
 mkdir -p "$d"
 scripts/screen-session.sh "$PWD/out/Suslik.app/Contents/MacOS/Suslik" --demo --appearance "$look" --size "$size" \
-  --screenshot "$PWD/$d" ${CI:+--capture-display} ${LOOKS_CAPTURES:+--captures "$LOOKS_CAPTURES"} ${LOOKS_DEMO_TIME:+--demo-time "$LOOKS_DEMO_TIME"} -AppleLanguages "($lang)" -AppleLocale "$locale" &
+  --screenshot "$PWD/$d" ${CI:+--capture-display} ${LOOKS_CAPTURES:+--captures "$LOOKS_CAPTURES"} ${LOOKS_DEMO_TIME:+--demo-time "$LOOKS_DEMO_TIME"} ${LOOKS_FIRST_NAMES:+--circles-names} ${LOOKS_RECOVERABLE:+--circles-recoverable} ${LOOKS_NEEDS:+--circles-needs} ${LOOKS_BEHIND:+--circles-behind} ${LOOKS_CIRCLES:+--circles-$LOOKS_CIRCLES} -AppleLanguages "($lang)" -AppleLocale "$locale" &
 pid=$!
 app="$PWD/out/Suslik.app/Contents/MacOS/Suslik"   # this checkout's app only: another runner's may be running too
 # The run starts when the app does (scripts/screen-session.sh lets one app at a time into the screen session).

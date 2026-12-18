@@ -8,7 +8,7 @@ import Foundation
 /// key generation, so CryptoKit's `XWingMLKEM768X25519.PrivateKey(seedRepresentation:)` takes the protocol's seed as
 /// it is (the vectors pin that the public key it derives is the protocol's).
 public enum Seal {
-  public static let purposes: Set<String> = ["audit", "digest", "verdict", "revocation", "history", "keyring"]
+  public static let purposes: Set<String> = ["audit", "digest", "verdict", "revocation", "history", "keyring", "device"]
   static let suite = HPKE.Ciphersuite.XWingMLKEM768X25519_SHA256_AES_GCM_256
   static let encLength = 1120
 
@@ -38,6 +38,12 @@ public enum Seal {
 
   public static func open(seed: Data, purpose: String, _ sealed: String) throws -> Data {
     try open(key: try privateKey(seed: seed), purpose: purpose, sealed)
+  }
+
+  /// Opens a seal with whichever of [seeds] (oldest first) it was made for, the newest tried first.
+  public static func open(seeds: [Data], purpose: String, _ sealed: String) throws -> Data {
+    for s in seeds.reversed() { if let d = try? open(seed: s, purpose: purpose, sealed) { return d } }
+    throw ProtoError("no key held opens this")
   }
 
   public static func open(key: XWingMLKEM768X25519.PrivateKey, purpose: String, _ sealed: String) throws -> Data {

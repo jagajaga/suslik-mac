@@ -70,6 +70,10 @@ def asked(kit, text, start, end):
 def record(tmp):
     kit = KIT.Kit(pathlib.Path(tmp))
     kit.setup_person(PERSON, intents={"availability": "segments", "whereabouts": "city"})
+    # a second device added, then removed: what follows is sealed to a new audit key, wrapped to the phone that stays
+    other = P.pub_of(P.new_key())
+    kit.owner.commit("approvers", "approver.add", f"approver:{P.key_id(other)}", {"key": P.key_id(other), "pub": other, "kind": "hardware"})
+    kit.owner.commit("approvers", "approver.revoke", f"approver:{P.key_id(other)}", {"key": P.key_id(other)})
     kit.days(PERSON, "2027-01-20", 3)
     # a first ask, answered: his history
     first = asked(kit, "Is Alex free on 20 January?", "2027-01-20", "2027-01-20")
@@ -115,11 +119,11 @@ def record(tmp):
         DC.run(kit.dir, KIT._NoGraph(), vault, kit.clock())
     get = lambda path, **q: ok(kit.call("GET", path, query=q))  # noqa: E731
     answers = {f"api{p}": get(p) for p in ("/v1/circles/state", "/v1/logs", "/v1/asks", "/v1/asks/digest", "/v1/trust-circles", "/v1/askers",
-                                           "/v1/circles-settings", "/v1/approvers", f"/v1/asks/{ask}/check")}
+                                           "/v1/circles-settings", "/v1/approvers", "/v1/approvers/audit-keys", f"/v1/asks/{ask}/check")}
     # the relay's two entries, each wrapped and read once
     answers[f"api/v1/circles/people/{PERSON}/asks"] = get(f"/v1/circles/people/{PERSON}/asks")
     new = P.pub_of(P.new_key())
-    ok(kit.call("POST", "/v1/approvers/pending", {"pub": new, "agree_pub": P.pub_of(P.new_key()), "mac": "bWFj"}))
+    ok(kit.call("POST", "/v1/approvers/pending", {"pub": new, "agree_pub": P.xwing_pub(os.urandom(32)), "mac": "bWFj"}))
     answers["api/v1/approvers/pending"] = get("/v1/approvers/pending")
     ok(kit.call("POST", "/v1/approvers/pending/pins", {"pins": {"fingerprint": kit.owner.state().fingerprint}, "mac": "bWFj"}))
     answers["api/v1/approvers/pending/pins"] = get("/v1/approvers/pending/pins")
@@ -129,7 +133,8 @@ def record(tmp):
     return {"about": "a real desk-core's answers to the owner's app (scripts/circles_recorded_answers.py); every key and name is invented",
             "server": subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() or os.environ.get("SUSLIK_COMMIT", "unknown"),
             "now": kit.clock(), "fingerprint": kit.owner.state().fingerprint, "approver_scalar": scalar(kit.owner.phone),
-            "audit_seed": kit.owner.audit_seed.hex(), "person": PERSON, "ask": ask, "checked_text": text, "check_posted": {k: v for k, v in posted.items() if k != "words"},
+            "audit_seed": kit.owner.audit_seed.hex(), "audit_seeds": [s.hex() for s in kit.owner.audit_seeds],
+            "agree_seed": kit.owner.agree_seeds[P.key_id(P.pub_of(kit.owner.phone))].hex(), "removed": P.key_id(other), "person": PERSON, "ask": ask, "checked_text": text, "check_posted": {k: v for k, v in posted.items() if k != "words"},
             "answers": answers}
 
 

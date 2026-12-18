@@ -1,4 +1,4 @@
-import CirclesCore
+@testable import CirclesCore
 import Foundation
 import Synchronization
 import Testing
@@ -20,7 +20,12 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   struct Asked: Equatable { var method: String; var path: String; var key: String? }
   let demo: DemoBackend
   /// [lang]: the circles owner's language (desk-core's owner_lang), the device's by default.
-  init(lang: String? = nil) { demo = DemoBackend(wordDelay: 0, circlesLang: lang) }
+  /// [namesSigned]: whether the contours and their names were signed before (nil: the demo's own start).
+  /// [recoverable]: the demo's recovery code opens its blob (deriving it takes a second).
+  /// [needsSigned]: whether his name and his home zone were signed before.
+  init(lang: String? = nil, namesSigned: Bool? = nil, recoverable: Bool = false, needsSigned: Bool = true, behind: Bool = false) {
+    demo = DemoBackend(wordDelay: 0, circlesLang: lang, recoverable: recoverable, contourNamesSigned: namesSigned, circlesNeedsSigned: needsSigned, circlesBehind: behind)
+  }
   private let state = Mutex<(down: Bool, asked: [Asked], body: [String: Data], all: [(String, Data)], tamper: (@Sendable (Data) -> Data)?)>((false, [], [:], [], nil))
 
   var asked: [Asked] { state.withLock { $0.asked } }
@@ -32,9 +37,15 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   /// The server refusing the next writes with [es], one each, in order, then taking them as before.
   func refuseNext(_ es: [GatewayError]) { upcoming.withLock { $0 = es } }
   private let upcoming = Mutex<[GatewayError]>([])
+  /// The next [n] writes are taken and their answers lost on the way back.
+  func loseAnswers(_ n: Int) { lost.withLock { $0 = n } }
+  private let lost = Mutex(0)
   /// A gateway that takes writes and never answers them, until [on] is false.
   func hang(_ on: Bool = true) { hung.withLock { $0 = on } }
   private let hung = Mutex(false)
+  /// The same for the writes to one path.
+  func hang(at path: String?) { hungPath.withLock { $0 = path } }
+  private let hungPath = Mutex<String?>(nil)
   /// The answer to [path] waits until another, or none, is held.
   func hold(_ path: String?) { held.withLock { $0 = path } }
   private let held = Mutex<String?>(nil)
@@ -43,6 +54,16 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   private let swallows = Mutex(false)
   /// A gateway that changes the asks answer on its way to the app.
   func tamper(_ f: (@Sendable (Data) -> Data)?) { state.withLock { $0.tamper = f } }
+  /// The gateway is up and its front desk isn't running: every call of circles is refused, as circles-proxy.js words it.
+  func deskDown(_ on: Bool = true) { desk.withLock { $0 = on } }
+  private let desk = Mutex(false)
+  static let deskLine = "The front desk is not reachable"
+  /// The list of asks is made, and its answer takes long, until [on] is false.
+  func holdList(_ on: Bool = true) { listHeld.withLock { $0 = on } }
+  private let listHeld = Mutex(false)
+  /// What the server answers to a write, changed on its way back ([path], its answer).
+  func reply(_ f: (@Sendable (String, Value) -> Value)?) { replies.withLock { $0 = f } }
+  private let replies = Mutex<(@Sendable (String, Value) -> Value)?>(nil)
   func body(_ path: String) -> Value? { state.withLock { $0.body[path] }.flatMap { try? Value.parse(json: $0) } }
   func bodyData(_ path: String) -> Data? { state.withLock { $0.body[path] } }
   /// Every body posted to [path], in order.
@@ -56,13 +77,20 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
       return (s.down, s.tamper)
     }
     if down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
+    if desk.withLock({ $0 }) {
+      throw GatewayError(status: 503, message: Self.deskLine, body: Value.object(["error": .text(Self.deskLine), "code": "desk_down"]).jsonData)
+    }
     if method != "GET", let e = upcoming.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { throw e }
     if method != "GET", let e = refusal.withLock({ $0 }) { throw e }
-    while method != "GET", hung.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    while method != "GET", hung.withLock({ $0 }) || hungPath.withLock({ $0 }) == path { try await Task.sleep(for: .milliseconds(10)) }
     while held.withLock({ $0 }) == path { try await Task.sleep(for: .milliseconds(10)) }
     if method != "GET", swallows.withLock({ $0 }) { return Data(#"{"applied":{}}"#.utf8) }
     let d = try await demo.sectionsData(method, path, query: query, body: body)
-    return path == "api/v1/asks" ? tamper?(d) ?? d : d
+    if method != "GET", lost.withLock({ n in defer { n = max(0, n - 1) }; return n > 0 }) { throw GatewayError(status: 0, message: "lost", urlCode: .networkConnectionLost) }
+    if method != "GET", let f = replies.withLock({ $0 }), let v = try? Value.parse(json: d) { return f(path, v).jsonData }
+    let out = path == "api/v1/asks" ? tamper?(d) ?? d : d
+    while path == "api/v1/asks", listHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    return out
   }
 }
 
@@ -79,6 +107,53 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
 }
 
 @MainActor @Suite(.serialized) struct CirclesTests {
+  /// The day signer's reasons (server A2): a part his own days can't answer says why, in the server's words, and the card
+  /// has no draft and no Send; the polite no stays. A reason this app has no words for says what he can do instead.
+  @Test func aReasonFromHisDaysLeavesNoDraft() async throws {
+    let server = CirclesServer(), plain = await circlesModel(server), demo = await server.demo.account.circles
+    let reasons = ["night", "two_days", "other_day", "away"]
+    server.tamper { d in
+      guard let v = try? Value.parse(json: d), let cards = v["cards"]?.array else { return d }
+      return v.setting("cards", .array(cards.enumerated().map { i, c in
+        guard let o = c["card"]?["obj"], let parts = o["parts"]?.array, !parts.isEmpty else { return c }
+        let o2 = o.setting("parts", .array(parts.map { $0.setting("status", "no_draft").setting("reason", .text(reasons[i % 4])) })).setting("body", .null)
+        return c.setting("card", demo.signed("desk-core", "card", o2)).setting("card_sha256", .text((try? Bytes.dhash(o2)) ?? ""))
+      })).jsonData
+    }
+    let m = await circlesModel(server), held = m.cards.filter { !$0.parts.isEmpty }
+    #expect(held.count >= 4 && Set(held.flatMap { $0.parts.compactMap(\.reason) }) == Set(reasons))
+    for c in held {
+      #expect(c.verified && c.body == nil && !c.ready && !c.hasAllDrafts && c.readyCode != "ready", "\(c.ask) \(c.check)")
+      let was = try #require(plain.cards.first { $0.ask == c.ask })
+      #expect((m.proposal(c, .refusal) != nil) == (plain.proposal(was, .refusal) != nil), "the polite no stays")
+      for r in c.parts.compactMap(\.reason) {
+        let said = m.local.reason(r, person: "Dana")
+        #expect(!said.isEmpty && said == (m.local.has("reason.\(r)") ? m.local("reason.\(r)", ["person": "Dana"]) : m.local.ready("no_draft", person: "Dana")))
+      }
+    }
+    #expect(m.readyCards.isEmpty)
+    let before = server.writes.count
+    for c in held { await m.send(c) }
+    #expect(server.writes.count == before, "nothing is signed without a draft")
+  }
+
+  /// The signed parse also says when the ask was made (`asked_at`); one signed before that does not. Both are read alike.
+  @Test func aParseWithItsTimeReadsLikeOneWithout() async throws {
+    let server = CirclesServer(), plain = await circlesModel(server), demo = await server.demo.account.circles
+    server.tamper { d in
+      guard let v = try? Value.parse(json: d), let cards = v["cards"]?.array else { return d }
+      return v.setting("cards", .array(cards.map { c in
+        guard let o = c["card"]?["obj"], let p = o["parse"]?["obj"] else { return c }
+        let o2 = o.setting("parse", demo.signed("desk-llm-proxy", "parse", p.setting("asked_at", 1_800_000_000_000)))
+        return c.setting("card", demo.signed("desk-core", "card", o2)).setting("card_sha256", .text((try? Bytes.dhash(o2)) ?? ""))
+      })).jsonData
+    }
+    let timed = await circlesModel(server)
+    #expect(timed.cards.map(\.cardSHA256) != plain.cards.map(\.cardSHA256), "the parses did get the field")
+    #expect(timed.cards.filter { !$0.verified }.isEmpty, "\(timed.cards.map(\.check))")
+    #expect(timed.cards.map(\.readyCode) == plain.cards.map(\.readyCode) && timed.cards.map(\.translations) == plain.cards.map(\.translations))
+  }
+
   @Test func cardsAreVerifiedAndReadyIsWorkedOutHere() async throws {
     let m = await circlesModel()
     #expect(m.available == true)
@@ -124,7 +199,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   @Test func aCardWithNoApprovalIsHeldUnderItsOwnLine() async throws {
     let m = await circlesModel()
     let sam = try #require(m.cards.first { $0.person == "pe_SAMOAAAA" })
-    #expect(sam.verified && sam.hasAllDrafts && sam.deviceConfirmed && sam.answeredBefore && sam.flagVerifiedClear, "ready but for the proof")
+    #expect(sam.verified && sam.hasAllDrafts && sam.deviceConfirmed && sam.answeredBefore && sam.flag == false, "ready but for the proof")
     #expect(sam.readyCode == "no_approval" && !sam.ready)
     #expect(!m.readyCards.contains { $0.person == "pe_SAMOAAAA" })
     let line = m.readyLine(sam)
@@ -228,7 +303,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
                   ["ask": "ak_2", "person": "pe_2", "intent": "whereabouts", "body": "In Spain.", "preview": "In Spain."]]),
       try sealed([["ask": "ak_3", "person": "pe_3", "intent": "whereabouts", "body": "In Spain."]]),
     ])]
-    let s = try #require(AutoSummary.open(v, auditSeed: seed))
+    let s = try #require(AutoSummary.open(v, auditSeeds: [seed]))
     #expect(s.sent.map(\.preview) == ["В Испании.", "In Spain.", nil])
     #expect(s.sent.map(\.ownLanguage) == ["В Испании.", nil, nil])
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -294,6 +369,33 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     await m.removeApprover(phone)
     #expect(server.bodies("api/v1/approvers/\(phone)").count == 2)
     #expect(m.notice?.text == words && m.notice?.bad == true)
+  }
+
+  /// A server that names a time more than an hour from this device's gets nothing signed for it.
+  @Test func aFarServerTimeIsNotSigned() async throws {
+    for far in [-1, 1] as [Int64] {
+      let server = CirclesServer(), m = await circlesModel(server), phone = try await Self.phone(m)
+      server.refuseNext([Self.clockRefusal(Self.realNow + far * (CirclesModel.maxClockOffset + 60_000), "The clock is wrong.")])
+      await m.removeApprover(phone)
+      #expect(server.bodies("api/v1/approvers/\(phone)").count == 1 && m.notice?.text == "The clock is wrong.")
+    }
+  }
+
+  /// A write changed in the outbox's file is never signed again in the owner's name: its leaves are not under this
+  /// device's signature any more.
+  @Test func aChangedOutboxIsNotSignedAgain() async throws {
+    let server = CirclesServer(), m = await circlesModel(server), circle = try #require(m.ledger.circleIDs.first)
+    server.down()
+    await m.setAuto(circle, "availability", on: false)
+    let w = try #require(m.queue.pending.first)
+    #expect(m.signedHere(w))
+    var changed = w
+    changed.body = Data(String(decoding: w.body, as: UTF8.self).replacingOccurrences(of: "\"on\":false", with: "\"on\":true").utf8)
+    #expect(changed.body != w.body && !m.signedHere(changed))
+    server.down(false)
+    let sent = server.writes.count
+    await m.resend(changed, .heads("Moved on.", heads: m.ledger.heads), words: "Moved on.")
+    #expect(server.writes.count == sent && m.notice?.text == "Moved on.")
   }
 
   /// A change from the outbox, signed when it was made, is never signed again from the server's time: refused with
@@ -365,10 +467,39 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       await until("the second answer") {
         posted().count >= 3 && m.queue.isEmpty && !m.decidedHere.contains(card.ask) && (!twice || m.notice?.text == words)
       }
+      await never("signed a third time", within: .milliseconds(300)) { posted().count > 3 }
       let keys = posted()
       #expect(keys.count == 3 && keys[0] == keys[1] && keys[2] != keys[1], "twice \(twice)")
       #expect(m.queue.isEmpty && !m.decidedHere.contains(card.ask))
       if twice { #expect(m.notice?.text == words && m.notice?.bad == true) } else { #expect(m.notice?.bad != true) }
+    }
+  }
+
+  /// Signed again after the app was opened anew, the system asks for what it is: sending his answer, or the row the
+  /// narrowing has, never "Save".
+  @Test func whatIsSignedAgainSaysWhatItIs() async throws {
+    for stops in [false, true] {
+      let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), device = ApproverDevice(service: "test", demo: true)
+      defer { try? FileManager.default.removeItem(at: dir) }
+      let server = CirclesServer(lang: "en")
+      func open() async -> CirclesModel {
+        let m = CirclesModel(backend: server, device: device, files: dir)
+        await m.loadState()
+        await m.loadAsks()
+        return m
+      }
+      let first = await open(), card = try #require(first.readyCards.first)
+      server.down()
+      if stops { await first.stopAll() } else { await first.send(card) }
+      #expect(first.queue.pending.count == 1)
+      server.down(false)
+      let m = await open(), asked = DirectLog()
+      device.demoPrompt = { reason in _ = await asked.post(reason, Data()) }
+      server.refuseNext([Self.headsRefusal(m.ledger.heads)])
+      await m.queue.flush(server)
+      await until("sent again") { m.queue.isEmpty && !asked.posts.isEmpty }
+      device.demoPrompt = nil
+      #expect(asked.posts.map(\.host) == [m.word(stops ? "stopAll" : "send")], "stops \(stops)")
     }
   }
 
@@ -398,6 +529,51 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/CirclesViews.swift"), encoding: .utf8)
       + String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
     for op in ["stop.all", "asker.revoke", "asker.suspend"] { #expect(views.contains("model.canSign(\"\(op)\")"), "\(op) offered by canSign") }
+  }
+
+  /// What the verified chains say of a device comes before the server's word: with the chains of approvers-fold.json, a
+  /// device the recovery key is revoking is suspended until its 72 hours are over and stays in the list, one added with
+  /// the recovery key is provisional, and once the wait is over the revoked one is gone, whatever the server calls them.
+  @Test func theChainsSayWhoIsSuspendedAndProvisional() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let v = try Value.parse(json: Data(contentsOf: root.appendingPathComponent("Tests/CirclesCoreTests/Vectors/approvers-fold.json")))
+    let names = try #require(v["names"]?.object).compactMapValues(\.string)
+    let pin = try Genesis.fingerprint(try Bytes.unhex(try #require(v["genesis_hex"]?.string)))
+    let steps = try #require(v["steps"]?.array).prefix(25), last = try #require(steps.last?["now_ms"]?.int)
+    var records: [String: Value] = [:]
+    for s in steps where s["verdict"]?.string == "accepted" {
+      let chain = try #require(s["chain"]?.string), raw = try Bytes.unhex(try #require(s["record_hex"]?.string))
+      records[chain] = .array((records[chain]?.array ?? []) + [.text(Bytes.b64u(raw))])
+    }
+    let server = CirclesServer()
+    let m = await circlesModel(server)
+    let mac = try #require(names["mac"]), found4 = try #require(names["found4"])
+    await server.demo.setApprovers([mac, found4].map { ["key": .text($0), "state": "active", "provisional_until": .null] })
+    await m.loadSettings()
+    func take(at now: Int64) throws {
+      var l = CirclesLedger()
+      l.take(["genesis": .text(Bytes.b64u(try Bytes.unhex(try #require(v["genesis_hex"]?.string)))), "from": [:], "records": .object(records)], pinned: pin, now: now)
+      #expect(l.failure == nil, "\(l.failure ?? "")")
+      m.ledger = l
+      m.now = { now }
+    }
+    try take(at: last)
+    let due = try #require(steps.last?["state"]?["pending_revocations"]?.array?.first { $0["target"]?.string == "mac" }?["effective_ms"]?.int)
+    #expect(m.approverStanding(mac) == CirclesModel.ApproverStanding(state: "suspended", until: due))
+    #expect(m.approverStanding(found4) == CirclesModel.ApproverStanding(state: "provisional", until: last + 72 * 3_600_000))
+    #expect(m.approverKeys.contains(mac), "still an approving device, shown as suspended")
+    try take(at: due)
+    #expect(m.approverStanding(mac)?.state == "active" && !m.approverKeys.contains(mac), "revoked at its due time")
+  }
+
+  /// A device the chains suspend signs only what narrows, though the server calls it active.
+  @Test func aDeviceTheChainsSuspendOnlyNarrows() async throws {
+    let m = await circlesModel(CirclesServer())
+    let key = try #require(m.device.keyID)
+    #expect(m.canApprove && !m.suspended)
+    m.ledger.state?.revocations.append(Chains.Revocation(seq: 0, target: key, by: "recovery", effectiveMs: m.now() + 3_600_000))
+    #expect(m.suspended && !m.canApprove && m.banner == "banner.suspended")
+    #expect(["stop.all", "asker.revoke", "asker.suspend"].allSatisfy(m.canSign) && !m.canSign("owner.name") && !m.canSign("asks.decide1"))
   }
 
   /// A device added with the recovery code is provisional until provisional_until: its row says until when, and it
@@ -610,6 +786,10 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     }
     for own in ["ready", "today", "quote"] { #expect(AskCard.held(own, by: "no_approval") == "no_approval") }
     for own in ["no_draft", "unconfirmed", "first_ask", "blocking", "owner_only"] { #expect(AskCard.held(own, by: "no_approval") == own) }
+    for why in ["unread", "unreadable"] {
+      #expect(AskCard.held("no_draft", by: why) == why)
+      for own in ["ready", "blocking", "unconfirmed", "owner_only", "suspended"] { #expect(AskCard.held(own, by: why) == own) }
+    }
   }
 
   /// A gateway that rewords a card (its body) cannot pass it off: the card fails, offers nothing, and is never ready.
@@ -666,15 +846,16 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   }
 
   /// A circle's Save is one envelope: its name in `changes`, its policy and members in `release`; the chains the
-  /// app replays afterwards show them.
+  /// app replays afterwards show them. Someone of another circle comes in a move of their own (CirclesMembersTests).
   @Test func theCirclesEditorSavesOneEnvelope() async throws {
     let server = CirclesServer()
     let m = await circlesModel(server)
     var p = CirclesLedger.Policy()
     p.intents = ["availability": "free_busy_day"]
-    let id = try #require(await m.createCircle(name: "Climbing club", urgent: false, policy: p, members: ["pe_MARCOAAA"]))
+    let id = try #require(await m.createCircle(name: "Climbing club", urgent: false, policy: p, members: []))
+    await m.saveCircle(id, name: "Climbing club", urgent: nil, policy: nil, members: ["pe_MARCOAAA"])
     let signed = try Envelope.Signed(wire: try #require(server.body("api/v1/trust-circles")))
-    #expect(Set(signed.leaves.compactMap { $0.leaf["op"]?.string }) == ["circle.name", "policy.set", "circle.members"])
+    #expect(Set(signed.leaves.compactMap { $0.leaf["op"]?.string }) == ["circle.name", "policy.set"])
     #expect(m.circleName(id) == "Climbing club")
     #expect(m.ledger.policy(id)?.intents == ["availability": "free_busy_day"])
     // one circle per person: Marco left Work when he joined
@@ -718,7 +899,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let signed = try Envelope.Signed(wire: try #require(server.body("api/v1/circles/changes")))
     #expect(signed.leaves.first?.leaf["body"]?["class"]?.string == "shared")
     // replayed by the relay, the question he answered is not shown again
-    #expect(DigestQuestion.open(raw, components: m.ledger.pinnedComponents, auditSeed: ApproverDevice.demoAuditSeed, answered: m.digestMemory.answered) == .answered)
+    #expect(DigestQuestion.open(raw, components: m.ledger.pinnedComponents, auditSeeds: [ApproverDevice.demoAuditSeed], answered: m.digestMemory.answered) == .answered)
     #expect(m.digestQuestions.map(\.kind) == ["seen"])
   }
 
@@ -733,8 +914,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
 
   // feature: contours.edit
   // feature: contours.quote
-  /// Memory ▸ Contours tells circles: the first list after the genesis is signed once as `contours.set` (loading again
-  /// signs nothing more), a flag switched signs the new list, and a fact marked quotable signs `quote.mark` to the
+  /// Memory ▸ Contours tells circles: reading the list signs nothing (the first one waits for "Confirm all names"), a flag
+  /// switched signs the new list, and a fact marked quotable signs `quote.mark` to the
   /// circles whose policy allows its contours, bound to the hash of the text he saw.
   @Test func contourChangesAreSigned() async throws {
     let server = CirclesServer()
@@ -745,17 +926,14 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       try server.bodies("api/v1/circles/changes").map { try Envelope.Signed(wire: $0) }.filter { $0.env["op"]?.string == op }
     }
     await c.load()
-    #expect(try signed("contours.set").count == 1)
-    let first = try #require(try signed("contours.set").first?.leaves.first?.leaf["body"]?["contours"]?.array)
-    #expect(first.count == c.shown?.contours.count)
-    #expect(first.first { $0["id"]?.string == "ct_hq4m7xke" }?["never_out"]?.bool == true)
-    await c.load()
     await m.contoursChanged(try #require(c.shown?.contours))
-    #expect(try signed("contours.set").count == 1)
+    #expect(server.writes.isEmpty)
     let work = try #require(c.contour("ct_wk6t3jcz"))
     await c.setFlag(work, "never_out", on: true)
     let second = try #require(try signed("contours.set").last?.leaves.first?.leaf["body"]?["contours"]?.array)
-    #expect(try signed("contours.set").count == 2)
+    #expect(try signed("contours.set").count == 1)
+    #expect(second.count == c.shown?.contours.count)
+    #expect(second.first { $0["id"]?.string == "ct_hq4m7xke" }?["never_out"]?.bool == true)
     #expect(second.first { $0["id"]?.string == "ct_wk6t3jcz" }?["never_out"]?.bool == true)
     // a quotable fact of "Tastes and plans", which Close friends may hear about
     let item = ContourItems.Item(ref: "edge:4f1c2a90-1d2e-4c3b-9a01-6b7c8d9e0f11", kind: "edge", sha256: "", text: "Alex likes long train trips",
@@ -882,7 +1060,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     await m.sendOwner(sofa, body: body, verdict: v)
     #expect(server.writes.filter { $0.path == "api/v1/asks/decisions" }.isEmpty)
     // a confirmation of another verdict does not do either
-    let other = CirclesModel.Verdict(cls: "held", sha: String(repeating: "0", count: 64))
+    var other = CirclesModel.Verdict(cls: "held", sha: String(repeating: "0", count: 64))
+    other.names = ["Marco Rossi"]
     await m.sendOwner(sofa, body: body, verdict: v, confirmation: m.confirmHeld(other))
     #expect(server.writes.filter { $0.path == "api/v1/asks/decisions" }.isEmpty)
     // its own confirmation: signed alone, second: true

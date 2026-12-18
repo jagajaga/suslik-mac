@@ -22,7 +22,9 @@ public struct AsksPlace: View {
         .contrastProbe("asks title")
       #endif
       CirclesBanners(model: model)
+      AnswerNeedRows(model: model) { sheet = .need($0) }
       if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad)) }
+      StoppedCard(model: model)
       NarrowRows(model: model)
       if model.asksAnswer == nil {
         if model.asksFresh.problem != nil { LoadProblemView(freshness: model.asksFresh) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
@@ -50,6 +52,7 @@ public struct AsksPlace: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .task { await model.loadAsksPlace() }
+    .task(id: model.nextExpiry) { await model.recheckAtExpiry() }
     // the captures' held answer: Edit on the sofa card, the answer typed, checked, and its confirmation
     .task(id: model.openCards.count) {
       if CirclesCapture.heldText != nil, sheet == nil, let c = model.openCards.first(where: { $0.parts.first?.intent == "other" }) {
@@ -58,7 +61,7 @@ public struct AsksPlace: View {
       if sheet == nil, let s = CirclesCapture.sheet {
         let kind: AskCard.Proposal.Kind = s == .partial ? .partial : .refusal
         for c in model.openCards where sheet == nil {
-          if s == .refused, c.ready { sheet = .edit(c, sentence: false) } else if s != .refused, let p = model.proposal(c, kind) { sheet = .proposal(c, p) }
+          if s.typed != nil, c.ready { sheet = .edit(c, sentence: false) } else if s.typed == nil, let p = model.proposal(c, kind) { sheet = .proposal(c, p) }
         }
       }
     }
@@ -68,6 +71,7 @@ public struct AsksPlace: View {
       case .ready: SendReadySheet(model: model) { sheet = nil }
       case .edit(let c, let sentence): EditAnswerSheet(model: model, card: c, sentence: sentence) { sheet = nil }
       case .proposal(let c, let p): ProposalSheet(model: model, card: c, proposal: p) { sheet = nil }
+      case .need(let n): AnswerNeedSheet(model: model, needs: [n]) { sheet = nil }
       }
     }
   }
@@ -81,24 +85,51 @@ public enum CirclesCapture {
   @MainActor public static var heldText: String?
   /// An answer's own sheet opened by itself (the Mac's 88 to 90, the iPhone's "asks-partial", "asks-refusal" and
   /// "asks-refused"): the parts he can answer, the polite no, and his own words with a link in them, refused.
-  public enum Sheet: String, Sendable { case partial = "asks-partial", refusal = "asks-refusal", refused = "asks-refused" }
+  public enum Sheet: String, Sendable {
+    case partial = "asks-partial", refusal = "asks-refusal", refused = "asks-refused"
+    /// (a demo started with `-circles-redraws`) his own words while the ask is drawn again under them, and sent over the
+    /// older card: the sheet that says the ask changed, then the card that says his answer didn't go.
+    case changed = "asks-own-changed", notSent = "asks-own-not-sent"
+    /// What is typed by itself into the sheet he writes his own answer in.
+    var typed: String? {
+      switch self {
+      case .partial, .refusal: nil
+      case .refused: "Here: https://example.net/trip"
+      case .changed, .notSent: "Tuesday evening is better for me. I'll call you."
+      }
+    }
+  }
   @MainActor public static var sheet: Sheet?
   /// The captures' invite step (the Mac's 87-invite, the iPhone's "circles-invite"): the person page makes a link on
   /// opening, and the iPhone's screen scrolls to its card (`inviteCard`).
   @MainActor public static var inviteFirst = false
   public static let inviteCard = "invite-card"
   public static let done = Notification.Name("circlesCaptureDone")
+  /// A sheet of Settings ▸ Circles opened by itself (a CirclesSheet's name; the iPhone's "circles-sheet-<name>");
+  /// "genesis": the set-up opened again, asking for the code on his paper.
+  @MainActor public static var circlesSheet: String?
+  /// The new recovery code's second step: the demo's current code typed by itself (a demo started with
+  /// `-circles-recoverable`, whose blob that code opens).
+  @MainActor public static var recoveryTyped = false
+  /// Renames the demo's Health contour in Memory, so Circles shows a rename waiting for "Confirm name".
+  @MainActor public static func renameHealth(_ contours: ContoursModel) async {
+    await contours.load()
+    guard let c = contours.contour("ct_hq4m7xke") else { return }
+    await contours.rename(c, to: c.name == "Health" ? "Body and mind" : "Тело и здоровье")
+  }
 }
 
 enum AskSheet: Identifiable {
   case ready
   case edit(AskCard, sentence: Bool)
   case proposal(AskCard, AskCard.Proposal)
+  case need(AnswerNeed)
   var id: String {
     switch self {
     case .ready: "ready"
     case .edit(let c, let s): "edit:\(c.ask):\(s)"
     case .proposal(let c, let p): "\(p.kind.rawValue):\(c.ask)"
+    case .need(let n): "need:\(n.rawValue)"
     }
   }
 }
@@ -110,16 +141,26 @@ struct CirclesBanners: View {
   @Bindable var model: CirclesModel
   var body: some View {
     let w = model.local
-    let lines: [(String, String, Color)] =
-      (model.banner.map { [("banner", w($0, ["date": rotationDate]), MemoryRow.amber)] } ?? [])
-      + (model.headsBehind ? [("behind", w("heads.behind.title") + ". " + w("heads.behind.text", ["component": w.component("desk-core")]), MemoryRow.red)] : [])
-      + model.notReached.map { ("reach \($0)", w("change.not_reached", ["component": w.component($0)]), MemoryRow.amber) }
-    if !lines.isEmpty {
-      MemoryRows(lines.map { AsksPlace.Line(id: $0.0) }) { l in
-        let x = lines.first { $0.0 == l.id }!
-        MemoryRow(symbol: l.id == "behind" ? "exclamationmark.octagon" : "exclamationmark.triangle", tint: x.2, title: x.1, probe: "circles \(l.id)")
+    let lines: [(id: String, title: String, text: String?, tint: Color)] =
+      (model.deskSays.map { [("desk", $0, nil, MemoryRow.amber)] } ?? [])
+      + (model.banner.map { [("banner", w($0, ["date": rotationDate]), nil, MemoryRow.amber)] } ?? [])
+      + (model.auditKeyLine.map { [("audit key", $0, nil, MemoryRow.amber)] } ?? [])
+      + (model.headsBehind ? [("behind", w("heads.behind.title") + ". " + w("heads.behind.text", ["component": w.component("desk-core")]), nil, MemoryRow.red)] : [])
+      + model.lateReaders.map { r in
+        let l = model.lateLine(r)
+        return ("reach \(r.id)", l.title, l.text, r.isFault ? MemoryRow.amber : SecretsBadge.quietText)
+      }
+    Group {
+      if !lines.isEmpty {
+        MemoryRows(lines.map { AsksPlace.Line(id: $0.id) }) { l in
+          let x = lines.first { $0.id == l.id }!
+          let again = model.lateReaders.contains { "reach \($0.id)" == l.id && !$0.isFault }
+          MemoryRow(symbol: l.id == "behind" ? "exclamationmark.octagon" : again ? "clock" : "exclamationmark.triangle", tint: x.tint, title: x.title, detail: x.text,
+                    probe: "circles \(l.id)")
+        }
       }
     }
+    .task(id: model.readersDue) { await model.lookAgainAtReaders() }
   }
 
   private var rotationDate: String {
@@ -143,6 +184,9 @@ struct DigestCard: View {
           ForEach(Array((d["lines"]?.array ?? []).enumerated()), id: \.offset) { _, l in
             Text(ServerLine.filled(l["text"]?.string) ?? "").font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
           }
+          if model.canApprove, model.nothingGoesTogether {
+            Text(model.word("ready.none")).font(.callout).fixedSize(horizontal: false, vertical: true).contrastProbe("nothing together")
+          }
           let noDraft = model.openCards.filter { $0.readyCode == "no_draft" && !$0.hasAnswer && !model.decidedHere.contains($0.ask) }
           if model.canApprove, n > 0 || !noDraft.isEmpty {
             FlowRow {
@@ -150,7 +194,7 @@ struct DigestCard: View {
                 Button(action: sendReady) {
                   Text(model.word("sendReady", n: n)).fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).disabled(model.stopped)
               }
               // feature: asks.dismiss
               if !noDraft.isEmpty {
@@ -319,7 +363,7 @@ struct AskCardView: View {
     }
     .confirmationDialog(answerSeen, isPresented: $confirmDeny) {
       Button(model.word("deny"), role: .destructive) { Task { await model.deny([card.ask]) } }
-      if let p = model.proposal(card, .refusal), model.canApprove { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
+      if let p = model.proposal(card, .refusal), model.canApprove, !model.stopped { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
     } message: { Text(answerSeen) }
   }
 
@@ -356,7 +400,7 @@ struct AskCardView: View {
     ForEach(face.leftOut, id: \.n) { p in PartLeftOut(model: model, part: p, person: person) }
     // an unconfirmed device is already said under their name
     ForEach(Array(face.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
-      if let line = w.risk(r.code, Self.riskArgs(r, person: person, locale: model.wordsLocale), n: r.dates.count) {
+      if let line = Self.riskLine(r, model: model, person: person) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: r.blocking ? "exclamationmark.octagon" : "info.circle") }
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
       }
@@ -379,7 +423,8 @@ struct AskCardView: View {
     if let d = card.decided, card.hasAnswer {
       HStack(alignment: .firstTextBaseline) {
         if let line = AskCard.decidedLine(d, locale: model.wordsLocale) {
-          Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "paperplane") }.font(.callout).foregroundStyle(MemoryRow.green)
+          Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: card.answerWaits ? "hourglass" : "paperplane") }
+            .font(.callout).foregroundStyle(card.answerWaits ? MemoryRow.amber : MemoryRow.green)
         }
         addToCalendar
       }
@@ -393,6 +438,14 @@ struct AskCardView: View {
         Image(systemName: card.ready ? "checkmark.seal" : "hand.raised")
       }
       .font(.callout.weight(.medium)).foregroundStyle(card.ready ? MemoryRow.green : SecretsBadge.quietText)
+      if let line = model.notSentLine(card) {
+        Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.circle") }
+          .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("own not sent")
+      }
+      if let line = model.waitsLine(card) {
+        Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "hourglass") }
+          .font(.callout).foregroundStyle(MemoryRow.amber)
+      }
     }
   }
 
@@ -416,6 +469,11 @@ struct AskCardView: View {
     }
   }
 
+  /// A risk in the language pack's words.
+  static func riskLine(_ r: AskCard.Risk, model: CirclesModel, person: String) -> String? {
+    model.local.risk(r.code, riskArgs(r, person: person, locale: model.wordsLocale), n: r.dates.count)
+  }
+
   /// A risk line's words: its days as the answers write theirs ("Tue 12 Jan", the year left out: they are this ask's days).
   static func riskArgs(_ r: AskCard.Risk, person: String, locale: Locale = .autoupdatingCurrent) -> [String: String] {
     let days = r.dates.compactMap(Self.day)
@@ -437,33 +495,37 @@ struct AskCardView: View {
   @ViewBuilder private var actions: some View {
     let decided = model.answered(card)
     let can = model.canApprove && card.verified && !decided
+    // the answer as drafted goes only once its days are checked; his own words and the polite no need no such check
+    let drafted = can && card.draftMayGo
+    // nothing can be sent while a stop holds: the buttons stay where they are, greyed (the card above says why)
+    let stopped = model.stopped
     // the buttons wrap where they don't fit (a Russian row is wider than a small phone), never widening the card, and
     // read in one order on every line: Send, Remember, Edit, Deny, then ⋯ (never ⋯ before a button that wrapped).
     // Each fills its line's height, so the ⋯ menu's bezel is the buttons' to the pixel.
     FlowRow {
-      if can, card.hasAllDrafts {
+      if drafted, card.hasAllDrafts {
         Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane").frame(maxHeight: .infinity) }
-          .buttonStyle(.borderedProminent).layoutProbe("\(card.ask) send")
+          .buttonStyle(.borderedProminent).disabled(stopped).layoutProbe("\(card.ask) send")
       }
-      if CirclesModel.offersRemember, can, card.hasAllDrafts, model.rememberLine(card) != nil {
+      if CirclesModel.offersRemember, drafted, card.hasAllDrafts, model.rememberLine(card) != nil {
         Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark").frame(maxHeight: .infinity) }
-          .buttonStyle(.bordered).layoutProbe("\(card.ask) remember")
+          .buttonStyle(.bordered).disabled(stopped).layoutProbe("\(card.ask) remember")
       }
       if can {
         Button { open(.edit(card, sentence: false)) } label: { ContourButtonLabel(text: model.word("edit"), symbol: "square.and.pencil").frame(maxHeight: .infinity) }
-          .buttonStyle(.bordered).layoutProbe("\(card.ask) edit")
+          .buttonStyle(.bordered).disabled(stopped).layoutProbe("\(card.ask) edit")
       }
       if !decided {
         Button(role: .destructive) { confirmDeny = true } label: { ContourButtonLabel(text: model.word("deny"), symbol: "xmark").frame(maxHeight: .infinity) }
           .buttonStyle(.bordered).layoutProbe("\(card.ask) deny")
       }
       MoreMenu(model.word("more"), fillsRow: true) {
-        if can, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
-        if can, let p = model.proposal(card, .partial) { Button(model.word("sendPartsICan")) { open(.proposal(card, p)) } }
-        if CirclesModel.offersRemember, can, card.hasAllDrafts, model.rememberLine(card, once: true) != nil { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
-        if can, let p = model.proposal(card, .refusal) { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
+        if drafted, !stopped, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
+        if can, !stopped, let p = model.proposal(card, .partial) { Button(model.word("sendPartsICan")) { open(.proposal(card, p)) } }
+        if CirclesModel.offersRemember, drafted, !stopped, card.hasAllDrafts, model.rememberLine(card, once: true) != nil { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
+        if can, !stopped, let p = model.proposal(card, .refusal) { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
         if model.canApprove, card.canUndo { Button(model.word("undo")) { Task { await model.undo(card) } } }
-        if model.canApprove, card.readyCode == "hold" || card.parts.contains(where: { $0.reason == "hold" }) {
+        if model.canApprove, card.onHold {
           Button(model.word("releaseHold")) { Task { await model.releaseHold(card) } }
         }
         if model.canSign("asker.suspend"), card.readyCode == "suspended" { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
@@ -583,8 +645,8 @@ struct SendReadySheet: View {
               Text(model.personName(c.person)).font(.headline)
             }
             Text(c.body ?? "").fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe("ready body")
-            ForEach(Array(c.risks.enumerated()), id: \.offset) { _, r in
-              if let line = model.local.risk(r.code, AskCardView.riskArgs(r, person: model.personName(c.person), locale: model.wordsLocale), n: r.dates.count) {
+            ForEach(Array(c.saidRisks.enumerated()), id: \.offset) { _, r in
+              if let line = AskCardView.riskLine(r, model: model, person: model.personName(c.person)) {
                 Text(line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
               }
             }
@@ -613,58 +675,68 @@ struct SendReadySheet: View {
 /// with one sentence of his own, checked the same way).
 struct EditAnswerSheet: View {
   @Bindable var model: CirclesModel
-  let card: AskCard
-  let sentence: Bool
   let close: () -> Void
-  @State private var text = ""
-  @State private var checked: String?
-  /// The server's own form of his text, shown in the field: his next tap signs it as it is.
-  @State private var proposed: String?
-  @State private var verdict: CirclesModel.Verdict?
-  @State private var working = false
-  @State private var notSent: String?
-  /// A held verdict: its own screen, with why it held, before anything is signed (spec §8.3, `second: true`).
-  @State private var confirmingHeld = false
+  @State private var own: OwnAnswer
+  #if os(iOS)
+  @FocusState private var typing: Bool
+  #endif
+
+  init(model: CirclesModel, card: AskCard, sentence: Bool, close: @escaping () -> Void) {
+    self.model = model
+    self.close = close
+    _own = State(initialValue: OwnAnswer(model, card: card, sentence: sentence, keeps: CirclesCapture.sheet == nil && CirclesCapture.heldText == nil))
+  }
 
   var body: some View {
     // A held answer's confirmation takes the editor's place in this same dialog (its Cancel comes back to the editor):
     // its own screen, not a sheet stacked on this one, whose edges and glass showed through around it.
     let held = heldScreen
-    SecretsSheet(title: held?.title ?? model.word(sentence ? "addSentence" : "writeOwn"), width: 520, action: held?.action ?? actionTitle,
-                 canAct: held?.canAct ?? canAct, act: { if let held { held.act() } else { act() } },
-                 closeTitle: model.word("cancel"), close: { if held != nil { confirmingHeld = false } else { close() } }) {
+    SecretsSheet(title: held?.title ?? model.word(own.asSentence ? "addSentence" : "writeOwn"), width: 520,
+                 action: held?.action ?? model.word(own.checked == nil ? "review" : "send"),
+                 canAct: held.map { $0.canAct && !own.working } ?? own.canAct, act: { if let held { held.act() } else { act() } },
+                 closeTitle: model.word("cancel"), close: { if held != nil { own.backToEditor() } else { close() } }) {
       if let held { held.content } else { editor }
-      NotSent(text: notSent)
+      NotSent(text: own.notSent)
     }
     .sheetWidth(520)
     .onAppear {
-      let typed = CirclesCapture.sheet == .refused ? "Here: https://example.net/trip" : CirclesCapture.heldText
-      if let typed, checked == nil { text = typed; act() }
+      if let typed = CirclesCapture.sheet?.typed ?? CirclesCapture.heldText, own.checked == nil { own.text = typed; act() }
     }
+    .onChange(of: own.card.cardSHA256) { own.look() }
   }
 
   /// The held confirmation, once he has asked to send a held answer.
   private var heldScreen: HeldConfirmScreen? {
-    guard confirmingHeld, let body = checked, let v = verdict, let shown else { return nil }
-    return HeldConfirmScreen(model: model, card: card, answer: shown, verdict: v) { confirmation in
-      working = true
-      Task {
-        if await model.sendOwner(card, body: body, verdict: v, confirmation: confirmation, sentence: sentence) { close() } else { notSent = model.notice?.text }
-        working = false
-      }
+    guard own.confirmingHeld, let v = own.verdict, let shown = own.shown else { return nil }
+    return HeldConfirmScreen(model: model, card: own.card, answer: shown, verdict: v) { confirmation in
+      Task { if await own.confirm(confirmation) { close() } }
     }
   }
 
   @ViewBuilder private var editor: some View {
-    if let draft = card.body {
+    if let line = own.changedLine {
+      Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }
+        .font(.callout).foregroundStyle(MemoryRow.amber).contrastProbe("own changed")
+    }
+    if let draft = own.card.body {
       Text(model.word("draftAbove")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
       Text(draft).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
     }
-    TextField(model.word(sentence ? "addSentence" : "writeOwn"), text: $text, axis: .vertical).lineLimit(3...10).textFieldStyle(.roundedBorder)
-      .onChange(of: text) { _, t in if t != checked { checked = nil; verdict = nil } }
-    if let shown {
-      AnswerText(model: model, person: model.personName(card.person), text: shown.text, preview: shown.preview, probe: "checked body")
-      if let v = verdict {
+    // the whole field above the keyboard, not only the line he types in
+    ScrollViewReader { page in
+      TextField(model.word(own.asSentence ? "addSentence" : "writeOwn"), text: $own.text, axis: .vertical).lineLimit(3...10).textFieldStyle(.roundedBorder)
+        .disabled(own.working)   // what is being checked is what is in the field
+        .id("own")
+        #if os(iOS)
+        .focused($typing)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+          if typing { withAnimation { page.scrollTo("own", anchor: .bottom) } }
+        }
+        #endif
+    }
+    if let shown = own.shown {
+      AnswerText(model: model, person: model.personName(own.card.person), text: shown.text, preview: shown.preview, probe: "checked body")
+      if let v = own.verdict {
         Text(model.word(v.held ? "held" : v.cls == "failed" ? "checkFailed" : "noOverlap")).font(.callout)
           .foregroundStyle(v.cls == "proceed" ? SecretsBadge.quietText : SecretsBadge.badText)
       } else {
@@ -673,46 +745,13 @@ struct EditAnswerSheet: View {
     }
   }
 
-  /// What will go out once he sends: his own words, or the answer as drafted with his checked sentence under it; the same
-  /// texts the decision signs.
-  private var shown: (text: String, preview: String)? { checked.flatMap { try? card.texts(sentence ? .sentence($0) : .owner($0)) } }
-  private var actionTitle: String { checked == nil ? model.word("review") : model.word("send") }
-  private var canAct: Bool {
-    !working && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (checked == nil || (verdict != nil && verdict?.cls != "failed"))
-  }
-
   private func act() {
-    working = true
-    notSent = nil
     Task {
-      defer { working = false }
-      if checked == nil {
-        // the field holds exactly what he signs before the signature is asked for
-        let form = text == proposed ? text : CirclesModel.ownerForm(text)
-        text = form
-        let body: String
-        switch await model.checkOwnerBody(card, text: form, lang: card.lang) {
-        case .checking(let t): body = t
-        case .proposed(let t):
-          text = t
-          proposed = t
-          notSent = model.word("body.proposed")
-          return
-        case .refused(let why): notSent = why; return
-        case .failed: notSent = model.notice?.text; return
-        }
-        checked = body
-        for _ in 0..<20 where verdict == nil {
-          verdict = await model.verdict(card, body: body)
-          if verdict == nil { try? await Task.sleep(for: .seconds(1)) }
-        }
-        if verdict?.held == true, CirclesCapture.heldText != nil { confirmingHeld = true }
-        return
-      }
-      guard let body = checked, let v = verdict, v.cls != "failed" else { return }
-      // held: never in this tap; its own screen says why, and only its "Send anyway" confirms
-      if v.held { confirmingHeld = true; return }
-      if await model.sendOwner(card, body: body, verdict: v, sentence: sentence) { close() } else { notSent = model.notice?.text }
+      if await own.act() { close(); return }
+      // the captures go on to the held answer's own screen
+      if own.verdict?.held == true, !own.confirmingHeld, CirclesCapture.heldText != nil { _ = await own.act() }
+      if CirclesCapture.sheet == .changed { await model.loadAsks() }
+      if CirclesCapture.sheet == .notSent, own.verdict != nil { if await own.act() == false { close() } }
     }
   }
 }
@@ -730,7 +769,7 @@ struct HeldConfirmScreen {
 
   var title: String { model.word("held") }
   var action: String { model.word("confirmHeld") }
-  var canAct: Bool { model.canApprove }
+  var canAct: Bool { model.canApprove && verdict.saysWhy }
   func act() { if let c = model.confirmHeld(verdict) { confirm(c) } }
 
   @ViewBuilder var content: some View {
@@ -747,6 +786,13 @@ struct HeldConfirmScreen {
       let names = verdict.contours.map { model.contourName($0) }.joined(separator: ", ")
       Label { Text(model.word("touches").replacingOccurrences(of: "{contours}", with: names)).fixedSize(horizontal: false, vertical: true) } icon: {
         Image(systemName: "circle.dashed")
+      }
+      .foregroundStyle(SecretsBadge.badText)
+    }
+    // only a count came: nothing of his named, and no contour to name either; or the reason stayed sealed here
+    if verdict.contours.isEmpty, verdict.hidden > 0 || !verdict.saysWhy {
+      Label { Text(model.word(verdict.saysWhy ? "held.unlabelled" : "held.unreadable")).fixedSize(horizontal: false, vertical: true) } icon: {
+        Image(systemName: verdict.saysWhy ? "questionmark.circle" : "lock")
       }
       .foregroundStyle(SecretsBadge.badText)
     }

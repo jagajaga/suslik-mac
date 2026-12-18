@@ -10,7 +10,7 @@ public struct CirclesLedger: Sendable {
   public private(set) var genesis: Data?
   public private(set) var records: [String: [Data]] = [:]
   public private(set) var content: [String: String] = [:]  // hash -> text
-  public private(set) var state: Chains.State?
+  public internal(set) var state: Chains.State?
   /// What this device saw last: a chain behind it is a rollback (the head-behind alarm).
   public private(set) var seen = Chains.Seen()
   public private(set) var alarm: Chains.MarkCheck = .ok
@@ -150,6 +150,13 @@ public struct CirclesLedger: Sendable {
     guard let mine = lists.last(where: { $0.body["circle"]?.string == circle }) else { return [] }
     let people = mine.body["people"]?.array?.compactMap(\.string) ?? []
     return people.filter { p in !lists.contains { $0.seq > mine.seq && $0.body["circle"]?.string != circle && ($0.body["people"]?.array?.contains(.text(p)) ?? false) } }
+  }
+
+  /// Every circle whose newest signed list holds [person]. More than one when a list was signed without taking them off
+  /// the one before: the servers then release nothing to them (PROTOCOL.md "How readers fold the release chain").
+  public func lists(of person: String) -> [String] {
+    let lists = records("release", op: "circle.members")
+    return circleIDs.filter { c in lists.last { $0.body["circle"]?.string == c }?.body["people"]?.array?.contains(.text(person)) == true }
   }
 
   public func circle(of person: String) -> String? { circleIDs.first { members($0).contains(person) } }
@@ -313,12 +320,15 @@ public struct CirclesLedger: Sendable {
 
   // MARK: approvers
 
-  public var stopAll: Bool {
-    guard let stop = newest("release", "stop.all", where: { _ in true }) else { return false }
-    return !records("release", op: "lift.stop").contains { $0.seq > stop.seq && $0.body["stop"]?.string == stop.hash }
+  /// Every Stop all that still holds, oldest first: each until a `lift.stop` names its record. Two can stand at once (two
+  /// of his devices, or two taps).
+  public var standingStops: [String] {
+    let lifted = Set(records("release", op: "lift.stop").compactMap { $0.body["stop"]?.string })
+    return records("release", op: "stop.all").map(\.hash).filter { !lifted.contains($0) }
   }
+  public var stopAll: Bool { !standingStops.isEmpty }
 
-  private func newest(_ chain: String, _ op: String, where ok: (Chains.Record) -> Bool) -> Chains.Record? {
+  func newest(_ chain: String, _ op: String, where ok: (Chains.Record) -> Bool) -> Chains.Record? {
     records(chain, op: op).last(where: ok)
   }
 

@@ -24,7 +24,7 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     var clock: Int64 = 1_830_000_000_000
     var steps: [Value] = []
     var labels: [Label] = []
-    var action = "", screen = "", gate = "taken"
+    var action = "", screen = "", gate = ["taken"]
     var genesis = "waiting"
     var down = false
     var opened: [(asker: String, key: P256.Signing.PrivateKey, at: Int64)] = []
@@ -45,8 +45,10 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     var d = DemoCircles(lang: "en")
     components = d.keys
     d.records = d.records.mapValues { _ in [] }
-    d.content = [:]; d.people = []; d.cards = []; d.approverStates = []; d.recoveryBlob = nil
-    state = Mutex(State(demo: d))
+    d.content = [:]; d.people = []; d.cards = []; d.approverStates = []; d.recoveryBlob = nil; d.deviceFiles = [:]
+    var s = State(demo: d)
+    s.demo.clock = s.clock
+    state = Mutex(s)
   }
 
   /// The server as the file of the rounds before this one left it: [out] is what the real one answers now.
@@ -59,11 +61,17 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     d.records = try (logs["records"]?.object ?? [:]).mapValues { try ($0.array ?? []).map { try Bytes.unb64u($0.string ?? "") } }
     d.content = try (logs["content"]?.object ?? [:]).mapValues { try Bytes.unb64u($0.string ?? "") }
     d.people = []; d.cards = []; d.approverStates = []; d.recoveryBlob = nil
+    // the devices' keys and the wraps, which the server keeps beside the chain, by the hashes the chain names
+    let devices = answers["GET /api/v1/approvers/audit-keys"] ?? .null
+    d.deviceFiles = Dictionary(uniqueKeysWithValues: (devices["agree_pubs"]?.object ?? [:]).values.compactMap { v in v.string.flatMap(DeviceKeys.sha).map { ($0, v) } })
+    for g in devices["generations"]?.array ?? [] { if let sha = g["wraps_sha256"]?.string, g["wraps"]?.object != nil { d.deviceFiles[sha] = g["wraps"] } }
+    d.auditPub = devices["audit_pub"]?.string ?? d.auditPub
     var s = State(demo: d)
     s.genesis = "done"
     s.steps = file["steps"]?.array ?? []
     s.clock = max(out["now"]?.int ?? 0, s.steps.last.flatMap { ($0["at"] ?? $0["sent"])?.int } ?? 0) + 60_000
     s.demo.day = Date(timeIntervalSince1970: Double(s.clock) / 1000)
+    s.demo.clock = s.clock
     s.answers = answers
     state = Mutex(s)
   }
@@ -75,11 +83,17 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
   /// The newest `heads.min` the app posted to the asker page.
   var lastDirect: Value? { state.withLock { $0.lastDirect } }
   func down(_ on: Bool) { state.withLock { $0.down = on } }
-  func tick(_ ms: Int64 = 60_000) { state.withLock { $0.clock += ms; $0.demo.day = Date(timeIntervalSince1970: Double($0.clock) / 1000) } }
+  func tick(_ ms: Int64 = 60_000) {
+    state.withLock { $0.clock += ms; $0.demo.clock = $0.clock; $0.demo.day = Date(timeIntervalSince1970: Double($0.clock) / 1000) }
+  }
+  /// He calls a contour something else in Memory, which signs nothing.
+  func rename(_ contour: String, _ name: String) {
+    state.withLock { s in for i in s.demo.memoryNames.indices where s.demo.memoryNames[i].id == contour { s.demo.memoryNames[i].name = name } }
+  }
   func ask(_ q: [Value]) { state.withLock { $0.questions = q } }
 
-  /// The next tap: the writes it sends to the gateway, in order, and what desk-gate says to its own copy ([gate]).
-  func begin(_ action: String, _ screen: String, _ labels: [Label], gate: String = "taken") {
+  /// The next tap: the writes it sends to the gateway, in order, and what desk-gate says to its own copies, in order ([gate]).
+  func begin(_ action: String, _ screen: String, _ labels: [Label], gate: [String] = ["taken"]) {
     state.withLock { $0.labels = labels; $0.action = action; $0.screen = screen; $0.gate = gate; $0.last = nil }
   }
   func end() { state.withLock { s in s.wrong += s.labels.map { "\($0.name): the app sent nothing" }; s.labels = [] } }
@@ -130,7 +144,8 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     state.withLock { s in
       let heads = v["env"]?["op"]?.string == "heads.min"
       if heads { s.lastDirect = v }
-      Self.write(&s, Label(name: "\(s.action): \(heads ? "the newest heads, " : "")to the asker page", screen: s.screen, expect: heads ? "taken" : s.gate),
+      Self.write(&s, Label(name: "\(s.action): \(heads ? "the newest heads, " : "")to the asker page", screen: s.screen,
+                              expect: heads ? "taken" : s.gate.count > 1 ? s.gate.removeFirst() : s.gate[0]),
                  "POST", "v1/narrow", v, gate: true)
     }
     return .confirmed
@@ -148,7 +163,7 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     if s.down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
     let b = body.flatMap { try? Value.parse(json: $0) } ?? .null
     if method == "GET" {
-      if !s.answers.isEmpty, !path.hasSuffix("/logs"), !path.contains("/pending") {
+      if !s.answers.isEmpty, !path.hasSuffix("/logs"), !path.contains("/pending"), !path.hasSuffix("/audit-keys") {
         guard let v = s.answers["GET /" + path], v["refused"] == nil else { throw GatewayError(status: 404, message: "Not found") }
         return v.jsonData
       }
@@ -177,6 +192,8 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
         guard let bundle = b["bundle"], Genesis.macOK(secret, bundle) else { throw DemoRoutes.refuse(400, "bad_bundle", "the bundle") }
         s.demo.genesis = try DCBOR.encode(bundle)
         s.demo.recoveryBlob = b["blob"]?.string.flatMap { try? Bytes.unb64u($0) }
+        s.demo.auditPub = bundle["audit_pub"]?.string ?? ""
+        for v in (b["agree_pubs"]?.object ?? [:]).values { if let sha = v.string.flatMap(DeviceKeys.sha) { s.demo.deviceFiles[sha] = v } }
         s.genesis = "received"
         return genesis(&s).jsonData
       }
@@ -187,8 +204,8 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
         try s.demo.take(b)
         return Value.object(["applied": s.demo.applied, "words": .object(s.demo.words), "host": .text(DemoCircles.host)]).jsonData
       }
-      // until its slot an answer is taken back once; what the card is comes from the real server, so the demo has none
-      if let u = leaves(b).first(where: { $0["op"]?.string == "asks.undo" })?["body"]?["ask"]?.string, s.queued.remove(u) == nil {
+      // until its slot an answer can be taken back, twice too (the second undo is recorded); what the card is comes from the real server, so the demo has none
+      if let u = leaves(b).first(where: { $0["op"]?.string == "asks.undo" })?["body"]?["ask"]?.string, !s.queued.contains(u) {
         throw DemoRoutes.refuse(422, "too_late", "the answer has gone")
       }
       for l in leaves(b) where l["t"]?.string == "decision.sender" { s.queued.insert(l["ask"]?.string ?? "") }
@@ -213,7 +230,8 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     }
     if gone { return DemoRoutes.refuse(403, "not_approver", "not signed by a valid approver") }
     let d = s.demo
-    if let no = DemoRoutes.refusal(method, path, b, version: { d.version($0, $1) }, known: { d.content[$0] != nil }) { return no }
+    if let no = DemoRoutes.refusal(method, path, b, version: { d.version($0, $1) }, known: { d.content[$0] != nil },
+                                    heads: (d.heads, d.records.mapValues(\.count))) { return no }
     if leaves.contains(where: { $0["chain"]?.string == "approvers" }), let ts = env["ts"]?.int, ts > s.clock + 2000 || ts < s.clock - 30_000 {
       return DemoRoutes.refuse(422, "clock", "check this device's time", ["server_time": .int(s.clock)])
     }
@@ -227,7 +245,7 @@ final class AppWritesServer: SectionsBackend, @unchecked Sendable {
     // the owner reads the number in the terminal and confirms: the next read finds it done
     if s.genesis == "received" { s.genesis = "done" }
     let fp: Value = now == "waiting" ? .null : .text(s.demo.fingerprint)
-    return s.demo.page("genesis", ["state": .text(now), "path": "terminal", "session": "enrol-1", "components": comps, "components_mac": .text(Bytes.b64u(Data(mac))),
+    return s.demo.page("genesis", ["state": .text(now), "form": 2, "path": "terminal", "session": "enrol-1", "components": comps, "components_mac": .text(Bytes.b64u(Data(mac))),
                                    "tofu_secret": .null, "fingerprint": fp, "expires_at": .null])
   }
 
@@ -275,7 +293,7 @@ enum AppWrites {
         guard src.contains("changeLeaf(") || src.contains("leaf(\"") || src.contains("(op:") else { continue }
         var name = "", body = ""
         func close() {
-          let ops = body.matches(of: /(?:leaf\("\w+", |changeLeaf\(chain: [^,]+, op: |sign\w*\(op: )"([\w.]+)"/).map { String($0.1) }
+          let ops = body.matches(of: /(?:leaf\("\w+", |changeLeaf\(chain: [^,]+, op: |sign\w*\(op: |signedKeyChange\()"([\w.]+)"/).map { String($0.1) }
           out.formUnion(ops.map { "\(name):\($0)" })
           if ops.isEmpty, body.contains(/\bsign\w*\(op:/) { out.insert("\(name):") }
         }
@@ -297,12 +315,17 @@ enum AppWrites {
   /// Kept beside the file for the next round, never in it.
   var keep: [String: Value] = [:]
 
-  init() { server = AppWritesServer() }
-  init(server: AppWritesServer, keep: [String: Value]) { self.server = server; self.keep = keep }
+  /// Whether the server offers automatic answers: their switches are then on screen. Off, as on a server that has none
+  /// yet, they go in a file of their own, which needs no card and so ends with the first round.
+  let auto: Bool
+
+  init(auto: Bool) { server = AppWritesServer(); self.auto = auto }
+  init(server: AppWritesServer, keep: [String: Value]) { self.server = server; self.keep = keep; auto = false }
 
   func device(_ n: UInt8) -> CirclesModel {
     let scalar = Bytes.hex(Bytes.sha256(Data("app-writes device \(n)".utf8)))
-    let m = CirclesModel(backend: server, device: ApproverDevice(service: "app-writes-\(n)", demo: true, scalar: scalar))
+    let agree = Bytes.sha256(Data("app-writes device \(n), key agreement".utf8))
+    let m = CirclesModel(backend: server, device: ApproverDevice(service: "app-writes-\(n)", demo: true, scalar: scalar, agree: agree))
     let server = server
     m.now = { server.clock }
     m.today = { When.ymd(Date(timeIntervalSince1970: Double(server.clock) / 1000)) }
@@ -312,8 +335,8 @@ enum AppWrites {
   }
 
   /// One tap of his: [act] sends exactly the writes named, [name]'s first, then [then].
-  /// [gate]: what desk-gate says to the copy of a narrowing. [gateway] false: the server is away, only that copy goes.
-  func step(_ name: String, _ screen: String, by f: String, expect: String = "taken", copied: String? = nil, more: [String: Value] = [:], gate: String = "taken", gateway: Bool = true,
+  /// [gate]: what desk-gate says to each copy of a narrowing, the last for any more. [gateway] false: the server is away, only that copy goes.
+  func step(_ name: String, _ screen: String, by f: String, expect: String = "taken", copied: String? = nil, more: [String: Value] = [:], gate: [String] = ["taken"], gateway: Bool = true,
             then: [(name: String, expect: String)] = [], after: ((Value) -> Value?)? = nil, _ act: () async -> Void) async {
     server.begin(name, screen, gateway ? [.init(name: name, screen: screen, expect: expect, copied: copied, more: more)]
       + then.map { .init(name: $0.name, screen: screen, expect: $0.expect) } : [], gate: gate)
@@ -336,9 +359,9 @@ enum AppWrites {
     }
   }
 
-  /// A digest question as the day signer or the export writes one: sealed to the audit key this owner made.
+  /// A digest question as the day signer or the export writes one: sealed to the audit key in force.
   func question(_ from: String, _ plain: Value, seq: Int64, _ m: CirclesModel) -> Value {
-    let sealed = try! Seal.seal(to: Seal.publicKey(seed: m.device.auditSeed()!), purpose: "digest", DCBOR.encode(plain))
+    let sealed = try! Seal.seal(to: m.ledger.state!.auditPub(now: m.now()), purpose: "digest", DCBOR.encode(plain))
     let id = String(try! Bytes.dhash(plain).prefix(32))
     return ["id": .text(id), "from": .text(from), "sealed": .text(sealed),
             "item": server.signed(from, "digest", ["v": 1, "k": "digest", "id": .text(id), "kind": plain["kind"]!, "seq": .int(seq),
@@ -371,16 +394,28 @@ enum AppWrites {
     await step("First set-up: this device makes the keys", "Settings > Circles > Set up", by: "send") { _ = await flow.typedBack(recovery) }
     await flow.follow()
     keep["recovery"] = .text(recovery)
-    // known: a new recovery code swaps this device's audit key at once, though it counts a day later and can be cancelled
-    // (the next change, which keeps every audit key, ends that); the rounds go on with the one that is in force
-    keep["audit"] = .text(Bytes.hex(m.device.auditSeed() ?? Data()))
+
+    // the two an answer can't be drafted without: his name and his home zone
+    #expect(m.answerNeeds == [.name, .zone])
+    await step("His name on the answers and his home time zone", "Settings > Circles", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(name: "Alex E.", zone: "Europe/Lisbon") }
+    await step("Change his name on the answers", "Settings > Circles > Your name for askers", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(name: "Alex") }
+    await step("Change his home time zone", "Settings > Circles > Home time zone", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(zone: "UTC") }
+    #expect(m.answerNeeds.isEmpty)
 
     // Memory > Contours
     let c = ContoursModel(backend: server)
     c.signing = m
-    await step("The contours signed for the first time", "Memory > Contours", by: "signContours") { await c.load() }
+    await c.load()
+    await m.loadCircles()
+    await step("The contours and their names signed for the first time", "Settings > Circles > Confirm all names", by: "confirmNames") {
+      _ = await m.confirmNames(m.namesToConfirm)
+    }
     let work = try #require(c.contour("ct_wk6t3jcz"))
     await step("Turn on 'never leaves' for a contour", "Memory > Contours > Work", by: "signContours") { await c.setFlag(work, "never_out", on: true) }
+    server.rename(work.id, "Work and clients")
+    await m.loadCircles()
+    await step("Confirm the name of a contour renamed in Memory", "Settings > Circles > Confirm name", by: "confirmNames") { _ = await m.confirmNames(m.namesToConfirm) }
+    #expect(m.contourName(work.id) == "Work and clients")
     await step("Save a statement about himself", "Memory > Contours > Statements", by: "markStatement") {
       _ = await c.saveStatement(id: nil, text: "I like long train trips", contours: ["ct_ts5v4nby"])
     }
@@ -421,12 +456,34 @@ enum AppWrites {
                after: { _ in ["members": [friends: [.text(anna), .text(boris)]]] }) {
       await m.saveCircle(friends, name: "Friends", urgent: false, policy: Self.policy(["availability": "segments"]), members: [anna, boris])
     }
-    await step("Move a person to another circle", people, by: "move",
+    await step("Move a person to another circle", people, by: "signMove",
                after: { _ in ["members": [friends: [.text(boris)], office: [.text(anna)]], "person_circle": [anna: .text(office)]] }) { await m.move(anna, to: office) }
-    await step("Move a person out of every circle", people, by: "move", after: { _ in ["person_circle": [anna: .null]] }) { await m.move(anna, to: nil) }
-    await step("Move a person into a circle", people, by: "move", after: { _ in ["person_circle": [anna: .text(friends)]] }) { await m.move(anna, to: friends) }
-    await step("Let one kind of answer go by itself", "Settings > Circles > Friends", by: "setAuto") { await m.setAuto(friends, "availability", on: true) }
-    await step("Stop that kind of answer going by itself", "Settings > Circles > Friends", by: "setAuto") { await m.setAuto(friends, "availability", on: false) }
+    await step("Move a person out of every circle", people, by: "signMove", after: { _ in ["person_circle": [anna: .null]] }) { await m.move(anna, to: nil) }
+    await step("Move a person into a circle", people, by: "signMove", after: { _ in ["person_circle": [anna: .text(friends)]] }) { await m.move(anna, to: friends) }
+
+    // people ticked in a circle's own list while another one holds them: that one is signed without them in the same
+    // envelope. The last of these puts them back, and every card of the later rounds is drafted after it.
+    let both: [Value] = [.text(anna), .text(boris)]
+    await step("Tick two people of another circle", "Settings > Circles > Work", by: "signMove",
+               after: { _ in ["members": [friends: [], office: .array(both)], "person_circle": [anna: .text(office), boris: .text(office)]] }) {
+      await m.saveCircle(office, name: nil, urgent: nil, policy: nil, members: [anna, boris])
+    }
+    var third = ""
+    await step("Make a circle and tick a person of another circle for it", "Settings > Circles > New circle", by: "createCircle",
+               then: [("The person ticked for the new circle leaves the other one", "taken")],
+               after: { _ in ["members": [office: [.text(boris)], third: [.text(anna)]], "person_circle": [anna: .text(third)]] }) {
+      third = await m.createCircle(name: "Chess club", urgent: false, policy: Self.policy(["availability": "free_busy_day"]), members: [anna]) ?? ""
+    }
+    await step("Tick people of two other circles and rename the circle in one Save", "Settings > Circles > Friends", by: "saveCircle",
+               then: [("The people ticked leave the two circles they were in", "taken")],
+               after: { _ in ["members": [friends: .array(both), office: [], third: []], "person_circle": [anna: .text(friends), boris: .text(friends)]] }) {
+      await m.saveCircle(friends, name: "Friends and family", urgent: nil, policy: nil, members: [anna, boris])
+    }
+    await step("Delete a circle", "Settings > Circles > Chess club", by: "deleteCircle") { await m.deleteCircle(third) }
+    if auto {
+      await step("Let one kind of answer go by itself", "Settings > Circles > Friends", by: "setAuto") { await m.setAuto(friends, "availability", on: true) }
+      await step("Stop that kind of answer going by itself", "Settings > Circles > Friends", by: "setAuto") { await m.setAuto(friends, "availability", on: false) }
+    }
 
     // invites and their devices
     await step("Invite a person", people, by: "invite") { _ = await m.invite(anna) }
@@ -471,11 +528,22 @@ enum AppWrites {
       await step(name, "Asks > the digest", by: "answer") { await m.answer(q, a) }
     }
     await step("Change whose calendar this is", "Settings > Circles > Calendars", by: "classifyCalendar") { await m.classifyCalendar(family, "mine") }
-    await step("Another app's 'Remember': a person may know more", "none in this app", by: "signedWrite",
-               copied: "the app offers no Remember yet; this makes one for it to take back") {
-      let body: Value = ["person": .text(anna), "intent": "whereabouts", "contour": .null, "precision": "city", "from_ask": .null, "once": false, "void": false]
-      await m.signedWrite(op: "policy.widen", leaves: [m.leaf("release", "policy.widen", "widen:\(anna):whereabouts", body)], path: "api/v1/circles/changes", target: "", reason: "")
+    func remembered(_ name: String) async {
+      await step(name, "none in this app", by: "signedWrite", copied: "the app offers no Remember yet; this makes one for it to take back") {
+        let body: Value = ["person": .text(anna), "intent": "whereabouts", "contour": .null, "precision": "city", "from_ask": .null, "once": false, "void": false]
+        await m.signedWrite(op: "policy.widen", leaves: [m.leaf("release", "policy.widen", "widen:\(anna):whereabouts", body)], path: "api/v1/circles/changes", target: "", reason: "")
+      }
     }
+    await remembered("Another app's 'Remember': a person may know more")
+    await step("Tick a person who may know more: in the new circle that is taken back", "Settings > Circles > Work", by: "signMove",
+               after: { _ in ["members": [friends: [.text(boris)], office: [.text(anna)]]] }) {
+      await m.saveCircle(office, name: nil, urgent: nil, policy: nil, members: [anna])
+    }
+    #expect(m.ledger.widenings(anna).isEmpty)
+    await step("Tick them back", "Settings > Circles > Friends", by: "signMove", after: { _ in ["members": [friends: .array(both), office: []]] }) {
+      await m.saveCircle(friends, name: nil, urgent: nil, policy: nil, members: [anna, boris])
+    }
+    await remembered("Another app's 'Remember' once more")
     let widening = try #require(m.ledger.widenings(anna).first)
     await step("Take back what a person may know", people, by: "removeWidening") { await m.removeWidening(widening) }
 
@@ -501,24 +569,32 @@ enum AppWrites {
     server.tick(3_600_000)
     await step("Delete a circle offline, sent an hour later", "Settings > Circles > Work", by: "deleteCircle") { m.sendWaiting(); await m.queue.flush(server) }
     server.down(true)
-    await m.setAuto(friends, "whereabouts", on: true)
+    await m.saveCircle(friends, name: "Old friends", urgent: nil, policy: nil, members: nil)
     server.down(false)
-    await step("The second device turns a switch on", "Settings > Circles > Friends (the second device)", by: "setAuto") { await m2.setAuto(friends, "whereabouts", on: true) }
-    await step("The first device's older tap on the same switch arrives late", "Settings > Circles > Friends", by: "setAuto", expect: "refused:stale") {
+    await step("The second device renames a circle", "Settings > Circles > Friends (the second device)", by: "saveCircle") {
+      await m2.saveCircle(friends, name: "Friends", urgent: nil, policy: nil, members: nil)
+    }
+    await step("The first device's older name for the same circle arrives late", "Settings > Circles > Friends", by: "saveCircle", expect: "refused:stale") {
       m.sendWaiting()
       await m.queue.flush(server)
     }
     await m.loadLogs()
     let second = try #require(m2.device.keyID)
     // the server had it first, so desk-gate read the revocation from the chain before the copy came: there is nothing to add
-    let known = "refused:gate_unknown_key"
+    let known = ["refused:gate_unknown_key"]
     await step("Remove an approving device", "Settings > Circles > Devices", by: "removeApprover", gate: known) { await m.removeApprover(second) }
-    await step("The removed device turns a switch on before it knows", "Settings > Circles > Friends (the removed device)", by: "setAuto", expect: "refused:not_approver") {
-      await m2.setAuto(friends, "availability", on: true)
+    await step("The removed device renames a circle before it knows", "Settings > Circles > Friends (the removed device)", by: "saveCircle", expect: "refused:not_approver") {
+      await m2.saveCircle(friends, name: "Good friends", urgent: nil, policy: nil, members: nil)
     }
 
     // the recovery code
-    await step("Make a new recovery code", "Settings > Circles > New recovery code", by: "rotateRecovery") { _ = await m.rotateRecovery(current: recovery) }
+    let fresh = try #require(await m.newRecovery(current: recovery))
+    let before = server.steps.count
+    #expect(await m.rotate(fresh, typedBack: recovery) == .differs && server.steps.count == before, "nothing goes out before the new code is typed back")
+    await step("Make a new recovery code", "Settings > Circles > New recovery code", by: "post") {
+      let r = await m.rotate(fresh, typedBack: fresh.code)
+      #expect(r == .done, "\(r)")
+    }
     let waiting = try #require(m.ledger.state?.rotations.last).seq
     await step("Cancel the new recovery code", "Settings > Circles", by: "cancelRotation") { await m.cancelRotation(seq: waiting) }
     let m3 = device(3)
@@ -527,17 +603,10 @@ enum AppWrites {
     await step("Recover on a new device with the recovery code", "Settings > Circles > Recover (the new device)", by: "recover") { why = await m3.recover(code: recovery) }
     #expect(why == nil, "recovered")
     await m.loadLogs()
-    let third = try #require(m3.device.keyID)
-    await step("Remove the recovered device while the server is away", "Settings > Circles > Devices", by: "removeApprover", gateway: false) { await m.removeApprover(third) }
-    await step("Remove the recovered device again, the server is back", "Settings > Circles > Devices", by: "removeApprover", gate: known) { await m.removeApprover(third) }
+    let found3 = try #require(m3.device.keyID)
+    await step("Remove the recovered device while the server is away", "Settings > Circles > Devices", by: "removeApprover", gateway: false) { await m.removeApprover(found3) }
+    await step("Remove the recovered device again, the server is back", "Settings > Circles > Devices", by: "removeApprover", gate: known) { await m.removeApprover(found3) }
 
-    // what no screen of this app sets yet, and what desk-core drafts nothing without: his name and his home
-    let others = "this phase has no screen for it; the settings that come next have"
-    await step("His name on the answers", "none in this app", by: "setOwnerName", copied: others) { await m.setOwnerName("Alex", lang: "en") }
-    let home = ContentRow(#"{"days":{},"tz":"UTC"}"#)
-    await step("His home time zone", "none in this app", by: "elsewhere", copied: others) {
-      await elsewhere(m, "changes", "home.set", "home", ["sha": .text(home.hash)], content: [home])
-    }
     server.world("calendar", ["id": "mine@calendar.example", "name": "Mine", "busy": ["2028-02-02", "2028-02-11"], "until": "2028-06-01"])
     server.tick()
 
@@ -588,6 +657,7 @@ enum AppWrites {
   static let notOffered: [String: String] = [
     "settings.set": settingsLater, "wording.set": settingsLater, "budgets.set": settingsLater,
     "heads.accept": "after a restore only, no screen yet",
+    "heads.min": "the app posts it to the asker page only, right after a change the server took",
     "person.registry": "people are the front desk's own records; the app links none to a registry",
     "parse.substitute": "Adjust is hidden until the server returns the new text to show first", "slot.accept": "Adjust is hidden until the server returns the new text to show first",
     "asker.peer": peers, "root.pin": peers, "peer.invite": peers, "peer.accept": peers, "peer.remove": peers, "peer.verify": peers, "peer.rejoin": peers, "peer.add": peers,
@@ -596,35 +666,49 @@ enum AppWrites {
     "direct:asker.nonce": "desk-core hands the nonce to the asker page; the app sends it to the server only",
   ]
 
-  func file(commit: String) -> Value {
-    ["v": 1, "app": "apple", "commit": .text(commit), "host": .text(DemoCircles.host), "secret": .text(Bytes.hex(server.secret)),
-     // the switches for automatic answers are on screen, and off on a server that has none yet
-     "auto_answers": true, "components": .object(server.components.mapValues { .text(Bytes.hex($0.rawRepresentation)) }),
-     "not_offered": .object(Self.notOffered.mapValues { .text($0) }), "steps": .array(server.steps)]
+  static let switches = "this server has no automatic answers, so their switches are not on screen; apple-auto.json has them"
+  static let otherFile = "it needs a card, and those are in apple.json"
+  static let withCards = ["asks.decide1", "draft.check", "preview", "kind:template", "kind:owner", "kind:refusal", "hold.lift", "asker.suspend", "stop.all", "lift.stop",
+                          "asks.undo", "direct:stop.all", "direct:asks.undo"]
+
+  /// [commit] is the app's, [server] the server's whose answers are in the file.
+  func file(commit: String, server of: String) -> Value {
+    let more = auto ? Dictionary(uniqueKeysWithValues: Self.withCards.map { ($0, Self.otherFile) })
+      : ["auto_switch.set": Self.switches, "direct:auto_switch.set": Self.switches]
+    return ["v": 1, "app": "apple", "commit": .text(commit), "server": .text(of), "host": .text(DemoCircles.host), "secret": .text(Bytes.hex(server.secret)),
+     "auto_answers": .bool(auto), "components": .object(server.components.mapValues { .text(Bytes.hex($0.rawRepresentation)) }),
+     "not_offered": .object(Self.notOffered.merging(more) { $1 }.mapValues { .text($0) }), "steps": .array(server.steps)]
   }
 }
 
 @MainActor @Suite(.serialized) struct AppWritesTests {
   /// Every write up to his calendar, in order from his own first set-up: each is taken, or refused where it must be.
-  @Test func everyWriteIsTakenAsTheServerTakesIt() async throws {
+  @Test(arguments: [true, false]) func everyWriteIsTakenAsTheServerTakesIt(auto: Bool) async throws {
     let env = ProcessInfo.processInfo.environment
-    let r = AppWritesRecorder()
+    let r = AppWritesRecorder(auto: auto)
     var thrown: (any Error)?
     do { try await r.firstRound() } catch { thrown = error }
-    if let dir = env["APP_WRITES_DIR"].map(URL.init(fileURLWithPath:)) { try r.write(dir, commit: env["APP_WRITES_COMMIT"] ?? "") }
+    if let dir = env["APP_WRITES_DIR"].map(URL.init(fileURLWithPath:)) { try r.write(dir, env) }
     #expect(thrown == nil)
     #expect(r.server.wrong.isEmpty, "\(r.server.wrong.joined(separator: "\n"))")
     let writes = r.server.steps.filter { $0["world"] == nil }
     #expect(Set(writes.compactMap { $0["name"]?.string }).count == writes.count)
+    #expect(r.signedBy.contains("setAuto:auto_switch.set") == auto)
+    guard auto else { return }
     // and nothing the app signs is left out of the list: the rest of it needs cards, which the demo has
     let listed = r.signedBy.union(try await withCards())
     #expect(listed.count > 30)
-    let missing = try AppWrites.inSources().subtracting(Self.passesOn).filter { w in !listed.contains { $0 == w || w.hasSuffix(":") && $0.hasPrefix(w) } }
+    let missing = try AppWrites.inSources().subtracting(Self.passesOn).filter { w in
+      if Self.leafMakers.contains(where: w.hasPrefix) { return !listed.contains { $0.hasSuffix(w.drop { $0 != ":" }) } }
+      return !listed.contains { $0 == w || w.hasSuffix(":") && $0.hasPrefix(w) }
+    }
     #expect(missing.isEmpty, "signed by the app and in no list here: \(missing.sorted())")
   }
 
   /// The signing machinery itself (it signs what it is given), and Remember's widening, which no button offers yet.
-  static let passesOn: Set<String> = ["signedWrite:", "signed:", "signedAgain:", "widenLeaf:policy.widen"]
+  static let passesOn: Set<String> = ["signedWrite:", "signed:", "signedAgain:", "madeAgain:", "signedKeyChange:", "widenLeaf:policy.widen"]
+  /// They make a leaf for others, which sign it: any one of those in the list will do.
+  static let leafMakers = ["contoursLeaf:", "membersLeaf:", "voidLeaf:"]
 
   /// The writes that answer a question, over the demo's cards: "<function>:<op>" for each, taken by the demo.
   private func withCards() async throws -> Set<String> {
@@ -654,6 +738,7 @@ enum AppWrites {
     await tap("setOwnerName", server2, m2) { await m2.setOwnerName("Alex", lang: "en") }
     await tap("setSetting", server2, m2) { await m2.setSetting("quiet", ["from": "22:00", "to": "08:00"]) }
     await tap("stopAll", server2, m2) { await m2.stopAll() }
+    await tap("liftStops", server2, m2) { await m2.liftStops() }
     return out
   }
 }

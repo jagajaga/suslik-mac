@@ -9,7 +9,7 @@ import Foundation
   func statementSaved(id: String, text: String, contours: [String]) async
   /// A fact marked "May be quoted": signed as `quote.mark`, bound to the hash of the text he saw.
   func quoteMarked(ref: String, text: String, contours: [String]) async
-  /// The page loaded: the first list is signed when none is yet (the genesis).
+  /// The page loaded: with none signed yet (the genesis), the first list waits for his "Confirm all names".
   func contoursLoaded(_ contours: [Contour]) async
 }
 
@@ -36,11 +36,9 @@ extension CirclesModel: ContoursSigning {
     if !same { await signContours(list) }
   }
 
-  /// The first list after the genesis (nothing signed yet): signed once, as the spec's "and at genesis".
-  public func contoursLoaded(_ contours: [Contour]) async {
-    guard signsContours, ledger.signedContours.isEmpty else { return }
-    await contoursChanged(contours)
-  }
+  /// The first list after the genesis (nothing signed yet): kept for the one save that signs it with its names
+  /// (confirmNames), so he is never asked to sign a list he was not shown.
+  public func contoursLoaded(_ contours: [Contour]) async { firstContours = contours }
 
   /// The circles a mark goes to: those whose policy already allows every contour of it (the owner widens a circle's
   /// policy to add one; a conflict is the policy's, shown on the circle).

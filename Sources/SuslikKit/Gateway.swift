@@ -21,6 +21,10 @@ public struct GatewayError: Error, LocalizedError, Sendable, Equatable {
   public var errorDescription: String? { message }
   /// No answer at all (offline, DNS, timeout): the outbox keeps the message and retries.
   public var isNetwork: Bool { status == 0 }
+  /// The gateway answered, and only its front desk (circles) is not running (503 `desk_down`): the rest of the server is there.
+  public var deskDown: Bool {
+    status == 503 && ((try? JSONSerialization.jsonObject(with: body ?? Data())) as? [String: Any])?["code"] as? String == "desk_down"
+  }
 
   /// The request got no answer in [seconds] (the contract's wording, both apps).
   public static func timedOut(after seconds: Double) -> GatewayError {
@@ -342,10 +346,13 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     let code = http?.statusCode ?? 0
     // A change answered from the gateway's kept answers (idempotency.js): said to whoever sent it (Idempotency.answer).
     if !read, Idempotency.key != nil, http?.value(forHTTPHeaderField: "Idempotent-Replayed")?.lowercased() == "true" { Idempotency.answer?.markReplayed() }
-    if [502, 503, 504].contains(code) { away.withLock { $0 = (now(), GatewayError(status: code, message: PlainReason.status(code))) } } else { answered() }
+    // one part of the server that is down (its front desk) is not the server away: its own words, and the rest goes on
+    let said = GatewayError(status: code, message: (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? "", body: data)
+    let part = said.deskDown ? said : nil
+    if [502, 503, 504].contains(code), part == nil { away.withLock { $0 = (now(), GatewayError(status: code, message: PlainReason.status(code))) } } else { answered() }
     // The gateway's proxy says it is down (a restart, a deploy): as good as no answer, for a read that may fall back.
     if mode == .fallBack, [502, 503, 504].contains(code), let kept {
-      CacheRead.log?.used(kept, because: GatewayError(status: code, message: PlainReason.status(code)))
+      CacheRead.log?.used(kept, because: part ?? GatewayError(status: code, message: PlainReason.status(code)))
       return kept.body
     }
     if code == 304, let key, let kept {

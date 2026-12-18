@@ -39,8 +39,9 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
   static func model() async throws -> (CirclesModel, RecordedServer, Value) {
     let r = try appVector("recorded.json")
     let server = RecordedServer(r["answers"]!.object!)
-    let device = ApproverDevice(service: "recorded", demo: true, scalar: r["approver_scalar"]!.string!)
-    try device.keepAudit(seed: Bytes.unhex(r["audit_seed"]!.string!))
+    // it holds the genesis's audit key only: the one everything here is sealed to, it opens from the recorded wraps
+    let device = ApproverDevice(service: "recorded", demo: true, scalar: r["approver_scalar"]!.string!, agree: try Bytes.unhex(r["agree_seed"]!.string!))
+    try device.keepAudit([Bytes.unhex(r["audit_seed"]!.string!)])
     device.pinnedFingerprint = r["fingerprint"]!.string!
     let m = CirclesModel(backend: server, device: device, local: LocalWords(lang: "en"))
     let now = r["now"]!.int!
@@ -58,12 +59,14 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
     let (m, _, r) = try await Self.model()
     #expect(m.available == true && m.ledger.failure == nil && m.ledger.state?.fingerprint == r["fingerprint"]?.string)
     #expect(m.canApprove && m.banner == nil)
-    let c = try #require(m.cards.first)
-    #expect(m.cards.count == 1 && c.check == .ok, "\(c.check)")
+    // the first ask is answered and its answer still on its way; the other one waits for him
+    let c = try #require(m.waitingCards.first), answered = try #require(m.cards.first { $0.hasAnswer })
+    #expect(m.waitingCards.count == 1 && m.cards.count == 2 && c.check == .ok && answered.check == .ok, "\(c.check) \(answered.check)")
     #expect(c.ask == r["ask"]?.string && c.question == "Is Alex free on 21 or 22 January? Thinking of dinner." && c.body?.hasPrefix("Thu 21 Jan") == true)
-    #expect(c.deviceConfirmed && c.flagVerifiedClear && c.hasAllDrafts)
-    // no signed receipt came with it: this device does not take "answered before" from the card
-    #expect(c.readyCode == "first_ask" && !c.ready)
+    #expect(c.deviceConfirmed && c.flag == false && c.hasAllDrafts)
+    // no signed receipt came with it, and the card says nothing of a first ask: this device does not take "answered
+    // before" from it, and has it checked on its own
+    #expect(c.readyCode == "blocking" && !c.ready)
     // another genesis than the pinned one, or none pinned: nothing of it is shown as verified
     m.device.pinnedFingerprint = String(repeating: "0", count: 64)
     #expect(!m.canApprove && m.digestQuestions.isEmpty)
@@ -101,7 +104,8 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
     let src = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
     #expect(src.contains("if model.refusedQuestions > 0 {") && src.contains(#"model.word("digest.unverified")"#))
-    #expect(!m.word("digest.unverified").isEmpty)
+    // the recorded answers carry their words cut down to the language: the sentence itself is the pack's
+    #expect(try Value.parse(json: Data(DemoCoreWordsData.json.utf8))["en"]?["digest.unverified"]?.string?.isEmpty == false)
   }
 
   /// Today's automatic answers, sealed by desk-core.
@@ -116,11 +120,28 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
   /// draft-check's own verdict, over the text it checked.
   @Test func theHeldVerdictSaysWhy() async throws {
     let (m, _, r) = try await Self.model()
-    let c = try #require(m.cards.first), text = try #require(r["checked_text"]?.string)
+    let c = try #require(m.waitingCards.first), text = try #require(r["checked_text"]?.string)
     let v = try #require(await m.verdict(c, body: text))
     #expect(v.held && v.names == ["boris petrovich"])
     #expect(await m.verdict(c, body: text + " Yes.") == nil, "a verdict about another text is none")
-    #expect(try r["check_posted"]?["body"]?.string == text && r["check_posted"]?["body_sha256"]?.string == (try AskCard.textSHA(text)))
+    #expect(try r["check_posted"]?["body"]?.string == text && r["check_posted"]?["body_sha256"]?.string == AskCard.textSHA(text))
+  }
+
+  /// The server's own wraps (frontdesk/proto.py seal_seeds): the revocation's new audit key, opened with this device's
+  /// key-agreement key and held beside the old one; another device's key opens none of it, and that device says so.
+  @Test func theServersWrapsOpen() async throws {
+    let (m, _, r) = try await Self.model()
+    let all = try r["audit_seeds"]!.array!.map { try Bytes.unhex($0.string!) }
+    #expect(all.count == 2 && m.device.auditSeeds().suffix(2) == all[...] && m.auditKeyLine == nil)
+    #expect(m.ledger.state?.auditPub(now: m.now()) == (try Seal.publicKey(seed: all[1])) && m.ledger.state?.approvers[r["removed"]!.string!]?.revokedAt == 2)
+    let stranger = ApproverDevice(service: "recorded", demo: true, scalar: r["approver_scalar"]!.string!)
+    try stranger.keepAudit([all[0]])
+    stranger.pinnedFingerprint = r["fingerprint"]!.string!
+    let x = CirclesModel(backend: RecordedServer(r["answers"]!.object!), device: stranger, local: LocalWords(lang: "en"))
+    x.now = m.now
+    await x.loadState()
+    await x.loadAsks()
+    #expect(!stranger.auditSeeds().contains(all[1]) && x.auditKeyMissing && x.auditKeyLine != nil && x.digestQuestions.isEmpty)
   }
 
   /// What they asked and what he answered, newest first; the rows with no words in them are not his to read.
@@ -187,14 +208,14 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
       switch kind {
       case "digest":
         let q: Value = ["id": item["obj"]!["id"]!, "from": item["by"]!, "item": item, "sealed": c["sealed"]!]
-        let opened = DigestQuestion.open(q, components: Self.components, auditSeed: Self.seed, answered: [:])
+        let opened = DigestQuestion.open(q, components: Self.components, auditSeeds: [Self.seed], answered: [:])
         guard ok else { #expect(opened == .refused, "\(name)"); continue }
         guard case .question(let d) = opened else { Issue.record("\(name): \(opened)"); continue }
         let plain = c["opened"]!
         #expect(d.text == OneLine.clean(plain["text"]?.string) && d.answers.map(\.change) == plain["answers"]!.array!.map { $0["change"]! }, "\(name)")
         #expect(d.entries.map(\.title) == (plain["entries"]?.array ?? []).map { $0["title"]?.string } && d.name == plain["name"]?.string, "\(name)")
       case "verdict":
-        let v = CirclesModel.Verdict(signed: item, components: Self.components, auditSeed: Self.seed)
+        let v = CirclesModel.Verdict(signed: item, components: Self.components, auditSeeds: [Self.seed])
         #expect((v != nil) == ok, "\(name)")
         if ok { #expect(v?.names == c["opened"]?["names"]?.array?.compactMap(\.string) && v?.contours == c["opened"]?["contours"]?.array?.compactMap(\.string), "\(name)") }
       case "card": #expect(AskCard.isDeskCores(item, components: Self.components) == ok, "\(name)")
@@ -209,13 +230,13 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
     let item = try #require(Self.o["cases"]?.array?.first { $0["kind"]?.string == "verdict" }?["item"])
     let obj = item["obj"]!
     let d = try DCBOR.decode(try Seal.open(seed: Self.seed, purpose: "verdict", obj["detail"]!.string!))
-    let v = try #require(CirclesModel.Verdict(signed: item, components: Self.components, auditSeed: Self.seed))
+    let v = try #require(CirclesModel.Verdict(signed: item, components: Self.components, auditSeeds: [Self.seed]))
     #expect(v.held && v.names == ["mirela"] && v.contours == ["ct_health", "ct_open"] && v.hidden == 2 && d["hidden"]?.int == 2)
   }
 
   @Test func desksOwnSummaryOfTheDayOpens() throws {
     let a = Self.o["auto_summary"]!, want = a["opened"]!.array![0]
-    let s = try #require(AutoSummary.open(a["summary"]!, auditSeed: Self.seed))
+    let s = try #require(AutoSummary.open(a["summary"]!, auditSeeds: [Self.seed]))
     #expect(s.unread == 0 && s.sent.map(\.body) == want["sent"]!.array!.compactMap { $0["body"]?.string } && s.fellBack.map(\.reason) == ["no_cosign"])
   }
 
@@ -224,7 +245,7 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
   @Test func theHistorysRowsOpen() async throws {
     let items = Self.o["history"]!["items"]!
     let device = ApproverDevice(service: "objects", demo: true)
-    try device.keepAudit(seed: Self.seed)
+    try device.keepAudit([Self.seed])
     let m = CirclesModel(backend: RecordedServer(["api/v1/circles/people/pe_dana/asks": ["items": items]]), device: device)
     let h = await m.history("pe_dana")
     let want = items.array!.compactMap { $0["opened"]!["question"]?.string ?? $0["opened"]!["body"]?.string ?? $0["opened"]!["auto"]?.string }
