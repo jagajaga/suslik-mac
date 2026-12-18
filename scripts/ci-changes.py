@@ -63,7 +63,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # CI's own plumbing: a change to it runs every job, so the change is tested by the jobs it moves.
 CI_FILES = {".github/workflows/ci.yml", "scripts/ci-changes.py", "scripts/ci-scratch.sh", "scripts/ci-test.sh",
-            "scripts/runner/slot.py"}
+            "scripts/runner/slot.py", "scripts/runner/protected-files.py"}
 DOCS_FILES = {"LICENSE", "NOTICE"}
 # Run on Linux in the guards job, whatever the pull request touches.
 LINUX_FILES = {".gitleaks.toml", "features.yml", "gateway-calls-mac.txt", "gateway-calls-ios.txt", "scripts/features.py", "scripts/check-features.sh",
