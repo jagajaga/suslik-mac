@@ -42,13 +42,13 @@ import UserNotifications
   @Test func bothAppsUseTheSharedPages() throws {
     let mac = try String(contentsOf: Self.root.appendingPathComponent("Sources/Suslik/SettingsView.swift"), encoding: .utf8)
     let phone = try String(contentsOf: Self.root.appendingPathComponent("iOS/App/SettingsScreen.swift"), encoding: .utf8)
-    for use in ["PasskeysSection(", "DevicesSections(", "StorageSettings(", "TelegramMirrorSection(", "NotificationSettingsPage(", "DiagnosticsSections("] {
+    for use in ["PasskeysSection(", "DevicesSections(", "StorageSettings(", "TelegramMirrorSection(", "NotificationSettingsPage(", "DiagnosticsSections(", "TimeZoneRow("] {
       #expect(mac.contains(use), "the Mac's Settings no longer uses \(use)")
     }
-    for use in ["PasskeysSection(", "DevicesSections(", "StorageSettings(", "TelegramMirrorSection(", "AppearanceLookSection("] {
+    for use in ["PasskeysSection(", "DevicesSections(", "StorageSettings(", "TelegramMirrorSection(", "AppearanceLookSection(", "TimeZoneRow("] {
       #expect(phone.contains(use), "the iPhone's Settings no longer uses \(use)")
     }
-    for own in ["backend.passkeys()", "backend.devices()", "CacheInfo.clear", "setTelegramMirror", "mintPairCode"] {
+    for own in ["backend.passkeys()", "backend.devices()", "CacheInfo.clear", "setTelegramMirror", "mintPairCode", "setTimeZone", "timeZone()"] {
       #expect(!mac.contains(own) && !phone.contains(own), "a Settings page calls \(own) itself instead of the shared section")
     }
   }
