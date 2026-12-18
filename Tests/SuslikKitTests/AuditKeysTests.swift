@@ -167,12 +167,18 @@ import Testing
 
   /// A keychain that does not answer is not an empty one: nothing is made, and nothing written over what may be there.
   @Test func aKeychainThatDoesNotAnswerIsNotEmpty() throws {
-    let wrote = Mutexed(0), locked: Int32 = -25308
-    let d = ApproverDevice(store: .init(read: { _ in throw ApproverDevice.Failure.keychain(locked) }, write: { _, _ in wrote.add() }, delete: { _ in wrote.add() }), demo: false)
-    for make in [{ _ = try d.ensure() }, { _ = try d.agreementPub() }, { try d.keepAudit([Data(count: 32)]) }, { try d.renew() }] as [() throws -> Void] {
-      #expect(throws: ApproverDevice.Failure.keychain(locked)) { try make() }
+    let locked: Int32 = -25308
+    for agreeReadable in [false, true] {
+      let wrote = Mutexed(0)
+      let d = ApproverDevice(store: .init(read: { account in
+        if agreeReadable, account == "agree-v1" { return Data([1]) }
+        throw ApproverDevice.Failure.keychain(locked)
+      }, write: { _, _ in wrote.add() }, delete: { _ in wrote.add() }), demo: false)
+      for make in [{ _ = try d.ensure() }, { _ = try d.agreementPub() }, { try d.keepAudit([Data(count: 32)]) }, { try d.renew() }] as [() throws -> Void] {
+        #expect(throws: ApproverDevice.Failure.keychain(locked)) { try make() }
+      }
+      #expect(wrote.value == 0 && d.auditSeeds().isEmpty && d.pinnedFingerprint == nil)
     }
-    #expect(wrote.value == 0 && d.auditSeeds().isEmpty && d.pinnedFingerprint == nil)
   }
 
   /// A removal the asker page took: "your server refused it" only when the server said so, not when it only failed.
@@ -185,6 +191,9 @@ import Testing
       await m.removeApprover(phone)
       #expect(await CirclesSigningTests.until { m.narrowLines.first?.detail == m.word(word) }, "\(status): \(m.narrowLines)")
       #expect(m.narrowLines.first?.refused == (status == 403) && m.narrowLines.first?.confirmed == (status == 503), "\(status)")
+      let sent = try #require(direct.posts.first { $0.op == "approver.revoke" })
+      let auditPub = try #require(Value.parse(json: sent.wire)["leaves"]?.array?.first?["leaf"]?["body"]?["audit_pub"]?.string)
+      #expect(m.device.auditSeeds().contains { (try? Seal.publicKey(seed: $0)) == auditPub }, "the new seed was kept before sending")
     }
   }
 
@@ -214,14 +223,18 @@ import Testing
     }
   }
 
-  /// The kept copies are checked against the hash they are kept under each time: the file proves nothing.
-  @Test func aChangedCopyIsNoKey() throws {
+  /// The kept copies are checked against the hash they are kept under each time: the file proves nothing, and keys the
+  /// chain never named are never kept.
+  @Test func aChangedCopyIsNoKey() async throws {
     let url = CirclesSigningTests.folder().appendingPathComponent(CirclesModel.agreeFile)
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let a = try Seal.publicKey(seed: Data(repeating: 1, count: 32)), b = try Seal.publicKey(seed: Data(repeating: 2, count: 32))
     let sha = try #require(DeviceKeys.sha(a)), other = try #require(DeviceKeys.sha(b))
     CirclesModel.saveAgree([sha: a, other: a], to: url)
     #expect(CirclesModel.loadAgree(from: url) == [sha: a])
+    let m = await circlesModel(CirclesServer(lang: "en"))
+    m.rememberAgree([a])
+    #expect(m.agreePub(sha) == nil, "a key unnamed by the chain is never kept")
   }
 
   // MARK: the recovery code

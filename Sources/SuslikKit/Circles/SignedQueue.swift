@@ -273,6 +273,6 @@ public final class SignedQueue {
   private func save() {
     guard let url, !closed else { return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if let d = try? JSONEncoder().encode(pending + takenBack) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
+    if let d = try? JSONEncoder().encode(pending + takenBack) { try? d.write(to: url, options: [.atomic, KeptFile.protection]) }
   }
 }

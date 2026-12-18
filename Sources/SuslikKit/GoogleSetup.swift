@@ -397,7 +397,7 @@ public struct GoogleSetupCache: Sendable {
     setup["login"] = nil
     guard let d = try? JSONSerialization.data(withJSONObject: ["key": key, "setup": setup]) else { return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? d.write(to: url, options: [.atomic, .completeFileProtection])
+    try? d.write(to: url, options: [.atomic, KeptFile.protection])
   }
 }
 

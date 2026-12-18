@@ -270,7 +270,7 @@ import Testing
     #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     let src = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("Sources/SuslikKit/Circles/OwnTexts.swift"), encoding: .utf8)
-    #expect(src.contains("options: [.atomic, .completeFileProtection]"))
+    #expect(src.contains("options: [.atomic, KeptFile.protection]"), "sealed as the outbox is (KeptFileTests)")
     #expect(!src.contains("Logger") && !src.contains(".log.") && !src.contains("print("), "his text is never logged")
     a.text = " "
     #expect(!FileManager.default.fileExists(atPath: url.path))

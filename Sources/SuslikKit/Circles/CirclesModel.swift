@@ -206,7 +206,7 @@ public final class CirclesModel {
       // kept, so that an app opened with no connection still says what waits ("Not sent yet")
       if let files, let d = try? JSONEncoder().encode(words) {
         try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-        try? d.write(to: files.appendingPathComponent("circles-words.json"), options: [.atomic, .completeFileProtection])
+        try? d.write(to: files.appendingPathComponent("circles-words.json"), options: [.atomic, KeptFile.protection])
       }
     }
     // an approver change dropped from the outbox: said in desk-core's words once they are here

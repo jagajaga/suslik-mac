@@ -113,11 +113,29 @@ import Testing
     #expect(read(good).seeds == [Self.audit["A0"]!, Self.audit["A1"]!])
     let others = try #require(DeviceKeys.Wraps(s["wraps"]))
     let swapped = DeviceKeys.Wraps(devices: [mac: try DeviceKeys.wrap([Self.audit["A3"]!], to: Seal.publicKey(seed: seed), purpose: "device")], recovery: others.recovery)
-    for (why, bad) in [("another wrap", good.setting("wraps", swapped.value)), ("no file", good.setting("wraps", .null)), ("no such record", good.setting("seq", 99))] {
+    let rewrapped = DeviceKeys.Wraps(devices: [mac: try DeviceKeys.wrap([Self.audit["A1"]!], to: Seal.publicKey(seed: seed), purpose: "device")], recovery: others.recovery)
+    for (why, bad) in [("another wrap", good.setting("wraps", swapped.value)), ("re-wrapped same seed", good.setting("wraps", rewrapped.value)),
+                       ("no file", good.setting("wraps", .null)), ("no such record", good.setting("seq", 99))] {
       let r = read(bad)
       #expect(r.seeds == held && r.bad == [bad["seq"]!.int!], "\(why)")
     }
+    // matching wraps_sha256, but the opened seed is not the record's audit_pub
+    var matchedSt = st
+    let rec = try #require(matchedSt.records["approvers"]?[i])
+    let body = rec.body.setting("wraps_sha256", .text(try swapped.sha256()))
+    matchedSt.records["approvers"]?[i] = Chains.Record(chain: rec.chain, seq: rec.seq, hash: rec.hash, prev: rec.prev, env: rec.env,
+                                                       leaf: rec.leaf.setting("body", body), index: rec.index, path: rec.path, sig: rec.sig)
+    let wrongKey = DeviceKeys.read([good.setting("wraps", swapped.value)], as: .device(mac), seed: seed, held: held, state: matchedSt)
+    #expect(wrongKey.seeds == held && wrongKey.bad == [Int64(i + 1)], "wraps matched hash, but seed is not audit_pub")
     let r = read(good, seed: Data(repeating: 1, count: 32))
     #expect(r.seeds == held && r.bad == [Int64(i + 1)])
+  }
+
+  /// A device suspended by a pending recovery-key revocation is not wrapped for while it waits.
+  @Test func aSuspendedDeviceIsNotWrappedFor() throws {
+    let now = Self.steps[7]["ts"]!.int!, st = try Self.state(8, now: now)
+    let mac = Self.names["mac"]!, phone = Self.names["phone"]!, found = Self.names["found"]!
+    #expect(st.suspended(mac) && !st.removed(mac, by: now))
+    #expect(st.wrapDevices(op: "approver.revoke", body: ["key": .text(found)], signer: phone, now: now) == [phone])
   }
 }

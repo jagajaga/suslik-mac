@@ -66,6 +66,9 @@ jobs:
       - name: Test (three processes at once, scripts/ci-test.sh)
         env:
           SHRINK_BASE: ${{ github.event.before }}
+          # The Mac's screen session is locked, and a locked Mac refuses the app's completely protected writes (EPERM):
+          # the tests write those files without protection (Sources/SuslikKit/KeptFile.swift; debug builds' tests only).
+          SUSLIK_TEST_HOST_LOCKED: "1"
         run: scripts/ci-test.sh 3
       - name: Give the compile slot back
         if: always()

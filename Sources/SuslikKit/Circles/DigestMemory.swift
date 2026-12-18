@@ -24,7 +24,7 @@ public struct DigestMemory: Codable, Equatable, Sendable {
 
   func save(to url: URL) {
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if let d = try? JSONEncoder().encode(self) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
+    if let d = try? JSONEncoder().encode(self) { try? d.write(to: url, options: [.atomic, KeptFile.protection]) }
   }
 }
 

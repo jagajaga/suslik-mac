@@ -50,6 +50,11 @@ import Testing
     clock.withLock { $0 = sent + 60_000 }
     m.lookAtReaders()
     #expect(m.lateReaders == [LateReader(id: "desk-gate", name: m.lateReaders.first?.name ?? "", why: .behind)] && m.readersDue == sent + 90_000)
+    // an old change taken later counts from when the server took it, not from when it was signed
+    m.changeTakenAt = sent + 120_000
+    clock.withLock { $0 = sent + 120_000 }
+    m.keepMarks([old])
+    #expect(m.lateReaders.isEmpty && m.readersDue == sent + 180_000)
     await m.loadLogs()
     #expect(m.lateReaders.isEmpty && m.readersDue == nil, "the logs brought its newest mark")
   }

@@ -130,7 +130,7 @@ extension CirclesModel {
     guard var url = signedAnswersFile, !queue.closed else { return }
     guard !all.isEmpty else { try? FileManager.default.removeItem(at: url); return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    guard let d = try? JSONEncoder().encode(all), (try? d.write(to: url, options: [.atomic, .completeFileProtection])) != nil else { return }
+    guard let d = try? JSONEncoder().encode(all), (try? d.write(to: url, options: [.atomic, KeptFile.protection])) != nil else { return }
     var v = URLResourceValues()
     v.isExcludedFromBackup = true
     try? url.setResourceValues(v)

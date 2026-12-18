@@ -105,7 +105,7 @@ public final class OwnTexts {
     guard !texts.isEmpty else { try? FileManager.default.removeItem(at: url); return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     guard let d = try? JSONEncoder().encode(Kept(genesis: genesis, texts: texts)),
-      (try? d.write(to: url, options: [.atomic, .completeFileProtection])) != nil
+      (try? d.write(to: url, options: [.atomic, KeptFile.protection])) != nil
     else { return }
     var v = URLResourceValues()
     v.isExcludedFromBackup = true

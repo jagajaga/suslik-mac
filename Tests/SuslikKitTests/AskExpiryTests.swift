@@ -40,6 +40,8 @@ import Testing
       #expect(c.check == .ok && c.flag == nil && !c.draftMayGo && !c.ready && c.readyCode == "stale", "\(late): \(c.check) \(c.readyCode)")
       #expect(m.readyCards.isEmpty && m.nextExpiry == nil && m.cards.allSatisfy { $0.verified })
       #expect(m.readyLine(c) == m.word("days.checkedAgain") && !m.readyLine(c).isEmpty)
+      let sofa = try #require(m.cards.first { $0.someDrafts })
+      #expect(sofa.proposal(.partial) != nil && !sofa.draftMayGo && m.proposal(sofa, .partial) == nil && m.proposal(sofa, .refusal) != nil)
       try await Self.onlyHisOwnWordsGo(m, server, c)
     }
   }
@@ -208,6 +210,14 @@ import Testing
     #expect(await m.sendReady(shown) == false)
     #expect(server.writes.isEmpty && m.notice?.text == m.word("days.checkedAgain") && m.notice?.bad == true)
     #expect(m.readyCards.isEmpty && m.openCards.count == 6)
+    // a card that still says the same, yet is no longer ready (put on hold meanwhile): not signed either
+    let server2 = CirclesServer(), m2 = await circlesModel(server2), shown2 = m2.readyCards
+    let shownDana = try #require(shown2.first { $0.ask == Self.dana })
+    await resign(server2) { _, o in o.setting("ready_reason", "hold") }
+    await m2.loadAsks()
+    let heldDana = try #require(m2.cards.first { $0.ask == Self.dana })
+    #expect(!heldDana.ready && heldDana.saysTheSame(as: shownDana))
+    #expect(await m2.sendReady(shown2) == false && server2.writes.isEmpty)
   }
 
   /// The desk signs a card again when its days were checked once more: with the same answer it goes, as it is now. With
@@ -251,9 +261,14 @@ import Testing
     }
   }
 
-  /// The Asks place, left open: the card is looked at again by itself when its two hours end.
+  /// The Asks place, left open: the card is looked at again by itself when its two hours end, starting with the soonest.
   @Test func anOpenCardIsCheckedAgainWhenItRunsOut() async throws {
-    let m = await circlesModel(), until = try #require(m.nextExpiry), began = ContinuousClock.now
+    let server = CirclesServer(), m = await circlesModel(server), until = try #require(m.nextExpiry)
+    let earlier = until - 600_000
+    await resign(server) { demo, o in o.setting("flag", demo.signed("day-signer", "flags", o["flag"]!["obj"]!.setting("not_after", .int(earlier)))) }
+    await m.loadAsks()
+    #expect(m.nextExpiry == earlier, "the soonest expiry, not the latest")
+    let began = ContinuousClock.now
     m.now = { until - 60 + Int64((ContinuousClock.now - began) / .milliseconds(1)) }
     #expect(!m.readyCards.isEmpty)
     await m.recheckAtExpiry()

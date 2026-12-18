@@ -28,6 +28,10 @@ jobs:
           swift build --build-tests --scratch-path "$SUSLIK_SCRATCH" 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -5 \
             || { echo "--- errors:"; perl -pe 's/\e\[[0-9;]*m//g' "$RUNNER_TEMP/build.log" | grep -E -A3 ": error: " | head -120; exit 1; }
       - name: Test (three processes at once, in the runner user's session, scripts/ci-test.sh)
+        env:
+          # The Mac's screen session is locked, and a locked Mac refuses the app's completely protected writes (EPERM):
+          # the tests write those files without protection (Sources/SuslikKit/KeptFile.swift; debug builds' tests only).
+          SUSLIK_TEST_HOST_LOCKED: "1"
         run: scripts/ci-test.sh 3
       - name: Bundle
         run: scripts/bundle.sh

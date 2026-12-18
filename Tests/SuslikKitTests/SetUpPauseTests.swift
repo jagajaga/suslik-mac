@@ -137,18 +137,18 @@ import Testing
     let fp = try #require(server.fingerprint, "not taken: \(server.refused) \(flow.step)")
     #expect(flow.step == .done(fingerprint: fp) && d.pinnedFingerprint == fp && server.refused.isEmpty)
     #expect(server.bundles.count == 1 && server.bundles.first?["ts"]?.int == server.now)
-    #expect(d.setUpDraft(now: server.now) == nil && m.device.auditSeeds().contains { (try? Seal.publicKey(seed: $0)) == server.bundles.first?["audit_pub"]?.string })
+    #expect(d.setUpDraft(now: server.now) == nil && m.setUp == nil && m.device.auditSeeds().contains { (try? Seal.publicKey(seed: $0)) == server.bundles.first?["audit_pub"]?.string })
   }
 
   /// A server with a shell: the terminal's code ran out meanwhile. He runs the login again and types its new code, and the
   /// recovery code he typed back already goes out with it, not shown or asked a second time.
   @Test(arguments: [15, 120] as [Int64], [false, true]) func aPauseOnAServerWithAShell(minutes: Int64, closed: Bool) async throws {
     let server = Server(app: false), d = device()
-    var (_, flow) = await open(server, d)
+    var (m, flow) = await open(server, d)
     await flow.takeCode(server.login())
     let code = try shown(flow)
     if closed {
-      (_, flow) = await open(server, d)
+      (m, flow) = await open(server, d)
       server.pass(minutes)
       #expect(flow.step == .code)
       await flow.takeCode(server.login())
@@ -166,7 +166,7 @@ import Testing
     #expect(flow.step == .compare(short: Genesis.shortFingerprint(fp)) && sent["ts"]?.int == server.now)
     server.confirm()
     await flow.follow()
-    #expect(flow.step == .done(fingerprint: fp) && d.pinnedFingerprint == fp && d.setUpDraft(now: server.now) == nil)
+    #expect(flow.step == .done(fingerprint: fp) && d.pinnedFingerprint == fp && d.setUpDraft(now: server.now) == nil && m.setUp == nil)
   }
 
   /// The terminal's 15 minutes end while the numbers are compared: its step again, and the same recovery code goes on.

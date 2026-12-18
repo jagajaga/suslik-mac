@@ -125,10 +125,13 @@ import Testing
     let last = try #require(try sent(server).last)
     #expect(ops(first) == ["circle.name"] && lists(last) == ["tc_WORKAAAA": ["pe_SAMOAAAA"], "tc_CLOSEAAA": now])
     #expect(m.notice == nil && m.circleName("tc_CLOSEAAA") == "Old friends" && m.ledger.circle(of: "pe_MARCOAAA") == "tc_CLOSEAAA")
-    let writes = server.writes.count
-    m.device.demoPrompt = { _ in throw ApproverDevice.Failure.cancelled }
+    let writes = server.writes.count, asked = Mutexed(0)
+    m.device.demoPrompt = { _ in
+      asked.add()
+      if asked.value == 1 { throw ApproverDevice.Failure.cancelled }
+    }
     await m.saveCircle("tc_WORKAAAA", name: "Office", urgent: nil, policy: nil, members: ["pe_SAMOAAAA", "pe_MARCOAAA"])
-    #expect(server.writes.count == writes && m.ledger.circle(of: "pe_MARCOAAA") == "tc_CLOSEAAA")
+    #expect(asked.value == 1 && server.writes.count == writes && m.ledger.circle(of: "pe_MARCOAAA") == "tc_CLOSEAAA")
   }
 
   /// A new circle made with someone of another one: the circle first, then the move.

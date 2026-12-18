@@ -24,7 +24,7 @@ extension CirclesModel {
 
   nonisolated static func saveAgree(_ pubs: [String: String], to url: URL) {
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if let d = try? JSONEncoder().encode(pubs) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
+    if let d = try? JSONEncoder().encode(pubs) { try? d.write(to: url, options: [.atomic, KeptFile.protection]) }
   }
 
   /// A device's key-agreement key by its hash: the copy kept here, or this device's own.

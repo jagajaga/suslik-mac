@@ -298,7 +298,6 @@ public final class GenesisFlow {
   private func finish(_ fp: String) async {
     if let draft { model.endSetUp(fp, draft) }
     draft = nil
-    setUp = nil
     step = .done(fingerprint: fp)
     await model.loadState()
     await model.loadLogs()

@@ -71,7 +71,7 @@ public struct ConnectCache: Sendable {
 
   public func write(_ d: Data) {
     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? Connections.withoutSignIns(d).write(to: file, options: [.atomic, .completeFileProtection])
+    try? Connections.withoutSignIns(d).write(to: file, options: [.atomic, KeptFile.protection])
   }
 
   public func forget() { try? FileManager.default.removeItem(at: file) }

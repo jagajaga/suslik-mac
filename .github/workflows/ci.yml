@@ -194,6 +194,9 @@ jobs:
           # the base's); on a pull request's run they fail rather than skip without it. A new branch's all-zero
           # "before" falls back to the merge base with origin/main.
           SHRINK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # The Mac's screen session is locked, and a locked Mac refuses the app's completely protected writes (EPERM):
+          # the tests write those files without protection (Sources/SuslikKit/KeptFile.swift; debug builds' tests only).
+          SUSLIK_TEST_HOST_LOCKED: "1"
         run: scripts/ci-test.sh 3
       - name: Give the compile slot back
         if: always()

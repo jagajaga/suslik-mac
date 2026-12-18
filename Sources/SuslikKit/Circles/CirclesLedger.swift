@@ -346,7 +346,7 @@ public struct CirclesLedger: Sendable {
     let k = Kept(genesis: genesis, records: records, content: content, seen: seen)
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     if let d = try? JSONEncoder().encode(k) {
-      try? d.write(to: url, options: [.atomic, .completeFileProtection])
+      try? d.write(to: url, options: [.atomic, KeptFile.protection])
       var u = url
       var rv = URLResourceValues()
       rv.isExcludedFromBackup = true
