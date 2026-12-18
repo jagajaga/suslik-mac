@@ -217,6 +217,25 @@ import Testing
     #expect(m.cards.first { $0.ask == card.ask }?.hasAnswer == true, "and answers go again")
   }
 
+  /// Sent at once or not at all: with the server down, a lift is not kept in the outbox to go later (it would open what
+  /// he thinks is stopped), and everything stays stopped.
+  @Test func aLiftNeverWaitsInTheOutbox() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog())
+    await m.stopAll()
+    #expect(await CirclesSigningTests.until { Self.stop(m)?.confirmed == true && m.queue.isEmpty })
+    await m.loadLogs()
+    let standing = m.ledger.standingStops
+    #expect(m.stopped && standing.count == 1)
+    server.down()
+    await m.liftStops()
+    let tried = server.writes.count   // the one try, which the server never took
+    #expect(m.stopped && m.queue.isEmpty && m.queue.pending.isEmpty, "nothing waits to go")
+    server.down(false)
+    await m.queue.flush(server)
+    await m.loadLogs()
+    #expect(m.stopped && m.ledger.standingStops == standing && server.writes.count == tried, "and nothing went later")
+  }
+
   /// Two taps are one row: it says what he pressed until a path has it, then how things stand. "Discard" and "Done" mean
   /// both.
   @Test func twoStopsAreOneRow() async throws {
