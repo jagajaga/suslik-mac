@@ -1310,7 +1310,7 @@ features:
     notes: "circles phases 2 and 3 (docs/API.md \"Circles: asks, approval, circles, askers\"); without circles every route answers 404 and the apps show nothing"
     android_notes: "classifying calendars is built; the home time zone, the parts of the day and Seen all are not"
     android_deferred: "jagajaga/suslik-android#51 Android: the rest of Settings ▸ Circles"
-    mac_notes: "classifying calendars and Seen all (in the digest) are built; the home time zone and the parts of the day are not"
+    mac_notes: "classifying calendars, Seen all (in the digest) and the home time zone are built; the parts of the day are not"
     mac_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the rest of Settings ▸ Circles"
     ios_notes: "partial until the iPhone has the offline cache (the circles design, §15.3)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: the offline cache for Asks, Circles and Contours"
@@ -1334,7 +1334,7 @@ features:
     notes: "circles phases 2 and 3 (docs/API.md \"Circles: asks, approval, circles, askers\"); without circles every route answers 404 and the apps show nothing"
     android_notes: "wording can't be edited; the name askers see, digest times, quiet hours, delivery and the urgent circle are built, and the asker address is shown"
     android_deferred: "jagajaga/suslik-android#51 Android: the rest of Settings ▸ Circles"
-    mac_notes: "the owner name, digest times, quiet hours, delivery and the asker address are shown but not editable"
+    mac_notes: "the name askers see can be edited; digest times, quiet hours, delivery and the asker address are shown but not editable"
     mac_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the rest of Settings ▸ Circles"
     ios_notes: "partial until the iPhone has the offline cache (the circles design, §15.3)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: the offline cache for Asks, Circles and Contours"
@@ -1415,13 +1415,11 @@ features:
   - id: circles.stop_all
     title: "Settings ▸ Circles and the probe alert: Stop all release (and lift it), also posted straight to the asker page"
     android: done
-    mac: partial
+    mac: done
     ios: partial
     gateway: "POST /api/v1/circles/changes"
     direct: "POST asker:/v1/narrow"
     notes: "circles phases 2 and 3 (docs/API.md \"Circles: asks, approval, circles, askers\"); without circles every route answers 404 and the apps show nothing"
-    mac_notes: "lifting stop-all is not built"
-    mac_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the rest of Settings ▸ Circles"
     ios_notes: "partial until the iPhone has the offline cache (the circles design, §15.3)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: the offline cache for Asks, Circles and Contours"
   - id: logs.verify

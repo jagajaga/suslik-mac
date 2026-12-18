@@ -349,7 +349,7 @@ enum V {
     let w = LocalWords(lang: "en")
     #expect(w.intent("availability") == "When I'm free")
     #expect(w.intent("no_such_intent") == w("intent.other"))
-    #expect(w.reason("no_such_reason", person: "Dana") == w("reason.other"))
+    #expect(w.reason("no_such_reason", person: "Dana") == w("ready.no_draft"))
     #expect(w.risk("no_such_risk", [:], n: 1) == nil)
     #expect(w("risk.union", ["person": "Dana", "from": "3 Mar", "to": "9 Mar"]) == "Dana would know you are away 3 Mar–9 Mar")
     #expect(LocalWords(lang: "xx").lang == "en")
@@ -366,6 +366,24 @@ enum V {
     }
   }
 
+  /// The day signer's warning says no count, whatever the card's: both of its days, in either language.
+  @Test func theWarningSaysItsDaysAndNoCount() throws {
+    for lang in ["en", "ru"] {
+      let line = try #require(LocalWords(lang: lang).risk("blocking_run", ["from": "Tue 12 Jan", "to": "Wed 13 Jan"], n: 2))
+      #expect(line == LocalWords(lang: lang)("risk.blocking_run", ["from": "Tue 12 Jan", "to": "Wed 13 Jan"]))
+      #expect(line.hasSuffix("Tue 12 Jan–Wed 13 Jan") && !line.contains("{"))
+    }
+  }
+
+  /// A question past the last day of the calendar fetch says so, never reason.other.
+  @Test func aDayBeyondTheCalendarSaysSo() {
+    for lang in ["en", "ru"] {
+      let w = LocalWords(lang: lang)
+      #expect(w.reason("beyond_calendar", person: "Dana") == w("reason.beyond_calendar") && w("reason.beyond_calendar") != w("reason.other", ["person": "Dana"]))
+      #expect(!w("reason.beyond_calendar").isEmpty)
+    }
+  }
+
   /// A counted risk word ("risk.<code>#<form>") reads its plural form for the risk's count, in the words' language.
   @Test func aCountedRiskReadsItsPluralForm() throws {
     let en = LocalWords(lang: "en"), ru = LocalWords(lang: "ru")
@@ -374,8 +392,8 @@ enum V {
       #expect(en.risk("told_changed", args, n: n) == en("risk.told_changed#\(form)", args).replacingOccurrences(of: "{n}", with: String(n)))
     }
     for (n, form) in [(1, "one"), (3, "few"), (5, "many"), (21, "one")] {
-      let line = try #require(ru.risk("blocking_run", args, n: n))
-      #expect(line == ru("risk.blocking_run#\(form)", args).replacingOccurrences(of: "{n}", with: String(n)) && !line.contains("{"))
+      let line = try #require(ru.risk("told_changed", args, n: n))
+      #expect(line == ru("risk.told_changed#\(form)", args).replacingOccurrences(of: "{n}", with: String(n)) && !line.contains("{"))
     }
   }
 }

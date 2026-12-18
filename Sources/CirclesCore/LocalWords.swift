@@ -21,8 +21,13 @@ public struct LocalWords: Sendable {
   public static let fallbacks: [String: [String: String]] = [:]
 
   /// App-local words fd-core is adding to the pack, held here until it is vendored, by key and language: unlike a
-  /// fallback, not missing yet; CirclesWordsGuardTests fails once the vendored words.json has one (delete it then). None now.
-  public static let pending: [String: [String: String]] = [:]
+  /// fallback, not missing yet; CirclesWordsGuardTests fails once the vendored words.json has one (delete it then).
+  public static let pending: [String: [String: String]] = [
+    "genesis.keepCode": [
+      "en": "Keep this code safe. If you lose it and every approving device, circles starts from scratch: your circles, people and settings have to be set up again.",
+      "ru": "Храните этот код надёжно. Если вы потеряете и его, и все подтверждающие устройства, круги начнутся с нуля: круги, людей и настройки придётся задать заново.",
+    ],
+  ]
 
   /// The words in [lang] (the device's language, when the file has it), English otherwise.
   public init(lang: String = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en") {
@@ -51,15 +56,13 @@ public struct LocalWords: Sendable {
 
   public func intent(_ id: String) -> String { has("intent.\(id)") ? self("intent.\(id)") : self("intent.other") }
   public func precision(_ id: String) -> String { has("precision.\(id)") ? self("precision.\(id)") : id }
-  /// A reason code with no entry shows reason.other.
-  public func reason(_ code: String, person: String) -> String {
-    self(has("reason.\(code)") ? "reason.\(code)" : "reason.other", ["person": person])
-  }
-  public func ready(_ code: String, person: String) -> String {
-    has("ready.\(code)") ? self("ready.\(code)", ["person": person]) : self("reason.other", ["person": person])
-  }
+  /// A reason or ready code with no entry (a newer server's) says what he can do, "Write the answer yourself, or say no":
+  /// why there is no draft, this app can't tell.
+  public func reason(_ code: String, person: String) -> String { known("reason.\(code)", person) }
+  public func ready(_ code: String, person: String) -> String { known("ready.\(code)", person) }
+  private func known(_ key: String, _ person: String) -> String { self(has(key) ? key : "ready.no_draft", ["person": person]) }
   /// A risk code with no entry shows no line (nil).
-  /// [n]: the risk's count (its days), for a risk word that comes in plural forms.
+  /// [n]: the risk's count (its days), for a risk word that comes in plural forms. One without a count comes first.
   public func risk(_ code: String, _ args: [String: String], n: Int) -> String? {
     let k = "risk.\(code)"
     if has(k) { return self(k, args) }

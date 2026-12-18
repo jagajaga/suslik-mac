@@ -207,6 +207,7 @@ final class PhoneModel: SignInModel {
     Task {
       try? await store.backend.logout()
       store.stop()
+      store.circles.signedOut()
       self.store = nil
       SessionStore.clear()
       PhonePush.shared.signedOut()

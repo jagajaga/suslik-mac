@@ -16,14 +16,28 @@ struct GenesisSheet: View {
   let close: () -> Void
   @State private var typed = ""
   @State private var back = ""
+  /// The recovery code he typed is not the one shown.
+  @State private var differs = false
   @State private var scanning = false
 
+  /// What is asked last: set once the set-up is done, so that the step stays as it is while it is signed.
+  @State private var needs: [AnswerNeed] = []
+
   var body: some View {
+    if !needs.isEmpty { AnswerNeedSheet(model: model, needs: needs, step: true, close: close) } else { steps }
+  }
+
+  private var steps: some View {
     let w = model.local
-    SecretsSheet(title: title, width: 500, action: action, canAct: canAct && !flow.working, act: act, closeTitle: model.word("cancel"), close: close) {
+    return SecretsSheet(title: title, width: 500, action: action, canAct: canAct && !flow.working, act: act, closeTitle: model.word("cancel"), close: close) {
       switch flow.step {
       case .code:
-        ContourIntro(text: flow.answer?["text"]?.string ?? model.state?["text"]?.string ?? "")
+        if let note = flow.codeNote {
+          Label { Text(note).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "clock.arrow.circlepath") }
+            .foregroundStyle(MemoryRow.amber).contrastProbe("genesis code note")
+        }
+        // "The code expired. Run the login again." is said above already
+        if !flow.codeEnded { ContourIntro(text: flow.answer?["text"]?.string ?? model.state?["text"]?.string ?? "") }
         TextField(model.word("typeCode"), text: $typed).textFieldStyle(.roundedBorder).font(.body.monospaced())
           .autocorrectionDisabled()
         #if os(iOS)
@@ -37,9 +51,19 @@ struct GenesisSheet: View {
       case .recovery(let code):
         ContourIntro(text: model.word("recoveryShown"))
         GuardedCode(code: code)
+        // feature: approvers.recovery
+        ContourIntro(text: w("genesis.keepCode"))
       case .typeBack:
         ContourIntro(text: model.word("recoveryTypeBack"))
-        TextField(model.word("typeCode"), text: $back).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+        typedCode
+      case .typeWritten:
+        // feature: approvers.recovery
+        ContourIntro(text: model.word("genesis.typeWritten"))
+        typedCode
+        Divider()
+        Button { Task { await flow.makeNew() } } label: { Text(model.word("genesis.makeNew")).fixedSize(horizontal: false, vertical: true) }
+          .buttonStyle(.bordered).disabled(flow.working)
+        ContourIntro(text: model.word("genesis.oldVoid"))
       case .compare(let short):
         Text(w("genesis.compare")).fixedSize(horizontal: false, vertical: true)
         Text(short).font(.title2.monospaced()).contrastProbe("genesis number")
@@ -52,12 +76,33 @@ struct GenesisSheet: View {
     }
     .sheetWidth(500)
     .task { await flow.start() }
+    .task {
+      // the captures: a code that isn't the one he was shown, and what the sheet says
+      guard CirclesCapture.circlesSheet != nil, flow.step == .typeWritten else { return }
+      back = "QK3FT 7MZPA 2XWDC LR5YB 4HNGV E"
+      try? await Task.sleep(for: .milliseconds(300))
+      differs = true
+    }
     .task(id: stepKey) { await flow.follow() }
+    .onChange(of: flow.step) { _, now in
+      (back, differs) = ("", false)
+      if now == .code { typed = "" }
+    }
+    .onChange(of: back) { _, now in if !now.isEmpty { differs = false } }
+    .onChange(of: flow.ready) { _, ready in if ready { needs = model.answerNeeds } }
     #if os(iOS)
     .sheet(isPresented: $scanning) {
       CodeScanner { text in scanning = false; Task { await flow.takeCode(text) } }
     }
     #endif
+  }
+
+  @ViewBuilder private var typedCode: some View {
+    TextField(model.word("recoveryCode"), text: $back).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+    if differs {
+      Text(model.word("genesis.wrongCode")).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).contrastProbe("genesis wrong code")
+    }
+    if flow.working { ProgressView().controlSize(.small) }
   }
 
   private var stepKey: String { "\(flow.step)" }
@@ -69,7 +114,7 @@ struct GenesisSheet: View {
     case .code: model.word("confirm")
     case .tofu: model.local("tofu.continue")
     case .recovery: model.word("done")
-    case .typeBack: model.word("confirm")
+    case .typeBack, .typeWritten: model.word("confirm")
     default: nil
     }
   }
@@ -77,7 +122,7 @@ struct GenesisSheet: View {
   private var canAct: Bool {
     switch flow.step {
     case .code: !typed.isEmpty
-    case .typeBack: !back.isEmpty
+    case .typeBack, .typeWritten: !back.isEmpty
     default: true
     }
   }
@@ -87,7 +132,8 @@ struct GenesisSheet: View {
     case .code: Task { await flow.takeCode(typed) }
     case .tofu: Task { await flow.trustOnFirstUse() }
     case .recovery: flow.wroteItDown()
-    case .typeBack: Task { if await !flow.typedBack(back) { back = "" } }
+    case .typeBack: Task { differs = await !flow.typedBack(back) }
+    case .typeWritten: Task { differs = await !flow.typedWritten(back) }
     default: break
     }
   }
@@ -241,23 +287,28 @@ struct CodeScanner: UIViewControllerRepresentable {
 }
 #endif
 
-/// "New recovery code" (spec §8.2): the current code typed; the new one shown once and typed back. The old code keeps
-/// working for the 24 hours the rotation waits, so a mistyped copy can still be rotated again.
+/// "New recovery code" (spec §8.2): the current code typed; the new one shown, then typed back, and only then sent. The
+/// old code keeps working for the 24 hours the rotation waits. While no answer says whether the new one was taken, the
+/// sheet stays with that code on it and tries again at his tap.
 struct RotateRecoverySheet: View {
   @Bindable var model: CirclesModel
   let close: () -> Void
   @State private var current = ""
-  @State private var shown: String?
+  @State private var made: CirclesModel.NewRecovery?
   @State private var typedBack: String?
   @State private var problem: String?
+  /// Sent with no answer: the code may be the one in force, so it is on screen again, beside the retry.
+  @State private var unknown = false
   @State private var working = false
 
   var body: some View {
     SecretsSheet(title: model.word("newRecoveryCode"), width: 500, action: action, canAct: canAct, act: act, closeTitle: model.word("cancel"), close: close) {
-      if let shown, typedBack == nil {
+      if let made, typedBack == nil || unknown {
         ContourIntro(text: model.word("recoveryShown"))
-        GuardedCode(code: shown)
-      } else if shown != nil {
+        GuardedCode(code: made.code)
+        // feature: approvers.recovery
+        ContourIntro(text: model.local("genesis.keepCode"))
+      } else if made != nil {
         ContourIntro(text: model.word("recoveryTypeBack"))
         TextField(model.word("typeCode"), text: Binding(get: { typedBack ?? "" }, set: { typedBack = $0; problem = nil }))
           .textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
@@ -269,26 +320,42 @@ struct RotateRecoverySheet: View {
       if let problem { Text(problem).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
     }
     .sheetWidth(500)
+    .onAppear {
+      guard CirclesCapture.recoveryTyped, made == nil, let code = DemoBackend.circlesRecoveryCode else { return }
+      current = code
+      act()
+    }
   }
 
-  private var action: String { shown != nil && typedBack == nil ? model.word("done") : model.word("confirm") }
+  private var action: String { made != nil && typedBack == nil ? model.word("done") : model.word("confirm") }
 
   private var canAct: Bool {
     if working { return false }
-    if shown == nil { return !current.isEmpty }
+    if made == nil { return !current.isEmpty }
     return typedBack.map { !$0.isEmpty } ?? true
   }
 
   private func act() {
-    if let shown {
-      guard let back = typedBack else { typedBack = ""; return }
-      if (try? TypedCode.decode(back)) == (try? TypedCode.decode(shown)) { close() } else { problem = model.local("genesis.mismatch"); typedBack = "" }
-      return
-    }
+    if made != nil, typedBack == nil { typedBack = ""; return }
+    problem = nil
     working = true
     Task {
-      shown = await model.rotateRecovery(current: current)
-      if shown == nil { problem = model.notice?.text }
+      if let made, let back = typedBack {
+        switch await model.rotate(made, typedBack: back) {
+        case .done: close()
+        case .differs: (problem, typedBack) = (model.local("genesis.mismatch"), "")
+        // named before it is signed: the same button then sends it
+        case .came(let keys):
+          problem = model.cameLine(keys)
+          self.made?.seen.formUnion(keys)
+        case .unknown(let why): (problem, unknown) = (why, true)
+        // refused for good: this code will never work, so it goes
+        case .refused(let why): (problem, self.made, typedBack, unknown) = (why, nil, nil, false)
+        }
+      } else {
+        made = await model.newRecovery(current: current)
+        if made == nil { problem = model.notice?.text }
+      }
       working = false
     }
   }

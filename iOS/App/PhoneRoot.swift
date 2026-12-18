@@ -92,10 +92,14 @@ struct PhoneRoot: View {
     if screen == "settings-connect-device" { DevicesSections.connectFirst = true }
     // a held verdict's own confirmation (feature: asks.decide): Edit on the sofa card, an answer naming someone, checked
     if screen == "asks-held" { CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning." }
+    if screen == "asks-held-unlabelled" { CirclesCapture.heldText = "Sorry, we're at the lake house that weekend." }
     // the sheets that send an answer other than the drafted one (feature: asks.decide), and his own words refused
     if let screen = CirclesCapture.Sheet(rawValue: screen) { CirclesCapture.sheet = screen }
     // the invite step (feature: askers.invite): a fresh link on Dana's page, scrolled to its card
     if screen == "circles-invite" { CirclesCapture.inviteFirst = true }
+    // a sheet of Settings ▸ Circles (feature: approvers.recovery): "circles-sheet-<name>"; the new code's second step
+    if screen.hasPrefix("circles-sheet-") { CirclesCapture.circlesSheet = String(screen.dropFirst("circles-sheet-".count)) }
+    CirclesCapture.recoveryTyped = DemoBackend.circlesRecoveryCode != nil
     let place = PhonePlace(rawValue: connections || secrets != nil || updates || backups || chatsSettings || settingsPage != nil ? "settings" : screen == "note" ? "notes" : screen.hasPrefix("person") || screen.hasPrefix("voices") ? "people"
                            : screen.hasPrefix("inbox") ? "inbox" : screen.hasPrefix("circles") ? "settings" : screen.hasPrefix("asks") ? "asks"
                            : screen.hasPrefix("graphs") ? "graphs" : screen.hasPrefix("memory-") ? "memory" : screen)
@@ -349,14 +353,17 @@ struct PhoneRoot: View {
         menuPath.append(c.1)
       }
       // Stop all, and which paths have it (feature: circles.stop_all).
-      if PhoneLaunch.current.screen == "asks-stopped" { await store.circles.loadState(); await store.circles.stopAll() }
+      if PhoneLaunch.current.screen == "asks-stopped" { await store.circles.loadState(); await store.circles.loadAsks(); await store.circles.stopAll() }
+      // A contour renamed in Memory, waiting for "Confirm name" (feature: circles.edit).
+      if PhoneLaunch.current.screen == "circles-renamed" { await CirclesCapture.renameHealth(store.contours) }
       // The captures' Asks and Circles (feature: asks.list, circles.edit): "asks", "circles", "circles-circle",
       // "circles-person", each pushed from the menu.
-      if let screen = PhoneLaunch.current.screen, ["asks", "circles", "circles-circle", "circles-person", "circles-invite"].contains(screen) {
+      if let screen = PhoneLaunch.current.screen, ["asks", "circles", "circles-renamed", "circles-circle", "circles-person", "circles-invite"].contains(screen) || screen.hasPrefix("circles-sheet-") {
         switch screen {
         case "asks": break   // the menu opened on Asks
-        case "circles": menuPath.append(CirclesRoute.home)
+        case "circles", "circles-renamed": menuPath.append(CirclesRoute.home)
         case "circles-circle": menuPath.append(CirclesRoute.home); menuPath.append(CirclesRoute.circle("tc_CLOSEAAA"))
+        case _ where screen.hasPrefix("circles-sheet-"): menuPath.append(CirclesRoute.home)
         default: menuPath.append(CirclesRoute.home); menuPath.append(CirclesRoute.person("pe_DANAAAAA"))
         }
       }

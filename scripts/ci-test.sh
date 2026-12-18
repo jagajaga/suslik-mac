@@ -51,11 +51,12 @@ PY
 # about 100 of the 148 app tests never ran, and it was green). In the runner user's own session (what ssh gets, a
 # Background one) they all run. Not the logged-in screen session: no window there, nothing to take the focus from.
 # sudo resets the environment: what the shrink-only guards read (the base to compare with, whether this is a pull
-# request's run, ExtensionStandardGuardTests) is passed on by name.
+# request's run, ExtensionStandardGuardTests) and SUSLIK_TEST_HOST_LOCKED (the workflows' test steps: the Mac's screen
+# session is locked, Sources/SuslikKit/KeptFile.swift) are passed on by name.
 in_session=()
 if [ "$(launchctl managername 2>/dev/null)" = System ]; then
   in_session=(sudo -n launchctl asuser "$(id -u)" sudo -n -u "$(id -un)" -- env HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}"
-    SHRINK_BASE="${SHRINK_BASE:-}" GITHUB_EVENT_NAME="${GITHUB_EVENT_NAME:-}")
+    SHRINK_BASE="${SHRINK_BASE:-}" GITHUB_EVENT_NAME="${GITHUB_EVENT_NAME:-}" SUSLIK_TEST_HOST_LOCKED="${SUSLIK_TEST_HOST_LOCKED:-}")
 fi
 # SwiftPM locks the build directory for a whole command; these only read it.
 pids=()

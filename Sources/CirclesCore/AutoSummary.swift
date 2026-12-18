@@ -24,11 +24,11 @@ public struct AutoSummary: Sendable, Equatable {
   /// Parts this device could not open.
   public let unread: Int
 
-  public static func open(_ v: Value, auditSeed: Data) -> AutoSummary? {
+  public static func open(_ v: Value, auditSeeds: [Data]) -> AutoSummary? {
     guard let day = v["day"]?.string else { return nil }
     var sent: [Sent] = [], fell: [FellBack] = [], unread = 0
     for part in v["sealed"]?.array ?? [] {
-      guard let s = part.string, let plain = try? Seal.open(seed: auditSeed, purpose: "digest", s), let p = try? DCBOR.decode(plain),
+      guard let s = part.string, let plain = try? Seal.open(seeds: auditSeeds, purpose: "digest", s), let p = try? DCBOR.decode(plain),
         p["v"]?.int == 1, p["k"]?.string == "auto_summary", p["day"]?.string == day
       else { unread += 1; continue }
       sent += (p["sent"]?.array ?? []).compactMap { x in

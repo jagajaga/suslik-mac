@@ -366,7 +366,7 @@ final class ContourServer: SectionsBackend, @unchecked Sendable {
       ContourQueue.outcome(GatewayError(status: status, message: "Words.", body: body.map { Data($0.utf8) }))
     }
     #expect(ContourQueue.outcome(GatewayError(status: 0, message: "", urlCode: .timedOut)) == .later)
-    for s in [401, 408, 429, 502, 503, 504] { #expect(o(s) == .later, "\(s)") }
+    for s in [401, 408, 429, 502, 503, 504, 520, 524, 530] { #expect(o(s) == .later, "\(s)") }
     #expect(o(409, #"{"error":"idempotency_in_progress"}"#) == .later)
     if case .conflict(let c, _) = o(409, #"{"error":"Changed.","contour":{"id":"ct_a","name":"A","version":4}}"#) { #expect(c?.version == 4) }
     else { Issue.record("a 409 with its contour is a conflict") }

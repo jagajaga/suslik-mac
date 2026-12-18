@@ -90,9 +90,9 @@ public final class Freshness {
       show(v)
       hasData = true
       problem = nil
-      if log.failure != nil, let since = log.keptSince {
+      if let e = log.failure, let since = log.keptSince {
         savedAt = since
-        state = .offline
+        state = e.deskDown ? .failed : .offline   // the server is there, a part of it is not
       } else {
         savedAt = log.keptSince ?? Date()
         state = .fresh

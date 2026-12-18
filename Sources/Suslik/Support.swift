@@ -880,6 +880,36 @@ enum Screenshots {
     await shot("81-asks-cards")
     await show("circles")
     await shot("82-circles")
+    let flags = ProcessInfo.processInfo.arguments
+    if ["--circles-names", "--circles-behind", "--circles-warned", "--circles-unchecked", "--circles-desk-down"].contains(where: flags.contains) {
+      await show("chats", wait: 1)
+      return
+    }
+    if flags.contains("--circles-redraws") {
+      // his own words while the ask is drawn again under them, then sent over the older card
+      for (n, s) in [("98-own-changed", CirclesCapture.Sheet.changed), ("99-own-not-sent", .notSent)] {
+        CirclesCapture.sheet = s
+        await show("asks", wait: 6)
+        await capture(to: "\(dir)/\(n)-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: s == .changed)
+        CirclesCapture.sheet = nil
+        NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        await show("chats", wait: 1)
+      }
+      return
+    }
+    if flags.contains("--circles-needs") {
+      // his name and his home zone, both missing: the set-up's last step, which asks for them
+      await show("chats", wait: 1)
+      CirclesCapture.circlesSheet = "answerNeeds"
+      await show("circles", wait: 4)
+      await capture(to: "\(dir)/95-answer-needs-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+      CirclesCapture.circlesSheet = nil
+      NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+      await show("chats", wait: 1)
+      return
+    }
     scrollDetail(w, by: 700)
     try? await Task.sleep(nanoseconds: 800_000_000)
     await shot("83-circles-devices")
@@ -896,10 +926,21 @@ enum Screenshots {
     await shot("87-invite")
     CirclesCapture.inviteFirst = false
     // a held verdict's own confirmation (spec §8.3): Edit on the sofa card, an answer that names someone, checked
-    CirclesCapture.heldText = "Sorry, I'm at the clinic with Marco Rossi that morning."
-    await show("asks", wait: 8)
-    await capture(to: "\(dir)/86-held-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
-    CirclesCapture.heldText = nil
+    // and one held only for something with no label yet
+    for (n, text) in [("86-held", "Sorry, I'm at the clinic with Marco Rossi that morning."), ("96-held-unlabelled", "Sorry, we're at the lake house that weekend.")] {
+      CirclesCapture.heldText = text
+      await show("asks", wait: 8)
+      await capture(to: "\(dir)/\(n)-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+      CirclesCapture.heldText = nil
+      NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+      await show("chats", wait: 1)
+    }
+    // his home zone, chosen again
+    CirclesCapture.circlesSheet = "zone"
+    await show("circles", wait: 4)
+    await capture(to: "\(dir)/97-zone-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+    CirclesCapture.circlesSheet = nil
     NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
     try? await Task.sleep(nanoseconds: 1_000_000_000)
     await show("chats", wait: 1)
@@ -913,11 +954,27 @@ enum Screenshots {
       try? await Task.sleep(nanoseconds: 1_000_000_000)
       await show("chats", wait: 1)
     }
-    // Stop all, and which paths have it
+    // the new recovery code: the current one asked for, then (a demo its code opens) the new one shown
+    for (n, s, typed) in [("93-new-code", "rotateRecovery", false), ("93-written-code", "genesis", false)] + (DemoBackend.circlesRecoveryCode == nil ? [] : [("94-new-code-shown", "rotateRecovery", true)]) {
+      (CirclesCapture.circlesSheet, CirclesCapture.recoveryTyped) = (s, typed)
+      await show("circles", wait: 4)
+      await capture(to: "\(dir)/\(n)-\(look)-\(Int(size.width))x\(Int(size.height)).png", sheet: true)
+      (CirclesCapture.circlesSheet, CirclesCapture.recoveryTyped) = (nil, false)
+      NotificationCenter.default.post(name: CirclesCapture.done, object: nil)
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+      await show("chats", wait: 1)
+    }
+    // a contour renamed in Memory, waiting for "Confirm name" beside one never confirmed
+    await CirclesCapture.renameHealth(store.contours)
+    await show("circles", wait: 3)
+    await shot("92-names")
+    await show("chats", wait: 1)
+    // Stop all: nothing goes out, and the way back; lifted again, as the next size's pictures come after it
     await store.circles.stopAll()
     await show("asks", wait: 3)
     await shot("91-stopped")
     await show("chats", wait: 1)
+    await store.circles.liftStops()
   }
 
   static func captureMemory(model: AppModel, window w: NSWindow, into dir: String, look: String, size: CGSize) async {

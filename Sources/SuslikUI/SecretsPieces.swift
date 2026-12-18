@@ -1,5 +1,8 @@
 import SwiftUI
 import SuslikKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The one status mark of the Secrets pane: a symbol in the state's colour and a word ("Set", "Not set", "Linked",
 /// "Required", "HIGH risk", a history import's "Importing"), as System Settings marks a state.
@@ -101,11 +104,28 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
   public var actionBelow = false
   @ViewBuilder public var content: Content
   public var pinned: Pinned?
+  #if os(iOS)
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @State private var needs: CGFloat = 0
+  #endif
 
   public var body: some View {
     #if os(iOS)
     // The iPhone's sheet: a navigation bar with the title and the buttons, the content scrolling under it at the
-    // screen's width (`width` is the Mac's).
+    // screen's width (`width` is the Mac's). An action that leaves the title no room in the bar stays in view at the
+    // bottom, the content scrolling under it ("Отправить то, на что можно ответить" was cut on every iPhone, and
+    // "Задержано" next to "Всё равно отправить" was not there at all on the SE).
+    GeometryReader { screen in
+      stack(actionAtBottom: !actionBelow && action.map { !SheetBar.fits(title, between: closeTitle ?? String(localized: "Cancel"), and: $0, width: screen.size.width, at: typeSize) } ?? false)
+    }
+    .preference(key: SheetNeeds.self, value: needs)
+    #else
+    mac
+    #endif
+  }
+
+  #if os(iOS)
+  private func stack(actionAtBottom: Bool) -> some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
@@ -121,9 +141,18 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
           .padding(.top, pinned == nil ? 0 : -8)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
+      .onScrollGeometryChange(for: CGFloat.self) { g in
+        g.containerSize.width < 200 ? 0 : (g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom).rounded()
+      } action: { _, now in needs = now }
       .safeAreaBar(edge: .top, spacing: 0) {
         if let pinned {
           pinned.padding(.horizontal, 20).padding(.bottom, 10)
+        }
+      }
+      .safeAreaBar(edge: .bottom, spacing: 0) {
+        if actionAtBottom, let action {
+          Button(action: act) { Text(action).frame(maxWidth: .infinity) }
+            .buttonStyle(.borderedProminent).controlSize(.large).disabled(!canAct).padding(.horizontal, 20).padding(.vertical, 10)
         }
       }
       .navigationTitle(title)
@@ -133,13 +162,14 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
         ToolbarItem(placement: .principal) {
           Text(title).font(monospacedTitle ? .headline.monospaced() : .headline).lineLimit(2).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            .dynamicTypeSize(...SheetBar.largest)
         }
         // At the bottom: the bar's top holds Close, the title and the action, and a small iPhone has no room for a
         // fourth (the guided Google setup's step titles were cut on the iPhone SE).
         if let back { ToolbarItem(placement: .bottomBar) { Button(back.0, action: back.1) } }
         if let action {
           ToolbarItem(placement: .cancellationAction) { Button(closeTitle ?? String(localized: "Cancel"), role: .cancel, action: close) }
-          if !actionBelow {
+          if !actionBelow, !actionAtBottom {
             ToolbarItem(placement: .confirmationAction) { Button(action, action: act).disabled(!canAct) }
           }
         } else if let closeTitle {
@@ -149,7 +179,9 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
         }
       }
     }
-    #else
+  }
+  #else
+  private var mac: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(title).font(monospacedTitle ? .headline.monospaced() : .headline).lineLimit(2)
       if let pinned { pinned }
@@ -169,8 +201,8 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
     }
     .padding(20)
     .frame(width: width)
-    #endif
   }
+  #endif
 
   public init(title: String, monospacedTitle: Bool = false, width: CGFloat = 460, action: String? = nil, canAct: Bool = true, act: @escaping () -> Void = {}, closeTitle: String? = nil, doneTitle: String? = nil, close: @escaping () -> Void, back: (String, () -> Void)? = nil, actionBelow: Bool = false, pinned: Pinned?, @ViewBuilder content: () -> Content) {
     self.title = title
@@ -195,3 +227,23 @@ extension SecretsSheet where Pinned == EmptyView {
               doneTitle: doneTitle, close: close, back: back, actionBelow: actionBelow, pinned: nil, content: content)
   }
 }
+
+#if os(iOS)
+/// The top bar of an iPhone's sheet: whether a title, on its two lines, has room between the closing button and the action.
+public enum SheetBar {
+  /// A bar's title grows this far with the text size, as the system's own does not at all.
+  public static let largest = DynamicTypeSize.xLarge
+
+  public static func fits(_ title: String, between close: String, and action: String, width: CGFloat, at size: DynamicTypeSize) -> Bool {
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(size, largest)))
+    let font = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traits)
+    func wide(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
+    // a button is its word and 16 pt on each side, 16 pt from the sheet's edge, the title 8 pt from both
+    let room = width - 2 * 16 - (wide(close) + 32) - (wide(action) + 32) - 2 * 8
+    guard room > 0, title.split(separator: " ").allSatisfy({ wide(String($0)) <= room }) else { return false }
+    let box = (title as NSString).boundingRect(with: CGSize(width: room, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin,
+                                               attributes: [.font: font], context: nil)
+    return box.height < 2.5 * font.lineHeight
+  }
+}
+#endif

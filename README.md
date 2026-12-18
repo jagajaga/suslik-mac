@@ -203,10 +203,10 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 201 | 5 | 7 | 4 |
+| Mac | 202 | 4 | 7 | 4 |
 | iPhone | 170 | 24 | 7 | 16 |
 
-**Mac: 12 gaps**, each with its issue:
+**Mac: 11 gaps**, each with its issue:
 
 - `asks.outgoing` missing (jagajaga/suslik-mac#69)
 - `peers.ask` missing (jagajaga/suslik-mac#69)
@@ -218,7 +218,6 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `circles.calendars` partial (jagajaga/suslik-mac#69)
 - `circles.edit` partial (jagajaga/suslik-mac#69)
 - `circles.settings` partial (jagajaga/suslik-mac#69)
-- `circles.stop_all` partial (jagajaga/suslik-mac#69)
 - `circles.trips` partial (jagajaga/suslik-mac#69)
 
 **iPhone: 31 gaps**, each with its issue:

@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="${IOS_DERIVED:-$OUT/../ios-derived}"
-SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chats-resort chats-resort-done chats-select-pins chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention reply-blocks reply-code reply-table reply-select reply-picture reply-file chat-select chat-inspector chat-skill chat-meeting chat-text-size favourites favourite-open files files-select files-sort chats-offline share-in meetings map menu inbox inbox-item inbox-approve sources memory notes note skill people person person-voice graphs graphs-circle graphs-zoomed graphs-tie graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-ext connections-ext-shown connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending live-follow secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming asks asks-held asks-partial asks-refusal asks-refused asks-stopped circles circles-circle circles-person circles-invite}"
+SCREENS="${IOS_SCREENS:-login chats chats-end chats-search chats-resort chats-resort-done chats-select-pins chat chat-failed chat-reading chat-picture chat-export chat-reply chat-find chat-forward chat-comment chat-mention reply-blocks reply-code reply-table reply-select reply-picture reply-file chat-select chat-inspector chat-skill chat-meeting chat-text-size favourites favourite-open files files-select files-sort chats-offline share-in meetings map menu inbox inbox-item inbox-approve sources memory notes note skill people person person-voice graphs graphs-circle graphs-zoomed graphs-tie graphs-pulse settings settings-chats settings-passkeys settings-devices settings-connect-device settings-notifications settings-appearance settings-storage settings-diagnostics settings-read-aloud tidy-now tidy-now-empty connections connections-phones connections-module connections-module-care connections-ext connections-ext-shown connections-addons connections-addon connections-addon-failed connections-addon-proposal connections-addon-copy connections-addon-copy-signin google-setup live live-listening live-answers live-short live-saved live-ending live-pending live-follow secrets secrets-payments secrets-key updates backups-copies meeting-transcript meeting-notes voices voices-naming asks asks-held asks-partial asks-refusal asks-refused asks-stopped asks-held-unlabelled asks-needs asks-behind circles circles-needs circles-answer-needs circles-sheet-zone circles-names circles-renamed circles-circle circles-person circles-invite}"
 DEVICES="${IOS_DEVICES:-se:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation max:com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max}"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"] if r else "")')"
 [ -n "$RUNTIME" ] || { echo "ios-shots: no iOS simulator runtime (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
@@ -64,12 +64,14 @@ for d in $DEVICES; do
     for _ in $(seq 1 100); do [ -s "$data/Documents/first-content-ms" ] && break; sleep 0.1; done
     echo "$size cold start $i: $(cat "$data/Documents/first-content-ms" 2>/dev/null || echo '?') ms to first content" | tee -a "$summary"
   done
+  # IOS_TYPE: a text size of `simctl ui content_size` ("extra-extra-extra-large"), put back afterwards.
+  [ -z "${IOS_TYPE:-}" ] || xcrun simctl ui "$udid" content_size "$IOS_TYPE"
   for look in ${IOS_LOOKS:-light dark}; do
     xcrun simctl ui "$udid" appearance "$look" || true
     for s in $SCREENS; do
       xcrun simctl terminate "$udid" "$BUNDLE" >/dev/null 2>&1 || true
       # "<screen>-end": the screen's list scrolled to its end.
-      extra=(); scr="$s"; case "$s" in *-end) scr="${s%-end}"; extra=(-scroll end);; esac
+      extra=(); scr="$s"; case "$s" in *-end) scr="${s%-end}"; extra=(-scroll end);; circles-names) scr=circles; extra=(-circles-names);; asks-needs) scr=asks; extra=(-circles-needs);; asks-behind) scr=asks; extra=(-circles-behind);; asks-warned|asks-unchecked|asks-desk-down) scr=asks; extra=(-circles-"${s#asks-}");; asks-own-*) extra=(-circles-redraws);; circles-desk-down) scr=circles; extra=(-circles-desk-down);; circles-needs) scr=circles; extra=(-circles-needs);; circles-answer-needs) scr=circles-sheet-answerNeeds; extra=(-circles-needs);; circles-new-code-shown) scr=circles-sheet-rotateRecovery; extra=(-circles-recoverable);; esac
       xcrun simctl launch "$udid" "$BUNDLE" -demo -screen "$scr" -appearance "$look" ${extra[@]+"${extra[@]}"} ${IOS_LANG:+-AppleLanguages "($IOS_LANG)" -AppleLocale "${IOS_LANG}_$(tr a-z A-Z <<<"$IOS_LANG")"} >/dev/null
       sleep 4
       # A sheet the screen opens by itself (the guided Google setup) is still sliding up after 4 s on the small iPhone.
@@ -90,7 +92,7 @@ for d in $DEVICES; do
       case "$s" in chats-offline|share-in) sleep 2;; esac
       # Asks and Circles verify the demo's chains and cards first (feature: asks.list, circles.edit); asks-held types and checks an
       # answer the demo's draft-check holds, then shows its confirmation (feature: asks.decide)
-      case "$s" in circles-invite) sleep 6;; asks|circles*) sleep 3;; asks-held) sleep 9;; asks-*) sleep 5;; esac
+      case "$s" in circles-invite) sleep 6;; asks|circles*) sleep 3;; asks-held*) sleep 9;; asks-*) sleep 5;; esac
       # Re-sort Chats with AI asked once the chats are in, then the demo's sort (held for "chats-resort"); a chat pinned
       # before Select mode shows two pinned chats with their handles.
       case "$s" in chats-resort|chats-resort-done) sleep 3;; chats-select-pins) sleep 2;; esac
@@ -125,6 +127,7 @@ for d in $DEVICES; do
       echo "$size $look $s"
     done
   done
+  [ -z "${IOS_TYPE:-}" ] || xcrun simctl ui "$udid" content_size large || true
   xcrun simctl terminate "$udid" "$BUNDLE" >/dev/null 2>&1 || true
   xcrun simctl shutdown "$udid" || true
 done

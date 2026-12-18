@@ -23,11 +23,24 @@ extension CirclesModel {
   /// The precisions of [intent], "Nothing" first; just that for one this app does not know.
   nonisolated public static func precisions(_ intent: String) -> [String] { ["none"] + (ladder[intent] ?? []) }
 
+  /// The precisions to choose from for [intent], with [signed], the one the circle has now, even if this app has no word
+  /// for it: it is shown by its id, and can stay or be taken back.
+  nonisolated public static func choices(_ intent: String, signed: String?) -> [String] {
+    let known = precisions(intent)
+    return known + [signed].compactMap { $0 }.filter { !known.contains($0) }
+  }
+
+  /// The intents a policy's form has a row for: the ones this app has words for, then any other [signed] grants.
+  nonisolated public static func intentRows(_ signed: CirclesLedger.Policy?) -> [String] {
+    intentOrder + (signed?.intents ?? [:]).filter { $0.value != "none" && !intentOrder.contains($0.key) }.keys.sorted()
+  }
+
   /// Every line of [p], built from the very policy that is signed; nil when it holds something this app cannot say.
-  public func policyLines(_ p: CirclesLedger.Policy) -> [PolicyLine]? {
+  /// [signed]: p is the circle's signed policy itself, whose unknown parts are drawn by their ids.
+  public func policyLines(_ p: CirclesLedger.Policy, signed: Bool = false) -> [PolicyLine]? {
     let granted = p.intents.filter { $0.value != "none" }
-    guard granted.allSatisfy({ Self.ladder[$0.key]?.contains($0.value) == true }), Set(p.contours).count == p.contours.count else { return nil }
-    return Self.intentOrder.filter { granted[$0] != nil }.map { PolicyLine(kind: .intent($0), title: local.intent($0), value: local.precision(granted[$0]!)) }
+    guard signed || granted.allSatisfy({ Self.ladder[$0.key]?.contains($0.value) == true }) && Set(p.contours).count == p.contours.count else { return nil }
+    return Self.intentRows(p).filter { granted[$0] != nil }.map { PolicyLine(kind: .intent($0), title: local.intent($0), value: local.precision(granted[$0]!)) }
       + p.contours.map { c in
         PolicyLine(kind: .contour(c), title: ledger.contourName(c) ?? local("card.unverified_name"), value: "", named: ledger.contourName(c) != nil)
       }
@@ -36,22 +49,29 @@ extension CirclesModel {
   }
 
   /// Whether [p] may be saved for a circle whose signed policy is [was] (nil: a new circle): every line can be said, and
-  /// it grants from nothing without a signed name. A circle that already has such a contour takes only changes that widen
-  /// nothing, so those contours go one at a time.
+  /// it grants from nothing without a signed name. A circle that already has such a contour, or something this app has no
+  /// word for, takes only changes that widen nothing: he can always take back, one at a time.
   public func maySave(_ p: CirclesLedger.Policy, was: CirclesLedger.Policy?) -> Bool { policyRefusal(p, was: was) == nil }
 
   /// Why not, as the word to show.
   public func policyRefusal(_ p: CirclesLedger.Policy, was: CirclesLedger.Policy?) -> String? {
+    if let was, Self.widensNothing(p, from: was) { return nil }
     guard policyLines(p) != nil else { return "grant.unshown" }
-    let unnamed = p.contours.contains { ledger.contourName($0) == nil }
-    return unnamed && !(was.map { Self.widensNothing(p, from: $0) } ?? false) ? "grant.unnamed" : nil
+    return p.contours.contains { ledger.contourName($0) == nil } ? "grant.unnamed" : nil
   }
 
   /// Whether [p] lets out no more than [was] does: no new contour, no intent at more detail, quotes not turned on, and
   /// no shorter wait before a trip is told (`trip_lead_days`: a trip starting within them reads as plain busy).
   nonisolated static func widensNothing(_ p: CirclesLedger.Policy, from was: CirclesLedger.Policy) -> Bool {
-    func rank(_ intent: String, _ precision: String?) -> Int { precisions(intent).firstIndex(of: precision ?? "none") ?? .max }
-    return Set(p.contours).isSubset(of: Set(was.contours)) && p.intents.allSatisfy { rank($0.key, $0.value) <= rank($0.key, was.intents[$0.key]) }
+    // of two precisions, one of them unknown here, which lets out more can't be told: only the very same one may stay
+    func noMore(_ intent: String, _ new: String, _ old: String) -> Bool {
+      if new == "none" || new == old { return true }
+      let known = precisions(intent)
+      guard let n = known.firstIndex(of: new), let o = known.firstIndex(of: old) else { return false }
+      return n <= o
+    }
+    return Set(p.contours).isSubset(of: Set(was.contours)) && p.contours.count <= was.contours.count
+      && p.intents.allSatisfy { noMore($0.key, $0.value, was.intents[$0.key] ?? "none") }
       && (was.quotesAuto || !p.quotesAuto) && p.tripLeadDays >= was.tripLeadDays
   }
 
@@ -108,6 +128,12 @@ extension CirclesModel {
       return b["sha256"]?.isNull == true || circles.allSatisfy(circle) && people.allSatisfy(person) ? nil : unnamed
     case "trip.confirm":
       return b["deleted"]?.bool == true || text(b["sha"]) != nil ? nil : unshown
+    case "home.set":
+      // a zone and hours this app can show, or nothing
+      return text(b["sha"]).flatMap { CirclesHome(text: $0) }?.valid == true ? nil : unshown
+    case "lift.stop":
+      // only a stop that holds: a lift of anything else has nothing to show
+      return b["stop"]?.string.map { stopsToLift.contains($0) } == true ? nil : unshown
     case "circle.delete", "asker.pending", "asker.nonce", "asker.revoke", "asker.suspend", "owner.name", "settings.set", "calendar.classify",
          "calendar.seen", "stop.all", "contours.set", "approver.add", "approver.revoke", "recovery.rotate", "recovery.cancel", "hold.lift",
          "asks.undo", "heads.min":

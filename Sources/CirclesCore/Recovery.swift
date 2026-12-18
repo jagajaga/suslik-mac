@@ -94,11 +94,15 @@ public enum Recovery {
   /// A new blob for `contents` under the code: `{v: 1, salt, nonce, ct}`, with a fresh salt.
   public static func makeBlob(code: Data, contents: Contents, salt: Data = Bytes.random(16)) throws -> (blob: Value, derived: Derived) {
     let d = try derive(code: code, salt: salt)
+    return (try makeBlob(d, contents: contents, salt: salt), d)
+  }
+
+  /// The same, under what the code and [salt] gave before.
+  public static func makeBlob(_ d: Derived, contents: Contents, salt: Data) throws -> Value {
     let nonce = Bytes.random(12)
     let box = try AES.GCM.seal(try DCBOR.encode(contents.value), using: d.blobKey, nonce: AES.GCM.Nonce(data: nonce), authenticating: aad)
-    let blob: Value = .object(["v": 1, "salt": .text(Bytes.b64u(salt)), "nonce": .text(Bytes.b64u(nonce)),
-                               "ct": .text(Bytes.b64u(box.ciphertext + box.tag))])
-    return (blob, d)
+    return .object(["v": 1, "salt": .text(Bytes.b64u(salt)), "nonce": .text(Bytes.b64u(nonce)),
+                    "ct": .text(Bytes.b64u(box.ciphertext + box.tag))])
   }
 
   /// Opens a blob with the typed code. A wrong code, or a blob the gateway changed, fails the GCM tag.

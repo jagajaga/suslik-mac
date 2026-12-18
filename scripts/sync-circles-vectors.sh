@@ -5,7 +5,8 @@
 # server's branch. Commit the result with the change that needs it.
 #   scripts/sync-circles-vectors.sh            fetch and write the copies and SOURCE
 #   scripts/sync-circles-vectors.sh --check    only compare with the server's branch (exit 1 when different, 2 unreachable)
-# Source: $SUSLIK_SERVER_DIR (a local jagajaga/suslik checkout's working tree), else `gh api`. Ref: $SUSLIK_VECTORS_REF
+# Source: $SUSLIK_SERVER_DIR (a local jagajaga/suslik checkout's working tree), else `gh api`, else (no gh, as on CI's
+# Mac runners, or SUSLIK_VECTORS_GIT=1) a blobless shallow clone of the public repository. Ref: $SUSLIK_VECTORS_REF
 # (default experimental; several, space-separated, until the circles branches land).
 set -u
 cd "$(dirname "$0")/.."
@@ -24,6 +25,18 @@ for ref in $REF; do
     for n in $(cd "$DIR/frontdesk/vectors" && ls *.json); do cp "$DIR/frontdesk/vectors/$n" "$tmp/$n"; done
     for n in core_words.json plural_vectors.json; do [ -f "$DIR/frontdesk/$n" ] && cp "$DIR/frontdesk/$n" "$tmp/$n"; done
     commit="$commit $(git -C "$DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
+  elif [ -n "${SUSLIK_VECTORS_GIT:-}" ] || ! command -v gh >/dev/null 2>&1; then
+    # jagajaga/suslik is public: no token; only the blobs read below are fetched
+    g="$tmp/.git-$ref"
+    git clone -q --depth 1 --filter=blob:none --no-checkout --branch "$ref" "https://github.com/$REPO.git" "$g" 2>/dev/null || exit 2
+    names=$(git -C "$g" ls-tree --name-only HEAD frontdesk/vectors/ | sed -n 's|^frontdesk/vectors/\(.*\.json\)$|\1|p')
+    [ -n "$names" ] || exit 2
+    for n in $names; do git -C "$g" show "HEAD:frontdesk/vectors/$n" >"$tmp/$n" 2>/dev/null || exit 2; done
+    for n in core_words.json plural_vectors.json; do
+      git -C "$g" show "HEAD:frontdesk/$n" >"$tmp/$n.new" 2>/dev/null && mv "$tmp/$n.new" "$tmp/$n" || rm -f "$tmp/$n.new"
+    done
+    commit="$commit $ref@$(git -C "$g" rev-parse HEAD | cut -c1-12)"
+    rm -rf "$g"
   else
     names=$(gh api "repos/$REPO/contents/frontdesk/vectors?ref=$ref" --jq '.[].name | select(endswith(".json"))' 2>/dev/null) || exit 2
     [ -n "$names" ] || exit 2

@@ -25,6 +25,8 @@ public final class CirclesModel {
   @ObservationIgnored let files: URL?
   /// Whether the server has circles: nil until it answers, false on 404 / 403 / 501 (no Asks section, no settings).
   public private(set) var available: Bool?
+  /// The front desk is not running, in the server's own words; nil while it answers.
+  public private(set) var deskSays: String?
   public internal(set) var state: Value?
   public internal(set) var ledger = CirclesLedger()
   public private(set) var cards: [AskCard] = []
@@ -37,15 +39,34 @@ public final class CirclesModel {
   public internal(set) var notice: Notice?
   /// Every answer's words, the newest over older ones (so `needsServer` is known offline).
   public private(set) var words: [String: String] = [:]
+  /// Memory's contours as last read: what the first save signs (confirmNames).
+  public internal(set) var firstContours: [Contour] = []
+  /// Reads Memory's contours (Store), for the first save when that page was not opened yet.
+  @ObservationIgnored public var readContours: (@MainActor () async -> Void)?
+  /// His name in this account: offered for the name askers see, which counts only once he signed it.
+  @ObservationIgnored public var accountName = ""
   /// Asks this device decided whose decision has not reached the server yet ("Will send when you are online").
   public private(set) var decidedHere: Set<String> = []
-  /// Readers whose signed mark stays behind the heads of his last change: "your change has not reached {component}".
-  public private(set) var notReached: [String] = []
+  /// The readers that aren't where they should be, for the banners (CirclesReaders), and when to look again.
+  public internal(set) var lateReaders: [LateReader] = []
+  public internal(set) var readersDue: Int64?
+  @ObservationIgnored var readerMarks: [String: Value] = [:]
+  /// When the server last took a change from this device.
+  @ObservationIgnored var changeTakenAt: Int64 = 0
   /// Invite links made on this device, by asker id: "Send again" shows the same link while the invite is unused (the
   /// token is never sent anywhere, so only this device can show it again).
   public internal(set) var invites: [String: URL] = [:]
   /// The calendars the digest's verified questions named, and the questions answered here (DigestMemory).
   public internal(set) var digestMemory = DigestMemory()
+  /// The other devices' key-agreement keys, verified once, by their signed hash (AuditKeys.swift).
+  @ObservationIgnored var agreePubs: [String: String] = [:]
+  /// The key-agreement key of the device being added, checked under its own secret: the chain does not name it yet.
+  @ObservationIgnored var adding: [String: String] = [:]
+  /// The approvers chain's length when the wrapped audit keys were last read.
+  @ObservationIgnored var auditKeysAt: Int?
+  /// This device holds no seed for the audit key in force; a wrap made for it did not check.
+  var auditKeyMissing = false
+  var wrapsBad = false
   /// The answers this device signed, by ask, for the cards that wait or were sent (SignedAnswers).
   public internal(set) var signedAnswers: [String: SignedAnswer] = [:]
   var signedAnswersFile: URL? { files?.appendingPathComponent("circles-signed.json") }
@@ -62,6 +83,8 @@ public final class CirclesModel {
   @ObservationIgnored public var direct: (@Sendable (String, Data) async -> DirectAnswer)?
   /// The narrowings on their way by that path, each until it is confirmed, and the hosts this device knows.
   public let narrowings: Narrowings
+  /// His own words on the asks he has not answered yet (OwnTexts).
+  public let texts: OwnTexts
   /// The confirmations still held by this run of the app, by the write they signed: what follows a write taken later
   /// (`heads.min`) goes under its own confirmation, not a new one.
   @ObservationIgnored private var signers: [String: ApproverSigner] = [:]
@@ -73,8 +96,15 @@ public final class CirclesModel {
     self.local = local
     queue = SignedQueue(url: files?.appendingPathComponent("circles-queue.json"))
     narrowings = Narrowings(url: files?.appendingPathComponent("circles-direct.json"))
+    texts = OwnTexts(url: files?.appendingPathComponent("circles-texts.json"), now: Int64(Date().timeIntervalSince1970 * 1000))
     for f in [asksFresh, circlesFresh, askersFresh, settingsFresh] { f.keeps = backend.keepsAnswers }
     if let files { ledger = CirclesLedger.load(from: files.appendingPathComponent("circles-ledger.json"), pinned: device.pinnedFingerprint) }
+    if let files, let d = try? Data(contentsOf: files.appendingPathComponent("circles-words.json")) {
+      words = (try? JSONDecoder().decode([String: String].self, from: d)) ?? [:]
+      // this server had circles when it last answered: they stay in the menu until it says otherwise
+      if !words.isEmpty { available = true }
+    }
+    if let files { agreePubs = Self.loadAgree(from: files.appendingPathComponent(Self.agreeFile)) }
     if let files { digestMemory = DigestMemory.load(from: files.appendingPathComponent("circles-digest.json")) }
     if let f = signedAnswersFile { signedAnswers = Self.loadSigned(f) }
     decidedHere = Set(queue.pending.filter { $0.kind == .decide }.flatMap { Self.asks(of: $0.target) })
@@ -83,6 +113,8 @@ public final class CirclesModel {
       tellDroppedApprover = true
     }
     queue.onOutcome = { [weak self] w, o in self?.took(w, o) }
+    queue.onExpired = { [weak self] over in self?.expired(over) }
+    tellExpired = !queue.expiredAtLoad.isEmpty
   }
 
   public func word(_ k: String) -> String { words[k] ?? Self.pendingWords[k].flatMap { $0[words["lang"] ?? "en"] ?? $0["en"] } ?? "" }
@@ -90,28 +122,50 @@ public final class CirclesModel {
   /// word(_:) reads desk-core's own the moment an answer carries it. CirclesWordsGuardTests fails once the vendored
   /// core_words.json has one, so the placeholder is deleted then.
   nonisolated public static let pendingWords: [String: [String: String]] = [
-    "narrow.waiting": ["en": "Not sent yet. Suslik keeps trying.", "ru": "Ещё не отправлено. Суслик продолжает попытки."],
-    "narrow.server": ["en": "Your server has it", "ru": "Сервер получил"],
-    "narrow.page": ["en": "The asker page has it", "ru": "Страница для спрашивающих получила"],
-    "narrow.no_page": ["en": "This device doesn't know the asker page's address yet, so only your server was asked",
-                       "ru": "Это устройство ещё не знает адрес страницы для спрашивающих, поэтому запрос ушёл только на ваш сервер"],
-    "grant.unnamed": ["en": "Something here has no confirmed name yet, so nothing was signed",
-                      "ru": "У чего-то здесь ещё нет подтверждённого названия, поэтому ничего не подписано"],
-    "grant.unshown": ["en": "This app can't show everything this would sign, so nothing was signed",
-                      "ru": "Приложение не может показать всё, что здесь подписывается, поэтому ничего не подписано"],
-    "quotesAuto": ["en": "Answers with quotes count as ready", "ru": "Ответы с цитатами считаются готовыми"],
-    "name.unsigned": ["en": "This name isn't confirmed yet, so you can turn it off but not on",
-                      "ru": "Это название ещё не подтверждено, поэтому его можно выключить, но не включить"],
-    "leftOut": ["en": "Left out", "ru": "Не войдёт в ответ"],
     "answer.notHere": ["en": "Answered. The text isn't on this {device}.", "ru": "Ответ дан. Текста нет на этом {device}."],
-    "sign.cancelled": ["en": "Not signed. Nothing was sent.", "ru": "Не подписано. Ничего не отправлено."],
-    "body.url": ["en": "Links can't be sent. Take the link out and try again.", "ru": "Ссылки отправлять нельзя. Уберите ссылку и попробуйте снова."],
-    "body.long": ["en": "This is too long to send. Shorten it to 2,000 characters.", "ru": "Текст слишком длинный. Сократите его до 2000 знаков."],
-    "body.char": ["en": "This text has a character that can't be sent: {char}", "ru": "В тексте есть символ, который нельзя отправить: {char}"],
-    "body.proposed": ["en": "Your server writes this text a little differently. Check it, then go on.",
-                      "ru": "Сервер записывает этот текст немного иначе. Проверьте его и продолжайте."],
-    "digest.unverified": ["en": "A question about your calendar or quotes couldn't be verified, so it isn't shown",
-                          "ru": "Вопрос о календаре или цитатах не удалось проверить, поэтому он не показан"],
+    "days.checking": ["en": "The days in this answer are still being checked. You can send it once that's done.",
+                       "ru": "Дни в этом ответе ещё проверяются. Отправить можно будет, когда проверка закончится."],
+    "days.checkedAgain": ["en": "The days in this answer are being checked again. You can send it once that's done.",
+                    "ru": "Дни в этом ответе проверяются ещё раз. Отправить можно будет, когда проверка закончится."],
+    "genesis.codeEnded": ["en": "The code on the server has run out. Start it there again, then scan or type the new one.",
+                          "ru": "Код на сервере устарел. Запустите вход там заново, затем отсканируйте или введите новый код."],
+    "genesis.sameRecovery": ["en": "The recovery code you wrote down stays the same.",
+                             "ru": "Записанный вами код восстановления остаётся прежним."],
+    "genesis.typeWritten": ["en": "Type the recovery code you wrote down.", "ru": "Введите код восстановления, который вы записали."],
+    "genesis.wrongCode": ["en": "This isn't the code you were shown. Check it and type it again.",
+                          "ru": "Это не тот код, который вам показали. Проверьте и введите ещё раз."],
+    "genesis.makeNew": ["en": "Make a new one", "ru": "Создать новый"],
+    "genesis.oldVoid": ["en": "With a new code, the one you wrote down is void.", "ru": "С новым кодом записанный раньше перестанет действовать."],
+    "genesis.updateServer": ["en": "Update your Suslik server first, then set up circles.", "ru": "Сначала обновите сервер Suslik, потом настройте круги."],
+    "genesis.updateApp": ["en": "Update this app first, then set up circles.", "ru": "Сначала обновите приложение, потом настройте круги."],
+    "ready.none": ["en": "No answers can go together right now. Each draft says why: look at them one at a time.",
+                   "ru": "Сейчас отправить ответы вместе нельзя. На каждом черновике написано почему: просмотрите их по одному."],
+    "own.changed": ["en": "This ask changed. Your text is still here: read the new draft, then check your text again.",
+                    "ru": "Вопрос изменился. Ваш текст на месте: прочитайте новый черновик и проверьте текст ещё раз."],
+    "own.noDraft": ["en": "This ask changed and has no draft any more. Your text is still here, now as your whole answer.",
+                    "ru": "Вопрос изменился, черновика больше нет. Ваш текст на месте, теперь это весь ответ."],
+    "own.notSent": ["en": "Your answer wasn't sent. Your text is still here: choose Edit to send it.",
+                    "ru": "Ваш ответ не отправлен. Текст на месте: нажмите «Изменить», чтобы отправить."],
+    "held.unlabelled": ["en": "It touches something in your memory that isn't cleared to leave, or has no label yet",
+                        "ru": "Затрагивает что-то из вашей памяти, что не разрешено отправлять или ещё не помечено"],
+    "held.unreadable": ["en": "The reason can't be read on this device. Write it differently, or answer on a device that can read it.",
+                        "ru": "Причину нельзя прочитать на этом устройстве. Напишите иначе или ответьте с устройства, где её видно."],
+    "device.came": ["en": "Added meanwhile: {device}. It will be able to read what comes next.",
+                    "ru": "Добавлено за это время: {device}. Новое можно будет читать и там."],
+    "write.stuck": ["en": "Your server keeps failing on this change. The ones after it are waiting.",
+                    "ru": "Сервер не может обработать это изменение. Следующие ждут."],
+    "stop.on": ["en": "All answers are stopped", "ru": "Все ответы остановлены"],
+    "stop.detail": ["en": "No answer goes out until you choose “Release again”.", "ru": "Ни один ответ не уйдёт, пока вы не нажмёте «Отвечать снова»."],
+    "reader.waits.since": ["en": "Waiting since {at}.", "ru": "Ждёт с {at}."],
+    "reader.waits": ["en": "Answers that need it stay here until it goes on. Nothing is lost.",
+                     "ru": "Ответы, которым она нужна, остаются здесь, пока она не продолжит. Ничего не пропадёт."],
+    "contour.name.text": ["en": "These names come from Memory. Confirm each one, so that nobody can change a name under a permission you give.",
+                          "ru": "Эти названия взяты из Памяти. Подтвердите каждое, чтобы никто не мог подменить название, под которым вы даёте доступ."],
+    "contour.name.unsigned": ["en": "Not confirmed yet", "ru": "Ещё не подтверждено"],
+    "contour.name.confirm": ["en": "Confirm name", "ru": "Подтвердить название"],
+    "contour.name.confirmAll": ["en": "Confirm all names", "ru": "Подтвердить все названия"],
+    "contour.name.renamed": ["en": "Renamed to “{name}” in Memory. Until you confirm it, circles keeps “{old}”.",
+                             "ru": "В Памяти теперь «{name}». Пока вы не подтвердите, в кругах остаётся «{old}»."],
   ]
   /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
   /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
@@ -146,11 +200,27 @@ public final class CirclesModel {
   public func dismissNotice() { notice = nil }
 
   func learn(_ v: Value?) {
-    for (k, x) in v?["words"]?.object ?? [:] { if let s = x.string { words[k] = s } }
+    let new = (v?["words"]?.object ?? [:]).compactMapValues(\.string).filter { words[$0.key] != $0.value }
+    if !new.isEmpty {
+      words.merge(new) { $1 }
+      // kept, so that an app opened with no connection still says what waits ("Not sent yet")
+      if let files, let d = try? JSONEncoder().encode(words) {
+        try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        try? d.write(to: files.appendingPathComponent("circles-words.json"), options: [.atomic, KeptFile.protection])
+      }
+    }
     // an approver change dropped from the outbox: said in desk-core's words once they are here
     if tellDroppedApprover, !needsServer.isEmpty { notice = Notice(text: needsServer, bad: true); tellDroppedApprover = false }
+    if tellExpired, !words.isEmpty { notice = Notice(text: word("queue.expired"), bad: true); tellExpired = false }
   }
   @ObservationIgnored var tellDroppedApprover = false
+  @ObservationIgnored var tellExpired = false
+
+  /// Decisions that were never sent within their 24 hours: their cards open again, and he is told.
+  private func expired(_ over: [SignedWrite]) {
+    for w in over { settled(w) }
+    notice = Notice(text: word("queue.expired"), bad: true)
+  }
 
   // MARK: the approver state (app-local banner)
 
@@ -175,25 +245,27 @@ public final class CirclesModel {
 
   /// Whether this device may sign [op]: a suspended one only stops everything, revokes an asker or suspends one.
   public func canSign(_ op: String) -> Bool { keyValid && (!suspended || Self.suspendedOps.contains(op)) }
-  nonisolated public static let suspendedOps: Set<String> = ["stop.all", "asker.revoke", "asker.suspend"]
+  nonisolated public static let suspendedOps = Chains.suspendedMay
 
   /// Whether the chains held here were replayed from the genesis this device pinned: without that nothing is signed.
   /// Read from the keychain each time, so a pin that cannot be read counts as none.
   var pinned: Bool { device.pinnedFingerprint.map { $0 == ledger.state?.fingerprint } ?? false }
 
-  private var keyValid: Bool {
+  /// An approver the chains hold and have not revoked, suspended or not.
+  var keyValid: Bool {
     guard pinned, let key = device.keyID, let st = ledger.state else { return false }
-    return st.keyValid(key)
+    return st.keyValid(key, narrowing: true)
   }
 
-  /// This device is suspended: a recovery revocation waits on it (GET /v1/approvers; the state's `approver` hint
-  /// before that answer came).
+  /// This device is suspended: a recovery revocation waits on it (the chains; GET /v1/approvers, or the state's
+  /// `approver` hint before that answer came, when the chains here do not say so yet).
   public var suspended: Bool {
     guard let key = device.keyID else { return false }
     return (approverStanding(key)?.state ?? state?["approver"]?.string) == "suspended"
   }
 
-  /// An approving device's state (GET /v1/approvers: active, provisional, suspended or revoked) and until when: a
+  /// An approving device's state (the verified chains when they hold it back, else GET /v1/approvers: active,
+  /// provisional, suspended or revoked) and until when: a
   /// device added with the recovery code is provisional until provisional_until (72 hours); one a waiting recovery
   /// revocation names is suspended until that revocation's effective_at.
   public struct ApproverStanding: Equatable, Sendable {
@@ -202,6 +274,10 @@ public final class CirclesModel {
   }
 
   public func approverStanding(_ key: String) -> ApproverStanding? {
+    if let st = ledger.state, let a = st.approvers[key], a.revokedAt == nil {
+      if let r = st.revocations.first(where: { $0.target == key && !$0.cancelled }) { return ApproverStanding(state: "suspended", until: r.effectiveMs) }
+      if a.provisionalUntil > now() { return ApproverStanding(state: "provisional", until: a.provisionalUntil) }
+    }
     guard let a = (approversAnswer?["approvers"]?.array ?? []).first(where: { $0["key"]?.string == key }), let s = a["state"]?.string else { return nil }
     switch s {
     case "provisional": return ApproverStanding(state: s, until: a["provisional_until"]?.int)
@@ -216,7 +292,7 @@ public final class CirclesModel {
   /// (then by key, as the genesis adds several at once), the recovery code last.
   public var approverKeys: [String] {
     guard let st = ledger.state else { return [] }
-    return Self.approverOrder(st.approvers.values.filter { st.keyValid($0.key) }.map { ($0.key, $0.kind, $0.added) }, mine: device.keyID)
+    return Self.approverOrder(st.approvers.values.filter { st.keyValid($0.key, narrowing: true) }.map { ($0.key, $0.kind, $0.added) }, mine: device.keyID)
   }
 
   nonisolated static func approverOrder(_ approvers: [(key: String, kind: String, added: Int)], mine: String?) -> [String] {
@@ -245,9 +321,13 @@ public final class CirclesModel {
   public func approverLine(_ key: String) -> String? {
     guard let s = approverStanding(key), ["provisional", "suspended"].contains(s.state), let until = s.until else { return nil }
     // a day and a time in the words' own language (never the app's "Today"), as the sentence around it is
-    let d = Date(timeIntervalSince1970: Double(until) / 1000)
-    let at = "\(When.monthDay(d, now: Date(timeIntervalSince1970: Double(now()) / 1000), locale: wordsLocale)), \(When.time(d, locale: wordsLocale))"
-    return word("line.approver.\(s.state)").replacingOccurrences(of: "{date}", with: at)
+    return word("line.approver.\(s.state)").replacingOccurrences(of: "{date}", with: moment(until))
+  }
+
+  /// A day and a time ([ms]) as a sentence of the words' language has them.
+  func moment(_ ms: Int64) -> String {
+    let d = Date(timeIntervalSince1970: Double(ms) / 1000)
+    return "\(When.monthDay(d, now: Date(timeIntervalSince1970: Double(now()) / 1000), locale: wordsLocale)), \(When.time(d, locale: wordsLocale))"
   }
 
   public var headsBehind: Bool { ledger.alarm != .ok }
@@ -262,6 +342,11 @@ public final class CirclesModel {
       available = true
       narrowings.learn(v["asker_host"]?.string)
       learn(v)
+      // the terminal confirmed this device's set-up while the app was closed
+      if v["genesis"]?.string == "done", let fp = v["fingerprint"]?.string, let d = device.setUpDraft(now: now()), endSetUp(fp, d) {
+        await loadLogs()
+      }
+      keepMarks((v["readers"]?.array ?? []).compactMap { $0["mark"] })
     } catch let g as GatewayError where [403, 404, 501].contains(g.status) {
       available = false
     } catch {}
@@ -276,8 +361,10 @@ public final class CirclesModel {
     learnSlots(seen)
     // with no pin the kept chains stay as they are on disk: nothing was checked
     if pin != nil, let files { ledger.save(to: files.appendingPathComponent("circles-ledger.json")) }
+    checkTexts()
     learn(v)
-    marks(v["marks"])
+    keepMarks(v["marks"]?.array ?? [])
+    await readAuditKeys()
   }
 
   /// The Asks place: the cards and, beside them, the state its banners read. Neither waits for the other, so a server
@@ -300,10 +387,12 @@ public final class CirclesModel {
   }
 
   private func fetchAsks() async {
-    await asksFresh.load({ [backend] in
-      let a = try Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks", query: [URLQueryItem(name: "state", value: "open")], body: nil))
-      let d = try? Value.parse(json: try await backend.sectionsData("GET", "api/v1/asks/digest", query: [], body: nil))
-      return (a, d)
+    var askedAt = ContinuousClock.now
+    await asksFresh.load({ [weak self] in
+      guard let self else { throw CancellationError() }
+      askedAt = .now
+      let a = try await self.get("api/v1/asks", ["state": "open"])
+      return (a, try? await self.get("api/v1/asks/digest"))
     }) { [weak self] (a: Value, d: Value?) in
       guard let self else { return }
       self.asksAnswer = a
@@ -311,6 +400,8 @@ public final class CirclesModel {
       self.learn(a)
       self.learn(d)
       self.recheck()
+      // a list asked for before his answer was taken can't say what became of it
+      if self.answerTaken.map({ askedAt > $0 }) ?? true { self.followTexts() }
     }
   }
 
@@ -319,6 +410,17 @@ public final class CirclesModel {
     let ctx = AskCard.Context(ledger: ledger, credPubs: credPubs, host: askerHost, today: today(), now: now())
     cards = (asksAnswer?["cards"]?.array ?? []).map { AskCard(item: $0, context: ctx) }
     rememberCalendars()
+  }
+
+  /// When the next of the open cards stops being ready by itself (its flag statement ends); nil when none will.
+  public var nextExpiry: Int64? { openCards.compactMap(\.flagUntil).filter { $0 > now() }.min() }
+
+  /// The Asks place, while it is on screen: a card left open past [nextExpiry] is checked again then, so "ready" and the
+  /// count on "Send N ready" never outlive what they stand on.
+  public func recheckAtExpiry() async {
+    guard let at = nextExpiry else { return }
+    try? await Task.sleep(for: .milliseconds(max(0, at - now()) + 50))
+    if !Task.isCancelled { recheck() }
   }
 
   public var askerHost: String? { state?["asker_host"]?.string ?? askersAnswer?["host"]?.string }
@@ -340,10 +442,19 @@ public final class CirclesModel {
       g.addTask { await self.loadLogs() }
       g.addTask { await self.fetchCircles() }
     }
+    if canApprove, contoursToSign { await readContours?() }
+  }
+
+  /// A place's read, as Freshness runs it again (it must not hold the model).
+  private func reads(_ path: String) -> () async throws -> Value {
+    { [weak self] in
+      guard let self else { throw CancellationError() }
+      return try await self.get(path)
+    }
   }
 
   private func fetchCircles() async {
-    await circlesFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/trust-circles", query: [], body: nil)) }) {
+    await circlesFresh.load(reads("api/v1/trust-circles")) {
       [weak self] v in
       self?.circlesAnswer = v
       self?.learn(v)
@@ -351,7 +462,7 @@ public final class CirclesModel {
   }
 
   public func loadAskers() async {
-    await askersFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/askers", query: [], body: nil)) }) {
+    await askersFresh.load(reads("api/v1/askers")) {
       [weak self] v in
       self?.askersAnswer = v
       self?.narrowings.learn(v["host"]?.string)
@@ -361,7 +472,7 @@ public final class CirclesModel {
   }
 
   public func loadSettings() async {
-    await settingsFresh.load({ [backend] in try Value.parse(json: try await backend.sectionsData("GET", "api/v1/circles-settings", query: [], body: nil)) }) {
+    await settingsFresh.load(reads("api/v1/circles-settings")) {
       [weak self] v in
       self?.settingsAnswer = v
       self?.learn(v)
@@ -373,14 +484,36 @@ public final class CirclesModel {
   }
 
   func get(_ path: String, _ q: [String: String] = [:]) async throws -> Value {
-    try Value.parse(json: try await backend.sectionsData("GET", path, query: q.map { URLQueryItem(name: $0.key, value: $0.value) }, body: nil))
+    do {
+      let d = try await backend.sectionsData("GET", path, query: q.map { URLQueryItem(name: $0.key, value: $0.value) }, body: nil)
+      heard(CacheRead.log?.failure)
+      return try Value.parse(json: d)
+    } catch {
+      heard(error)
+      throw error
+    }
+  }
+
+  /// What the last read said of the front desk: nothing, or that it is not running, in the server's words. A desk that is
+  /// down is one that is there: circles stays where it was, above it why nothing new comes.
+  private func heard(_ e: Error?) {
+    guard CacheRead.mode != .cacheOnly else { return }
+    let down = (e as? GatewayError).flatMap { $0.deskDown ? PlainText.flow($0.message) : nil }
+    if deskSays != down { deskSays = down }
+    if down != nil, available == nil { available = true }
   }
 
   // MARK: names (verified, or "Unverified")
 
   public func personName(_ id: String) -> String { ledger.personName(id) ?? local("card.unverified_name") }
   /// The line under a waiting card: why it is ready or not, in the app-local words for its ready code (§15.2).
-  public func readyLine(_ c: AskCard) -> String { local.ready(c.readyCode, person: personName(c.person)) }
+  public func readyLine(_ c: AskCard) -> String {
+    switch c.readyCode {
+    case "checking": word("days.checking")
+    case "stale": word("days.checkedAgain")   // the check ran out; the next is on its way
+    default: local.ready(c.readyCode, person: personName(c.person))
+    }
+  }
   public func circleName(_ id: String?) -> String? { id.map { ledger.circleName($0) ?? local("card.unverified_name") } }
 
   // MARK: what the screens draw
@@ -460,9 +593,18 @@ public final class CirclesModel {
     return parts.joined(separator: " · ")
   }
 
+  /// The card of [c]'s ask as it is now: the server may have drafted it again since [c] was drawn.
+  public func current(_ c: AskCard) -> AskCard { cards.first { $0.ask == c.ask } ?? c }
+
   /// Cards still open, with the ones decided here (and not yet acknowledged) taken out of the list.
   public var openCards: [AskCard] { cards.filter { $0.state == "open" || $0.state == "changed" } }
   public var readyCards: [AskCard] { openCards.filter { $0.ready && !decidedHere.contains($0.ask) && !$0.hasAnswer } }
+  /// Answers are drafted, but every one of them has the day signer's warning or waits for its check, so "Send N ready" has
+  /// nothing to send and isn't there: the digest says why (one calendar that can't be read warns on every card at once).
+  public var nothingGoesTogether: Bool {
+    let drafted = waitingCards.filter { $0.verified && $0.hasAllDrafts }
+    return !drafted.isEmpty && drafted.allSatisfy { ["blocking", "checking", "stale"].contains($0.readyCode) } && drafted.contains(where: \.blocking)
+  }
   /// The cards still waiting for him, ready or not: the Asks badge everywhere (the list shows one card each).
   public var waitingCards: [AskCard] { openCards.filter { !decidedHere.contains($0.ask) && !$0.hasAnswer } }
 
@@ -501,11 +643,15 @@ public final class CirclesModel {
   /// (the notice says which).
   @discardableResult
   func signedWrite(op: String, leaves: [Value], method: String = "POST", path: String, extra: [String: Value] = [:], kind: SignedWrite.Kind = .change,
-                   target: String, reason: String, queueOffline: Bool = true, narrowing: Bool = false) async -> Value? {
+                   target: String, reason: String, queueOffline: Bool = true, narrowing: Bool = false, remake: Remake? = nil) async -> Value? {
     if case .done(let v) = await signed(op: op, leaves: leaves, method: method, path: path, extra: extra, kind: kind, target: target, reason: reason,
-                                        queueOffline: queueOffline, narrowing: narrowing) { return v }
+                                        queueOffline: queueOffline, narrowing: narrowing, remake: remake) { return v }
     return nil
   }
+
+  /// Makes a change's leaves, and what goes beside them, again from what the chains hold now. `confirm`: what he has to
+  /// confirm first, when it is more than he did already.
+  typealias Remake = @MainActor () -> (leaves: [Value], extra: [String: Value], confirm: String?)?
 
   /// What became of one signed write. Only `done` and `queued` mean a signature exists and is on its way: anything
   /// shown as sent or answered waits for one of them (spec §8.2).
@@ -514,8 +660,10 @@ public final class CirclesModel {
   }
 
   func signed(op: String, leaves: [Value], method: String = "POST", path: String, extra: [String: Value] = [:], kind: SignedWrite.Kind = .change,
-              target: String, reason: String, queueOffline: Bool = true, narrowing: Bool = false) async -> Written {
+              target: String, reason: String, queueOffline: Bool = true, narrowing: Bool = false, remake: Remake? = nil) async -> Written {
     guard canSign(op) else { notice = Notice(text: local(suspended ? "banner.suspended" : "banner.not_approver"), bad: true); return .refused }
+    // while a stop holds the senders refuse every answer, and the card would come back as if the ask had changed
+    if kind == .decide, stopped { notice = Notice(text: word("stop.detail"), bad: true); return .refused }
     // an approver change is signed as it is sent, never kept signed in the outbox: offline it is refused here
     let queueOffline = queueOffline && !Self.sentAtOnce(op: op, leaves: leaves)
     let signed: Envelope.Signed, signer: ApproverSigner
@@ -541,20 +689,36 @@ public final class CirclesModel {
       mine.insert(w.id)
       defer { mine.remove(w.id) }
       await queue.flush(backend)
-      if queue.pending.contains(where: { $0.id == w.id }) {
+      // refused at the old heads, it is signed again and sent once: what becomes of that one is the answer
+      if let again = resending.removeValue(forKey: w.id) { await again.value }
+      let last = sentAgain.removeValue(forKey: w.id) ?? w.id
+      defer {
+        mine.remove(last)
+        if !queue.pending.contains(where: { $0.id == last }) { signers[last] = nil }
+      }
+      if queue.pending.contains(where: { $0.id == last }) {
         notice = Notice(text: word("willSendOnline").isEmpty ? needsServer : word("willSendOnline"), bad: false)
         return .queued
       }
-      guard let done = lastDone[w.id] else { return .refused }
-      lastDone[w.id] = nil
+      guard let done = lastDone.removeValue(forKey: last) else { return .refused }
       await afterChange(done, signer: signer, leaves: leaves)
       return .done(done)
     }
     // sent at once: a `clock` or `heads` refusal is signed again once, from the server's time or at the chains'
-    // verified heads, and sent again; a second refusal shows the server's words (suslik #140, client rules)
-    var o = await SignedQueue.send(w, backend), sentID = w.id
-    if let again = await signedAgain(o, op: op, leaves: leaves, signer: signer, body: body) {
-      let w2 = SignedWrite(kind: w.kind, method: method, path: path, body: again, target: target)
+    // verified heads, and sent again; a second refusal shows the server's words (suslik #140, client rules). An approvers
+    // change is made again too ([remake]) after `heads` or `bad_wraps`: the devices it is wrapped for may be others now.
+    var o = await SignedQueue.send(w, backend), sentID = w.id, sent = leaves
+    let again: (leaves: [Value], body: Value)?
+    do { again = try await madeAgain(o, op: op, signer: signer, remake: remake, leaves: leaves, body: body) }
+    catch {
+      // the server refused the first one, and he did not confirm the second
+      narrowings.gateway(w.id, .refused)
+      notice = Notice(text: word("sign.cancelled"), bad: false)
+      return .cancelled
+    }
+    if let again {
+      sent = again.leaves
+      let w2 = SignedWrite(kind: w.kind, method: method, path: path, body: again.body, target: target)
       resigned(w.id, as: w2)
       sentID = w2.id
       o = await SignedQueue.send(w2, backend)
@@ -564,14 +728,15 @@ public final class CirclesModel {
       let v = (try? Value.parse(json: d)) ?? .null
       narrowings.gateway(sentID, .confirmed)
       learn(v)
-      await afterChange(v, signer: signer, leaves: leaves)
+      await afterChange(v, signer: signer, leaves: sent)
       return .done(v)
     case .later:
       notice = Notice(text: needsServer, bad: true)
     case .again(let t, _), .refused(let t, _), .clock(let t, _), .heads(let t, _):
       notice = Notice(text: t, bad: true)
     }
-    narrowings.gateway(sentID, .refused)
+    // not reached is not refused: only the server's own answer says so on the narrowing's row
+    if case .later = o {} else { narrowings.gateway(sentID, .refused) }
     if kind == .decide { decidedHere.subtract(Self.asks(of: target)) }
     return .refused
   }
@@ -580,6 +745,7 @@ public final class CirclesModel {
   private func resigned(_ old: String, as w: SignedWrite) {
     guard let v = try? Value.parse(json: w.body), let signed = try? Envelope.Signed(wire: v) else { return }
     narrowings.resigned(old, as: w.id, wire: signed.wire.jsonData)
+    queue.resigned(old, as: w.id)
     sendDirect()
   }
 
@@ -600,22 +766,83 @@ public final class CirclesModel {
 
   // MARK: what became of a narrowing
 
-  /// A narrowing's row: what it was, and which path has it, or "Not sent yet".
+  /// A narrowing's row: what it was, and which path has it, or "Not sent yet". One the asker page took and the server
+  /// refused says both, and is not `confirmed`.
   public struct NarrowLine: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
     public let detail: String
     public let confirmed: Bool
+    public var refused = false
+    /// He took it back himself: nothing to discard.
+    public var takenBack = false
+    /// A Stop all.
+    public var stop = false
+    /// A Stop all that both paths have: the card that lifts it says enough (StoppedCard).
+    public var stopLanded = false
+    /// The other Stop alls the row stands for: two taps are one stop to him, and one tap lifts them.
+    public var also: [String] = []
   }
 
   public var narrowLines: [NarrowLine] {
-    narrowings.items.filter { $0.op != "heads.min" }.map { n in
-      var says = [n.gateway == .confirmed ? word("narrow.server") : nil, n.direct ? word("narrow.page") : nil].compactMap { $0 }
-      if says.isEmpty { says = [word("narrow.waiting")] }
-      if !n.direct, narrowings.hosts.isEmpty { says.append(word("narrow.no_page")) }
-      return NarrowLine(id: n.id, title: narrowTitle(n), detail: says.joined(separator: "\n"), confirmed: n.confirmed)
+    narrowings.items.filter { $0.op != "heads.min" }.map(narrowLine).reduce(into: []) { rows, l in
+      guard let i = rows.firstIndex(where: { $0.stop && l.stop && $0.refused == l.refused }) else { rows.append(l); return }
+      // the newest says how far it is
+      var one = l
+      one.also = rows[i].also + [rows[i].id]
+      one.stopLanded = l.stopLanded || rows[i].stopLanded
+      rows[i] = one
     }
   }
+
+  private func narrowLine(_ n: Narrowing) -> NarrowLine {
+    let stop = n.op == "stop.all"
+    // once a path has it the row says how things stand, no more what he pressed
+    let title = stop && (n.direct || n.gateway == .confirmed) ? word("stop.on") : narrowTitle(n)
+    if n.serverRefused { return NarrowLine(id: n.id, title: title, detail: word("narrow.server_refused"), confirmed: false, refused: true, stop: stop) }
+    var says = [n.gateway == .confirmed ? word("narrow.server") : nil, n.direct ? word("narrow.page") : nil].compactMap { $0 }
+    if says.isEmpty { says = [word("narrow.waiting")] }
+    if !n.direct, narrowings.hosts.isEmpty { says.append(word("narrow.no_page")) }
+    return NarrowLine(id: n.id, title: title, detail: says.joined(separator: "\n"), confirmed: n.confirmed, stop: stop,
+                      stopLanded: stop && n.direct && n.gateway == .confirmed)
+  }
+
+  /// "Done" on a row: it goes, with every stop it stands for.
+  public func dismiss(_ l: NarrowLine) {
+    for id in l.also + [l.id] { narrowings.dismiss(id) }
+  }
+
+  /// A signed write the server has not taken yet, after at least one try: what it changes, and that it waits, or that the
+  /// server itself failed on it three times and the others wait for it. The narrowings have their own rows.
+  public var waitingLines: [NarrowLine] {
+    queue.pending.filter { $0.kind != .narrow && $0.tries > 0 }.map { w in
+      NarrowLine(id: w.id, title: waitingTitle(w), detail: word((w.failed ?? 0) < 3 ? "narrow.waiting" : "write.stuck"), confirmed: false)
+    } + queue.takenBack.map { w in
+      NarrowLine(id: w.id, title: waitingTitle(w), detail: word("queue.taken_back"), confirmed: false, takenBack: true)
+    }
+  }
+
+  private func waitingTitle(_ w: SignedWrite) -> String {
+    if w.kind == .decide {
+      let who = Self.asks(of: w.target).compactMap { a in cards.first { $0.ask == a }.map { personName($0.person) } }
+      return who.isEmpty ? word("title.asks") : who.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")
+    }
+    let b = Self.leaves(w).first?["body"]
+    if let c = b?["circle"]?.string { return circleName(c) ?? "" }
+    if let p = b?["person"]?.string ?? b?["asker"]?.string.flatMap({ ledger.person(ofAsker: $0) }) { return personName(p) }
+    if let c = b?["contour"]?.string { return ledger.contourName(c) ?? local("card.unverified_name") }
+    return circlesTitle ?? word("title.circles")
+  }
+
+  /// "Discard" on a write that waits: it is not sent by either path any more, and the next one goes.
+  public func discard(_ id: String) {
+    let w = queue.pending.first { $0.id == id }
+    queue.discard(id)
+    if let w { settled(w) }
+    narrowings.dismiss(id)
+    if !queue.isEmpty, !queue.flushes { Task { await queue.flush(backend) } }
+  }
+  public func discard(_ l: NarrowLine) { (l.also + [l.id]).forEach { discard($0) } }
 
   private func narrowTitle(_ n: Narrowing) -> String {
     func about(_ k: String, _ who: String) -> String { "\(word(k)): \(who)" }
@@ -630,19 +857,45 @@ public final class CirclesModel {
     }
   }
 
+  /// The asks whose answer the server did not take, in its answer to a decision ([v]): a card that changed or ended
+  /// meanwhile comes back so, beside the ones that go.
+  nonisolated static func notTaken(_ v: Value) -> Set<String> {
+    Set((v["results"]?.array ?? []).filter { $0["state"]?.string != "queued" }.compactMap { $0["ask"]?.string })
+  }
+
+  /// Whether the answer to [ask] is on its way after [w].
+  static func went(_ w: Written, _ ask: String) -> Bool {
+    if case .done(let v) = w { return !notTaken(v).contains(ask) }
+    return w.kept
+  }
+
   /// The asks a decision's target names: one, or a batch's joined by commas.
   nonisolated static func asks(of target: String) -> [String] { target.split(separator: ",").map(String.init) }
 
   /// The body to send once more after [o], signed again under [signer]: from the server's time after `clock`, at the
   /// chains' heads read again and verified here after `heads`, only when the refusal names those very heads (one that
   /// names none is no reason to sign again). nil: nothing to retry.
-  func signedAgain(_ o: SignedOutcome, op: String, leaves: [Value], signer: ApproverSigner, body old: [String: Value]) async -> Value? {
+  func signedAgain(_ o: SignedOutcome, op: String, leaves given: [Value], signer: ApproverSigner, body old: [String: Value]) async -> Value? {
     let offset: Int64
+    var leaves = given
     switch o {
-    case .clock(_, let serverTime): offset = serverTime - now()
+    case .clock(_, let serverTime):
+      offset = serverTime - now()
+      // a server that names a time far from this device's gets no signature dated there, which it could keep until then
+      guard abs(offset) <= Self.maxClockOffset else { return nil }
     case .heads(_, let heads):
       await loadLogs()
       guard !heads.isEmpty, heads == ledger.heads else { return nil }
+      offset = 0
+    case .again(_, code: "stale") where Self.restates(leaves):
+      // what it switches off was changed meanwhile (an "on" of his whose answer was lost): off all the same, at the
+      // version the verified log has. The log holding nothing newer, another signature would be refused the same way.
+      await loadLogs()
+      guard leaves.contains(where: { l in l["base_version"]?.int != Int64(ledger.version(l["chain"]?.string ?? "", l["obj"]?.string ?? "")) }) else { return nil }
+      leaves = leaves.map { l in
+        guard let chain = l["chain"]?.string, let obj = l["obj"]?.string else { return l }
+        return l.setting("base_version", .int(Int64(ledger.version(chain, obj))))
+      }
       offset = 0
     default: return nil
     }
@@ -650,6 +903,41 @@ public final class CirclesModel {
     var body = signed.wire.object ?? [:]
     for (k, v) in old where body[k] == nil { body[k] = v }
     return .object(body)
+  }
+
+  /// Whether [leaves] mean the same whatever stands there now: Stop all, people's access taken away, an automatic
+  /// answer switched off. Signed again over a newer state they can only close; a policy could open what it closed.
+  nonisolated static func restates(_ leaves: [Value]) -> Bool {
+    !leaves.isEmpty && leaves.allSatisfy { l in
+      guard l["t"]?.string == "change" else { return false }
+      switch l["op"]?.string {
+      case "stop.all", "asker.revoke": return true
+      case "auto_switch.set": return l["body"]?["on"]?.bool == false
+      case "asker.suspend": return l["body"]?["on"]?.bool == true
+      default: return false
+      }
+    }
+  }
+
+  nonisolated static let maxClockOffset: Int64 = 3_600_000
+
+  /// What to send after the refusal [o], and the leaves it signs: the same ones signed again, or [remake]'s, under a new
+  /// confirmation when they say more than he confirmed; throws when he cancels that one.
+  private func madeAgain(_ o: SignedOutcome, op: String, signer: ApproverSigner, remake: Remake?, leaves: [Value], body: [String: Value]) async throws
+    -> (leaves: [Value], body: Value)? {
+    guard let remake, o.staleWraps else {
+      guard let again = await signedAgain(o, op: op, leaves: leaves, signer: signer, body: body) else { return nil }
+      return (leaves: leaves, body: again)
+    }
+    await loadLogs()
+    // only the heads this device verified itself are ever signed against
+    if case .heads(_, let heads) = o, heads.isEmpty || heads != ledger.heads { return nil }
+    await readAuditKeys(again: true)
+    guard let m = remake() else { return nil }
+    do {
+      let (signed, _) = try await sign(op: op, leaves: m.leaves, reason: m.confirm ?? "", signer: m.confirm == nil ? signer : nil, content: m.extra["content"])
+      return (leaves: m.leaves, body: .object((signed.wire.object ?? [:]).merging(m.extra) { a, _ in a }))
+    } catch ApproverDevice.Failure.cancelled { throw ApproverDevice.Failure.cancelled } catch { return nil }
   }
 
   /// Approver changes (approver.*, recovery.*, component.*, or any leaf on the approvers chain) go out at once or
@@ -663,6 +951,13 @@ public final class CirclesModel {
   @ObservationIgnored private var lastDone: [String: Value] = [:]
   /// The writes `signed` is waiting for now: it does what follows them itself.
   @ObservationIgnored private var mine: Set<String> = []
+  /// When the server last took an answer of his.
+  @ObservationIgnored private var answerTaken: ContinuousClock.Instant?
+  /// The set-up under way, never kept (GenesisFlow).
+  @ObservationIgnored var setUp: SetUp?
+  /// The ones of those being signed again after a refusal, and the write each was sent again as.
+  @ObservationIgnored private var resending: [String: Task<Void, Never>] = [:]
+  @ObservationIgnored private var sentAgain: [String: String] = [:]
 
   func took(_ w: SignedWrite, _ o: SignedOutcome) {
     switch o {
@@ -670,9 +965,14 @@ public final class CirclesModel {
       let v = (try? Value.parse(json: d)) ?? .null
       learn(v)
       narrowings.gateway(w.id, .confirmed)
+      queue.answered(w.id)
       if w.kind == .decide {
-        signedTaken(Self.asks(of: w.target), v["results"]?.array ?? [])
-        decidedHere.subtract(Self.asks(of: w.target))
+        let asks = Self.asks(of: w.target), back = Self.notTaken(v)
+        decidedHere.subtract(asks)
+        answerTaken = .now
+        for a in asks where !back.contains(a) { texts.mark(a, .onItsWay, asksAt: asksAnswer?["updated"]?.int) }
+        keepText(of: w, back)
+        signedTaken(asks, v["results"]?.array ?? [])
       }
       for r in v["results"]?.array ?? [] where r["state"]?.string != "queued" {
         if let line = ServerLine.filled(r) { notice = Notice(text: line, bad: r["state"]?.string == "refused") }
@@ -688,12 +988,25 @@ public final class CirclesModel {
       settled(w)
     // from the outbox, signed when it was made: at heads a restore has moved past, it is signed again at the chains'
     // heads and sent once (a decision queued before a restore); never again from the server's time (`clock`)
-    case .heads(let t, _):
-      let signer = signers[w.id]
-      Task { await resend(w, o, words: t, signer: signer) }
+    case .heads(let t, _): signAgain(w, o, words: t)
+    case .again(let t, code: "stale") where Self.restates(Self.leaves(w)): signAgain(w, o, words: t)
     case .again(let t, _), .refused(let t, _), .clock(let t, _):
       settled(w)
       notice = Notice(text: t, bad: true)
+    }
+  }
+
+  private func signAgain(_ w: SignedWrite, _ o: SignedOutcome, words: String) {
+    let signer = signers[w.id], task = Task { await resend(w, o, words: words, signer: signer) }
+    if mine.contains(w.id) { resending[w.id] = task }
+  }
+
+  /// What the system's sheet says [w] is signed again for: sending the answer, or the row the narrowing has.
+  private func reason(for w: SignedWrite) -> String {
+    switch w.kind {
+    case .decide: word("send")
+    case .narrow: narrowings.items.first { $0.id == w.id }.map(narrowTitle) ?? word("save")
+    case .change: word("save")
     }
   }
 
@@ -703,7 +1016,9 @@ public final class CirclesModel {
       decidedHere.subtract(Self.asks(of: w.target))
       forgetSigned(Self.asks(of: w.target))
     }
+    keepText(of: w, Set(Self.asks(of: w.target)))
     narrowings.gateway(w.id, .refused)
+    queue.answered(w.id)
     signers[w.id] = nil
   }
 
@@ -716,16 +1031,39 @@ public final class CirclesModel {
   func resend(_ w: SignedWrite, _ o: SignedOutcome, words: String, signer held: ApproverSigner? = nil) async {
     let v = (try? Value.parse(json: w.body)) ?? .null
     let op = v["env"]?["op"]?.string ?? "", leaves = Self.leaves(w)
-    guard let signer = try? held ?? device.signer(reason: word("save")),
+    if case .again = o {
+      // refused as stale because it is there already, its first answer lost: done, nothing to sign
+      await loadLogs()
+      if recorded(leaves) { took(w, .done(Data("{}".utf8))); return }
+    }
+    // only leaves this very device signed are signed again: the outbox's file proves nothing itself
+    guard signedHere(w), let signer = try? held ?? device.signer(reason: reason(for: w)),
       let body = await signedAgain(o, op: op, leaves: leaves, signer: signer, body: v.object ?? [:])
     else { took(w, .refused(words, code: "heads")); return }
     let w2 = SignedWrite(kind: w.kind, method: w.method, path: w.path, body: body, target: w.target)
     if w.kind == .narrow { resigned(w.id, as: w2) }
     signers[w.id] = nil
     signers[w2.id] = signer
+    if mine.contains(w.id) {
+      mine.insert(w2.id)
+      sentAgain[w.id] = w2.id
+    }
     let outcome = await SignedQueue.send(w2, backend)
     if outcome == .later { queue.add(w2) }
-    if case .heads(let t, _) = outcome { took(w2, .refused(t, code: "heads")) } else { took(w2, outcome) }
+    // signed again once only
+    switch outcome {
+    case .heads(let t, _): took(w2, .refused(t, code: "heads"))
+    case .again(let t, let code): took(w2, .refused(t, code: code))
+    default: took(w2, outcome)
+    }
+  }
+
+  /// Whether every leaf of [w] is under this device's own signature.
+  func signedHere(_ w: SignedWrite) -> Bool {
+    guard let pub = device.pub, let v = try? Value.parse(json: w.body), let s = try? Envelope.Signed(wire: v), !s.leaves.isEmpty else { return false }
+    return s.env["key"]?.string == device.keyID && s.leaves.allSatisfy {
+      Envelope.verifyLeaf(env: s.env, leaf: $0.leaf, index: $0.index, path: $0.path, sig: s.sig, pub: pub)
+    }
   }
 
   /// After a change the server took: the logs read again, the readers' marks compared, and `heads.min` posted on the
@@ -733,8 +1071,9 @@ public final class CirclesModel {
   /// ([leaves]): a gateway that says "done" and leaves it out gets no signature over its older heads. With no
   /// confirmation left (the app was closed in between) nothing is asked of him: the next change raises it.
   func afterChange(_ v: Value, signer: ApproverSigner?, leaves: [Value]) async {
+    changeTakenAt = now()
     await loadLogs()
-    marks(v["applied"]?["marks"])
+    keepMarks(v["applied"]?["marks"]?.array ?? [])
     guard let signer, direct != nil, let st = ledger.state, recorded(leaves) else { return }
     let body: Value = ["heads": .object(ledger.heads.mapValues { .text($0) }),
                        "seqs": .object(Dictionary(uniqueKeysWithValues: Envelope.chains.map { ($0, Value.int(Int64(st.seq($0)))) }))]
@@ -752,19 +1091,6 @@ public final class CirclesModel {
       guard let chain = l["chain"]?.string, let h = try? Envelope.leafHash(l) else { return false }
       return ledger.records(chain).contains { (try? Envelope.leafHash($0.leaf)) == h }
     }
-  }
-
-  /// Readers whose signed mark is behind the heads this device holds now.
-  func marks(_ list: Value?) {
-    guard let st = ledger.state, let marks = list?.array else { return }
-    var behind: [String] = []
-    for m in marks {
-      guard let by = m["by"]?.string, let o = ComponentSig.verify(signed: m, kind: "mark", components: ledger.pinnedComponents.filter { $0.key == by })
-      else { continue }
-      let seqs = o["seqs"]?.object ?? [:]
-      if Envelope.chains.contains(where: { Int(seqs[$0]?.int ?? 0) < st.seq($0) }) { behind.append(by) }
-    }
-    notReached = behind
   }
 
   // MARK: deciding asks (spec §8.3)
@@ -786,7 +1112,19 @@ public final class CirclesModel {
   /// → whether they were signed and are on their way: cancelled or refused, every card stays open and the notice says so.
   @discardableResult
   public func sendReady(_ chosen: [AskCard]) async -> Bool {
-    let candidates = chosen.filter { $0.ready && !$0.blocking }
+    // as they are now, not as the sheet drew them: one that is no longer ready, or says something else, is not signed, nor
+    // are the others, whose number he read on the button. Signed again by the desk with the same answer, it goes as it is now
+    recheck()
+    var now: [AskCard] = []
+    for c in chosen where c.ready {
+      let d = cards.first { $0.ask == c.ask }
+      guard let d, d.ready, d.saysTheSame(as: c) else {
+        notice = Notice(text: word(d?.readyCode == "stale" || d?.readyCode == "checking" ? "days.checkedAgain" : "result.changed"), bad: true)
+        return false
+      }
+      now.append(d)
+    }
+    let candidates = now.filter { !$0.blocking }
     guard !candidates.isEmpty, let ha = ledger.heads["approvers"] else { return false }
     var leaves: [Value] = [], batch: [AskCard] = []
     for c in candidates {
@@ -901,7 +1239,7 @@ public final class CirclesModel {
   /// Deny: unsigned, sends nothing; the ask closes at `ask_ttl`.
   public func deny(_ asks: [String]) async {
     let body: Value = ["asks": .array(asks.map { .text($0) })]
-    _ = try? await backend.sectionsData("POST", "api/v1/asks/dismiss", query: [], body: body.jsonData)
+    if (try? await backend.sectionsData("POST", "api/v1/asks/dismiss", query: [], body: body.jsonData)) != nil { texts.drop(asks) }
     await loadAsks()
   }
 
@@ -910,12 +1248,15 @@ public final class CirclesModel {
     let obj = "undo:\(c.ask)"
     let leaf = Envelope.changeLeaf(chain: "release", op: "asks.undo", obj: obj, baseVersion: ledger.version("release", obj), body: ["ask": .text(c.ask)])
     await signedWrite(op: "asks.undo", leaves: [leaf], path: "api/v1/asks/\(c.ask)/undo", target: c.ask, reason: word("undo"), narrowing: true)
+    texts.mark(c.ask, .writing)
     await loadAsks()
   }
 
   /// The proposal of [kind] on [c] as its sheet shows it and its Send signs it: nil when the server sent none, or one
   /// this device may not sign (AskCard.Proposal).
-  public func proposal(_ c: AskCard, _ kind: AskCard.Proposal.Kind) -> AskCard.Proposal? { c.verified ? c.proposal(kind) : nil }
+  public func proposal(_ c: AskCard, _ kind: AskCard.Proposal.Kind) -> AskCard.Proposal? {
+    c.verified && (kind == .refusal || c.draftMayGo) ? c.proposal(kind) : nil
+  }
 
   /// Signs the proposal he read in its sheet ("Send the parts I can answer", "Send a polite no"): the very one shown,
   /// and only while the card still proposes it.
@@ -927,7 +1268,7 @@ public final class CirclesModel {
                    reason: word(p.kind == .refusal ? "politeNo" : "sendPartsICan"))
     }
     await loadAsks()
-    return w.kept
+    return Self.went(w, c.ask)
   }
 
   /// Lifts a probe hold on the ask's person.
@@ -1028,6 +1369,8 @@ public final class CirclesModel {
     public var contours: [String] = []
     public var hidden = 0
     public var held: Bool { cls == "held" }
+    /// Whether there is a reason to show him: a held answer without one may not be confirmed on this device.
+    public var saysWhy: Bool { !names.isEmpty || !contours.isEmpty || hidden > 0 }
 
     public init(cls: String, sha: String) {
       self.cls = cls
@@ -1035,12 +1378,12 @@ public final class CirclesModel {
     }
 
     /// [signed] as draft-check signed it, its sealed detail opened with the audit key; nil when its signature fails.
-    init?(signed: Value, components: [String: String], auditSeed: Data?) {
+    init?(signed: Value, components: [String: String], auditSeeds: [Data]) {
       guard let o = ComponentSig.verify(signed: signed, kind: "verdict", components: components.filter { $0.key == "draft-check" }),
         let cls = o["class"]?.string, let sha = try? Bytes.dhash(o)
       else { return nil }
       self.init(cls: cls, sha: sha)
-      if let sealed = o["detail"]?.string, let auditSeed, let plain = try? Seal.open(seed: auditSeed, purpose: "verdict", sealed),
+      if let sealed = o["detail"]?.string, let plain = try? Seal.open(seeds: auditSeeds, purpose: "verdict", sealed),
         let d = try? DCBOR.decode(plain) {
         names = d["names"]?.array?.compactMap(\.string) ?? []
         contours = d["contours"]?.array?.compactMap(\.string) ?? []
@@ -1056,15 +1399,16 @@ public final class CirclesModel {
     fileprivate init(verdictSHA: String) { self.verdictSHA = verdictSHA }
   }
 
-  /// The confirmation screen's "Send anyway", after it showed the held reason: nil for a verdict that did not hold.
-  public func confirmHeld(_ v: Verdict) -> HeldConfirmation? { v.held ? HeldConfirmation(verdictSHA: v.sha) : nil }
+  /// The confirmation screen's "Send anyway", after it showed the held reason: nil for a verdict that did not hold, and
+  /// for one whose reason this device couldn't read.
+  public func confirmHeld(_ v: Verdict) -> HeldConfirmation? { v.held && v.saysWhy ? HeldConfirmation(verdictSHA: v.sha) : nil }
 
   /// The verdict of an owner body, once draft-check signed it.
   public func verdict(_ c: AskCard, body: String) async -> Verdict? {
     guard let signed = try? await get("api/v1/asks/\(c.ask)/check")["verdict"], ledger.state != nil,
       signed["obj"]?["body_sha256"]?.string == (try? AskCard.textSHA(body))
     else { return nil }
-    return Verdict(signed: signed, components: ledger.pinnedComponents, auditSeed: device.auditSeed())
+    return Verdict(signed: signed, components: ledger.pinnedComponents, auditSeeds: device.auditSeeds())
   }
 
   /// Sends [body] after its check (one card, signed alone): his own answer, or with [sentence] the one sentence that goes
@@ -1081,7 +1425,7 @@ public final class CirclesModel {
       await signed(op: Self.decideOp(cards: 1), leaves: leaves, path: "api/v1/asks/decisions", kind: .decide, target: c.ask, reason: word("send"))
     }
     await loadAsks()
-    return w.kept
+    return Self.went(w, c.ask)
   }
 }
 

@@ -7,6 +7,9 @@ import Foundation
 /// NFC, untrimmed or repeated spaces. Script rules (UTS #39), URLs and the Unicode-14 "unassigned" table stay the
 /// server's and the sender's: this is a second look at what the owner is about to sign, not a second canonicaliser.
 public enum BodyCheck {
+  /// The longest body the server takes, in code points (canonical.MAX_CHARS).
+  public static let longest = 2000
+
   /// nil when the text may be shown and signed as it is; else the code and the first offending character.
   public static func refusal(_ text: String) -> (code: String, char: String)? {
     if text.isEmpty { return ("empty", "") }
