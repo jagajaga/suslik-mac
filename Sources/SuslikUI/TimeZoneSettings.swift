@@ -1,7 +1,7 @@
 import SwiftUI
 import SuslikKit
 
-// feature: settings
+// feature: settings.time_zone
 /// Settings' "Time zone" row (the Mac's Account tab, the iPhone's Settings list): the zone the server takes for him now
 /// and where it came from, and the way to choose his own or go back to automatic. Hidden on a server older than the
 /// setting (404).
@@ -68,6 +68,7 @@ public struct TimeZoneRow: View {
   }
 }
 
+// feature: settings.time_zone
 /// The time zone chooser: Automatic (the zone the server would take by itself, and from where) first, then every
 /// zone this device knows, searchable. A choice is sent at once; Automatic sends none.
 public struct TimeZoneChooser: View {

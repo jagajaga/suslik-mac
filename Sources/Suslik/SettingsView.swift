@@ -220,6 +220,7 @@ private struct AccountSettings: View {
             Text(!store.live ? "Connecting…" : store.botConnected ? "Connected" : "Assistant offline")
               .foregroundStyle(!store.live || !store.botConnected ? .secondary : .primary)
           }
+          // feature: settings.time_zone
           // The zone the server takes for him now, and his own choice (hidden on an older server).
           TimeZoneRow(backend: store.backend).id(store.session.token)
         }

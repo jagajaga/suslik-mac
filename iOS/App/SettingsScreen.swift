@@ -41,6 +41,7 @@ struct SettingsScreen: View {
         NavigationLink(value: SettingsPage.notifications) { Label("Notifications", systemImage: "bell.badge") }
         NavigationLink(value: SettingsPage.appearance) { Label("Appearance", systemImage: "paintpalette") }
         NavigationLink(value: SettingsPage.readAloud) { Label("Read Aloud", systemImage: "speaker.wave.2") }
+        // feature: settings.time_zone
         // The zone the server takes for him now, and his own choice (hidden on an older server).
         TimeZoneRow(backend: store.backend).id(store.session.token)
       }

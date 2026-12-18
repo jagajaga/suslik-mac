@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SuslikKit
 
-// feature: settings
+// feature: settings.time_zone
 /// The device's time zone told to the server (X-Suslik-Time-Zone), and Settings' "Time zone" row in plain words.
 @Suite struct TimeZoneReportTests {
   @Test func theHeaderIsTheZonesPlace() throws {
@@ -96,6 +96,7 @@ import Testing
 }
 
 extension StubbedNetworkTests {
+  // feature: settings.time_zone
   /// GET and PUT /api/v1/settings/time-zone as the contract says, and the header on the requests, the network stubbed.
   @Suite struct TimeZoneGatewayTests {
     func client() -> GatewayClient { GatewayClient(server: "https://suslik.example.test", token: "t", protocols: [StubURLProtocol.self]) }
