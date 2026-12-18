@@ -208,6 +208,25 @@ import Testing
     #expect(n.hosts.count == Narrowings.maxHosts && n.hosts.first == "ask.example.net")
   }
 
+  /// The placeholder a server names before its asker page has an address never takes the first place, so the real name
+  /// counts once it comes; one an older build kept is dropped as the file is read.
+  @Test func aPlaceholderHostIsNeverLearned() async throws {
+    let n = Narrowings(url: nil)
+    for h in ["asker.invalid", "Asker.INVALID", "asker.invalid."] { n.learn(h) }
+    #expect(n.hosts.isEmpty)
+    n.learn("invalid.example.net")
+    #expect(n.hosts == ["invalid.example.net"], "only the last label says it")
+
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("narrowings-\(UUID().uuidString).json"), direct = DirectLog(.confirmed)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Data(#"{"items":[],"hosts":["asker.invalid","ask.example.net"]}"#.utf8).write(to: url)
+    let kept = Narrowings(url: url)
+    #expect(kept.hosts == ["ask.example.net"])
+    kept.add(narrowing())
+    await kept.drain(direct.post)
+    #expect(direct.posts.map(\.host) == ["ask.example.net"] && kept.items.first?.direct == true)
+  }
+
   /// Tried again after 5 s, then twice as long each time, at most 5 minutes; at once when the network is back.
   @Test func itIsTriedAgainUntilConfirmed() async throws {
     let n = Narrowings(url: nil), direct = DirectLog(.later), t = Date()

@@ -55,7 +55,7 @@ public final class Narrowings {
   public init(url: URL?) {
     self.url = url
     if let url, let d = try? Data(contentsOf: url), let k = try? JSONDecoder().decode(Kept.self, from: d) {
-      hosts = k.hosts
+      hosts = k.hosts.filter(Self.isReal)
       // one that both paths settled was shown before the app closed
       items = k.items.filter { !($0.direct && $0.gateway != .waiting) }
       tryNow()
@@ -69,9 +69,13 @@ public final class Narrowings {
     h.count <= 253 && h.contains(".") && h.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
   }
 
-  /// A host the gateway or a verified record names: added once.
+  /// A server whose asker page has no address yet names a placeholder under `.invalid` (RFC 2606: no such host can be).
+  /// Learned first, it would hold the first place for good, and no stop would ever count as confirmed by the page.
+  nonisolated static func isReal(_ h: String) -> Bool { h.lowercased().split(separator: ".").last != "invalid" }
+
+  /// A host the gateway names: added once.
   public func learn(_ host: String?) {
-    guard let host, Self.isHost(host), !hosts.contains(host) else { return }
+    guard let host, Self.isHost(host), Self.isReal(host), !hosts.contains(host) else { return }
     hosts.append(host)
     if hosts.count > Self.maxHosts { hosts.remove(at: 1) }
     save()
