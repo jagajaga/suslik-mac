@@ -3,6 +3,30 @@
 # registry: each is a gateway route; none belongs only to features missing here; every feature done here calls one.
 # Add the route when the app starts calling it, remove it when it stops. The comment says where.
 POST /api/v1/addons/chat                             # SettingsScreen.swift Connections -> AddonCreateRow (Sources/SuslikUI/ConnectionsAddons.swift) -> Sources/SuslikKit/ConnectAddons.swift:301
+GET /api/v1/approvers                                 # Sources/SuslikKit/Circles/CirclesModel.swift loadSettings; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/approvers                                # Sources/SuslikKit/Circles/CirclesChanges.swift addApprover, CirclesGenesis.swift recover; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+DELETE /api/v1/approvers/:key                         # Sources/SuslikKit/Circles/CirclesChanges.swift removeApprover; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/approvers/pending                         # Sources/SuslikKit/Circles/CirclesDigest.swift takePending; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/approvers/pending                        # Sources/SuslikKit/Circles/CirclesDigest.swift offerThisDevice; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/approvers/pending/pins                    # Sources/SuslikKit/Circles/CirclesDigest.swift takePins; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/approvers/pending/pins                   # Sources/SuslikKit/Circles/CirclesDigest.swift sendPins; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/approvers/recovery                        # Sources/SuslikKit/Circles/CirclesGenesis.swift recover, CirclesChanges.swift rotateRecovery; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/approvers/recovery/cancel                # Sources/SuslikKit/Circles/CirclesChanges.swift cancelRotation; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/approvers/recovery/rotate                # Sources/SuslikKit/Circles/CirclesChanges.swift rotateRecovery; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/askers                                    # Sources/SuslikKit/Circles/CirclesModel.swift loadAskers; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+DELETE /api/v1/askers/:id                             # Sources/SuslikKit/Circles/CirclesChanges.swift revoke; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/askers/:id/confirm                       # Sources/SuslikKit/Circles/CirclesChanges.swift confirmDevice; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/askers/:id/nonce                         # Sources/SuslikKit/Circles/CirclesChanges.swift sendNonce; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/askers/invites                           # Sources/SuslikKit/Circles/CirclesChanges.swift invite; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/askers/reinvite-all                      # Sources/SuslikKit/Circles/CirclesChanges.swift reinviteAll; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/asks                                      # Sources/SuslikKit/Circles/CirclesModel.swift loadAsks; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/asks/:id/check                            # Sources/SuslikKit/Circles/CirclesModel.swift verdict; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/asks/:id/check                           # Sources/SuslikKit/Circles/CirclesModel.swift checkOwnerBody; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/asks/:id/release-hold                    # Sources/SuslikKit/Circles/CirclesModel.swift releaseHold; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/asks/:id/undo                            # Sources/SuslikKit/Circles/CirclesModel.swift undo; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/asks/decisions                           # Sources/SuslikKit/Circles/CirclesModel.swift sendReady, send, politeNo (SignedQueue); shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/asks/digest                               # Sources/SuslikKit/Circles/CirclesModel.swift loadAsks; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/asks/dismiss                             # Sources/SuslikKit/Circles/CirclesModel.swift deny; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 POST /api/v1/auth/login                              # PhoneApp.swift:109 (Sources/SuslikKit/Gateway.swift:417)
 POST /api/v1/auth/logout                             # PhoneApp.swift:135, PhoneApp.swift:163 (Sources/SuslikKit/GatewayAccount.swift:4)
 GET /api/v1/background                               # PhoneApp.swift:96 store.start -> Store.catchUp -> Store.swift:532 (Sources/SuslikKit/Gateway.swift:496)
@@ -27,6 +51,14 @@ POST /api/v1/chats/:id/messages                      # ChatScreen.swift:253 stor
 DELETE /api/v1/chats/:id/messages/:mid/favourite     # ChatScreen.swift:460, PlacesScreens.swift:383/388 store.setFavourite -> PinsSync (Gateway.swift:677)
 POST /api/v1/chats/:id/messages/:mid/favourite       # ChatScreen.swift:460 store.setFavourite -> PinsSync (Gateway.swift:677)
 POST /api/v1/chats/:id/read                          # ChatScreen.swift:98 store.open(markRead) -> Store.markRead -> ActionQueue.swift:66
+GET /api/v1/circles-settings                          # Sources/SuslikKit/Circles/CirclesModel.swift loadSettings; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/circles/changes                          # Sources/SuslikKit/Circles/CirclesChanges.swift settings, calendars, trips, stopAll, widenings; CirclesContours.swift contours.set, marks; CirclesDigest.swift answer; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/circles/genesis                           # Sources/SuslikKit/Circles/CirclesGenesis.swift GenesisFlow; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/circles/genesis                          # Sources/SuslikKit/Circles/CirclesGenesis.swift GenesisFlow; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/circles/people                           # Sources/SuslikKit/Circles/CirclesChanges.swift newPerson; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/circles/people/:id/asks                   # Sources/SuslikKit/Circles/CirclesChanges.swift history; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/circles/people/:id/preview               # Sources/SuslikKit/Circles/CirclesChanges.swift preview; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+GET /api/v1/circles/state                             # Sources/SuslikKit/Circles/CirclesModel.swift loadState; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 GET /api/v1/connect                                  # SettingsScreen.swift:74 backend.connections(); SettingsScreen.swift:81 -> ConnectionsSettings; MemoryScreen.swift:76 -> MemoryImportFeed.follow; PhoneApp.swift offerSources -> ConnectSourcesSheet (first run)
 DELETE /api/v1/connect/:id/login                     # SettingsScreen.swift:81 -> ConnectionsSettings -> BotConnectSheet/GoogleSetupSheet/HistoryImportSheet -> Connections.swift:734
 GET /api/v1/connect/:id/login                        # SettingsScreen.swift:81 -> ConnectionsSettings -> ConnectionsModel.follow (Connections.swift:701)
@@ -116,6 +148,7 @@ POST /api/v1/inbox/:id/open                          # PlacesScreens.swift Inbox
 POST /api/v1/inbox/:id/read                          # PlacesScreens.swift InboxScreen/InboxItemScreen -> InboxModel.markRead -> ActionQueue.swift:67
 POST /api/v1/inbox/:id/reply                         # PlacesScreens.swift InboxItemScreen -> InboxModel.reply
 GET /api/v1/live                                     # LiveScreen.swift:107 GatewayLiveTransport, LiveRoomScreen follow (live.join) (Sources/SuslikKit/Live/LiveClient.swift:28)
+GET /api/v1/logs                                      # Sources/SuslikKit/Circles/CirclesModel.swift loadLogs; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 GET /api/v1/meetings/v1/people                       # PlacesScreens.swift:323 SpeakerChangePicker search -> SectionsBackend.swift:140 searchPeople
 GET /api/v1/meetings/v1/people/:pid                  # PeopleScreen.swift:314
 POST /api/v1/meetings/v1/people/:pid/alias           # PeopleScreen.swift PersonScreen Edit -> PersonEditor.swift alias -> SectionsBackend.setAlias
@@ -198,6 +231,12 @@ POST /api/v1/tidy/hints/:chatId/continue             # ChatScreen.swift:70 -> Ch
 POST /api/v1/tidy/hints/:chatId/dismiss              # ChatScreen.swift:70 -> ChatTidyBars -> ContinueHintBar (TidyViews.swift:448)
 POST /api/v1/tidy/jobs/:id/dismiss                   # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:265)
 POST /api/v1/tidy/jobs/:id/retry                     # ChatsScreen.swift:143 -> TidySheet (TidyViews.swift:304)
+GET /api/v1/trust-circles                             # Sources/SuslikKit/Circles/CirclesModel.swift loadCircles; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+POST /api/v1/trust-circles                            # Sources/SuslikKit/Circles/CirclesChanges.swift createCircle; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+DELETE /api/v1/trust-circles/:id                      # Sources/SuslikKit/Circles/CirclesChanges.swift deleteCircle; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+PATCH /api/v1/trust-circles/:id                       # Sources/SuslikKit/Circles/CirclesChanges.swift saveCircle; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+PUT /api/v1/trust-circles/:id/auto                    # Sources/SuslikKit/Circles/CirclesChanges.swift setAuto; shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
+PUT /api/v1/trust-circles/:id/members                 # Sources/SuslikKit/Circles/CirclesChanges.swift saveCircle (members only); shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)
 POST /api/v1/tts                                     # ChatScreen.swift:405/450 ReadAloud -> Sources/SuslikUI/ReadAloud.swift:57 (GatewayAccount.swift:32)
 POST /api/v1/tts/preview                             # SettingsScreen.swift (Read Aloud) -> Sources/SuslikUI/ReadAloudSettings.swift pick (GatewayAccount.swift:26)
 GET /api/v1/tts/voices                               # SettingsScreen.swift (Read Aloud) -> Sources/SuslikUI/ReadAloudSettings.swift load (GatewayAccount.swift:23)
@@ -212,3 +251,4 @@ POST /api/v1/pair/codes                              # SettingsScreen.swift (Dev
 POST /api/v1/devices/diagnostics                     # PhoneApp.swift open/activation and SettingsPages.swift Send Now -> DiagnosticsSender (Sources/SuslikKit/GatewayAccount.swift:44)
 GET /api/v1/settings                                 # SettingsScreen.swift (Chats) -> TelegramMirrorSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
 PATCH /api/v1/settings                               # SettingsScreen.swift (Chats) -> TelegramMirrorSection switch (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
+POST asker:/v1/narrow                                 # Sources/SuslikKit/Circles/CirclesDirect.swift post <- CirclesModel.swift signedWrite (narrowings, heads.min); shown from iOS/App/CirclesScreens.swift (AsksScreen, CirclesScreen)

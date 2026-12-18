@@ -193,6 +193,8 @@ import Testing
     let demo = DemoBackend(wordDelay: 0)
     await demo.demoBackups(.working)
     await demo.demoBackupCheck(seconds: 0)
+    // the first backup there runs for the whole test: its 6 s of the clock were over before a busy Mac asked again
+    await demo.demoBackupRun(seconds: 3600)
     let m = BackupsModel(backend: demo)
     await m.load()
     #expect(m.page.destination?.value == "Hetzner Object Storage, bucket suslik-backup-k3j9x2m7qa" && m.page.changeDestination == "Change where backups go")
@@ -228,6 +230,7 @@ import Testing
     let demo = DemoBackend(wordDelay: 0)
     await demo.demoBackups(.notSetUp)
     await demo.demoBackupCheck(seconds: 0)
+    await demo.demoBackupRun(seconds: 3600)
     let m = BackupsModel(backend: demo)
     await m.load()
     #expect(m.page.destination?.value == "Nowhere yet: backups are off." && m.page.changeDestination == "Set up backups")

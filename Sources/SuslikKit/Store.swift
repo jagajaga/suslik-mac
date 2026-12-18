@@ -156,6 +156,7 @@ public final class Store {
   public var contours: ContoursModel {
     if let c = contoursModel { return c }
     let c = ContoursModel(backend: backend)
+    c.signing = circles
     contoursModel = c
     return c
   }
@@ -164,6 +165,37 @@ public final class Store {
   public func useContours(url: URL?) {
     contoursModel?.queue.close()
     contoursModel = ContoursModel(backend: backend, queue: ContourQueue(url: url))
+    contoursModel?.signing = circles
+  }
+  /// Circles for this account (CirclesModel.swift): Asks, the trust circles, the people who can ask, the approving
+  /// devices. Its signed changes wait in the account's folder when the app gave it one (`useCircles`).
+  public var circles: CirclesModel {
+    if let c = circlesModel { return c }
+    let c = CirclesModel(backend: backend, device: ApproverDevice(service: "circles-memory", demo: backend is DemoBackend))
+    circlesModel = c
+    return c
+  }
+  @ObservationIgnored private var circlesModel: CirclesModel?
+  /// Circles kept in [dir] (the account's folder; nil: in memory only), its keys in this app's keychain service.
+  public func useCircles(dir: URL?, keychain: String) {
+    circlesModel?.queue.close()
+    circlesModel?.narrowings.close()
+    let demo = backend is DemoBackend
+    let device = ApproverDevice(service: keychain, demo: demo)
+    // the demo asking for Touch ID or Face ID before each signature, as a real device does: cancelling is tried by hand
+    if demo, ProcessInfo.processInfo.arguments.contains(where: { $0.hasSuffix("-circles-prompt") }) {
+      device.demoPrompt = { try await ApproverDevice.confirm($0) }
+    }
+    let confirmed: @Sendable (String, Data) async -> DirectAnswer = { _, _ in .confirmed }
+    useCircles(dir: dir, device: device, direct: demo ? confirmed : CirclesDirect.post)
+  }
+
+  /// The same with the approving device and the direct path given.
+  func useCircles(dir: URL?, device: ApproverDevice, direct: @escaping @Sendable (String, Data) async -> DirectAnswer) {
+    let m = CirclesModel(backend: backend, device: device, files: dir)
+    m.direct = direct
+    circlesModel = m
+    contoursModel?.signing = m
   }
   @ObservationIgnored var flushingActions = false
   /// A waiting change the server refused (the Inbox puts its items back).
@@ -357,6 +389,7 @@ public final class Store {
     // Pins and stars made while offline first, so the lists fetched next already have them; then the other changes.
     await sendPendingChanges()
     await flushActions()
+    circlesModel?.sendWaiting(again: true)
     // Drafts changed while offline too (the `drafts` snapshot that follows `hello` merges the rest).
     await sendPendingDrafts()
     await refresh()
@@ -959,9 +992,21 @@ public final class Store {
   }
 
   private func runOutbox() async {
+    // Circles on its own beat: a server that hangs on a message must not hold Stop all back.
+    async let circles: Void = runCircles()
     while !Task.isCancelled {
       await flushOutbox()
       if !actions.isEmpty { await flushActions() }
+      try? await Task.sleep(nanoseconds: 5_000_000_000)
+    }
+    await circles
+  }
+
+  /// Signed circles changes that wait go out from the first moment of a launch and every few seconds after, so also
+  /// when the app is back in front (its loops stand still in the background) and when the network is back.
+  private func runCircles() async {
+    while !Task.isCancelled {
+      circlesModel?.sendWaiting()
       try? await Task.sleep(nanoseconds: 5_000_000_000)
     }
   }

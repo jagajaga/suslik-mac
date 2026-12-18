@@ -94,11 +94,22 @@ struct SettingsView: View {
           }
         }
       }
-      // feature: local_mcp.host
-      Tab("Tools", systemImage: "wrench.and.screwdriver", value: SettingsTab.tools) {
-        LocalToolsSettings(host: LocalTools.shared.host, callLog: LocalTools.shared.callLog)
-          .formStyle(.grouped)
-          .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
+      // (Two pieces as one, for the builder's ten.)
+      Group {
+        // feature: circles.settings
+        // Settings ▸ Circles, where the server has circles: the shared screens (CirclesPlace).
+        if let store = model.store, store.circles.available == true {
+          Tab(store.circles.circlesTitle ?? String(localized: "Circles"), systemImage: "circle.circle", value: SettingsTab.circles) {
+            CirclesSettingsTab(store: store).id(store.session.token)
+              .frame(minWidth: 640, idealWidth: 680, maxWidth: 1000, minHeight: 560, idealHeight: 680, maxHeight: 1200)
+          }
+        }
+        // feature: local_mcp.host
+        Tab("Tools", systemImage: "wrench.and.screwdriver", value: SettingsTab.tools) {
+          LocalToolsSettings(host: LocalTools.shared.host, callLog: LocalTools.shared.callLog)
+            .formStyle(.grouped)
+            .frame(minWidth: 640, idealWidth: 640, maxWidth: 1000, minHeight: 560, idealHeight: 640, maxHeight: 1200)
+        }
       }
       // (Two pieces as one, for the builder's ten.)
       Group {

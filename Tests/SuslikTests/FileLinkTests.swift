@@ -124,6 +124,7 @@ import SuslikKit
     case .map: "map"
     case .inbox: "inbox"
     case .favourites: "favourites"
+    case .asks: "asks"
     case .memory: "memory"
     case .settings: "settings"
     }
@@ -134,7 +135,7 @@ import SuslikKit
     "suslik://people", "suslik://people/voices", "suslik://person/p_marcus", "suslik://notes", "suslik://note/Projects/Plan.md",
     "suslik://workspace/research/supplier-calls.csv", "suslik://note/../../../home/node/.openclaw/workspace/research/r.md",
     "suslik://skill/inbox-digest", "suslik://map", "suslik://map/person/p_marcus", "suslik://inbox", "suslik://inbox/i1",
-    "suslik://favourites", "suslik://memory", "suslik://settings", "suslik://settings/devices", "suslik://settings/google-setup",
+    "suslik://favourites", "suslik://asks", "suslik://memory", "suslik://settings", "suslik://settings/devices", "suslik://settings/google-setup",
     // The search's own (SuslikLink): a file, a folder, new ones.
     "suslik://file/f1", "suslik://files", "suslik://folder/1", "suslik://folder/new", "suslik://chat/new",
     // Pairing: always asks, in the main window.
@@ -145,7 +146,7 @@ import SuslikKit
 
   @Test func everyKindIsListed() {
     let kinds = Set(Self.routes.compactMap(DeepLink.init(string:)).map(Self.kind))
-    #expect(kinds.count == 15, "a DeepLink kind has no link in FileLinkTests.routes: \(kinds.sorted())")
+    #expect(kinds.count == 16, "a DeepLink kind has no link in FileLinkTests.routes: \(kinds.sorted())")
   }
 
   /// Every link the app routes, opened as a click or the Dock opens one: in the one main window (brought to the front),

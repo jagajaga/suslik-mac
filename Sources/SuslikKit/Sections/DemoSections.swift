@@ -900,6 +900,7 @@ extension DemoBackend {
     if path == "api/v1/secrets" || path.hasPrefix("api/v1/secrets/") { return try await secretsData(method, path, body: body) }
     if path == "api/v1/connect" || path.hasPrefix("api/v1/connect/") { return try await connectData(method, path, query: query, body: body) }
     if path == "api/v1/memory/sources" || path.hasPrefix("api/v1/memory/sources/") { return try await memorySourcesData(method, path, body: body) }
+    if DemoBackend.isCircles(path) { return try await circlesData(method, path, query: query, body: body) }
     if ["api/v1/contours", "api/v1/statements"].contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
       return try await contoursData(method, path, query: query, body: body)
     }

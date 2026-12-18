@@ -3,6 +3,30 @@
 # registry: each is a gateway route; none belongs only to features missing here; every feature done here calls one.
 # Add the route when the app starts calling it, remove it when it stops. The comment says where.
 POST /api/v1/addons/chat                                      # Sources/SuslikKit/ConnectAddons.swift:301 <- Sources/SuslikUI/ConnectionsAddons.swift (AddonCreateRow) <- Sources/Suslik/SettingsView.swift
+GET /api/v1/approvers                                         # Sources/SuslikKit/Circles/CirclesModel.swift loadSettings; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/approvers                                        # Sources/SuslikKit/Circles/CirclesChanges.swift addApprover, CirclesGenesis.swift recover; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+DELETE /api/v1/approvers/:key                                 # Sources/SuslikKit/Circles/CirclesChanges.swift removeApprover; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/approvers/pending                                 # Sources/SuslikKit/Circles/CirclesDigest.swift takePending; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/approvers/pending                                # Sources/SuslikKit/Circles/CirclesDigest.swift offerThisDevice; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/approvers/pending/pins                            # Sources/SuslikKit/Circles/CirclesDigest.swift takePins; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/approvers/pending/pins                           # Sources/SuslikKit/Circles/CirclesDigest.swift sendPins; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/approvers/recovery                                # Sources/SuslikKit/Circles/CirclesGenesis.swift recover, CirclesChanges.swift rotateRecovery; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/approvers/recovery/cancel                        # Sources/SuslikKit/Circles/CirclesChanges.swift cancelRotation; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/approvers/recovery/rotate                        # Sources/SuslikKit/Circles/CirclesChanges.swift rotateRecovery; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/askers                                            # Sources/SuslikKit/Circles/CirclesModel.swift loadAskers; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+DELETE /api/v1/askers/:id                                     # Sources/SuslikKit/Circles/CirclesChanges.swift revoke; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/askers/:id/confirm                               # Sources/SuslikKit/Circles/CirclesChanges.swift confirmDevice; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/askers/:id/nonce                                 # Sources/SuslikKit/Circles/CirclesChanges.swift sendNonce; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/askers/invites                                   # Sources/SuslikKit/Circles/CirclesChanges.swift invite; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/askers/reinvite-all                              # Sources/SuslikKit/Circles/CirclesChanges.swift reinviteAll; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/asks                                              # Sources/SuslikKit/Circles/CirclesModel.swift loadAsks; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/asks/:id/check                                    # Sources/SuslikKit/Circles/CirclesModel.swift verdict; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/asks/:id/check                                   # Sources/SuslikKit/Circles/CirclesModel.swift checkOwnerBody; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/asks/:id/release-hold                            # Sources/SuslikKit/Circles/CirclesModel.swift releaseHold; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/asks/:id/undo                                    # Sources/SuslikKit/Circles/CirclesModel.swift undo; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/asks/decisions                                   # Sources/SuslikKit/Circles/CirclesModel.swift sendReady, send, politeNo (SignedQueue); shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/asks/digest                                       # Sources/SuslikKit/Circles/CirclesModel.swift loadAsks; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/asks/dismiss                                     # Sources/SuslikKit/Circles/CirclesModel.swift deny; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
 POST /api/v1/auth/login                                       # Sources/SuslikKit/Gateway.swift:417 <- Sources/Suslik/SuslikApp.swift:210
 POST /api/v1/auth/logout                                      # Sources/SuslikKit/GatewayAccount.swift:4 <- Sources/Suslik/SuslikApp.swift:246, Sources/Suslik/SuslikApp.swift:285
 GET /api/v1/background                                        # Sources/SuslikKit/Gateway.swift:496 <- Store.swift:532 (Store.catchUp)
@@ -27,6 +51,14 @@ POST /api/v1/chats/:id/read                                   # Sources/SuslikKi
 GET /api/v1/chats/:id/widgets/:widgetId                       # Sources/SuslikKit/Gateway.swift:669 <- Sources/SuslikUI/WidgetView.swift (WidgetDocuments.html)
 POST /api/v1/chats/:id/widgets/:widgetId/result               # Sources/SuslikKit/Gateway.swift:676 <- Sources/SuslikUI/WidgetView.swift (WidgetBridge.send)
 POST /api/v1/chats/merge                                      # Sources/SuslikKit/Gateway.swift:753 <- Store.swift:1041 <- Sources/Suslik/RootView.swift:248, Sources/Suslik/ChatSelectionUI.swift (ChatsAction.perform)
+GET /api/v1/circles-settings                                  # Sources/SuslikKit/Circles/CirclesModel.swift loadSettings; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/circles/changes                                  # Sources/SuslikKit/Circles/CirclesChanges.swift settings, calendars, trips, stopAll, widenings; CirclesContours.swift contours.set, marks; CirclesDigest.swift answer; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/circles/genesis                                   # Sources/SuslikKit/Circles/CirclesGenesis.swift GenesisFlow; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/circles/genesis                                  # Sources/SuslikKit/Circles/CirclesGenesis.swift GenesisFlow; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/circles/people                                   # Sources/SuslikKit/Circles/CirclesChanges.swift newPerson; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/circles/people/:id/asks                           # Sources/SuslikKit/Circles/CirclesChanges.swift history; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/circles/people/:id/preview                       # Sources/SuslikKit/Circles/CirclesChanges.swift preview; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+GET /api/v1/circles/state                                     # Sources/SuslikKit/Circles/CirclesModel.swift loadState; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
 GET /api/v1/connect                                           # Sources/SuslikKit/Connections.swift:461 <- Connections.swift:588 (ConnectionsModel.load), Connections.swift:458 (connections()) <- Sources/SuslikUI/MemoryImportView.swift:533
 DELETE /api/v1/connect/:id/login                              # Sources/SuslikKit/Connections.swift:481 <- Connections.swift:734 <- Sources/SuslikUI/ConnectionsSheets.swift:199, GoogleSetup.swift:746, HistoryImport.swift:345
 GET /api/v1/connect/:id/login                                 # Sources/SuslikKit/Connections.swift:477 <- Connections.swift:701 (follow)
@@ -120,6 +152,7 @@ POST /api/v1/inbox/:id/open                                   # Sources/SuslikKi
 POST /api/v1/inbox/:id/read                                   # Sources/SuslikKit/Sections/SectionsBackend.swift:59 <- Offline/ActionQueue.swift:67 <- Sources/Suslik/Sections/SectionsModel.swift:181, Sources/Suslik/Notifier.swift:261
 POST /api/v1/inbox/:id/reply                                  # Sources/SuslikKit/Sections/SectionsBackend.swift:68 <- Sources/Suslik/Sections/SectionsModel.swift:242, Sources/Suslik/Notifier.swift:260
 GET /api/v1/live                                              # Sources/SuslikKit/Live/LiveClient.swift:28 (websocket) <- Sources/Suslik/Live/LiveController.swift:185, Sources/Suslik/SuslikApp.swift:183, Sources/Suslik/Live/LivePanel.swift follow (live.join)
+GET /api/v1/logs                                              # Sources/SuslikKit/Circles/CirclesModel.swift loadLogs; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
 GET /api/v1/me                                                # Sources/SuslikKit/Gateway.swift:431 <- LocalTools/LocalToolsBridge.swift:197 <- Sources/Suslik/LocalTools.swift:27
 GET /api/v1/meetings/v1/people                                # Sources/SuslikKit/Sections/SectionsBackend.swift:141 <- Sources/Suslik/Sections/MeetingsView.swift:604, Sources/Suslik/Sections/GraphsView.swift:125
 GET /api/v1/meetings/v1/people/:pid                           # Sources/SuslikKit/Sections/SectionsBackend.swift:146 <- Sources/Suslik/Sections/PeopleView.swift:177, :392
@@ -206,6 +239,12 @@ POST /api/v1/tidy/hints/:chatId/continue                      # Sources/SuslikKi
 POST /api/v1/tidy/hints/:chatId/dismiss                       # Sources/SuslikKit/Gateway.swift:607 <- Tidy.swift:962 <- Sources/SuslikUI/TidyViews.swift:448
 POST /api/v1/tidy/jobs/:id/dismiss                            # Sources/SuslikKit/Gateway.swift:589 <- Tidy.swift:846 <- Sources/SuslikUI/TidyViews.swift:265, :345
 POST /api/v1/tidy/jobs/:id/retry                              # Sources/SuslikKit/Gateway.swift:585 <- Tidy.swift:830 <- Sources/SuslikUI/TidyViews.swift:304
+GET /api/v1/trust-circles                                     # Sources/SuslikKit/Circles/CirclesModel.swift loadCircles; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+POST /api/v1/trust-circles                                    # Sources/SuslikKit/Circles/CirclesChanges.swift createCircle; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+DELETE /api/v1/trust-circles/:id                              # Sources/SuslikKit/Circles/CirclesChanges.swift deleteCircle; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+PATCH /api/v1/trust-circles/:id                               # Sources/SuslikKit/Circles/CirclesChanges.swift saveCircle; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+PUT /api/v1/trust-circles/:id/auto                            # Sources/SuslikKit/Circles/CirclesChanges.swift setAuto; shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
+PUT /api/v1/trust-circles/:id/members                         # Sources/SuslikKit/Circles/CirclesChanges.swift saveCircle (members only); shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)
 POST /api/v1/tts                                              # Sources/SuslikKit/GatewayAccount.swift:32 <- Sources/SuslikUI/ReadAloud.swift:57
 POST /api/v1/tts/preview                                      # Sources/SuslikKit/GatewayAccount.swift:26 <- Sources/SuslikUI/ReadAloudSettings.swift pick
 GET /api/v1/tts/voices                                        # Sources/SuslikKit/GatewayAccount.swift:23 <- Sources/SuslikUI/ReadAloudSettings.swift pick, load
@@ -215,3 +254,4 @@ POST /api/v1/updates/local/:id                                # Sources/SuslikKi
 POST /api/v1/uploads                                          # Sources/SuslikKit/Gateway.swift:638 <- Store.swift:894 (outbox files), Sources/Suslik/Sections/MemoryView.swift upload -> Sources/SuslikUI/MemorySourceSheet.swift (Timeline export)
 PATCH /api/v1/uploads/:id                                     # Sources/SuslikKit/Gateway.swift:648 <- Store.swift:894
 GET /app/mac/appcast.xml                                      # Sources/SuslikKit/SessionStore.swift:103 (feedURL) <- Sources/Suslik/Updates.swift:203 (Sparkle feed)
+POST asker:/v1/narrow                                         # Sources/SuslikKit/Circles/CirclesDirect.swift post <- CirclesModel.swift signedWrite (narrowings, heads.min); shown from Sources/Suslik/Sections/AsksView.swift (AsksPlace, CirclesPlace)

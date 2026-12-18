@@ -118,6 +118,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <!-- The live assistant (Live/LiveAudio.swift): the call app's sound through a Core Audio process tap. -->
   <key>NSAudioCaptureUsageDescription</key><string>The live assistant transcribes the call app's sound on this Mac while you ask it to listen. Only the transcript is kept, never the sound.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>The live assistant turns the call's speech into text on this Mac.</string>
+  <!-- Asks' "Add to calendar" (SuslikKit CalendarAdd): an accepted meeting slot, written only. -->
+  <key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>Suslik adds a meeting you accepted in Asks to your calendar when you choose Add to calendar. It never reads your calendar here.</string>
   <!-- suslik:// links (chats, meetings, people, notes, settings…) open in the app (SuslikKit DeepLink); Suslik Exp's are
        suslik-exp:// (SuslikKit AppIdentity). -->
   <key>CFBundleURLTypes</key><array><dict>

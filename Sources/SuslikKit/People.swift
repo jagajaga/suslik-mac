@@ -307,6 +307,8 @@ public enum SuslikLink: Hashable, Sendable {
   case newChat, newFolder
   case chats, meetings, people, notes, files
   case memory
+  /// Asks (feature: asks.list).
+  case asks
   case settings(String?)
 
   public init?(_ url: URL) {
@@ -325,6 +327,7 @@ public enum SuslikLink: Hashable, Sendable {
       case "notes": self = .notes
       case "files": self = .files
       case "memory": self = .memory
+      case "asks": self = .asks
       case "settings": self = .settings(nil)
       default: return nil
       }
@@ -407,6 +410,7 @@ public enum SuslikLink: Hashable, Sendable {
     case .notes: "notes"
     case .files: "files"
     case .memory: "memory"
+    case .asks: "asks"
     case .settings(let p): p.map { "settings:\($0)" } ?? "settings"
     }
   }

@@ -13,6 +13,7 @@ import Foundation
 ///     suslik://map[/person/<id>|/meeting/<id>] the meetings map
 ///     suslik://inbox[/<id>]                   the bot's inbox, or one item
 ///     suslik://favourites                     the starred messages
+///     suslik://asks                           Asks: the questions people asked (feature: asks.list)
 ///     suslik://memory                         Memory: is it working, what it knows, what needs you (feature: memory.page)
 ///     suslik://memory/details                 Memory ▸ Details; suslik://memory/review/<kind> a review screen
 ///     suslik://settings[/<page>]              Settings, or one of its pages
@@ -33,6 +34,7 @@ public enum DeepLink: Hashable, Sendable {
   case map(person: String?, meeting: String?)
   case inbox(id: String?)
   case favourites
+  case asks
   /// part: "details" or "review/<kind>" (Memory ▸ Details, a review screen); nil: the page.
   case memory(part: String? = nil)
   case settings(page: String?)
@@ -101,6 +103,7 @@ public enum DeepLink: Hashable, Sendable {
     case "inbox":
       if path.isEmpty { self = .inbox(id: nil) } else { guard let id = single(path) else { return nil }; self = .inbox(id: id) }
     case "favourites": guard path.isEmpty else { return nil }; self = .favourites
+    case "asks": guard path.isEmpty else { return nil }; self = .asks
     case "memory":
       if path.isEmpty { self = .memory() }
       else if path == "details" || (path.hasPrefix("review/") && ["duplicate", "junk_person", "bad_date"].contains(String(path.dropFirst(7)))) {
@@ -130,6 +133,7 @@ public enum DeepLink: Hashable, Sendable {
     case .map(let person, let meeting): person.map { "map:person:\($0)" } ?? meeting.map { "map:meeting:\($0)" } ?? "map"
     case .inbox(let id): id.map { "inbox:\($0)" } ?? "inbox"
     case .favourites: "favourites"
+    case .asks: "asks"
     case .memory(let part): part.map { "memory:" + $0.replacingOccurrences(of: "/", with: "-") } ?? "memory"
     case .settings(let p): p.map { "settings:\($0)" } ?? "settings"
     }
@@ -156,6 +160,7 @@ public enum DeepLink: Hashable, Sendable {
     case .map(let person, let meeting): "map" + (person.map { "/person/\(enc($0))" } ?? meeting.map { "/meeting/\(enc($0))" } ?? "")
     case .inbox(let id): "inbox" + (id.map { "/\(enc($0))" } ?? "")
     case .favourites: "favourites"
+    case .asks: "asks"
     case .memory(let part): "memory" + (part.map { "/" + $0 } ?? "")
     case .settings(let p): "settings" + (p.map { "/\(enc($0))" } ?? "")
     }
