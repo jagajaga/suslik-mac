@@ -372,6 +372,25 @@ import Testing
     #expect(server.writes.dropFirst(start).map(\.path).filter { $0 == "api/v1/asks/decisions" }.count == 2, "each decision once")
   }
 
+  /// A narrowing the server does not answer is not sent again by the one that passes it: each goes once.
+  @Test func aHangingNarrowingIsNotSentAgainByTheOneThatPassesIt() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later))
+    await m.setAuto("tc_WORKAAAA", "availability", on: true)
+    m.queue.passAfter = .milliseconds(100)
+    let start = server.writes.count
+    server.hang(at: Self.auto)
+    let off = Task { await m.setAuto("tc_WORKAAAA", "availability", on: false) }
+    #expect(await CirclesSigningTests.until { server.writes.count == start + 1 })
+    let stop = Task { await m.stopAll() }
+    #expect(await CirclesSigningTests.until { server.writes.dropFirst(start).contains { $0.path == "api/v1/circles/changes" } }, "the stop passes")
+    #expect(server.writes.dropFirst(start).filter { $0.path == Self.auto }.count == 1, "\(server.writes.dropFirst(start).map(\.path))")
+    server.hang(at: nil)
+    await off.value
+    await stop.value
+    #expect(await CirclesSigningTests.until { m.queue.isEmpty })
+    #expect(server.writes.dropFirst(start).filter { $0.path == Self.auto }.count == 1, "the off went once")
+  }
+
   /// Switched on, then off before its answer: the "on" may have arrived, so a row says he took it back, until the server
   /// answers the "off" or the "on" itself, also after a restart. One that certainly never arrived leaves no row.
   @Test func anOnThatMayHaveArrivedIsSaidToBeTakenBack() async throws {
@@ -385,7 +404,9 @@ import Testing
       await m.setAuto("tc_WORKAAAA", "availability", on: true)
       await m.setAuto("tc_WORKAAAA", "availability", on: false)
       #expect(m.waitingLines.filter(\.takenBack).map(\.detail) == (shown ? ["Taken back. It may have reached your server first."] : []), "\(first)")
-      #expect(SignedQueue(url: dir.appendingPathComponent("circles-queue.json")).takenBack.count == (shown ? 1 : 0), "kept on disk")
+      let reopened = SignedQueue(url: dir.appendingPathComponent("circles-queue.json"))
+      #expect(reopened.takenBack.count == (shown ? 1 : 0), "kept on disk")
+      #expect(reopened.pending.map(\.kind) == [.narrow], "after a restart only the off waits: what he took back is never sent again")
       #expect(m.queue.pending.map(\.kind) == [.narrow], "never sent again")
       await m.queue.flush(server)
       #expect(m.queue.takenBack.isEmpty && m.queue.isEmpty, "the server answered the off")
@@ -445,6 +466,27 @@ import Testing
       #expect(m.ledger.autoOn("tc_WORKAAAA", "availability") == twice)
       #expect(m.narrowLines.first?.confirmed == !twice && m.queue.isEmpty)
     }
+  }
+
+  /// Signed again once only: refused as stale a second time because another device changed it again meanwhile, the
+  /// off stays refused and is not signed a third time over the newer state.
+  @Test func aSecondStaleRefusalIsNotSignedAgain() async throws {
+    let server = CirclesServer(lang: "en"), m = await Self.model(server, DirectLog(.later)), other = await Self.model(server, DirectLog(.later))
+    await other.setAuto("tc_WORKAAAA", "availability", on: true)
+    let seen = Mutex(0), auto = Self.auto
+    // m's second off arrives just after the other device switched it off and on again
+    server.onWrite { path in
+      guard path == auto, seen.withLock({ $0 += 1; return $0 }) == 2 else { return }
+      await other.setAuto("tc_WORKAAAA", "availability", on: false)
+      await other.setAuto("tc_WORKAAAA", "availability", on: true)
+    }
+    await m.setAuto("tc_WORKAAAA", "availability", on: false)
+    #expect(await CirclesSigningTests.until { m.notice?.bad == true && m.queue.isEmpty }, "\(m.narrowLines) \(m.notice?.text ?? "")")
+    server.onWrite(nil)
+    let offs = server.bodies(Self.auto).compactMap { $0["leaves"]?.array?.first?["leaf"]?["body"]?["on"]?.bool }
+    #expect(offs == [true, false, false, false, true], "m's two offs and the other's off and on, no third of m's: \(offs)")
+    await m.loadLogs()
+    #expect(m.ledger.autoOn("tc_WORKAAAA", "availability"), "the other device's last word stands")
   }
 
   /// Refused as stale because the server has this very "off" already: done, and nothing is signed. With nothing newer in

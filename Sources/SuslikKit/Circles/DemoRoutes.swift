@@ -27,12 +27,13 @@ enum DemoRoutes {
     case ("DELETE", "approvers", 4): return Route(ops: ["approver.revoke"], subject: ("key", p[3]), once: ["approver.revoke"], extra: ["wraps"])
     case ("POST", "approvers", 5) where p[4] == "rotate": return Route(ops: ["recovery.rotate"], once: ["recovery.rotate"], extra: ["blob", "wraps"])
     case ("POST", "approvers", 5) where p[4] == "cancel": return Route(ops: ["recovery.cancel"], once: ["recovery.cancel"], extra: ["wraps"])
-    case ("POST", "trust-circles", 3): return Route(ops: ["circle.name", "policy.set", "circle.members"])
-    case ("PATCH", "trust-circles", 4): return Route(ops: ["circle.name", "policy.set", "budgets.set", "circle.members"], subject: ("circle", p[3]))
+    case ("POST", "trust-circles", 3): return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "circle.members"], once: ["circle.name"])
+    case ("PATCH", "trust-circles", 4):
+      return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "budgets.set", "circle.members"], subject: ("circle", p[3]))
     case ("DELETE", "trust-circles", 4): return Route(ops: ["circle.delete"], subject: ("circle", p[3]))
     case ("PUT", "trust-circles", 5):
-      let ops = ["members": "circle.members", "policy": "policy.set", "auto": "auto_switch.set"]
-      return ops[p[4]].map { Route(ops: [$0], subject: ("circle", p[3])) }
+      let ops: [String: Set<String>] = ["members": ["circle.members"], "policy": ["policy.set", "policy.set2"], "auto": ["auto_switch.set"]]
+      return ops[p[4]].map { Route(ops: $0, subject: ("circle", p[3])) }
     case ("POST", "circles", 4) where p[3] == "people": return Route(ops: ["person.name", "circle.members", "person.registry"])
     case ("POST", "circles", 4) where p[3] == "changes": return Route(ops: changes)
     case ("POST", "askers", 4): return ["invites", "reinvite-all"].contains(p[3]) ? Route(ops: ["asker.invite"]) : nil
@@ -56,7 +57,7 @@ enum DemoRoutes {
     case "recovery.rotate", "recovery.cancel": return ("approvers", "recovery")
     case "asker.invite", "asker.pending", "asker.nonce", "asker.confirm", "asker.revoke", "asker.suspend": return of("askers", "", "asker")
     case "contours.set": return ("release", "contours")
-    case "policy.set": return of("release", "policy:", "circle")
+    case "policy.set", "policy.set2": return of("release", "policy:", "circle")
     case "policy.widen":
       guard let p = b["person"]?.string, let which = b["intent"]?.string ?? b["contour"]?.string else { return nil }
       return ("release", "widen:\(p):\(which)")

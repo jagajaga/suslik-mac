@@ -203,24 +203,26 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 202 | 4 | 7 | 4 |
-| iPhone | 170 | 24 | 7 | 16 |
+| Mac | 202 | 4 | 9 | 4 |
+| iPhone | 170 | 24 | 8 | 17 |
 
-**Mac: 11 gaps**, each with its issue:
+**Mac: 13 gaps**, each with its issue:
 
 - `asks.outgoing` missing (jagajaga/suslik-mac#69)
+- `meetings.call_record` missing (jagajaga/suslik-mac#99)
 - `peers.ask` missing (jagajaga/suslik-mac#69)
 - `peers.pair` missing (jagajaga/suslik-mac#69)
 - `peers.rejoin` missing (jagajaga/suslik-mac#69)
 - `peers.remove` missing (jagajaga/suslik-mac#69)
 - `peers.revoke` missing (jagajaga/suslik-mac#69)
 - `peers.verify` missing (jagajaga/suslik-mac#69)
+- `settings.time_zone` missing (jagajaga/suslik-mac#69)
 - `circles.calendars` partial (jagajaga/suslik-mac#69)
 - `circles.edit` partial (jagajaga/suslik-mac#69)
 - `circles.settings` partial (jagajaga/suslik-mac#69)
 - `circles.trips` partial (jagajaga/suslik-mac#69)
 
-**iPhone: 31 gaps**, each with its issue:
+**iPhone: 32 gaps**, each with its issue:
 
 - `asks.outgoing` missing (jagajaga/suslik-mac#69)
 - `peers.ask` missing (jagajaga/suslik-mac#69)
@@ -229,6 +231,7 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `peers.remove` missing (jagajaga/suslik-mac#69)
 - `peers.revoke` missing (jagajaga/suslik-mac#69)
 - `peers.verify` missing (jagajaga/suslik-mac#69)
+- `settings.time_zone` missing (jagajaga/suslik-mac#69)
 - `approvers.manage` partial (jagajaga/suslik-mac#36)
 - `approvers.recovery` partial (jagajaga/suslik-mac#36)
 - `askers.confirm` partial (jagajaga/suslik-mac#36)
@@ -259,6 +262,7 @@ App-specific on purpose (not gaps):
 - `auth.passkey_sign_in` (not on Mac or iPhone): Android-only by owner decision: passkeys on Apple need an associated domain on each self-hosted server
 - `auth.passkeys.add` (not on Mac or iPhone): Android-only by owner decision: passkeys on Apple need an associated domain on each self-hosted server
 - `chat.newline_key` (not on Android or iPhone): A hardware keyboard's Shift-Return; a phone's on-screen Enter already makes a new line
+- `meetings.call_record` (not on Android or iPhone): Phones can't record another app's call
 - `meetings.upload.settings` (not on Mac or iPhone): Android's own recorder app writes to a folder the app watches; the Mac and the iPhone upload a picked file
 - `updates.self` (not on iPhone): The App Store and TestFlight update the iPhone app
 - `quick_ask` (not on Android or iPhone): A global keyboard shortcut and a floating panel over every app are a desktop thing

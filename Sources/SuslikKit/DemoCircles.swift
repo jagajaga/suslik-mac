@@ -840,9 +840,9 @@ struct DemoCircles: Sendable {
   static let rendered: [String: String] = [
     "availability by day": "Alex is mostly free on Mon 11 Jan, Sat 16 Jan–Sun 17 Jan.\nAlex is busy on Tue 12 Jan–Fri 15 Jan.",
     "segments without times (no whereabouts)":
-      "Tue 12 Jan: busy all day.\nWed 13 Jan: Alex's morning busy; Alex's afternoon mostly free; Alex's evening mostly free.",
+      "Tue 12 Jan: busy all day.\nWed 13 Jan: Alex's morning busy; afternoon and evening mostly free.",
     "segments with the asker's times":
-      "Tue 12 Jan: busy all day.\nWed 13 Jan: Alex's morning (03:00–08:00 your time) busy; Alex's afternoon (08:00–13:00 your time) mostly free; Alex's evening (13:00–18:00 your time) mostly free.",
+      "Tue 12 Jan: busy all day.\nWed 13 Jan: Alex's morning (03:00–08:00 your time) busy; afternoon and evening (08:00–18:00 your time) mostly free.",
     "whereabouts by country": "Alex is away in Freedonia, Thu 14 Jan–Fri 15 Jan.",
     "whereabouts, no trips": "Alex has no trips to share for Mon 18 Jan–Tue 19 Jan.",
   ]

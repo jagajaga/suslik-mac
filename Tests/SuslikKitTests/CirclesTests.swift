@@ -61,6 +61,9 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   /// The list of asks is made, and its answer takes long, until [on] is false.
   func holdList(_ on: Bool = true) { listHeld.withLock { $0 = on } }
   private let listHeld = Mutex(false)
+  /// Called with each write's path as it arrives, before the server takes it: another device acting meanwhile.
+  func onWrite(_ f: (@Sendable (String) async -> Void)?) { writeHook.withLock { $0 = f } }
+  private let writeHook = Mutex<(@Sendable (String) async -> Void)?>(nil)
   /// What the server answers to a write, changed on its way back ([path], its answer).
   func reply(_ f: (@Sendable (String, Value) -> Value)?) { replies.withLock { $0 = f } }
   private let replies = Mutex<(@Sendable (String, Value) -> Value)?>(nil)
@@ -84,6 +87,7 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
     if method != "GET", let e = refusal.withLock({ $0 }) { throw e }
     while method != "GET", hung.withLock({ $0 }) || hungPath.withLock({ $0 }) == path { try await Task.sleep(for: .milliseconds(10)) }
     while held.withLock({ $0 }) == path { try await Task.sleep(for: .milliseconds(10)) }
+    if method != "GET", let f = writeHook.withLock({ $0 }) { await f(path) }
     if method != "GET", swallows.withLock({ $0 }) { return Data(#"{"applied":{}}"#.utf8) }
     let d = try await demo.sectionsData(method, path, query: query, body: body)
     if method != "GET", lost.withLock({ n in defer { n = max(0, n - 1) }; return n > 0 }) { throw GatewayError(status: 0, message: "lost", urlCode: .networkConnectionLost) }

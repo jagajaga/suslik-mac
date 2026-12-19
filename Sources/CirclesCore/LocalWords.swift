@@ -27,6 +27,8 @@ public struct LocalWords: Sendable {
       "en": "Keep this code safe. If you lose it and every approving device, circles starts from scratch: your circles, people and settings have to be set up again.",
       "ru": "Храните этот код надёжно. Если вы потеряете и его, и все подтверждающие устройства, круги начнутся с нуля: круги, людей и настройки придётся задать заново.",
     ],
+    // Dropped from the pack with the new circles (policy.set2); the old screens keep its last words until they take the new form.
+    "widen.confirm": ["en": "Remember for {person}: {intent} as “{precision}”", "ru": "{person}: запомнить {intent} — «{precision}»"],
   ]
 
   /// The words in [lang] (the device's language, when the file has it), English otherwise.

@@ -166,6 +166,15 @@ public final class CirclesModel {
     "contour.name.confirmAll": ["en": "Confirm all names", "ru": "Подтвердить все названия"],
     "contour.name.renamed": ["en": "Renamed to “{name}” in Memory. Until you confirm it, circles keeps “{old}”.",
                              "ru": "В Памяти теперь «{name}». Пока вы не подтвердите, в кругах остаётся «{old}»."],
+    // Words desk-core's experimental dropped with the new circles (policy.set2): these screens are the old ones until the
+    // apps take the new form, so they keep the last words desk-core sent for them.
+    "politeNo": ["en": "Send a polite no", "ru": "Вежливо отказать"],
+    "presets": ["en": "Presets", "ru": "Заготовки"],
+    "quotesAuto": ["en": "Answers with quotes count as ready", "ru": "Ответы с цитатами считаются готовыми"],
+    "remember": ["en": "Remember", "ru": "Запомнить"],
+    "tripLeadDays": ["en": "Days before a trip shows", "ru": "За сколько дней видна поездка"],
+    "whatTheyCanAsk": ["en": "What they can ask", "ru": "О чём можно спрашивать"],
+    "whereFrom": ["en": "Where trips and quotes may come from", "ru": "Откуда могут быть поездки и цитаты"],
   ]
   /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
   /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
