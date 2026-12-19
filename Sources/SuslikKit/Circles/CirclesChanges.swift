@@ -40,10 +40,13 @@ extension CirclesModel {
     let row = ContentRow(name)
     var leaves = [leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash), "urgent": .bool(urgent)]),
                   leaf("release", "policy.set", "policy:\(id)", policyBody(id, policy))]
-    if !members.isEmpty { leaves.append(leaf("release", "circle.members", "members:\(id)", ["circle": .text(id), "people": .array(members.map { .text($0) })])) }
-    let v = await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/trust-circles", extra: Self.content([row]), target: id, reason: word("save"))
+    // people of another circle come in a change of their own, once this circle is there
+    let leaving = leaving(members, for: id)
+    if !members.isEmpty, leaving.isEmpty { leaves.append(membersLeaf(id, members)) }
+    let done = await signed(op: Self.op(leaves), leaves: leaves, path: "api/v1/trust-circles", extra: Self.content([row]), target: id, reason: word("save"))
+    if done.kept, !leaving.isEmpty { await signMove(members, to: id, leaving: leaving, target: id) }
     await loadCircles()
-    return v == nil && queue.isPending(id) == false ? nil : id
+    return done.kept ? id : nil
   }
 
   func policyBody(_ id: String, _ p: CirclesLedger.Policy) -> Value {
@@ -53,7 +56,8 @@ extension CirclesModel {
     return .object(b)
   }
 
-  /// A circle's Save: whichever of its name, policy and members changed, in one envelope.
+  /// A circle's Save: whichever of its name, policy and members changed, in one envelope; people who leave another circle
+  /// for this one in a second, which names both circles (the circle's own route takes no other circle's list).
   public func saveCircle(_ id: String, name: String?, urgent: Bool?, policy: CirclesLedger.Policy?, members: [String]?) async {
     var leaves: [Value] = []
     var rows: [ContentRow] = []
@@ -64,11 +68,15 @@ extension CirclesModel {
                                                                       "urgent": .bool(urgent ?? ledger.circleUrgent(id))]))
     }
     if let policy { leaves.append(leaf("release", "policy.set", "policy:\(id)", policyBody(id, policy))) }
-    if let members { leaves.append(leaf("release", "circle.members", "members:\(id)", ["circle": .text(id), "people": .array(members.map { .text($0) })])) }
-    guard !leaves.isEmpty else { return }
-    let path = members != nil && name == nil && policy == nil ? "api/v1/trust-circles/\(id)/members" : "api/v1/trust-circles/\(id)"
-    await signedWrite(op: Self.op(leaves), leaves: leaves, method: path.hasSuffix("/members") ? "PUT" : "PATCH", path: path,
-                      extra: Self.content(rows), target: id, reason: word("save"))
+    let leaving = leaving(members ?? [], for: id)
+    if let members, leaving.isEmpty { leaves.append(membersLeaf(id, members)) }
+    var go = true
+    if !leaves.isEmpty {
+      let alone = Self.op(leaves) == "circle.members"
+      go = await signed(op: Self.op(leaves), leaves: leaves, method: alone ? "PUT" : "PATCH", path: "api/v1/trust-circles/\(id)" + (alone ? "/members" : ""),
+                        extra: Self.content(rows), target: id, reason: word("save")).kept
+    }
+    if let members, !leaving.isEmpty, go { await signMove(members, to: id, leaving: leaving, target: id) }
     await loadCircles()
   }
 
@@ -88,10 +96,51 @@ extension CirclesModel {
 
   /// A widening removed from a person's page (a narrowing: queued offline too).
   public func removeWidening(_ w: CirclesLedger.Widening) async {
-    let body: Value = ["person": .text(w.person), "intent": w.intent.map(Value.text) ?? .null, "contour": w.contour.map(Value.text) ?? .null,
-                       "precision": w.precision.map(Value.text) ?? .null, "from_ask": .null, "once": false, "void": true]
-    await signedWrite(op: "policy.widen", leaves: [leaf("release", "policy.widen", w.obj, body)], path: "api/v1/circles/changes", target: w.obj,
-                      reason: word("save"))
+    await signedWrite(op: "policy.widen", leaves: [voidLeaf(w)], path: "api/v1/circles/changes", target: w.obj, reason: word("save"))
+  }
+
+  private func voidLeaf(_ w: CirclesLedger.Widening) -> Value {
+    leaf("release", "policy.widen", w.obj, ["person": .text(w.person), "intent": w.intent.map(Value.text) ?? .null, "contour": w.contour.map(Value.text) ?? .null,
+                                            "precision": w.precision.map(Value.text) ?? .null, "from_ask": .null, "once": false, "void": true])
+  }
+
+  // MARK: who is in which circle (one circle per person)
+
+  private func membersLeaf(_ circle: String, _ people: [String]) -> Value {
+    leaf("release", "circle.members", "members:\(circle)", ["circle": .text(circle), "people": .array(people.map { .text($0) })])
+  }
+
+  /// A person who has to leave [circle] because another takes them.
+  public struct Leaving: Hashable, Sendable {
+    public var person: String
+    public var circle: String
+  }
+
+  /// The circles whose signed lists still hold one of [people], beside [circle] itself. The senders count a person in
+  /// two lists as in none, so each of them is signed without that person in the same envelope.
+  public func leaving(_ people: [String], for circle: String?) -> [Leaving] {
+    people.flatMap { p in ledger.lists(of: p).filter { $0 != circle }.map { Leaving(person: p, circle: $0) } }
+  }
+
+  /// "Dana leaves “Work”": under the tick that does it, and in the confirmation.
+  public func leavingLine(_ l: Leaving) -> String {
+    ServerLine.filled(word("circle.leaves"), ["person": personName(l.person), "circle": circleName(l.circle) ?? local("card.unverified_name")]) ?? ""
+  }
+
+  /// [people] as the whole list of [circle] (nil: no circle), with the lists they leave, each old circle once and first,
+  /// and then what was remembered for those who are new in it taken back.
+  @discardableResult
+  private func signMove(_ people: [String], to circle: String?, leaving: [Leaving], target: String) async -> Written {
+    var old: [String] = []
+    for l in leaving where !old.contains(l.circle) { old.append(l.circle) }
+    var leaves = old.map { c in membersLeaf(c, ledger.members(c).filter { p in !leaving.contains { $0.person == p && $0.circle == c } }) }
+    if let circle {
+      let had = ledger.members(circle)
+      leaves.append(membersLeaf(circle, people))
+      leaves += people.filter { !had.contains($0) }.flatMap { ledger.widenings($0) }.map(voidLeaf)
+    }
+    let said = leaving.map(leavingLine).filter { !$0.isEmpty }.joined(separator: "; ")
+    return await signed(op: Self.op(leaves), leaves: leaves, path: "api/v1/circles/changes", target: target, reason: said.isEmpty ? word("save") : said)
   }
 
   // MARK: people who can ask (spec §9.1)
@@ -111,18 +160,11 @@ extension CirclesModel {
     return v != nil || queue.isPending(id) ? id : nil
   }
 
-  /// A person moved to [circle] (nil: no circle): one `circle.members` leaf for the circle they join, and one for the
-  /// circle they leave.
+  /// A person moved to [circle] (nil: no circle), in one envelope with the circle they leave.
   public func move(_ person: String, to circle: String?) async {
-    var leaves: [Value] = []
-    if let from = ledger.circle(of: person), from != circle {
-      leaves.append(leaf("release", "circle.members", "members:\(from)", ["circle": .text(from), "people": .array(ledger.members(from).filter { $0 != person }.map { .text($0) })]))
-    }
-    if let circle, !ledger.members(circle).contains(person) {
-      leaves.append(leaf("release", "circle.members", "members:\(circle)", ["circle": .text(circle), "people": .array((ledger.members(circle) + [person]).map { .text($0) })]))
-    }
-    guard !leaves.isEmpty else { return }
-    await signedWrite(op: "circle.members", leaves: leaves, path: "api/v1/circles/changes", target: person, reason: word("save"))
+    let leaving = leaving([person], for: circle), had = circle.map { ledger.members($0) } ?? []
+    guard !leaving.isEmpty || circle != nil && !had.contains(person) else { return }
+    await signMove(had.contains(person) ? had : had + [person], to: circle, leaving: leaving, target: person)
     await loadAskers()
   }
 
@@ -269,16 +311,47 @@ extension CirclesModel {
                       target: "stop", reason: word("save"), narrowing: true)
   }
 
+  /// What a lift has to name so that nothing is stopped any more: every stop the chain holds, and every one only the asker
+  /// page has, by its leaf. One of this device's still on its way to the server is none of them yet: lifted now, it would
+  /// stop everything again when it arrives.
+  var stopsToLift: [String] {
+    let standing = ledger.standingStops
+    guard !narrowings.stops.isEmpty, !narrowings.items.contains(where: { $0.op == "stop.all" && $0.gateway == .waiting }) else { return standing }
+    let recorded = Set(ledger.records("release", op: "stop.all").compactMap { try? Bytes.hex(Envelope.leafHash($0.leaf)) })
+    let lifted = Set(ledger.records("release", op: "lift.stop").compactMap { $0.body["stop"]?.string })
+    return standing + narrowings.stops.filter { !recorded.contains($0) && !lifted.contains($0) }
+  }
+
+  /// Whether a Stop all holds: no answer goes out, his own or an automatic one, until "Release again".
+  public var stopped: Bool { !stopsToLift.isEmpty }
+
+  /// "Release again": every stop that holds is lifted in one envelope, under one confirmation, over the log as it is now.
+  /// Sent at once or not at all: a lift that waited in the outbox would open what he thinks is stopped.
+  public func liftStops() async {
+    await loadLogs()
+    let obj = "stop", first = ledger.version("release", obj)
+    let leaves = stopsToLift.enumerated().map { i, s in
+      Envelope.changeLeaf(chain: "release", op: "lift.stop", obj: obj, baseVersion: first + i, body: ["stop": .text(s)])
+    }
+    guard !leaves.isEmpty else { return }
+    await signedWrite(op: "lift.stop", leaves: leaves, path: "api/v1/circles/changes", target: obj, reason: word("liftStop"), queueOffline: false)
+    if !stopped { narrowings.stopsLifted() }
+    await loadAsks()
+  }
+
   // MARK: contours on the release path (phase 1's edits, signed)
 
   /// `contours.set`: every contour with its flags, signed at the genesis and after every contour change.
   public func signContours(_ list: [(id: String, version: Int, neverOut: Bool, quotableOk: Bool, separate: Bool)]) async {
+    await signedWrite(op: "contours.set", leaves: [contoursLeaf(list)], path: "api/v1/circles/changes", target: "contours", reason: word("save"))
+  }
+
+  func contoursLeaf(_ list: [(id: String, version: Int, neverOut: Bool, quotableOk: Bool, separate: Bool)]) -> Value {
     let body: Value = ["contours": .array(list.map {
       ["id": .text($0.id), "version": .int(Int64($0.version)), "never_out": .bool($0.neverOut), "quotable_ok": .bool($0.quotableOk),
        "separate_storage": .bool($0.separate), "deleted": false]
     })]
-    await signedWrite(op: "contours.set", leaves: [leaf("release", "contours.set", "contours", body)], path: "api/v1/circles/changes",
-                      target: "contours", reason: word("save"))
+    return leaf("release", "contours.set", "contours", body)
   }
 
   /// A statement's receivers (`statement.mark`), bound to the salted content hash of its text.
@@ -301,24 +374,32 @@ extension CirclesModel {
 
   // MARK: approvers
 
-  /// Removes an approving device (any approver but the recovery one): a narrowing, direct path too.
-  public func removeApprover(_ key: String) async {
-    await signedWrite(op: "approver.revoke", leaves: [leaf("approvers", "approver.revoke", "approver:\(key)", ["key": .text(key)])], method: "DELETE",
-                      path: "api/v1/approvers/\(key)", kind: .narrow, target: key, reason: word("removeDevice"), narrowing: true)
+  /// Removes an approving device (any approver but the recovery one): a narrowing, direct path too. [seen]: the devices on
+  /// the page he tapped; any other that stays is named before he confirms.
+  public func removeApprover(_ key: String, seen: Set<String>? = nil) async {
+    let body: Value = ["key": .text(key)], seen = seen ?? Set(approverKeys)
+    await agreeKeys(for: "approver.revoke", body: body)
+    await signedKeyChange("approver.revoke", obj: "approver:\(key)", body: body, method: "DELETE", path: "api/v1/approvers/\(key)", kind: .narrow,
+                          target: key, reason: "\(word("removeDevice")): \(ledger.approverName(key) ?? local("card.unverified_name"))", narrowing: true, seen: seen)
     await loadSettings()
   }
 
   /// This device adds another one, whose keys it checked under that device's own secret (takePending):
-  /// `approver.add` with the audit key sealed to the new device.
+  /// `approver.add` with every audit key wrapped to the new device.
   public func addApprover(pub: String, agreementPub: String, name: String) async -> Bool {
-    guard let key = try? Keys.keyID(pub), let seed = device.auditSeed(), let wrap = try? ApproverDevice.wrapAudit(seeds: [seed], to: agreementPub) else {
-      return false
-    }
+    guard let key = try? Keys.keyID(pub), let sha = DeviceKeys.sha(agreementPub), !device.auditSeeds().isEmpty else { return false }
+    // the chain takes a key once: one it has already (the answer, or the pins, were lost on the way) only needs its pins
+    await loadLogs()
+    if pinned, let st = ledger.state, st.keyValid(key), st.approvers[key]?.agreeSHA == sha { return true }
+    adding = [sha: agreementPub]
+    defer { adding = [:] }
     let row = ContentRow(name)
-    let leaves = [leaf("approvers", "approver.add", "approver:\(key)", ["key": .text(key), "pub": .text(pub), "kind": "hardware", "audit_wrap": .text(wrap)]),
-                  leaf("changes", "approver.name", "approver:\(key)", ["key": .text(key), "name_sha": .text(row.hash)])]
-    let v = await signedWrite(op: "approver.add", leaves: leaves, path: "api/v1/approvers", extra: Self.content([row]), target: key, reason: word("addDevice"),
-                              queueOffline: false)
+    let v = await signedKeyChange("approver.add", obj: "approver:\(key)",
+                                  body: ["key": .text(key), "pub": .text(pub), "kind": "hardware", "agree_sha256": .text(sha)], path: "api/v1/approvers",
+                                  extra: Self.content([row]).merging(["agree_pub": .text(agreementPub)]) { a, _ in a },
+                                  beside: [leaf("changes", "approver.name", "approver:\(key)", ["key": .text(key), "name_sha": .text(row.hash)])],
+                                  target: key, reason: word("addDevice"))
+    if v != nil { rememberAgree([agreementPub]) }
     await loadSettings()
     return v != nil
   }
@@ -372,10 +453,11 @@ extension CirclesModel {
   /// answer) or `{auto}` (an automatic one), sealed to the audit key (purpose `audit`) and opened here. A row with no
   /// words in it (a card signed, a device registered) says nothing to him and is not listed.
   public func history(_ person: String) async -> [HistoryLine] {
-    guard let seed = device.auditSeed(), let v = try? await get("api/v1/circles/people/\(person)/asks") else { return [] }
+    let seeds = device.auditSeeds()
+    guard !seeds.isEmpty, let v = try? await get("api/v1/circles/people/\(person)/asks") else { return [] }
     learn(v)
     return (v["items"]?.array ?? []).enumerated().compactMap { i, x in
-      guard let s = x["sealed"]?.string, let d = try? Seal.open(seed: seed, purpose: "audit", s), let o = try? DCBOR.decode(d) else { return nil }
+      guard let s = x["sealed"]?.string, let d = try? Seal.open(seeds: seeds, purpose: "audit", s), let o = try? DCBOR.decode(d) else { return nil }
       let at = x["at"]?.int ?? 0
       if let q = o["question"]?.string { return HistoryLine(id: i, at: at, asked: true, text: q) }
       return (o["body"]?.string ?? o["auto"]?.string).map { HistoryLine(id: i, at: at, asked: false, text: $0) }
@@ -394,47 +476,108 @@ extension CirclesModel {
     await loadSettings()
   }
 
-  /// "New recovery code" (spec §8.2): the current code opens the blob; a new code, recovery approver, recovery key,
-  /// audit key and blob are made; the old recovery approver signs `recovery.rotate`, which takes effect after 24 hours
-  /// unless cancelled. → the new code to show once, or nil (the notice says why).
-  public func rotateRecovery(current typed: String) async -> String? {
-    guard pinned else { notice = Notice(text: local("banner.not_approver"), bad: true); return nil }
-    guard let code = try? TypedCode.decode(typed), let v = try? await get("api/v1/approvers/recovery"),
-      let blobBytes = v["blob"]?.string.flatMap({ try? Bytes.unb64u($0) }), let blob = try? DCBOR.decode(blobBytes),
-      let (contents, _) = try? Recovery.openBlob(blob, code: code), let oldKey = try? SoftwareSigner(scalarHex: contents.recoveryApprover)
-    else { notice = Notice(text: local("genesis.mismatch"), bad: true); return nil }
-    let newCode = Bytes.random(16), newApprover = SoftwareSigner(), auditSeed = Bytes.random(32), salt = Bytes.random(16)
-    // the new blob pins the genesis this device holds (an older blob without the third pin is replaced by one with it)
-    guard let derived = try? Recovery.derive(code: newCode, salt: salt),
-      let pins = ledger.state.flatMap({ try? Recovery.pins(genesis: $0.genesis, recoveryPub: derived.recoveryPub) }),
-      let (newBlob, _) = try? Recovery.makeBlob(code: newCode, contents: .init(recoveryApprover: newApprover.scalarHex,
-                                                                                auditSeeds: contents.auditSeeds + [Bytes.hex(auditSeed)],
-                                                                                pins: pins),
-                                                salt: salt),
-      let newBytes = try? DCBOR.encode(newBlob), let auditPub = try? Seal.publicKey(seed: auditSeed)
-    else { return nil }
-    let body: Value = ["new": ["key": .text(newApprover.keyID), "pub": .text(newApprover.pub)], "recovery_pub": .text(derived.recoveryPub),
-                       "audit_pub": .text(auditPub), "blob_sha256": .text(Bytes.hex(Bytes.sha256(newBytes)))]
-    let l = leaf("approvers", "recovery.rotate", "recovery", body)
-    do {
-      let (s, _) = try await sign(op: "recovery.rotate", leaves: [l], reason: "", signer: oldKey)
-      var wire = s.wire.object ?? [:]
-      wire["blob"] = .text(Bytes.b64u(newBytes))
-      _ = try await backend.sectionsData("POST", "api/v1/approvers/recovery/rotate", query: [], body: Value.object(wire).jsonData)
-    } catch {
-      notice = Notice(text: PlainReason.of(error), bad: true)
-      return nil
-    }
-    try? device.keepAudit(seed: auditSeed)
-    await loadLogs()
-    await loadSettings()
-    return try? TypedCode.encode(newCode)
+  /// "New recovery code" (spec §8.2), made on this device and not sent yet: the current code opened the blob; a new code,
+  /// recovery approver, recovery key, audit key and blob are made. He reads the code and types it back before anything
+  /// goes out (rotate), so that no lost answer can leave the chain with a code nobody has.
+  public struct NewRecovery: Sendable {
+    public let code: String
+    let typed: Data
+    let oldKey: SoftwareSigner
+    let newKey: String
+    let auditSeed: Data
+    let held: [Data]
+    let body: Value
+    let blob: String
+    /// The approving devices he has seen; one that came in since is named before this is signed (`Rotated.came`).
+    public var seen: Set<String>
   }
 
-  /// Cancels a pending rotation he did not make (any hardware approver).
-  public func cancelRotation(seq: Int) async {
-    await signedWrite(op: "recovery.cancel", leaves: [leaf("approvers", "recovery.cancel", "recovery", ["seq": .int(Int64(seq))])],
-                      path: "api/v1/approvers/recovery/cancel", target: "recovery", reason: word("cancelRotation"))
+  /// → nil when the current code is not the one in force, or the server is away (the notice says why).
+  public func newRecovery(current typed: String) async -> NewRecovery? {
+    guard pinned, let state = ledger.state else { notice = Notice(text: local("banner.not_approver"), bad: true); return nil }
+    let seen = Set(approverKeys)
+    guard let code = try? TypedCode.decode(typed) else { notice = Notice(text: local("genesis.mismatch"), bad: true); return nil }
+    guard let v = try? await get("api/v1/approvers/recovery") else { notice = Notice(text: needsServer, bad: true); return nil }
+    guard let blobBytes = v["blob"]?.string.flatMap({ try? Bytes.unb64u($0) }), let blob = try? DCBOR.decode(blobBytes),
+      let (contents, old) = try? Recovery.openBlob(blob, code: code), let oldKey = try? SoftwareSigner(scalarHex: contents.recoveryApprover)
+    else { notice = Notice(text: local("genesis.mismatch"), bad: true); return nil }
+    let newCode = Bytes.random(16), newApprover = SoftwareSigner(), auditSeed = Bytes.random(32), salt = Bytes.random(16)
+    let from = await recoverySeeds(contents, old, in: state)
+    let held = from + device.auditSeeds().filter { !from.contains($0) }
+    // the new blob pins the genesis this device holds (an older blob without the third pin is replaced by one with it)
+    guard let derived = try? Recovery.derive(code: newCode, salt: salt), let pins = try? Recovery.pins(genesis: state.genesis, recoveryPub: derived.recoveryPub),
+      let (newBlob, _) = try? Recovery.makeBlob(code: newCode, contents: .init(recoveryApprover: newApprover.scalarHex,
+                                                                                auditSeeds: (DeviceKeys.ofChain(held, state) + [auditSeed]).map(Bytes.hex),
+                                                                                pins: pins),
+                                                salt: salt),
+      let newBytes = try? DCBOR.encode(newBlob), let shown = try? TypedCode.encode(newCode)
+    else { return nil }
+    return NewRecovery(code: shown, typed: newCode, oldKey: oldKey, newKey: newApprover.keyID, auditSeed: auditSeed, held: held,
+                       body: ["new": ["key": .text(newApprover.keyID), "pub": .text(newApprover.pub)], "recovery_pub": .text(derived.recoveryPub),
+                              "blob_sha256": .text(Bytes.hex(Bytes.sha256(newBytes)))], blob: Bytes.b64u(newBytes), seen: seen)
+  }
+
+  /// What became of a rotation: in the chain; the code typed back is another; devices he has not seen would get the new
+  /// audit key, so nothing was signed for them yet; no answer came, so it may be there or not; refused, for good.
+  public enum Rotated: Equatable, Sendable { case done, differs, came(Set<String>), unknown(String), refused(String) }
+
+  /// Signs and sends [n] with the old recovery approver (`recovery.rotate`), once he typed its code back as [back]: it
+  /// takes effect after 24 hours unless cancelled. With no answer the chain is asked whether it holds the rotation, and
+  /// the same [n] may be sent again; until one of the two is known, its code stays the one to keep.
+  public func rotate(_ n: NewRecovery, typedBack back: String) async -> Rotated {
+    guard (try? TypedCode.decode(back)) == n.typed else { return .differs }
+    // a try before this one may have landed without its answer
+    await loadLogs()
+    if rotated(n) { return .done }
+    func came() -> Set<String> { cameIn("recovery.rotate", body: n.body, signer: n.oldKey.keyID, seen: n.seen) }
+    guard came().isEmpty else { return .came(came()) }
+    await agreeKeys(for: "recovery.rotate", body: n.body, signer: n.oldKey.keyID)
+    var left: [String] = []
+    var outcome = await post(n, &left)
+    // wrapped for other devices than the chain holds now, or signed at older heads: made again once
+    if outcome.staleWraps {
+      await loadLogs()
+      // only the heads this device verified itself are ever signed against
+      if case .heads(let t, let heads) = outcome, heads.isEmpty || heads != ledger.heads { return .refused(t) }
+      await readAuditKeys(again: true)
+      guard came().isEmpty else { return .came(came()) }
+      outcome = await post(n, &left)
+    }
+    await loadLogs()
+    if !rotated(n) {
+      switch outcome {
+      case .done, .later: return .unknown(needsServer)
+      case .again(let t, _), .refused(let t, _), .clock(let t, _), .heads(let t, _): return .refused(t)
+      }
+    }
+    if let line = leftLine(left) { notice = Notice(text: line, bad: true) }
+    await loadSettings()
+    return .done
+  }
+
+  private func rotated(_ n: NewRecovery) -> Bool { ledger.state?.rotations.contains { $0.newKey == n.newKey } == true }
+
+  private func post(_ n: NewRecovery, _ left: inout [String]) async -> SignedOutcome {
+    do {
+      let c = try keyChange("recovery.rotate", obj: "recovery", body: n.body, signer: n.oldKey.keyID, held: n.held, new: n.auditSeed)
+      left = c.left
+      let (s, _) = try await sign(op: "recovery.rotate", leaves: c.leaves, reason: "", signer: n.oldKey)
+      let wire = (s.wire.object ?? [:]).merging(c.extra) { a, _ in a }.merging(["blob": .text(n.blob)]) { a, _ in a }
+      return .done(try await backend.sectionsData("POST", "api/v1/approvers/recovery/rotate", query: [], body: Value.object(wire).jsonData))
+    } catch let e as GatewayError {
+      return SignedQueue.outcome(e)
+    } catch {
+      return .refused(PlainReason.of(error), code: nil)
+    }
+  }
+
+  /// Cancels a pending rotation he did not make (any hardware approver): with a new audit key, so that the code it took
+  /// back opens nothing sealed afterwards.
+  public func cancelRotation(seq: Int, seen: Set<String>? = nil) async {
+    let body: Value = ["seq": .int(Int64(seq))], seen = seen ?? Set(approverKeys)
+    await agreeKeys(for: "recovery.cancel", body: body)
+    await signedKeyChange("recovery.cancel", obj: "recovery", body: body, path: "api/v1/approvers/recovery/cancel", target: "recovery",
+                          reason: word("cancelRotation"), seen: seen)
     await loadSettings()
   }
 }

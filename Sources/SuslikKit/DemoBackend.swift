@@ -82,7 +82,8 @@ public actor DemoBackend: Backend {
   /// (the iPhone's `-memory-import` captures).
   /// [organiser]: also the chat organiser's preview of a few of the demo's chats (DemoOrganiser.swift).
   public init(wordDelay: Double = 0.06, now: Date = Date(), benchMessages: Int = 0, keyboard: KeyboardLayouts? = nil, tidy: Bool = false,
-              organiser: Bool = false, memoryImport: MemoryImport.Demo? = nil, circlesLang: String? = nil, recoverable: Bool = false) {
+              organiser: Bool = false, memoryImport: MemoryImport.Demo? = nil, circlesLang: String? = nil, recoverable: Bool = false,
+              contourNamesSigned: Bool? = nil, circlesNeedsSigned: Bool? = nil, circlesBehind: Bool? = nil) {
     self.wordDelay = wordDelay
     keyboardLayouts = keyboard
     let t = now.timeIntervalSince1970
@@ -285,7 +286,12 @@ public actor DemoBackend: Backend {
     suggestionList = suggestionList.map { Self.describe($0, chats: cl, folders: fl) }
     if let memoryImport { account.memoryImport = memoryImport }
     // circles' owner in another language than the device's (desk-core's owner_lang)
-    if circlesLang != nil || recoverable { account.circles = DemoCircles(lang: circlesLang ?? DemoCircles.deviceLang, recoverable: recoverable) }
+    if contourNamesSigned != nil || circlesNeedsSigned != nil || circlesBehind != nil || circlesLang != nil || recoverable {
+      account.circles = DemoCircles(lang: circlesLang ?? DemoCircles.deviceLang, recoverable: recoverable,
+                                    namesSigned: contourNamesSigned ?? !DemoCircles.started(with: "-circles-names"),
+                                    needsSigned: circlesNeedsSigned ?? !DemoCircles.started(with: "-circles-needs"),
+                                    behind: circlesBehind ?? DemoCircles.started(with: "-circles-behind"))
+    }
     // his own contours' names are his words too, in his circles' language whether a test chose it or the device did
     // ("Затрагивает: Здоровье", never "Health" in a Russian line)
     account.contours.name(in: account.circles.lang)

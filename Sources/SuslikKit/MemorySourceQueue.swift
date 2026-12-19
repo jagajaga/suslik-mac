@@ -207,7 +207,7 @@ public final class MemorySourceCache {
   /// An action that never reached the server is dropped this long after he asked (settings still go, however old).
   public static let actionLife: TimeInterval = 24 * 3600
   /// Failures that never left this Mac: a try that ends so did not reach the server.
-  public static let neverReached: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost]
+  nonisolated public static let neverReached: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost]
 
   struct Saved: Codable {
     var account: String

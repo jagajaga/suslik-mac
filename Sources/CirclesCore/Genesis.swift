@@ -45,8 +45,15 @@ public enum Genesis {
     guard kinds.count == apps.count, kinds.filter({ $0 == "recovery" }).count == 1, kinds.contains("hardware") else {
       throw ProtoError("the genesis has one recovery approver and at least one device")
     }
+    var agree: Set<String> = []
     for a in apps {
-      guard let ao = a.object, Set(ao.keys) == ["key", "pub", "kind"], let pub = ao["pub"]?.string,
+      let device = a["kind"]?.string == "hardware"
+      if device {
+        guard let sha = Chains.isSHA(a["agree_sha256"]), agree.insert(sha).inserted else {
+          throw ProtoError("each device names its own key-agreement key by its sha256")
+        }
+      }
+      guard let ao = a.object, Set(ao.keys) == Set(["key", "pub", "kind"] + (device ? ["agree_sha256"] : [])), let pub = ao["pub"]?.string,
         try Keys.keyID(pub) == ao["key"]?.string
       else { throw ProtoError("an approver's key id does not match its key") }
       _ = try Keys.publicKey(pub)

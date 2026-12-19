@@ -292,6 +292,7 @@ final class AppModel {
       if revoke { try? await store.backend.logout() }
       LocalTools.shared.detach()
       store.stop()
+      store.circles.signedOut()
       self.store = nil
       signingOut = false
       if persists {

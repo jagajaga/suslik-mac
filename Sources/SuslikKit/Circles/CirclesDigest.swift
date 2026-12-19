@@ -53,14 +53,14 @@ public struct DigestQuestion: Identifiable, Sendable, Equatable {
   /// Checks the signature against the genesis key of [from], the sealed text against `sealed_sha256` (the hash of that
   /// text's own ASCII, as the signer wrote it: PROTOCOL.md §9), a sequence above the one this device answered that same
   /// question at, and opens the seal with the audit key.
-  public static func open(_ q: Value, components: [String: String], auditSeed: Data, answered: [String: Int64]) -> Opened {
+  public static func open(_ q: Value, components: [String: String], auditSeeds: [Data], answered: [String: Int64]) -> Opened {
     guard let from = q["from"]?.string, ["day-signer", "desk-export"].contains(from), let item = q["item"], item["by"]?.string == from,
       let o = ComponentSig.verify(signed: item, kind: "digest", components: components.filter { $0.key == from }), o["k"]?.string == "digest",
       let sealed = q["sealed"]?.string, Bytes.hex(Bytes.sha256(Data(sealed.utf8))) == o["sealed_sha256"]?.string,
       let id = o["id"]?.string, !id.isEmpty, let seq = o["seq"]?.int, let kind = o["kind"]?.string
     else { return .refused }
     if seq <= answered[DigestMemory.key(from, id)] ?? -1 { return .answered }
-    guard let plain = try? Seal.open(seed: auditSeed, purpose: "digest", sealed), let p = try? DCBOR.decode(plain), p["kind"]?.string == kind
+    guard let plain = try? Seal.open(seeds: auditSeeds, purpose: "digest", sealed), let p = try? DCBOR.decode(plain), p["kind"]?.string == kind
     else { return .refused }
     guard CirclesModel.digestKinds.contains(kind) else { return .unknown }
     guard let text = OneLine.clean(p["text"]?.string), let answers = Self.answers(from: from, p) else { return .refused }
@@ -146,8 +146,9 @@ public struct DigestQuestion: Identifiable, Sendable, Equatable {
 extension CirclesModel {
   /// Today's automatic answers, opened with the audit key and merged (nil with none, or on a device without the key).
   public var autoSummary: AutoSummary? {
-    guard let s = digest?["summary"], !s.isNull, let seed = device.auditSeed() else { return nil }
-    return AutoSummary.open(s, auditSeed: seed)
+    guard let s = digest?["summary"], !s.isNull else { return nil }
+    let seeds = device.auditSeeds()
+    return seeds.isEmpty ? nil : AutoSummary.open(s, auditSeeds: seeds)
   }
 
   /// The label over the answers that came back to him instead of going automatically (desk-core's counted word).
@@ -156,9 +157,10 @@ extension CirclesModel {
   /// What this device made of each question in the digest.
   private var openedQuestions: [DigestQuestion.Opened] {
     // without the audit key or a pinned genesis nothing can be checked here: the banner says which
-    guard pinned, let seed = device.auditSeed() else { return [] }
+    let seeds = device.auditSeeds()
+    guard pinned, !seeds.isEmpty else { return [] }
     let comps = ledger.pinnedComponents
-    return (digest?["questions"]?.array ?? []).map { DigestQuestion.open($0, components: comps, auditSeed: seed, answered: digestMemory.answered) }
+    return (digest?["questions"]?.array ?? []).map { DigestQuestion.open($0, components: comps, auditSeeds: seeds, answered: digestMemory.answered) }
   }
 
   /// The digest's questions this device checked and opened, of the kinds a server builds.
@@ -199,8 +201,10 @@ extension CirclesModel {
   // MARK: adding a device by its typed code (the Mac types; the phone shows the code)
 
   /// The new device: a one-time secret shown as the typed code, and its public keys posted to the relay under an HMAC
-  /// with that secret (`POST /api/v1/approvers/pending`). → the code to show, nil when the server is away.
+  /// with that secret (`POST /api/v1/approvers/pending`). → the code to show, nil when the server is away. One that was
+  /// removed offers new keys: the chain takes a key once, for good.
   public func offerThisDevice() async -> String? {
+    if pinned, let st = ledger.state, (try? newKeysIfRemoved(st)) == nil { return nil }
     guard let pub = try? device.ensure(), let agree = try? device.agreementPub() else { return nil }
     let secret = Bytes.random(16)
     let keys: Value = ["pub": .text(pub), "agree_pub": .text(agree)]
@@ -216,7 +220,7 @@ extension CirclesModel {
   /// The enrolled device: the code typed or the QR scanned, the waiting keys (`{"pending": …}`) checked under it. → (pub, agree pub) to compare and add.
   public func takePending(code: String) async -> (pub: String, agree: String, secret: Data)? {
     guard let secret = Self.deviceSecret(code), let v = try? await get("api/v1/approvers/pending")["pending"], let pub = v["pub"]?.string,
-      (try? Keys.publicKey(pub)) != nil, let agree = v["agree_pub"]?.string, let enc = try? DCBOR.encode(["pub": .text(pub), "agree_pub": .text(agree)])
+      (try? Keys.publicKey(pub)) != nil, let agree = v["agree_pub"]?.string, DeviceKeys.sha(agree) != nil, let enc = try? DCBOR.encode(["pub": .text(pub), "agree_pub": .text(agree)])
     else { return nil }
     let mac = Bytes.b64u(Data(HMAC<SHA256>.authenticationCode(for: Data("suslik-approver-v1".utf8) + enc, using: SymmetricKey(data: secret))))
     guard v["mac"]?.string == mac else { return nil }
@@ -232,8 +236,8 @@ extension CirclesModel {
     return (try? await backend.sectionsData("POST", "api/v1/approvers/pending/pins", query: [], body: body.jsonData)) != nil
   }
 
-  /// The new device: the pins (`{"pins": null | {"pins", "mac"}}`), checked under its own secret, pinned; then its audit
-  /// wrap taken from the chain, which only replays from that pin.
+  /// The new device: the pins (`{"pins": null | {"pins", "mac"}}`), checked under its own secret, pinned; then the audit
+  /// keys wrapped to it, checked against the chain, which only replays from that pin (loadLogs).
   public func takePins() async -> Bool {
     guard let secret = pendingSecret, let v = try? await get("api/v1/approvers/pending/pins")["pins"], let pins = v["pins"],
       let fp = pins["fingerprint"]?.string, DigestQuestion.isHash(fp), let enc = try? DCBOR.encode(pins)
@@ -243,9 +247,6 @@ extension CirclesModel {
     device.pinnedFingerprint = fp
     pendingSecret = nil
     await loadLogs()
-    if let key = device.keyID, let wrap = ledger.records("approvers", op: "approver.add").last(where: { $0.body["key"]?.string == key })?.body["audit_wrap"]?.string {
-      try? device.takeAuditWrap(wrap)
-    }
     await loadState()
     return true
   }

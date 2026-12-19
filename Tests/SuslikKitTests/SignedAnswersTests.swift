@@ -326,8 +326,10 @@ import Testing
     let view = String(rest[..<(try #require(rest.range(of: "\nstruct "))).lowerBound])
     for s in ["model.face(card)", "face.text", "face.elsewhere", "face.leftOut", "face.risks", "face.learned", "model.face(card).slot"] { #expect(view.contains(s), "\(s)") }
     for s in ["card.risks", "card.learned", "card.preview", "card.parts.filter", "card.parts.first"] { #expect(!view.contains(s), "\(s)") }
+    // `drafted` is `can` and more: only a card that is not answered
+    #expect(view.contains("let drafted = can && "))
     for line in view.split(separator: "\n") where line.contains("card.body") || line.contains("card.hasAllDrafts") {
-      #expect(line.contains("if can, ") || line.contains(", can, ") || line.contains("!card.hasAnswer"), "\(line)")
+      #expect(line.contains("if can, ") || line.contains(", can, ") || line.contains("drafted, ") || line.contains("!card.hasAnswer"), "\(line)")
     }
   }
 }

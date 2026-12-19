@@ -172,6 +172,8 @@ public final class Store {
   public var circles: CirclesModel {
     if let c = circlesModel { return c }
     let c = CirclesModel(backend: backend, device: ApproverDevice(service: "circles-memory", demo: backend is DemoBackend))
+    c.readContours = { [weak self] in await self?.contours.load() }
+    c.accountName = session.ownerName
     circlesModel = c
     return c
   }
@@ -194,6 +196,8 @@ public final class Store {
   func useCircles(dir: URL?, device: ApproverDevice, direct: @escaping @Sendable (String, Data) async -> DirectAnswer) {
     let m = CirclesModel(backend: backend, device: device, files: dir)
     m.direct = direct
+    m.readContours = { [weak self] in await self?.contours.load() }
+    m.accountName = session.ownerName
     circlesModel = m
     contoursModel?.signing = m
   }

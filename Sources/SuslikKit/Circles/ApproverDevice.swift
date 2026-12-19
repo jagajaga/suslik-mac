@@ -10,24 +10,28 @@ import Security
 /// This device's circles keys (spec §8.2, §15.3):
 /// - the **approver key**, a P-256 key in the Secure Enclave that signs only right after Face ID, Touch ID or the
 ///   passcode (`.userPresence`), separate from the step-up key (MacKey): one prompt per envelope, so one per batch;
-/// - the **audit key**, a software X-Wing seed (PROTOCOL.md §6) kept wrapped by a Secure Enclave key-agreement key
-///   (HPKE P-256, the wrap never leaves this device), opened without a prompt to read sealed digest questions,
-///   verdicts and history;
+/// - the **key-agreement key**, an X-Wing key (PROTOCOL.md §14) whose public half the approvers chain names by hash:
+///   other devices wrap the audit keys to it;
+/// - the **audit keys**, software X-Wing seeds (§6), one more with every revocation and new recovery code, opened
+///   without a prompt to read sealed digest questions, verdicts and history.
+///   Both kinds of seed are kept wrapped by a Secure Enclave P-256 key (HPKE; that wrap never leaves this device);
 /// - the counter each envelope takes (`ctr`), never reused.
 /// The demo, the tests and a device without a Secure Enclave in tests use software keys and no prompt.
 public final class ApproverDevice: @unchecked Sendable {
   public enum Failure: Error, Equatable { case noEnclave, noPrompt, notMade, cancelled, notPinned
     /// Not signed: the app cannot show all of it, or it grants from something without a signed name (the word to show).
     case unshown(String)
+    /// The keychain did not answer, or did not keep what was written (its status): not the same as nothing being there.
+    case keychain(Int32)
   }
 
-  private let service: String
-  private let demo: Bool
+  private let store: Store
+  let demo: Bool
   private let lock = NSLock()
   private var demoKey: SoftwareSigner?
-  private var demoAudit: Data?
+  private var demoAudit: [Data] = []
   private var demoCtr: Int64 = 0
-  private var demoAgree: P256.KeyAgreement.PrivateKey?
+  private var demoAgree: Data?
   /// The demo's confirmation before its software key signs (none by default): the demo app's `--circles-prompt` asks
   /// for Touch ID or Face ID here, and the tests cancel it. A real device's key asks in the Secure Enclave.
   public var demoPrompt: (@Sendable (String) async throws -> Void)? {
@@ -48,14 +52,21 @@ public final class ApproverDevice: @unchecked Sendable {
 
   public static let demoScalar = "2b4f0e9a7c3d51e8f6a2b9c4d7e0f13a5c8b2e6d9f1a4c7e0b3d6f9a2c5e8b1d"
   public static let demoAuditSeed = Data(repeating: 0x5A, count: 32)
+  /// The demo device's key-agreement seed, named by the demo's genesis as its approver key is.
+  static let demoAgreeSeed = Data(repeating: 0x5B, count: 32)
 
-  /// [scalar]: a demo device's key, the demo owner's unless a test gives another.
-  public init(service: String, demo: Bool, scalar: String = demoScalar) {
-    self.service = service
+  /// [scalar]: a demo device's key, the demo owner's unless a test gives another, and then its key-agreement seed [agree].
+  public convenience init(service: String, demo: Bool, scalar: String = demoScalar, agree: Data? = nil) {
+    self.init(store: .keychain(service), demo: demo, scalar: scalar, agree: agree)
+  }
+
+  init(store: Store, demo: Bool, scalar: String = demoScalar, agree: Data? = nil) {
+    self.store = store
     self.demo = demo
     if demo {
       demoKey = try? SoftwareSigner(scalarHex: scalar)
-      demoAudit = Self.demoAuditSeed
+      demoAudit = [Self.demoAuditSeed]
+      demoAgree = agree ?? (scalar == Self.demoScalar ? Self.demoAgreeSeed : Bytes.random(32))
     }
   }
 
@@ -70,10 +81,28 @@ public final class ApproverDevice: @unchecked Sendable {
 
   public var keyID: String? { pub.flatMap { try? Keys.keyID($0) } }
 
-  /// Makes the approver key (and the audit wrapping key) when there is none; → its public half.
+  /// Makes the approver key (and the audit wrapping key) when there is none; → its public half. A keychain that does not
+  /// answer is not "none": nothing is written over a key that may be there.
   @discardableResult
   public func ensure() throws -> String {
     if let p = pub { return p }
+    if !demo, let status = try store.read("approver-v1").map({ _ in errSecDecode }) { throw Failure.keychain(status) }
+    return try makeKey()
+  }
+
+  /// New approver and key-agreement keys, for a device that was removed: the chain takes neither of the old ones again.
+  /// The audit seeds stay, they open his history.
+  func renew() throws {
+    if demo { lock.withLock { demoAgree = Bytes.random(32) } } else {
+      // a wrapping key that does not open would lose the audit seeds
+      _ = try heldAudit()
+      try writeWrapped("agree-seed-v1", Bytes.random(32))
+    }
+    try makeKey()
+  }
+
+  @discardableResult
+  private func makeKey() throws -> String {
     if demo {
       return lock.withLock {
         let k = SoftwareSigner()
@@ -86,7 +115,7 @@ public final class ApproverDevice: @unchecked Sendable {
     guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &error)
     else { throw Failure.noPrompt }
     let k = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
-    write("approver-v1", k.dataRepresentation)
+    try store.write("approver-v1", k.dataRepresentation)
     return Keys.pub(k.publicKey)
   }
 
@@ -110,83 +139,112 @@ public final class ApproverDevice: @unchecked Sendable {
     }
   }
 
-  // MARK: the audit key
+  // MARK: the audit keys, and the key-agreement key
 
-  /// Keeps [seed] wrapped to this device's key-agreement key.
-  public func keepAudit(seed: Data) throws {
-    if demo { lock.withLock { demoAudit = seed }; return }
-    let ka = try agreementKey()
-    var sender = try HPKE.Sender(recipientKey: ka.publicKey, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("suslik-audit-wrap-v1".utf8))
-    let ct = try sender.seal(seed)
-    write("audit-v1", sender.encapsulatedKey + ct)
+  /// Adds [seeds] to the audit seeds this device keeps, newest last; one it has already stays where it is.
+  public func keepAudit(_ seeds: [Data]) throws {
+    let have = try heldAudit()
+    let all = have + seeds.filter { !have.contains($0) }
+    guard all != have else { return }
+    if demo { lock.withLock { demoAudit = all }; return }
+    try writeWrapped("audit-v1", all.reduce(Data(), +))
   }
 
-  /// The audit seed, opened without a prompt; nil when this device holds none.
-  public func auditSeed() -> Data? {
+  /// Every audit seed this device holds, oldest first, opened without a prompt.
+  public func auditSeeds() -> [Data] { (try? heldAudit()) ?? [] }
+
+  /// The same, telling none from a keychain that did not answer: what is written next is made from these.
+  private func heldAudit() throws -> [Data] {
     if demo { return lock.withLock { demoAudit } }
-    guard let wrapped = read("audit-v1"), wrapped.count > 65, let blob = read("agree-v1"),
-      let ka = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob),
-      var r = try? HPKE.Recipient(privateKey: ka, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("suslik-audit-wrap-v1".utf8),
-                                  encapsulatedKey: wrapped.prefix(65))
-    else { return nil }
-    return try? r.open(wrapped.dropFirst(65))
+    guard let d = try readWrapped("audit-v1"), d.count % 32 == 0 else { return [] }
+    return stride(from: 0, to: d.count, by: 32).map { Data(d.dropFirst($0).prefix(32)) }
   }
 
-  /// This device's key-agreement public key (X9.63, base64url): what another device seals the audit key to when it
-  /// adds this one (`approver.add`'s `audit_wrap`).
-  public func agreementPub() throws -> String {
-    if demo { return Bytes.b64u(demoAgreement().publicKey.x963Representation) }
-    return Bytes.b64u(try agreementKey().publicKey.x963Representation)
-  }
-
-  /// Opens an `audit_wrap` another device sealed to this one, and keeps the seed.
-  public func takeAuditWrap(_ wrap: String) throws {
-    let raw = try Bytes.unb64u(wrap)
-    guard raw.count > 65 else { throw ProtoError("a bad audit wrap") }
-    let info = Data("suslik-audit-wrap-v1".utf8)
-    var r = demo
-      ? try HPKE.Recipient(privateKey: demoAgreement(), ciphersuite: .P256_SHA256_AES_GCM_256, info: info, encapsulatedKey: raw.prefix(65))
-      : try HPKE.Recipient(privateKey: try agreementKey(), ciphersuite: .P256_SHA256_AES_GCM_256, info: info, encapsulatedKey: raw.prefix(65))
-    let v = try DCBOR.decode(try r.open(raw.dropFirst(65)))
-    guard let newest = v["audit_seeds"]?.array?.last?.string else { throw ProtoError("a bad audit wrap") }
-    try keepAudit(seed: try Bytes.unhex(newest))
-  }
-
-  /// Seals the audit seeds (newest last) to another device's key-agreement key: `approver.add`'s `audit_wrap`, HPKE
-  /// DHKEM(P-256), info "suslik-audit-wrap-v1", plaintext dCBOR({audit_seeds: [hex]}) (PROTOCOL.md §14).
-  public static func wrapAudit(seeds: [Data], to agreementPub: String) throws -> String {
-    let pub = try P256.KeyAgreement.PublicKey(x963Representation: try Bytes.unb64u(agreementPub))
-    var sender = try HPKE.Sender(recipientKey: pub, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("suslik-audit-wrap-v1".utf8))
-    let ct = try sender.seal(try DCBOR.encode(["audit_seeds": .array(seeds.map { .text(Bytes.hex($0)) })]))
-    return Bytes.b64u(sender.encapsulatedKey + ct)
-  }
-
-  private func demoAgreement() -> P256.KeyAgreement.PrivateKey {
-    lock.withLock {
-      let k = demoAgree ?? P256.KeyAgreement.PrivateKey()
-      demoAgree = k
-      return k
+  /// This device's key-agreement seed, made the first time it is asked for.
+  func agreeSeed() throws -> Data {
+    if demo {
+      return lock.withLock {
+        let s = demoAgree ?? Bytes.random(32)
+        demoAgree = s
+        return s
+      }
     }
+    if let d = try readWrapped("agree-seed-v1"), d.count == 32 { return d }
+    let s = Bytes.random(32)
+    try writeWrapped("agree-seed-v1", s)
+    return s
+  }
+
+  /// This device's key-agreement public key (X-Wing, base64url): what other devices wrap the audit keys to.
+  public func agreementPub() throws -> String { try Seal.publicKey(seed: agreeSeed()) }
+
+  private static let wrapInfo = Data("suslik-device-wrap-v1".utf8)
+
+  private func writeWrapped(_ account: String, _ d: Data) throws {
+    var sender = try HPKE.Sender(recipientKey: try agreementKey().publicKey, ciphersuite: .P256_SHA256_AES_GCM_256, info: Self.wrapInfo)
+    let ct = try sender.seal(d, authenticating: Data(account.utf8))
+    try store.write(account, sender.encapsulatedKey + ct)
+  }
+
+  /// What is kept under [account], opened; nil when nothing is, or it can never be opened (its wrapping key is gone, or it
+  /// is damaged). Anything else that keeps it from opening throws, so that nobody writes over it.
+  private func readWrapped(_ account: String) throws -> Data? {
+    guard let wrapped = try store.read(account), wrapped.count > 65, let blob = try store.read("agree-v1") else { return nil }
+    let ka = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)
+    var r = try HPKE.Recipient(privateKey: ka, ciphersuite: .P256_SHA256_AES_GCM_256, info: Self.wrapInfo, encapsulatedKey: wrapped.prefix(65))
+    do { return try r.open(wrapped.dropFirst(65), authenticating: Data(account.utf8)) } catch CryptoKitError.authenticationFailure { return nil }
   }
 
   private func agreementKey() throws -> SecureEnclave.P256.KeyAgreement.PrivateKey {
-    if let blob = read("agree-v1"), let k = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob) { return k }
+    if let blob = try store.read("agree-v1") { return try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob) }
     guard SecureEnclave.isAvailable else { throw Failure.noEnclave }
     var error: Unmanaged<CFError>?
     guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage], &error)
     else { throw Failure.noPrompt }
     let k = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
-    write("agree-v1", k.dataRepresentation)
+    try store.write("agree-v1", k.dataRepresentation)
     return k
   }
 
   /// Everything of circles on this device goes (signing out, "Remove this device").
   public func forget() {
-    lock.withLock { demoKey = nil; demoAudit = nil; demoCtr = 0; demoAgree = nil; demoPin = nil }
-    for a in ["approver-v1", "agree-v1", "audit-v1", "ctr-v1", "pins-v1"] {
-      SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: a] as CFDictionary)
+    lock.withLock { demoKey = nil; demoAudit = []; demoCtr = 0; demoAgree = nil; demoPin = nil; demoDraft = nil }
+    for a in ["approver-v1", "agree-v1", "agree-seed-v1", "audit-v1", "ctr-v1", "pins-v1", "setup-v1"] {
+      store.delete(a)
     }
   }
+
+  // MARK: a set-up that is not done yet
+
+  /// What this device keeps of a set-up that is not done (GenesisFlow), so that a closed app never costs him a second
+  /// recovery code: enough to check the code he types from his paper, and to know the bundles that went out. Never the
+  /// code itself, nor the recovery approver's key (spec §8.2, W20). Gone once the set-up is done, and after a day.
+  struct SetUpDraft: Codable, Equatable, Sendable {
+    /// What the code was derived with, and the recovery key it gave: only the same code gives it again.
+    var salt: Data
+    var recoveryPub: String
+    var madeAt: Int64
+    /// The fingerprints of the bundles that went out with it: whichever the server took, its answer may have been lost.
+    var sent: [String] = []
+  }
+
+  static let draftFor: Int64 = 86_400_000
+
+  func setUpDraft(now: Int64) -> SetUpDraft? {
+    guard let d = demo ? lock.withLock({ demoDraft }) : try? readWrapped("setup-v1"), let s = try? JSONDecoder().decode(SetUpDraft.self, from: d) else { return nil }
+    guard now - s.madeAt < Self.draftFor else { keepSetUp(nil); return nil }
+    return s
+  }
+
+  func keepSetUp(_ draft: SetUpDraft?) {
+    guard let draft, let d = try? JSONEncoder().encode(draft) else {
+      if demo { lock.withLock { demoDraft = nil }; return }
+      store.delete("setup-v1")
+      return
+    }
+    if demo { lock.withLock { demoDraft = d } } else { try? writeWrapped("setup-v1", d) }
+  }
+  private var demoDraft: Data?
 
   // MARK: the pins: the genesis this device enrolled with
 
@@ -198,7 +256,7 @@ public final class ApproverDevice: @unchecked Sendable {
     set {
       if demo { lock.withLock { demoPin = newValue }; return }
       if let newValue { write("pins-v1", Data(newValue.utf8)) } else {
-        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "pins-v1"] as CFDictionary)
+        store.delete("pins-v1")
       }
     }
   }
@@ -220,19 +278,37 @@ public final class ApproverDevice: @unchecked Sendable {
 
   // MARK: the keychain
 
-  private func read(_ account: String) -> Data? {
-    var out: CFTypeRef?
-    let q: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
-                              kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]
-    guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess else { return nil }
-    return out as? Data
+  /// Where the keys are kept: the keychain, or a test's own.
+  struct Store: Sendable {
+    /// nil when there is nothing; throws when that can't be told.
+    var read: @Sendable (String) throws -> Data?
+    var write: @Sendable (String, Data) throws -> Void
+    var delete: @Sendable (String) -> Void
+
+    static func keychain(_ service: String) -> Store {
+      @Sendable func item(_ account: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
+      }
+      return Store(read: { account in
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(item(account).merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { a, _ in a } as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let d = out as? Data else { throw Failure.keychain(status) }
+        return d
+      }, write: { account, d in
+        // changed where it stands: deleted first, a write that then failed would leave nothing
+        var status = SecItemUpdate(item(account) as CFDictionary, [kSecValueData: d] as CFDictionary)
+        if status == errSecItemNotFound {
+          let new: [CFString: Any] = [kSecValueData: d, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+          status = SecItemAdd(item(account).merging(new) { a, _ in a } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw Failure.keychain(status) }
+      }, delete: { SecItemDelete(item($0) as CFDictionary) })
+    }
   }
 
-  private func write(_ account: String, _ d: Data) {
-    SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account] as CFDictionary)
-    SecItemAdd([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account, kSecValueData: d,
-                kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as CFDictionary, nil)
-  }
+  private func read(_ account: String) -> Data? { (try? store.read(account)) ?? nil }
+  private func write(_ account: String, _ d: Data) { try? store.write(account, d) }
 }
 
 /// The Secure Enclave approver key for one Save: Touch ID, Face ID or the passcode once, on the first signature; the

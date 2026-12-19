@@ -2,6 +2,14 @@ import CirclesCore
 import CryptoKit
 import Foundation
 
+extension DemoBackend {
+  /// The code that opens the recovery blob of a demo started with `-circles-recoverable` (the captures type it).
+  public static var circlesRecoveryCode: String? {
+    guard ProcessInfo.processInfo.arguments.contains(where: { $0.hasSuffix("-circles-recoverable") }) else { return nil }
+    return try? TypedCode.encode(DemoCircles.recoveryCode)
+  }
+}
+
 /// The demo's circles: desk-core and its owner routes in memory (docs/API.md "Circles: asks, approval, circles,
 /// askers"), with an invented owner, invented people and their invented questions. It signs what the real components
 /// sign (cards by desk-core, parses by desk-llm-proxy, flags by the day signer, receipts by desk-gate, marks), keeps
@@ -40,14 +48,56 @@ struct DemoCircles: Sendable {
   static let deviceScalar = ApproverDevice.demoScalar
   static let auditSeed = ApproverDevice.demoAuditSeed
   static let host = "ask.alex-example.net"
+  /// The audit key everything is sealed to: the genesis's, then each new one's as it takes effect.
+  var auditPub = try! Seal.publicKey(seed: ApproverDevice.demoAuditSeed)
+  /// The `devices/` folder: key-agreement keys and wraps by hash. (Tests) take one out to lose that file.
+  var deviceFiles: [String: Value] = [:]
 
   /// The owner's language (desk-core's owner_lang): desk-core's words, his circle names and the day signer's questions
   /// are in it. The device's by default, as the app-local words are; a test may make a demo in another.
   let lang: String
 
-  init(lang: String = DemoCircles.deviceLang, recoverable: Bool = false) {
+  /// What the Memory page calls each contour, in its order (`unsigned_name`), as the demo's page has them now.
+  var memoryNames: [(id: String, name: String)]
+  /// Whether the contours and their names were signed before (all but Work's); `-circles-names` starts as at the first
+  /// set-up, with all of them waiting for his "Confirm all names".
+  let namesSigned: Bool
+  /// Whether his name and his home zone were signed before; `-circles-needs` starts without them, as one who set circles
+  /// up before the app asked for them.
+  let needsSigned: Bool
+  /// Parts of the server that have not read his changes (`-circles-behind`): the asker page's mark lacks one, so an answer
+  /// he sent waits for it, and the calendar signer lost its place and waits for his signature.
+  let behind: Bool
+
+  /// One thing gone differently on the server, for the pictures of what the apps say then: the demo started with
+  /// `-circles-warned`, and so on.
+  enum Case: String, CaseIterable, Sendable {
+    /// One calendar can't be read now: the day signer warns on every answer.
+    case warned
+    /// The days of two answers are still being checked: one never was, the other's check ran out.
+    case unchecked
+    /// The first ask is drawn again while he writes his own answer to it, and one over the older card comes back.
+    case redraws
+    /// The front desk isn't running.
+    case deskDown = "desk-down"
+    static var started: Case? { allCases.first { DemoCircles.started(with: "-circles-\($0.rawValue)") } }
+  }
+  let shows: Case?
+  /// The asks drawn again since the demo began (`Case.redraws`).
+  var redrawn: Set<String> = []
+
+  static func started(with flag: String) -> Bool { ProcessInfo.processInfo.arguments.contains { $0.hasSuffix(flag) } }
+
+  init(lang: String = DemoCircles.deviceLang, recoverable: Bool = false, namesSigned: Bool = !DemoCircles.started(with: "-circles-names"),
+       needsSigned: Bool = !DemoCircles.started(with: "-circles-needs"), behind: Bool = DemoCircles.started(with: "-circles-behind"),
+       shows: Case? = Case.started) {
+    self.shows = shows
     self.lang = lang
-    build(now: Date(), recoverable: recoverable)
+    self.namesSigned = namesSigned
+    self.needsSigned = needsSigned
+    self.behind = behind
+    memoryNames = DemoContours.starter.map { ($0.id, DemoContours.starterNames[lang]?[$0.id]?.name ?? $0.name) }
+    build(now: Date(), recoverable: recoverable || DemoBackend.circlesRecoveryCode != nil)
   }
 
   /// His circles' names: owner-written (spec §6.2), so in his language, never a starter default.
@@ -64,15 +114,17 @@ struct DemoCircles: Sendable {
     let recovery = SoftwareSigner()
     // a phone added with the recovery code two days ago: provisional for another 52 hours (GET /v1/approvers)
     let phone = SoftwareSigner()
+    let agree = [try! Seal.publicKey(seed: ApproverDevice.demoAgreeSeed), try! Seal.publicKey(seed: Data(repeating: 0x5C, count: 32))]
+    for a in agree { deviceFiles[DeviceKeys.sha(a)!] = .text(a) }
     let salt = Bytes.random(16)
     let recoveryPub = recoverable ? try! Recovery.derive(code: Self.recoveryCode, salt: salt).recoveryPub
       : try! Seal.publicKey(seed: Data(repeating: 7, count: 32))
     var g: Value = [
       "v": 1,
-      "approvers": [["key": .text(device.keyID), "pub": .text(device.pub), "kind": "hardware"],
-                    ["key": .text(phone.keyID), "pub": .text(phone.pub), "kind": "hardware"],
+      "approvers": [["key": .text(device.keyID), "pub": .text(device.pub), "kind": "hardware", "agree_sha256": .text(DeviceKeys.sha(agree[0])!)],
+                    ["key": .text(phone.keyID), "pub": .text(phone.pub), "kind": "hardware", "agree_sha256": .text(DeviceKeys.sha(agree[1])!)],
                     ["key": .text(recovery.keyID), "pub": .text(recovery.pub), "kind": "recovery"]],
-      "audit_pub": .text(try! Seal.publicKey(seed: Self.auditSeed)), "recovery_pub": .text(recoveryPub),
+      "audit_pub": .text(auditPub), "recovery_pub": .text(recoveryPub),
       "components": .object(keys.mapValues { .text(Keys.pub($0.publicKey)) }), "blob_sha256": .text(String(repeating: "e5", count: 32)),
       "ts": .int(Int64(now.timeIntervalSince1970 * 1000) - 30 * 86_400_000), "salt": .text(Bytes.salt()), "hmac": "",
     ]
@@ -87,16 +139,26 @@ struct DemoCircles: Sendable {
     people = [("pe_DANAAAAA", "Dana Whitfield", "as_DANAAAAA", true), ("pe_MARCOAAA", "Marco Rossi", "as_MARCOAAA", true),
               ("pe_PRIYAAAA", "Priya Nair", "as_PRIYAAAA", false), ("pe_SAMOAAAA", "Sam Okafor", "as_SAMOAAAA", true),
               ("pe_NOORAAAA", "Noor Haddad", "as_NOORAAAA", true)].map { Person(id: $0.0, name: $0.1, asker: $0.2, cred: P256.Signing.PrivateKey(), confirmed: $0.3) }
-    var leaves: [Value] = [change("release", "owner.name", "owner.name", ["name": "Alex", "lang": .text(lang)])]
+    var leaves: [Value] = []
+    if needsSigned {
+      leaves.append(change("release", "owner.name", "owner.name", ["name": "Alex", "lang": .text(lang)]))
+      leaves.append(change("changes", "home.set", "home", ["sha": .text(row(CirclesHome(tz: "Europe/Lisbon").text))]))
+    }
     let deviceName = row("Alex's MacBook Air")
     leaves.append(change("changes", "approver.name", "approver:\(device.keyID)", ["key": .text(device.keyID), "name_sha": .text(deviceName)]))
     let phoneName = row("Alex's iPhone")
     leaves.append(change("changes", "approver.name", "approver:\(phone.keyID)", ["key": .text(phone.keyID), "name_sha": .text(phoneName)]))
+    if behind { decided["ak_DEMO1AAAAAAAAAAA"] = "queued" }
     approverStates = [["key": .text(device.keyID), "state": "active", "provisional_until": .null],
                       ["key": .text(phone.keyID), "state": "provisional", "provisional_until": .int(Int64(now.timeIntervalSince1970 * 1000) + 52 * 3_600_000)]]
-    // two contours he named with a signature; Work is still unsigned, so it reads "Unverified" and cannot be turned on
-    for id in ["ct_ts5v4nby", "ct_hq4m7xke"] {
-      guard let name = DemoContours.starterNames[lang]?[id]?.name ?? DemoContours.starter.first(where: { $0.id == id })?.name else { continue }
+    // the contours he signed, and their names but Work's, so that it reads "Unverified" and cannot be turned on
+    if namesSigned {
+      leaves.append(change("release", "contours.set", "contours", ["contours": .array(DemoContours.starter.map {
+        ["id": .text($0.id), "version": .int(Int64($0.version)), "never_out": .bool($0.neverOut), "quotable_ok": .bool($0.quotableOk),
+         "separate_storage": false, "deleted": false]
+      })]))
+    }
+    for (id, name) in memoryNames where namesSigned && id != "ct_wk6t3jcz" {
       leaves.append(change("changes", "contour.name", "contour:\(id)", ["contour": .text(id), "name_sha": .text(row(name))]))
     }
     for (id, name, urgent) in [("tc_CLOSEAAA", circleNames["tc_CLOSEAAA"]!, true), ("tc_WORKAAAA", circleNames["tc_WORKAAAA"]!, false)] {
@@ -237,7 +299,7 @@ struct DemoCircles: Sendable {
       // two questions in one: the app can answer the second and not the first
       Spec(person: 0, text: "Can Alex help me move a sofa? And is he free on Tuesday 12 or Wednesday 13 January?",
            parts: [("other", nil, nil, "none", false, "other"), ("availability", "2027-01-12", "2027-01-13", "segments", true, nil)],
-           body: nil, preview: nil, receipt: true, flag: nil, risk: [], minutesAgo: 20, partial: "segments without times (no whereabouts)"),
+           body: nil, preview: nil, receipt: true, flag: false, risk: [], minutesAgo: 20, partial: "segments without times (no whereabouts)"),
       // answered before, but only ever in Alex's own words: no automatic answer until one standard answer is sent
       Spec(person: 3, text: "Is Alex around the week of 11 January? Planning the team offsite.",
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
@@ -257,19 +319,30 @@ struct DemoCircles: Sendable {
       return s
     }
     cards = specs.enumerated().map { i, s in
+      var s = s
       let p = people[s.person]
       let ask: Value = ["text": .text(s.text), "owner_only": false, "lang": "en", "tz": "Europe/Lisbon"]
       let askSHA = try! Asker.askSHA256(ask)
       let at = ms - s.minutesAgo * 60_000
       let askID = "ak_DEMO\(i)AAAAAAAAAAA"
-      let reason = checkHeld.contains(askID) ? "check_held" : s.reason
+      if redrawn.contains(askID) {
+        s.body = Self.rendered["segments with the asker's times"]
+        s.preview = s.body
+      }
+      var flagEnd = ms + 7_200_000
+      if shows == .warned, s.body != nil { s.flag = true }
+      if shows == .unchecked, i == 0 { s.flag = nil }
+      if shows == .unchecked, i == 1 { flagEnd = ms - 60_000 }
+      let days: String? = s.body == nil ? nil : s.flag == true ? "blocking" : s.flag == nil ? "checking" : flagEnd < ms ? "stale" : nil
+      let reason = checkHeld.contains(askID) ? "check_held" : s.reason ?? days
       let parse = signed("desk-llm-proxy", "parse", ["v": 1, "k": "parse", "ask_sha256": .text(askSHA),
                                                      "parse": ["asks": .array(s.parts.map { x in ["intent": .text(x.0), "range": x.1.map { ["from": .text($0), "to": .text(x.2!)] } ?? .null, "slot": .null, "topic": .null] }),
                                                                "about": "owner", "lang": "en"],
                                                      "translations": [], "model": "demo", "at": .int(at)])
-      let flag: Value = s.flag.map { signed("day-signer", "flags", ["v": 1, "k": "flags", "person": .text(p.id), "from": .text(s.parts[0].1 ?? d(0)),
-                                                                     "to": .text(s.parts[0].2 ?? d(0)), "flag": .bool($0), "export_seq": 1,
-                                                                     "heads": .object(heads.mapValues { .text($0) }), "not_after": .int(ms + 7_200_000)]) } ?? .null
+      let told = s.parts.filter { $0.4 && AskCard.tellingIntents.contains($0.0) }
+      let flag: Value = s.flag.map { signed("day-signer", "flags", ["v": 1, "k": "flags", "person": .text(p.id), "from": .text(told.compactMap(\.1).min() ?? d(0)),
+                                                                     "to": .text(told.compactMap(\.2).max() ?? d(0)), "flag": .bool($0), "export_seq": 1,
+                                                                     "heads": .object(heads.mapValues { .text($0) }), "not_after": .int(flagEnd)]) } ?? .null
       let card: Value = [
         "v": 1, "k": "card", "id": .text("cd_DEMO\(i)AAAAAAAAAAA"), "ask": .text(askID), "channel": "link", "asker": .text(p.asker), "person": .text(p.id),
         "circle": .text([1, 3].contains(s.person) ? "tc_WORKAAAA" : "tc_CLOSEAAA"),
@@ -311,12 +384,18 @@ struct DemoCircles: Sendable {
   mutating func handle(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) throws -> Data {
     let b = body.flatMap { try? Value.parse(json: $0) } ?? .null
     let p = path.split(separator: "/").map(String.init)
+    if shows == .deskDown {
+      let line = "The front desk is not reachable"
+      throw GatewayError(status: 503, message: line, body: Value.object(["error": .text(line), "code": "desk_down"]).jsonData)
+    }
     // the same envelope sent again (its answer was lost) is taken as the first time; every other one as desk-core takes it
-    if !taken(b), let no = DemoRoutes.refusal(method, path, b, version: { version($0, $1) }, known: { content[$0] != nil }) { throw no }
+    if !taken(b), let no = DemoRoutes.refusal(method, path, b, version: { version($0, $1) }, known: { content[$0] != nil },
+                                              heads: b["env"] == nil ? nil : (heads, records.mapValues(\.count))) { throw no }
     switch (method, path) {
     case ("GET", "api/v1/circles/state"):
       return out(page("state", ["genesis": "done", "host_path": "terminal", "fingerprint": .text(fingerprint), "short_fingerprint": .text(Genesis.shortFingerprint(fingerprint)),
-                  "asker_host": .text(Self.host), "can_invite": true, "invite_refused": .null, "approver": "approver"]))
+                  "asker_host": .text(Self.host), "can_invite": true, "invite_refused": .null, "approver": "approver",
+                  "readers": .array(readers)]))
     case ("GET", "api/v1/logs"):
       var from: [String: Value] = [:], recs: [String: Value] = [:]
       let since = Dictionary(uniqueKeysWithValues: (query.first { $0.name == "since" }?.value ?? "").split(separator: ",").compactMap { kv -> (String, Int)? in
@@ -336,8 +415,11 @@ struct DemoCircles: Sendable {
         let ask = c["card"]!["obj"]!["ask"]!.string!
         guard let state = decided[ask] else { return c }
         // desk-core sends decided.<state> as it is ("Will send at {time}"); the app fills the time from slot_at
-        return c.setting("decided", ["state": .text(state), "slot_at": .int(Int64(day.timeIntervalSince1970 * 1000) + 1_200_000),
-                                     "line": .text(say("decided.\(state)"))])
+        var d: Value = ["state": .text(state), "slot_at": .int(Int64(day.timeIntervalSince1970 * 1000) + 1_200_000), "line": .text(say("decided.\(state)"))]
+        if behind, state == "queued" {
+          d = d.setting("waits_for", ["desk-gate"]).setting("line", .text(soon("decided.queued.waits").replacingOccurrences(of: "{reader}", with: soon("reader.desk-gate"))))
+        }
+        return c.setting("decided", d)
       }
       return out(page("asks", ["banner": .null, "cards": .array(open), "collapsed": [], "cursor": .null,
                                     "updated": .int(Int64(day.timeIntervalSince1970))]))
@@ -360,6 +442,10 @@ struct DemoCircles: Sendable {
       var results: [Value] = []
       for l in s.leaves where l.leaf["t"]?.string == "decision.sender" {
         let ask = l.leaf["ask"]?.string ?? ""
+        if shows == .redraws, let c = cards.first(where: { $0["card"]?["obj"]?["ask"]?.string == ask }), c["card_sha256"] != l.leaf["card_sha256"] {
+          results.append(["ask": .text(ask), "state": "changed", "code": "stale_card", "slot_at": .null, "line": .text(say("result.changed"))])
+          continue
+        }
         decided[ask] = "queued"
         results.append(["ask": .text(ask), "state": "queued", "code": .null, "slot_at": .int(Int64(day.timeIntervalSince1970 * 1000) + 1_200_000),
                         "line": .text(say("result.queued"))])
@@ -394,6 +480,15 @@ struct DemoCircles: Sendable {
     case ("GET", "api/v1/approvers/recovery"):
       guard let recoveryBlob else { throw GatewayError(status: 404, message: "Not found") }
       return out(["blob": .text(Bytes.b64u(recoveryBlob))])
+    case ("GET", "api/v1/approvers/audit-keys"):
+      let st = try chains()
+      let agree = st.approvers.values.compactMap { a in deviceFiles[a.agreeSHA].map { (a.key, $0) } }
+      let generations = st.records["approvers"]!.compactMap { r -> Value? in
+        guard let sha = r.body["wraps_sha256"]?.string else { return nil }
+        return ["seq": .int(Int64(r.seq)), "op": .text(r.op), "audit_pub": r.body["audit_pub"] ?? .null, "wraps_sha256": .text(sha), "wraps": deviceFiles[sha] ?? .null]
+      }
+      return out(["audit_pub": .text(auditPub), "recovery_pubs": .array(st.recoveryPubs(now: ms()).map { .text($0) }),
+                  "agree_pubs": .object(Dictionary(uniqueKeysWithValues: agree)), "generations": .array(generations)])
     case ("GET", "api/v1/approvers"):
       return out(page("approvers", ["approvers": .array(approverStates), "revocations": .array(revocations), "rotation": .null, "counters": [:]]))
     default: break
@@ -417,17 +512,21 @@ struct DemoCircles: Sendable {
           throw refuse("sign the canonical form the server answered", ["body": .text(text), "body_sha256": .text(sha)])
         }
         checks[p[3]] = text
+        if shows == .redraws, cards.first?["card"]?["obj"]?["ask"]?.string == p[3] {
+          redrawn.formSymmetricDifference([p[3]])   // the other draft each time
+          buildCards(now: day)
+        }
         return out(["state": "checking", "body": .text(text), "body_sha256": .text(try AskCard.textSHA(text)), "words": .object(words)])
       }
       guard let text = checks[p[3]] else { return out(["state": "none", "words": .object(words)]) }
       // as draftcheck.py decides: held when the answer names someone or touches a contour that never goes out; why,
       // sealed to the audit key
       let names = people.map(\.name).filter { text.contains($0) }
-      let health = text.lowercased().contains("clinic")
-      let detail: Value = ["names": .array(names.map { .text($0) }), "contours": health ? ["ct_hq4m7xke"] : [], "touched": .int(health ? 1 : 0),
-                           "hidden": .int(health ? 1 : 0)]
-      let sealed = try Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "verdict", DCBOR.encode(detail))
-      let held = !names.isEmpty || health
+      let health = text.lowercased().contains("clinic"), unlabelled = text.contains(Self.unlabelled)
+      let detail: Value = ["names": .array(names.map { .text($0) }), "contours": health ? ["ct_hq4m7xke"] : [], "touched": .int(health || unlabelled ? 1 : 0),
+                           "hidden": .int(health || unlabelled ? 1 : 0)]
+      let sealed = try Seal.seal(to: auditPub, purpose: "verdict", DCBOR.encode(detail))
+      let held = !names.isEmpty || health || unlabelled
       let v = signed("draft-check", "verdict", ["v": 1, "k": "verdict", "body_sha256": .text(try AskCard.textSHA(text)),
                                                 "class": .text(held ? "held" : "proceed"), "detail": .text(sealed),
                                                 "at": .int(Int64(day.timeIntervalSince1970 * 1000))])
@@ -451,10 +550,12 @@ struct DemoCircles: Sendable {
       ]
       return out(page("history", ["items": .array(try rows.map { at, x in
         ["ask": "ak_EARLIERAAAAAAAAA", "at": .int(at),
-         "sealed": .text(try Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "audit", DCBOR.encode(x)))]
+         "sealed": .text(try Seal.seal(to: auditPub, purpose: "audit", DCBOR.encode(x)))]
       })]))
     }
     if method != "GET" {
+      // an approvers change: what came beside it checked first, as desk-core does (frontdesk/devices.py wraps_row)
+      if path.hasPrefix("api/v1/approvers"), !taken(b) { try takeDevices(b) }
       // every other signed change: appended as it came
       try take(b)
       if path.hasPrefix("api/v1/askers/invites") { return out(["asker": b["leaves"]?.array?.first?["leaf"]?["body"]?["asker"] ?? .null, "host": .text(Self.host),
@@ -462,6 +563,46 @@ struct DemoCircles: Sendable {
       return out(["applied": applied, "words": .object(words)])
     }
     throw GatewayError(status: 404, message: "Not found")
+  }
+
+  /// (Tests) the server's clock, where it is not this device's.
+  var clock: Int64?
+  private func ms() -> Int64 { clock ?? Int64(Date().timeIntervalSince1970 * 1000) }
+
+  /// The chains as every reader replays them, settled now.
+  func chains() throws -> Chains.State {
+    var st = try Chains.verify(genesis: genesis, records: records, pinned: fingerprint)
+    Chains.settleRotations(&st, now: ms())
+    return st
+  }
+
+  /// The wraps and the new device's key posted beside an approvers change: kept when they are exactly the ones the
+  /// record names and for exactly the devices and recovery keys it must reach, else 422 `bad_wraps`. A device whose key
+  /// is lost here may be left out.
+  mutating func takeDevices(_ b: Value) throws {
+    let s = try Envelope.Signed(wire: b)
+    guard let leaf = s.leaves.first(where: { $0.leaf["chain"]?.string == "approvers" })?.leaf, let op = leaf["op"]?.string, let body = leaf["body"] else { return }
+    func refuse(_ why: String) -> GatewayError {
+      GatewayError(status: 422, message: why, body: Value.object(["error": .text(why), "code": "bad_wraps"]).jsonData)
+    }
+    let st = try chains()
+    guard let w = DeviceKeys.Wraps(b["wraps"]), try w.sha256() == body["wraps_sha256"]?.string else { throw refuse("wraps") }
+    if op == "approver.add" {
+      guard let pub = b["agree_pub"]?.string, DeviceKeys.sha(pub) == body["agree_sha256"]?.string else { throw refuse("agree_pub") }
+      deviceFiles[DeviceKeys.sha(pub)!] = .text(pub)
+    }
+    let all = st.wrapDevices(op: op, body: body, signer: s.env["key"]?.string ?? "", now: ms())
+    let need = all.filter { op == "approver.add" || deviceFiles[st.approvers[$0]?.agreeSHA ?? ""] != nil }
+    guard need.isSubset(of: Set(w.devices.keys)), Set(w.devices.keys).isSubset(of: all),
+      Set(w.recovery.keys) == Set(st.wrapRecovery(op: op, body: body, now: ms()).compactMap(DeviceKeys.sha))
+    else { throw refuse("devices") }
+    // the record itself must replay, as desk-core checks before it appends
+    var after = self
+    after.appendSigned(env: s.env, leaves: s.leaves, sig: s.sig)
+    do { auditPub = try after.chains().auditPub(now: ms()) } catch {
+      throw GatewayError(status: 422, message: "\(error)", body: Value.object(["error": .text("\(error)"), "code": "bad_body"]).jsonData)
+    }
+    deviceFiles[try w.sha256()] = w.value
   }
 
   /// Whether this very envelope is on the chains already.
@@ -493,13 +634,34 @@ struct DemoCircles: Sendable {
 
   var applied: Value { ["records": [], "heads": .object(heads.mapValues { .text($0) }), "marks": .array(marks)] }
 
-  var marks: [Value] {
-    ["desk-gate", "desk-export"].map { r in
-      signed(r, "mark", ["v": 1, "k": "mark", "reader": .text(r),
-                         "seqs": .object(Dictionary(uniqueKeysWithValues: Envelope.chains.map { ($0, Value.int(Int64(records[$0]!.count))) })),
-                         "heads": .object(heads.mapValues { .text($0) }), "at": .int(Int64(day.timeIntervalSince1970 * 1000))])
+  var marks: [Value] { ["desk-gate", "desk-export"].map(mark) }
+
+  /// What [r] has read: everything, or all but the newest release record while it is behind.
+  func mark(_ r: String) -> Value {
+    var seqs = Dictionary(uniqueKeysWithValues: Envelope.chains.map { ($0, Value.int(Int64(records[$0]!.count))) }), read = heads.mapValues { Value.text($0) }
+    if behind, r == "desk-gate", let last = records["release"]?.last, let prev = (try? DCBOR.decode(last))?["prev"] {
+      seqs["release"] = .int(Int64(records["release"]!.count - 1))
+      read["release"] = prev
+    }
+    return signed(r, "mark", ["v": 1, "k": "mark", "reader": .text(r), "seqs": .object(seqs), "heads": .object(read),
+                              "at": .int(Int64(day.timeIntervalSince1970 * 1000))])
+  }
+
+  /// `readers` of circles/state (core_readers.readers).
+  var readers: [Value] {
+    [("desk-gate", 60), ("day-signer", 300), ("desk-export", 1200), ("draft-check", nil)].map { (r: String, late: Int64?) in
+      let waits = behind && r == "day-signer"
+      return ["reader": .text(r), "name": .text(soon("reader.\(r)")), "state": waits ? "waiting" : "ok",
+              "since": waits ? .int(Int64(day.timeIntervalSince1970 * 1000) - 3_600_000) : .null, "why": waits ? "It lost track of your signed changes and waits for your signature. Until then it lets nothing out." : .null,
+              "mark": ["desk-gate", "desk-export"].contains(r) ? mark(r) : .null, "late_after_s": late.map(Value.int) ?? .null]
     }
   }
+
+  /// What the demo's memory has with no label yet: an answer that mentions it is held, with only a count for a reason.
+  static let unlabelled = "lake house"
+
+  /// One of desk-core's words, or the one this app holds until it is vendored.
+  func soon(_ k: String) -> String { words[k]?.string ?? CirclesModel.pendingWords[k].flatMap { $0[lang] ?? $0["en"] } ?? "" }
 
   /// The day signer's words for its questions, from its language pack (jagajaga/suslik frontdesk/lang/en.json and
   /// ru.json, "digest.*"): it writes them in the owner's language, inside the seal.
@@ -521,7 +683,7 @@ struct DemoCircles: Sendable {
   /// [plain] as a question of the day signer's (desk_digest.publish): its id the hash of the plaintext, the plaintext sealed to
   /// the audit key, the seal's text hashed and signed.
   func question(_ plain: Value, seq: Int64) -> Value? {
-    guard let sealed = try? Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "digest", DCBOR.encode(plain)), let id = try? Bytes.dhash(plain).prefix(32)
+    guard let sealed = try? Seal.seal(to: auditPub, purpose: "digest", DCBOR.encode(plain)), let id = try? Bytes.dhash(plain).prefix(32)
     else { return nil }
     let obj: Value = ["v": 1, "k": "digest", "id": .text(String(id)), "kind": plain["kind"]!, "seq": .int(seq),
                       "sealed_sha256": .text(Bytes.hex(Bytes.sha256(Data(sealed.utf8))))]
@@ -600,9 +762,24 @@ struct DemoCircles: Sendable {
                         ["id": "status", "precisions": ["none", "quotable"]]],
             "presets": [["id": "p1", "policy": ["contours": [], "intents": ["availability": "free_busy_day"], "trip_lead_days": 3, "quotes_auto": false],
                          "line": "Only whether you are free, by day"]],
-            "contours": [["id": "ct_ts5v4nby", "never_out": false, "quotable_ok": true], ["id": "ct_hq4m7xke", "never_out": true, "quotable_ok": false],
-                         ["id": "ct_wk6t3jcz", "never_out": false, "quotable_ok": false]],
+            "contours": .array(contourList),
             "versions": [:]])
+  }
+
+  /// GET trust-circles' contours: the flags as last signed, the newest signed name's hash, and Memory's own name.
+  private var contourList: [Value] {
+    var flags: [String: Value] = [:], names: [String: Value] = [:]
+    for raw in records["changes"]! + records["release"]! {
+      guard let leaf = (try? DCBOR.decode(raw))?["leaf"], let b = leaf["body"] else { continue }
+      if leaf["op"]?.string == "contours.set" { flags = [:]; for c in b["contours"]?.array ?? [] { if let id = c["id"]?.string { flags[id] = c } } }
+      if leaf["op"]?.string == "contour.name", let id = b["contour"]?.string { names[id] = b["name_sha"] }
+    }
+    return memoryNames.map { c in
+      let starter = DemoContours.starter.first { $0.id == c.id }
+      return ["id": .text(c.id), "never_out": flags[c.id]?["never_out"] ?? .bool(starter?.neverOut == true),
+              "quotable_ok": flags[c.id]?["quotable_ok"] ?? .bool(starter?.quotableOk == true),
+              "name_sha": names[c.id] ?? .null, "unsigned_name": .text(c.name)]
+    }
   }
 
   var askersAnswer: Value {
@@ -624,7 +801,7 @@ struct DemoCircles: Sendable {
   }
 
   var settingsAnswer: Value {
-    page("settings", ["owner_name": ["value": "Alex"], "digest": ["times": ["09:00", "19:00"]],
+    page("settings", ["owner_name": ["value": needsSigned ? "Alex" : .null], "digest": ["times": ["09:00", "19:00"]],
      "quiet": ["from": "22:00", "to": "08:00"], "delivery": "slots", "send_now_line": .text(say("send_now")), "urgent": ["tc_CLOSEAAA"],
      "wording": [],
      // desk-core's lines (core_routes settings): a sorted calendar's class, the question for an unsorted one
@@ -654,7 +831,7 @@ struct DemoCircles: Sendable {
     ]
     let sealed: [Value] = runs.compactMap { r in
       let part: Value = ["v": 1, "k": "auto_summary", "day": .text(d), "sent": .array(r.sent), "fell_back": .array(r.fell)]
-      return (try? Seal.seal(to: Seal.publicKey(seed: Self.auditSeed), purpose: "digest", DCBOR.encode(part))).map { .text($0) }
+      return (try? Seal.seal(to: auditPub, purpose: "digest", DCBOR.encode(part))).map { .text($0) }
     }
     return ["day": .text(d), "sent": .int(Int64(runs.map(\.sent.count).reduce(0, +))),
             "fell_back": .int(Int64(runs.map(\.fell.count).reduce(0, +))), "sealed": .array(sealed)]
@@ -663,7 +840,9 @@ struct DemoCircles: Sendable {
   static let rendered: [String: String] = [
     "availability by day": "Alex is mostly free on Mon 11 Jan, Sat 16 Jan–Sun 17 Jan.\nAlex is busy on Tue 12 Jan–Fri 15 Jan.",
     "segments without times (no whereabouts)":
-      "Tue 12 Jan: busy all day.\nWed 13 Jan: Alex's morning busy; Alex's afternoon mostly free; Alex's evening mostly free.",
+      "Tue 12 Jan: busy all day.\nWed 13 Jan: Alex's morning busy; afternoon and evening mostly free.",
+    "segments with the asker's times":
+      "Tue 12 Jan: busy all day.\nWed 13 Jan: Alex's morning (03:00–08:00 your time) busy; afternoon and evening (08:00–18:00 your time) mostly free.",
     "whereabouts by country": "Alex is away in Freedonia, Thu 14 Jan–Fri 15 Jan.",
     "whereabouts, no trips": "Alex has no trips to share for Mon 18 Jan–Tue 19 Jan.",
   ]
@@ -733,8 +912,21 @@ extension DemoBackend: DemoCirclesGenesis {
   func circlesFingerprint() async -> String? { account.circles.fingerprint }
   /// (Tests) adds digest questions of [kinds] no server builds.
   func addUnbuiltDigestKinds(_ kinds: [String]) { account.circles.unbuiltKinds = kinds }
+  /// (Tests) the demo as it is when [c] happens on the server.
+  func show(_ c: DemoCircles.Case) { account.circles = DemoCircles(lang: account.circles.lang, shows: c) }
   /// (Tests) a person bound only through the peer asker [peer].
   func addPeerPerson(_ person: String, name: String, peer: String) { account.circles.addPeerPerson(person, name: name, peer: peer) }
+  /// (Tests) the Memory page's contours as [change] leaves them, with nothing signed for it.
+  func changeMemory(_ change: @Sendable (inout [DemoContours.C]) -> Void) { change(&account.contours.contours) }
+  /// (Tests) the server loses [key]'s key-agreement key file.
+  func loseAgreeKey(_ key: String) { account.circles.deviceFiles[(try? account.circles.chains().approvers[key]?.agreeSHA) ?? ""] = nil }
+  /// (Tests) the audit key everything is sealed to now.
+  func auditPub() -> String { account.circles.auditPub }
+  /// (Tests) the server's clock at [now]: a rotation whose day is over counts. → the audit key in force.
+  func settle(at now: Int64) throws -> String {
+    account.circles.auditPub = try account.circles.chains().auditPub(now: now)
+    return account.circles.auditPub
+  }
   /// (Tests) what GET /v1/approvers says of each approving device, and the recovery revocations waiting.
   func setApprovers(_ states: [Value], revocations: [Value] = []) {
     account.circles.approverStates = states
@@ -742,7 +934,8 @@ extension DemoBackend: DemoCirclesGenesis {
   }
 
   func circlesData(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) throws -> Data {
-    try account.circles.handle(method, path, query: query, body: body)
+    account.circles.memoryNames = account.contours.contours.map { ($0.id, $0.name) }
+    return try account.circles.handle(method, path, query: query, body: body)
   }
 
   /// Whether [path] is one of the circles owner routes the demo answers.

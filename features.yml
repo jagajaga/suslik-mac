@@ -120,7 +120,7 @@ features:
     mac: done
     ios: done
     gateway: "GET /api/v1/organiser, POST /api/v1/organiser/approve, POST /api/v1/organiser/undo, PUT /api/v1/organiser/keep/:chatId, DELETE /api/v1/organiser/keep/:chatId"
-    notes: "gateway GET /api/v1/organiser, POST approve {exclude} / undo {run|chatId|filed}, PUT/DELETE keep/:chatId, live event organiser; folder suggestions carry wouldFile"
+    notes: "gateway GET /api/v1/organiser, POST approve {exclude, folders} / undo {run|chatId|filed}, PUT/DELETE keep/:chatId, live event organiser; preview.folders is the folder part of the preview (which folders merge), approved with the chats by folders: true, one Undo for both"
     mac_notes: "the sidebar's organiser card (SidebarView)"
     ios_notes: "the chat list's organiser rows (ChatsScreen)"
   - id: chats.actions
@@ -711,6 +711,14 @@ features:
     android_notes: "watches the recorder folder, resumable upload"
     mac_notes: "a picked or dropped recording, in Meetings (suslik-mac#56)"
     ios_notes: "a recording picked from Files, in Meetings (suslik-mac#56)"
+  - id: meetings.call_record
+    title: "Record calls by themselves: both sides of a call, uploaded as a meeting recording"
+    android: platform_specific
+    mac: missing
+    mac_deferred: "jagajaga/suslik-mac#99 Mac: call recording reaches experimental with main's sync"
+    ios: platform_specific
+    platform_specific: "phones can't record another app's call"
+    gateway: "POST /api/v1/meetings/v1/uploads, HEAD /api/v1/meetings/v1/uploads/:sha, PATCH /api/v1/meetings/v1/uploads/:sha"
   - id: meetings.upload.settings
     title: "Recorder-folder uploads: Wi-Fi only, shrink, upload at once"
     android: done
@@ -974,6 +982,15 @@ features:
     mac: done
     ios: done
     gateway: "GET /api/v1/devices, DELETE /api/v1/devices/:id"
+  - id: settings.time_zone
+    title: "Time zone: the one his morning messages follow, where it came from, and his own choice"
+    android: done
+    mac: missing
+    mac_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the time zone; the code is in pull request #97"
+    ios: missing
+    ios_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the time zone; the code is in pull request #97"
+    gateway: "GET /api/v1/settings/time-zone, PUT /api/v1/settings/time-zone"
+    notes: "every app request carries X-Suslik-Time-Zone (the device's zone); the server decides: his choice, else the device that moved last (3 days), else his calendar's, else the last known (scripts/owner_zone.py)"
   - id: settings.notifications
     title: "Notification settings and push status"
     android: done
@@ -1310,7 +1327,7 @@ features:
     notes: "circles phases 2 and 3 (docs/API.md \"Circles: asks, approval, circles, askers\"); without circles every route answers 404 and the apps show nothing"
     android_notes: "classifying calendars is built; the home time zone, the parts of the day and Seen all are not"
     android_deferred: "jagajaga/suslik-android#51 Android: the rest of Settings ▸ Circles"
-    mac_notes: "classifying calendars and Seen all (in the digest) are built; the home time zone and the parts of the day are not"
+    mac_notes: "classifying calendars, Seen all (in the digest) and the home time zone are built; the parts of the day are not"
     mac_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the rest of Settings ▸ Circles"
     ios_notes: "partial until the iPhone has the offline cache (the circles design, §15.3)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: the offline cache for Asks, Circles and Contours"
@@ -1334,7 +1351,7 @@ features:
     notes: "circles phases 2 and 3 (docs/API.md \"Circles: asks, approval, circles, askers\"); without circles every route answers 404 and the apps show nothing"
     android_notes: "wording can't be edited; the name askers see, digest times, quiet hours, delivery and the urgent circle are built, and the asker address is shown"
     android_deferred: "jagajaga/suslik-android#51 Android: the rest of Settings ▸ Circles"
-    mac_notes: "the owner name, digest times, quiet hours, delivery and the asker address are shown but not editable"
+    mac_notes: "the name askers see can be edited; digest times, quiet hours, delivery and the asker address are shown but not editable"
     mac_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the rest of Settings ▸ Circles"
     ios_notes: "partial until the iPhone has the offline cache (the circles design, §15.3)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: the offline cache for Asks, Circles and Contours"
@@ -1415,13 +1432,11 @@ features:
   - id: circles.stop_all
     title: "Settings ▸ Circles and the probe alert: Stop all release (and lift it), also posted straight to the asker page"
     android: done
-    mac: partial
+    mac: done
     ios: partial
     gateway: "POST /api/v1/circles/changes"
     direct: "POST asker:/v1/narrow"
     notes: "circles phases 2 and 3 (docs/API.md \"Circles: asks, approval, circles, askers\"); without circles every route answers 404 and the apps show nothing"
-    mac_notes: "lifting stop-all is not built"
-    mac_deferred: "jagajaga/suslik-mac#69 Mac and iPhone: the rest of Settings ▸ Circles"
     ios_notes: "partial until the iPhone has the offline cache (the circles design, §15.3)"
     ios_deferred: "jagajaga/suslik-mac#36 iPhone: the offline cache for Asks, Circles and Contours"
   - id: logs.verify

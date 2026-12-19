@@ -18,7 +18,26 @@ public enum Chains {
     public let pub: String
     public let kind: String  // hardware | recovery
     public let added: Int  // approvers seq; 0 = the genesis
-    public var revokedAt: Int?
+    public var revokedAt: Int?  // approvers seq of the revocation
+    /// When it was enrolled: when its approver.add took effect (the genesis's ts).
+    public var addedMs: Int64
+    /// Added through recovery: until then it revokes no older approver and cancels nothing.
+    public var provisionalUntil: Int64 = 0
+    /// When it last revoked another approver.
+    public var lastRevokeMs: Int64?
+    /// Its key-agreement key, by hash (DeviceKeys.sha); the recovery approver has none.
+    public var agreeSHA = ""
+    /// The recovery key that added it, or that added the device that did while that one was provisional.
+    public var via = ""
+  }
+
+  /// An audit key the chain set: the genesis's (seq 0), a revocation's from its record on, a rotation's once its day has
+  /// passed.
+  public struct AuditKey: Sendable, Equatable {
+    public let seq: Int
+    public let pub: String
+    /// The seq of the rotation that brings it, for one that waits.
+    public let rotation: Int?
   }
 
   public struct Record: Sendable {
@@ -36,6 +55,8 @@ public enum Chains {
     public var body: Value { leaf["body"] ?? .object([:]) }
     public var ts: Int64 { env["ts"]?.int ?? 0 }
     public var signer: String { env["key"]?.string ?? "" }
+    /// Signed in a batch of decisions: it stays on the chain, and no reader applies it (PROTOCOL.md §2).
+    var inBatch: Bool { env["op"]?.string == "asks.decide" }
   }
 
   public struct Rotation: Sendable {
@@ -46,8 +67,22 @@ public enum Chains {
     public let old: String
     public let newKey: String
     public let newPub: String
-    public var cancelled = false
+    public var cancelledAt: Int?  // approvers seq of the cancel
     public var settled = false
+    public var cancelled: Bool { cancelledAt != nil }
+  }
+
+  /// A recovery-key revocation of a seasoned device: it waits 72 hours, its target suspended meanwhile.
+  public struct Revocation: Sendable {
+    public let seq: Int
+    public let target: String
+    public let by: String
+    public let effectiveMs: Int64
+    public var cancelledAt: Int?
+    public var settled = false
+    /// A device removed the target at once meanwhile: nothing of it is left to cancel.
+    public var overtaken = false
+    public var cancelled: Bool { cancelledAt != nil }
   }
 
   public struct State: Sendable {
@@ -56,8 +91,12 @@ public enum Chains {
     public var approvers: [String: Approver] = [:]
     public var components: [String: String] = [:]
     public var recoveryPub: String
-    public var auditPub: String
+    /// Every audit key the chain set, oldest first (auditPub(now:)).
+    public var auditKeys: [AuditKey] = []
     public var rotations: [Rotation] = []
+    public var revocations: [Revocation] = []
+    /// The newest env.ts on the approvers chain: when each of its records takes effect.
+    var approversTs: Int64?
     public var records: [String: [Record]] = Dictionary(uniqueKeysWithValues: Envelope.chains.map { ($0, []) })
     public var heads: [String: String] = [:]
     public var positions: [String: [String: Int]] = [:]
@@ -67,12 +106,34 @@ public enum Chains {
 
     public func seq(_ chain: String) -> Int { records[chain]?.count ?? 0 }
 
-    /// Valid at an approvers position (default: the current head): added at or before it and not revoked by then.
-    public func keyValid(_ key: String, at pos: Int? = nil) -> Bool {
+    /// Valid at an approvers position (default: the current head): added at or before it, not revoked by then, and not
+    /// suspended there, unless what it signs only narrows (Chains.narrows).
+    public func keyValid(_ key: String, at pos: Int? = nil, narrowing: Bool = false) -> Bool {
       guard let a = approvers[key] else { return false }
       let p = pos ?? seq("approvers")
-      return a.added <= p && (a.revokedAt.map { $0 > p } ?? true)
+      return a.added <= p && (a.revokedAt.map { $0 > p } ?? true) && (narrowing || !suspended(key, at: p))
     }
+
+    /// A recovery-key revocation of this key is pending at that approvers position (default: the current head), and not
+    /// cancelled there.
+    public func suspended(_ key: String, at pos: Int? = nil) -> Bool {
+      let p = pos ?? seq("approvers")
+      return revocations.contains { $0.target == key && $0.seq <= p && ($0.cancelledAt.map { $0 > p } ?? true) }
+    }
+
+    /// Whether this key was an approver here and is one no more at [ms]: removed for good, as the chain takes a key once.
+    public func gone(_ key: String, by ms: Int64) -> Bool { approvers[key].map { $0.revokedAt != nil || removed(key, by: ms) } ?? false }
+
+    /// A recovery-key revocation of this key, or a rotation away from it, not cancelled and due by [ms]: from then on it
+    /// signs nothing on any chain, whatever approvers record comes after.
+    func removed(_ key: String, by ms: Int64) -> Bool {
+      rotations.contains { $0.old == key && !$0.cancelled && $0.effectiveMs <= ms }
+        || revocations.contains { $0.target == key && !$0.cancelled && $0.effectiveMs <= ms }
+    }
+
+    /// When an approvers change signed at [ts] takes effect: the newest time the chain has seen, its own included. A
+    /// record dated a little earlier never un-settles or re-orders anything.
+    func approversAt(_ ts: Int64) -> Int64 { max(ts, approversTs ?? ts) }
 
     public var validKeys: [String: String] {
       approvers.filter { keyValid($0.key) }.mapValues(\.pub)
@@ -86,6 +147,54 @@ public enum Chains {
       var pub = recoveryPub
       for r in rotations where !r.cancelled && r.effectiveMs <= now { pub = r.recoveryPub }
       return pub
+    }
+
+    /// The audit key everything is sealed to at [now]: the one set by the newest approvers record that has taken effect.
+    /// Newest by seq, so a rotation that takes effect after a later revocation brings back no key the removed device holds.
+    public func auditPub(now: Int64) -> String {
+      auditKeys.last { k in
+        guard let seq = k.rotation else { return true }
+        return rotations.contains { $0.seq == seq && !$0.cancelled && $0.effectiveMs <= now }
+      }?.pub ?? ""
+    }
+
+    /// The recovery key in force, then a pending rotation's.
+    public func recoveryPubs(now: Int64) -> [String] {
+      [effectiveRecoveryPub(now: now)] + rotations.filter { !$0.cancelled && $0.effectiveMs > now }.map(\.recoveryPub)
+    }
+
+    /// The recovery keys an approvers change wraps the audit keys for, exactly (PROTOCOL.md §14), in the state before it:
+    /// - a revocation: a pending rotation's, else the one in force. Once a rotation is pending the old code gets nothing
+    ///   new, as it may be the leaked one;
+    /// - a rotation: its own;
+    /// - the cancel of a rotation: the one in force, which missed what was set while the rotation was pending.
+    public func wrapRecovery(op: String, body: Value, now: Int64) -> [String] {
+      let pubs = recoveryPubs(now: now)
+      switch op {
+      case "approver.revoke": return Array(pubs.suffix(from: pubs.count > 1 ? 1 : 0))
+      case "recovery.rotate": return [body["recovery_pub"]?.string].compactMap { $0 }
+      case "recovery.cancel": return cancelsRevocation(body) ? [] : Array(pubs.prefix(1))
+      default: return []
+      }
+    }
+
+    func cancelsRevocation(_ body: Value) -> Bool { revocations.contains { Int64($0.seq) == body["seq"]?.int } }
+
+    /// The devices an approvers change carries a wrapped audit key for, exactly (PROTOCOL.md §14), in the state before it,
+    /// settled at [now]: an addition's new device; the target of a cancelled revocation, which got nothing while it was
+    /// suspended; else every device still an approver but the one revoked, and at a rotation none its signer (the old
+    /// recovery key) added.
+    public func wrapDevices(op: String, body: Value, signer: String, now: Int64) -> Set<String> {
+      if op == "approver.add" { return Set([body["key"]?.string].compactMap { $0 }) }
+      if op == "recovery.cancel", cancelsRevocation(body) { return Set(revocations.filter { Int64($0.seq) == body["seq"]?.int }.map(\.target)) }
+      let left = approvers.values.filter { $0.kind == "hardware" && $0.revokedAt == nil && !suspended($0.key) && !removed($0.key, by: now) }
+      return Set(left.filter { a in
+        switch op {
+        case "approver.revoke": a.key != body["key"]?.string
+        case "recovery.rotate": a.via != signer
+        default: true
+        }
+      }.map(\.key))
     }
 
     /// The highest counter this key has used, so a new envelope takes the next one.
@@ -104,9 +213,11 @@ public enum Chains {
     do { try Genesis.check(g) } catch { throw Failure("\(error)") }
     let gh = try Genesis.fingerprint(graw)
     if fingerprint != gh { throw Failure("the genesis is not the one this device enrolled with") }
-    var st = State(genesis: g, fingerprint: gh, recoveryPub: g["recovery_pub"]!.string!, auditPub: g["audit_pub"]!.string!)
+    var st = State(genesis: g, fingerprint: gh, recoveryPub: g["recovery_pub"]!.string!)
+    st.auditKeys = [AuditKey(seq: 0, pub: g["audit_pub"]!.string!, rotation: nil)]
     for a in g["approvers"]!.array! {
-      st.approvers[a["key"]!.string!] = Approver(key: a["key"]!.string!, pub: a["pub"]!.string!, kind: a["kind"]!.string!, added: 0)
+      st.approvers[a["key"]!.string!] = Approver(key: a["key"]!.string!, pub: a["pub"]!.string!, kind: a["kind"]!.string!, added: 0,
+                                                    addedMs: g["ts"]?.int ?? 0, agreeSHA: a["agree_sha256"]?.string ?? "")
     }
     st.components = g["components"]!.object!.compactMapValues(\.string)
     for chain in Envelope.chains {
@@ -125,14 +236,27 @@ public enum Chains {
         guard let ap = st.positions["approvers"]![envHeads["approvers"]!] else {
           throw Failure("\(chain) #\(i) names an approvers head that is not in the chain")
         }
-        let key = env["key"]!.string!
-        guard let signer = st.approvers[key], st.keyValid(key, at: ap) else {
+        var at = env["ts"]!.int!
+        if chain == "approvers" {
+          if let last = st.approversTs, at < last - approverBackMs {
+            throw Failure("approvers #\(i) is signed more than 5 seconds before the newest approvers record")
+          }
+          at = st.approversAt(at)
+          st.approversTs = at
+          settle(&st, by: at, at: i)  // what had taken effect by the time this record was signed
+        }
+        let key = env["key"]!.string!, leaf = r["leaf"]!
+        // valid where the signer stood, and not revoked anywhere this chain has already acknowledged; a suspended signer
+        // only narrows
+        let narrowing = narrows(chain: chain, op: leaf["op"]!.string!, body: leaf["body"]!)
+        guard let signer = st.approvers[key], st.keyValid(key, at: ap, narrowing: narrowing) else {
           throw Failure("\(chain) #\(i) is not signed by a valid approver")
         }
-        if let rev = signer.revokedAt, rev <= acknowledged(st, chain) {
-          throw Failure("\(chain) #\(i) is signed by a key revoked before it")
-        }
-        let leaf = r["leaf"]!
+        let acked = acknowledged(st, chain)
+        if let rev = signer.revokedAt, rev <= acked { throw Failure("\(chain) #\(i) is signed by a key revoked before it") }
+        if !narrowing, st.suspended(key, at: acked) { throw Failure("\(chain) #\(i) is signed by a key suspended before it") }
+        // a waited revocation or a rotation is in effect at its due time, on every chain
+        if st.removed(key, by: at) { throw Failure("\(chain) #\(i) is signed after its key was removed") }
         guard let index = r["index"]?.int, let path = r["path"]?.array?.compactMap(\.string), let sig = r["sig"]?.string,
           Envelope.verifyLeaf(env: env, leaf: leaf, index: Int(index), path: path, sig: sig, pub: signer.pub)
         else { throw Failure("\(chain) #\(i): the signature does not verify") }
@@ -145,7 +269,7 @@ public enum Chains {
         st.versions[vk] = (st.versions[vk] ?? 0) + 1
         let rec = Record(chain: chain, seq: i, hash: try recordHash(r), prev: r["prev"]!.string!, env: env,
                          leaf: leaf, index: Int(index), path: path, sig: sig)
-        if chain == "approvers" { try applyApprover(&st, rec, published: published) }
+        if chain == "approvers", !rec.inBatch { try applyApprover(&st, rec, published: published) }
         st.records[chain]!.append(rec)
         st.heads[chain] = rec.hash
         st.positions[chain]![rec.hash] = i
@@ -190,20 +314,36 @@ public enum Chains {
 
   static func applyApprover(_ st: inout State, _ rec: Record, published: ((String) -> String?)?) throws {
     let b = rec.body, i = rec.seq
-    let signer = st.approvers[rec.signer]!
+    let signer = st.approvers[rec.signer]!, at = st.approversAt(rec.ts)  // when it takes effect
+    let rule: Outcome
+    do { rule = try ruledOps.contains(rec.op) ? approverRule(st, key: signer.key, op: rec.op, body: b, ts: rec.ts) : Outcome() }
+    catch { throw Failure("approvers #\(i): \(error.description)") }
     switch rec.op {
     case "approver.add":
-      guard let o = b.object, Set(o.keys).isSubset(of: ["key", "pub", "kind", "audit_wrap"]), o["kind"]?.string == "hardware",
-        let pub = o["pub"]?.string, let key = o["key"]?.string, (try? Keys.keyID(pub)) == key, st.approvers[key] == nil
+      guard let o = b.object, Set(o.keys) == ["key", "pub", "kind", "agree_sha256", "wraps_sha256"], o["kind"]?.string == "hardware",
+        let pub = o["pub"]?.string, let key = o["key"]?.string, (try? Keys.keyID(pub)) == key, (try? Keys.publicKey(pub)) != nil, st.approvers[key] == nil,
+        let agree = isSHA(o["agree_sha256"]), isSHA(o["wraps_sha256"]) != nil
       else { throw Failure("approvers #\(i): a bad approver.add") }
-      st.approvers[key] = Approver(key: key, pub: pub, kind: "hardware", added: i)
-    case "approver.revoke":
-      guard let key = b["key"]?.string, var target = st.approvers[key], target.revokedAt == nil else {
-        throw Failure("approvers #\(i): revokes an unknown key")
+      guard !st.approvers.values.contains(where: { $0.agreeSHA == agree }) else {
+        throw Failure("approvers #\(i): another device named that key-agreement key")
       }
-      guard target.kind != "recovery" else { throw Failure("approvers #\(i): the recovery approver is replaced only by recovery.rotate") }
-      target.revokedAt = i
-      st.approvers[key] = target
+      st.approvers[key] = Approver(key: key, pub: pub, kind: "hardware", added: i, addedMs: at, provisionalUntil: rule.provisionalUntil,
+                                   agreeSHA: agree, via: signer.kind == "recovery" ? signer.key : rule.provisionalUntil > 0 ? signer.via : "")
+    case "approver.revoke":
+      guard Set(b.object?.keys.map { $0 } ?? []) == ["key", "audit_pub", "wraps_sha256"], isSHA(b["wraps_sha256"]) != nil else {
+        throw Failure("approvers #\(i): a revocation is {key, audit_pub, wraps_sha256}")
+      }
+      try newAuditKey(&st, b["audit_pub"], at: i, rotation: nil)
+      let key = b["key"]!.string!  // a live approver's: the rule
+      st.approvers[signer.key]!.lastRevokeMs = at
+      if rule.atOnce {
+        st.approvers[key]!.revokedAt = i  // a device may retire itself
+        for k in st.revocations.indices where st.revocations[k].target == key && !st.revocations[k].cancelled {
+          (st.revocations[k].settled, st.revocations[k].overtaken) = (true, true)
+        }
+      } else {
+        st.revocations.append(Revocation(seq: i, target: key, by: signer.key, effectiveMs: rule.effectiveMs!))
+      }
     case "component.add":
       guard let name = b["name"]?.string, ComponentSig.components.contains(name), let pub = b["pub"]?.string,
         (try? Keys.publicKey(pub)) != nil
@@ -211,38 +351,69 @@ public enum Chains {
       if let published, published(name) != pub { throw Failure("approvers #\(i): \(name)'s key is not the one it published") }
       st.components[name] = pub
     case "recovery.rotate":
-      guard signer.kind == "recovery" else { throw Failure("approvers #\(i): a rotation is signed with the old recovery key") }
-      guard let new = b["new"], let npub = new["pub"]?.string, let nkey = new["key"]?.string, (try? Keys.keyID(npub)) == nkey,
+      guard Set(b.object?.keys.map { $0 } ?? []) == ["new", "recovery_pub", "audit_pub", "wraps_sha256", "blob_sha256"], isSHA(b["wraps_sha256"]) != nil,
+        isSHA(b["blob_sha256"]) != nil
+      else { throw Failure("approvers #\(i): a rotation is {new, recovery_pub, audit_pub, wraps_sha256, blob_sha256}") }
+      guard let new = b["new"], Set(new.object?.keys.map { $0 } ?? []) == ["key", "pub"], let npub = new["pub"]?.string, let nkey = new["key"]?.string, (try? Keys.keyID(npub)) == nkey,
         st.approvers[nkey] == nil
       else { throw Failure("approvers #\(i): a bad new recovery key") }
-      for k in ["recovery_pub", "audit_pub"] {
-        guard let s = b[k]?.string, (try? Bytes.unb64u(s))?.count == 1216 else { throw Failure("approvers #\(i): \(k) is not an X-Wing key") }
-      }
-      st.rotations.append(Rotation(seq: i, effectiveMs: rec.ts + recoveryDelayMs, recoveryPub: b["recovery_pub"]!.string!,
+      guard DeviceKeys.sha(b["recovery_pub"]?.string) != nil else { throw Failure("approvers #\(i): recovery_pub is not an X-Wing key") }
+      try newAuditKey(&st, b["audit_pub"], at: i, rotation: i)
+      st.rotations.append(Rotation(seq: i, effectiveMs: at + recoveryDelayMs, recoveryPub: b["recovery_pub"]!.string!,
                                    auditPub: b["audit_pub"]!.string!, old: signer.key, newKey: nkey, newPub: npub))
     case "recovery.cancel":
-      guard let s = b["seq"]?.int, let k = st.rotations.firstIndex(where: { $0.seq == Int(s) }), signer.kind == "hardware" else {
-        throw Failure("approvers #\(i): a bad cancel")
+      // a cancelled revocation gives its target the audit keys it missed; a cancelled rotation sets a new audit key, so
+      // the cancelled recovery key opens nothing sealed afterwards
+      let want: Set<String> = rule.cancels == .rotation ? ["seq", "audit_pub", "wraps_sha256"] : ["seq", "wraps_sha256"]
+      guard Set(b.object?.keys.map { $0 } ?? []) == want, isSHA(b["wraps_sha256"]) != nil else {
+        throw Failure("approvers #\(i): this cancel is {\(want.sorted().joined(separator: ", "))}")
       }
-      st.rotations[k].cancelled = true
+      if rule.cancels == .rotation { try newAuditKey(&st, b["audit_pub"], at: i, rotation: nil) }
+      let seq = b["seq"]!.int!  // a pending one's: the rule
+      if rule.cancels == .rotation {
+        for k in st.rotations.indices where Int64(st.rotations[k].seq) == seq { st.rotations[k].cancelledAt = i }
+      } else {
+        for k in st.revocations.indices where Int64(st.revocations[k].seq) == seq { st.revocations[k].cancelledAt = i }
+      }
     default:
       throw Failure("approvers #\(i): \(rec.op) does not belong in this chain")
     }
   }
 
-  /// Rotations whose day has passed: the old recovery key is revoked and the new one takes its place.
-  public static func settleRotations(_ st: inout State, now: Int64) {
+  /// A lowercase hex SHA-256.
+  static func isSHA(_ v: Value?) -> String? {
+    v?.string.flatMap { $0.utf8.count == 64 && $0.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } ? $0 : nil }
+  }
+
+  /// A revocation, a rotation or the cancel of one sets a new audit key: an X-Wing key that was never one of this chain's, so none that a
+  /// removed device holds comes back.
+  static func newAuditKey(_ st: inout State, _ v: Value?, at i: Int, rotation: Int?) throws {
+    guard let pub = v?.string, DeviceKeys.sha(pub) != nil, !st.auditKeys.contains(where: { $0.pub == pub }) else {
+      throw Failure("approvers #\(i): audit_pub is not a new X-Wing key")
+    }
+    st.auditKeys.append(AuditKey(seq: i, pub: pub, rotation: rotation))
+  }
+
+  /// After the replay: rotations whose day, and recovery-key revocations whose 72 hours, have passed by [now] take effect,
+  /// each from the record that began it. (On replay, what had passed by each approvers record's own time settled there.)
+  public static func settleRotations(_ st: inout State, now: Int64) { settle(&st, by: now, at: nil) }
+
+  /// The old recovery key and each target are revoked at approvers position [pos] (nil: at the record that began it), and
+  /// the new recovery key takes its place.
+  static func settle(_ st: inout State, by now: Int64, at pos: Int?) {
     for k in st.rotations.indices {
       let r = st.rotations[k]
       guard !r.cancelled, r.effectiveMs <= now, !r.settled else { continue }
-      if var old = st.approvers[r.old], old.revokedAt == nil {
-        old.revokedAt = r.seq
-        st.approvers[r.old] = old
-      }
-      st.approvers[r.newKey] = Approver(key: r.newKey, pub: r.newPub, kind: "recovery", added: r.seq)
+      if let old = st.approvers[r.old], old.revokedAt == nil { st.approvers[r.old]!.revokedAt = pos ?? r.seq }
+      st.approvers[r.newKey] = Approver(key: r.newKey, pub: r.newPub, kind: "recovery", added: r.seq, addedMs: r.effectiveMs)
       st.recoveryPub = r.recoveryPub
-      st.auditPub = r.auditPub
       st.rotations[k].settled = true
+    }
+    for k in st.revocations.indices {
+      let r = st.revocations[k]
+      guard !r.cancelled, r.effectiveMs <= now, !r.settled else { continue }
+      if let t = st.approvers[r.target], t.revokedAt == nil { st.approvers[r.target]!.revokedAt = pos ?? r.seq }
+      st.revocations[k].settled = true
     }
   }
 

@@ -6,6 +6,8 @@
 nothing said which test it was in. What must hold: a shard quiet for SUSLIK_SHARD_QUIET seconds is reported with its
 unfinished tests and stopped; a shard still running when the step is stopped (TERM, as at a step's time limit or a
 cancel) is reported the same way, and every shard's log is kept in RUNNER_TEMP. A stub swift stands in for the tests.
+SUSLIK_TEST_HOST_LOCKED reaches every shard (the Mac's screen session is locked; Sources/SuslikKit/KeptFile.swift), and
+every workflow step that runs ci-test.sh sets it.
   python3 scripts/test_ci_test.py
 """
 import os
@@ -27,6 +29,8 @@ ROOT = HERE.parent
 # the shards through sudo, which resets it (the stub then hung, and two tests here timed out on CI only).
 SWIFT = r"""#!/bin/bash
 STUB_MODE=""
+STUB_ENV_LOG=""
+[ -n "$STUB_ENV_LOG" ] && echo "locked=${SUSLIK_TEST_HOST_LOCKED:-}" >> "$STUB_ENV_LOG"
 if [ "$2" = list ]; then printf 'S/hangs()\nS/a()\nS/b()\n'; exit 0; fi
 f=""; while [ $# -gt 0 ]; do [ "$1" = --filter ] && f="$2"; shift; done
 n=0; mark="✔"; known=""
@@ -45,6 +49,16 @@ done
 echo "$mark Test run with $n tests passed after 0.01 seconds$known."
 """
 
+# The runner's session (a launchd daemon's, System) and a sudo that keeps nothing of the environment but PATH.
+LAUNCHCTL = r"""#!/bin/bash
+case "$1" in managername) echo System ;; asuser) shift 2; exec "$@" ;; esac
+"""
+SUDO = r"""#!/bin/bash
+while [ $# -gt 0 ]; do case "$1" in -n) shift ;; -u) shift 2 ;; --) shift; break ;; *) break ;; esac; done
+exec env -i PATH="$PATH" "$@"
+"""
+WORKFLOWS = ROOT / ".github" / "workflows"
+
 
 class CiTest(unittest.TestCase):
     def setUp(self):
@@ -54,6 +68,8 @@ class CiTest(unittest.TestCase):
         self.stub = t / "bin" / "swift"
         self.stub.write_text(SWIFT)
         self.stub.chmod(self.stub.stat().st_mode | stat.S_IEXEC)
+        self.t = t
+        self.mode("")
         (t / "build").mkdir()
         (t / "out").mkdir()
         self.t = t
@@ -64,7 +80,9 @@ class CiTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def mode(self, name, swift=SWIFT):
-        self.stub.write_text(swift.replace('STUB_MODE=""', f'STUB_MODE="{name}"', 1))
+        # the log's path is written into the stub too: sudo resets the environment on the runner
+        self.stub.write_text(swift.replace('STUB_MODE=""', f'STUB_MODE="{name}"', 1)
+                             .replace('STUB_ENV_LOG=""', f'STUB_ENV_LOG="{self.t}/env.log"', 1))
 
     def start(self, **extra):
         # its own process group, so a test that fails leaves no stub behind: the group is the test's to stop
@@ -128,6 +146,40 @@ class CiTest(unittest.TestCase):
         out, _ = p.communicate(timeout=180)
         self.assertEqual(p.returncode, 1, out)
         self.assertIn("::error::only 2 of the 3 tests ran", out)
+
+    def test_the_locked_host_opt_in_reaches_every_shard(self):
+        # as on the runner, a launchd daemon: the shards start through sudo, which resets the environment
+        for name, body in (("launchctl", LAUNCHCTL), ("sudo", SUDO)):
+            f = self.t / "bin" / name
+            f.write_text(body)
+            f.chmod(f.stat().st_mode | stat.S_IEXEC)
+        self.mode("known")
+        p = self.start(SUSLIK_TEST_HOST_LOCKED="1")
+        out, _ = p.communicate(timeout=180)
+        self.assertEqual(p.returncode, 0, out)
+        seen = (self.t / "env.log").read_text().splitlines()
+        self.assertEqual(len(seen), 4, seen)      # swift test list and the three shards
+        self.assertEqual(set(seen), {"locked=1"}, "SUSLIK_TEST_HOST_LOCKED did not reach the tests")
+
+
+class Workflows(unittest.TestCase):
+    def test_every_step_that_runs_ci_test_says_the_host_is_locked(self):
+        """A step running scripts/ci-test.sh without SUSLIK_TEST_HOST_LOCKED: "1" goes red on the circles suites while
+        the Mac's screen session is locked (their completely protected writes fail with EPERM)."""
+        seen = 0
+        for wf in sorted(WORKFLOWS.glob("*.yml")):
+            lines = wf.read_text().splitlines()
+            for i, line in enumerate(lines):
+                if "scripts/ci-test.sh" not in line or not line.strip().startswith("run:"):
+                    continue
+                start = max(j for j in range(i + 1) if lines[j].lstrip().startswith("- "))
+                indent = len(lines[start]) - len(lines[start].lstrip())
+                end = next((j for j in range(i + 1, len(lines)) if lines[j].strip()
+                            and len(lines[j]) - len(lines[j].lstrip()) <= indent), len(lines))
+                seen += 1
+                self.assertRegex("\n".join(lines[start:end]), r'\n +SUSLIK_TEST_HOST_LOCKED: "1"\n',
+                                 f'{wf.name}:{i + 1} runs ci-test.sh without SUSLIK_TEST_HOST_LOCKED: "1"')
+        self.assertGreaterEqual(seen, 3, "the workflows' ci-test.sh steps were not found")
 
 
 if __name__ == "__main__":

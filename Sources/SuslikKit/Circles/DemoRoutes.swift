@@ -8,42 +8,43 @@ import Foundation
 enum DemoRoutes {
   /// `CHANGES_ROUTE`: the ops `POST circles/changes` takes.
   static let changes: Set<String> = ["asker.suspend", "contours.set", "policy.widen", "circle.members", "wording.set", "budgets.set", "owner.name",
-                                     "statement.mark", "quote.mark", "trip.confirm", "stop.all", "lift.stop", "heads.min", "heads.accept", "approver.name",
+                                     "statement.mark", "quote.mark", "trip.confirm", "stop.all", "lift.stop", "heads.min", "heads.accept", "approver.name", "contour.name",
                                      "settings.set", "home.set", "calendar.classify", "calendar.seen"]
 
   /// The changes a decision may carry beside its cards (`DECISION_CHANGES`), and a decision's own ops (proto.DECIDE_OPS).
   static let besideDecision: Set<String> = ["policy.widen", "parse.substitute", "slot.accept"], decide: Set<String> = ["asks.decide", "asks.decide1"]
 
   /// [ops]: the changes it takes. [text]: the op of a signed text (an own answer to check, a preview), no change at all.
-  /// [subject]: the field each leaf must name the path's id in. [once]: one change and no more. [extra]: what rides beside the envelope.
-  struct Route { var ops: Set<String> = []; var text: String? = nil; var decision = false; var subject: (key: String, id: String)? = nil; var once = false; var extra: Set<String> = [] }
+  /// [subject]: the field each leaf must name the path's id in. [once]: the changes it takes exactly one of. [extra]: what rides beside the envelope.
+  struct Route { var ops: Set<String> = []; var text: String? = nil; var decision = false; var subject: (key: String, id: String)? = nil; var once: Set<String> = []; var extra: Set<String> = [] }
 
   /// [path] without its query; nil: no route that takes a signature.
   static func route(_ method: String, _ path: String) -> Route? {
     let p = path.split(separator: "/").map(String.init)
     guard p.count > 2, p[0] == "api", p[1] == "v1" else { return nil }
     switch (method, p.dropFirst(2).first!, p.count) {
-    case ("POST", "approvers", 3): return Route(ops: ["approver.add", "approver.name"], extra: ["agree_pub", "wraps"])
-    case ("DELETE", "approvers", 4): return Route(ops: ["approver.revoke"], subject: ("key", p[3]), once: true, extra: ["wraps"])
-    case ("POST", "approvers", 5) where p[4] == "rotate": return Route(ops: ["recovery.rotate"], extra: ["blob", "wraps"])
-    case ("POST", "approvers", 5) where p[4] == "cancel": return Route(ops: ["recovery.cancel"], extra: ["wraps"])
-    case ("POST", "trust-circles", 3): return Route(ops: ["circle.name", "policy.set", "circle.members"])
-    case ("PATCH", "trust-circles", 4): return Route(ops: ["circle.name", "policy.set", "budgets.set", "circle.members"], subject: ("circle", p[3]))
+    case ("POST", "approvers", 3): return Route(ops: ["approver.add", "approver.name"], once: ["approver.add"], extra: ["agree_pub", "wraps"])
+    case ("DELETE", "approvers", 4): return Route(ops: ["approver.revoke"], subject: ("key", p[3]), once: ["approver.revoke"], extra: ["wraps"])
+    case ("POST", "approvers", 5) where p[4] == "rotate": return Route(ops: ["recovery.rotate"], once: ["recovery.rotate"], extra: ["blob", "wraps"])
+    case ("POST", "approvers", 5) where p[4] == "cancel": return Route(ops: ["recovery.cancel"], once: ["recovery.cancel"], extra: ["wraps"])
+    case ("POST", "trust-circles", 3): return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "circle.members"], once: ["circle.name"])
+    case ("PATCH", "trust-circles", 4):
+      return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "budgets.set", "circle.members"], subject: ("circle", p[3]))
     case ("DELETE", "trust-circles", 4): return Route(ops: ["circle.delete"], subject: ("circle", p[3]))
     case ("PUT", "trust-circles", 5):
-      let ops = ["members": "circle.members", "policy": "policy.set", "auto": "auto_switch.set"]
-      return ops[p[4]].map { Route(ops: [$0], subject: ("circle", p[3])) }
+      let ops: [String: Set<String>] = ["members": ["circle.members"], "policy": ["policy.set", "policy.set2"], "auto": ["auto_switch.set"]]
+      return ops[p[4]].map { Route(ops: $0, subject: ("circle", p[3])) }
     case ("POST", "circles", 4) where p[3] == "people": return Route(ops: ["person.name", "circle.members", "person.registry"])
     case ("POST", "circles", 4) where p[3] == "changes": return Route(ops: changes)
     case ("POST", "askers", 4): return ["invites", "reinvite-all"].contains(p[3]) ? Route(ops: ["asker.invite"]) : nil
     case ("POST", "askers", 5) where p[4] == "nonce": return Route(ops: ["asker.pending", "asker.nonce"], subject: ("asker", p[3]))
-    case ("POST", "askers", 5) where p[4] == "confirm": return Route(ops: ["asker.confirm"], subject: ("asker", p[3]), once: true)
-    case ("DELETE", "askers", 4): return Route(ops: ["asker.revoke"], subject: ("asker", p[3]), once: true)
+    case ("POST", "askers", 5) where p[4] == "confirm": return Route(ops: ["asker.confirm"], subject: ("asker", p[3]), once: ["asker.confirm"])
+    case ("DELETE", "askers", 4): return Route(ops: ["asker.revoke"], subject: ("asker", p[3]), once: ["asker.revoke"])
     case ("POST", "circles", 6) where p[3] == "people" && p[5] == "preview": return Route(text: "preview", extra: ["ask"])
     case ("POST", "asks", 4) where p[3] == "decisions": return Route(ops: besideDecision, decision: true)
     case ("POST", "asks", 5) where p[4] == "check": return Route(text: "draft.check", extra: ["text", "lang"])
-    case ("POST", "asks", 5) where p[4] == "undo": return Route(ops: ["asks.undo"], subject: ("ask", p[3]), once: true)
-    case ("POST", "asks", 5) where p[4] == "release-hold": return Route(ops: ["hold.lift"], once: true)
+    case ("POST", "asks", 5) where p[4] == "undo": return Route(ops: ["asks.undo"], subject: ("ask", p[3]), once: ["asks.undo"])
+    case ("POST", "asks", 5) where p[4] == "release-hold": return Route(ops: ["hold.lift"], once: ["hold.lift"])
     default: return nil
     }
   }
@@ -56,7 +57,7 @@ enum DemoRoutes {
     case "recovery.rotate", "recovery.cancel": return ("approvers", "recovery")
     case "asker.invite", "asker.pending", "asker.nonce", "asker.confirm", "asker.revoke", "asker.suspend": return of("askers", "", "asker")
     case "contours.set": return ("release", "contours")
-    case "policy.set": return of("release", "policy:", "circle")
+    case "policy.set", "policy.set2": return of("release", "policy:", "circle")
     case "policy.widen":
       guard let p = b["person"]?.string, let which = b["intent"]?.string ?? b["contour"]?.string else { return nil }
       return ("release", "widen:\(p):\(which)")
@@ -76,6 +77,7 @@ enum DemoRoutes {
     case "person.registry": return of("changes", "registry:", "person")
     case "circle.name": return of("changes", "circle:", "circle")
     case "approver.name": return of("changes", "approver:", "key")
+    case "contour.name": return of("changes", "contour:", "contour")
     case "parse.substitute": return of("release", "parse:", "ask")
     case "slot.accept": return of("changes", "slot:", "ask")
     case "hold.lift": return of("changes", "hold:", "person")
@@ -90,7 +92,7 @@ enum DemoRoutes {
   /// `CONTENT_FIELDS`: the field of a body that names a text row by its hash.
   static func textField(_ op: String) -> String? {
     switch op {
-    case "person.name", "circle.name", "approver.name": "name_sha"
+    case "person.name", "circle.name", "approver.name", "contour.name": "name_sha"
     case "home.set", "trip.confirm", "slot.accept", "statement.mark": "sha"
     default: nil
     }
@@ -101,8 +103,9 @@ enum DemoRoutes {
   }
 
   /// desk-core's refusal of [body] on this route, nil when it takes it (or it is not signed at all). [version]: how many records an object has.
-  /// [known]: the text rows the server already holds.
-  static func refusal(_ method: String, _ path: String, _ body: Value, version: (_ chain: String, _ obj: String) -> Int, known: (String) -> Bool) -> GatewayError? {
+  /// [known]: the text rows the server already holds. [heads]: the chains' newest records, which a removal has to name.
+  static func refusal(_ method: String, _ path: String, _ body: Value, version: (_ chain: String, _ obj: String) -> Int, known: (String) -> Bool,
+                      heads: (now: [String: String], seqs: [String: Int])? = nil) -> GatewayError? {
     guard let o = body.object, o["env"] != nil else { return nil }
     guard let r = route(method, String(path.prefix { $0 != "?" })) else { return refuse(404, "not_found", "no route \(method) \(path) takes a signature") }
     guard let s = try? Envelope.Signed(wire: body), Set(o.keys).subtracting(r.extra).isSubset(of: ["env", "leaves", "sig", "content"]) else {
@@ -138,10 +141,15 @@ enum DemoRoutes {
       }
       first = first ?? op
     }
-    if r.once, s.leaves.count != 1 { return refuse(400, "bad_leaf", "one change") }
+    if r.once.contains(where: { op in s.leaves.count(where: { $0.leaf["op"]?.string == op }) != 1 }) { return refuse(400, "bad_leaf", "one change") }
     if r.decision { return nil }
     if let text = r.text { return envOp == text ? nil : refuse(400, "op_not_here", "the envelope's op") }
     guard r.ops.contains(envOp) else { return refuse(400, "op_not_here", "the envelope's op") }
-    return envOp == first ? nil : refuse(400, "bad_envelope", "an envelope's op is its first leaf's op")
+    guard envOp == first else { return refuse(400, "bad_envelope", "an envelope's op is its first leaf's op") }
+    if envOp == "approver.revoke", let heads, s.env["heads"]?["approvers"]?.string != heads.now["approvers"] {
+      return refuse(409, "heads", "signed before the newest device change: replay the logs and sign again",
+                    ["heads": .object(heads.now.mapValues { .text($0) }), "seqs": .object(heads.seqs.mapValues { .int(Int64($0)) })])
+    }
+    return nil
   }
 }

@@ -49,7 +49,7 @@ extension CirclesModel {
   public func answered(_ c: AskCard) -> Bool { c.hasAnswer || c.state == "sent" || decidedHere.contains(c.ask) }
 
   public func face(_ c: AskCard) -> AnswerFace {
-    let draft = AnswerFace(text: c.body, preview: c.preview, leftOut: c.parts.filter { !$0.draft }, risks: c.risks, learned: c.learned,
+    let draft = AnswerFace(text: c.body, preview: c.preview, leftOut: c.parts.filter { !$0.draft }, risks: c.saidRisks, learned: c.learned,
                            slot: c.parts.first { $0.intent == "meeting_request" && $0.slotStart != nil })
     guard answered(c) else { return draft }
     guard let a = signedAnswer(c) else { return AnswerFace(elsewhere: true) }
@@ -102,6 +102,9 @@ extension CirclesModel {
     }
   }
 
+  /// This device is removed, or he signs out: none of the texts stay on it.
+  func clearSigned() { changeSigned { $0 = [:] } }
+
   func forgetSigned(_ asks: [String]) { changeSigned { for a in asks { $0[a] = nil } } }
 
   /// The time each of [seen] goes out, once the server says it. [seen] are the cards from before the newest chains were
@@ -127,7 +130,7 @@ extension CirclesModel {
     guard var url = signedAnswersFile, !queue.closed else { return }
     guard !all.isEmpty else { try? FileManager.default.removeItem(at: url); return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    guard let d = try? JSONEncoder().encode(all), (try? d.write(to: url, options: [.atomic, .completeFileProtection])) != nil else { return }
+    guard let d = try? JSONEncoder().encode(all), (try? d.write(to: url, options: [.atomic, KeptFile.protection])) != nil else { return }
     var v = URLResourceValues()
     v.isExcludedFromBackup = true
     try? url.setResourceValues(v)

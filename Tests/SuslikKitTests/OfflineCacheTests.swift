@@ -183,10 +183,8 @@ extension OfflineNetworkTests {
     NetStub.reset(.hang)
     // Another launch: a new client on the same folder.
     let gw = NetStub.client(cache: ResponseCache(dir: dir))
-    let t0 = Date()
     let kept = try #require(await CacheRead.only { try await gw.inbox() })
     #expect(kept.value.map(\.title) == ["Kept"])
-    #expect(Date().timeIntervalSince(t0) < 0.5)
     #expect(NetStub.requests.isEmpty)
     // Nothing kept for another page: nil, still no request.
     #expect(await CacheRead.only { try await gw.recordings() } == nil)
@@ -212,19 +210,25 @@ extension OfflineNetworkTests {
   @Test func onceTheServerIsFoundAwayTheOtherReadsOfTheLoadDoNotWaitAgain() async throws {
     NetStub.reset(Self.server(["Kept"], etag: nil))
     let cache = ResponseCache(dir: Self.tempDir())
-    let gw = NetStub.client(cache: cache)
+    let fixed = Date(timeIntervalSince1970: 1_800_000_000)
+    let gw = NetStub.client(cache: cache, timeouts: .init(read: 0.3, connect: 0.3, mutation: 1, transfer: 2), now: { fixed })
     _ = try await gw.inbox()
     _ = try? await gw.inbox(limit: 5)
-    NetStub.reset(.hang)
-    let log = CacheRead.Log()
-    let t0 = Date()
-    let both = try await CacheRead.$mode.withValue(.fallBack) {
-      try await CacheRead.$log.withValue(log) { (try await gw.inbox(), try await gw.inbox(limit: 5)) }
+    // Both a normal load and a Retry (where `awayNow` is bypassed) share one time limit across every read in the load.
+    for asked in [false, true] {
+      NetStub.reset(.hang)
+      let log = CacheRead.Log()
+      let both = try await CacheRead.$asked.withValue(asked) {
+        try await CacheRead.$mode.withValue(.fallBack) {
+          try await CacheRead.$log.withValue(log) { (try await gw.inbox(), try await gw.inbox(limit: 5)) }
+        }
+      }
+      #expect(both.0.map(\.title) == ["Kept"] && both.1.map(\.title) == ["Kept"])
+      // Counted, not timed: the only wait a read has is its request's time limit, so one request is one time limit for the
+      // load (a clock bound failed on a busy Mac, its timers late by seconds).
+      #expect(NetStub.requests.count == 1, "the second read asked (asked=\(asked)), and so waited out a time limit of its own")
+      #expect(log.failure?.isNetwork == true)
     }
-    #expect(both.0.map(\.title) == ["Kept"] && both.1.map(\.title) == ["Kept"])
-    let took = Date().timeIntervalSince(t0)
-    #expect(took < 1.8, "one time limit (1 s) for the load, not one per read: \(took) s")
-    #expect(NetStub.requests.count == 1, "the second read did not ask")
   }
 
   /// One request found the server away (a dead network: no answer within the time limit): the loads after it, of other
@@ -233,29 +237,34 @@ extension OfflineNetworkTests {
   @Test func afterOneRequestFoundTheServerAwayTheNextLoadsDoNotWaitAgain() async throws {
     NetStub.reset(Self.server(["Kept"], etag: nil))
     let cache = ResponseCache(dir: Self.tempDir())
-    let gw = NetStub.client(cache: cache)
+    let fixed = Date(timeIntervalSince1970: 1_800_000_000)
+    let gw = NetStub.client(cache: cache, timeouts: .init(read: 30, connect: 30, mutation: 30, transfer: 30), now: { fixed })
     _ = try await gw.inbox()
     _ = try await gw.inbox(limit: 5)
     NetStub.set(.hang)
-    func fallBack<T>(_ read: () async throws -> T) async throws -> (T, CacheRead.Log, TimeInterval) {
-      let log = CacheRead.Log(), t0 = Date()
+    func fallBack<T>(_ read: () async throws -> T) async throws -> (T, CacheRead.Log) {
+      let log = CacheRead.Log()
       let v = try await CacheRead.$mode.withValue(.fallBack) { try await CacheRead.$log.withValue(log) { try await read() } }
-      return (v, log, Date().timeIntervalSince(t0))
+      return (v, log)
     }
-    // A request stopped on purpose (a page closed) says nothing of the server.
+    // A request stopped on purpose (a page closed) says nothing of the server: long timeout so a busy Mac cancels it
+    // before it can time out.
+    let beforeStop = NetStub.requests.count
     let stopped = Task { try await gw.inbox(limit: 9) }
-    try await Task.sleep(for: .milliseconds(200))
+    while NetStub.requests.count == beforeStop { try await Task.sleep(for: .milliseconds(10)) }
     stopped.cancel()
     _ = try? await stopped.value
     #expect(gw.awayNow == nil, "a cancelled request did not find the server away")
-    // The first load waits out its time limit (1 s) and shows the kept answer.
-    let (first, _, waited) = try await fallBack { try await gw.inbox() }
-    #expect(first.map(\.title) == ["Kept"] && waited >= 0.9)
+    // The first load asks, waits out its time limit, and shows the kept answer.
+    gw.timeouts = .init(read: 0.3, connect: 0.3, mutation: 1, transfer: 2)
+    let beforeFirst = NetStub.requests.count
+    let (first, firstLog) = try await fallBack { try await gw.inbox() }
+    #expect(first.map(\.title) == ["Kept"] && firstLog.failure?.isNetwork == true && NetStub.requests.count == beforeFirst + 1)
     #expect(gw.awayNow?.isNetwork == true)
     // The next load, of another page, does not ask: the kept answer at once, as offline. Counted, not timed: the only
     // wait a read has is its request's time limit, so no request is no wait (a clock bound failed on a busy Mac).
     let asked = NetStub.requests.count
-    let (next, log, _) = try await fallBack { try await gw.inbox(limit: 5) }
+    let (next, log) = try await fallBack { try await gw.inbox(limit: 5) }
     #expect(next.map(\.title) == ["Kept"])
     #expect(log.failure?.isNetwork == true, "said as offline")
     #expect(NetStub.requests.count == asked, "it asked, and so waited out a time limit of its own")
@@ -264,10 +273,10 @@ extension OfflineNetworkTests {
     #expect(NetStub.requests.count == asked + 1)
     // Retry asks the server even so; back, it answers and the server is no longer away.
     NetStub.set(Self.server(["Fresh"], etag: nil))
-    let (again, againLog, _) = try await CacheRead.$asked.withValue(true) { try await fallBack { try await gw.inbox(limit: 5) } }
+    let (again, againLog) = try await CacheRead.$asked.withValue(true) { try await fallBack { try await gw.inbox(limit: 5) } }
     #expect(again.map(\.title) == ["Fresh"] && againLog.failure == nil)
     #expect(gw.awayNow == nil)
-    let (after, _, _) = try await fallBack { try await gw.inbox() }
+    let (after, _) = try await fallBack { try await gw.inbox() }
     #expect(after.map(\.title) == ["Fresh"], "asked again once the server answered")
   }
 
@@ -275,7 +284,8 @@ extension OfflineNetworkTests {
   @Test func retryAsksTheServerEvenWhenItWasFoundAway() async throws {
     NetStub.reset(Self.server(["Kept"], etag: nil))
     let cache = ResponseCache(dir: Self.tempDir())
-    let gw = NetStub.client(cache: cache)
+    let fixed = Date(timeIntervalSince1970: 1_800_000_000)
+    let gw = NetStub.client(cache: cache, now: { fixed })
     _ = try await gw.inbox()
     NetStub.set(.offline)
     let f = Freshness()
@@ -360,25 +370,37 @@ extension OfflineNetworkTests {
     #expect(f.problem == nil)
   }
 
+  /// What is kept is shown before the server is asked, with no indicator until the load has run past `slowAfter`, then
+  /// "Updating…"; timed out, the kept copy as offline. Checked by the order of what happens, not by how long it took: on
+  /// a busy Mac every timer here ran late by seconds.
   @Test func hangingAPlaceShowsWhatIsKeptNeverASpinnerAndUpdatingOnlyAfterASecond() async throws {
     NetStub.reset(Self.server(["Kept"], etag: nil))
     let cache = ResponseCache(dir: Self.tempDir())
     _ = try await NetStub.client(cache: cache).inbox()
     NetStub.reset(.hang)
-    let f = Freshness()
-    f.slowAfter = .milliseconds(300)
-    var shown: [String] = []
-    let load = Task { await f.load({ try await NetStub.client(cache: cache, timeouts: .init(read: 2, connect: 2, mutation: 2, transfer: 2)).inbox() }) { shown = $0.map(\.title) } }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(shown == ["Kept"], "shown before the server answers")
-    #expect(f.hasData && f.loading)
-    #expect(f.indicator == nil, "a refresh under a second shows nothing")
-    try await Task.sleep(for: .milliseconds(400))
-    #expect(f.indicator == .updating)
-    await load.value
-    #expect(shown == ["Kept"])
-    #expect(f.state == .offline, "timed out: the kept copy, as offline")
-    if case .offline = f.indicator {} else { Issue.record("expected the offline indicator, got \(String(describing: f.indicator))") }
+    for slowAfter in [Duration.seconds(3600), .milliseconds(50)] {
+      let f = Freshness()
+      f.slowAfter = slowAfter
+      var shown: [String] = [], done = false
+      let load = Task {
+        await f.load({ try await NetStub.client(cache: cache, timeouts: .init(read: 2, connect: 2, mutation: 2, transfer: 2)).inbox() }) { shown = $0.map(\.title) }
+        done = true
+      }
+      while shown.isEmpty || !f.loading, !done { try await Task.sleep(for: .milliseconds(10)) }
+      #expect(shown == ["Kept"] && !done, "shown before the server answers")
+      #expect(f.hasData && f.loading)
+      if slowAfter > .seconds(60) {
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(f.indicator == nil && !done, "a refresh that has not run past slowAfter shows nothing")
+      } else {
+        while !f.slow, !done { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(f.indicator == .updating && !done, "past slowAfter, still waiting: Updating")
+      }
+      await load.value
+      #expect(shown == ["Kept"])
+      #expect(f.state == .offline, "timed out: the kept copy, as offline")
+      if case .offline = f.indicator {} else { Issue.record("expected the offline indicator, got \(String(describing: f.indicator))") }
+    }
   }
 
   @Test func withNothingKeptAFailedLoadIsAProblemInTheContractsWords() async throws {
