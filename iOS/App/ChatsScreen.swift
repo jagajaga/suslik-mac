@@ -183,6 +183,9 @@ struct ChatsScreen: View {
           .listRowSeparator(.hidden)
           .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
       }
+      if !archived, !selecting, query.isEmpty, folder == nil, let client = store.backend as? GatewayClient {
+        AgentsEntry(client: client, store: store) { id in path = [id] }
+      }
       // feature: chats.organiser
       // The chat organiser above all the chats: its preview to review, then the last run's note with Undo.
       if !archived, query.isEmpty, folder == nil, let card = store.organiserCard {

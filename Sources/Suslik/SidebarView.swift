@@ -41,6 +41,9 @@ struct SidebarView: View {
           UpdateWarningBanner(warning: warning, install: { Updates.shared.installNow() }, download: UpdateHealth.macDownload)
         }
       }
+      if place == .all, let client = store.backend as? GatewayClient {
+        AgentsEntry(client: client, store: store) { id in place = .all; selection = id; chosen = [id] }
+      }
       // feature: chats.organiser
       // The chat organiser above All Chats: its preview to review, then the last run's note with Undo.
       if place == .all, let card = store.organiserCard {
