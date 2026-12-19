@@ -62,7 +62,7 @@ final class AsksFlows: XCTestCase {
     waits("the card came back") { willSend.count == 0 && send.count == before }
     shot("4-came-back")
     let again = reach(send.firstMatch, "Send on the card that came back")
-    for other in ["Edit", "Deny"] { XCTAssertTrue(app.buttons[other].firstMatch.exists, "\(other) beside it") }
+    for other in ["Edit", "Decline"] { XCTAssertTrue(app.buttons[other].firstMatch.exists, "\(other) beside it") }
     again.tap()
     waits("sent again") { willSend.count == 1 && send.count == before - 1 }
     shot("5-sent-again")
