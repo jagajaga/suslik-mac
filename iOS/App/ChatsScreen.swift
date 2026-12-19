@@ -183,7 +183,7 @@ struct ChatsScreen: View {
           .listRowSeparator(.hidden)
           .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
       }
-      if !archived, !selecting, query.isEmpty, folder == nil, let client = store.backend as? GatewayClient {
+      if !archived, !selecting, query.isEmpty, folder == nil, store.session.userId == nil || store.session.userId == 1, let client = store.backend as? GatewayClient {
         AgentsEntry(client: client, store: store) { id in path = [id] }
       }
       // feature: chats.organiser

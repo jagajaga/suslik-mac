@@ -128,7 +128,8 @@ private struct AgentPage: View {
       while !Task.isCancelled {
         do {
           try await refresh()
-          try await client.watchAgent(id) { try await refresh() }
+          let cursor = (bundle?.runs ?? []).flatMap { $0.steps ?? [] }.compactMap { $0.id }.max() ?? 0
+          try await client.watchAgent(id, after: cursor) { try await refresh() }
         } catch { reconnecting = true; if bundle == nil { problem = error.localizedDescription } }
         try? await Task.sleep(for: .seconds(5))
       }
@@ -187,6 +188,10 @@ private struct AgentPage: View {
     let before = revision
     let value = try await client.agentResults(id)
     guard before == revision, !busy else { return }
+    if bundle == nil {
+      problem = nil
+      if value.agent.state == "draft" { section = 2 }
+    }
     bundle = value
     reconnecting = false
   }
@@ -216,6 +221,7 @@ private struct AgentPage: View {
     VStack {
       Text(agent.state.capitalized + (agent.pauseReason.map { " · " + $0 } ?? ""))
         .font(.subheadline.bold())
+      Text("Spent \(agent.budget.spentTotal.formatted(.currency(code: agent.budget.currency)))").font(.caption)
       if let ts = agent.nextRunAt { Text("Next run \(Date(timeIntervalSince1970: ts).formatted())").font(.caption) }
       HStack {
         switch agent.state {
@@ -242,7 +248,18 @@ private struct AgentPage: View {
       List {
         Text(b.agent.goal)
         Text("Every \(b.agent.schedule.everyMinutes) minutes")
+        if let hours = b.agent.schedule.activeHours {
+          LabeledContent("Active hours", value: hours.from + " – " + hours.to)
+        }
+        if let days = b.agent.schedule.days { Text(days.map { $0.capitalized }.joined(separator: ", ")) }
+        LabeledContent("Time zone", value: b.agent.schedule.timeZone ?? "Your current zone")
+        if let date = b.agent.ends?.date { LabeledContent("End date", value: date) }
+        if let condition = b.agent.ends?.condition { LabeledContent("Stop when", value: condition) }
+        if let sources = b.agent.sources, !sources.isEmpty {
+          LabeledContent("Sources", value: sources.map { $0.label }.joined(separator: ", "))
+        }
         let budget = b.agent.budget
+        if let perDay = budget.perDay { LabeledContent("Daily limit", value: perDay.formatted(.currency(code: budget.currency))) }
         LabeledContent("Today", value: budget.spentToday.formatted(.currency(code: budget.currency)))
         LabeledContent("Spent", value: budget.spentTotal.formatted(.currency(code: budget.currency)))
         if let total = budget.total { LabeledContent("Budget", value: total.formatted(.currency(code: budget.currency))) }

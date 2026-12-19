@@ -41,7 +41,7 @@ struct SidebarView: View {
           UpdateWarningBanner(warning: warning, install: { Updates.shared.installNow() }, download: UpdateHealth.macDownload)
         }
       }
-      if place == .all, let client = store.backend as? GatewayClient {
+      if place == .all, store.session.userId == nil || store.session.userId == 1, let client = store.backend as? GatewayClient {
         AgentsEntry(client: client, store: store) { id in place = .all; selection = id; chosen = [id] }
       }
       // feature: chats.organiser

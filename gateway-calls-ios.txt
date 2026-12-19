@@ -194,3 +194,7 @@ POST /api/v1/pair/codes                              # SettingsScreen.swift (Dev
 POST /api/v1/devices/diagnostics                     # PhoneApp.swift open/activation and SettingsPages.swift Send Now -> DiagnosticsSender (Sources/SuslikKit/GatewayAccount.swift:44)
 GET /api/v1/settings                                 # SettingsScreen.swift (Chats) -> TelegramMirrorSection (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
 PATCH /api/v1/settings                               # SettingsScreen.swift (Chats) -> TelegramMirrorSection switch (SettingsSections.swift) (Sources/SuslikKit/GatewayAccount.swift)
+GET /api/v1/agents                                   # PersonalAgents.swift
+GET /api/v1/agents/:id                               # PersonalAgents.swift
+GET /api/v1/agents/:id/stream                        # PersonalAgents.swift
+POST /api/v1/agents/:id/:op                          # PersonalAgents.swift

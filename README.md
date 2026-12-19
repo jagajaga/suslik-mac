@@ -190,13 +190,16 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 181 | 0 | 0 | 4 |
-| iPhone | 165 | 3 | 0 | 17 |
+| Mac | 181 | 1 | 0 | 4 |
+| iPhone | 165 | 4 | 0 | 17 |
 
-**Mac: no gaps.** Every feature another app has is here, or is app-specific.
+**Mac: 1 gap**, each with its issue:
 
-**iPhone: 3 gaps**, each with its issue:
+- `agents` partial (jagajaga/suslik-mac#100)
 
+**iPhone: 4 gaps**, each with its issue:
+
+- `agents` partial (jagajaga/suslik-mac#101)
 - `graphs` partial (jagajaga/suslik-mac#33)
 - `live.control` partial (jagajaga/suslik-mac#35)
 - `share_in` partial (jagajaga/suslik-mac#36)

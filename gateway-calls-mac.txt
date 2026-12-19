@@ -197,3 +197,7 @@ POST /api/v1/updates/local/:id                                # Sources/SuslikKi
 POST /api/v1/uploads                                          # Sources/SuslikKit/Gateway.swift:638 <- Store.swift:894 (outbox files), Sources/Suslik/Sections/MemoryView.swift upload -> Sources/SuslikUI/MemorySourceSheet.swift (Timeline export)
 PATCH /api/v1/uploads/:id                                     # Sources/SuslikKit/Gateway.swift:648 <- Store.swift:894
 GET /app/mac/appcast.xml                                      # Sources/SuslikKit/SessionStore.swift:103 (feedURL) <- Sources/Suslik/Updates.swift:203 (Sparkle feed)
+GET /api/v1/agents                                   # PersonalAgents.swift
+GET /api/v1/agents/:id                               # PersonalAgents.swift
+GET /api/v1/agents/:id/stream                        # PersonalAgents.swift
+POST /api/v1/agents/:id/:op                          # PersonalAgents.swift

@@ -1,7 +1,15 @@
 import Foundation
 
 public struct PersonalAgent: Decodable, Identifiable, Sendable {
-  public struct Schedule: Decodable, Sendable { public let everyMinutes: Int }
+  public struct Schedule: Decodable, Sendable {
+    public struct Hours: Decodable, Sendable { public let from, to: String }
+    public let everyMinutes: Int
+    public let activeHours: Hours?
+    public let timeZone: String?
+    public let days: [String]?
+  }
+  public struct Ends: Decodable, Sendable { public let date, condition: String? }
+  public struct Source: Decodable, Sendable { public let label: String }
   public struct Counts: Decodable, Sendable { public let new: Int? }
   public struct Budget: Decodable, Sendable {
     public let currency: String
@@ -31,6 +39,8 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
   public let chatId: Int64?
   public let nextRunAt: Double?
   public let counts: Counts?
+  public let ends: Ends?
+  public let sources: [Source]?
   public let schedule: Schedule
   public let budget: Budget
   public let fields: [Field]
@@ -113,9 +123,10 @@ extension GatewayClient {
     return try decode(AgentResults.self, try await call(r))
   }
 
-  public func watchAgent(_ id: String, refresh: @Sendable () async throws -> Void) async throws {
+  public func watchAgent(_ id: String, after cursor: Int, refresh: @Sendable () async throws -> Void) async throws {
     var r = try request(agentPath(id) + "/stream")
     r.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+    r.setValue(String(cursor), forHTTPHeaderField: "Last-Event-ID")
     let (bytes, response) = try await session.bytes(for: r)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
     try await refresh()
