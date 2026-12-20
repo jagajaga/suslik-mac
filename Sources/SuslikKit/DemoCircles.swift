@@ -86,7 +86,8 @@ struct DemoCircles: Sendable {
     case removal
     /// Suslik is still writing one answer, and could not write another (the Claude allowance is paused).
     case drafting
-    /// Work answers availability by itself: Marco's answer goes at the next digest unless he answers first (suslik#270).
+    /// Work and Close friends answer availability by themselves: Dana's dinner answer goes tomorrow morning, Marco's at
+    /// the next digest, unless he answers first (suslik#270).
     case automatic
     /// He declined Dana's dinner question just now: the card says so, with "Tell Dana no" (suslik#250).
     case declined
@@ -199,6 +200,7 @@ struct DemoCircles: Sendable {
     leaves.append(change("askers", "asker.suspend", "as_NOORAAAA", ["asker": "as_NOORAAAA", "on": true]))
     if shows == .automatic {
       leaves.append(change("release", "auto_switch.set", "auto:tc_WORKAAAA:availability", ["circle": "tc_WORKAAAA", "intent": "availability", "on": true]))
+      leaves.append(change("release", "auto_switch.set", "auto:tc_CLOSEAAA:availability", ["circle": "tc_CLOSEAAA", "intent": "availability", "on": true]))
     }
     append(leaves, signer: device)
     if shows == .removal {
@@ -415,8 +417,10 @@ struct DemoCircles: Sendable {
         "received_at": .int(at), "expires_at": .int(at + 7 * 86_400_000), "heads": .object(heads.mapValues { .text($0) }), "export_seq": 1,
         "suggestion": suggestion(s.draft, s.drafting, askSHA: askSHA, asker: p.asker, at: at),
       ]
-      // desk-core's word on whether it goes by itself (suslik#270): Marco's, in a demo where Work answers availability
-      let auto: Value = shows == .automatic && i == 1 ? ["goes": true, "release_at": .int(Self.nextRelease(now)), "why": .null] : .null
+      // desk-core's word on whether it goes by itself (suslik#270), in a demo where Work and Close friends answer
+      // availability: Marco's at the next digest, Dana's dinner after tomorrow morning's (its day said)
+      let release: Int64? = shows != .automatic ? nil : i == 1 ? Self.nextRelease(now) : i == 0 ? Self.tomorrowsRelease(now) : nil
+      let auto: Value = release.map { ["goes": true, "release_at": .int($0), "why": .null] } ?? .null
       let receipt: Value = s.receipt ? signed("desk-gate", "receipt", ["v": 1, "k": "receipt", "ask": "ak_EARLIERAAAAAAAAA", "person": .text(p.id),
                                                                          "asker": .text(p.asker), "released_days": 2, "at": .int(ms - 9 * 86_400_000)]) : .null
       return [
@@ -465,6 +469,15 @@ struct DemoCircles: Sendable {
       }
     }
     return Int64(now.timeIntervalSince1970 * 1000) + 3_600_000
+  }
+
+  /// 45 minutes after tomorrow morning's digest.
+  static func tomorrowsRelease(_ now: Date) -> Int64 {
+    let cal = Calendar.current
+    guard let d = cal.date(byAdding: .day, value: 1, to: now), let at = cal.date(bySettingHour: 9, minute: 45, second: 0, of: d) else {
+      return Int64(now.timeIntervalSince1970 * 1000) + 86_400_000
+    }
+    return Int64(at.timeIntervalSince1970 * 1000)
   }
 
   /// The cards he declined that desk-core still lists (15 minutes), each with its `declined` in desk-core's words.

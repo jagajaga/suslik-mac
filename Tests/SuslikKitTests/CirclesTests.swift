@@ -54,6 +54,9 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   private let swallows = Mutex(false)
   /// A gateway that changes the asks answer on its way to the app.
   func tamper(_ f: (@Sendable (Data) -> Data)?) { state.withLock { $0.tamper = f } }
+  /// A gateway that changes the answer to a GET of [path] on its way to the app (nil: as it came).
+  func change(_ path: String, _ f: (@Sendable (Value) -> Value)?) { changes.withLock { $0[path] = f } }
+  private let changes = Mutex<[String: @Sendable (Value) -> Value]>([:])
   /// The gateway is up and its front desk isn't running: every call of circles is refused, as circles-proxy.js words it.
   func deskDown(_ on: Bool = true) { desk.withLock { $0 = on } }
   private let desk = Mutex(false)
@@ -103,7 +106,8 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
     let d = try await demo.sectionsData(method, path, query: query, body: body)
     if method != "GET", lost.withLock({ n in defer { n = max(0, n - 1) }; return n > 0 }) { throw GatewayError(status: 0, message: "lost", urlCode: .networkConnectionLost) }
     if method != "GET", let f = replies.withLock({ $0 }), let v = try? Value.parse(json: d) { return f(path, v).jsonData }
-    let out = path == "api/v1/asks" ? tamper?(d) ?? d : d
+    var out = path == "api/v1/asks" ? tamper?(d) ?? d : d
+    if method == "GET", let f = changes.withLock({ $0[path] }), let v = try? Value.parse(json: out) { out = f(v).jsonData }
     while path == "api/v1/asks", listHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
     return out
   }

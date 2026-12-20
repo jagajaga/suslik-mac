@@ -101,14 +101,13 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
     }
     await m.loadAsks()
     #expect(m.digestQuestions.map(\.kind) == ["seen", "lapsed"] && m.refusedQuestions == 1)
-    // the Questions tab shows no digest question (design 07, as Android's #65), so a changed one has nowhere to be shown;
-    // a screen that shows them again says when one was left out
+    // a screen that shows the digest's questions (the Questions tab's calendar changes) says when one was left out
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     var silent: [String] = []
     for dir in ["Sources/SuslikUI", "Sources/Suslik", "iOS/App"] {
       let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)
       while let f = files?.nextObject() as? URL {
-        guard f.pathExtension == "swift", let src = try? String(contentsOf: f, encoding: .utf8), src.contains("model.digestQuestions") else { continue }
+        guard f.pathExtension == "swift", let src = try? String(contentsOf: f, encoding: .utf8), src.contains("model.digestQuestions") || src.contains("model.changeQuestions") else { continue }
         if !(src.contains("if model.refusedQuestions > 0 {") && src.contains(#"model.word("digest.unverified")"#)) { silent.append(f.lastPathComponent) }
       }
     }

@@ -5,11 +5,11 @@ import SuslikKit
 // feature: asks.list, asks.decide, asks.dismiss, asks.digest, asks.undo, asks.release_hold
 /// Questions (spec §8.5, §15.1; design 07, 07b, as Android's #65), on the Mac (a section beside Inbox) and the iPhone
 /// (pushed from the menu): the approver banners, one line on what this tab is (only while every question shows what
-/// Suslik wrote and none can go by itself), what Suslik worked out (a trip it found, who is told, "Not right?"), then
+/// Suslik wrote and nothing goes by itself), what Suslik worked out (a trip it found, who is told, "Not right?"), then
 /// one card per question: "Dana asks" over their words, what Suslik wrote under where it came from, and Send, Edit,
-/// Decline. There is no digest block here (no counts, no "Send N ready", none of its calendar questions); only today's
-/// automatic answers stand in a card under the questions. Every card was checked on this device (AskCard); one that
-/// failed says so and offers only Decline. The server writes every word but the app-local ones of spec §15.2
+/// Decline. There is no digest block here (no counts, no "Send N ready", no calendar sorting); under the questions
+/// stand the calendar changes he has not seen ("Seen all", which an automatic answer waits for) and today's automatic
+/// answers. Every card was checked on this device (AskCard); one that failed says so and offers only Decline. The server writes every word but the app-local ones of spec §15.2
 /// (LocalWords). Built from the Memory page's pieces (MemoryRows, MemoryRow, GraphCard, the standard sheet): no style
 /// of its own.
 public struct AsksPlace: View {
@@ -45,6 +45,12 @@ public struct AsksPlace: View {
           }
         }
         ForEach(model.declinedCards) { c in DeclinedCardView(model: model, card: c, open: { sheet = $0 }) }
+        // the calendar changes he has not seen ("Seen all") and a quote whose permission lapsed: an automatic answer
+        // falls back while changes wait unseen, so they are cleared here (a calendar's sorting is in Settings)
+        if model.refusedQuestions > 0 {
+          ContourNotice(notice: .init(text: model.word("digest.unverified"), bad: true))
+        }
+        ForEach(model.changeQuestions) { q in DigestQuestionCard(model: model, question: q) }
         ForEach(Array((model.asksAnswer?["collapsed"]?.array ?? []).enumerated()), id: \.offset) { _, c in
           MemoryRows([Line(id: c["person"]?.string ?? "")]) { _ in
             MemoryRow(symbol: "rectangle.stack", tint: MemoryRow.grey, title: ServerLine.filled(c, ["person": model.personName(c["person"]?.string ?? "")]) ?? "", probe: "asks collapsed")
@@ -73,6 +79,7 @@ public struct AsksPlace: View {
     .sheet(item: $sheet) { s in
       switch s {
       case .edit(let c, let sentence): EditAnswerSheet(model: model, card: c, sentence: sentence) { sheet = nil }
+      case .held(let c, let text, let v): EditAnswerSheet(model: model, card: c, sentence: false, held: (text, v)) { sheet = nil }
       case .proposal(let c, let p): ProposalSheet(model: model, card: c, proposal: p) { sheet = nil }
       case .need(let n): AnswerNeedSheet(model: model, needs: [n]) { sheet = nil }
       }
@@ -80,6 +87,9 @@ public struct AsksPlace: View {
   }
 
   struct Line: Identifiable { let id: String }
+
+  /// Where a card's "Goes automatically" line is, to scroll to (the iPhone's "asks-automatic-line" capture).
+  public static func autoLine(_ ask: String) -> String { "auto \(ask)" }
 }
 
 /// The captures' way into a held verdict (the Mac's `--captures circles`, the iPhone's "asks-held"): an answer that
@@ -126,11 +136,14 @@ public enum CirclesCapture {
 
 enum AskSheet: Identifiable {
   case edit(AskCard, sentence: Bool)
+  /// The card's Send, held by draft-check on this text: the held screen at once, saying why.
+  case held(AskCard, String, CirclesModel.Verdict)
   case proposal(AskCard, AskCard.Proposal)
   case need(AnswerNeed)
   var id: String {
     switch self {
     case .edit(let c, let s): "edit:\(c.ask):\(s)"
+    case .held(let c, _, _): "held:\(c.ask)"
     case .proposal(let c, let p): "\(p.kind.rawValue):\(c.ask)"
     case .need(let n): "need:\(n.rawValue)"
     }
@@ -231,6 +244,44 @@ struct FoundTripCard: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
+/// A sealed question from the digest, in the words its signer sealed (the calendar changes he has not seen, a quote whose
+/// permission lapsed): one row per thing its answer signs, and answers named by the change each signs.
+struct DigestQuestionCard: View {
+  @Bindable var model: CirclesModel
+  let question: DigestQuestion
+
+  var body: some View {
+    GraphCard {
+      VStack(alignment: .leading, spacing: 8) {
+        Label { Text(question.text).fixedSize(horizontal: false, vertical: true).contrastProbe("digest question") } icon: {
+          Image(systemName: question.kind == "lapsed" ? "quote.bubble" : "calendar").foregroundStyle(MemoryRow.blue)
+        }
+        if let d = question.detail, !d.isEmpty { ContourIntro(text: d) }
+        // all of each entry, never cut: "Seen all" signs exactly these
+        ForEach(question.entries) { e in
+          let row = model.seenRow(e)
+          Label {
+            VStack(alignment: .leading, spacing: 1) {
+              Text(row.title).foregroundStyle(.primary).contrastProbe("seen entry")
+              Text(row.detail).font(.caption).foregroundStyle(SecretsBadge.quietText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+          } icon: {
+            Image(systemName: e.kind == "removed" ? "calendar.badge.minus" : e.kind == "new" ? "calendar.badge.plus" : "calendar.badge.clock")
+              .foregroundStyle(SecretsBadge.quietText)
+          }
+          .font(.callout).accessibilityElement(children: .combine)
+        }
+        if model.canApprove {
+          FlowButtons(items: question.answers.map { ($0.id, model.answerLabel($0)) }) { id in
+            if let a = question.answers.first(where: { $0.id == id }) { Task { await model.answer(question, a) } }
+          }
+        }
+      }
     }
   }
 }
@@ -336,7 +387,7 @@ struct AskCardView: View {
     let answered = model.answered(card)
     if !answered, card.showsSuggestion, let s = card.suggestion, let text = s.text {
       AnswerText(model: model, person: person, text: text, preview: s.preview, probe: "suggestion", label: model.suggestionFrom(card),
-                 labelTint: MemoryRow.green, previewLabel: model.word("suggestion.preview"),
+                 labelTint: SecretsBadge.goodText, previewLabel: model.word("suggestion.preview"),
                  notes: (s.lang != card.lang && s.preview == nil ? [model.word("suggestion.otherLang")] : []) + model.suggestionMissing(s))
     } else {
       if let body = face.text {
@@ -358,7 +409,8 @@ struct AskCardView: View {
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
       }
     }
-    if let l = ServerLine.filled(face.learned, ["person": person]) {
+    // about the template: never under what Suslik wrote, which says where it came from in its own label
+    if let l = model.learnedLine(card) {
       Label { Text(l).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "wand.and.stars") }
         .font(.callout).foregroundStyle(MemoryRow.purple)
     }
@@ -372,6 +424,7 @@ struct AskCardView: View {
     // Suslik's draft goes by itself at desk-core's release time unless he answers first: said plainly
     if let line = model.autoLine(card) {
       Text(line).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("auto line")
+        .id(AsksPlace.autoLine(card.ask))
     }
     readyLine
   }
@@ -385,7 +438,7 @@ struct AskCardView: View {
       HStack(alignment: .firstTextBaseline) {
         if let line = AskCard.decidedLine(d, locale: model.wordsLocale) {
           Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: card.answerWaits ? "hourglass" : "paperplane") }
-            .font(.callout).foregroundStyle(card.answerWaits ? MemoryRow.amber : MemoryRow.green)
+            .font(.callout).foregroundStyle(card.answerWaits ? MemoryRow.amber : SecretsBadge.goodText)
         }
         addToCalendar
       }
@@ -400,7 +453,7 @@ struct AskCardView: View {
         Label { Text(model.readyLine(card)).fixedSize(horizontal: false, vertical: true) } icon: {
           Image(systemName: card.ready ? "checkmark.seal" : "hand.raised")
         }
-        .font(.callout.weight(.medium)).foregroundStyle(card.ready ? MemoryRow.green : SecretsBadge.quietText)
+        .font(.callout.weight(.medium)).foregroundStyle(card.ready ? SecretsBadge.goodText : SecretsBadge.quietText)
       }
       if let line = model.notSentLine(card) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.circle") }
@@ -505,13 +558,13 @@ struct AskCardView: View {
     }
   }
 
-  /// Send: the template in one tap, or what Suslik wrote, checked first; a held check opens Edit, whose held screen
-  /// says why and alone sends it.
+  /// Send: the template in one tap, or what Suslik wrote, checked first; a held check opens its held screen at once
+  /// (as Android's afterCheck), which says why and alone sends it.
   private func tapSend(_ send: AskCard.CardSend) {
     switch send {
     case .drafted: Task { await model.send(card) }
-    case .suggestion:
-      Task { if await model.sendSuggestion(card) == .held { open(.edit(card, sentence: false)) } }
+    case .suggestion(let text):
+      Task { if case .held(let v) = await model.sendSuggestion(card) { open(.held(card, text, v)) } }
     }
   }
 }
@@ -721,10 +774,12 @@ struct EditAnswerSheet: View {
   @FocusState private var typing: Bool
   #endif
 
-  init(model: CirclesModel, card: AskCard, sentence: Bool, close: @escaping () -> Void) {
+  /// [held]: the card's Send held by draft-check on this text, with this verdict: the held screen first.
+  init(model: CirclesModel, card: AskCard, sentence: Bool, held: (String, CirclesModel.Verdict)? = nil, close: @escaping () -> Void) {
     self.model = model
     self.close = close
-    _own = State(initialValue: OwnAnswer(model, card: card, sentence: sentence, keeps: CirclesCapture.sheet == nil && CirclesCapture.heldText == nil))
+    _own = State(initialValue: OwnAnswer(model, card: card, sentence: sentence, keeps: CirclesCapture.sheet == nil && CirclesCapture.heldText == nil,
+                                         held: held.map { (text: $0.0, verdict: $0.1) }))
   }
 
   var body: some View {

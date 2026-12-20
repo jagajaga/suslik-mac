@@ -254,7 +254,7 @@ public struct CirclesPlace: View {
       Button { sheet = .addTrip } label: { Label(model.word("trips"), systemImage: "plus") }.buttonStyle(.bordered)
     }
     // feature: circles.stop_all
-    // desk-core's word for it ("Stop all release"); no button from a server that does not name it
+    // desk-core's word for it ("Pause all answers"); no button from a server that does not name it
     if model.canSign("stop.all"), !model.stopped, !model.word("stopAll").isEmpty {
       Button(role: .destructive) { Task { await model.stopAll() } } label: { Label(model.word("stopAll"), systemImage: "hand.raised") }
         .buttonStyle(.bordered)

@@ -204,17 +204,40 @@ extension CirclesModel {
     }
   }
 
-  /// "Goes automatically at 19:45 unless you answer first": the card's release time at this device's clock.
+  /// "Goes automatically at 19:45 unless you answer first": the card's release time at this device's clock, with its
+  /// day when it is not today ("tomorrow at 09:45", "on Wed 23 Dec at 09:45"): a release after the evening digest is the
+  /// next morning's.
   public func autoLine(_ c: AskCard) -> String? {
     guard let at = c.autoReleaseAt, !answered(c) else { return nil }
-    let t = When.time(Date(timeIntervalSince1970: Double(at) / 1000), locale: wordsLocale)
-    return word("auto.goes").replacingOccurrences(of: "{time}", with: t)
+    let d = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now()) / 1000)
+    let cal = Calendar.autoupdatingCurrent
+    let t = When.time(d, calendar: cal, locale: wordsLocale)
+    let days = cal.dateComponents([.day], from: cal.startOfDay(for: today), to: cal.startOfDay(for: d)).day ?? 0
+    let w = days == 0 ? word("auto.goes") : days == 1 ? word("auto.goes.tomorrow")
+      : word("auto.goes.day").replacingOccurrences(of: "{day}", with: When.weekdayDay(d, calendar: cal, locale: wordsLocale))
+    return w.replacingOccurrences(of: "{time}", with: t)
   }
 
-  /// The tab's one line on what it is (design 07), only while it is true of every card on it: each shows what Suslik
-  /// wrote, none failed its check, and none may go out automatically (that one would go without a tap).
+  /// The tab's one line on what it is (design 07: "… Nothing goes out until you tap Send"), only while it is true of
+  /// every card on it and of the page around it: each shows what Suslik wrote and none failed its check; desk-core says
+  /// of none that it goes by itself; no circle answers anything by itself (so no card may go without a tap, and no
+  /// question coming in would: wider than mayGoAutomatically, which it covers); and nothing went automatically today
+  /// (today's automatic answers are on this page, under it).
   public var showsIntro: Bool {
     let open = openCards
-    return !open.isEmpty && open.allSatisfy { $0.showsSuggestion && !$0.mayGoAutomatically(ledger) && $0.autoReleaseAt == nil }
+    return !open.isEmpty && open.allSatisfy { $0.showsSuggestion && $0.autoReleaseAt == nil }
+      && !ledger.autoOnAnywhere && (autoSummary?.sentCount ?? 0) == 0
   }
+
+  /// The "Filled in from your 3 most recent answers" line: about the template, so only under the template. A card that
+  /// shows what Suslik wrote sends that, and says where it came from in its own label.
+  public func learnedLine(_ c: AskCard) -> String? {
+    if !answered(c), c.showsSuggestion { return nil }
+    return ServerLine.filled(face(c).learned, ["person": personName(c.person)])
+  }
+
+  /// The digest's questions the Questions tab asks (the calendar changes he has not seen, "Seen all"; a quote whose
+  /// permission lapsed): an automatic answer falls back while there are unseen changes, so they are cleared here. A
+  /// calendar's sorting is asked in Settings ▸ Circles.
+  public var changeQuestions: [DigestQuestion] { digestQuestions.filter { $0.kind != "calendar" } }
 }

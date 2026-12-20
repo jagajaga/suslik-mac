@@ -49,6 +49,10 @@ public struct SecretsBadge: View {
   /// Second-rank words (what a row does, a hint, a footer): the system's secondary grey read 3.9:1 on a light form and
   /// sheet, under WCAG's 4.5:1 (measured in `--captures connections`); this one reads about 5:1, the dark look's as it was.
   public static let quietText = Color.tone(0x636363, dark: .secondaryWords)
+  /// Words in green ("Suslik wrote this from your calendar", "Ready"): MemoryRow.green, a darker shade of it in the light
+  /// look. The green itself read 2.25:1 on a light card (suslik-mac#115 review); this one reads about 6:1 there, the dark
+  /// look's 5.6:1 as it was.
+  public static let goodText = Color.tone(0x2A612B, dark: PlatformColor(MemoryRow.green))
 
 
   private var symbol: String {

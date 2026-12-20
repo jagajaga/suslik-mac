@@ -72,11 +72,12 @@ private func source(_ path: String) throws -> String { try String(contentsOf: ro
     #expect(CirclesModel.seenRow(removed, removed: "Event") == (title: "Event", detail: "Removed · Sat 2 Jan, 10:00"))
     let en = await circlesModel(CirclesServer(lang: "en")), ru = await circlesModel(CirclesServer(lang: "ru"))
     #expect(en.seenRow(removed).title == "Event" && ru.seenRow(removed).title == "Событие")
-    // the Questions tab draws no digest question (design 07, suslik-android#65); one that draws them again draws
-    // seenRow's row, never the event's label as its title
+    // the Questions tab draws the calendar changes he has not seen ("Seen all") through seenRow's row, never the
+    // event's label as its title
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let view = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
     #expect(!view.contains("e.title ?? e.label") && !view.contains("q.entries"), "a seen row is drawn only through seenRow")
+    #expect(view.contains("let row = model.seenRow(e)"), "the calendar changes' rows are drawn")
   }
 
   /// A calendar's question that is right in every way but one opens nothing: two buttons that sign each other's class
@@ -116,8 +117,9 @@ private func source(_ path: String) throws -> String { try String(contentsOf: ro
     let m = await circlesModel(CirclesServer(lang: "en"))
     let change: Value = ["chain": "changes", "op": "calendar.classify", "obj": "calendar:x", "body": ["calendar": "x", "class": "not_mine"]]
     #expect(m.answerLabel(.init(id: "not_mine", label: "Mine", change: change)) == m.word("notMine") && !m.word("notMine").isEmpty)
-    // the Questions tab draws no digest question's buttons (design 07, suslik-android#65): none labelled by hand
-    #expect(try !source("Sources/SuslikUI/AsksViews.swift").contains(".answers"))
+    // the Questions tab's calendar changes ("Seen all"): each button labelled by what it signs, none by hand
+    let asks = try source("Sources/SuslikUI/AsksViews.swift")
+    #expect(asks.contains("question.answers.map { ($0.id, model.answerLabel($0)) }") && !asks.contains("$0.label"))
   }
 
   /// A widening names an intent with its precision, or a contour; its obj is the one the server works out.
@@ -391,7 +393,7 @@ final class DirectLog: Sendable {
     #expect(!m.waitingCards.contains { $0.ask == dinner.ask } && !m.digestQuestions.contains { $0.kind == "seen" })
     // the card's Send opens nothing but the held screen, and the sheets close only on what `send` returned
     let asks = try source("Sources/SuslikUI/AsksViews.swift")
-    for call in ["if await model.sendSuggestion(card) == .held { open(.edit(card, sentence: false)) }",
+    for call in ["if case .held(let v) = await model.sendSuggestion(card) { open(.held(card, text, v)) }",
                  "if await model.send(proposal, of: card) { close() }", "if await own.act() { close(); return }"] {
       #expect(asks.contains(call), "\(call)")
     }

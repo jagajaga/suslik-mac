@@ -15,8 +15,9 @@ extension CirclesModel {
   public enum SuggestionSent: Equatable, Sendable {
     /// Signed and on its way.
     case sent
-    /// draft-check held it: its own screen says why, and only that screen's button sends it (`second: true`).
-    case held
+    /// draft-check held it, with this verdict: its own screen opens at once and says why (as Android's afterCheck), and
+    /// only that screen's button sends it (`second: true`).
+    case held(Verdict)
     /// Not sent: the notice says why.
     case notSent
   }
@@ -46,7 +47,7 @@ extension CirclesModel {
       notice = Notice(text: word("checkFailed"), bad: true)
       return .notSent
     }
-    if v.held { return .held }
+    if v.held { return .held(v) }
     // the card he tapped is the card signed: one drawn again since says it changed, and nothing goes
     guard current(c).cardSHA256 == c.cardSHA256 else {
       notice = Notice(text: word("result.changed"), bad: true)

@@ -17,6 +17,9 @@ struct PhoneLaunch {
   let appearance: String?
   /// `-scroll end`: the screen's list scrolled to its end (the captures check the last row clears the tab bar).
   var scrollEnd = false
+  /// `-scroll <place>` other than end: a screen's own place to scroll to ("auto": the Questions tab's first "Goes
+  /// automatically" line).
+  var scrollTo: String?
   /// `-folder <id>`: the chat list shows that folder (feature: chats.folders.tidy).
   var folder: Int64?
   /// `-memory-import <state>`: the demo's memory import in that state (feature: memory.page).
@@ -26,6 +29,7 @@ struct PhoneLaunch {
     let a = ProcessInfo.processInfo.arguments
     func value(_ k: String) -> String? { a.firstIndex(of: k).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
     return PhoneLaunch(demo: a.contains("-demo"), screen: value("-screen"), appearance: value("-appearance"), scrollEnd: value("-scroll") == "end",
+                       scrollTo: value("-scroll").flatMap { $0 == "end" ? nil : $0 },
                        folder: value("-folder").flatMap { Int64($0) }, memoryImport: value("-memory-import").flatMap(MemoryImport.Demo.init(rawValue:)))
   }()
 }

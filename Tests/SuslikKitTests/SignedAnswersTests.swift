@@ -326,7 +326,10 @@ import Testing
     let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
     let from = try #require(views.range(of: "struct AskCardView: View {")), rest = views[from.upperBound...]
     let view = String(rest[..<(try #require(rest.range(of: "\nstruct "))).lowerBound])
-    for s in ["model.face(card)", "face.text", "face.elsewhere", "face.leftOut", "face.risks", "face.learned", "model.face(card).slot"] { #expect(view.contains(s), "\(s)") }
+    for s in ["model.face(card)", "face.text", "face.elsewhere", "face.leftOut", "face.risks", "model.learnedLine(card)", "model.face(card).slot"] { #expect(view.contains(s), "\(s)") }
+    // the learned line from the face too (CirclesModel.learnedLine), only under the template
+    #expect(try String(contentsOf: root.appendingPathComponent("Sources/SuslikKit/Circles/AskSuggestion.swift"), encoding: .utf8)
+      .contains("ServerLine.filled(face(c).learned"))
     for s in ["card.risks", "card.learned", "card.preview", "card.parts.filter", "card.parts.first"] { #expect(!view.contains(s), "\(s)") }
     // Send is `can` and more: only a card that is not answered, and only what the card shows (AskCard.cardSend)
     #expect(view.contains("let send = can ? card.cardSend : nil"))

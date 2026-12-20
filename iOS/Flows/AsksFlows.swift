@@ -81,7 +81,7 @@ final class AsksFlows: XCTestCase {
     shot("7-own-keyboard")
     XCTAssertGreaterThan(review.frame.minY, field.frame.minY, "the button is under the field")
     XCTAssertLessThanOrEqual(review.frame.maxY, keys.frame.minY + 1, "the button is above the keys")
-    let bar = app.navigationBars["Написать самому"]
+    let bar = app.navigationBars["Изменить"]
     XCTAssertTrue(field.frame.minY >= bar.frame.maxY - 1 && field.frame.maxY <= review.frame.minY + 1, "the whole field is in view: \(field.frame) between \(bar.frame) and \(review.frame)")
     XCTAssertTrue(review.isHittable)
   }

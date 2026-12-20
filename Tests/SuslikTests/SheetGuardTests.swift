@@ -65,7 +65,7 @@ import Testing
     #expect(genesis.contains("case .recovery, .typeBack, .typeWritten: model.word(\"recoveryCode\")"))
   }
 
-  /// The cloud beside a line means the server can't be reached, and only that: "This ask changed. Decide again." had it.
+  /// The cloud beside a line means the server can't be reached, and only that: "This question changed. Decide again." had it.
   @Test func onlyAnOfflineLineHasTheCloud() throws {
     for name in ["AsksViews", "CirclesViews"] {
       let text = try String(contentsOf: Self.root.appendingPathComponent("Sources/SuslikUI/\(name).swift"), encoding: .utf8)

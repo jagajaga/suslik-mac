@@ -599,7 +599,7 @@ extension PhonePlace {
     switch self {
     case .memory: String(localized: "Memory")
     case .inbox: String(localized: "Inbox")
-    case .asks: String(localized: "Asks")
+    case .asks: String(localized: "Questions")
     case .favourites: String(localized: "Favourites")
     case .people: String(localized: "People")
     case .graphs: String(localized: "Graphs")

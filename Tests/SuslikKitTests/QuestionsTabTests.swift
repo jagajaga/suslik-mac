@@ -106,20 +106,35 @@ import Testing
     #expect(noor.showsSuggestion && noor.cardSend == nil)
   }
 
-  /// What Suslik wrote that draft-check holds (it names someone) is not signed by Send: its own screen says why first.
-  @Test func aHeldReplyIsNotSentByItsSend() async throws {
+  /// What Suslik wrote that draft-check holds (it names someone) is not signed by Send: its held screen opens at once
+  /// with that verdict (as Android's afterCheck), saying why, and only its "Send anyway" signs it, `second: true`.
+  @Test func aHeldReplyOpensItsHeldScreen() async throws {
     let server = CirclesServer(lang: "en"), m = await circlesModel(server)
     let demo = await server.demo.account.circles
+    let text = "Yes, with Marco Rossi too."
     await tamper(server, Self.dinner, card: { o in
       guard let s = o["suggestion"], let d = s["signed"]?["obj"] else { return o }
-      return o.setting("suggestion", s.setting("signed", demo.signed("desk-llm-proxy", "draft", d.setting("text", "Yes, with Marco Rossi too."))))
+      return o.setting("suggestion", s.setting("signed", demo.signed("desk-llm-proxy", "draft", d.setting("text", .text(text)))))
     })
     await m.loadAsks()
     let c = try card(m, Self.dinner)
-    #expect(c.cardSend == .suggestion("Yes, with Marco Rossi too."))
-    #expect(await m.sendSuggestion(c) == .held)
+    #expect(c.cardSend == .suggestion(text))
+    guard case .held(let v) = await m.sendSuggestion(c) else { Issue.record("not held"); return }
     let dinner = try card(m, Self.dinner)
     #expect(senders(server).isEmpty && !m.answered(dinner), "nothing signed")
+    #expect(v.held && v.saysWhy && !v.names.isEmpty, "the verdict says why: \(v.names)")
+    // the screen it opens: the held one, on exactly that text and verdict, not an editor that says nothing
+    let own = OwnAnswer(m, card: dinner, sentence: false, keeps: false, held: (text: text, verdict: v))
+    #expect(own.confirmingHeld && own.checked == text && own.verdict == v && own.shown?.text == text)
+    let confirmation = try #require(m.confirmHeld(v))
+    #expect(await own.confirm(confirmation))
+    let sent = try #require(senders(server).last)
+    #expect(sent["kind"]?.string == "owner" && sent["body"]?["text"]?.string == text && sent["second"]?.bool == true)
+    // the card's Send opens it with the verdict Send already has
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    #expect(views.contains("if case .held(let v) = await model.sendSuggestion(card) { open(.held(card, text, v)) }"))
+    #expect(views.contains("case .held(let c, let text, let v): EditAnswerSheet(model: model, card: c, sentence: false, held: (text, v))"))
   }
 
   /// A card with nothing written sends the template it shows, in one tap; one still being written says so.
@@ -155,20 +170,116 @@ import Testing
     #expect(!m.cards.contains { $0.ask == c.ask } && m.declinedCards.contains { $0.ask == c.ask }, "gone from the server, still said here")
   }
 
-  /// "Goes automatically at 19:45 unless you answer first", from desk-core's `auto`; then the intro is not there.
+  /// The demo's digest without today's automatic answers (none went).
+  func noSummary(_ server: CirclesServer) { server.change("api/v1/asks/digest") { $0.setting("summary", .null) } }
+
+  /// "Goes automatically at 19:45 unless you answer first", from desk-core's `auto`, with its day when that is not
+  /// today; then the intro is not there.
   @Test func anAnswerThatGoesByItselfSaysWhen() async throws {
-    var m = await circlesModel(CirclesServer(lang: "en"))
-    #expect(m.showsIntro, "every question shows what Suslik wrote, and none goes by itself")
+    let plain = CirclesServer(lang: "en")
+    noSummary(plain)
+    var m = await circlesModel(plain)
+    #expect(m.showsIntro, "every question shows what Suslik wrote, and nothing goes by itself")
     #expect(m.openCards.allSatisfy { $0.autoReleaseAt == nil && m.autoLine($0) == nil })
     let automatic = CirclesServer(lang: "en")
     await automatic.demo.show(.automatic)
+    noSummary(automatic)
     m = await circlesModel(automatic)
     let marco = try card(m, Self.marco)
     let at = try #require(marco.autoReleaseAt)
     let time = When.time(Date(timeIntervalSince1970: Double(at) / 1000), locale: m.wordsLocale)
-    #expect(m.autoLine(marco) == "Goes automatically at \(time) unless you answer first")
+    let today = Calendar.current.isDate(Date(timeIntervalSince1970: Double(at) / 1000), inSameDayAs: Date())
+    #expect(m.autoLine(marco) == "Goes automatically \(today ? "" : "tomorrow ")at \(time) unless you answer first")
     #expect(marco.mayGoAutomatically(m.ledger))
+    // Dana's dinner goes after tomorrow morning's digest: its day said
+    #expect(m.autoLine(try card(m, Self.dinner)) == "Goes automatically tomorrow at 09:45 unless you answer first")
     #expect(!m.showsIntro)
+  }
+
+  /// The automatic line's day: none today, "tomorrow", else the day; in Russian too.
+  @Test(arguments: ["en", "ru"]) func theAutomaticLineSaysItsDay(lang: String) async throws {
+    let server = CirclesServer(lang: lang), m = await circlesModel(server)
+    let cal = Calendar.current
+    let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+    m.now = { Int64(noon.timeIntervalSince1970 * 1000) }
+    func at(_ days: Int, _ h: Int) -> Int64 {
+      Int64(cal.date(bySettingHour: h, minute: 45, second: 0, of: cal.date(byAdding: .day, value: days, to: noon)!)!.timeIntervalSince1970 * 1000)
+    }
+    var lines: [String] = []
+    for (days, h) in [(0, 19), (1, 9), (3, 9)] {
+      let release = at(days, h)
+      await tamper(server, Self.marco, item: { $0.setting("auto", ["goes": true, "release_at": .int(release), "why": .null]) })
+      await m.loadAsks()
+      lines.append(try #require(m.autoLine(try card(m, Self.marco))))
+    }
+    let day = When.weekdayDay(Date(timeIntervalSince1970: Double(at(3, 9)) / 1000), locale: m.wordsLocale)
+    if lang == "en" {
+      #expect(lines == ["Goes automatically at 19:45 unless you answer first", "Goes automatically tomorrow at 09:45 unless you answer first",
+                        "Goes automatically on \(day) at 09:45 unless you answer first"])
+    } else {
+      #expect(lines == ["Уйдёт автоматически в 19:45, если вы не ответите раньше", "Уйдёт автоматически завтра в 09:45, если вы не ответите раньше",
+                        "Уйдёт автоматически \(day) в 09:45, если вы не ответите раньше"])
+    }
+  }
+
+  /// "Nothing goes out until you tap Send" is said only while nothing does: not with a circle that answers by itself,
+  /// even when no card on the page says it goes (a question coming in would), and not beside today's automatic answers.
+  @Test func theIntroIsSaidOnlyWhileNothingGoesByItself() async throws {
+    let server = CirclesServer(lang: "en")
+    var m = await circlesModel(server)
+    #expect(m.autoSummary?.sentCount == 1 && !m.showsIntro, "1 answer went automatically today: on the same page")
+    noSummary(server)
+    m = await circlesModel(server)
+    #expect(m.showsIntro)
+    // Work answers what it plans by itself: no card asks about plans, none says it goes, and still not "nothing goes"
+    await m.setAuto("tc_WORKAAAA", "plans", on: true)
+    await m.loadState()
+    await m.loadAsks()
+    #expect(m.ledger.autoOn("tc_WORKAAAA", "plans") && m.ledger.autoOnAnywhere)
+    #expect(m.openCards.allSatisfy { $0.autoReleaseAt == nil && !$0.mayGoAutomatically(m.ledger) && $0.showsSuggestion })
+    #expect(!m.showsIntro)
+    await m.setAuto("tc_WORKAAAA", "plans", on: false)
+    await m.loadState()
+    await m.loadAsks()
+    #expect(!m.ledger.autoOnAnywhere && m.showsIntro, "switched off again")
+  }
+
+  /// A card answered (Send on Marco's automatic card) no longer says it goes automatically.
+  @Test func anAnsweredCardDoesNotSayItGoesAutomatically() async throws {
+    let server = CirclesServer(lang: "en")
+    await server.demo.show(.automatic)
+    let m = await circlesModel(server)
+    let marco = try card(m, Self.marco)
+    #expect(m.autoLine(marco) != nil)
+    #expect(await m.sendSuggestion(marco) == .sent)
+    let sent = try card(m, Self.marco)
+    #expect(m.answered(sent) && sent.autoReleaseAt != nil, "desk-core still lists its release")
+    #expect(m.autoLine(sent) == nil)
+  }
+
+  /// "Filled in from your 3 most recent answers" is about the template: never under what Suslik wrote.
+  @Test func theTemplatesSourceIsNotSaidUnderWhatSuslikWrote() async throws {
+    let m = await circlesModel(CirclesServer(lang: "en"))
+    let dinner = try card(m, Self.dinner)
+    #expect(dinner.showsSuggestion && dinner.learned != nil)
+    #expect(m.learnedLine(dinner) == nil)
+    let drafting = CirclesServer(lang: "en")
+    await drafting.demo.show(.drafting)
+    let t = await circlesModel(drafting)
+    let template = try card(t, Self.dinner)
+    #expect(!template.showsSuggestion && t.learnedLine(template) == "Filled in from your 3 most recent answers to Dana Whitfield")
+  }
+
+  /// The calendar changes he has not seen are on the tab ("Seen all": an automatic answer falls back while they wait);
+  /// a calendar's sorting is not (Settings). "Seen all" clears them.
+  @Test func unseenCalendarChangesAreClearedHere() async throws {
+    let m = await circlesModel(CirclesServer(lang: "en"))
+    #expect(m.digestQuestions.map(\.kind) == ["calendar", "seen"])
+    let seen = try #require(m.changeQuestions.first)
+    #expect(m.changeQuestions.map(\.kind) == ["seen"] && !seen.entries.isEmpty)
+    #expect(m.answerLabel(seen.answers[0]) == "Seen all")
+    await m.answer(seen, seen.answers[0])
+    #expect(m.changeQuestions.isEmpty)
   }
 
   /// desk-core's `auto` says when only with `goes` true and a time: a card it says will not go has no line, and with no
@@ -177,6 +288,7 @@ import Testing
     let server = CirclesServer(lang: "en"), m = await circlesModel(server)
     let at = m.now() + 3_600_000
     await tamper(server, Self.marco, item: { $0.setting("auto", ["goes": .bool(goes), "release_at": .int(at), "why": goes ? .null : "first_answer"]) })
+    noSummary(server)
     await m.loadAsks()
     let marco = try card(m, Self.marco)
     #expect(marco.autoReleaseAt == (goes ? at : nil))

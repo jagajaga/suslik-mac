@@ -23,12 +23,18 @@ struct AsksScreen: View {
       .navigationBarTitleDisplayMode(.inline)
       .freshness([model.asksFresh])
       .refreshable { await model.loadAsks() }
-      // The captures' "-scroll end": the page's end (a declined card, today's automatic answers), once the questions are in.
+      // The captures' "-scroll end": the page's end (a declined card, today's automatic answers), once the questions are
+      // in; "-scroll auto": the first card's "Goes automatically" line, in the middle of the screen.
       .task {
-        guard PhoneLaunch.current.scrollEnd else { return }
+        let auto = PhoneLaunch.current.scrollTo == "auto"
+        guard PhoneLaunch.current.scrollEnd || auto else { return }
         for _ in 0..<50 where model.asksAnswer == nil { try? await Task.sleep(for: .milliseconds(100)) }
         try? await Task.sleep(for: .milliseconds(300))
-        proxy.scrollTo(Self.end, anchor: .bottom)
+        if auto, let c = model.openCards.first(where: { model.autoLine($0) != nil }) {
+          proxy.scrollTo(AsksPlace.autoLine(c.ask), anchor: .center)
+        } else if !auto {
+          proxy.scrollTo(Self.end, anchor: .bottom)
+        }
       }
     }
   }
