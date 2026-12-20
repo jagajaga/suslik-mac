@@ -12,7 +12,7 @@ import SuslikUI
 /// "Отклонить" wrapped alone under a ⋯ pinned right, 15 Dec 2026), and the buttons on one line are one height, their
 /// bezels to the pixel (⋯ was 1 pt taller than Edit and Deny).
 @MainActor @Suite(.serialized) struct AsksCardActionsTests {
-  static let order = ["send", "remember", "edit", "deny", "more"]
+  static let order = ["send", "remember", "edit", "deny", "undo", "more"]
 
   /// The detail column's width in the 900x640 and 1180x780 windows (AsksDetail pads it by 24).
   @Test(arguments: [("ru", 391.0), ("ru", 671.0), ("en", 391.0), ("en", 671.0)])
@@ -100,7 +100,7 @@ import SuslikUI
     }
   }
 
-  /// A card that came back has its buttons again, and what its Send does sends it: only an answer on its way has none.
+  /// A card that came back has its buttons again, and what its Send does sends it: an answer on its way has only Undo.
   @Test(arguments: ["undone", "changed"]) func aCardThatCameBackIsSentWithItsButton(state: String) async throws {
     let m = CirclesModel(backend: CameBack(state), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "en"))
     await m.loadState()
@@ -122,8 +122,8 @@ import SuslikUI
     #expect(m.readyCards.contains { $0.ask == card.ask } && m.waitingCards.contains { $0.ask == card.ask }, "\(state): counted again")
     await m.send(card)
     #expect(m.cards.first { $0.ask == CameBack.ask }?.decided?["state"]?.string == "queued", "\(state): sent")
-    await SectionListRowTests.until { buttons() == ["more"] }
-    #expect(buttons() == ["more"], "its answer is on its way")
+    await SectionListRowTests.until { buttons() == ["undo"] }
+    #expect(buttons() == ["undo"], "its answer is on its way: only Undo, a button of its own")
   }
 
   /// The pixel rows a button's bezel covers in [frame] (points, from the top left): down the column 3 pt in from its
