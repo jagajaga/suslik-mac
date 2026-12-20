@@ -80,6 +80,8 @@ struct DemoCircles: Sendable {
     case redraws
     /// The front desk isn't running.
     case deskDown = "desk-down"
+    /// Someone with his recovery code is removing his iPhone: it waits, and this device may stop it.
+    case removal
     static var started: Case? { allCases.first { DemoCircles.started(with: "-circles-\($0.rawValue)") } }
   }
   let shows: Case?
@@ -142,7 +144,7 @@ struct DemoCircles: Sendable {
     var leaves: [Value] = []
     if needsSigned {
       leaves.append(change("release", "owner.name", "owner.name", ["name": "Alex", "lang": .text(lang)]))
-      leaves.append(change("changes", "home.set", "home", ["sha": .text(row(CirclesHome(tz: "Europe/Lisbon").text))]))
+      leaves.append(change("changes", "home.set", "home", ["sha": .text(row(CirclesHome(tz: "Europe/Berlin").text))]))
     }
     let deviceName = row("Alex's MacBook Air")
     leaves.append(change("changes", "approver.name", "approver:\(device.keyID)", ["key": .text(device.keyID), "name_sha": .text(deviceName)]))
@@ -188,7 +190,24 @@ struct DemoCircles: Sendable {
     // Noor is suspended: her answers wait until Alex lifts it
     leaves.append(change("askers", "asker.suspend", "as_NOORAAAA", ["asker": "as_NOORAAAA", "on": true]))
     append(leaves, signer: device)
+    if shows == .removal {
+      approverStates[1] = ["key": .text(phone.keyID), "state": "active", "provisional_until": .null]
+      remove(phone.keyID, by: recovery, at: Int64(now.timeIntervalSince1970 * 1000) - 3_600_000)
+    }
     buildCards(now: now)
+  }
+
+  /// `approver.revoke` of [key] signed by [signer] at [ts], with its wraps and the audit key it sets.
+  mutating func remove(_ key: String, by signer: SoftwareSigner, at ts: Int64) {
+    let st = try! chains()
+    let c = try! DeviceKeys.make(op: "approver.revoke", body: ["key": .text(key)], in: st, signer: signer.keyID, now: ts, held: [Self.auditSeed],
+                                 agree: { deviceFiles[$0]?.string })
+    let leaf = change("approvers", "approver.revoke", "approver:\(key)", c.body)
+    staged = []
+    let env = Envelope.make(op: "approver.revoke", key: signer.keyID, ctr: 1, heads: heads, ts: ts), (root, paths) = try! Envelope.merkle([Envelope.leafHash(leaf)])
+    appendSigned(env: env, leaves: [(leaf, 0, paths[0])], sig: signer.signNow(try! Envelope.message(env: env, root: root)))
+    deviceFiles[try! c.wraps.sha256()] = c.wraps.value
+    auditPub = try! chains().auditPub(now: ms())
   }
 
   var fingerprint: String { try! Genesis.fingerprint(genesis) }
@@ -321,7 +340,7 @@ struct DemoCircles: Sendable {
     cards = specs.enumerated().map { i, s in
       var s = s
       let p = people[s.person]
-      let ask: Value = ["text": .text(s.text), "owner_only": false, "lang": "en", "tz": "Europe/Lisbon"]
+      let ask: Value = ["text": .text(s.text), "owner_only": false, "lang": "en", "tz": "Europe/Berlin"]
       let askSHA = try! Asker.askSHA256(ask)
       let at = ms - s.minutesAgo * 60_000
       let askID = "ak_DEMO\(i)AAAAAAAAAAA"

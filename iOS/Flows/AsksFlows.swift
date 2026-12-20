@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import XCTest
 
-/// Asks on the iPhone, tapped as he taps them, on the demo server: Send, Undo from the card's ⋯, and Send again on the
+/// Asks on the iPhone, tapped as he taps them, on the demo server: Send, Undo, and Send again on the
 /// card that came back. A picture of every step goes to `FLOWS_SHOTS` (`scripts/ios-flows.sh`).
 /// feature: asks.decide, asks.undo
 final class AsksFlows: XCTestCase {
@@ -50,14 +50,9 @@ final class AsksFlows: XCTestCase {
     first.tap()
     waits("the card says when its answer goes") { willSend.count == 1 && send.count == before - 1 }
     shot("2-sent")
-    // the ⋯ of that card: the first one under its line
-    let line = willSend.firstMatch.frame.maxY
-    let more = app.buttons.matching(NSPredicate(format: "label == 'More'")).allElementsBoundByIndex.filter { $0.frame.minY > line - 4 }.min { $0.frame.minY < $1.frame.minY }
-    XCTAssertNotNil(more, "the card has its ⋯")
-    reach(more!, "the card's ⋯").tap()
-    let undo = app.buttons["Undo"]
-    XCTAssertTrue(undo.waitForExistence(timeout: 10), "Undo is in it")
-    shot("3-menu")
+    // Undo stands under that line, a button of the card itself
+    let undo = reach(app.buttons.matching(NSPredicate(format: "label == 'Undo' OR label ENDSWITH ', Undo'")).firstMatch, "Undo")
+    XCTAssertGreaterThan(undo.frame.minY, willSend.firstMatch.frame.minY, "on the card that waits")
     undo.tap()
     waits("the card came back") { willSend.count == 0 && send.count == before }
     shot("4-came-back")

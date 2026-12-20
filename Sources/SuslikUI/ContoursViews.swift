@@ -77,11 +77,13 @@ public struct ContoursPlace: View {
 /// A line the server wrote about what just happened: a refusal's reason, a conflict, "this needs your server".
 struct ContourNotice: View {
   let notice: ContoursModel.Notice
+  /// The sign beside a line that is not a refusal: the cloud only where the line says the server can't be reached.
+  var icon = "icloud.slash"
   var body: some View {
     Label {
       Text(notice.text).fixedSize(horizontal: false, vertical: true).contrastProbe("contours notice")
     } icon: {
-      Image(systemName: notice.bad ? "exclamationmark.circle" : "icloud.slash")
+      Image(systemName: notice.bad ? "exclamationmark.circle" : icon)
     }
     .font(.callout)
     .foregroundStyle(notice.bad ? SecretsBadge.badText : SecretsBadge.quietText)

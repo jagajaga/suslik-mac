@@ -31,7 +31,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
   /// Per chat: the first reply its current notifications announced (a click opens the chat there).
   private var firstUnread: [Int64: Int64] = [:]
   /// Inbox categories made so far (one per set of actions), registered with the reply category.
-  private var inboxCategories: [String: UNNotificationCategory] = [:]
+  private(set) var inboxCategories: [String: UNNotificationCategory] = [:]
 
   // No banners for the demo, whether `--demo` or the sign-in's "Try the Demo" (feature: auth.sign_in).
   private var enabled: Bool { Bundle.main.bundleIdentifier != nil && !LaunchOptions.current.demo && !AppRun.demo }
@@ -164,21 +164,23 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
       c.sound = .default
       c.threadIdentifier = "inbox"
       if item.priority == "high" { c.interruptionLevel = .timeSensitive }
-      c.categoryIdentifier = inboxCategory(item.actions)
+      c.categoryIdentifier = inboxCategory(item)
       c.userInfo = ["inboxId": item.id, "signIn": signIn]
       await deliver(UNNotificationRequest(identifier: "inbox-\(item.id)", content: c, trigger: nil))
     }
   }
 
-  private func inboxCategory(_ actions: [InboxItem.Action]) -> String {
-    let key = "suslik.inbox." + actions.map(\.id).joined(separator: ",")
+  /// The notice's buttons: the item's own, Reply where he can write back (InboxItem.takesReply), Mark as Read.
+  func inboxCategory(_ item: InboxItem) -> String {
+    let actions = item.actions
+    let key = "suslik.inbox." + (item.takesReply ? "" : "asks.") + actions.map(\.id).joined(separator: ",")
     let id = key + "|" + actions.map(\.label).joined(separator: ",")
     if inboxCategories[id] == nil {
       let reply = UNTextInputNotificationAction(identifier: "reply", title: String(localized: "Reply"), options: [],
                                                 textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: String(localized: "Message"))
       let own = actions.map { UNNotificationAction(identifier: "action:" + $0.id, title: $0.label, options: []) }
       let read = UNNotificationAction(identifier: "read", title: String(localized: "Mark as Read"), options: [])
-      inboxCategories[id] = UNNotificationCategory(identifier: id, actions: own + [reply, read], intentIdentifiers: [], options: [])
+      inboxCategories[id] = UNNotificationCategory(identifier: id, actions: own + (item.takesReply ? [reply] : []) + [read], intentIdentifiers: [], options: [])
       if enabled { registerCategories() }
     }
     return id

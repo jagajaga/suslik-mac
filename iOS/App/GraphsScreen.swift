@@ -76,7 +76,7 @@ struct GraphsScreen: View {
     .sheet(item: $sheet) { s in
       if let a = circles, let g = a.groups.first(where: { $0.key == s.key }) {
         switch s {
-        case .rename: CircleRenameSheet(group: g, model: namer).presentationDetents([.medium])
+        case .rename: CircleRenameSheet(group: g, model: namer).halfSheet(grows: false)
         case .madeOf: NavigationStack { CircleMadeOfSheet(answer: a, group: g) }
         }
       }
@@ -175,7 +175,7 @@ struct GraphsScreen: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { list = false } } }
     }
-    .presentationDetents([.medium, .large])
+    .halfSheet()
   }
 
   // MARK: pulse

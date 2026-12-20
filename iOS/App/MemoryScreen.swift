@@ -92,7 +92,7 @@ struct MemoryScreen: View {
     }
     .sheet(isPresented: $asking) {
       MemoryAskPrompt(send: { prompt in asking = false; Task { await ask(prompt) } }, cancel: { asking = false })
-        .presentationDetents([.medium])
+        .halfSheet(grows: false)
     }
   }
 

@@ -135,17 +135,19 @@ public struct InboxItemPage<Content: View>: View {
       }
       .disabled(busy)
       .controlSize(.large)
-      Divider()
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Reply").font(.headline)
-        HStack(alignment: .bottom, spacing: 8) {
-          TextField("Write to Суслик about this…", text: $draft, axis: .vertical)
-            .textFieldStyle(.roundedBorder).lineLimit(1...5)
-            .onSubmit(send)
-          Button("Send", action: send).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
-            .keyboardShortcut(.return, modifiers: .command)
+      if item.takesReply {
+        Divider()
+        VStack(alignment: .leading, spacing: 6) {
+          Text("Reply").font(.headline)
+          HStack(alignment: .bottom, spacing: 8) {
+            TextField("Write to Суслик about this…", text: $draft, axis: .vertical)
+              .textFieldStyle(.roundedBorder).lineLimit(1...5)
+              .onSubmit(send)
+            Button("Send", action: send).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+              .keyboardShortcut(.return, modifiers: .command)
+          }
+          Text("Your reply opens a chat about this with Суслик.").font(.caption).foregroundStyle(.secondary)
         }
-        Text("Your reply opens a chat about this with Суслик.").font(.caption).foregroundStyle(.secondary)
       }
     }
   }

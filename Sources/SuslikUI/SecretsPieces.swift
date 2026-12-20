@@ -144,6 +144,9 @@ public struct SecretsSheet<Content: View, Pinned: View>: View {
       .onScrollGeometryChange(for: CGFloat.self) { g in
         g.containerSize.width < 200 ? 0 : (g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom).rounded()
       } action: { _, now in needs = now }
+      // What scrolls under the title stops at a hard edge on the sheet's own background: under the soft one the label
+      // "Черновик, для справки" showed through "Написать самому" (SheetGuardTests)
+      .scrollEdgeEffectStyle(.hard, for: .top)
       .safeAreaBar(edge: .top, spacing: 0) {
         if let pinned {
           pinned.padding(.horizontal, 20).padding(.bottom, 10)

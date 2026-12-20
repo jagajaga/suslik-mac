@@ -85,8 +85,8 @@ import Testing
     }
   }
 
-  /// A key nobody holds any more leaves that device out of a revocation and never stops it; a device is never added
-  /// without its key.
+  /// A key nobody holds any more leaves that device out of a revocation or a revocation's cancel and never stops it; a
+  /// device is never added without its key.
   @Test func aMissingKeyLeavesItsDeviceOut() throws {
     let i = 2, s = Self.steps[i], now = s["ts"]!.int!, st = try Self.state(i, now: now)
     let mac = Self.names["mac"]!, phone = Self.names["phone"]!, sha = try #require(st.approvers[mac]?.agreeSHA)
@@ -102,6 +102,12 @@ import Testing
     #expect(throws: (any Error).self) {
       _ = try DeviceKeys.make(op: "approver.add", body: ["key": "k", "agree_sha256": .text(sha)], in: st, signer: phone, now: now, held: [Self.audit["A0"]!], agree: { _ in nil })
     }
+    // a revocation's cancel whose target's key is lost on both sides is still signed, without the target's wrap: the
+    // owner can cancel, and is told the device reads nothing new until it is added again
+    let c8 = Self.steps[8], t8 = c8["ts"]!.int!, st8 = try Self.state(8, now: t8)
+    let phoneHeld = Self.steps[7]["held"]!["phone"]!.array!.map { Self.audit[$0.string!]! }
+    let cancel = try DeviceKeys.make(op: "recovery.cancel", body: ["seq": 8], in: st8, signer: phone, now: t8, held: phoneHeld, agree: { _ in nil })
+    #expect(st8.cancelsRevocation(["seq": 8]) && cancel.left == [mac] && cancel.wraps.devices.isEmpty && cancel.wraps.recovery.isEmpty && cancel.newSeed == nil)
   }
 
   /// Wraps the record does not name, a missing file, a wrap that does not open, or a seed that is not the record's new

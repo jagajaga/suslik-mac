@@ -168,7 +168,7 @@ public struct MemoryReviewView: View {
       }
       .padding(20)
       .frame(minWidth: 320)
-      .presentationDetents([.medium, .large])
+      .halfSheet()
     }
     .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
       if let c = confirming {

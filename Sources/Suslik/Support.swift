@@ -881,7 +881,7 @@ enum Screenshots {
     await show("circles")
     await shot("82-circles")
     let flags = ProcessInfo.processInfo.arguments
-    if ["--circles-names", "--circles-behind", "--circles-warned", "--circles-unchecked", "--circles-desk-down"].contains(where: flags.contains) {
+    if ["--circles-names", "--circles-behind", "--circles-warned", "--circles-unchecked", "--circles-desk-down", "--circles-removal"].contains(where: flags.contains) {
       await show("chats", wait: 1)
       return
     }

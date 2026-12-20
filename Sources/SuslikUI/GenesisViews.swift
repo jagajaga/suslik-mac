@@ -38,8 +38,7 @@ struct GenesisSheet: View {
         }
         // "The code expired. Run the login again." is said above already
         if !flow.codeEnded { ContourIntro(text: flow.answer?["text"]?.string ?? model.state?["text"]?.string ?? "") }
-        TextField(model.word("typeCode"), text: $typed).textFieldStyle(.roundedBorder).font(.body.monospaced())
-          .autocorrectionDisabled()
+        CodeField(label: model.word("genesis.typeCode"), text: $typed)
         #if os(iOS)
         if CodeScanner.available {
           Button { scanning = true } label: { Label(model.word("scan"), systemImage: "qrcode.viewfinder") }.buttonStyle(.bordered)
@@ -98,7 +97,7 @@ struct GenesisSheet: View {
   }
 
   @ViewBuilder private var typedCode: some View {
-    TextField(model.word("recoveryCode"), text: $back).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+    CodeField(label: model.word("recoveryCode"), text: $back)
     if differs {
       Text(model.word("genesis.wrongCode")).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true).contrastProbe("genesis wrong code")
     }
@@ -107,7 +106,13 @@ struct GenesisSheet: View {
 
   private var stepKey: String { "\(flow.step)" }
   /// the set-up screen's own title (title.state), as the state answer carries it
-  private var title: String { model.state?["title"]?.string ?? model.word("title.state") }
+  /// What the step does: the recovery code's steps are titled so, never with the section's name alone.
+  private var title: String {
+    switch flow.step {
+    case .recovery, .typeBack, .typeWritten: model.word("recoveryCode")
+    default: model.state?["title"]?.string ?? model.word("title.state")
+    }
+  }
 
   private var action: String? {
     switch flow.step {
@@ -166,7 +171,7 @@ struct AddDeviceSheet: View {
           Text(Self.number(f.pub)).font(.title3.monospaced())
           TextField(model.word("name"), text: $name).textFieldStyle(.roundedBorder).disabled(added)
         } else {
-          TextField(model.word("typeCode"), text: $typed).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+          CodeField(label: model.word("device.typeCode"), text: $typed)
           #if os(iOS)
           if CodeScanner.available {
             Button { scanning = true } label: { Label(model.word("scan"), systemImage: "qrcode.viewfinder") }.buttonStyle(.bordered)
@@ -238,7 +243,7 @@ struct RecoverSheet: View {
   var body: some View {
     SecretsSheet(title: model.word("recover"), width: 460, action: model.word("confirm"), canAct: !code.isEmpty && !working, act: act,
                  closeTitle: model.word("cancel"), close: close) {
-      TextField(model.word("typeCode"), text: $code).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+      CodeField(label: model.word("recoveryCode"), text: $code)
       if working { ProgressView().controlSize(.small) }
       if let problem { Text(problem).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
     }
@@ -310,11 +315,10 @@ struct RotateRecoverySheet: View {
         ContourIntro(text: model.local("genesis.keepCode"))
       } else if made != nil {
         ContourIntro(text: model.word("recoveryTypeBack"))
-        TextField(model.word("typeCode"), text: Binding(get: { typedBack ?? "" }, set: { typedBack = $0; problem = nil }))
-          .textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+        CodeField(label: model.word("recoveryCode"), text: Binding(get: { typedBack ?? "" }, set: { typedBack = $0; problem = nil }))
       } else {
-        ContourIntro(text: model.word("recoveryCode"))
-        TextField(model.word("typeCode"), text: $current).textFieldStyle(.roundedBorder).font(.body.monospaced()).autocorrectionDisabled()
+        ContourIntro(text: model.word("genesis.typeWritten"))
+        CodeField(label: model.word("recoveryCode"), text: $current)
       }
       if working { ProgressView().controlSize(.small) }
       if let problem { Text(problem).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }
@@ -388,5 +392,15 @@ struct AddTripSheet: View {
       await model.addTrip(from: f, to: t, country: country, city: city, contours: [])
       close()
     }
+  }
+}
+
+/// Where a code is typed: the digits in a fixed width, its prompt in the text's own (in a fixed width "Введите код с
+/// другого устройства" was cut on the iPhone SE).
+struct CodeField: View {
+  let label: String
+  @Binding var text: String
+  var body: some View {
+    TextField(label, text: $text).textFieldStyle(.roundedBorder).font(text.isEmpty ? .body : .body.monospaced()).autocorrectionDisabled()
   }
 }

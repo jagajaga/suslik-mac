@@ -376,6 +376,53 @@ import Testing
     #expect(mine.count == 6 && theirs.count == 6)
   }
 
+  // MARK: a removal made with the recovery code
+
+  /// Someone with his recovery code is removing his iPhone: until it counts, a device of his own three days in keeps it,
+  /// under a confirmation that names it. The iPhone approves again, and gets the audit key it missed while it waited.
+  @Test func aDeviceRemovedWithTheRecoveryCodeIsKept() async throws {
+    let server = CirclesServer(lang: "en"), said = Said()
+    await server.demo.show(.removal)
+    let m = await circlesModel(server), phone = try Self.key(m, "Alex's iPhone"), path = "api/v1/approvers/recovery/cancel"
+    #expect(m.approverMark(phone) == "suspended" && m.approverLine(phone) != nil && m.device.auditSeeds().count == 2)
+    let seq = try #require(m.stoppableRemoval(phone)), mine = try #require(m.device.keyID)
+    #expect(m.stoppableRemoval(mine) == nil, "only the one being removed")
+    m.device.demoPrompt = { said.add($0) }
+    await m.keepApprover(phone)
+    #expect(said.all == ["Keep this device: Alex's iPhone"] && m.notice == nil, "\(m.notice?.text ?? "")")
+    let sent = try #require(server.bodies(path).last), wraps = try #require(DeviceKeys.Wraps(sent["wraps"]))
+    #expect(server.bodies(path).count == 1 && sent["leaves"]?.array?.first?["leaf"]?["body"]?["seq"]?.int == Int64(seq))
+    #expect(m.ledger.state?.suspended(phone) == false && m.approverMark(phone) == nil && m.stoppableRemoval(phone) == nil)
+    #expect(Array(wraps.devices.keys) == [phone] && wraps.recovery.isEmpty)
+    let wrap = try #require(wraps.devices[phone])
+    #expect(try DeviceKeys.open(wrap, seed: Data(repeating: 0x5C, count: 32), purpose: "device") == m.device.auditSeeds())
+    // nothing left to keep: a second tap sends nothing
+    await m.keepApprover(phone)
+    #expect(server.bodies(path).count == 1)
+  }
+
+  /// Not offered to a device added less than three days ago, nor once the removal counts, nor without one; and cancelled,
+  /// it sends nothing.
+  @Test func onlyADeviceThreeDaysInKeepsAnother() async throws {
+    let server = CirclesServer(lang: "en")
+    await server.demo.show(.removal)
+    let m = await circlesModel(server), phone = try Self.key(m, "Alex's iPhone"), path = "api/v1/approvers/recovery/cancel"
+    let ipad = try await Self.add("Alex's iPad", to: server, by: m)
+    await ipad.loadLogs()
+    #expect(ipad.canApprove && ipad.approverMark(phone) == "suspended" && ipad.stoppableRemoval(phone) == nil)
+    await ipad.keepApprover(phone)
+    m.device.demoPrompt = { _ in throw ApproverDevice.Failure.cancelled }
+    await m.keepApprover(phone)
+    #expect(server.bodies(path).isEmpty && m.stoppableRemoval(phone) != nil)
+    let start = Int64(Date().timeIntervalSince1970 * 1000)
+    for (hours, open) in [(70, true), (72, false)] as [(Int64, Bool)] {
+      m.now = { start + hours * 3_600_000 }
+      #expect((m.stoppableRemoval(phone) != nil) == open, "\(hours) hours from now")
+    }
+    let plain = await circlesModel(CirclesServer(lang: "en")), other = try Self.key(plain, "Alex's iPhone")
+    #expect(plain.stoppableRemoval(other) == nil)
+  }
+
   // MARK: writes that wait
 
   /// A change the server fails on every time is shown, and discarding it lets the next one go; a stop never waits for it.

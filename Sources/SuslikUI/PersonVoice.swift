@@ -534,7 +534,7 @@ struct VoicePickerPage: View {
     #if os(macOS)
     .frame(width: 460, height: 520)
     #else
-    .presentationDetents([.medium, .large])
+    .halfSheet()
     #endif
     .task { await model.loadChoices() }
     .alert(chosen.map { question($0) } ?? "", isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }),

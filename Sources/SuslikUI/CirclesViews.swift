@@ -32,7 +32,7 @@ public struct CirclesPlace: View {
       if !t.isEmpty { Text(t).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).contrastProbe("circles title") }
       #endif
       CirclesBanners(model: model)
-      if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad)) }
+      if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad), icon: n.offline ? "icloud.slash" : "info.circle") }
       StoppedCard(model: model)
       NarrowRows(model: model)
       switch route {
@@ -43,10 +43,8 @@ public struct CirclesPlace: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .task {
-      if model.state == nil { await model.loadState() }
-      await model.loadCircles()
-      await model.loadAskers()
-      await model.loadSettings()
+      if model.state == nil || model.notSetUp { await model.loadState() }
+      await load()
       if sheet == nil, let s = CirclesCapture.circlesSheet.flatMap({ CirclesSheet(rawValue: $0) }) { sheet = s }
     }
     .onReceive(NotificationCenter.default.publisher(for: CirclesCapture.done)) { _ in sheet = nil }
@@ -54,7 +52,7 @@ public struct CirclesPlace: View {
       switch s {
       case .newCircle: NewCircleSheet(model: model) { sheet = nil; if let id = $0 { open(.circle(id)) } }
       case .invite: InviteNewSheet(model: model) { sheet = nil; if let id = $0 { open(.person(id)) } }
-      case .genesis: GenesisSheet(flow: GenesisFlow(model: model, shown: CirclesCapture.circlesSheet == s.rawValue ? .typeWritten : nil), model: model) { sheet = nil }
+      case .genesis: GenesisSheet(flow: GenesisFlow(model: model, shown: CirclesCapture.circlesSheet == s.rawValue ? .typeWritten : nil), model: model) { sheet = nil; Task { await load() } }
       case .addDevice: AddDeviceSheet(model: model) { sheet = nil }
       case .recover: RecoverSheet(model: model) { sheet = nil }
       case .rotateRecovery: RotateRecoverySheet(model: model) { sheet = nil }
@@ -64,6 +62,12 @@ public struct CirclesPlace: View {
       case .answerNeeds: AnswerNeedSheet(model: model, needs: AnswerNeed.allCases, step: true) { sheet = nil }
       }
     }
+  }
+
+  private func load() async {
+    await model.loadCircles()
+    await model.loadAskers()
+    await model.loadSettings()
   }
 
   @MainActor public static func title(_ r: CirclesRoute, _ m: CirclesModel) -> String {
@@ -79,8 +83,8 @@ public struct CirclesPlace: View {
   @ViewBuilder private var home: some View {
     if model.circlesAnswer == nil {
       start
-      // nothing of it is here: why, or that it is on its way, never an empty page
-      if model.circlesFresh.problem != nil { LoadProblemView(freshness: model.circlesFresh) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
+      // nothing of it is here: why, or that it is on its way, never an empty page (not set up, its banner says so)
+      if model.notSetUp { EmptyView() } else if model.circlesFresh.problem != nil { LoadProblemView(freshness: model.circlesFresh) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
     } else {
       content
     }
@@ -93,7 +97,7 @@ public struct CirclesPlace: View {
 
   /// This device's way in, while it may not approve here yet.
   @ViewBuilder private var start: some View {
-    if model.state?["genesis"]?.string != "done" && model.state != nil {
+    if model.notSetUp {
       // the first run: enrol this device (the terminal's code, or trust on first use)
       Button { sheet = .genesis } label: { Text(model.word("enrol")).fixedSize(horizontal: false, vertical: true) }
         .buttonStyle(.borderedProminent)
@@ -168,6 +172,10 @@ public struct CirclesPlace: View {
                     : model.ledger.approverName(a.id) ?? (mine ? ApproverDevice.localName : model.local("card.unverified_name")),
                   detail: model.approverLine(a.id), probe: "approver row")
       } action: {
+        // feature: approvers.recovery
+        if model.stoppableRemoval(a.id) != nil {
+          Button { Task { await model.keepApprover(a.id) } } label: { ContourButtonLabel(text: model.word("keepDevice"), symbol: "checkmark.shield") }
+        }
         Button(role: .destructive) { Task { await model.removeApprover(a.id, seen: seen) } } label: { ContourButtonLabel(text: model.word("removeDevice"), symbol: "minus.circle") }
       }
     }
@@ -195,7 +203,7 @@ public struct CirclesPlace: View {
     let s = model.settingsAnswer
     let needs = model.answerNeeds
     MemoryRows(AnswerNeed.allCases, tap: model.canApprove ? { sheet = $0 == .name ? .name : .zone } : nil) { n in
-      let signed = n == .name ? model.ledger.ownerName : model.ledger.home?.tz.map(CirclesModel.zoneName)
+      let signed = n == .name ? model.ledger.ownerName : model.ledger.home?.tz.map(model.zoneName)
       MemoryRow(symbol: Self.symbol(n.rawValue), tint: needs.contains(n) ? MemoryRow.amber : MemoryRow.grey, title: model.needTitle(n),
                 detail: signed ?? (needs.contains(n) ? model.needLine(n) : ""), opens: model.canApprove,
                 pending: model.waits(for: n == .name ? "owner.name" : "home.set"), probe: "circles setting \(n.rawValue)")
@@ -862,9 +870,15 @@ struct CirclePersonPage: View {
       if model.canApprove, state != .confirmed, state != .revoked, let pub = d["cred_pub"]?.string {
         Group {
           if state == .nonceSent {
-            HStack {
-              TextField(model.word("typeCode"), text: Binding(get: { code[h] ?? "" }, set: { code[h] = $0; wrong.remove(h) })).textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 200)
+            // the phone has no room for both in a row: the prompt was cut
+            #if os(iOS)
+            let row = AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            #else
+            let row = AnyLayout(HStackLayout())
+            #endif
+            row {
+              CodeField(label: model.word("typeCode"), text: Binding(get: { code[h] ?? "" }, set: { code[h] = $0; wrong.remove(h) }))
+                .frame(maxWidth: 320)
               Button {
                 Task { if await !model.confirmDevice(asker: asker, credSHA256: h, credPub: pub, typed: code[h] ?? "") { wrong.insert(h) } }
               } label: { ContourButtonLabel(text: model.word("confirm"), symbol: "checkmark") }.buttonStyle(.borderedProminent)
