@@ -201,9 +201,16 @@ class TestflightTest(unittest.TestCase):
         self.assertIn(["ios-signing.py", "--keychain", self.kc, "--bundle-id", BUNDLE], self.calls)
         archive, export = [c for c in self.calls if c[0] == "xcodebuild"]
         self.assertIn("archive", archive)
-        for arg in (f"CODE_SIGN_IDENTITY={SHA1}", f"PROVISIONING_PROFILE_SPECIFIER={UUID}", "CODE_SIGN_STYLE=Manual",
+        for arg in (f"CODE_SIGN_IDENTITY={SHA1}", f"SUSLIK_APP_PROFILE={UUID}", "CODE_SIGN_STYLE=Manual",
                     f"CURRENT_PROJECT_VERSION={BUILD}"):
             self.assertIn(arg, archive)
+        self.assertFalse(any(arg.startswith("PROVISIONING_PROFILE") for arg in archive))
+        with open(os.path.join(HERE, "..", "iOS", "Suslik.xcodeproj", "project.pbxproj")) as f:
+            configs = f.read().split("isa = XCBuildConfiguration;")
+        mapped = [c.split("};", 1)[0] for c in configs if "PROVISIONING_PROFILE_SPECIFIER" in c]
+        self.assertEqual(len(mapped), 1)
+        self.assertIn('PROVISIONING_PROFILE_SPECIFIER = "$(SUSLIK_APP_PROFILE)";', mapped[0])
+        self.assertIn('PRODUCT_NAME = Suslik;', mapped[0])
         self.assertIn("-exportArchive", export)
         plist = [c[1] for c in self.calls if c[0] == "export.plist"][0]
         self.assertIn(f"<key>signingCertificate</key><string>{SHA1}</string>", plist)
