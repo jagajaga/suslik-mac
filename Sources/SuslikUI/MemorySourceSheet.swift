@@ -177,8 +177,8 @@ public struct MemorySourceSheet: View {
 
   /// A setting's line: not saved, waiting, held (not confirmed, or changed elsewhere: MemorySourcePending.line), or its
   /// own words.
-  private func detail(_ k: MemorySourcePending.Kind, _ otherwise: String?) -> String? {
-    editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : editor.unconfirmed(k) ?? otherwise
+  private func detail(_ k: MemorySourcePending.Kind, _ otherwise: String?, account: String? = nil) -> String? {
+    editor.isUnsaved(k, account: account) ? Self.unsaved : editor.isPending(k, account: account) ? Self.waiting : editor.unconfirmed(k, account: account) ?? otherwise
   }
 
   /// "12,345 conversations · Jan 1, 2019 – Nov 25": what is in memory, from its state (nothing for a source Suslik
@@ -355,7 +355,11 @@ public struct MemorySourceSheet: View {
               }
             }
           }
-          if !b.accounts.isEmpty {
+          if s.id == "gmail", let choices = b.accountChoices {
+            GmailBackupAccounts(choices: choices, sending: editor.sending, detail: { detail(.backupAccount, nil, account: $0) }) { label, enabled in
+              Task { await editor.set(.backupAccount(label: label, enabled: enabled)) }
+            }
+          } else if !b.accounts.isEmpty {
             Divider().padding(.leading, 12)
             SourceRow(title: String(localized: "Accounts"), probe: "accounts") {
               VStack(alignment: .trailing, spacing: 2) { ForEach(b.accounts, id: \.self) { SourceValue(text: $0) } }
@@ -737,6 +741,23 @@ private struct ScopeItems: View {
       .padding(.top, 4)
     } label: {
       Text("Which ones").font(.callout).foregroundStyle(SecretsBadge.quietText)
+    }
+  }
+}
+
+private struct GmailBackupAccounts: View {
+  let choices: [MemorySource.Backup.Account]
+  let sending: Bool
+  let detail: (String) -> String?
+  let update: (String, Bool) -> Void
+
+  var body: some View {
+    ForEach(choices, id: \.label) { account in
+      Divider().padding(.leading, 12)
+      SourceRow(title: account.email, detail: detail(account.label), probe: "accounts") {
+        Toggle(account.email, isOn: Binding(get: { account.enabled }, set: { update(account.label, $0) }))
+          .toggleStyle(.switch).labelsHidden().disabled(sending)
+      }
     }
   }
 }
