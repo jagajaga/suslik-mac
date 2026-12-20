@@ -28,6 +28,14 @@ class Mutants(unittest.TestCase):
                 f.write(text)
         return subprocess.run([sys.executable, CHECK, "--root", d], capture_output=True, text=True)
 
+    def test_cards_widgets_and_agent_results_share_the_native_gallery(self):
+        for source, count in (("CardView.swift", 1), ("WidgetView.swift", 2), ("PersonalAgents.swift", 2)):
+            with self.subTest(source=source):
+                with open(os.path.join(ROOT, "Sources", "SuslikUI", source), encoding="utf-8") as file:
+                    view = file.read()
+                self.assertEqual(view.count("MediaGallery(items:"), count)
+                self.assertNotIn(".quickLookPreview(", view)
+
     def test_the_tree_passes(self):
         r = self.run_on()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

@@ -68,6 +68,22 @@ struct MediaGallery: View {
   }
 }
 
+/// Recent thumbnails only, keyed by their exact download address. No disk cache.
+@MainActor enum GalleryThumbnails {
+  static let cache: NSCache<NSURL, CGImage> = {
+    let cache = NSCache<NSURL, CGImage>()
+    cache.totalCostLimit = 24 << 20
+    cache.countLimit = 60
+    return cache
+  }()
+  static func store(_ image: CGImage, for media: CardMedia) {
+    cache.setObject(image, forKey: (media.preview ?? media.url) as NSURL, cost: image.height * image.bytesPerRow)
+  }
+  static func image(_ media: CardMedia) -> CGImage? {
+    cache.object(forKey: (media.preview ?? media.url) as NSURL)
+  }
+}
+
 private struct MediaTile: View {
   let item: CardMedia
   let loading: Bool
@@ -75,7 +91,7 @@ private struct MediaTile: View {
   var body: some View {
     ZStack {
       Rectangle().fill(.quaternary)
-      if let thumbnail {
+      if let thumbnail = thumbnail ?? GalleryThumbnails.image(item) {
         GeometryReader { proxy in
           Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
             .frame(width: proxy.size.width, height: proxy.size.height).clipped()
@@ -85,7 +101,7 @@ private struct MediaTile: View {
         ProgressView().padding(8).background(.regularMaterial, in: Circle())
       } else if item.type == .video {
         Image(systemName: "play.fill").foregroundStyle(.white).padding(10).background(.black.opacity(0.65), in: Circle())
-      } else if thumbnail == nil {
+      } else if thumbnail == nil && GalleryThumbnails.image(item) == nil {
         Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
       }
     }
@@ -99,9 +115,11 @@ private struct MediaTile: View {
     .clipShape(RoundedRectangle(cornerRadius: 12))
     .contentShape(Rectangle())
     .task(id: item) {
-      thumbnail = nil
-      let image = try? await MediaFiles.thumbnail(item)
-      if !Task.isCancelled { thumbnail = image }
+      thumbnail = GalleryThumbnails.image(item)
+      if thumbnail == nil, let image = try? await MediaFiles.thumbnail(item), !Task.isCancelled {
+        GalleryThumbnails.store(image, for: item)
+        thumbnail = image
+      }
     }
   }
 }

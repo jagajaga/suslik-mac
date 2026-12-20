@@ -13,6 +13,14 @@ import Testing
   func results(_ name: String) throws {
     let path = Self.root.appendingPathComponent("Tests/SuslikKitTests/Fixtures/agents/v1/fixtures/\(name).json")
     let bundle = try JSONDecoder().decode(AgentResults.self, from: Data(contentsOf: path))
+    if let folder = ProcessInfo.processInfo.environment["SUSLIK_MEDIA_FIXTURES"] {
+      let items = (bundle.items ?? []).flatMap { $0.gallery(bundle.agent) }
+      for (index, item) in items.enumerated() {
+        let path = URL(fileURLWithPath: folder).appendingPathComponent("\(index).jpg")
+        let source = try #require(CGImageSourceCreateWithURL(path as CFURL, nil))
+        GalleryThumbnails.store(try #require(CGImageSourceCreateImageAtIndex(source, 0, nil)), for: item)
+      }
+    }
     for width in [320, 570] {
       for scheme in [ColorScheme.light, .dark] {
         let view = VStack(alignment: .leading, spacing: 12) {
