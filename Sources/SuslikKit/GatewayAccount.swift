@@ -20,6 +20,16 @@ extension GatewayClient {
     try decode(ServerSettings.self, try await call(try request("api/v1/settings", method: "PATCH", json: ["telegramMirror": on])))
   }
 
+  public func timeZone() async throws -> TimeZoneSetting? {
+    do { return try decode(TimeZoneSetting.self, try await call(try request("api/v1/settings/time-zone"))) }
+    catch let e as GatewayError where e.status == 404 { return nil }
+  }
+
+  public func setTimeZone(_ zone: String?) async throws -> TimeZoneSetting {
+    let body: [String: Any] = ["override": zone.map { $0 as Any } ?? NSNull()]
+    return try decode(TimeZoneSetting.self, try await call(try request("api/v1/settings/time-zone", method: "PUT", json: body)))
+  }
+
   public func ttsInfo() async throws -> TTSInfo { try decode(TTSInfo.self, try await call(try request("api/v1/tts/voices"))) }
 
   public func ttsPreview(voice: String) async throws -> Data {

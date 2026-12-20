@@ -22,7 +22,7 @@ struct SettingsView: View {
 
   var body: some View {
     TabView(selection: $router.tab) {
-      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(420) }
+      Tab("Account", systemImage: "person.crop.circle", value: SettingsTab.account) { AccountSettings(model: model).page(AccountSettings.height) }
       // (Two pieces as one, for the builder's ten.)
       Group {
         Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings(model: model).page(GeneralSettings.height) }
@@ -205,6 +205,8 @@ private func message(_ error: Error) -> String { settingsMessage(error) }
 // feature: auth.passkeys
 private struct AccountSettings: View {
   @Bindable var model: AppModel
+  /// The account's rows (with the time zone's), the passkeys and Sign Out, without a scroll.
+  static let height: CGFloat = 452
   @State private var confirming = false
 
   var body: some View {
@@ -218,6 +220,9 @@ private struct AccountSettings: View {
             Text(!store.live ? "Connecting…" : store.botConnected ? "Connected" : "Assistant offline")
               .foregroundStyle(!store.live || !store.botConnected ? .secondary : .primary)
           }
+          // feature: settings.time_zone
+          // The zone the server takes for him now, and his own choice (hidden on an older server).
+          TimeZoneRow(backend: store.backend).id(store.session.token)
         }
         PasskeysSection(backend: store.backend).id(store.session.token)
         Section {
