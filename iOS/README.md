@@ -101,6 +101,8 @@ What it needs, on the Mac builder only (mode 600; nothing secret in GitHub):
 
 - `~/.suslik-signing/asc.env`: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH` (the `.p8` beside it) and `APPLE_TEAM_ID`
   for an App Store Connect API key (Users and Access ▸ Integrations ▸ Team Keys) that may read certificates and profiles.
+  To select a replacement profile, set `ASC_IOS_PROFILE_NAME` here to its exact name. The same checks apply and a
+  missing replacement stops the upload. Leave it unset to use "Suslik iPhone App Store".
 - `~/.suslik-signing/signing.env`: the signing keychain and its password file (as for the Mac app).
 - The app record in App Store Connect (the API cannot create apps).
 

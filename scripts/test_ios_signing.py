@@ -136,6 +136,7 @@ class SigningTest(unittest.TestCase):
             "/profiles": {"data": [profile()]},
         }
         self.find_identity = (0, identities(SHA1))
+        self.roots = (0, b"test roots")
         self.cms = (0, decoded())
         self.install(PROFILE_BYTES)
 
@@ -150,6 +151,9 @@ class SigningTest(unittest.TestCase):
         path = url.path[len(prefix):]
         if req.get_method() != "GET" or path not in self.api:
             self.refusals.append(f"{req.get_method()} {path}")
+            raise Refused(path)
+        if path.endswith("/bundleIdCapabilities") and url.query:
+            self.refusals.append("unsupported capability query")
             raise Refused(path)
         reply = self.api[path]
         if isinstance(reply, BaseException):
@@ -178,7 +182,12 @@ class SigningTest(unittest.TestCase):
             return done(0, bytes([0x30, 6, 2, 1, 1, 2, 1, 1]))   # a DER ECDSA signature: r = s = 1
         if name == "security" and argv[1] == "find-identity":
             return done(*self.find_identity)
-        if name == "security" and argv[1:4] == ["cms", "-D", "-i"]:
+        if name == "security" and argv[1:] == ["find-certificate", "-a", "-p",
+                                              "/System/Library/Keychains/SystemRootCertificates.keychain"]:
+            return done(*self.roots)
+        if name == "openssl" and argv[1:8] == ["cms", "-verify", "-purpose", "any", "-inform", "DER", "-in"]:
+            self.assertEqual(argv[9:], ["-CAfile", "/dev/stdin"])
+            self.assertEqual(kw["input"], self.roots[1])
             return done(*self.cms)
         self.refusals.append(" ".join(argv[:2]))
         raise Refused(" ".join(argv[:2]))
@@ -259,10 +268,10 @@ class SigningTest(unittest.TestCase):
     def test_all_good_reads_only_and_prints_two_lines(self):
         self.passes()
         self.assertEqual([m for m, _ in self.requests], ["GET"] * 4)
-        self.assertEqual([r[1] for r in self.runs], ["dgst", "find-identity", "cms"])
+        self.assertEqual([r[1] for r in self.runs], ["dgst", "find-identity", "find-certificate", "cms"])
         self.assertIn("-v", self.runs[1])
         xcode = os.path.join(self.home, "Library/Developer/Xcode/UserData/Provisioning Profiles", UUID + ".mobileprovision")
-        self.assertEqual(self.runs[2][-1], xcode)
+        self.assertEqual(self.runs[3][8], xcode)
 
     def test_an_identical_copy_in_the_old_folder_passes(self):
         self.install(PROFILE_BYTES, "Library/MobileDevice/Provisioning Profiles")
@@ -364,6 +373,12 @@ class SigningTest(unittest.TestCase):
         self.install(b"an older profile", "Library/MobileDevice/Provisioning Profiles")
         self.stops("profile file", "MobileDevice")
 
+    def test_cannot_read_trusted_roots(self):
+        for result in ((1, b"bad"), (0, b"")):
+            with self.subTest(result=result):
+                self.roots = result
+                self.stops("profile file", "cannot read system roots")
+
     def test_profile_file_not_decoded(self):
         self.cms = (1, b"")
         self.stops("profile file", "could not be decoded")
@@ -376,7 +391,7 @@ class SigningTest(unittest.TestCase):
 
     # -- App Store Connect ------------------------------------------------------------------------------------------
     def test_second_page_stops(self):
-        for path in ("/bundleIds", "/certificates", "/profiles"):
+        for path in ("/bundleIds", f"/bundleIds/{BUNDLE_RES}/bundleIdCapabilities", "/certificates", "/profiles"):
             with self.subTest(path=path):
                 self.setUp()
                 self.api[path]["links"] = {"next": "https://api.appstoreconnect.apple.com/v1" + path + "?cursor=AB"}

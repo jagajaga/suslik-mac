@@ -130,7 +130,8 @@ def app_id(asc, identifier):
     if len(found) != 1:
         stop("app id", "not registered" if not found else "registered more than once")
     bundle = found[0]["id"]
-    caps = asc.call("GET", f"/bundleIds/{bundle}/bundleIdCapabilities", query={"limit": "200"})["data"]
+    # Apple rejects limit on this relationship. Asc.call still rejects a second page.
+    caps = asc.call("GET", f"/bundleIds/{bundle}/bundleIdCapabilities")["data"]
     if not any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in caps):
         stop("app id", "Push Notifications is off")
     return bundle
@@ -210,7 +211,14 @@ def installed_profile(uuid, content):
         stop("profile file", "differs from App Store Connect's")
     if os.path.exists(old) and read(old) != content:
         stop("profile file", "the copy in the MobileDevice folder differs from App Store Connect's")
-    r = subprocess.run(["security", "cms", "-D", "-i", xcode], capture_output=True)
+    # security cms -D tries to import certificates into a default keychain.
+    # Check the signed profile against macOS system roots without importing anything.
+    roots = subprocess.run(["security", "find-certificate", "-a", "-p",
+                            "/System/Library/Keychains/SystemRootCertificates.keychain"], capture_output=True)
+    if roots.returncode != 0 or not roots.stdout:
+        stop("profile file", "cannot read system roots")
+    r = subprocess.run([openssl(), "cms", "-verify", "-purpose", "any", "-inform", "DER", "-in", xcode,
+                        "-CAfile", "/dev/stdin"], input=roots.stdout, capture_output=True)
     if r.returncode != 0:
         stop("profile file", "could not be decoded")
     if plistlib.loads(r.stdout).get("Entitlements", {}).get("aps-environment") != "production":
