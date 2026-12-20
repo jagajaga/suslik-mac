@@ -752,8 +752,8 @@ struct NewCircleSheet: View {
 
   var body: some View {
     SecretsSheet(title: model.word("newCircle"), width: 520, action: model.word("save"),
-                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && model.maySave(draft.policy, was: nil)
-                   && model.unshownEnvelope(draft.changes(model, id: nil, was: nil), content: nil) == nil, act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
+                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
+                   && model.unshownEnvelope(draft.changes(model, id: nil, was: nil), content: nil) == nil && model.maySave(draft.policy, was: nil), act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
       CircleFields(model: model, draft: $draft, was: nil, id: nil)
     }
     .sheetWidth(520)
