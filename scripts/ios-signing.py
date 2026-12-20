@@ -10,14 +10,14 @@ session (outside it no identity counts as valid). It only reads: it asks App Sto
 creates, deletes, imports and writes nothing. Each check must find exactly what it expects, or it stops:
 
 1. App Store Connect answers every question in full (an error, or a second page of answers, stops);
-2. the app id is registered exactly once, with Push Notifications on;
+2. the app id is registered exactly once, with Push Notifications on if requested by this build;
 3. exactly one Apple Distribution certificate is a valid identity in the keychain (`security find-identity -v`) with
    30 days or more left (none, or two, stops);
 4. exactly one profile has the name, and it is an active App Store profile for this app id, with that certificate and
    30 days or more left;
 5. Xcode's profile folder (~/Library/Developer/Xcode/UserData/Provisioning Profiles) holds that profile byte for byte
-   as App Store Connect has it, any copy in ~/Library/MobileDevice/Provisioning Profiles is the same, and it grants
-   aps-environment production (Push, as the Release build asks).
+   as App Store Connect has it, any copy in ~/Library/MobileDevice/Provisioning Profiles is the same, and builds requesting
+   push require the production entitlement in the profile.
 
 Setting these up (a new certificate, a new profile, installing its file) is done by hand: see iOS/README.md.
 A failed check prints one line, `ios-signing: <item>: <reason>; nothing was changed`, with no id and no text from
@@ -124,12 +124,24 @@ def days_left(expiration):
     return (exp - datetime.datetime.now(datetime.timezone.utc)).days
 
 
-def app_id(asc, identifier):
+def requests_push():
+    ios = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "iOS")
+    entitlements = plistlib.loads(read(os.path.join(ios, "Suslik.entitlements")))
+    info = plistlib.loads(read(os.path.join(ios, "Info.plist")))
+    push = "aps-environment" in entitlements
+    if push != ("remote-notification" in info.get("UIBackgroundModes", [])):
+        stop("push", "the app entitlement and background mode disagree")
+    return push
+
+
+def app_id(asc, identifier, push):
     found = [b for b in asc.call("GET", "/bundleIds", query={"filter[identifier]": identifier, "limit": "200"})["data"]
              if b["attributes"]["identifier"] == identifier]
     if len(found) != 1:
         stop("app id", "not registered" if not found else "registered more than once")
     bundle = found[0]["id"]
+    if not push:
+        return bundle
     # Apple rejects limit on this relationship. Asc.call still rejects a second page.
     caps = asc.call("GET", f"/bundleIds/{bundle}/bundleIdCapabilities")["data"]
     if not any(c["attributes"].get("capabilityType") == "PUSH_NOTIFICATIONS" for c in caps):
@@ -203,7 +215,7 @@ def read(path):
         return f.read()
 
 
-def installed_profile(uuid, content):
+def installed_profile(uuid, content, push):
     xcode, old = profile_paths(uuid)
     if not os.path.isfile(xcode):
         stop("profile file", "not in Xcode's profile folder; install it by hand (iOS/README.md)")
@@ -221,7 +233,8 @@ def installed_profile(uuid, content):
                         "-CAfile", "/dev/stdin"], input=roots.stdout, capture_output=True)
     if r.returncode != 0:
         stop("profile file", "could not be decoded")
-    if plistlib.loads(r.stdout).get("Entitlements", {}).get("aps-environment") != "production":
+    entitlements = plistlib.loads(r.stdout)["Entitlements"]
+    if push and entitlements.get("aps-environment") != "production":
         stop("profile file", "lacks the production Push entitlement")
 
 
@@ -231,10 +244,11 @@ def check(args):
     if missing:
         stop("setup", f"{', '.join(missing)} not set")
     asc = Asc(env["ASC_KEY_ID"], env["ASC_ISSUER_ID"], os.path.expanduser(env["ASC_KEY_PATH"]))
-    bundle = app_id(asc, args.bundle_id)
+    push = requests_push()
+    bundle = app_id(asc, args.bundle_id, push)
     cert_id, sha1 = distribution_cert(asc, args.keychain)
     uuid, content = app_store_profile(asc, args.profile_name, bundle, cert_id)
-    installed_profile(uuid, content)
+    installed_profile(uuid, content, push)
     return sha1, uuid
 
 

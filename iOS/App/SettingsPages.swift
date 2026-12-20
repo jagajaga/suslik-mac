@@ -9,16 +9,19 @@ import UserNotifications
 // reply text and sound options; the iPhone's notification words are fixed by the server's push).
 struct PushNotificationsPage: View {
   @State private var access: NotificationAccess = .unknown
-  @State private var push: Bool? = AppRun.demo || PhonePush.shared.serverSendsApplePush
+  private static var pushAvailable: Bool {
+    PhonePush.supportsPush && (AppRun.demo || PhonePush.shared.serverSendsApplePush)
+  }
+  @State private var push: Bool? = Self.pushAvailable
 
   var body: some View {
     NotificationSettingsPage(access: access, push: push, openSystem: {
       if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
     }, refresh: {
-      push = AppRun.demo || PhonePush.shared.serverSendsApplePush
+      push = Self.pushAvailable
       access = NotificationAccess(await PhoneDiagnostics.notifications().status, demo: AppRun.demo)
       await PhonePush.shared.refresh()
-      push = AppRun.demo || PhonePush.shared.serverSendsApplePush
+      push = Self.pushAvailable
     }) { EmptyView() }
   }
 }
