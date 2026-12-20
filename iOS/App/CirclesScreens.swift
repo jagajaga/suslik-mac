@@ -11,15 +11,29 @@ struct AsksScreen: View {
 
   var body: some View {
     let model = store.circles
-    ScrollView {
-      AsksPlace(model: model).padding(16)
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(spacing: 0) {
+          AsksPlace(model: model).padding(16)
+          Color.clear.frame(height: 1).id(Self.end)
+        }
+      }
+      .background(Color(uiColor: .systemGroupedBackground))
+      .navigationTitle(model.asksTitle ?? PhonePlace.asks.title)
+      .navigationBarTitleDisplayMode(.inline)
+      .freshness([model.asksFresh])
+      .refreshable { await model.loadAsks() }
+      // The captures' "-scroll end": the page's end (a declined card, today's automatic answers), once the questions are in.
+      .task {
+        guard PhoneLaunch.current.scrollEnd else { return }
+        for _ in 0..<50 where model.asksAnswer == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .milliseconds(300))
+        proxy.scrollTo(Self.end, anchor: .bottom)
+      }
     }
-    .background(Color(uiColor: .systemGroupedBackground))
-    .navigationTitle(model.asksTitle ?? PhonePlace.asks.title)
-    .navigationBarTitleDisplayMode(.inline)
-    .freshness([model.asksFresh])
-    .refreshable { await model.loadAsks() }
   }
+
+  private static let end = "asks-end"
 }
 
 // iOS only: the Mac shows these screens in its Asks section and its Settings window (AsksView.swift); the phone pushes each.

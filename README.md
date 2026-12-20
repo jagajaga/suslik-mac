@@ -203,11 +203,12 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 <!-- generated:features -->
 | App | done | partial | missing | not here on purpose |
 |---|---|---|---|---|
-| Mac | 202 | 4 | 9 | 4 |
-| iPhone | 170 | 24 | 8 | 17 |
+| Mac | 202 | 4 | 10 | 4 |
+| iPhone | 170 | 24 | 9 | 17 |
 
-**Mac: 13 gaps**, each with its issue:
+**Mac: 14 gaps**, each with its issue:
 
+- `asks.first_askers` missing (jagajaga/suslik-mac#69)
 - `asks.outgoing` missing (jagajaga/suslik-mac#69)
 - `meetings.call_record` missing (jagajaga/suslik-mac#99)
 - `peers.ask` missing (jagajaga/suslik-mac#69)
@@ -222,8 +223,9 @@ Where the Mac and iPhone apps stands (generated from `features.yml` by `scripts/
 - `circles.settings` partial (jagajaga/suslik-mac#69)
 - `circles.trips` partial (jagajaga/suslik-mac#69)
 
-**iPhone: 32 gaps**, each with its issue:
+**iPhone: 33 gaps**, each with its issue:
 
+- `asks.first_askers` missing (jagajaga/suslik-mac#69)
 - `asks.outgoing` missing (jagajaga/suslik-mac#69)
 - `peers.ask` missing (jagajaga/suslik-mac#69)
 - `peers.pair` missing (jagajaga/suslik-mac#69)

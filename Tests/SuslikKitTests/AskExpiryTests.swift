@@ -99,8 +99,8 @@ import Testing
     }
   }
 
-  /// One calendar that can't be read warns on every card at once: nothing can go together, and the digest says so rather
-  /// than only lacking its button. With one answer ready, or with nothing drafted, there is no such line.
+  /// One calendar that can't be read warns on every card at once: nothing can go together, and each card says why it
+  /// waits. With one answer ready, or with nothing drafted, nothing is warned together.
   @Test func withEveryDraftWarnedTheDigestSaysWhy() async throws {
     let server = CirclesServer(), demo = await server.demo.account.circles
     let warn = { (all: Bool, flag: Value) -> @Sendable (Data) -> Data in
@@ -121,12 +121,17 @@ import Testing
     server.tamper(warn(true, true))
     await m.loadAsks()
     #expect(m.readyCards.isEmpty && m.nothingGoesTogether && !m.word("ready.none").isEmpty)
+    // the tab has no "Send N ready" any more (design 07): each warned card says why it waits, on its own card
+    let warned = m.waitingCards.filter { $0.verified && $0.hasAllDrafts && $0.blocking }
+    #expect(!warned.isEmpty && warned.allSatisfy { !m.readyLine($0).isEmpty && !["ready", "needs_answer"].contains(DigestGroups.group($0.readyCode)) })
     // each of them sent by itself: none left to say it about
     for c in m.waitingCards where c.blocking && c.hasAllDrafts { await m.send(c) }
     #expect(!m.nothingGoesTogether)
     let src = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    #expect(src.contains("model.nothingGoesTogether {"))
+    // ... where the card draws its ready line for every group but the two a written answer leaves out
+    #expect(src.contains(#"private static let writtenSaysNothing: Set<String> = ["ready", "needs_answer"]"#) && src.contains("Text(model.readyLine(card))"))
+    #expect(!src.contains("sendReady"), "a batch Send back: say again why nothing goes together")
   }
 
   /// A question the model could not read yet, or never will: the card says so in his words, never that the asker wanted no

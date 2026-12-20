@@ -101,9 +101,18 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
     }
     await m.loadAsks()
     #expect(m.digestQuestions.map(\.kind) == ["seen", "lapsed"] && m.refusedQuestions == 1)
-    let src = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    #expect(src.contains("if model.refusedQuestions > 0 {") && src.contains(#"model.word("digest.unverified")"#))
+    // the Questions tab shows no digest question (design 07, as Android's #65), so a changed one has nowhere to be shown;
+    // a screen that shows them again says when one was left out
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    var silent: [String] = []
+    for dir in ["Sources/SuslikUI", "Sources/Suslik", "iOS/App"] {
+      let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)
+      while let f = files?.nextObject() as? URL {
+        guard f.pathExtension == "swift", let src = try? String(contentsOf: f, encoding: .utf8), src.contains("model.digestQuestions") else { continue }
+        if !(src.contains("if model.refusedQuestions > 0 {") && src.contains(#"model.word("digest.unverified")"#)) { silent.append(f.lastPathComponent) }
+      }
+    }
+    #expect(silent.isEmpty, "shows digest questions without saying one was left out: \(silent)")
     // the recorded answers carry their words cut down to the language: the sentence itself is the pack's
     #expect(try Value.parse(json: Data(DemoCoreWordsData.json.utf8))["en"]?["digest.unverified"]?.string?.isEmpty == false)
   }

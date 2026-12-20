@@ -49,6 +49,11 @@ public final class CirclesModel {
   @ObservationIgnored public var accountName = ""
   /// Asks this device decided whose decision has not reached the server yet ("Will send when you are online").
   public private(set) var decidedHere: Set<String> = []
+  /// The cards he declined (quietly: nothing is sent), shown as declined while the app runs, once the server lists them
+  /// no more (suslik#250 keeps an invite link's for 15 minutes, for "Tell {person} no").
+  public internal(set) var declinedHere: [String: AskCard] = [:]
+  /// Asks whose Send is with draft-check now (what Suslik wrote, checked before it is signed): their buttons wait.
+  public internal(set) var sendingHere: Set<String> = []
   /// The readers that aren't where they should be, for the banners (CirclesReaders), and when to look again.
   public internal(set) var lateReaders: [LateReader] = []
   public internal(set) var readersDue: Int64?
@@ -182,6 +187,30 @@ public final class CirclesModel {
     "tripLeadDays": ["en": "Days before a trip shows", "ru": "За сколько дней видна поездка"],
     "whatTheyCanAsk": ["en": "What they can ask", "ru": "О чём можно спрашивать"],
     "whereFrom": ["en": "Where trips and quotes may come from", "ru": "Откуда могут быть поездки и цитаты"],
+    // The Questions tab (design 07, 07b), as Android has them (suslik-android#65 pending_words.json); auto.goes comes
+    // with suslik#270.
+    "ago.now": ["en": "just now", "ru": "только что"],
+    "ago.span": ["en": "{span} ago", "ru": "{span} назад"],
+    "asks.intro": ["en": "Suslik wrote an answer to each question. Nothing goes out until you tap Send.",
+                   "ru": "Суслик написал ответ на каждый вопрос. Ничего не уйдёт, пока вы не нажмёте «Отправить»."],
+    "auto.goes": ["en": "Goes automatically at {time} unless you answer first", "ru": "Уйдёт автоматически в {time}, если вы не ответите раньше"],
+    "card.asks": ["en": "{person} asks", "ru": "{person} спрашивает"],
+    "card.asked": ["en": "{person} asked", "ru": "{person} спрашивает"],
+    "card.declined": ["en": "You declined", "ru": "Вы отклонили вопрос"],
+    "card.declined.note": ["en": "Declined quietly. {person} gets no reply; their page shows “No answer” when the question expires.",
+                           "ru": "Отклонено тихо. {person} не получит ответа; когда вопрос истечёт, на странице будет «Нет ответа»."],
+    "found.title": ["en": "Suslik worked out", "ru": "Суслик выяснил"],
+    "found.trip": ["en": "You’re in {place}, {dates}.", "ru": "Поездка: {place}, {dates}."],
+    "found.trip.from": ["en": "You’re in {place}, {dates} ({from}).", "ru": "Поездка: {place}, {dates} ({from})."],
+    "found.from.calendar": ["en": "from your calendar", "ru": "по вашему календарю"],
+    "found.from.notes": ["en": "from your notes", "ru": "по вашим заметкам"],
+    "found.from.calendar_notes": ["en": "from your calendar and notes", "ru": "по вашему календарю и заметкам"],
+    "found.told": ["en": "Circles that can learn your whereabouts are told “in {place}”. The others aren’t told where you are.",
+                   "ru": "Круги, которым можно знать, где вы, узнают: {place}. Остальным не говорят, где вы."],
+    "found.notRight": ["en": "Not right?", "ru": "Неверно?"],
+    "trip.notRight.sign": ["en": "Not right: no one is told about this trip", "ru": "Неверно: об этой поездке никому не сообщается"],
+    "suggestion.used": ["en": "What it used", "ru": "На чём основан ответ"],
+    "takeBack": ["en": "Take back", "ru": "Забрать ответ"],
   ]
   /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
   /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
@@ -401,6 +430,8 @@ public final class CirclesModel {
     await withDiscardingTaskGroup { g in
       if state == nil { g.addTask { await self.loadState() } }
       g.addTask { await self.loadAsks() }
+      // the trips Suslik found, shown as what it worked out (design 07b)
+      g.addTask { await self.loadSettings() }
     }
   }
 
@@ -629,7 +660,8 @@ public final class CirclesModel {
   public func current(_ c: AskCard) -> AskCard { cards.first { $0.ask == c.ask } ?? c }
 
   /// Cards still open, with the ones decided here (and not yet acknowledged) taken out of the list.
-  public var openCards: [AskCard] { cards.filter { $0.state == "open" || $0.state == "changed" } }
+  /// A card he declined is no longer open: it waits for nothing more from him (`declinedCards` shows it).
+  public var openCards: [AskCard] { cards.filter { ($0.state == "open" || $0.state == "changed") && !($0.verified && $0.wasDeclined) } }
   public var readyCards: [AskCard] { openCards.filter { $0.ready && !decidedHere.contains($0.ask) && !$0.hasAnswer } }
   /// Answers are drafted, but every one of them has the day signer's warning or waits for its check, so "Send N ready" has
   /// nothing to send and isn't there: the digest says why (one calendar that can't be read warns on every card at once).
@@ -1268,10 +1300,14 @@ public final class CirclesModel {
     return Envelope.changeLeaf(chain: "release", op: "policy.widen", obj: obj, baseVersion: ledger.version("release", obj), body: body)
   }
 
-  /// Deny: unsigned, sends nothing; the ask closes at `ask_ttl`.
+  /// Decline (quiet, the owner's decision D1): unsigned, it sends nothing; the ask closes at `ask_ttl` and their page says
+  /// "No answer". The card stays, declined, saying so (`declinedCards`).
   public func deny(_ asks: [String]) async {
     let body: Value = ["asks": .array(asks.map { .text($0) })]
-    if (try? await backend.sectionsData("POST", "api/v1/asks/dismiss", query: [], body: body.jsonData)) != nil { texts.drop(asks) }
+    if (try? await backend.sectionsData("POST", "api/v1/asks/dismiss", query: [], body: body.jsonData)) != nil {
+      texts.drop(asks)
+      for c in cards where asks.contains(c.ask) && c.verified { declinedHere[c.ask] = c }
+    }
     await loadAsks()
   }
 

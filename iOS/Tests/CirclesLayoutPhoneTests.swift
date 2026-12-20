@@ -47,6 +47,19 @@ import SuslikKit
         let out = frames.filter { $0.value.minX < -0.5 || $0.value.maxX > frame.width + 0.5 }
           .map { "\($0.key) x \(Int($0.value.minX))...\(Int($0.value.maxX))" }.sorted()
         #expect(out.isEmpty, "\(lang) \(size) \(screen): past the screen's edge (0...\(Int(frame.width))): \(out)")
+        // every card's head as design 07 has it: when the question came, or "You declined", under "Dana Whitfield ·
+        // Close friends" and at its left edge, never beside it squeezing the name into two lines
+        if screen == "asks" {
+          let heads = frames.keys.filter { $0.hasSuffix(" head") }.sorted()
+          #expect(heads.count >= 2, "\(lang) \(size): card heads measured: \(heads)")
+          for h in heads {
+            let ask = h.dropLast(" head".count)
+            guard let head = frames[h], let under = frames["\(ask) ago"] ?? frames["\(ask) declined"] else {
+              Issue.record("\(lang) \(size) \(h): nothing measured under it"); continue
+            }
+            #expect(under.minY >= head.maxY - 0.5 && abs(under.minX - head.minX) < 0.5, "\(lang) \(size) \(h): \(head) over \(under)")
+          }
+        }
         // and what nothing probes, as it is drawn: the page's margins hold only its background. (The scroll view's
         // contentSize cannot tell: SwiftUI keeps it at the screen's width and centres wider content, cut on both
         // sides.) On the SE only, the simulator these tests run on, where the window is the screen and drawn whole.
@@ -77,7 +90,7 @@ import SuslikKit
   ]
   /// Circles' sheets: the server's words for [title, closing button, action].
   private static let circles: [[String]] = [
-    ["sendPartsICan", "cancel", "send"], ["politeNo", "cancel", "send"], ["held", "cancel", "confirmHeld"], ["writeOwn", "cancel", "review"], ["writeOwn", "cancel", "send"],
+    ["sendPartsICan", "cancel", "send"], ["politeNo", "cancel", "send"], ["held", "cancel", "confirmHeld"], ["edit", "cancel", "review"], ["edit", "cancel", "send"],
     ["addSentence", "cancel", "review"], ["addSentence", "cancel", "send"], ["newCircle", "cancel", "save"], ["inviteNew", "cancel", "invite"],
     ["title.state", "cancel", "confirm"], ["title.state", "cancel", "done"], ["title.state", "later", "save"], ["addDevice", "cancel", "confirm"], ["recover", "cancel", "confirm"],
     ["newRecoveryCode", "cancel", "confirm"], ["newRecoveryCode", "cancel", "done"], ["trips", "cancel", "save"], ["homeTimeZone", "cancel", "save"], ["displayName", "cancel", "save"],

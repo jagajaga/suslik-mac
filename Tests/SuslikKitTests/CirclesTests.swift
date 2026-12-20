@@ -1233,7 +1233,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(try sentAsker() == first, "the second invite reuses the link asker")
   }
 
-  /// The circles screens have one action menu (MoreMenu): a screen that builds its own "⋯" fails here.
+  /// The circles screens have one action menu (MoreMenu): a screen that builds its own "⋯" fails here. A question card
+  /// has none (design 07, Android's #65): its actions are its buttons, the ones it needs, in a row that wraps.
   @Test func theCirclesScreensHaveOneActionMenu() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     for file in ["Sources/SuslikUI/AsksViews.swift", "Sources/SuslikUI/CirclesViews.swift", "iOS/App/CirclesScreens.swift"] {
@@ -1242,7 +1243,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       #expect(!src.contains(".menuIndicator(.hidden)"), "\(file) builds its own action menu: use MoreMenu")
     }
     let asks = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    #expect(asks.contains("MoreMenu(model.word(\"more\"), fillsRow: true) {"), "the card's actions in it, as tall as its row")
+    #expect(!asks.contains("MoreMenu(") && !asks.contains("Menu {"), "a question card's actions hidden in a menu")
+    #expect(asks.contains("FlowRow {") && asks.contains("layoutProbe(\"\\(card.ask) send\")"), "the card's actions are its buttons")
   }
 
   /// desk-core refuses an invite that would give a person a second link asker (422 person_has_asker): its own words

@@ -739,6 +739,9 @@ enum AppWrites {
     await tap("setSetting", server2, m2) { await m2.setSetting("quiet", ["from": "22:00", "to": "08:00"]) }
     await tap("stopAll", server2, m2) { await m2.stopAll() }
     await tap("liftStops", server2, m2) { await m2.liftStops() }
+    await m2.loadSettings()
+    let found = try #require(m2.foundTrips.first)
+    await tap("notRight", server2, m2) { _ = await m2.notRight(found) }
     // a device removed with the recovery code, kept by this one
     let server3 = CirclesServer(lang: "en")
     await server3.demo.show(.removal)

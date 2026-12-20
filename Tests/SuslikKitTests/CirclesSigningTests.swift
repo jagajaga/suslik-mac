@@ -72,9 +72,11 @@ private func source(_ path: String) throws -> String { try String(contentsOf: ro
     #expect(CirclesModel.seenRow(removed, removed: "Event") == (title: "Event", detail: "Removed · Sat 2 Jan, 10:00"))
     let en = await circlesModel(CirclesServer(lang: "en")), ru = await circlesModel(CirclesServer(lang: "ru"))
     #expect(en.seenRow(removed).title == "Event" && ru.seenRow(removed).title == "Событие")
+    // the Questions tab draws no digest question (design 07, suslik-android#65); one that draws them again draws
+    // seenRow's row, never the event's label as its title
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let view = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    #expect(view.contains("let row = model.seenRow(e)") && !view.contains("e.title ?? e.label"), "the card draws seenRow's row")
+    #expect(!view.contains("e.title ?? e.label") && !view.contains("q.entries"), "a seen row is drawn only through seenRow")
   }
 
   /// A calendar's question that is right in every way but one opens nothing: two buttons that sign each other's class
@@ -114,7 +116,8 @@ private func source(_ path: String) throws -> String { try String(contentsOf: ro
     let m = await circlesModel(CirclesServer(lang: "en"))
     let change: Value = ["chain": "changes", "op": "calendar.classify", "obj": "calendar:x", "body": ["calendar": "x", "class": "not_mine"]]
     #expect(m.answerLabel(.init(id: "not_mine", label: "Mine", change: change)) == m.word("notMine") && !m.word("notMine").isEmpty)
-    #expect(try source("Sources/SuslikUI/AsksViews.swift").contains("model.answerLabel($0)"))
+    // the Questions tab draws no digest question's buttons (design 07, suslik-android#65): none labelled by hand
+    #expect(try !source("Sources/SuslikUI/AsksViews.swift").contains(".answers"))
   }
 
   /// A widening names an intent with its precision, or a contour; its obj is the one the server works out.
@@ -356,6 +359,8 @@ final class DirectLog: Sendable {
     let server = CirclesServer(lang: "en"), m = await circlesModel(server)
     let refused = GatewayError(status: 422, message: "No.", body: Data(#"{"error":"No.","code":"x"}"#.utf8))
     let ready = m.readyCards, open = m.waitingCards.map(\.ask)
+    let dinner = try #require(m.cards.first { $0.ask == QuestionsTabTests.dinner })
+    #expect(dinner.cardSend == dinner.suggestion?.text.map { AskCard.CardSend.suggestion($0) }, "the card's Send is what Suslik wrote")
     let sofa = try #require(m.cards.first { $0.someDrafts }), no = try #require(m.proposal(sofa, .refusal)), partial = try #require(m.proposal(sofa, .partial))
     let body = try #require(await m.checkOwnerBody(sofa, text: "Not this week.", lang: "en").checking), verdict = try #require(await m.verdict(sofa, body: body))
     let seen = try #require(m.digestQuestions.first { $0.kind == "seen" })
@@ -368,8 +373,8 @@ final class DirectLog: Sendable {
         #expect(m.waitingCards.map(\.ask) == open && m.decidedHere.isEmpty && m.queue.isEmpty, "\(what)")
         m.dismissNotice()
       }
-      #expect(await m.sendReady(ready) == false); nothingHappened("Send N ready")
-      await m.send(ready[0]); nothingHappened("Send")
+      #expect(await m.sendSuggestion(dinner) == .notSent); nothingHappened("Send what Suslik wrote")
+      await m.send(ready[0]); nothingHappened("Send the template")
       #expect(await m.send(no, of: sofa) == false); nothingHappened("the polite no")
       #expect(await m.send(partial, of: sofa) == false); nothingHappened("the parts he can answer")
       #expect(await m.sendOwner(sofa, body: body, verdict: verdict) == false); nothingHappened("his own words")
@@ -377,15 +382,19 @@ final class DirectLog: Sendable {
       #expect(m.digestQuestions.contains(seen), "the question stays")
       if cancels { #expect(await m.checkOwnerBody(sofa, text: "Maybe.", lang: "en").checking == nil); nothingHappened("the check") }
     }
-    #expect(server.bodies("api/v1/asks/decisions").count == 5, "cancelled, nothing was sent: these are the refused ones")
+    #expect(server.bodies("api/v1/asks/decisions").count == 4, "cancelled, nothing was sent: these are the refused ones")
+    #expect(server.bodies("api/v1/asks/\(dinner.ask)/check").count == 1, "Send's check refused once, never signed when cancelled")
     server.refuseWrites(nil)
     m.device.demoPrompt = { _ in }
-    #expect(await m.sendReady(ready))
+    #expect(await m.sendSuggestion(dinner) == .sent)
     await m.answer(seen, seen.answers[0])
-    #expect(!m.waitingCards.contains { c in ready.contains { $0.ask == c.ask } } && !m.digestQuestions.contains { $0.kind == "seen" })
-    // the batch's sheets close only on what `send` returned
+    #expect(!m.waitingCards.contains { $0.ask == dinner.ask } && !m.digestQuestions.contains { $0.kind == "seen" })
+    // the card's Send opens nothing but the held screen, and the sheets close only on what `send` returned
     let asks = try source("Sources/SuslikUI/AsksViews.swift")
-    for call in ["if await model.sendReady(batch) { close() }", "if await model.send(proposal, of: card) { close() }"] { #expect(asks.contains(call), "\(call)") }
+    for call in ["if await model.sendSuggestion(card) == .held { open(.edit(card, sentence: false)) }",
+                 "if await model.send(proposal, of: card) { close() }", "if await own.act() { close(); return }"] {
+      #expect(asks.contains(call), "\(call)")
+    }
   }
 
   // MARK: the proposals (H4)
@@ -590,7 +599,18 @@ final class DirectLog: Sendable {
     await m.send(c, remember: true)
     await m.send(c, remember: true, once: true)
     #expect(server.writes.isEmpty && !CirclesModel.offersRemember)
-    #expect(try source("Sources/SuslikUI/AsksViews.swift").contains("CirclesModel.offersRemember"))
+    // no screen asks for it (the card has no menu, as Android's), or one that does shows it only when it may be offered
+    var asking: [String] = []
+    for dir in ["Sources/SuslikUI", "Sources/Suslik"] {
+      let files = FileManager.default.enumerator(at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil)
+      while let f = files?.nextObject() as? URL {
+        guard f.pathExtension == "swift", let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
+        // no \b: Unicode word boundaries keep "model.send" one word
+        if text.contains(/send\([^)]*(remember|once):/), !text.contains("CirclesModel.offersRemember") { asking.append(f.lastPathComponent) }
+      }
+    }
+    #expect(asking.isEmpty, "Remember asked for without offersRemember: \(asking)")
+    #expect(try source("Sources/SuslikUI/AsksViews.swift").contains("model.send(card)"), "the scan reads the card's own Send")
   }
 
   // MARK: when an answer goes out

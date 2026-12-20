@@ -25,6 +25,8 @@ struct DemoCircles: Sendable {
   var people: [Person] = []
   var cards: [Value] = []
   var dismissed: Set<String> = []
+  /// Asks he declined, and when: desk-core keeps an invite link's card 15 minutes, declined, for "Tell {person} no".
+  var declinedAt: [String: Int64] = [:]
   var decided: [String: String] = [:]
   var ctr: Int64 = 0
   var checks: [String: String] = [:]
@@ -82,6 +84,12 @@ struct DemoCircles: Sendable {
     case deskDown = "desk-down"
     /// Someone with his recovery code is removing his iPhone: it waits, and this device may stop it.
     case removal
+    /// Suslik is still writing one answer, and could not write another (the Claude allowance is paused).
+    case drafting
+    /// Work answers availability by itself: Marco's answer goes at the next digest unless he answers first (suslik#270).
+    case automatic
+    /// He declined Dana's dinner question just now: the card says so, with "Tell Dana no" (suslik#250).
+    case declined
     static var started: Case? { allCases.first { DemoCircles.started(with: "-circles-\($0.rawValue)") } }
   }
   let shows: Case?
@@ -189,12 +197,19 @@ struct DemoCircles: Sendable {
     }
     // Noor is suspended: her answers wait until Alex lifts it
     leaves.append(change("askers", "asker.suspend", "as_NOORAAAA", ["asker": "as_NOORAAAA", "on": true]))
+    if shows == .automatic {
+      leaves.append(change("release", "auto_switch.set", "auto:tc_WORKAAAA:availability", ["circle": "tc_WORKAAAA", "intent": "availability", "on": true]))
+    }
     append(leaves, signer: device)
     if shows == .removal {
       approverStates[1] = ["key": .text(phone.keyID), "state": "active", "provisional_until": .null]
       remove(phone.keyID, by: recovery, at: Int64(now.timeIntervalSince1970 * 1000) - 3_600_000)
     }
     buildCards(now: now)
+    if shows == .declined {
+      dismissed.insert("ak_DEMO0AAAAAAAAAAA")
+      declinedAt["ak_DEMO0AAAAAAAAAAA"] = Int64(now.timeIntervalSince1970 * 1000) - 60_000
+    }
   }
 
   /// `approver.revoke` of [key] signed by [signer] at [ts], with its wraps and the audit key it sets.
@@ -298,6 +313,10 @@ struct DemoCircles: Sendable {
       /// desk-core's ready_reason when it holds a card the app would call ready (no first-answer proof yet), and
       /// whether the card shows the person's previous answer.
       var reason: String? = nil; var previous = true
+      /// What Suslik wrote (suslik#245): its kind, the text in English, the owner's Russian, and the data parts the
+      /// circle does not share; or the state it is in instead.
+      var draft: (kind: String, en: String, ru: String, missing: [String])? = nil
+      var drafting: (state: String, why: String?)? = nil
     }
     // Every body is one desk-core renders (frontdesk/vectors/render.json, Self.rendered), over the same parts and days:
     // DemoCirclesTests compares.
@@ -305,31 +324,48 @@ struct DemoCircles: Sendable {
       Spec(person: 0, text: "Is Alex free on Tuesday 12 or Wednesday 13 January? Thinking of dinner at ours.",
            parts: [("availability", "2027-01-12", "2027-01-13", "segments", true, nil)],
            body: Self.rendered["segments without times (no whereabouts)"], preview: Self.rendered["segments without times (no whereabouts)"],
-           receipt: true, flag: false, risk: [], minutesAgo: 95),
+           receipt: true, flag: false, risk: [], minutesAgo: 95,
+           draft: ("answer", "Tuesday is full for me, but Wednesday evening is free. Dinner at yours sounds lovely!",
+                   "Во вторник я занят весь день, а вечер среды свободен. Ужин у вас — с удовольствием!", [])),
       Spec(person: 1, text: "Will Alex be around the week of 11 January? We'd like to plan the workshop.",
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
            body: Self.rendered["availability by day"], preview: preview("availability by day").text, receipt: true, flag: false,
            risk: [("union", ["2027-01-14", "2027-01-15"], false)], minutesAgo: 240,
-           widen: ["person": "pe_MARCOAAA", "intent": "availability", "contour": .null, "precision": "free_busy_day", "was": "none", "once_ok": true]),
+           widen: ["person": "pe_MARCOAAA", "intent": "availability", "contour": .null, "precision": "free_busy_day", "was": "none", "once_ok": true],
+           draft: ("answer", "I'm busy from Tuesday to Friday that week. Monday 11 January or the weekend would work.",
+                   "С вторника по пятницу на той неделе я занят. Подойдёт понедельник, 11 января, или выходные.", [])),
       Spec(person: 2, text: "Any tips for a long weekend in Porto? Alex always knows the good places.",
            parts: [("recommendation", nil, nil, "quotable", false, "policy_precision")], body: nil, preview: nil, receipt: false, flag: nil,
            risk: [("first_ask", [], false), ("unconfirmed_device", [], false)], minutesAgo: 30,
-           widen: ["person": "pe_PRIYAAAA", "intent": "recommendation", "contour": .null, "precision": "quotable", "was": "none", "once_ok": true]),
+           widen: ["person": "pe_PRIYAAAA", "intent": "recommendation", "contour": .null, "precision": "quotable", "was": "none", "once_ok": true],
+           draft: ("holding", "Good question! Let me think about it, and I'll send you a few places.",
+                   "Хороший вопрос! Подумаю и пришлю несколько мест.", ["own_parts"])),
       // two questions in one: the app can answer the second and not the first
       Spec(person: 0, text: "Can Alex help me move a sofa? And is he free on Tuesday 12 or Wednesday 13 January?",
            parts: [("other", nil, nil, "none", false, "other"), ("availability", "2027-01-12", "2027-01-13", "segments", true, nil)],
-           body: nil, preview: nil, receipt: true, flag: false, risk: [], minutesAgo: 20, partial: "segments without times (no whereabouts)"),
+           body: nil, preview: nil, receipt: true, flag: false, risk: [], minutesAgo: 20, partial: "segments without times (no whereabouts)",
+           draft: ("answer", "I can't help with the sofa, sorry. Tuesday is full, but Wednesday evening is free.",
+                   "С диваном, к сожалению, не помогу. Во вторник я занят, а вечер среды свободен.", [])),
       // answered before, but only ever in Alex's own words: no automatic answer until one standard answer is sent
       Spec(person: 3, text: "Is Alex around the week of 11 January? Planning the team offsite.",
            parts: [("availability", "2027-01-11", "2027-01-17", "free_busy_day", true, nil)],
            body: Self.rendered["availability by day"], preview: preview("availability by day").text, receipt: true, flag: false,
-           risk: [], minutesAgo: 10, reason: "no_approval", previous: false),
+           risk: [], minutesAgo: 10, reason: "no_approval", previous: false,
+           draft: ("answer", "Monday 11 January works for me. From Tuesday to Friday I'm busy.",
+                   "Мне подходит понедельник, 11 января. Со вторника по пятницу я занят.", [])),
       // a suspended asker's ask: held, and no body (PROTOCOL.md §4); drafted once the suspension is lifted
       Spec(person: 4, text: "Is Alex free for lunch on Tuesday 12 or Wednesday 13 January?",
            parts: [("availability", "2027-01-12", "2027-01-13", "segments", true, nil)],
            body: Self.rendered["segments without times (no whereabouts)"], preview: Self.rendered["segments without times (no whereabouts)"],
-           receipt: true, flag: false, risk: [], minutesAgo: 5, reason: "suspended", previous: false),
-    ].map { s -> Spec in
+           receipt: true, flag: false, risk: [], minutesAgo: 5, reason: "suspended", previous: false,
+           draft: ("answer", "Tuesday is full, but lunch on Wednesday would work.", "Во вторник я занят, а в среду можно пообедать.", [])),
+    ].enumerated().map { i, s -> Spec in
+      var s = s
+      // .drafting: Priya's still being written, and Dana's dinner not written while the allowance is paused
+      if shows == .drafting, i == 2 { s.draft = nil; s.drafting = ("drafting", nil) }
+      if shows == .drafting, i == 0 { s.draft = nil; s.drafting = ("failed", "paused") }
+      return s
+    }.map { s -> Spec in
       guard s.reason == "suspended" else { return s }
       var s = s
       if lifted.contains(people[s.person].id) { s.reason = nil; return s }  // drafted again
@@ -377,7 +413,10 @@ struct DemoCircles: Sendable {
         "risk": .array(s.risk.map { ["code": .text($0.0), "dates": .array($0.1.map { .text($0) }), "blocking": .bool($0.2)] }),
         "ready": .bool(s.body != nil && reason == nil), "ready_reason": .text(reason ?? (s.body != nil ? "ready" : "no_draft")), "state": "open",
         "received_at": .int(at), "expires_at": .int(at + 7 * 86_400_000), "heads": .object(heads.mapValues { .text($0) }), "export_seq": 1,
+        "suggestion": suggestion(s.draft, s.drafting, askSHA: askSHA, asker: p.asker, at: at),
       ]
+      // desk-core's word on whether it goes by itself (suslik#270): Marco's, in a demo where Work answers availability
+      let auto: Value = shows == .automatic && i == 1 ? ["goes": true, "release_at": .int(Self.nextRelease(now)), "why": .null] : .null
       let receipt: Value = s.receipt ? signed("desk-gate", "receipt", ["v": 1, "k": "receipt", "ask": "ak_EARLIERAAAAAAAAA", "person": .text(p.id),
                                                                          "asker": .text(p.asker), "released_days": 2, "at": .int(ms - 9 * 86_400_000)]) : .null
       return [
@@ -390,11 +429,51 @@ struct DemoCircles: Sendable {
                                                  "line": .text(say("learned.line", n: 3, ["person": p.name]))] : .null,
         "names": ["person": .text(p.name), "circle": .text(circleNames[[1, 3].contains(s.person) ? "tc_WORKAAAA" : "tc_CLOSEAAA"]!)], "decided": .null,
         "refusal": ["text": "Alex can't answer this one.", "preview": "Alex can't answer this one."],
+        "auto": auto,
         "partial": s.partial.map { p in
           ["parts": .array(s.parts.indices.filter { s.parts[$0].4 }.map { ["n": .int(Int64($0))] }), "text": .text(Self.rendered[p]!),
            "preview": .text(preview(p).text)]
         } ?? .null,
       ]
+    }
+  }
+
+  /// What the demo's drafter wrote for an ask (suslik#245, PROTOCOL.md §9 Draft), signed by desk-llm-proxy for this ask
+  /// and asker: in the asker's English, with the owner's Russian as its preview when he reads Russian; or the state it
+  /// is in instead (drafting, failed and why).
+  func suggestion(_ d: (kind: String, en: String, ru: String, missing: [String])?, _ state: (state: String, why: String?)?, askSHA: String,
+                  asker: String, at: Int64) -> Value {
+    if let state { return ["state": .text(state.state), "why": state.why.map(Value.text) ?? .null, "signed": .null] }
+    guard let d else { return .null }
+    let draft: Value = ["v": 1, "k": "draft", "ask_sha256": .text(askSHA), "asker": .text(asker),
+                        "context_sha256": .text(Bytes.hex(Bytes.sha256(Data(askSHA.utf8)))), "dropped": 0, "kind": .text(d.kind), "why": .null,
+                        "text": .text(d.en), "preview": lang == "ru" ? .text(d.ru) : .null, "lang": "en",
+                        // the rows it tells (none for a reply that waits for what the circle does not share)
+                        "used": d.kind == "answer" ? [.text("d:\(asker)")] : [],
+                        "missing": .array(d.missing.map { .text($0) }), "model": "demo", "at": .int(at + 2000)]
+    return ["state": "ready", "why": .null, "signed": signed("desk-llm-proxy", "draft", draft)]
+  }
+
+  /// The demo's digests are at 09:00 and 19:00 here; an automatic answer leaves 45 minutes after the next one.
+  static func nextRelease(_ now: Date) -> Int64 {
+    let cal = Calendar.current
+    for day in 0..<2 {
+      for hour in [9, 19] {
+        guard let d = cal.date(byAdding: .day, value: day, to: now),
+          let at = cal.date(bySettingHour: hour, minute: 45, second: 0, of: d), at > now else { continue }
+        return Int64(at.timeIntervalSince1970 * 1000)
+      }
+    }
+    return Int64(now.timeIntervalSince1970 * 1000) + 3_600_000
+  }
+
+  /// The cards he declined that desk-core still lists (15 minutes), each with its `declined` in desk-core's words.
+  var declinedItems: [Value] {
+    let now = Int64(day.timeIntervalSince1970 * 1000)
+    return cards.compactMap { c in
+      guard let ask = c["card"]?["obj"]?["ask"]?.string, let at = declinedAt[ask], at + 15 * 60_000 > now else { return nil }
+      return c.setting("declined", ["until": .int(at + 15 * 60_000), "person": c["card"]?["obj"]?["person"] ?? .null, "title": .text(soon("declined")),
+                                    "line": .text(soon("declined.line")), "tell_no": .text(soon("tellNo"))])
     }
   }
 
@@ -440,7 +519,7 @@ struct DemoCircles: Sendable {
         }
         return c.setting("decided", d)
       }
-      return out(page("asks", ["banner": .null, "cards": .array(open), "collapsed": [], "cursor": .null,
+      return out(page("asks", ["banner": .null, "cards": .array(open + declinedItems), "collapsed": [], "cursor": .null,
                                     "updated": .int(Int64(day.timeIntervalSince1970))]))
     case ("GET", "api/v1/asks/digest"):
       // desk-core's digest (core_decide.digest): every count from the open cards, and its lines.<kind> for the non-zero ones
@@ -461,6 +540,17 @@ struct DemoCircles: Sendable {
       var results: [Value] = []
       for l in s.leaves where l.leaf["t"]?.string == "decision.sender" {
         let ask = l.leaf["ask"]?.string ?? ""
+        // declined: only "Tell {person} no" is taken, and then the card goes (suslik#250)
+        if declinedAt[ask] != nil {
+          guard l.leaf["kind"]?.string == "refusal" else {
+            results.append(["ask": .text(ask), "state": "refused", "code": "declined", "slot_at": .null, "line": "You declined this question."])
+            continue
+          }
+          declinedAt[ask] = nil
+          dismissed.insert(ask)
+          results.append(["ask": .text(ask), "state": "queued", "code": .null, "slot_at": .null, "line": .text(say("result.queued"))])
+          continue
+        }
         if shows == .redraws, let c = cards.first(where: { $0["card"]?["obj"]?["ask"]?.string == ask }), c["card_sha256"] != l.leaf["card_sha256"] {
           results.append(["ask": .text(ask), "state": "changed", "code": "stale_card", "slot_at": .null, "line": .text(say("result.changed"))])
           continue
@@ -472,7 +562,8 @@ struct DemoCircles: Sendable {
       appendSigned(env: s.env, leaves: s.leaves, sig: s.sig)
       return out(["results": .array(results), "applied": applied, "words": .object(words)])
     case ("POST", "api/v1/asks/dismiss"):
-      for a in b["asks"]?.array ?? [] { if let s = a.string { dismissed.insert(s) } }
+      // quiet, as desk-core (suslik#250): a card from an invite link stays 15 minutes, declined, for "Tell {person} no"
+      for a in b["asks"]?.array ?? [] { if let s = a.string { dismissed.insert(s); declinedAt[s] = Int64(day.timeIntervalSince1970 * 1000) } }
       return out(["dismissed": b["asks"] ?? [], "words": .object(words)])
     case ("GET", "api/v1/trust-circles"):
       return out(circlesAnswer)
@@ -826,10 +917,22 @@ struct DemoCircles: Sendable {
      // desk-core's lines (core_routes settings): a sorted calendar's class, the question for an unsorted one
      "calendars": [["id": .text(Self.mainCalendar), "class": "mine", "line": .text(say("mine"))],
                    ["id": .text(Self.familyCalendar), "class": .null, "line": .text(say("isThisYourCalendar"))]],
-     "segments": ["sha": .null], "trips": [],
+     "segments": ["sha": .null], "trips": .array(foundTrips),
      "budgets": [:],
      "asker_host": ["name": .text(Self.host), "can_set": false, "line": .text(say("line.askerHost", ["host": Self.host]))],
      "auto_explainer": ["title": .text(say("title.auto")), "text": .text(say("auto.explainer"))]])
+  }
+
+  /// The trip the demo's Suslik found in his calendar (suslik#247; invented: five days in Varmond), by trip_detect's kind
+  /// of id, until he says it is not right.
+  static let foundTrip = "tf_5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+  var foundTrips: [Value] {
+    let said = records["release"]!.contains { raw in (try? DCBOR.decode(raw))?["leaf"]?["obj"]?.string == "trip:\(Self.foundTrip)" }
+    guard !said else { return [] }
+    let cal = Calendar(identifier: .gregorian)
+    func d(_ n: Int) -> String { Self.ymd(cal.date(byAdding: .day, value: n, to: day)!) }
+    return [["id": .text(Self.foundTrip), "sha": .null, "state": "candidate", "from": .text(d(20)), "to": .text(d(24)), "country": "PT",
+             "city": "Varmond", "sources": ["calendar"], "line": .text(soon("line.trip.found"))]]
   }
 
   func out(_ v: Value) -> Data { v.jsonData }

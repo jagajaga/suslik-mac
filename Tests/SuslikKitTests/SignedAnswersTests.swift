@@ -328,22 +328,24 @@ import Testing
     let view = String(rest[..<(try #require(rest.range(of: "\nstruct "))).lowerBound])
     for s in ["model.face(card)", "face.text", "face.elsewhere", "face.leftOut", "face.risks", "face.learned", "model.face(card).slot"] { #expect(view.contains(s), "\(s)") }
     for s in ["card.risks", "card.learned", "card.preview", "card.parts.filter", "card.parts.first"] { #expect(!view.contains(s), "\(s)") }
-    // `drafted` is `can` and more: only a card that is not answered
-    #expect(view.contains("let drafted = can && "))
-    for line in view.split(separator: "\n") where line.contains("card.body") || line.contains("card.hasAllDrafts") {
-      #expect(line.contains("if can, ") || line.contains(", can, ") || line.contains("drafted, ") || line.contains("!card.hasAnswer"), "\(line)")
+    // Send is `can` and more: only a card that is not answered, and only what the card shows (AskCard.cardSend)
+    #expect(view.contains("let send = can ? card.cardSend : nil"))
+    for line in view.split(separator: "\n") where line.contains("card.body") || line.contains("card.hasAllDrafts") || line.contains("card.cardSend") {
+      #expect(line.contains("if can, ") || line.contains(", can, ") || line.contains("can ? ") || line.contains("!card.hasAnswer"), "\(line)")
     }
   }
 
-  /// On an answered card: Undo while it can be taken back, as a button; no "Later", and no empty ⋯.
+  /// On an answered card: Take back while it can be, as a button; no "Later", and no ⋯ at all (design 07).
   // feature: asks.undo
   @Test func anAnsweredCardOffersUndoAndNothingElseOfAnOpenOne() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    let undo = try #require(views.range(of: "if undo {\n")), menu = try #require(views.range(of: "if !decided || lifts {\n"))
-    #expect(undo.upperBound < menu.lowerBound && views[undo.upperBound..<menu.lowerBound].contains("model.undo(card)"))
-    #expect(!views[menu.upperBound...].contains("model.undo(card)"))
-    #expect(views.contains("if !decided { Button(model.word(\"later\"))"))
-    #expect(views.contains("if !decided || undo || lifts {"))
+    let from = try #require(views.range(of: "struct AskCardView: View {")), rest = views[from.upperBound...]
+    let view = String(rest[..<(try #require(rest.range(of: "\nstruct "))).lowerBound])
+    let undo = try #require(view.range(of: "if undo {\n"))
+    #expect(view[undo.upperBound...].prefix(300).contains("model.undo(card)") && view[undo.upperBound...].prefix(300).contains("\"takeBack\""))
+    #expect(view.components(separatedBy: "model.undo(card)").count == 2, "Take back once")
+    #expect(view.contains("if !decided || undo || hold || suspended {"))
+    for gone in ["MoreMenu(", "\"later\"", "\"addSentence\""] { #expect(!view.contains(gone), "\(gone)") }
   }
 }
