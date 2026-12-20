@@ -87,8 +87,10 @@ echo "ios-testflight: signing with Apple Distribution ${IOS_SIGN_IDENTITY:0:8}â€
 # `rsync` on PATH, and the runner's Nix rsync 3.4 refuses openrsync's options ("Copy failed").
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 auth=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+# Only the app target maps SUSLIK_APP_PROFILE to PROVISIONING_PROFILE_SPECIFIER.
+# Xcode also passes command-line settings to Swift package resource bundles, which cannot use a profile.
 sign=(CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_IDENTITY="$IOS_SIGN_IDENTITY"
-      PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_UUID" OTHER_CODE_SIGN_FLAGS="--keychain $KC")
+      SUSLIK_APP_PROFILE="$IOS_PROFILE_UUID" OTHER_CODE_SIGN_FLAGS="--keychain $KC")
 
 log="$work/archive.log"
 if ! xcodebuild -project "$ROOT/iOS/Suslik.xcodeproj" -scheme Suslik -configuration Release -destination 'generic/platform=iOS' \
