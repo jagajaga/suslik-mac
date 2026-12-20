@@ -40,6 +40,9 @@ enum PushAsk {
 @MainActor
 final class PhonePush: NSObject, UNUserNotificationCenterDelegate {
   static let shared = PhonePush()
+  // This app uses both alerts and silent updates. The signing check keeps this mode in sync with the entitlement.
+  static let supportsPush = (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?
+    .contains("remote-notification") == true
   /// The Mac's category name, so a reply notification has the same buttons on both.
   static let replyCategory = "suslik.reply"
 
@@ -72,7 +75,7 @@ final class PhonePush: NSObject, UNUserNotificationCenterDelegate {
   /// allowed notifications, (re)register so the server has this iPhone's current token. A server without the key,
   /// an older server or no network: nothing happens and nothing is shown.
   func refresh() async {
-    guard !demo, let backend else { serverSendsApplePush = false; return }
+    guard Self.supportsPush, !demo, let backend else { serverSendsApplePush = false; return }
     authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     guard let status = try? await backend.pushStatus() else { return }
     serverSendsApplePush = status.apns
@@ -94,6 +97,7 @@ final class PhonePush: NSObject, UNUserNotificationCenterDelegate {
 
   /// The system's prompt; on Allow, the token goes to the server.
   func ask(options: UNAuthorizationOptions = [.alert, .sound, .badge]) async {
+    guard Self.supportsPush else { return }
     let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: options)) ?? false
     authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     if granted && (serverSendsApplePush || PhoneLaunch.current.screen?.hasPrefix("push") == true) {
@@ -103,7 +107,7 @@ final class PhonePush: NSObject, UNUserNotificationCenterDelegate {
 
   func registered(token: Data) {
     let hex = PushStatus.hex(token)
-    guard !demo, let backend, hex != sentToken else { return }
+    guard Self.supportsPush, !demo, let backend, hex != sentToken else { return }
     Task {
       do {
         try await backend.registerApplePush(token: hex)

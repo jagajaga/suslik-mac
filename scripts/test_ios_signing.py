@@ -126,6 +126,8 @@ class SigningTest(unittest.TestCase):
                 f.write("#!/bin/sh\necho 'fake: not to be run' >&2\nexit 99\n")
             os.chmod(path, 0o755)
         self.mod = load()
+        self.requests_push = self.mod.requests_push
+        self.mod.requests_push = lambda: True
         self.mod.OPENSSL = (os.path.join(self.bin, "openssl"),)
         self.requests, self.runs, self.refusals = [], [], []
         # The scripted world, each case changes a part of it.
@@ -285,6 +287,19 @@ class SigningTest(unittest.TestCase):
     def test_app_id_twice(self):
         self.api["/bundleIds"]["data"].append({"id": "BUNDLE0002", "attributes": {"identifier": BUNDLE}})
         self.stops("app id", "more than once")
+
+    def test_current_build_needs_no_push_capability_or_entitlement(self):
+        self.mod.requests_push = self.requests_push
+        self.assertFalse(self.mod.requests_push())
+        del self.api[f"/bundleIds/{BUNDLE_RES}/bundleIdCapabilities"]
+        self.cms = (0, decoded(""))
+        self.passes()
+        self.assertEqual(len(self.requests), 3)
+
+    def test_mismatched_push_settings_stop_signing(self):
+        self.mod.requests_push = self.requests_push
+        with mock.patch.object(self.mod, "read", return_value=plistlib.dumps({"aps-environment": "production"})):
+            self.stops("push", "disagree")
 
     def test_push_off(self):
         self.api[f"/bundleIds/{BUNDLE_RES}/bundleIdCapabilities"] = {"data": [{"attributes": {"capabilityType": "ICLOUD"}}]}

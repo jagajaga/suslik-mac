@@ -88,9 +88,12 @@ on demand, on the Mac builder): `scripts/ios-testflight.sh` archives, signs and 
 
 Signing is manual, Apple Distribution from the start, and the upload only uses what is already set up:
 `scripts/ios-signing.py` checks, read only (GET requests to the App Store Connect API, nothing written), that the app
-id has Push Notifications on, that exactly one Apple Distribution certificate is a valid identity in the signing
+id is registered, that exactly one Apple Distribution certificate is a valid identity in the signing
 keychain with 30 days or more left, and that the App Store profile "Suslik iPhone App Store" is active, holds that
 certificate, has 30 days or more left and is installed in Xcode's profile folder exactly as App Store Connect has it.
+The current build omits Apple push. It uses the live connection while open and skips the notification prompt and
+token registration. To restore push, restore both the APNs entitlement and the remote notification background mode.
+The signing check then also requires Push Notifications on the app ID and production push in the profile.
 When a check fails the run stops before building, with one plain line (`ios-signing: <what>: <why>; nothing was
 changed`) and exit 3; it never creates, deletes or installs a certificate or profile. So the archive never asks for a
 Development profile (an iPhone one needs a registered device), and Xcode never writes a certificate into a keychain
@@ -108,7 +111,7 @@ What it needs, on the Mac builder only (mode 600; nothing secret in GitHub):
 
 Set up by hand, and again before the certificate or profile has under 30 days left (the margin is an early warning:
 a TestFlight build does not expire with them): one Apple Distribution certificate with its key in the signing
-keychain (remove any other usable one), and the App Store profile with Push, for that certificate, downloaded into
+keychain (remove any other usable one), and the App Store profile for that certificate, downloaded into
 `~/Library/Developer/Xcode/UserData/Provisioning Profiles/<uuid>.mobileprovision` (a different copy in
 `~/Library/MobileDevice/Provisioning Profiles` also stops the upload). Only runs from `main` carry this check: a
 branch made earlier carries the old script, which made and deleted certificates and profiles.

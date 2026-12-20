@@ -9,6 +9,14 @@ import SuslikKit
 /// Apple push on the iPhone (feature: notify.push, notify.actions): what a push carries, when the app asks, and what a
 /// tap or a button does.
 @MainActor @Suite(.serialized) struct PushTests {
+  @Test func thisBuildSkipsApplePush() async {
+    #expect(!PhonePush.supportsPush)
+    let push = PhonePush()
+    await push.ask()
+    #expect(push.authorization == .notDetermined)
+    #expect(!push.registered)
+  }
+
   /// The server sends its ids as strings (as to Google); the app's own notifications carry numbers.
   @Test func aPushCarriesOnlyItsKindAndIds() {
     let fromServer = PushInfo(["aps": ["alert": ["title": "Suslik", "body": "New reply"]], "kind": "message", "chatId": "101", "messageId": "9"])
