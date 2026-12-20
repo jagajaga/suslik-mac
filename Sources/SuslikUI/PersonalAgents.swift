@@ -236,7 +236,7 @@ private struct AgentPage: View {
         if ["draft", "paused"].contains(agent.state) {
           Button("Edit") { goal = agent.goal; editing = true }
         }
-        if let chat = agent.chatId { Button("Ask") { open(chat) } }
+        if let chat = agent.askChatID { Button("Ask") { open(chat) } }
         if ["paused", "running"].contains(agent.state) {
           Button("Stop", role: .destructive) { stopping = true }
         }
@@ -390,6 +390,7 @@ struct AgentActionBar: View {
   let show: () -> Void
   let compare: () -> Void
   let perform: ([String: String]) -> Void
+  @Environment(\.openURL) private var openURL
   @State private var asking: PersonalAgent.Action?
   @State private var text = ""
 
@@ -398,11 +399,21 @@ struct AgentActionBar: View {
       ForEach((agent.actions ?? []) + item.actions) { action in
         if agent.permissions.contains(action.kind) {
           if action.kind == "look" {
+            let command = action.lookCommand(item: item.id)
             if action.payload?.compare == true {
-              Button(action.label, action: compare)
-            } else if let key = action.payload?.open {
-              if let url = item.fields[key]?.link { Link(action.label, destination: url) }
-            } else { Button(action.label, action: show) }
+              Button(action.label) {
+                if let command { perform(command) }
+                compare()
+              }
+            } else if let key = action.payload?.open, let url = item.fields[key]?.link {
+              if let command {
+                Button(action.label) { perform(command); openURL(url) }
+              } else { Link(action.label, destination: url) }
+            } else if let command {
+              Button(action.label) { perform(command) }
+            } else if action.payload?.open == nil {
+              Button(action.label, action: show)
+            }
           } else if action.kind == "teach" || action.kind == "act" {
             Button(action.label) {
               if action.payload?.ask == true || action.kind == "act" { text = ""; asking = action }

@@ -28,15 +28,22 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
   }
   public struct Action: Decodable, Identifiable, Sendable {
     public struct Payload: Decodable, Sendable {
-      public let open: String?
+      public let open, setStatus: String?
       public let ask, compare: Bool?
     }
     public let id, label, kind: String
     public let payload: Payload?
+
+    // The server resolves the destination status from the action ID.
+    public func lookCommand(item: String) -> [String: String]? {
+      guard kind == "look", payload?.setStatus != nil else { return nil }
+      return ["item": item, "action": id]
+    }
   }
   public let id, title, emoji, goal, state: String
   public let pauseReason: String?
   public let chatId: Int64?
+  public var askChatID: Int64? { state == "draft" ? nil : chatId }
   public let nextRunAt: Double?
   public let counts: Counts?
   public let ends: Ends?
