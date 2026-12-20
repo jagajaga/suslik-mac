@@ -127,3 +127,38 @@ extension OfflineNetworkTests {
     }
   }
 }
+
+extension PersonalAgentsTests {
+  @Test func onlyTypedValidCoordinatesBecomePins() throws {
+    func value(_ json: String) throws -> AgentResults.Value {
+      try JSONDecoder().decode(AgentResults.Value.self, from: Data(json.utf8))
+    }
+    for json in [
+      #"{"type":"text","lat":1,"lon":2,"value":"No pin"}"#,
+      #"{"lat":1,"lon":2}"#,
+      #"{"type":"geo","lat":48}"#,
+      #"{"type":"geo","lat":false,"lon":0}"#,
+      #"{"type":"geo","lat":"12","lon":2}"#,
+      #"{"type":"geo","lat":90.1,"lon":0}"#,
+      #"{"type":"geo","lat":-90.1,"lon":0}"#,
+      #"{"type":"geo","lat":0,"lon":180.1}"#,
+      #"{"type":"geo","lat":0,"lon":-180.1}"#,
+    ] {
+      #expect(try value(json).location == nil)
+    }
+    let pole = try #require(value(#"{"type":"geo","lat":90,"lon":-180,"label":"   "}"#).location)
+    #expect(pole.latitude == 90 && pole.longitude == -180)
+    #expect(pole.label == "90.0, -180.0")
+    let zero = try #require(value(#"{"type":"geo","lat":0,"lon":0}"#).location)
+    #expect(zero.latitude == 0 && zero.longitude == 0)
+    let item = try JSONDecoder().decode(AgentResults.Item.self, from: Data("""
+      {"id":"trip","status":"new","actions":[],"history":[],"fields":{
+        "b":{"type":"geo","lat":2,"lon":3,"label":"  Approximate area  "},
+        "a":{"type":"geo","lat":1,"lon":-2,"label":"Departure"},
+        "c":{"type":"geo","lat":1,"lon":-2,"label":"Departure"}
+      }}
+      """.utf8))
+    #expect(item.locations.map(\.label) == ["Departure", "Approximate area"])
+    #expect(item.locations.map(\.longitude) == [-2, 3])
+  }
+}

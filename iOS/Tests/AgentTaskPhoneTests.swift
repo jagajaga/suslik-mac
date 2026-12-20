@@ -23,8 +23,9 @@ import UIKit
       #expect(window.bounds.contains(frame))
       let hit = window.hitTest(CGPoint(x: frame.midX, y: frame.midY), with: nil)
       #expect(hit?.isDescendant(of: text) == true)
-      let image = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in
-        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+      // These windows are not attached to a scene, so drawHierarchy returns a transparent image.
+      let image = UIGraphicsImageRenderer(bounds: window.bounds).pngData { context in
+        window.layer.render(in: context.cgContext)
       }
       Testing.Attachment.record(Array(image), named: "edit-task-\(device).png")
     }

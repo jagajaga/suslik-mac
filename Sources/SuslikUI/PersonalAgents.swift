@@ -192,6 +192,10 @@ private struct AgentPage: View {
             ForEach(item.history.indices, id: \.self) { i in Text(item.history[i].text ?? "").font(.caption) }
             actions(item, bundle.agent)
             if let problem { Text(problem).foregroundStyle(.red) }
+            let locations = item.locations
+            if !locations.isEmpty {
+              AgentResultMap(locations: locations).id(locations)
+            }
           }
           .navigationTitle("Result")
           .toolbar { Button("Done") { detail = nil } }
@@ -376,7 +380,7 @@ private struct AgentPage: View {
 
   private func fields(_ item: AgentResults.Item, _ agent: PersonalAgent) -> some View {
     ForEach(agent.fields, id: \.key) { field in
-      if let value = item.fields[field.key], value.images.isEmpty {
+      if let value = item.fields[field.key], value.images.isEmpty, value.location == nil {
         LabeledContent(field.label) {
           if let link = value.link { Link(value.formatted(for: field), destination: link) }
           else { Text(value.formatted(for: field)).textSelection(.enabled) }

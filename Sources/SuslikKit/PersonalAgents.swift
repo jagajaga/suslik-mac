@@ -74,7 +74,13 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
 }
 
 public struct AgentResults: Decodable, Sendable {
+  public struct Location: Hashable, Sendable {
+    public let latitude, longitude: Double
+    public let label: String
+  }
+
   public struct Value: Decodable, Sendable {
+    public let location: Location?
     public let display: String
     private let needsUnit: Bool
     public func formatted(for field: PersonalAgent.Field?) -> String {
@@ -95,6 +101,14 @@ public struct AgentResults: Decodable, Sendable {
         : []
       let raw = string(.url)
       link = raw.flatMap(AgentResults.webLink)
+      if string(.type) == "geo", let lat = number(.lat), let lon = number(.lon),
+         (-90...90).contains(lat), (-180...180).contains(lon) {
+        let label = string(.label)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        display = label.isEmpty ? "\(lat), \(lon)" : label
+        location = Location(latitude: lat, longitude: lon, label: display)
+        return
+      }
+      location = nil
       if let amount = number(.amount), let code = string(.currency) {
         let money = amount.formatted(.currency(code: code))
         if let period = string(.period), ["day", "week", "month", "year"].contains(period) {
@@ -102,8 +116,6 @@ public struct AgentResults: Decodable, Sendable {
         } else { display = money }
       } else if let value = number(.value) {
         display = value.formatted() + (unit.map { " " + $0 } ?? "")
-      } else if let lat = number(.lat), let lon = number(.lon) {
-        display = string(.label) ?? "\(lat), \(lon)"
       } else {
         display = string(.label) ?? string(.value) ?? link?.host ?? "—"
       }
@@ -125,6 +137,10 @@ public struct AgentResults: Decodable, Sendable {
       fields[key]?.formatted(for: agent.fields.first { $0.key == key })
     }
     public let fields: [String: Value]
+    public var locations: [Location] {
+      var seen = Set<Location>()
+      return fields.keys.sorted().compactMap { fields[$0]?.location }.filter { seen.insert($0).inserted }
+    }
     public let media: CardGallery?
     public func gallery(_ agent: PersonalAgent) -> [CardMedia] {
       var seen = Set<URL>()
