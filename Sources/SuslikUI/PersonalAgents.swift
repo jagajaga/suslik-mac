@@ -223,7 +223,7 @@ private struct AgentPage: View {
       Text(agent.state.capitalized + (agent.pauseReason.map { " · " + $0 } ?? ""))
         .font(.subheadline.bold())
       Text("Spent \(agent.budget.spentTotal.formatted(.currency(code: agent.budget.currency)))").font(.caption)
-      if let ts = agent.nextRunAt { Text("Next run \(Date(timeIntervalSince1970: ts).formatted())").font(.caption) }
+      if let ts = agent.nextRunAt { Text("Next run \(When.dateTime(Date(timeIntervalSince1970: ts)))").font(.caption) }
       HStack {
         switch agent.state {
         case "draft": Button("Start") { perform(.start) }
@@ -312,7 +312,7 @@ private struct AgentPage: View {
         Section(run.summary.isEmpty ? run.status : run.summary) {
           ForEach(Array((run.steps ?? []).enumerated()), id: \.offset) { _, step in
             VStack(alignment: .leading, spacing: 5) {
-              Text(Date(timeIntervalSince1970: step.ts), style: .time).font(.caption).foregroundStyle(.secondary)
+              Text(When.time(Date(timeIntervalSince1970: step.ts))).font(.caption).foregroundStyle(.secondary)
               Text(step.text)
               if let item = step.itemId { Button("View result") { detail = item } }
               if let url = step.link.flatMap(AgentResults.webLink) { Link("Source", destination: url) }
@@ -371,9 +371,9 @@ struct AgentCard: View {
             .frame(height: 104)
             if let first = points.first, let last = points.last {
               HStack {
-                Text(Date(timeIntervalSince1970: first.ts), style: .date)
+                Text(When.date(Date(timeIntervalSince1970: first.ts)))
                 Spacer()
-                Text(Date(timeIntervalSince1970: last.ts), style: .date)
+                Text(When.date(Date(timeIntervalSince1970: last.ts)))
               }.font(.caption).foregroundStyle(.secondary)
             }
           }

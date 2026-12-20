@@ -2,7 +2,6 @@ import Foundation
 import ImageIO
 import Darwin
 
-// feature: chat.cards
 /// No shared cookies, credentials, redirects or app headers. Quick Look only receives local media files.
 public enum MediaFiles {
   private final class Guard: NSObject, URLSessionDownloadDelegate, Sendable {

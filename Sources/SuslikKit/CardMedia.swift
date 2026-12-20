@@ -1,6 +1,5 @@
 import Foundation
 
-// feature: chat.cards
 /// A remote attachment is never an authenticated Suslik download.
 public struct CardMedia: Hashable, Codable, Sendable {
   public enum Kind: String, Codable, Sendable { case image, video }
