@@ -11,6 +11,7 @@ public struct DemoMemorySources: Sendable {
     var since: String??
     var priority: String?
     var backup: Bool?
+    var accounts: [String: Bool] = [:]
   }
 
   struct Request: Sendable {
@@ -167,6 +168,14 @@ public struct DemoMemorySources: Sendable {
       let on = settings[id]?.backup ?? (b["on"] as? Bool ?? true)
       b["on"] = on
       b["canRunNow"] = on
+      if id == "gmail", var choices = b["accountChoices"] as? [[String: Any]] {
+        for i in choices.indices {
+          if let label = choices[i]["label"] as? String, let enabled = settings[id]?.accounts[label] {
+            choices[i]["enabled"] = enabled
+          }
+        }
+        b["accountChoices"] = choices
+      }
       s["backup"] = b
       if !on, s["status"] as? String != "off" {
         let word = b["word"] as? String ?? "backup"
@@ -295,6 +304,12 @@ public struct DemoMemorySources: Sendable {
         guard s["backup"] is [String: Any] else { throw err(400, "This source has no backup or sync") }
         guard let on = v as? Bool else { throw err(400, "backup is true or false") }
         set.backup = on
+      case "backupAccount":
+        guard id == "gmail", let update = v as? [String: Any], let label = update["label"] as? String,
+              let enabled = update["enabled"] as? Bool, let backup = s["backup"] as? [String: Any],
+              let choices = backup["accountChoices"] as? [[String: Any]], choices.contains(where: { $0["label"] as? String == label })
+        else { throw err(400, "Unknown Gmail account") }
+        set.accounts[label] = enabled
       case "since":
         guard m?["sinceOffered"] as? Bool == true else { throw err(400, "This source has no start date") }
         if v is NSNull { set.since = .some(nil); continue }
@@ -644,6 +659,10 @@ public struct DemoMemorySources: Sendable {
     },
     "newest": "",
     "canRunNow": true,
+    "accountChoices": [
+     {"label":"home","email":"me@example.org","enabled":true},
+     {"label":"work","email":"work@example.com","enabled":true}
+    ],
     "accounts": [
      "me@example.org",
      "work@example.com"

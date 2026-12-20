@@ -87,8 +87,14 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
     public var newest: String?
     public var canRunNow: Bool
     public var phones: [Phone]
-    /// Gmail: the accounts backed up.
+    /// Gmail: all connected addresses, including accounts excluded from backup.
     public var accounts: [String]
+    public struct Account: Equatable, Sendable, Codable {
+      public let label: String
+      public let email: String
+      public var enabled: Bool
+    }
+    public var accountChoices: [Account]?
     public init(word: String = "backup", on: Bool = true, schedule: String = "", lastRun: Run? = nil, newest: String? = nil, canRunNow: Bool = false,
                 phones: [Phone] = [], accounts: [String] = []) {
       self.word = word; self.on = on; self.schedule = schedule; self.lastRun = lastRun; self.newest = newest; self.canRunNow = canRunNow
@@ -101,6 +107,15 @@ public struct MemorySource: Equatable, Sendable, Identifiable, Codable {
                   p["phone"].str.map { Phone(phone: $0, backupDate: p["backupDate"].str, needsKey: p["needsKey"].bool ?? false) }
                 },
                 accounts: j["accounts"].array.compactMap(\.str))
+      let rows = j["accountChoices"].array
+      let choices = rows.compactMap { row -> Account? in
+        guard let label = row["label"].str, !label.isEmpty, let email = row["email"].str, !email.isEmpty,
+              let enabled = row["enabled"].bool else { return nil }
+        return Account(label: label, email: email, enabled: enabled)
+      }
+      if !choices.isEmpty, choices.count == rows.count, Set(choices.map(\.label)).count == choices.count {
+        accountChoices = choices
+      }
       plan = SourceState.schedule(j["plan"])
     }
     public var isSync: Bool { word == "sync" }
@@ -473,6 +488,7 @@ public struct MemorySourceList: Equatable, Sendable, Codable {
 /// A setting changed from the sheet: one key of PUT /api/v1/memory/sources/:id.
 public enum MemorySourceChange: Equatable, Sendable {
   case memory(Bool), since(String?), priority(MemorySource.Priority), backup(Bool)
+  case backupAccount(label: String, enabled: Bool)
 
   public var body: [String: Any] {
     switch self {
@@ -480,6 +496,7 @@ public enum MemorySourceChange: Equatable, Sendable {
     case .since(let d): ["since": d.map { $0 as Any } ?? NSNull()]
     case .priority(let p): ["priority": p.rawValue]
     case .backup(let on): ["backup": on]
+    case .backupAccount(let label, let enabled): ["backupAccount": ["label": label, "enabled": enabled] as [String: Any]]
     }
   }
 
@@ -497,6 +514,11 @@ public enum MemorySourceChange: Equatable, Sendable {
     case .since(let d): s.memory?.since = d
     case .priority(let p): s.memory?.priority = p
     case .backup(let on): s.backup?.on = on
+    case .backupAccount(let label, let enabled):
+      if var choices = s.backup?.accountChoices, let i = choices.firstIndex(where: { $0.label == label }) {
+        choices[i].enabled = enabled
+        s.backup?.accountChoices = choices
+      }
     }
     return s
   }
@@ -567,10 +589,10 @@ public final class MemorySourceEditor {
 
   /// The server could not be reached the last time it was tried.
   public var offline: Bool { cache?.offline ?? false }
-  public func isPending(_ k: MemorySourcePending.Kind) -> Bool { cache?.isPending(source.id, k) ?? false }
-  public func isUnsaved(_ k: MemorySourcePending.Kind) -> Bool { cache?.isUnsaved(source.id, k) ?? false }
+  public func isPending(_ k: MemorySourcePending.Kind, account: String? = nil) -> Bool { cache?.isPending(source.id, k, account: account) ?? false }
+  public func isUnsaved(_ k: MemorySourcePending.Kind, account: String? = nil) -> Bool { cache?.isUnsaved(source.id, k, account: account) ?? false }
   /// Held, or may have started: its line (its control stays enabled).
-  public func unconfirmed(_ k: MemorySourcePending.Kind) -> String? { cache?.line(source.id, k) }
+  public func unconfirmed(_ k: MemorySourcePending.Kind, account: String? = nil) -> String? { cache?.line(source.id, k, account: account) }
 
   public func set(_ change: MemorySourceChange) async {
     if let cache, cache.queues, cache.enqueue(MemorySourcePending(source: source.id, change: change)) {

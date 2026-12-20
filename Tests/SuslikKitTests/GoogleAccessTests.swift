@@ -24,11 +24,11 @@ import Testing
 
   @Test func eachAccessHasItsState() {
     let a = GoogleSetup.Account(label: "a", email: "", parts: [.gmail, .contacts], actions: true, drive: .read)
-    #expect(GoogleAccess.allCases.map { GoogleAccess.state($0, of: a) } == [.off, .on, .on, .on, .readOnly])
+    #expect(GoogleAccess.allCases.map { GoogleAccess.state($0, of: a) } == [.off, .on, .on, .on, .off, .readOnly])
     let full = GoogleSetup.Account(label: "f", email: "", parts: [.calendar], drive: .full)
-    #expect(GoogleAccess.allCases.map { GoogleAccess.state($0, of: full) } == [.on, .off, .off, .off, .on])
+    #expect(GoogleAccess.allCases.map { GoogleAccess.state($0, of: full) } == [.on, .off, .off, .off, .off, .on])
     let unknown = GoogleSetup.Account(label: "u", email: "", parts: nil, drive: nil)
-    #expect(GoogleAccess.allCases.map { GoogleAccess.state($0, of: unknown) } == [nil, nil, nil, nil, .off], "only Drive is known")
+    #expect(GoogleAccess.allCases.map { GoogleAccess.state($0, of: unknown) } == [nil, nil, nil, nil, nil, .off], "only Drive is known")
   }
 
   @Test func addAndRemoveLinkWithTheNewSet() throws {
@@ -93,5 +93,56 @@ import Testing
     await f.change(.drive, on: false, account: "work")
     #expect(rec.calls.contains { $0.hasPrefix("DELETE api/v1/connect/more/google-drive") })
     #expect(account(f, "work")?.drive == nil && f.connections.errors[f.driveKey] == nil)
+  }
+
+  @Test func newAccountsStartWithEveryPermissionAndNeverInheritAnEdit() async throws {
+    let (f, rec, _) = await Self.flow(drive: ["work": "read"], parts: ["work": ["calendar"]])
+    f.relink("work")
+    #expect(f.parts == [.calendar] && !f.triage && !f.actions)
+    f.link()
+    await until("the existing account linked") { !f.working && !f.linkRunning && f.relinking == nil }
+    let old = try #require(rec.calls.first { $0.hasPrefix("POST api/v1/connect/google/login") })
+    #expect(!old.contains("drive") && account(f, "work")?.drive == .read)
+    f.drive = false
+    f.linkAnother()
+    #expect(f.parts == Set(GoogleSetup.Part.allCases) && f.triage && f.actions && f.drive)
+    let label = f.label
+    f.link()
+    await until("the new account linked") { self.account(f, label) != nil }
+    let start = try #require(rec.calls.last { $0.hasPrefix("POST api/v1/connect/google/login") })
+    #expect(start.contains(#""triage":true"#) && start.contains(#""actions":true"#) && start.contains(#""drive":true"#))
+    let added = try #require(account(f, label))
+    #expect(added.drive == .full && added.actions && added.triage && added.parts == [.gmail, .calendar, .contacts])
+    await f.change(.triage, on: false, account: label)
+    await until("mail archiving turned off") { self.account(f, label)?.triage == false }
+    #expect(account(f, label)?.drive == .full && account(f, label)?.actions == true)
+    #expect(account(f, "work")?.drive == .read)
+  }
+
+  @Test func newAccountCanDeclineDriveWithoutLosingMailPermissions() async throws {
+    let (f, rec, _) = await Self.flow()
+    f.linkAnother()
+    f.drive = false
+    let label = f.label
+    f.link()
+    await until("the new account linked") { self.account(f, label) != nil }
+    let body = try #require(rec.calls.last { $0.hasPrefix("POST api/v1/connect/google/login") })
+    #expect(body.contains(#""drive":false"#))
+    let added = try #require(account(f, label))
+    #expect(added.drive == nil && added.actions && added.triage)
+  }
+
+  @Test func individualPermissionsRemainIndependent() throws {
+    let a = GoogleSetup.Account(label: "work", email: "", parts: [.gmail, .calendar, .contacts], actions: true, triage: true, drive: .full)
+    for x in [GoogleAccess.triage, .drafts, .calendar, .contacts, .gmail] {
+      let body = try #require(GoogleAccess.linkBody(x, on: false, for: a))
+      #expect(body.drive == nil)
+      #expect(body.actions == (x != .drafts))
+      #expect(body.triage == (x != .triage && x != .gmail))
+      #expect(body.parts == GoogleSetup.Part.allCases.filter { $0 != x.part })
+    }
+    let contacts = GoogleSetup.Account(label: "home", email: "", parts: [.contacts])
+    #expect(GoogleAccess.linkBody(.triage, on: true, for: contacts) == nil)
+    #expect(GoogleAccess.linkBody(.drafts, on: true, for: contacts) == nil)
   }
 }

@@ -369,22 +369,13 @@ public struct GoogleSetupSheet: View {
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Text("Nickname")
-          TextField("Nickname", text: $flow.label, prompt: Text("personal or work")).labelsHidden().textFieldStyle(.roundedBorder).autocorrectionDisabled()
+          TextField("Nickname", text: $flow.label, prompt: Text("personal or work")).disabled(flow.relinking != nil).labelsHidden().textFieldStyle(.roundedBorder).autocorrectionDisabled()
         }
         Text(!flow.label.isEmpty && !flow.labelOK ? "Lowercase letters, digits and _, up to 16, not one you used already." : "It names the account on your server.")
           .font(.caption).foregroundStyle(!flow.label.isEmpty && !flow.labelOK ? SecretsBadge.warnText : SecretsBadge.quietText)
           .fixedSize(horizontal: false, vertical: true).contrastProbe("link hint")
       }
-      HStack(spacing: 16) {
-        ForEach(GoogleSetup.Part.allCases) { p in
-          Toggle(Self.name(p), isOn: Binding(get: { flow.parts.contains(p) }, set: { on in if on { flow.parts.insert(p) } else { flow.parts.remove(p) } }))
-        }
-      }
-      .choiceToggle()
-      Toggle("Let Suslik create drafts and calendar events", isOn: $flow.actions).choiceToggle()
-      Toggle("Let Suslik archive mail and mark it read", isOn: $flow.triage).choiceToggle().disabled(!flow.parts.contains(.gmail))
-      Text("Suslik only reads unless you tick these. It never sends mail.")
-        .font(.caption).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("link scopes note")
+      GooglePermissionChoices(flow: flow)
     } else if !flow.linkRunning, !accounts.isEmpty {
       if flow.path == .external {
         HStack { Button("Link Another Account") { flow.linkAnother() }; Spacer() }
@@ -476,7 +467,7 @@ public struct GoogleSetupSheet: View {
         .controlSize(.small)
       }
     }
-    .disabled(!flow.canChangeAccess)
+    .disabled(!flow.canChangeAccess || (state == .off && x != .drive && GoogleAccess.linkBody(x, on: true, for: a) == nil))
   }
 
   struct Removing: Equatable { let access: GoogleAccess; let label: String; let email: String }
@@ -585,6 +576,7 @@ public struct GoogleSetupSheet: View {
     case .contacts: String(localized: "Contacts")
     case .gmail: String(localized: "Gmail (read)")
     case .drafts: String(localized: "Gmail drafts and events")
+    case .triage: String(localized: "Archive and mark mail read")
     case .drive: String(localized: "Google Drive")
     }
   }
@@ -754,4 +746,29 @@ public struct GoogleSetupRequest: Identifiable {
   public let id = UUID()
   public let start: GoogleSetup.Step?
   public let done: (GoogleSetupResult) -> Void
+}
+
+// feature: connect.google_setup
+struct GooglePermissionChoices: View {
+  @Bindable var flow: GoogleSetupFlow
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      ForEach(GoogleSetup.Part.allCases) { part in
+        Toggle(GoogleSetupSheet.name(part), isOn: Binding(get: { flow.parts.contains(part) }, set: { on in
+          if on { flow.parts.insert(part) } else { flow.parts.remove(part) }
+        }))
+      }
+      if flow.relinking == nil {
+        Toggle("Google Drive (full access)", isOn: $flow.drive)
+      }
+      Toggle("Create drafts and calendar events", isOn: Binding(
+        get: { flow.supportsActions && flow.actions }, set: { flow.actions = $0 }
+      )).disabled(!flow.supportsActions)
+      Toggle("Archive mail and mark it read", isOn: Binding(
+        get: { flow.parts.contains(.gmail) && flow.triage }, set: { flow.triage = $0 }
+      )).disabled(!flow.parts.contains(.gmail))
+    }
+    .choiceToggle()
+  }
 }

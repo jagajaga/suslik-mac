@@ -24,7 +24,7 @@ public enum MemorySourceChoices {
 
 /// A change or an action of a source, from his click until the server says what became of it.
 public struct MemorySourcePending: Codable, Equatable, Sendable {
-  public enum Kind: String, Codable, Sendable { case memory, since, priority, backup, backupNow = "backup-now", feedNow = "feed-now", remove }
+  public enum Kind: String, Codable, Sendable { case memory, since, priority, backup, backupAccount, backupNow = "backup-now", feedNow = "feed-now", remove }
   public enum State: String, Codable, Sendable {
     /// Sent (or to be sent) under its key until the server answers.
     case waiting
@@ -38,6 +38,7 @@ public struct MemorySourcePending: Codable, Equatable, Sendable {
 
   public var source: String
   public var kind: Kind
+  public var account: String?
   public var on: Bool?
   /// since's day ("" = everything), priority's word.
   public var text: String?
@@ -64,6 +65,7 @@ public struct MemorySourcePending: Codable, Equatable, Sendable {
     self.source = source; self.at = at; self.key = key; state = .waiting
     switch change {
     case .memory(let v): kind = .memory; on = v
+    case .backupAccount(let label, let v): kind = .backupAccount; account = label; on = v
     case .backup(let v): kind = .backup; on = v
     case .since(let d): kind = .since; text = d ?? ""
     case .priority(let p): kind = .priority; text = p.rawValue
@@ -83,7 +85,7 @@ public struct MemorySourcePending: Codable, Equatable, Sendable {
   }
 
   /// What it sets: a newer item of the same slot replaces it.
-  public var slot: String { "\(source):\(kind.rawValue)" }
+  public var slot: String { "\(source):\(kind.rawValue)" + (account.map { ":" + $0 } ?? "") }
   public var current: State { state ?? .held }
   public var isWaiting: Bool { current == .waiting }
   public var isSetting: Bool { change != nil }
@@ -91,6 +93,7 @@ public struct MemorySourcePending: Codable, Equatable, Sendable {
   public var change: MemorySourceChange? {
     switch kind {
     case .memory: on.map(MemorySourceChange.memory)
+    case .backupAccount: account.flatMap { label in on.map { .backupAccount(label: label, enabled: $0) } }
     case .backup: on.map(MemorySourceChange.backup)
     case .since: .since(text.flatMap { $0.isEmpty ? nil : $0 })
     case .priority: text.flatMap(MemorySource.Priority.init(rawValue:)).map(MemorySourceChange.priority)
@@ -103,23 +106,24 @@ public struct MemorySourcePending: Codable, Equatable, Sendable {
     case .backupNow: .backupNow
     case .feedNow: .feedNow
     case .remove: .remove
-    case .memory, .since, .priority, .backup: nil
+    case .memory, .since, .priority, .backup, .backupAccount: nil
     }
   }
 
   /// The setting's value as one string, the way `was` keeps it.
   public var value: String? {
     switch kind {
-    case .memory, .backup: on.map { $0 ? "on" : "off" }
+    case .memory, .backup, .backupAccount: on.map { $0 ? "on" : "off" }
     case .since, .priority: text
     case .backupNow, .feedNow, .remove: nil
     }
   }
 
   /// [kind]'s value on [s] (nil: not offered there, so nothing to compare).
-  public static func value(_ kind: Kind, of s: MemorySource) -> String? {
+  public static func value(_ kind: Kind, of s: MemorySource, account: String? = nil) -> String? {
     switch kind {
     case .memory: s.memory?.on.map { $0 ? "on" : "off" }
+    case .backupAccount: s.backup?.accountChoices?.first { $0.label == account }.map { $0.enabled ? "on" : "off" }
     case .backup: s.backup.map { $0.on ? "on" : "off" }
     case .since: s.memory.map { $0.since ?? "" }
     case .priority: s.memory?.priority?.rawValue
@@ -130,7 +134,7 @@ public struct MemorySourcePending: Codable, Equatable, Sendable {
   /// A value as he reads it ("High", "On", "Mar 1, 2019", "Everything").
   public static func words(_ kind: Kind, _ value: String) -> String {
     switch kind {
-    case .memory, .backup: value == "on" ? String(localized: "On") : String(localized: "Off")
+    case .memory, .backup, .backupAccount: value == "on" ? String(localized: "On") : String(localized: "Off")
     case .since:
       value.isEmpty ? String(localized: "Everything") : When.isoDay(value)
     case .priority:
@@ -151,7 +155,7 @@ public struct MemorySourcePending: Codable, Equatable, Sendable {
     case .mayHaveStarted: return Self.mayHaveStartedLine
     case .held:
       let mine = value.map { Self.words(kind, $0) } ?? ""
-      if hold == .changedElsewhere, let s = server, let theirs = Self.value(kind, of: s) {
+      if hold == .changedElsewhere, let s = server, let theirs = Self.value(kind, of: s, account: account) {
         return String(localized: "Changed elsewhere to \(Self.words(kind, theirs)). Your choice, \(mine), wasn't sent. Choose it again to send it.")
       }
       return String(localized: "Not confirmed: \(mine). Choose it again to send it.")
@@ -294,21 +298,21 @@ public final class MemorySourceCache {
 
   public func pending(_ source: String) -> [MemorySourcePending] { pending.filter { $0.source == source } }
   /// It waits to be sent or confirmed (its control stays as drawn).
-  public func isPending(_ source: String, _ kind: MemorySourcePending.Kind) -> Bool {
-    pending.contains { $0.source == source && $0.kind == kind && $0.isWaiting && $0.replaced != true }
+  public func isPending(_ source: String, _ kind: MemorySourcePending.Kind, account: String? = nil) -> Bool {
+    pending.contains { $0.source == source && $0.kind == kind && $0.account == account && $0.isWaiting && $0.replaced != true }
   }
   /// Held or may have started: what its line says (its control stays enabled: choosing again sends a new one).
-  public func unconfirmed(_ source: String, _ kind: MemorySourcePending.Kind) -> MemorySourcePending? {
-    pending.last { $0.source == source && $0.kind == kind && !$0.isWaiting && $0.replaced != true }
+  public func unconfirmed(_ source: String, _ kind: MemorySourcePending.Kind, account: String? = nil) -> MemorySourcePending? {
+    pending.last { $0.source == source && $0.kind == kind && $0.account == account && !$0.isWaiting && $0.replaced != true }
   }
   /// The line for [kind] of [source] when it is held or may have started.
-  public func line(_ source: String, _ kind: MemorySourcePending.Kind) -> String? {
-    unconfirmed(source, kind)?.line(server: server?[source])
+  public func line(_ source: String, _ kind: MemorySourcePending.Kind, account: String? = nil) -> String? {
+    unconfirmed(source, kind, account: account)?.line(server: server?[source])
   }
   /// It waits, but the last save by this cache that worked (or the file it opened) did not have it, or its first try
   /// was not sent because that save failed. Only for what the sheet says.
-  public func isUnsaved(_ source: String, _ kind: MemorySourcePending.Kind) -> Bool {
-    url != nil && pending.contains { $0.source == source && $0.kind == kind && $0.isWaiting && (!saved.contains($0) || blocked.contains($0.key ?? "")) }
+  public func isUnsaved(_ source: String, _ kind: MemorySourcePending.Kind, account: String? = nil) -> Bool {
+    url != nil && pending.contains { $0.source == source && $0.kind == kind && $0.account == account && $0.isWaiting && (!saved.contains($0) || blocked.contains($0.key ?? "")) }
   }
   /// Waiting, not yet confirmed by the server (what signing out drops).
   public var unsent: Int { pending.filter { $0.isWaiting && $0.replaced != true }.count }
@@ -353,7 +357,7 @@ public final class MemorySourceCache {
     let before = pending.count
     pending.removeAll { p in
       guard !p.isWaiting, let s = server[p.source] else { return false }
-      if p.isSetting { return p.value != nil && MemorySourcePending.value(p.kind, of: s) == p.value }
+      if p.isSetting { return p.value != nil && MemorySourcePending.value(p.kind, of: s, account: p.account) == p.value }
       return p.action.flatMap { s.actions[$0]?.key } == p.key && p.key != nil
     }
     if pending.count != before { save() }
@@ -369,7 +373,7 @@ public final class MemorySourceCache {
     if p.key == nil { p.key = UUID().uuidString.lowercased() }
     p.state = .waiting
     p.at = now()
-    if p.isSetting, p.was == nil, let s = server?[p.source], let v = MemorySourcePending.value(p.kind, of: s) { p.was = [v] }
+    if p.isSetting, p.was == nil, let s = server?[p.source], let v = MemorySourcePending.value(p.kind, of: s, account: p.account) { p.was = [v] }
     for i in pending.indices.reversed() where pending[i].slot == p.slot && pending[i].replaced != true {
       if pending[i].isWaiting, pending[i].reachedAt != nil {
         pending[i].replaced = true
@@ -432,7 +436,7 @@ public final class MemorySourceCache {
   /// [p] ready to send (its `reachedAt` set for this try), or nil when it is settled here without sending.
   private func prepare(_ p: MemorySourcePending) -> MemorySourcePending? {
     let t = now()
-    let theirs = p.isSetting ? server?[p.source].flatMap { MemorySourcePending.value(p.kind, of: $0) } : nil
+    let theirs = p.isSetting ? server?[p.source].flatMap { MemorySourcePending.value(p.kind, of: $0, account: p.account) } : nil
     // The server shows it: done, sent or not.
     if let theirs, theirs == p.value { done(p); return nil }
     if let reached = p.reachedAt, t.timeIntervalSince(reached) > Self.keyLife {
