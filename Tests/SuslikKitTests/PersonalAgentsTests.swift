@@ -53,6 +53,7 @@ import SuslikKit
       agent["state"] = state
       raw["agent"] = agent
       #expect(try decode().agent.onIndex == ["running", "paused"].contains(state))
+      #expect(try decode().agent.canEditTask == ["draft", "running", "paused"].contains(state))
     }
     raw["currentId"] = "replacement"
     raw["revisions"] = [agent]
@@ -74,5 +75,55 @@ import SuslikKit
     #expect(AgentResults.webLink("file:///etc/hosts") == nil)
     #expect(AgentResults.webLink("https://a@b.example") == nil)
     #expect(AgentResults.webLink("https://example.org") != nil)
+  }
+}
+
+extension OfflineNetworkTests {
+  @Suite struct PersonalAgentsNetworkTests {
+    @Test func editPostsTheOriginalAndRevisedTask() async throws {
+      let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/agents/v1/fixtures/cards-listings.json")
+      let response = try Data(contentsOf: fixture)
+      let bundle = try JSONDecoder().decode(AgentResults.self, from: response)
+      let original = String(repeating: "Check for updates.\n", count: 190)
+      NetStub.reset(.serve { _ in (200, response, [:]) })
+      let client = NetStub.client(timeouts: .standard)
+      let result = try await client.editAgentTask(bundle.agent.id, goal: bundle.agent.goal, expectedGoal: original)
+      #expect(result.agent.goal == bundle.agent.goal)
+      let request = try #require(NetStub.requests.first)
+      #expect(request.httpMethod == "POST")
+      #expect(request.url?.path == "/app/api/v1/agents/\(bundle.agent.id)/edit")
+      let data = try #require(request.httpBody)
+      #expect(try JSONDecoder().decode([String: String].self, from: data) == ["goal": bundle.agent.goal, "expectedGoal": original])
+      NetStub.reset(.serve { _ in (409, Data(#"{"error":"Task changed"}"#.utf8), [:]) })
+      await #expect(throws: GatewayError.self) {
+        try await client.editAgentTask(bundle.agent.id, goal: original, expectedGoal: bundle.agent.goal)
+      }
+      #expect(NetStub.requests.count == 1)
+    }
+
+    @Test func deletionNeedsAnAcknowledgement() async throws {
+      let client = NetStub.client(timeouts: .standard)
+      NetStub.reset(.serve { _ in (200, Data(#"{"ok":true}"#.utf8), [:]) })
+      try await client.deleteAgent("watch")
+      let request = try #require(NetStub.requests.first)
+      #expect(request.httpMethod == "POST")
+      #expect(request.url?.path == "/app/api/v1/agents/watch/delete")
+      let data = try #require(request.httpBody)
+      #expect(try JSONDecoder().decode([String: Bool].self, from: data) == ["confirm": true])
+      NetStub.reset(.serve { _ in (200, Data(#"{"ok":false}"#.utf8), [:]) })
+      await #expect(throws: GatewayError.self) { try await client.deleteAgent("watch") }
+      NetStub.reset(.serve { _ in (404, Data(), [:]) })
+      await #expect(throws: GatewayError.self) { try await client.deleteAgent("watch") }
+      NetStub.reset(.serve { r in
+        if r.httpMethod == "GET" { return (200, Data(#"{"agents":[]}"#.utf8), [:]) }
+        return (404, Data(), [:])
+      })
+      try await client.deleteAgent("watch")
+      #expect(NetStub.requests.map(\.httpMethod) == ["POST", "GET"])
+      NetStub.reset()
+      await #expect(throws: GatewayError.self) { try await client.deleteAgent("../") }
+      #expect(NetStub.requests.isEmpty)
+    }
   }
 }

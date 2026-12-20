@@ -44,6 +44,8 @@ struct AgentIndexRow: View {
 struct AgentInfo: View {
   let bundle: AgentResults
   let readOnly: Bool
+  let edit: () -> Void
+  let delete: () -> Void
   let showVersion: (String) -> Void
 
   var body: some View {
@@ -51,7 +53,13 @@ struct AgentInfo: View {
     let budget = a.budget
     VStack(alignment: .leading, spacing: 14) {
       AgentPanel {
-        Label("Goal", systemImage: "scope").font(.headline)
+        HStack {
+          Label("Task", systemImage: "scope").font(.headline)
+          Spacer()
+          if !readOnly && a.canEditTask {
+            Button("Edit task", systemImage: "pencil", action: edit).buttonStyle(.bordered)
+          }
+        }
         AgentGoal(text: a.goal)
       }
       if !readOnly, let versions = bundle.revisions, !versions.isEmpty {
@@ -101,6 +109,10 @@ struct AgentInfo: View {
         if let total = budget.total { AgentFact("Limit", value: total.formatted(.currency(code: budget.currency))) }
         AgentFact("Today", value: budget.spentToday.formatted(.currency(code: budget.currency)))
         if let perDay = budget.perDay { AgentFact("Daily limit", value: perDay.formatted(.currency(code: budget.currency))) }
+      }
+      if !readOnly {
+        Button("Delete agent", systemImage: "trash", role: .destructive, action: delete)
+          .buttonStyle(.bordered)
       }
     }
   }
