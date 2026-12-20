@@ -285,6 +285,30 @@ import Testing
     #expect(await m.rotate(n, typedBack: n.code) == .done)
   }
 
+  /// A removal is made elsewhere while he types the new code back: its audit key is not among those the new code was made
+  /// with, and the new code's recovery key is given it all the same, so the new code opens what is sealed to it.
+  @Test func aNewCodeGetsTheKeyOfARemovalMadeWhileItWasTypedBack() async throws {
+    let server = CirclesServer(lang: "en", recoverable: true), m = await circlesModel(server), path = "api/v1/approvers/recovery/rotate"
+    let phone = try Self.key(m, "Alex's iPhone")
+    let n = try #require(await m.newRecovery(current: try TypedCode.encode(DemoCircles.recoveryCode)))
+    let before = await server.demo.auditPub()
+    let elsewhere = CirclesModel(backend: server, device: m.device, local: LocalWords(lang: "en"))
+    await elsewhere.loadState()
+    await elsewhere.loadAsks()
+    await elsewhere.removeApprover(phone)
+    let removal = await server.demo.auditPub()
+    #expect(elsewhere.notice == nil && removal != before, "\(elsewhere.notice?.text ?? "")")
+    #expect(try !n.held.contains { try Seal.publicKey(seed: $0) == removal }, "the code was made before the removal")
+    #expect(await m.rotate(n, typedBack: n.code) == .done, "\(m.notice?.text ?? "")")
+    let body = try #require(server.bodies(path).last), blob = try DCBOR.decode(Bytes.unb64u(try #require(body["blob"]?.string)))
+    let (_, derived) = try Recovery.openBlob(blob, code: TypedCode.decode(n.code))
+    let wraps = try #require(DeviceKeys.Wraps(body["wraps"]))
+    let wrap = try #require(wraps.recovery[DeviceKeys.sha(derived.recoveryPub)!])
+    let given = try DeviceKeys.open(wrap, seed: derived.recoverySeed, purpose: "audit")
+    #expect(try given.contains { try Seal.publicKey(seed: $0) == removal }, "the new code's recovery key holds the removal's audit key")
+    #expect(Set(m.device.auditSeeds()).isSubset(of: Set(given)), "and every other one this device holds")
+  }
+
   /// A cancelled rotation sets an audit key its recovery code never gets, in force at once, and gives the code in force
   /// every one.
   @Test func cancellingANewCodeLeavesItNothingToRead() async throws {
