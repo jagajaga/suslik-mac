@@ -75,7 +75,8 @@ import Testing
   @Test func bothLinesSayIt() throws {
     let file = try #require(SelectionSummaryGuardTests.swiftFiles().first { $0.lastPathComponent == "MemorySourceSheet.swift" })
     let sheet = try String(contentsOf: file, encoding: .utf8)
-    #expect(sheet.contains("editor.isUnsaved(k) ? Self.unsaved : editor.isPending(k) ? Self.waiting : editor.unconfirmed(k) ?? otherwise"), "a setting's line")
+    #expect(sheet.contains("editor.isUnsaved(k, account: account) ? Self.unsaved : editor.isPending(k, account: account) ? Self.waiting : editor.unconfirmed(k, account: account) ?? otherwise"), "a setting's line")
+    #expect(sheet.contains("detail(.backupAccount, nil, account: $0)"), "an account’s own line")
     #expect(sheet.contains("Text(Self.unsaved)"), "an action's line")
     #expect(sheet.contains(#"String(localized: "Waiting. May be lost if Suslik quits.")"#))
   }

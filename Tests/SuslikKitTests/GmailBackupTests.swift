@@ -39,6 +39,23 @@ import Testing
     }
   }
 
+  @MainActor @Test func unsavedChangeOnlyMarksItsOwnAccount() async throws {
+    let blocked = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data("x".utf8).write(to: blocked)
+    defer { try? FileManager.default.removeItem(at: blocked) }
+    let demo = DemoBackend(wordDelay: 0)
+    let list = try #require(try await demo.memorySources())
+    let cache = MemorySourceCache(url: blocked.appendingPathComponent("sources.json"), account: "test")
+    cache.show(list, offline: true)
+    let editor = MemorySourceEditor(source: try #require(list["gmail"]), backend: demo, cache: cache)
+    cache.enqueue(MemorySourcePending(source: "gmail", change: .backupAccount(label: "home", enabled: false)))
+    #expect(editor.isUnsaved(.backupAccount, account: "home"))
+    #expect(editor.isPending(.backupAccount, account: "home"))
+    #expect(!editor.isUnsaved(.backupAccount, account: "work"))
+    #expect(!editor.isPending(.backupAccount, account: "work"))
+    #expect(!editor.isUnsaved(.backup))
+  }
+
   @Test func independentQueuedSwitches() throws {
     func pending(_ label: String, _ enabled: Bool) -> MemorySourcePending {
       MemorySourcePending(source: "gmail", change: .backupAccount(label: label, enabled: enabled))
