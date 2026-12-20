@@ -5,7 +5,8 @@
 #   scripts/ios-testflight.sh [BUILD_NUMBER]        (on the Mac builder; ios-testflight.yml runs it)
 #
 # Reads, on this Mac only (mode 600, never in the repo or in GitHub):
-#   ~/.suslik-signing/asc.env (or $ASC_ENV)          ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8), APPLE_TEAM_ID
+#   ~/.suslik-signing/asc.env (or $ASC_ENV)          ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8), APPLE_TEAM_ID,
+#                                                   optional ASC_IOS_PROFILE_NAME (exact App Store profile name)
 #   ~/.suslik-signing/signing.env (or $SIGNING_ENV)  SIGNING_KEYCHAIN, SIGNING_KEYCHAIN_PASSWORD_FILE (as notarize.sh)
 # The key only reads certificates and profiles (App Manager with access to certificates, or Admin). The app record (BUNDLE_ID below)
 # must exist in App Store Connect: the API cannot create apps.
@@ -75,7 +76,8 @@ read_signing() {
   readonly IOS_SIGN_IDENTITY IOS_PROFILE_UUID
 }
 unset IOS_SIGN_IDENTITY IOS_PROFILE_NAME IOS_PROFILE_UUID   # never values left by the env files
-if ! signing=$(python3 "$ROOT/scripts/ios-signing.py" --keychain "$KC" --bundle-id "$BUNDLE_ID"); then
+if ! signing=$(python3 "$ROOT/scripts/ios-signing.py" --keychain "$KC" --bundle-id "$BUNDLE_ID" \
+                ${ASC_IOS_PROFILE_NAME:+--profile-name="$ASC_IOS_PROFILE_NAME"}); then
   signing_failed "reason above"
 fi
 read_signing "$signing"

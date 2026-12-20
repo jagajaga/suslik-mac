@@ -210,6 +210,14 @@ class TestflightTest(unittest.TestCase):
         self.assertIn(f"<dict><key>{BUNDLE}</key><string>{UUID}</string></dict>", plist)
         self.assertIn(f"profile {UUID}", r.stdout)
 
+    def test_replacement_profile_is_checked_by_exact_name_without_fallback(self):
+        name = "Replacement Push *"
+        self.write_env(f"ASC_IOS_PROFILE_NAME='{name}'\n")
+        self.stopped(self.go(out="", code=3))
+        checks = [c for c in self.calls if c[0] == "ios-signing.py"]
+        self.assertEqual(checks, [["ios-signing.py", "--keychain", self.kc, "--bundle-id", BUNDLE,
+                                   f"--profile-name={name}"]])
+
     def test_helper_failure_with_old_values_in_the_env_files_builds_nothing(self):
         self.write_env(f"IOS_SIGN_IDENTITY={'B' * 40}\nIOS_PROFILE_UUID={UUID}\nIOS_PROFILE_NAME=old\n")
         for code in (3, 1):
