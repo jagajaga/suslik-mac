@@ -415,15 +415,17 @@ public struct DemoConnections: Sendable {
       guard server || redirect.range(of: #"^http://(127\.0\.0\.1|\[::1\]):\d{1,5}/$"#, options: .regularExpression) != nil else {
         throw err(400, "bad_request", "The redirect address must be this computer's loopback address")
       }
+      var drive = google.notes[label]?.drive
+      if let requested = b["drive"] as? Bool { drive = requested ? "full" : nil }
       if let parts = b["parts"] as? [String] {
         guard !parts.isEmpty, parts.allSatisfy({ ["gmail", "calendar", "contacts"].contains($0) }) else {
           throw err(400, "bad_request", "parts are gmail, calendar and contacts")
         }
         google.notes[label] = .init(parts: parts, actions: b["actions"] as? Bool ?? false, triage: b["triage"] as? Bool ?? false, linkedAt: 0,
-                                    drive: b["drive"] as? Bool == false ? nil : google.notes[label]?.drive)
+                                    drive: drive)
       } else {
         google.notes[label] = .init(parts: ["gmail", "calendar", "contacts"], actions: false, triage: false, linkedAt: 0,
-                                    drive: b["drive"] as? Bool == false ? nil : google.notes[label]?.drive)
+                                    drive: drive)
       }
       let state = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
       var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!

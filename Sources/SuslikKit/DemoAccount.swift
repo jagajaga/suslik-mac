@@ -5,6 +5,8 @@ public struct DemoAccount: Sendable {
   var devices: [DeviceInfo]
   var passkeys: [Passkey]
   var settings = ServerSettings(telegramMirror: .init(available: true, enabled: true))
+  /// Settings' time zone: this device's, until he chooses one.
+  var timeZoneOverride: String?
   var ttsUsed = 12_480
   var diagnostics: Diagnostics?
   var loggedOut = false
@@ -163,6 +165,19 @@ extension DemoBackend {
 
   /// Shows [demo] from now on (the captures step through them).
   public func showMemoryImport(_ demo: MemoryImport.Demo) { account.memoryImport = demo }
+
+  public func timeZone() async throws -> TimeZoneSetting? {
+    let this = account.devices.first(where: \.current).map { TimeZoneSetting.Device(id: $0.id, name: $0.name) }
+    let auto = TimeZoneSetting.Automatic(zone: "Pacific/Auckland", source: .device, device: this)
+    guard let o = account.timeZoneOverride else { return TimeZoneSetting(zone: auto.zone, source: .device, device: this, automatic: auto) }
+    return TimeZoneSetting(zone: o, source: .manual, chosen: o, automatic: auto)
+  }
+
+  public func setTimeZone(_ zone: String?) async throws -> TimeZoneSetting {
+    if let zone, TimeZone(identifier: zone) == nil { throw GatewayError(status: 400, message: "Unknown time zone") }
+    account.timeZoneOverride = zone
+    return try await timeZone()!
+  }
 
   public func setTelegramMirror(_ on: Bool) async throws -> ServerSettings {
     guard account.settings.telegramMirror.available else { throw GatewayError(status: 409, message: "The Telegram mirror is not available for this account") }

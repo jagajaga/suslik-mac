@@ -312,7 +312,7 @@ public struct GoogleLinkBody: Equatable, Sendable {
 /// Contacts and drafts are changed by linking the account again with the new set (Google asks exactly what is sent);
 /// Google Drive has its own sign-in (`google-drive` among the connectors) and its own Remove.
 public enum GoogleAccess: String, Sendable, CaseIterable, Identifiable, Hashable {
-  case calendar, contacts, gmail, drafts, drive
+  case calendar, contacts, gmail, drafts, triage, drive
   public var id: String { rawValue }
 
   public enum State: Sendable, Hashable {
@@ -327,7 +327,7 @@ public enum GoogleAccess: String, Sendable, CaseIterable, Identifiable, Hashable
     case .calendar: .calendar
     case .contacts: .contacts
     case .gmail: .gmail
-    case .drafts, .drive: nil
+    case .drafts, .triage, .drive: nil
     }
   }
 
@@ -335,6 +335,7 @@ public enum GoogleAccess: String, Sendable, CaseIterable, Identifiable, Hashable
   public static func state(_ x: GoogleAccess, of a: GoogleSetup.Account) -> State? {
     switch x {
     case .drive: return a.drive == .full ? .on : a.drive == .read ? .readOnly : .off
+    case .triage: return a.parts.map { $0.contains(.gmail) && a.triage ? .on : .off }
     case .drafts: return a.parts == nil ? nil : a.actions ? .on : .off
     default: return a.parts.map { $0.contains(x.part!) ? .on : .off }
     }
@@ -353,13 +354,19 @@ public enum GoogleAccess: String, Sendable, CaseIterable, Identifiable, Hashable
     guard x != .drive, var parts = a.parts else { return nil }
     if !on, refusal(removing: x, from: a) != nil { return nil }
     var actions = a.actions
+    var triage = a.triage
     if let p = x.part {
       if on { if !parts.contains(p) { parts.append(p) } } else { parts.removeAll { $0 == p } }
+    } else if x == .triage {
+      guard !on || parts.contains(.gmail) else { return nil }
+      triage = on
     } else {
+      guard !on || parts.contains(.gmail) || parts.contains(.calendar) else { return nil }
       actions = on
     }
     let ordered = GoogleSetup.Part.allCases.filter(parts.contains)
-    return GoogleLinkBody(label: a.label, parts: ordered, actions: actions, triage: a.triage && ordered.contains(.gmail))
+    return GoogleLinkBody(label: a.label, parts: ordered, actions: actions && (ordered.contains(.gmail) || ordered.contains(.calendar)),
+                          triage: triage && ordered.contains(.gmail))
   }
 }
 
@@ -380,6 +387,7 @@ public extension SecretChange {
 /// the server cannot be reached. It holds no secret (labels, addresses, Google's pages, the check's counts; never a
 /// typed client value, never a sign-in's consent page) and belongs to one server and account (`key`).
 public struct GoogleSetupCache: Sendable {
+  var persist: @Sendable (Data, URL, Data.WritingOptions) throws -> Void = { try $0.write(to: $1, options: $2) }
   public let url: URL?
   public let key: String
   public init(url: URL?, key: String) { self.url = url; self.key = key }
@@ -397,7 +405,7 @@ public struct GoogleSetupCache: Sendable {
     setup["login"] = nil
     guard let d = try? JSONSerialization.data(withJSONObject: ["key": key, "setup": setup]) else { return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? d.write(to: url, options: [.atomic, .completeFileProtection])
+    try? persist(d, url, [.atomic, .completeFileProtection])
   }
 }
 
@@ -448,8 +456,10 @@ public final class GoogleSetupFlow {
   /// The link's fields.
   public var label = "personal"
   public var parts: Set<GoogleSetup.Part> = Set(GoogleSetup.Part.allCases)
-  public var actions = false
-  public var triage = false
+  public var actions = true
+  public var triage = true
+  public var drive = true
+  public var supportsActions: Bool { parts.contains(.gmail) || parts.contains(.calendar) }
   /// The consent page of the link under way (Open the Page Again).
   public private(set) var consent: URL?
   /// Link Another Account (or Link Again) was pressed: the form shows under the linked accounts.
@@ -716,8 +726,8 @@ public final class GoogleSetupFlow {
   /// when the server has no public address), and the sign-in is followed until it is over.
   public func link() {
     guard step == .link, canLink, let s = setup else { return }
-    let body = GoogleLinkBody(label: SecretsLabel.normalize(label), parts: GoogleSetup.Part.allCases.filter(parts.contains), actions: actions,
-                              triage: triage && parts.contains(.gmail))
+    let body = GoogleLinkBody(label: SecretsLabel.normalize(label), parts: GoogleSetup.Part.allCases.filter(parts.contains), actions: actions && supportsActions,
+                              triage: triage && parts.contains(.gmail), drive: relinking == nil ? drive : nil)
     startLink(body, s)
   }
 
@@ -810,6 +820,10 @@ public final class GoogleSetupFlow {
     connections.clearLogin("google")
     consent = nil
     relinking = nil
+    parts = Set(GoogleSetup.Part.allCases)
+    actions = true
+    triage = true
+    drive = true
     adding = true
     suggestLabel()
   }
@@ -820,6 +834,10 @@ public final class GoogleSetupFlow {
     consent = nil
     relinking = label
     self.label = label
+    let current = setup?.accounts.first { $0.label == label }
+    parts = Set(current?.parts ?? GoogleSetup.Part.allCases)
+    actions = current?.actions ?? false
+    triage = current?.triage ?? false
     adding = true
     if path == nil { path = .external }
     show(.link)
