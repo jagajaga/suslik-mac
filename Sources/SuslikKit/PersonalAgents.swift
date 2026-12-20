@@ -1,0 +1,155 @@
+import Foundation
+
+public struct PersonalAgent: Decodable, Identifiable, Sendable {
+  public struct Schedule: Decodable, Sendable {
+    public struct Hours: Decodable, Sendable { public let from, to: String }
+    public let everyMinutes: Int
+    public let activeHours: Hours?
+    public let timeZone: String?
+    public let days: [String]?
+  }
+  public struct Ends: Decodable, Sendable { public let date, condition: String? }
+  public struct Source: Decodable, Sendable { public let label: String }
+  public struct Counts: Decodable, Sendable { public let new: Int? }
+  public struct Budget: Decodable, Sendable {
+    public let currency: String
+    public let spentTotal, spentToday: Double
+    public let total, perDay: Double?
+  }
+  public struct Field: Decodable, Sendable { public let key, label: String }
+  public struct Layout: Decodable, Sendable, Identifiable {
+    public struct Series: Decodable, Sendable { public let field: String }
+    public struct Limit: Decodable, Sendable { public let value: Double }
+    public let id, type: String
+    public let titleField, primaryField, subtitleField, title, doneStatus: String?
+    public let series: [Series]?
+    public let metaFields, columns: [String]?
+    public let threshold: Limit?
+  }
+  public struct Action: Decodable, Identifiable, Sendable {
+    public struct Payload: Decodable, Sendable {
+      public let open, setStatus: String?
+      public let ask, compare: Bool?
+    }
+    public let id, label, kind: String
+    public let payload: Payload?
+
+    // The server resolves the destination status from the action ID.
+    public func lookCommand(item: String) -> [String: String]? {
+      guard kind == "look", payload?.setStatus != nil else { return nil }
+      return ["item": item, "action": id]
+    }
+  }
+  public let id, title, emoji, goal, state: String
+  public let pauseReason: String?
+  public let chatId: Int64?
+  public var askChatID: Int64? { state == "draft" ? nil : chatId }
+  public let nextRunAt: Double?
+  public let counts: Counts?
+  public let ends: Ends?
+  public let sources: [Source]?
+  public let schedule: Schedule
+  public let budget: Budget
+  public let fields: [Field]
+  public let layouts: [Layout]
+  public let actions: [Action]?
+  public let permissions: [String]
+}
+
+public struct AgentResults: Decodable, Sendable {
+  public struct Value: Decodable, Sendable {
+    public let display: String
+    public let link: URL?
+    public let images: [CardMedia]
+    private enum Keys: CodingKey { case type, value, amount, currency, unit, label, url, urls, lat, lon }
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: Keys.self)
+      func string(_ k: Keys) -> String? { try? c.decode(String.self, forKey: k) }
+      func number(_ k: Keys) -> Double? { try? c.decode(Double.self, forKey: k) }
+      images = string(.type) == "image"
+        ? ((try? c.decode([String].self, forKey: .urls)) ?? []).prefix(20).compactMap { CardMedia(image: $0) }
+        : []
+      let raw = string(.url)
+      link = raw.flatMap(AgentResults.webLink)
+      if let amount = number(.amount), let code = string(.currency) {
+        display = amount.formatted(.currency(code: code))
+      } else if let value = number(.value) {
+        display = value.formatted() + (string(.unit).map { " " + $0 } ?? "")
+      } else if let lat = number(.lat), let lon = number(.lon) {
+        display = string(.label) ?? "\(lat), \(lon)"
+      } else {
+        display = string(.label) ?? string(.value) ?? link?.host ?? "—"
+      }
+    }
+  }
+  public static func webLink(_ raw: String) -> URL? {
+    guard let url = URL(string: raw), url.scheme?.lowercased() == "https", url.host != nil,
+          url.user == nil, url.password == nil else { return nil }
+    return url
+  }
+  public struct Item: Decodable, Identifiable, Sendable {
+    public struct Point: Decodable, Sendable { public let ts, value: Double }
+    public struct Change: Decodable, Sendable { public let text: String? }
+    public let id, status: String
+    public let layout: String?
+    public let unread: Bool?
+    public let fields: [String: Value]
+    public let media: CardGallery?
+    public func gallery(_ agent: PersonalAgent) -> [CardMedia] {
+      var seen = Set<URL>()
+      let photos = agent.fields.flatMap { fields[$0.key]?.images ?? [] }
+      return Array(((media?.items ?? []) + photos).filter { seen.insert($0.url).inserted }.prefix(20))
+    }
+    public let actions: [PersonalAgent.Action]
+    public let points: [String: [Point]]?
+    public let history: [Change]
+  }
+  public struct Run: Decodable, Identifiable, Sendable {
+    public struct Step: Decodable, Sendable {
+      public let id: Int?
+      public let text: String
+      public let ts: Double
+      public let ruleId, link, screenshot, itemId: String?
+    }
+    public let id, summary, status: String
+    public let steps: [Step]?
+  }
+  public let agent: PersonalAgent
+  public let runs: [Run]?
+  public let items: [Item]?
+}
+
+extension GatewayClient {
+  public func personalAgents() async throws -> [PersonalAgent] {
+    try decode([PersonalAgent].self, try await call(try request("api/v1/agents")), key: "agents")
+  }
+
+  public enum AgentCommand: String, Sendable { case start, pause, resume, stop, run, action, undo, edit, read }
+
+  private func agentPath(_ id: String) throws -> String {
+    guard id != ".", id != "..", id.wholeMatch(of: /[a-zA-Z0-9._:@-]{1,64}/) != nil else {
+      throw GatewayError(status: 400, message: "Invalid agent ID")
+    }
+    return "api/v1/agents/" + id
+  }
+
+  public func agentResults(_ id: String, command: AgentCommand? = nil,
+                           body: [String: String] = [:]) async throws -> AgentResults {
+    let path = try agentPath(id)
+    let r = try command.map { try request(path + "/" + $0.rawValue, method: "POST", json: body) } ?? request(path)
+    return try decode(AgentResults.self, try await call(r))
+  }
+
+  public func watchAgent(_ id: String, after cursor: Int, refresh: @Sendable () async throws -> Void) async throws {
+    var r = try request(agentPath(id) + "/stream")
+    r.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+    r.setValue(String(cursor), forHTTPHeaderField: "Last-Event-ID")
+    let (bytes, response) = try await session.bytes(for: r)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+    try await refresh()
+    for try await line in bytes.lines where line.hasPrefix("data:") {
+      try Task.checkCancellation()
+      try await refresh()
+    }
+  }
+}

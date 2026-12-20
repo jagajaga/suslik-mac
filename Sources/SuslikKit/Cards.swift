@@ -7,6 +7,7 @@ public struct Card: Codable, Hashable, Sendable, Identifiable {
   public var kind: String = "buttons"
   public var title: String = ""
   public var text: String?
+  public var media: CardGallery?
   public var options: [CardOption] = []
   public var items: [CardItem] = []
   public var fields: [CardField] = []
@@ -45,6 +46,7 @@ public struct Card: Codable, Hashable, Sendable, Identifiable {
     kind = (try? c.decode(String.self, forKey: .kind)) ?? "buttons"
     title = (try? c.decode(String.self, forKey: .title)) ?? ""
     text = try? c.decodeIfPresent(String.self, forKey: .text)
+    media = try? c.decode(CardGallery.self, forKey: .media)
     options = (try? c.decode([CardOption].self, forKey: .options)) ?? []
     items = (try? c.decode([CardItem].self, forKey: .items)) ?? []
     fields = (try? c.decode([CardField].self, forKey: .fields)) ?? []

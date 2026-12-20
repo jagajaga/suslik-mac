@@ -63,6 +63,7 @@ public struct WidgetBlock: View {
         }
       }
       .frame(height: height)
+      if let media = info.media { MediaGallery(items: media.items).padding(10) }
     }
     .frame(maxWidth: 560)
     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.035)))
@@ -109,7 +110,8 @@ public struct WidgetFullView: View {
   public init(info: WidgetInfo, chatId: Int64, store: Store) { self.info = info; self.chatId = chatId; self.store = store }
 
   public var body: some View {
-    Group {
+    VStack(spacing: 0) {
+      if let media = info.media { MediaGallery(items: media.items).padding(10) }
       if let html { WidgetWebView(info: info, chatId: chatId, store: store, html: html) { _ in } }
       else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
     }

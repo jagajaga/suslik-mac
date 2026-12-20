@@ -57,6 +57,7 @@ public struct CardView: View {
         }
         if let a = card.answer { answered(a).padding(.top, 2) }
       }
+      if let media = card.media { MediaGallery(items: media.items) }
       if open {
         switch card.kind {
         case "choice": choice

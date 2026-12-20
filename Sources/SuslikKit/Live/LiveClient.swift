@@ -33,6 +33,7 @@ public struct GatewayLiveTransport: LiveTransport {
   public func connect() async throws -> LiveConnection {
     var r = URLRequest(url: url)
     r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    if let zone = TimeZoneReport.value() { r.setValue(zone, forHTTPHeaderField: TimeZoneReport.header) }
     let task = URLSession.shared.webSocketTask(with: r)
     task.maximumMessageSize = 64 * 1024
     task.resume()

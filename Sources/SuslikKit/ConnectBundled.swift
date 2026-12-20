@@ -55,6 +55,7 @@ public extension MoreConnector {
 /// never a value he typed: the server sends none back, and never a sign-in under way (Connections.withoutSignIns).
 /// Forgotten when he signs out.
 public struct ConnectCache: Sendable {
+  var persist: @Sendable (Data, URL, Data.WritingOptions) throws -> Void = { try $0.write(to: $1, options: $2) }
   public let file: URL
 
   public init(server: String, dir: URL = ConnectCache.directory) {
@@ -71,7 +72,7 @@ public struct ConnectCache: Sendable {
 
   public func write(_ d: Data) {
     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? Connections.withoutSignIns(d).write(to: file, options: [.atomic, .completeFileProtection])
+    try? persist(Connections.withoutSignIns(d), file, [.atomic, .completeFileProtection])
   }
 
   public func forget() { try? FileManager.default.removeItem(at: file) }
