@@ -11,6 +11,19 @@ public struct AgentsEntry: View {
   @State private var agents: [PersonalAgent]?
   @State private var error: String?
   @State private var creating = false
+  @State private var folder = Folder.agents
+
+  private enum Folder: String, CaseIterable {
+    case agents = "Agents", drafts = "Drafts", archive = "Archive"
+
+    func contains(_ agent: PersonalAgent) -> Bool {
+      switch self {
+      case .agents: agent.onIndex
+      case .drafts: agent.state == "draft"
+      case .archive: agent.state == "finished" || agent.state == "stopped"
+      }
+    }
+  }
 
   public init(client: GatewayClient, store: Store, open: @escaping (Int64) -> Void) {
     self.client = client
@@ -19,40 +32,45 @@ public struct AgentsEntry: View {
   }
 
   public var body: some View {
-    Button { showing = true } label: {
+    Button { folder = .agents; showing = true } label: {
       Label("Agents", systemImage: "sparkle.magnifyingglass")
     }
-    .badge(agents?.count ?? 0)
+    .badge(agents?.filter(\.onIndex).count ?? 0)
     .task { await load() }
     .sheet(isPresented: $showing) {
       NavigationStack {
-        List {
-          if let error {
-            Text(error)
-            Button("Retry") { Task { await load() } }
-          } else if let agents {
-            if agents.isEmpty {
-              ContentUnavailableView("No agents yet", systemImage: "clock",
-                description: Text("Start a chat and describe what to watch, how often and when to stop."))
-            }
-            ForEach(agents) { agent in
-              NavigationLink {
-                AgentPage(client: client, id: agent.id) { id in showing = false; open(id) }
-              } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                  Text("\(agent.emoji) \(agent.title)").font(.headline)
-                  Text(agent.goal).lineLimit(2)
-                  Text("\(agent.state.capitalized) · Every \(agent.schedule.everyMinutes) min · \(agent.counts?.new ?? 0) new")
-                    .font(.caption).foregroundStyle(.secondary)
-                }.padding(.vertical, 6)
+        ScrollView {
+          LazyVStack(spacing: 10) {
+            if let error {
+              Text(error)
+              Button("Retry") { Task { await load() } }
+            } else if let agents {
+              let visible = agents.filter(folder.contains)
+              if visible.isEmpty && folder != .agents {
+                ContentUnavailableView(folder == .drafts ? "No drafts" : "No archived agents", systemImage: "tray")
+              } else if visible.isEmpty {
+                ContentUnavailableView("No agents yet", systemImage: "clock",
+                  description: Text("Start a chat and describe what to watch, how often and when to stop."))
               }
-            }
-          } else { ProgressView() }
-        }
-        .navigationTitle("Agents")
+              ForEach(visible) { agent in
+                NavigationLink {
+                  AgentPage(client: client, id: agent.id, earlier: false) { id in showing = false; open(id) }
+                } label: { AgentIndexRow(agent: agent) }.buttonStyle(.plain)
+              }
+            } else { ProgressView() }
+          }.padding(16).frame(maxWidth: 720)
+        }.refreshable { await load() }
+        .navigationTitle(folder.rawValue)
         .task { await load() }
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Close") { showing = false } }
+          ToolbarItem(placement: .primaryAction) {
+            Menu {
+              Picker("Show", selection: $folder) {
+                ForEach(Folder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+              }
+            } label: { Label("Drafts and archive", systemImage: "ellipsis.circle") }
+          }
           ToolbarItem(placement: .primaryAction) {
             Button("New agent") {
               creating = true
@@ -86,6 +104,8 @@ public struct AgentsEntry: View {
 private struct AgentPage: View {
   let client: GatewayClient
   let id: String
+  let earlier: Bool
+  private var readOnly: Bool { earlier || bundle?.isEarlier == true }
   let open: (Int64) -> Void
   @State private var bundle: AgentResults?
   @State private var section = 0
@@ -98,15 +118,18 @@ private struct AgentPage: View {
   @State private var stopping = false
   @State private var detail: String?
   @State private var revision = 0
+  @State private var selectedVersion: String?
 
   var body: some View {
     VStack {
       if let bundle {
-        header(bundle.agent)
+        if readOnly {
+          Label("Earlier version · Read only", systemImage: "clock.arrow.circlepath").font(.callout).foregroundStyle(.secondary)
+        } else { header(bundle.agent) }
         Picker("Section", selection: $section) {
           Text("Results").tag(0)
           #if os(iOS)
-          Text("Stream").tag(1)
+          Text("Activity").tag(1)
           #endif
           Text("Info").tag(2)
         }.pickerStyle(.segmented).padding(.horizontal)
@@ -124,10 +147,21 @@ private struct AgentPage: View {
       if let problem, bundle != nil { Text(problem).foregroundStyle(.red).padding() }
     }
     .navigationTitle(bundle?.agent.title ?? "Agent")
+    .navigationDestination(item: $selectedVersion) { key in
+      AgentPage(client: client, id: key, earlier: true, open: open)
+    }
+    .task {
+      // Chat workers update independently of run events.
+      while !Task.isCancelled && !readOnly {
+        do { try await Task.sleep(for: .seconds(10)) } catch { return }
+        if bundle != nil, !readOnly, !busy { try? await refresh() }
+      }
+    }
     .task {
       while !Task.isCancelled {
         do {
           try await refresh()
+          if readOnly { return }
           let cursor = (bundle?.runs ?? []).flatMap { $0.steps ?? [] }.compactMap { $0.id }.max() ?? 0
           try await client.watchAgent(id, after: cursor) { try await refresh() }
         } catch { reconnecting = true; if bundle == nil { problem = PlainReason.of(error) } }
@@ -191,29 +225,33 @@ private struct AgentPage: View {
     guard before == revision, !busy else { return }
     if bundle == nil {
       problem = nil
-      if value.agent.state == "draft" { section = 2 }
+      if earlier || value.agent.state == "draft" { section = 2 }
     }
     bundle = value
     reconnecting = false
   }
 
   private func perform(_ command: GatewayClient.AgentCommand, _ body: [String: String] = [:]) {
-    guard !busy else { return }
+    guard !busy, !readOnly else { return }
     revision += 1
     busy = true
     problem = nil
     Task {
       defer { busy = false; revision += 1 }
       do {
-        bundle = try await client.agentResults(id, command: command, body: body)
+        let response = try await client.agentResults(id, command: command, body: body)
+        bundle = response
         if command == .action {
           detail = nil
           if let item = bundle?.items?.first(where: { $0.id == body["item"] }),
              let agent = bundle?.agent, let chat = agent.chatId,
              ((agent.actions ?? []) + item.actions).contains(where: { $0.id == body["action"] && $0.kind == "act" }) {
             open(chat)
+            return
           }
         }
+        // Command responses on older servers omit workers and earlier versions.
+        if let latest = try? await client.agentResults(id) { bundle = latest }
       } catch { problem = PlainReason.of(error) }
     }
   }
@@ -245,42 +283,26 @@ private struct AgentPage: View {
   }
 
   @ViewBuilder private func content(_ b: AgentResults) -> some View {
-    if section == 2 {
-      List {
-        Text(b.agent.goal)
-        Text("Every \(b.agent.schedule.everyMinutes) minutes")
-        if let hours = b.agent.schedule.activeHours {
-          LabeledContent("Active hours", value: hours.from + " – " + hours.to)
-        }
-        if let days = b.agent.schedule.days { Text(days.map { $0.capitalized }.joined(separator: ", ")) }
-        LabeledContent("Time zone", value: b.agent.schedule.timeZone ?? "Your current zone")
-        if let date = b.agent.ends?.date { LabeledContent("End date", value: date) }
-        if let condition = b.agent.ends?.condition { LabeledContent("Stop when", value: condition) }
-        if let sources = b.agent.sources, !sources.isEmpty {
-          LabeledContent("Sources", value: sources.map { $0.label }.joined(separator: ", "))
-        }
-        let budget = b.agent.budget
-        if let perDay = budget.perDay { LabeledContent("Daily limit", value: perDay.formatted(.currency(code: budget.currency))) }
-        LabeledContent("Today", value: budget.spentToday.formatted(.currency(code: budget.currency)))
-        LabeledContent("Spent", value: budget.spentTotal.formatted(.currency(code: budget.currency)))
-        if let total = budget.total { LabeledContent("Budget", value: total.formatted(.currency(code: budget.currency))) }
-      }
-    } else if section == 1 { stream(b) }
+    if section == 1 { stream(b) }
     else {
-      List {
-        if b.items?.contains(where: { $0.unread == true }) == true {
-          Button("Mark all as read") { perform(.read) }.disabled(busy)
-        }
-        if b.items?.isEmpty ?? true { Text("No results yet").foregroundStyle(.secondary) }
-        ForEach(b.items ?? []) { item in
-          VStack(alignment: .leading, spacing: 9) {
-            MediaGallery(items: item.gallery(b.agent))
-            Button { detail = item.id } label: {
-              AgentCard(agent: b.agent, item: item)
-            }.buttonStyle(.plain)
-            actions(item, b.agent)
-          }.padding(.vertical, 8)
-        }
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 14) {
+          if section == 2 {
+            AgentInfo(bundle: b, readOnly: readOnly) { selectedVersion = $0 }
+          } else {
+            if !readOnly, b.items?.contains(where: { $0.unread == true }) == true {
+              Button("Mark all as read") { perform(.read) }.disabled(busy)
+            }
+            if b.items?.isEmpty ?? true {
+              ContentUnavailableView("No results yet", systemImage: "tray")
+            }
+            ForEach(b.items ?? []) { item in
+              AgentResultPanel(agent: b.agent, item: item, show: { detail = item.id }) {
+                actions(item, b.agent)
+              }
+            }
+          }
+        }.padding(14)
       }
     }
   }
@@ -296,32 +318,37 @@ private struct AgentPage: View {
     }
   }
 
-  private func actions(_ item: AgentResults.Item, _ agent: PersonalAgent) -> some View {
-    AgentActionBar(agent: agent, item: item, show: { detail = item.id }, compare: {
-      detail = nil
-      comparing = true
-    }) { body in
-      perform(.action, body)
-    }.disabled(busy)
+  @ViewBuilder private func actions(_ item: AgentResults.Item, _ agent: PersonalAgent) -> some View {
+    if !readOnly {
+      AgentActionBar(agent: agent, item: item, show: { detail = item.id }, compare: {
+        detail = nil
+        comparing = true
+      }) { body in
+        perform(.action, body)
+      }.disabled(busy)
+    }
   }
 
   private func stream(_ b: AgentResults) -> some View {
-    List {
-      if b.runs?.isEmpty ?? true { Text("No runs yet").foregroundStyle(.secondary) }
-      ForEach(b.runs ?? []) { run in
-        Section(run.summary.isEmpty ? run.status : run.summary) {
-          ForEach(Array((run.steps ?? []).enumerated()), id: \.offset) { _, step in
-            VStack(alignment: .leading, spacing: 5) {
-              Text(When.time(Date(timeIntervalSince1970: step.ts))).font(.caption).foregroundStyle(.secondary)
-              Text(step.text)
-              if let item = step.itemId { Button("View result") { detail = item } }
-              if let url = step.link.flatMap(AgentResults.webLink) { Link("Source", destination: url) }
-              if let url = step.screenshot.flatMap(AgentResults.webLink) { Link("Screenshot", destination: url) }
-              if let rule = step.ruleId { Button("Undo rule") { perform(.undo, ["rule": rule]) }.disabled(busy) }
-            }.buttonStyle(.borderless)
-          }
-        }
-      }
+    ScrollView {
+      AgentActivity(bundle: b, showResult: { detail = $0 },
+                    undo: readOnly || busy ? nil : { perform(.undo, ["rule": $0]) })
+        .padding(14)
+    }
+  }
+}
+
+struct AgentResultPanel<Actions: View>: View {
+  let agent: PersonalAgent
+  let item: AgentResults.Item
+  let show: () -> Void
+  @ViewBuilder let actions: () -> Actions
+
+  var body: some View {
+    AgentPanel {
+      MediaGallery(items: item.gallery(agent))
+      Button(action: show) { AgentCard(agent: agent, item: item) }.buttonStyle(.plain)
+      actions()
     }
   }
 }
@@ -349,7 +376,7 @@ struct AgentCard: View {
       let keys = layout?.metaFields ?? layout?.columns ?? []
       ForEach(keys, id: \.self) { key in
         if let value = item.fields[key] {
-          LabeledContent(agent.fields.first(where: { $0.key == key })?.label ?? key, value: value.display)
+          AgentFact(agent.fields.first(where: { $0.key == key })?.label ?? key, value: value.display)
             .font(.caption)
         }
       }
@@ -379,7 +406,10 @@ struct AgentCard: View {
           }
         }
       }
-      Text(item.status.capitalized).foregroundStyle(.secondary).font(.caption)
+      Text(item.status.capitalized).font(.caption.weight(.medium))
+        .foregroundStyle(item.unread == true ? Color.accentColor : Color.secondary)
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background((item.unread == true ? Color.accentColor : Color.secondary).opacity(0.10), in: Capsule())
     }.contentShape(Rectangle())
   }
 }
@@ -395,7 +425,7 @@ struct AgentActionBar: View {
   @State private var text = ""
 
   var body: some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 135))], alignment: .leading) {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 124))], alignment: .leading) {
       ForEach((agent.actions ?? []) + item.actions) { action in
         if agent.permissions.contains(action.kind) {
           if action.kind == "look" {
