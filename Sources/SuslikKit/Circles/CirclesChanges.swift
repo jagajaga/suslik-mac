@@ -559,7 +559,9 @@ extension CirclesModel {
 
   private func post(_ n: NewRecovery, _ left: inout [String]) async -> SignedOutcome {
     do {
-      let c = try keyChange("recovery.rotate", obj: "recovery", body: n.body, signer: n.oldKey.keyID, held: n.held, new: n.auditSeed)
+      // an audit key that came since the code was made (another device's removal) is given to the new recovery key too
+      let held = n.held + device.auditSeeds().filter { !n.held.contains($0) }
+      let c = try keyChange("recovery.rotate", obj: "recovery", body: n.body, signer: n.oldKey.keyID, held: held, new: n.auditSeed)
       left = c.left
       let (s, _) = try await sign(op: "recovery.rotate", leaves: c.leaves, reason: "", signer: n.oldKey)
       let wire = (s.wire.object ?? [:]).merging(c.extra) { a, _ in a }.merging(["blob": .text(n.blob)]) { a, _ in a }
