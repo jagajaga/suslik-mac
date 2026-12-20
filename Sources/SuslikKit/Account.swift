@@ -22,6 +22,12 @@ public protocol AccountBackend: Sendable {
   func mintPairCode() async throws -> PairCode
   func serverSettings() async throws -> ServerSettings
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings
+  /// GET /api/v1/settings/time-zone: the owner's current time zone and where it came from; nil from a server older
+  /// than the call (404).
+  func timeZone() async throws -> TimeZoneSetting?
+  /// PUT /api/v1/settings/time-zone: his own zone ([zone], an IANA id), or automatic again (nil). 400 for a zone the
+  /// server does not know.
+  func setTimeZone(_ zone: String?) async throws -> TimeZoneSetting
   func ttsInfo() async throws -> TTSInfo
   /// The voice's short sample (Russian and English), as audio (MP3 by default).
   func ttsPreview(voice: String) async throws -> Data
@@ -300,6 +306,8 @@ public extension AccountBackend {
   func mintPairCode() async throws -> PairCode { throw none() }
   func serverSettings() async throws -> ServerSettings { throw none() }
   func setTelegramMirror(_ on: Bool) async throws -> ServerSettings { throw none() }
+  func timeZone() async throws -> TimeZoneSetting? { nil }
+  func setTimeZone(_ zone: String?) async throws -> TimeZoneSetting { throw none() }
   func ttsInfo() async throws -> TTSInfo { throw none() }
   func ttsPreview(voice: String) async throws -> Data { throw none() }
   func speech(chatId: Int64, messageId: Int64, voice: String?) async throws -> Data {

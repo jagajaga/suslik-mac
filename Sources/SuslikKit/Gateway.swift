@@ -272,6 +272,9 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
     session = URLSession(configuration: cfg)
   }
 
+  /// The server's API, as the start of a request's address.
+  var apiPrefix: String { base.absoluteString + "/api/v1/" }
+
   func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: Any? = nil) throws -> URLRequest {
     var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
     if !query.isEmpty { comps.queryItems = query }
@@ -300,6 +303,8 @@ public final class GatewayClient: Backend, IdentityBackend, @unchecked Sendable 
       ?? (limit != nil ? min(total, max(timeouts.mutation, timeouts.connect)) : read ? timeouts.connect : timeouts.mutation)
     // A change sent again after no answer carries the same key: the gateway does it once (ActionQueue).
     if !read, let k = Idempotency.key { r.setValue(k, forHTTPHeaderField: "Idempotency-Key") }
+    // Where the device is now (read for each request: a new zone after a flight counts at once).
+    TimeZoneReport.mark(&r, api: apiPrefix)
     let key: String?
     if method == "GET", let cache, let k = keepKey(r) {
       // A route not to keep: a copy an older build kept of it goes.

@@ -198,3 +198,5 @@ GET /api/v1/agents                                   # PersonalAgents.swift
 GET /api/v1/agents/:id                               # PersonalAgents.swift
 GET /api/v1/agents/:id/stream                        # PersonalAgents.swift
 POST /api/v1/agents/:id/:op                          # PersonalAgents.swift
+GET /api/v1/settings/time-zone                       # SettingsScreen.swift -> TimeZoneRow (TimeZoneSettings.swift) (Sources/SuslikKit/GatewayAccount.swift)
+PUT /api/v1/settings/time-zone                       # SettingsScreen.swift -> TimeZoneRow -> TimeZoneChooser (TimeZoneSettings.swift) (Sources/SuslikKit/GatewayAccount.swift)
