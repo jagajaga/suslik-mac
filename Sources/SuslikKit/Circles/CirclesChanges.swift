@@ -305,7 +305,7 @@ extension CirclesModel {
     await loadSettings()
   }
 
-  /// "Stop all release": a narrowing, posted on the direct path too.
+  /// "Pause all answers" (stopAll): a narrowing, posted on the direct path too.
   public func stopAll() async {
     await signedWrite(op: "stop.all", leaves: [leaf("release", "stop.all", "stop", ["on": true])], path: "api/v1/circles/changes", kind: .narrow,
                       target: "stop", reason: word("save"), narrowing: true)
@@ -322,10 +322,10 @@ extension CirclesModel {
     return standing + narrowings.stops.filter { !recorded.contains($0) && !lifted.contains($0) }
   }
 
-  /// Whether a Stop all holds: no answer goes out, his own or an automatic one, until "Release again".
+  /// Whether a Stop all holds: no answer goes out, his own or an automatic one, until "Resume answers".
   public var stopped: Bool { !stopsToLift.isEmpty }
 
-  /// "Release again": every stop that holds is lifted in one envelope, under one confirmation, over the log as it is now.
+  /// "Resume answers" (liftStop): every stop that holds is lifted in one envelope, under one confirmation, over the log as it is now.
   /// Sent at once or not at all: a lift that waited in the outbox would open what he thinks is stopped.
   public func liftStops() async {
     await loadLogs()

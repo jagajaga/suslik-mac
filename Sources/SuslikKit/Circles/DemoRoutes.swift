@@ -41,6 +41,8 @@ enum DemoRoutes {
     case ("POST", "askers", 5) where p[4] == "confirm": return Route(ops: ["asker.confirm"], subject: ("asker", p[3]), once: ["asker.confirm"])
     case ("DELETE", "askers", 4): return Route(ops: ["asker.revoke"], subject: ("asker", p[3]), once: ["asker.revoke"])
     case ("POST", "circles", 6) where p[3] == "people" && p[5] == "preview": return Route(text: "preview", extra: ["ask"])
+    // a first-time asker put in a circle (suslik's first_askers)
+    case ("POST", "circles", 6) where p[3] == "people" && p[5] == "place": return Route(ops: ["circle.members"])
     case ("POST", "asks", 4) where p[3] == "decisions": return Route(ops: besideDecision, decision: true)
     case ("POST", "asks", 5) where p[4] == "check": return Route(text: "draft.check", extra: ["text", "lang"])
     case ("POST", "asks", 5) where p[4] == "undo": return Route(ops: ["asks.undo"], subject: ("ask", p[3]), once: ["asks.undo"])

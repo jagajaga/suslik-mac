@@ -34,7 +34,7 @@ struct GenesisSheet: View {
       case .code:
         if let note = flow.codeNote {
           Label { Text(note).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "clock.arrow.circlepath") }
-            .foregroundStyle(MemoryRow.amber).contrastProbe("genesis code note")
+            .foregroundStyle(SecretsBadge.amberText).contrastProbe("genesis code note")
         }
         // "The code expired. Run the login again." is said above already
         if !flow.codeEnded { ContourIntro(text: flow.answer?["text"]?.string ?? model.state?["text"]?.string ?? "") }

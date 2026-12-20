@@ -80,6 +80,9 @@ public struct AskCard: Identifiable, Sendable {
   /// Worked out here (§8.4); `readyWhyNot` is the ready code of the first rule that failed.
   public let ready: Bool
   public let readyCode: String
+  /// What Suslik wrote for this question (PROTOCOL.md §10 `suggestion`, suslik#245), verified as the drafter signed it
+  /// for this very ask and asker; nil when the card carries none.
+  public let suggestion: Suggestion?
   /// The server's extras, never trusted for anything that leaves: the previous ask, the decision's progress, learned.
   public var previous: Value? { item["previous"].flatMap { $0.isNull ? Value?.none : $0 } }
   public var decided: Value? { item["decided"].flatMap { $0.isNull ? Value?.none : $0 } }
@@ -147,7 +150,7 @@ public struct AskCard: Identifiable, Sendable {
   public func saysTheSame(as o: AskCard) -> Bool {
     body == o.body && preview == o.preview && parts == o.parts && askSHA256 == o.askSHA256
       && asker == o.asker && person == o.person && channel == o.channel && state == o.state && check == o.check
-      && flag == o.flag && saidRisks == o.saidRisks
+      && flag == o.flag && saidRisks == o.saidRisks && suggestion == o.suggestion
   }
 
   /// The server's [kind] proposal on this card; nil when it sent none, or one whose parts are not exactly the card's own
@@ -294,6 +297,7 @@ public struct AskCard: Identifiable, Sendable {
       check = failure.map(Check.failed) ?? .ok
     }
     translations = parse?["translations"]?.array?.compactMap { $0["text"]?.string } ?? []
+    suggestion = Suggestion.read(o["suggestion"], components: comps.filter { $0.key == "desk-llm-proxy" }, askSHA256: askSHA256, asker: asker)
     noAI = ownerOnly && parse == nil
     flagUntil = flagEnd
     let flagOver = flagEnd.map { $0 <= ctx.now } ?? false

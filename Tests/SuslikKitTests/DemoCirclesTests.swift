@@ -287,6 +287,8 @@ private func vector(_ name: String) throws -> Value {
     let cals = s["calendars"]?.array ?? []
     #expect(cals.compactMap { $0["line"]?.string } == [DemoCircles.word("mine"), DemoCircles.word("isThisYourCalendar")])
     #expect(s["asker_host"]?["line"]?.string == DemoCircles.word("line.askerHost", ["host": DemoCircles.host]))
-    #expect(s["trips"]?.array?.isEmpty == true && !DemoCircles.word("empty.trips").isEmpty)
+    // the demo's one trip is one Suslik found (design 07b), not one he signed: the trips he signed are still none
+    #expect(s["trips"]?.array?.compactMap { $0["id"]?.string } == ["tf_5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"] && m.ledger.trips.isEmpty)
+    #expect(!DemoCircles.word("empty.trips").isEmpty)
   }
 }

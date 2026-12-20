@@ -187,6 +187,13 @@ public struct CirclesLedger: Sendable {
     newest("release", "auto_switch.set", where: { $0.obj == "auto:\(circle):\(intent)" })?.body["on"]?.bool ?? false
   }
 
+  /// Whether any circle answers any intent by itself: the newest switch of some circle and intent is on.
+  public var autoOnAnywhere: Bool {
+    var on: [String: Bool] = [:]
+    for r in records("release", op: "auto_switch.set") { on[r.obj] = r.body["on"]?.bool ?? false }
+    return on.values.contains(true)
+  }
+
   /// The contours as last signed in `contours.set` (a contour not in it counts as unsorted).
   public var signedContours: [String: Value] {
     guard let r = newest("release", "contours.set", where: { _ in true }) else { return [:] }

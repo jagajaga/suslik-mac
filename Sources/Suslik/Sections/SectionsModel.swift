@@ -10,7 +10,7 @@ enum SectionPlace: String, CaseIterable, Hashable {
   var title: String {
     switch self {
     case .inbox: String(localized: "Inbox")
-    case .asks: String(localized: "Asks")
+    case .asks: String(localized: "Questions")
     case .meetings: String(localized: "Meetings")
     case .people: String(localized: "People")
     case .graphs: String(localized: "Graphs")

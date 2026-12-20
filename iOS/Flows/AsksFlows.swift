@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import XCTest
 
-/// Asks on the iPhone, tapped as he taps them, on the demo server: Send, Undo, and Send again on the
+/// Asks on the iPhone, tapped as he taps them, on the demo server: Send, Take back, and Send again on the
 /// card that came back. A picture of every step goes to `FLOWS_SHOTS` (`scripts/ios-flows.sh`).
 /// feature: asks.decide, asks.undo
 final class AsksFlows: XCTestCase {
@@ -50,8 +50,8 @@ final class AsksFlows: XCTestCase {
     first.tap()
     waits("the card says when its answer goes") { willSend.count == 1 && send.count == before - 1 }
     shot("2-sent")
-    // Undo stands under that line, a button of the card itself
-    let undo = reach(app.buttons.matching(NSPredicate(format: "label == 'Undo' OR label ENDSWITH ', Undo'")).firstMatch, "Undo")
+    // Take back stands under that line, a button of the card itself
+    let undo = reach(app.buttons.matching(NSPredicate(format: "label == 'Take back' OR label ENDSWITH ', Take back'")).firstMatch, "Take back")
     XCTAssertGreaterThan(undo.frame.minY, willSend.firstMatch.frame.minY, "on the card that waits")
     undo.tap()
     waits("the card came back") { willSend.count == 0 && send.count == before }
@@ -81,7 +81,7 @@ final class AsksFlows: XCTestCase {
     shot("7-own-keyboard")
     XCTAssertGreaterThan(review.frame.minY, field.frame.minY, "the button is under the field")
     XCTAssertLessThanOrEqual(review.frame.maxY, keys.frame.minY + 1, "the button is above the keys")
-    let bar = app.navigationBars["Написать самому"]
+    let bar = app.navigationBars["Изменить"]
     XCTAssertTrue(field.frame.minY >= bar.frame.maxY - 1 && field.frame.maxY <= review.frame.minY + 1, "the whole field is in view: \(field.frame) between \(bar.frame) and \(review.frame)")
     XCTAssertTrue(review.isHittable)
   }

@@ -34,13 +34,25 @@ public final class OwnAnswer {
   private let keeps: Bool
   @ObservationIgnored var every: Duration = .seconds(1)
 
-  /// [keeps]: his text stays on this device until the answer has gone out (not for the pictures' typed ones).
-  public init(_ model: CirclesModel, card: AskCard, sentence: Bool, keeps: Bool = true) {
+  /// [keeps]: his text stays on this device until the answer has gone out (not for the pictures' typed ones). [held]:
+  /// the card's Send was held by draft-check, on exactly this text with this verdict: the held screen opens at once,
+  /// saying why, and its Cancel goes to the editor with that text in it.
+  public init(_ model: CirclesModel, card: AskCard, sentence: Bool, keeps: Bool = true, held: (text: String, verdict: CirclesModel.Verdict)? = nil) {
     self.model = model
     self.sentence = sentence
     self.keeps = keeps
     (opened, seen) = (card, model.current(card))
-    text = keeps ? model.ownText(card.ask, sentence: sentence) ?? model.ownText(card.ask, sentence: !sentence) ?? "" : ""
+    if let held, held.verdict.held, !sentence {
+      text = held.text
+      checked = held.text
+      verdict = held.verdict
+      confirmingHeld = true
+      return
+    }
+    // his kept text, else the answer the card shows (what Suslik wrote, else the template's): never an empty field to
+    // write from scratch while there is one; a sentence starts empty
+    let kept = keeps ? model.ownText(card.ask, sentence: sentence) ?? model.ownText(card.ask, sentence: !sentence) : nil
+    text = kept ?? (sentence ? "" : model.current(card).editStart)
   }
 
   /// The ask's card as it is now.
@@ -107,7 +119,8 @@ public final class OwnAnswer {
     // under the drafted answer the two together may be too long, which the check of the sentence alone never sees
     if asSentence, card.tooLong(with: form) { notSent = model.word("body.long"); return }
     let body: String
-    switch await model.checkOwnerBody(card, text: form, lang: card.lang) {
+    // in the language of what Suslik wrote, which the field starts with, else the asker's
+    switch await model.checkOwnerBody(card, text: form, lang: asSentence ? card.lang : card.editLang) {
     case .checking(let t): body = t
     case .proposed(let t):
       text = t

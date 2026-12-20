@@ -45,7 +45,7 @@ import Testing
         #expect(body.contains(".sheetWidth(") || body.contains(".halfSheet("), "\(name).\(view) is a sheet of its own height and background")
       }
     }
-    for must in ["ProposalSheet", "EditAnswerSheet", "SendReadySheet", "RecoverSheet", "RotateRecoverySheet", "AddDeviceSheet", "AnswerNeedSheet", "InviteNewSheet"] {
+    for must in ["ProposalSheet", "EditAnswerSheet", "RecoverSheet", "RotateRecoverySheet", "AddDeviceSheet", "AnswerNeedSheet", "InviteNewSheet"] {
       #expect(sheets.contains(must), "\(must) is one of them")
     }
     let height = try String(contentsOf: Self.root.appendingPathComponent("Sources/SuslikUI/Platform.swift"), encoding: .utf8)
@@ -65,7 +65,7 @@ import Testing
     #expect(genesis.contains("case .recovery, .typeBack, .typeWritten: model.word(\"recoveryCode\")"))
   }
 
-  /// The cloud beside a line means the server can't be reached, and only that: "This ask changed. Decide again." had it.
+  /// The cloud beside a line means the server can't be reached, and only that: "This question changed. Decide again." had it.
   @Test func onlyAnOfflineLineHasTheCloud() throws {
     for name in ["AsksViews", "CirclesViews"] {
       let text = try String(contentsOf: Self.root.appendingPathComponent("Sources/SuslikUI/\(name).swift"), encoding: .utf8)

@@ -54,6 +54,9 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   private let swallows = Mutex(false)
   /// A gateway that changes the asks answer on its way to the app.
   func tamper(_ f: (@Sendable (Data) -> Data)?) { state.withLock { $0.tamper = f } }
+  /// A gateway that changes the answer to a GET of [path] on its way to the app (nil: as it came).
+  func change(_ path: String, _ f: (@Sendable (Value) -> Value)?) { changes.withLock { $0[path] = f } }
+  private let changes = Mutex<[String: @Sendable (Value) -> Value]>([:])
   /// The gateway is up and its front desk isn't running: every call of circles is refused, as circles-proxy.js words it.
   func deskDown(_ on: Bool = true) { desk.withLock { $0 = on } }
   private let desk = Mutex(false)
@@ -103,7 +106,8 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
     let d = try await demo.sectionsData(method, path, query: query, body: body)
     if method != "GET", lost.withLock({ n in defer { n = max(0, n - 1) }; return n > 0 }) { throw GatewayError(status: 0, message: "lost", urlCode: .networkConnectionLost) }
     if method != "GET", let f = replies.withLock({ $0 }), let v = try? Value.parse(json: d) { return f(path, v).jsonData }
-    let out = path == "api/v1/asks" ? tamper?(d) ?? d : d
+    var out = path == "api/v1/asks" ? tamper?(d) ?? d : d
+    if method == "GET", let f = changes.withLock({ $0[path] }), let v = try? Value.parse(json: out) { out = f(v).jsonData }
     while path == "api/v1/asks", listHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
     return out
   }
@@ -1233,7 +1237,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(try sentAsker() == first, "the second invite reuses the link asker")
   }
 
-  /// The circles screens have one action menu (MoreMenu): a screen that builds its own "⋯" fails here.
+  /// The circles screens have one action menu (MoreMenu): a screen that builds its own "⋯" fails here. A question card
+  /// has none (design 07, Android's #65): its actions are its buttons, the ones it needs, in a row that wraps.
   @Test func theCirclesScreensHaveOneActionMenu() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     for file in ["Sources/SuslikUI/AsksViews.swift", "Sources/SuslikUI/CirclesViews.swift", "iOS/App/CirclesScreens.swift"] {
@@ -1242,7 +1247,8 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
       #expect(!src.contains(".menuIndicator(.hidden)"), "\(file) builds its own action menu: use MoreMenu")
     }
     let asks = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
-    #expect(asks.contains("MoreMenu(model.word(\"more\"), fillsRow: true) {"), "the card's actions in it, as tall as its row")
+    #expect(!asks.contains("MoreMenu(") && !asks.contains("Menu {"), "a question card's actions hidden in a menu")
+    #expect(asks.contains("FlowRow {") && asks.contains("layoutProbe(\"\\(card.ask) send\")"), "the card's actions are its buttons")
   }
 
   /// desk-core refuses an invite that would give a person a second link asker (422 person_has_asker): its own words

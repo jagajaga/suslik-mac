@@ -253,7 +253,7 @@ import Testing
     await m.stopAll()
     #expect(await CirclesSigningTests.until { Self.stop(m)?.confirmed == true && m.queue.isEmpty })
     let on = try #require(Self.stop(m))
-    #expect(m.narrowLines.count == 1 && on.title == "All answers are stopped" && on.detail == m.word("narrow.server") && m.stopped)
+    #expect(m.narrowLines.count == 1 && on.title == "All answers are paused" && on.detail == m.word("narrow.server") && m.stopped)
     m.dismiss(on)
     #expect(m.narrowLines.isEmpty && m.stopped, "the card that lifts them stays")
   }
