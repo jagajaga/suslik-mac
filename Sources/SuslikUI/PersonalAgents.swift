@@ -173,6 +173,7 @@ private struct AgentPage: View {
         NavigationStack {
           List {
             MediaGallery(items: item.gallery(bundle.agent))
+            AgentResultState(item: item)
             fields(item, bundle.agent)
             ForEach(item.history.indices, id: \.self) { i in Text(item.history[i].text ?? "").font(.caption) }
             actions(item, bundle.agent)
@@ -194,8 +195,8 @@ private struct AgentPage: View {
               ForEach(b.agent.fields, id: \.key) { field in
                 GridRow {
                   Text(field.label).font(.headline)
-                  ForEach(b.items ?? []) { item in
-                    Text(item.fields[field.key]?.display ?? "—").frame(maxWidth: 180, alignment: .leading)
+                  ForEach(b.activeItems) { item in
+                    Text(item.display(field.key, in: b.agent) ?? "—").frame(maxWidth: 180, alignment: .leading)
                   }
                 }
               }
@@ -296,10 +297,8 @@ private struct AgentPage: View {
             if b.items?.isEmpty ?? true {
               ContentUnavailableView("No results yet", systemImage: "tray")
             }
-            ForEach(b.items ?? []) { item in
-              AgentResultPanel(agent: b.agent, item: item, show: { detail = item.id }) {
-                actions(item, b.agent)
-              }
+            AgentResultList(bundle: b, show: { detail = $0 }) { item in
+              actions(item, b.agent)
             }
           }
         }.padding(14)
@@ -311,15 +310,15 @@ private struct AgentPage: View {
     ForEach(agent.fields, id: \.key) { field in
       if let value = item.fields[field.key], value.images.isEmpty {
         LabeledContent(field.label) {
-          if let link = value.link { Link(value.display, destination: link) }
-          else { Text(value.display).textSelection(.enabled) }
+          if let link = value.link { Link(value.formatted(for: field), destination: link) }
+          else { Text(value.formatted(for: field)).textSelection(.enabled) }
         }
       }
     }
   }
 
   @ViewBuilder private func actions(_ item: AgentResults.Item, _ agent: PersonalAgent) -> some View {
-    if !readOnly {
+    if !readOnly && !item.rejected {
       AgentActionBar(agent: agent, item: item, show: { detail = item.id }, compare: {
         detail = nil
         comparing = true
@@ -338,6 +337,61 @@ private struct AgentPage: View {
   }
 }
 
+struct AgentResultList<Actions: View>: View {
+  let bundle: AgentResults
+  let show: (String) -> Void
+  @ViewBuilder let actions: (AgentResults.Item) -> Actions
+  @State private var showRejected = false
+
+  var body: some View {
+    ForEach(bundle.activeItems) { item in
+      AgentResultPanel(agent: bundle.agent, item: item, show: { show(item.id) }) { actions(item) }
+    }
+    let rejected = bundle.rejectedItems
+    if !rejected.isEmpty {
+      Button { showRejected.toggle() } label: {
+        HStack {
+          Text("Rejected (\(rejected.count))")
+          Spacer()
+          Image(systemName: showRejected ? "chevron.up" : "chevron.down")
+        }.padding(.vertical, 10).contentShape(Rectangle())
+      }.buttonStyle(.plain).foregroundStyle(.secondary)
+      if showRejected {
+        ForEach(rejected) { item in
+          AgentResultPanel(agent: bundle.agent, item: item, show: { show(item.id) }) { EmptyView() }
+        }
+      }
+    }
+  }
+}
+
+struct AgentResultState: View {
+  let item: AgentResults.Item
+
+  var body: some View {
+    HStack(spacing: 8) {
+      if item.rejected {
+        Label("Rejected", systemImage: "xmark.circle")
+      } else {
+        if let matched = item.match {
+          Label(matched ? "Match" : "Unverified", systemImage: matched ? "checkmark.circle.fill" : "questionmark.circle")
+            .foregroundStyle(matched ? Color.green : Color.primary)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background((matched ? Color.green : Color.orange).opacity(0.13), in: Capsule())
+        }
+        if item.status != "new" { Text(item.status.capitalized) }
+        Spacer(minLength: 0)
+        if item.unread == true {
+          HStack(spacing: 5) {
+            Circle().fill(.tint).frame(width: 6, height: 6)
+            Text("Unread")
+          }.foregroundStyle(.tint)
+        }
+      }
+    }.foregroundStyle(.secondary).font(.caption.weight(.medium))
+  }
+}
+
 struct AgentResultPanel<Actions: View>: View {
   let agent: PersonalAgent
   let item: AgentResults.Item
@@ -346,6 +400,7 @@ struct AgentResultPanel<Actions: View>: View {
 
   var body: some View {
     AgentPanel {
+      AgentResultState(item: item)
       MediaGallery(items: item.gallery(agent))
       Button(action: show) { AgentCard(agent: agent, item: item) }.buttonStyle(.plain)
       actions()
@@ -362,28 +417,28 @@ struct AgentCard: View {
     let title = layout?.titleField ?? agent.fields.first?.key ?? ""
     VStack(alignment: .leading, spacing: 6) {
       HStack {
-        Text(item.fields[title]?.display ?? item.status).font(.headline)
+        Text(item.display(title, in: agent) ?? item.status).font(.headline)
         Spacer()
         Image(systemName: "chevron.right").foregroundStyle(.secondary)
       }
-      if let key = layout?.subtitleField, let subtitle = item.fields[key] { Text(subtitle.display) }
-      if let key = layout?.primaryField, let price = item.fields[key] {
-        Text(price.display).font(.title3.bold())
+      if let key = layout?.subtitleField, let subtitle = item.display(key, in: agent) { Text(subtitle) }
+      if let key = layout?.primaryField, let price = item.display(key, in: agent) {
+        Text(price).font(.title3.bold())
       }
       if layout?.type == "checklist" {
         Image(systemName: item.status == layout?.doneStatus ? "checkmark.circle.fill" : "circle")
       }
       let keys = layout?.metaFields ?? layout?.columns ?? []
       ForEach(keys, id: \.self) { key in
-        if let value = item.fields[key] {
-          AgentFact(agent.fields.first(where: { $0.key == key })?.label ?? key, value: value.display)
+        if let value = item.display(key, in: agent) {
+          AgentFact(agent.fields.first(where: { $0.key == key })?.label ?? key, value: value)
             .font(.caption)
         }
       }
       if layout?.type == "tracker" {
         ForEach(layout?.series ?? [], id: \.field) { series in
           if let points = item.points?[series.field], !points.isEmpty {
-            Text(item.fields[series.field]?.display ?? series.field).font(.subheadline.bold())
+            Text(item.display(series.field, in: agent) ?? series.field).font(.subheadline.bold())
             Chart {
               ForEach(points.indices, id: \.self) { i in
                 LineMark(x: .value("Time", Date(timeIntervalSince1970: points[i].ts)),
@@ -406,10 +461,6 @@ struct AgentCard: View {
           }
         }
       }
-      Text(item.status.capitalized).font(.caption.weight(.medium))
-        .foregroundStyle(item.unread == true ? Color.accentColor : Color.secondary)
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .background((item.unread == true ? Color.accentColor : Color.secondary).opacity(0.10), in: Capsule())
     }.contentShape(Rectangle())
   }
 }

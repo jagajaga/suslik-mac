@@ -24,10 +24,8 @@ import Testing
     for width in [320, 570] {
       for scheme in [ColorScheme.light, .dark] {
         let view = VStack(alignment: .leading, spacing: 12) {
-          ForEach(bundle.items ?? []) { item in
-            AgentResultPanel(agent: bundle.agent, item: item, show: {}) {
-              AgentActionBar(agent: bundle.agent, item: item, show: {}, compare: {}, perform: { _ in })
-            }
+          AgentResultList(bundle: bundle, show: { _ in }) { item in
+            AgentActionBar(agent: bundle.agent, item: item, show: {}, compare: {}, perform: { _ in })
           }
         }.padding().frame(width: CGFloat(width)).background(.background).environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: view)
@@ -38,6 +36,49 @@ import Testing
         if let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] {
           let png = try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
           try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(width)-\(scheme).png"))
+        }
+      }
+    }
+  }
+
+  @Test func unverifiedAndRejected() throws {
+    let source = Self.root.appendingPathComponent("Tests/SuslikKitTests/Fixtures/agents/v1/fixtures/cards-listings.json")
+    var raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any])
+    var items = try #require(raw["items"] as? [[String: Any]])
+    var fields = try #require(items[1]["fields"] as? [String: Any])
+    fields["area"] = ["type": "number", "value": 68]
+    fields["rooms"] = ["type": "text", "value": "Three rooms, two bedrooms"]
+    items[1]["fields"] = fields
+    items[1]["match"] = false
+    items[0]["status"] = "rejected"
+    raw["items"] = items
+    let bundle = try JSONDecoder().decode(AgentResults.self, from: JSONSerialization.data(withJSONObject: raw))
+    #expect(bundle.activeItems.count == 1)
+    #expect(bundle.rejectedItems.count == 1)
+    let lead = try #require(bundle.activeItems.first)
+    #expect(lead.match == false)
+    #expect(lead.unread == true)
+    #expect(lead.display("area", in: bundle.agent) == "68 m²")
+    #expect(bundle.rejectedItems.first?.display("area", in: bundle.agent) == "54 m²")
+    var sample = bundle
+    if let file = ProcessInfo.processInfo.environment["SUSLIK_RESULT_FIXTURE"] {
+      sample = try JSONDecoder().decode(AgentResults.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+    }
+    if let folder = ProcessInfo.processInfo.environment["SUSLIK_MEDIA_FIXTURES"] {
+      for (i, media) in (sample.activeItems.first?.gallery(sample.agent) ?? []).prefix(3).enumerated() {
+        let path = URL(fileURLWithPath: folder).appendingPathComponent("\(i).jpg")
+        let source = try #require(CGImageSourceCreateWithURL(path as CFURL, nil))
+        GalleryThumbnails.store(try #require(CGImageSourceCreateImageAtIndex(source, 0, nil)), for: media)
+      }
+    }
+    for width in [320, 570] {
+      for scheme in [ColorScheme.light, .dark] {
+        try snapshot("leads", width, scheme) {
+          VStack(spacing: 14) {
+            AgentResultList(bundle: sample, show: { _ in }) { item in
+              AgentActionBar(agent: sample.agent, item: item, show: {}, compare: {}, perform: { _ in })
+            }
+          }
         }
       }
     }

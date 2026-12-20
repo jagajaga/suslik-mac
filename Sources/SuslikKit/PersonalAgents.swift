@@ -16,7 +16,10 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
     public let spentTotal, spentToday: Double
     public let total, perDay: Double?
   }
-  public struct Field: Decodable, Sendable { public let key, label: String }
+  public struct Field: Decodable, Sendable {
+    public let key, label: String
+    public let unit: String?
+  }
   public struct Layout: Decodable, Sendable, Identifiable {
     public struct Series: Decodable, Sendable { public let field: String }
     public struct Limit: Decodable, Sendable { public let value: Double }
@@ -72,22 +75,32 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
 public struct AgentResults: Decodable, Sendable {
   public struct Value: Decodable, Sendable {
     public let display: String
+    private let needsUnit: Bool
+    public func formatted(for field: PersonalAgent.Field?) -> String {
+      guard needsUnit, let unit = field?.unit, !unit.isEmpty else { return display }
+      return display + " " + unit
+    }
     public let link: URL?
     public let images: [CardMedia]
-    private enum Keys: CodingKey { case type, value, amount, currency, unit, label, url, urls, lat, lon }
+    private enum Keys: CodingKey { case type, value, amount, currency, period, unit, label, url, urls, lat, lon }
     public init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: Keys.self)
       func string(_ k: Keys) -> String? { try? c.decode(String.self, forKey: k) }
       func number(_ k: Keys) -> Double? { try? c.decode(Double.self, forKey: k) }
+      let unit = string(.unit).flatMap { $0.isEmpty ? nil : $0 }
+      needsUnit = string(.type) == "number" && unit == nil
       images = string(.type) == "image"
         ? ((try? c.decode([String].self, forKey: .urls)) ?? []).prefix(20).compactMap { CardMedia(image: $0) }
         : []
       let raw = string(.url)
       link = raw.flatMap(AgentResults.webLink)
       if let amount = number(.amount), let code = string(.currency) {
-        display = amount.formatted(.currency(code: code))
+        let money = amount.formatted(.currency(code: code))
+        if let period = string(.period), ["day", "week", "month", "year"].contains(period) {
+          display = money + " / " + period
+        } else { display = money }
       } else if let value = number(.value) {
-        display = value.formatted() + (string(.unit).map { " " + $0 } ?? "")
+        display = value.formatted() + (unit.map { " " + $0 } ?? "")
       } else if let lat = number(.lat), let lon = number(.lon) {
         display = string(.label) ?? "\(lat), \(lon)"
       } else {
@@ -105,7 +118,11 @@ public struct AgentResults: Decodable, Sendable {
     public struct Change: Decodable, Sendable { public let text: String? }
     public let id, status: String
     public let layout: String?
-    public let unread: Bool?
+    public let unread, match: Bool?
+    public var rejected: Bool { status == "rejected" }
+    public func display(_ key: String, in agent: PersonalAgent) -> String? {
+      fields[key]?.formatted(for: agent.fields.first { $0.key == key })
+    }
     public let fields: [String: Value]
     public let media: CardGallery?
     public func gallery(_ agent: PersonalAgent) -> [CardMedia] {
@@ -168,6 +185,8 @@ public struct AgentResults: Decodable, Sendable {
   }
   public let runs: [Run]?
   public let items: [Item]?
+  public var activeItems: [Item] { (items ?? []).filter { !$0.rejected } }
+  public var rejectedItems: [Item] { (items ?? []).filter(\.rejected) }
 }
 
 extension GatewayClient {
