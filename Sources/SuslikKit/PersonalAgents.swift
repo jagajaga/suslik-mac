@@ -10,13 +10,16 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
   }
   public struct Ends: Decodable, Sendable { public let date, condition: String? }
   public struct Source: Decodable, Sendable { public let label: String }
-  public struct Counts: Decodable, Sendable { public let new: Int? }
+  public struct Counts: Decodable, Sendable { public let new, items, runs: Int? }
   public struct Budget: Decodable, Sendable {
     public let currency: String
     public let spentTotal, spentToday: Double
     public let total, perDay: Double?
   }
-  public struct Field: Decodable, Sendable { public let key, label: String }
+  public struct Field: Decodable, Sendable {
+    public let key, label: String
+    public let unit: String?
+  }
   public struct Layout: Decodable, Sendable, Identifiable {
     public struct Series: Decodable, Sendable { public let field: String }
     public struct Limit: Decodable, Sendable { public let value: Double }
@@ -44,7 +47,20 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
   public let pauseReason: String?
   public let chatId: Int64?
   public var askChatID: Int64? { state == "draft" ? nil : chatId }
-  public let nextRunAt: Double?
+  public let nextRunAt, createdAt: Double?
+  public var onIndex: Bool { state == "running" || state == "paused" }
+  public var frequency: String {
+    let n = schedule.everyMinutes
+    switch n {
+    case 60: return "Hourly"
+    case 1440: return "Daily"
+    case 10080: return "Weekly"
+    default:
+      if n.isMultiple(of: 1440) { return String(localized: "Every \(n / 1440) days") }
+      if n.isMultiple(of: 60) { return String(localized: "Every \(n / 60) hours") }
+      return "Every \(n) min"
+    }
+  }
   public let counts: Counts?
   public let ends: Ends?
   public let sources: [Source]?
@@ -59,22 +75,32 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
 public struct AgentResults: Decodable, Sendable {
   public struct Value: Decodable, Sendable {
     public let display: String
+    private let needsUnit: Bool
+    public func formatted(for field: PersonalAgent.Field?) -> String {
+      guard needsUnit, let unit = field?.unit, !unit.isEmpty else { return display }
+      return display + " " + unit
+    }
     public let link: URL?
     public let images: [CardMedia]
-    private enum Keys: CodingKey { case type, value, amount, currency, unit, label, url, urls, lat, lon }
+    private enum Keys: CodingKey { case type, value, amount, currency, period, unit, label, url, urls, lat, lon }
     public init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: Keys.self)
       func string(_ k: Keys) -> String? { try? c.decode(String.self, forKey: k) }
       func number(_ k: Keys) -> Double? { try? c.decode(Double.self, forKey: k) }
+      let unit = string(.unit).flatMap { $0.isEmpty ? nil : $0 }
+      needsUnit = string(.type) == "number" && unit == nil
       images = string(.type) == "image"
         ? ((try? c.decode([String].self, forKey: .urls)) ?? []).prefix(20).compactMap { CardMedia(image: $0) }
         : []
       let raw = string(.url)
       link = raw.flatMap(AgentResults.webLink)
       if let amount = number(.amount), let code = string(.currency) {
-        display = amount.formatted(.currency(code: code))
+        let money = amount.formatted(.currency(code: code))
+        if let period = string(.period), ["day", "week", "month", "year"].contains(period) {
+          display = money + " / " + period
+        } else { display = money }
       } else if let value = number(.value) {
-        display = value.formatted() + (string(.unit).map { " " + $0 } ?? "")
+        display = value.formatted() + (unit.map { " " + $0 } ?? "")
       } else if let lat = number(.lat), let lon = number(.lon) {
         display = string(.label) ?? "\(lat), \(lon)"
       } else {
@@ -92,7 +118,11 @@ public struct AgentResults: Decodable, Sendable {
     public struct Change: Decodable, Sendable { public let text: String? }
     public let id, status: String
     public let layout: String?
-    public let unread: Bool?
+    public let unread, match: Bool?
+    public var rejected: Bool { status == "rejected" }
+    public func display(_ key: String, in agent: PersonalAgent) -> String? {
+      fields[key]?.formatted(for: agent.fields.first { $0.key == key })
+    }
     public let fields: [String: Value]
     public let media: CardGallery?
     public func gallery(_ agent: PersonalAgent) -> [CardMedia] {
@@ -109,14 +139,54 @@ public struct AgentResults: Decodable, Sendable {
       public let id: Int?
       public let text: String
       public let ts: Double
-      public let ruleId, link, screenshot, itemId: String?
+      public let kind, ruleId, link, screenshot, itemId: String?
     }
     public let id, summary, status: String
+    public let startedAt: Double?
     public let steps: [Step]?
   }
+  public struct Worker: Decodable, Identifiable, Sendable {
+    public struct Step: Decodable, Sendable { public let label: String }
+    public let id, status: String
+    public let title, parentId: String?
+    public let stepCount: Int?
+    public let startedAt, endedAt: Double?
+    public let step: Step?
+  }
+  public struct Branch: Identifiable, Sendable {
+    public let worker: Worker
+    public let depth: Int
+    public var id: String { worker.id }
+  }
+  public let workers: [Worker]?
+  public let revisions: [PersonalAgent]?
+  public let currentId: String?
   public let agent: PersonalAgent
+  public var isEarlier: Bool { currentId.map { $0 != agent.id } ?? false }
+
+  /// The server supplies chat workers independently of runs. Only parent IDs establish branches.
+  public var branches: [Branch] {
+    let rows = workers ?? []
+    let ids = Set(rows.map(\.id))
+    let children = Dictionary(grouping: rows, by: \.parentId)
+    let roots = rows.filter { !ids.contains($0.parentId ?? "") }
+    var visited = Set<String>()
+    var result: [Branch] = []
+    // Keep orphaned workers visible, and do not loop on malformed parent links.
+    for root in roots + rows where !visited.contains(root.id) {
+      var pending = [(root, 0)]
+      while let (worker, depth) = pending.popLast() {
+        guard visited.insert(worker.id).inserted else { continue }
+        result.append(Branch(worker: worker, depth: depth))
+        for child in (children[worker.id] ?? []).reversed() { pending.append((child, depth + 1)) }
+      }
+    }
+    return result
+  }
   public let runs: [Run]?
   public let items: [Item]?
+  public var activeItems: [Item] { (items ?? []).filter { !$0.rejected } }
+  public var rejectedItems: [Item] { (items ?? []).filter(\.rejected) }
 }
 
 extension GatewayClient {
@@ -136,7 +206,7 @@ extension GatewayClient {
   public func agentResults(_ id: String, command: AgentCommand? = nil,
                            body: [String: String] = [:]) async throws -> AgentResults {
     let path = try agentPath(id)
-    let r = try command.map { try request(path + "/" + $0.rawValue, method: "POST", json: body) } ?? request(path)
+    let r = try command.map { try request(path + "/" + $0.rawValue, method: "POST", json: body) } ?? request(path, query: [URLQueryItem(name: "includeRevisions", value: "1")])
     return try decode(AgentResults.self, try await call(r))
   }
 
