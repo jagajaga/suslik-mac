@@ -76,6 +76,16 @@ if [ -f "$OUT/words.json" ]; then
     printf '"""#\n}\n'
   } > Sources/CirclesCore/LocalWordsData.swift
 fi
+# The circles registry (ticks.json's `table`, frontdesk/circle_parts.json), which the app signs and reads circles'
+# policies by (Ticks): inside the code for the same reason, and never taken from a server answer (frontdesk/ticks.py).
+if [ -f "$OUT/ticks.json" ]; then
+  { echo "// Written by scripts/sync-circles-vectors.sh from frontdesk/vectors/ticks.json's table: do not edit. TicksTests compares."
+    echo 'enum TicksTableData {'
+    printf '  static let json = #"""\n'
+    python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1], encoding="utf-8"))["table"], indent=1, ensure_ascii=False, sort_keys=True))' "$OUT/ticks.json"
+    printf '"""#\n}\n'
+  } > Sources/CirclesCore/TicksTableData.swift
+fi
 # desk-core's words, for the demo server's answers (DemoCircles): inside the code for the same reason.
 if [ -f "$OUT/core_words.json" ]; then
   { echo "// Written by scripts/sync-circles-vectors.sh from frontdesk/core_words.json: do not edit. DemoCirclesTests compares."

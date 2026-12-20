@@ -55,6 +55,8 @@ extension CirclesModel {
 
   /// Why not, as the word to show.
   public func policyRefusal(_ p: CirclesLedger.Policy, was: CirclesLedger.Policy?) -> String? {
+    // marked Blocked, it shares nothing at all
+    if p.blocked { return nil }
     if let was, Self.widensNothing(p, from: was) { return nil }
     guard policyLines(p) != nil else { return "grant.unshown" }
     return p.contours.contains { ledger.contourName($0) == nil } ? "grant.unnamed" : nil
@@ -104,7 +106,15 @@ extension CirclesModel {
       return text(b["name_sha"]) == nil ? unnamed : nil
     case "policy.set":
       guard circle(b["circle"]) else { return unnamed }
+      // the old form never carries `blocked` (desk-core refuses it, 422), and one that shares nothing would block
+      // whoever is on the circle: Blocked, and a circle that shares nothing, are policy.set2 (policyLeaf)
+      if b["blocked"] != nil || Ticks.sharesNothing(op: op, body: b) { return unshown }
       return policyRefusal(CirclesLedger.Policy(b), was: b["circle"]?.string.flatMap { ledger.policy($0) })
+    case "policy.set2":
+      guard circle(b["circle"]) else { return unnamed }
+      // this form signs a policy.set2 only for a circle that shares nothing, marked Blocked or not, and only one every
+      // reader reads as signed (the marker beside a tick is none)
+      return Ticks.readable(b, contours: ledger.signedContours) && Ticks.sharesNothing(op: op, body: b) ? nil : unshown
     case "circle.members":
       let had = Set(b["circle"]?.string.map { ledger.members($0) } ?? [])
       let added = (b["people"]?.array ?? []).filter { !had.contains($0.string ?? "") }

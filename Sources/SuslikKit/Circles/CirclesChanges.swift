@@ -39,7 +39,7 @@ extension CirclesModel {
     let id = CircleID.make("tc_")
     let row = ContentRow(name)
     var leaves = [leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash), "urgent": .bool(urgent)]),
-                  leaf("release", "policy.set", "policy:\(id)", policyBody(id, policy))]
+                  policyLeaf(id, policy)]
     // people of another circle come in a change of their own, once this circle is there
     let leaving = leaving(members, for: id)
     if !members.isEmpty, leaving.isEmpty { leaves.append(membersLeaf(id, members)) }
@@ -47,6 +47,15 @@ extension CirclesModel {
     if done.kept, !leaving.isEmpty { await signMove(members, to: id, leaving: leaving, target: id) }
     await loadCircles()
     return done.kept ? id : nil
+  }
+
+  /// A circle's policy as Save signs it. Marked Blocked: a policy.set2 with `blocked: true` and nothing ticked, the one
+  /// record that blocks (ticks.blocks). Sharing nothing, unmarked: a policy.set2 without the marker, which shares nothing
+  /// and blocks no one (a policy.set that shares nothing would block). Anything else: the old form, policy.set, which
+  /// never carries `blocked` (desk-core refuses it). The gate (`unshown`) holds all three.
+  func policyLeaf(_ id: String, _ p: CirclesLedger.Policy) -> Value {
+    p.signsSet2 ? leaf("release", "policy.set2", "policy:\(id)", Ticks.nothingBody(circle: id, blocked: p.blocked))
+      : leaf("release", "policy.set", "policy:\(id)", policyBody(id, p))
   }
 
   func policyBody(_ id: String, _ p: CirclesLedger.Policy) -> Value {
@@ -67,7 +76,7 @@ extension CirclesModel {
       leaves.append(leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash),
                                                                       "urgent": .bool(urgent ?? ledger.circleUrgent(id))]))
     }
-    if let policy { leaves.append(leaf("release", "policy.set", "policy:\(id)", policyBody(id, policy))) }
+    if let policy { leaves.append(policyLeaf(id, policy)) }
     let leaving = leaving(members ?? [], for: id)
     if let members, leaving.isEmpty { leaves.append(membersLeaf(id, members)) }
     var go = true
@@ -233,7 +242,7 @@ extension CirclesModel {
     }
     leaves.append(Envelope.changeLeaf(chain: "askers", op: "asker.nonce", obj: obj, baseVersion: base + leaves.count,
                                       body: ["asker": .text(asker), "cred_sha256": .text(credSHA256), "nonce": .text(nonce), "ts": .int(now())]))
-    await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/askers/\(asker)/nonce", target: asker, reason: word("confirmDevice"))
+    await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/askers/\(asker)/nonce", target: asker, reason: word("sendNumber"))
     await loadAskers()
   }
 

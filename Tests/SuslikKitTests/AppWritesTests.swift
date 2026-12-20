@@ -479,6 +479,15 @@ enum AppWrites {
                after: { _ in ["members": [friends: .array(both), office: [], third: []], "person_circle": [anna: .text(friends), boris: .text(friends)]] }) {
       await m.saveCircle(friends, name: "Friends and family", urgent: nil, policy: nil, members: [anna, boris])
     }
+    // Blocked (a policy.set2 with the marker and nothing ticked), then unticked: a circle that shares nothing, unmarked
+    var blocked = Self.policy(["availability": "free_busy_day"])
+    blocked.blocked = true
+    await step("Mark a circle Blocked", "Settings > Circles > Chess club", by: "saveCircle") {
+      await m.saveCircle(third, name: nil, urgent: nil, policy: blocked, members: nil)
+    }
+    await step("Untick Blocked: the circle shares nothing", "Settings > Circles > Chess club", by: "saveCircle") {
+      await m.saveCircle(third, name: nil, urgent: nil, policy: CirclesLedger.Policy(), members: nil)
+    }
     await step("Delete a circle", "Settings > Circles > Chess club", by: "deleteCircle") { await m.deleteCircle(third) }
     if auto {
       await step("Let one kind of answer go by itself", "Settings > Circles > Friends", by: "setAuto") { await m.setAuto(friends, "availability", on: true) }
@@ -708,7 +717,7 @@ enum AppWrites {
   /// The signing machinery itself (it signs what it is given), and Remember's widening, which no button offers yet.
   static let passesOn: Set<String> = ["signedWrite:", "signed:", "signedAgain:", "madeAgain:", "signedKeyChange:", "widenLeaf:policy.widen"]
   /// They make a leaf for others, which sign it: any one of those in the list will do.
-  static let leafMakers = ["contoursLeaf:", "membersLeaf:", "voidLeaf:"]
+  static let leafMakers = ["contoursLeaf:", "membersLeaf:", "voidLeaf:", "policyLeaf:"]
 
   /// The writes that answer a question, over the demo's cards: "<function>:<op>" for each, taken by the demo.
   private func withCards() async throws -> Set<String> {

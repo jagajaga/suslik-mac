@@ -8,6 +8,8 @@ public enum DigestGroups {
     "ready": "ready",
     "hold": "held", "over_budget": "held", "suspended": "held", "check_held": "held",
     "no_draft": "needs_answer", "owner_only": "needs_answer", "unread": "needs_answer", "unreadable": "needs_answer",
+    // on a list that blocks (suslik#295): only the polite no goes
+    "blocked": "needs_answer",
     "blocking": "review", "checking": "review", "first_ask": "review", "no_approval": "review", "quote": "review",
     "stale": "review", "today": "review", "unconfirmed": "review",
   ]

@@ -118,16 +118,44 @@ public struct CirclesLedger: Sendable {
     public var intents: [String: String] = [:]
     public var tripLeadDays: Int = 3
     public var quotesAuto = false
+    /// Marked Blocked: anyone on the circle's list gets nothing from any circle, even from their other circles
+    /// (ticks.blocks). Signed only as a policy.set2 carrying `blocked: true` with nothing ticked (`signsSet2`); read
+    /// back from that marker, and from an old-form policy.set that shares nothing, so a circle saved as it reads keeps
+    /// its block and only unticking Blocked ends it.
+    public var blocked = false
     public init() {}
+    /// The old form (policy.set) as signed; whether it blocks is the ledger's to say (CirclesLedger.policy).
     public init(_ body: Value) {
       contours = body["contours"]?.array?.compactMap(\.string) ?? []
       intents = body["intents"]?.object?.compactMapValues(\.string) ?? [:]
       tripLeadDays = Int(body["trip_lead_days"]?.int ?? 3)
       quotesAuto = body["quotes_auto"]?.bool ?? false
     }
+    /// A policy.set2 record as this form shows it: what it releases (ticks.derive), and its marker.
+    public init(set2 body: Value, contours signed: [String: Value]) {
+      let d = Ticks.derive(body, contours: signed)
+      contours = d.contours
+      intents = d.intents.filter { $0.value != "none" }
+      tripLeadDays = Ticks.tripLeadDays
+      blocked = Ticks.blocks(op: "policy.set2", body: body)
+    }
+    /// The old form's body (never with `blocked`: desk-core refuses that, and Blocked is a policy.set2).
     public var value: Value {
       .object(["contours": .array(contours.map { .text($0) }), "intents": .object(intents.mapValues { .text($0) }),
                "trip_lead_days": .int(Int64(tripLeadDays)), "quotes_auto": .bool(quotesAuto)])
+    }
+    /// Whether it turns nothing on: no intent above `none`, no contour.
+    public var sharesNothing: Bool { intents.values.allSatisfy { $0 == "none" } && contours.isEmpty }
+    /// Whether Save signs it as a policy.set2 that shares nothing (the marker only when Blocked): a policy.set that
+    /// shares nothing would block whoever is on the circle, Blocked or not.
+    public var signsSet2: Bool { blocked || sharesNothing }
+    /// What Save signs: marked Blocked, nothing else, whatever the form still holds (his ticks come back if he unmarks
+    /// it before saving).
+    public var signed: Policy {
+      guard blocked else { return self }
+      var p = Policy()
+      p.blocked = true
+      return p
     }
   }
 
@@ -135,13 +163,22 @@ public struct CirclesLedger: Sendable {
   public var circleIDs: [String] {
     var out: [String] = []
     for r in records("changes", op: "circle.name") { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
-    for r in records("release", op: "policy.set") { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
+    for r in records("release") where Self.policyOps.contains(r.op) { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
     let deleted = Set(records("release", op: "circle.delete").compactMap { $0.body["circle"]?.string })
     return out.filter { !deleted.contains($0) }
   }
 
+  /// A circle's policy is its newest record of either form: policy.set (the old form) or policy.set2.
+  static let policyOps: Set<String> = ["policy.set", "policy.set2"]
+
+  /// A circle's newest policy record, read back as every reader reads it: a policy.set2 as what it releases with its
+  /// marker, a policy.set as signed; either blocked when it blocks (ticks.blocks: the marker, or an old form that
+  /// shares nothing).
   public func policy(_ circle: String) -> Policy? {
-    newest("release", "policy.set", where: { $0.body["circle"]?.string == circle }).map { Policy($0.body) }
+    guard let r = records("release").last(where: { Self.policyOps.contains($0.op) && $0.body["circle"]?.string == circle }) else { return nil }
+    var p = r.op == "policy.set2" ? Policy(set2: r.body, contours: signedContours) : Policy(r.body)
+    p.blocked = Ticks.blocks(op: r.op, body: r.body)
+    return p
   }
 
   /// One circle per person: a person listed in a newer `circle.members` leaves every circle whose list is older.

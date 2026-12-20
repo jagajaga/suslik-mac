@@ -29,6 +29,8 @@ import Testing
       let envOps = mine.decision ? DemoRoutes.decide : mine.text.map { [$0] } ?? mine.ops
       #expect(envOps.subtracting(Self.ahead) == Self.strings(r["env_op"]), "\(method) \(path)")
       #expect(mine.once == Self.strings(r["once"]), "\(method) \(path)")
+      // a policy.set2 every reader cannot read, or an old-form one with `blocked`, is refused there (422 bad_policy)
+      #expect(mine.set2Readable == (r["set2_readable"]?.bool == true), "\(method) \(path)")
       // release-hold's change names the ask's person, not the path's ask
       if !path.hasSuffix("/release-hold") { #expect((mine.subject != nil) == (r["of_path"]?.bool == true), "\(method) \(path)") }
     }

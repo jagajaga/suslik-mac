@@ -117,7 +117,9 @@ public struct CirclesPlace: View {
     let circles = model.ledger.circleIDs
     if circles.isEmpty { ContourIntro(text: model.circlesAnswer?["empty"]?.string ?? "") } else {
       MemoryRows(circles.map(Line.init), tap: { open(.circle($0.id)) }) { c in
-        MemoryRow(symbol: "circle.circle", tint: MemoryRow.blue, title: model.circleName(c.id) ?? "", detail: policyLine(c.id), opens: true,
+        // marked Blocked (or an old-form one that shares nothing): its people get nothing from any circle, in red
+        MemoryRow(symbol: "circle.circle", tint: model.ledger.policy(c.id)?.blocked == true ? MemoryRow.red : MemoryRow.blue, title: model.circleName(c.id) ?? "",
+                  detail: policyLine(c.id), opens: true,
                   tags: model.ledger.circleUrgent(c.id) ? [model.word("urgent")] : [], pending: model.queue.isPending(c.id), probe: "circle row")
       }
     }
@@ -155,8 +157,8 @@ public struct CirclesPlace: View {
     settings
   }
 
-  /// The circle's policy in the app's own words for its ids.
-  private func policyLine(_ id: String) -> String { PolicyText.intents(model, model.ledger.policy(id)).joined(separator: "; ") }
+  /// The circle's policy in the app's own words for its ids: Blocked, nothing yet, or what it shares.
+  private func policyLine(_ id: String) -> String { PolicyText.shares(model, model.ledger.policy(id) ?? .init(), separator: "; ") }
 
   @ViewBuilder private var approvers: some View {
     let st = model.ledger.state, seen = Set(model.approverKeys)
@@ -352,7 +354,8 @@ struct CircleEditor: View {
               .buttonStyle(.borderedProminent).disabled(draft == base || !savable)
           }
         }
-        AutoSwitches(model: model, id: id)
+        // a Blocked circle answers nothing by itself: it shares nothing, so desk-core refuses any switch on it
+        if base?.policy.blocked != true { AutoSwitches(model: model, id: id) }
       } else {
         ProgressView()
       }
@@ -381,7 +384,7 @@ struct CircleEditor: View {
     let was = CircleDraft(model: model, id: id)
     Task {
       await model.saveCircle(id, name: d.name != was.name ? d.name : nil, urgent: d.urgent != was.urgent ? d.urgent : nil,
-                             policy: d.policy != was.policy ? d.policy : nil, members: d.members != was.members ? d.members : nil)
+                             policy: d.policy.signed != was.policy.signed ? d.policy.signed : nil, members: d.members != was.members ? d.members : nil)
       draft = CircleDraft(model: model, id: id)
       base = draft
     }
@@ -394,6 +397,11 @@ struct CircleDraft: Equatable {
   var policy = CirclesLedger.Policy()
   var members: [String] = []
 
+  /// The same Save: the policy as it would be signed (marked Blocked, whatever else the form still holds is not).
+  static func == (a: CircleDraft, b: CircleDraft) -> Bool {
+    a.name == b.name && a.urgent == b.urgent && a.policy.signed == b.policy.signed && a.members == b.members
+  }
+
   init() {}
   @MainActor init(model: CirclesModel, id: String) {
     name = model.ledger.circleName(id) ?? ""
@@ -405,6 +413,14 @@ struct CircleDraft: Equatable {
 
 /// A policy's lines as text, from the one place that makes them (CirclesModel.policyLines).
 enum PolicyText {
+  /// What a circle's policy shares, as the circles list and a person's page say it: marked Blocked (its people get
+  /// nothing from any circle), nothing yet (no block: it only shares nothing), else its intents.
+  @MainActor static func shares(_ m: CirclesModel, _ p: CirclesLedger.Policy?, separator: String) -> String {
+    guard let p else { return "" }
+    if p.blocked { return m.word("circle.blocks.line") }
+    if p.sharesNothing { return m.word("circle.empty.line") }
+    return intents(m, p).joined(separator: separator)
+  }
   @MainActor static func intents(_ m: CirclesModel, _ p: CirclesLedger.Policy?) -> [String] {
     guard let p else { return [] }
     return (m.policyLines(p, signed: true) ?? []).filter { if case .intent = $0.kind { true } else { false } }.map { whole($0.text) }
@@ -465,71 +481,91 @@ struct CircleFields: View {
         }
       }
     }
-    MemoryHeading(model.word("whatTheyCanAsk"))
-    // "Start from": a preset fills what they can ask and where from; he changes it from there. Each is named by every
-    // line of the policy it puts in the form, never by the server's own sentence for it
-    let presets = (model.circlesAnswer?["presets"]?.array ?? []).compactMap { $0["policy"].flatMap(model.preset) }
-    if !presets.isEmpty {
-      Menu {
-        ForEach(Array(presets.enumerated()), id: \.offset) { _, p in
-          Button(p.lines.map(\.text).joined(separator: "\n")) { draft.policy = p.policy }
+    // marked Blocked: anyone on it gets nothing from any circle, their other circles too (ticks.blocks). Said plainly,
+    // first, and what it would share is not shown: none of it is signed
+    if draft.policy.blocked {
+      Label { Text(model.word("circle.blocks")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "nosign") }
+        .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("circle blocks")
+    } else {
+      MemoryHeading(model.word("whatTheyCanAsk"))
+      // nothing ticked and no marker: it only shares nothing, and blocks no one
+      if draft.policy.sharesNothing { ContourIntro(text: model.word("circle.empty")) }
+      // "Start from": a preset fills what they can ask and where from; he changes it from there. Each is named by every
+      // line of the policy it puts in the form, never by the server's own sentence for it
+      let presets = (model.circlesAnswer?["presets"]?.array ?? []).compactMap { $0["policy"].flatMap(model.preset) }
+      if !presets.isEmpty {
+        Menu {
+          ForEach(Array(presets.enumerated()), id: \.offset) { _, p in
+            Button(p.lines.map(\.text).joined(separator: "\n")) { draft.policy = p.policy }
+          }
+        } label: {
+          Label(model.word("presets"), systemImage: "wand.and.stars")
         }
-      } label: {
-        Label(model.word("presets"), systemImage: "wand.and.stars")
+        .fixedSize()
       }
-      .fixedSize()
-    }
-    // each intent's title beside its choice, in one column, where every choice fits whole; each title above its choice
-    // where one would not (a narrow window, a phone)
-    GraphCard {
-      ViewThatFits(in: .horizontal) {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
-          ForEach(CirclesModel.intentRows(was), id: \.self) { intent in
-            GridRow {
-              Text(w.intent(intent))
-              // one width for every choice: the widest one's
-              intentChoice(intent).frame(maxWidth: .infinity, alignment: .leading)
+      // each intent's title beside its choice, in one column, where every choice fits whole; each title above its choice
+      // where one would not (a narrow window, a phone)
+      GraphCard {
+        ViewThatFits(in: .horizontal) {
+          Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
+            ForEach(CirclesModel.intentRows(was), id: \.self) { intent in
+              GridRow {
+                Text(w.intent(intent))
+                // one width for every choice: the widest one's
+                intentChoice(intent).frame(maxWidth: .infinity, alignment: .leading)
+              }
+            }
+          }
+          .fixedSize(horizontal: true, vertical: false)
+          VStack(alignment: .leading, spacing: 12) {
+            ForEach(CirclesModel.intentRows(was), id: \.self) { intent in
+              VStack(alignment: .leading, spacing: 4) {
+                Text(w.intent(intent))
+                intentChoice(intent)
+              }
             }
           }
         }
-        .fixedSize(horizontal: true, vertical: false)
-        VStack(alignment: .leading, spacing: 12) {
-          ForEach(CirclesModel.intentRows(was), id: \.self) { intent in
-            VStack(alignment: .leading, spacing: 4) {
-              Text(w.intent(intent))
-              intentChoice(intent)
-            }
+      }
+      GraphCard { Toggle(model.word("quotesAuto"), isOn: $draft.policy.quotesAuto) }
+      MemoryHeading(model.word("whereFrom"))
+      GraphCard {
+        VStack(alignment: .leading, spacing: 8) {
+          ForEach(contours, id: \.self) { c in
+            let on = draft.policy.contours.contains(c)
+            // one without a signed name can only be switched off
+            Toggle(model.contourName(c), isOn: Binding(
+              get: { draft.policy.contours.contains(c) },
+              set: { on in if on { draft.policy.contours.append(c) } else { draft.policy.contours.removeAll { $0 == c } } }))
+              .disabled(!on && (neverOut(c) || model.ledger.contourName(c) == nil))
+            if on, model.ledger.contourName(c) == nil { ContourIntro(text: model.word("name.unsigned")) }
+          }
+        }
+      }
+      ContourNamesCard(model: model)
+      // feature: circles.trips
+      GraphCard {
+        Stepper(value: $draft.policy.tripLeadDays, in: 0...30) {
+          HStack {
+            Text(model.word("tripLeadDays"))
+            Spacer(minLength: 8)
+            Text(draft.policy.tripLeadDays, format: .number).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
           }
         }
       }
     }
-    GraphCard { Toggle(model.word("quotesAuto"), isOn: $draft.policy.quotesAuto) }
-    MemoryHeading(model.word("whereFrom"))
+    // the Blocked marker (the registry's Blocked circle): on, it shares nothing and blocks everyone on it; off again
+    // before Save, what the form held comes back
     GraphCard {
-      VStack(alignment: .leading, spacing: 8) {
-        ForEach(contours, id: \.self) { c in
-          let on = draft.policy.contours.contains(c)
-          // one without a signed name can only be switched off
-          Toggle(model.contourName(c), isOn: Binding(
-            get: { draft.policy.contours.contains(c) },
-            set: { on in if on { draft.policy.contours.append(c) } else { draft.policy.contours.removeAll { $0 == c } } }))
-            .disabled(!on && (neverOut(c) || model.ledger.contourName(c) == nil))
-          if on, model.ledger.contourName(c) == nil { ContourIntro(text: model.word("name.unsigned")) }
+      VStack(alignment: .leading, spacing: 3) {
+        Toggle(model.registryWord("circle.blocked"), isOn: $draft.policy.blocked)
+        if !draft.policy.blocked {
+          Text(model.word("circle.blocked.hint")).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("circle blocked hint")
         }
       }
     }
-    ContourNamesCard(model: model)
-    // feature: circles.trips
-    GraphCard {
-      Stepper(value: $draft.policy.tripLeadDays, in: 0...30) {
-        HStack {
-          Text(model.word("tripLeadDays"))
-          Spacer(minLength: 8)
-          Text(draft.policy.tripLeadDays, format: .number).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
-        }
-      }
-    }
-    if draft.policy != was, let why = model.policyRefusal(draft.policy, was: was) {
+    if draft.policy.signed != was?.signed, let why = model.policyRefusal(draft.policy, was: was) {
       Label { Text(model.word(why)).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle") }
         .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("policy refused")
     }
@@ -658,6 +694,7 @@ struct AutoSwitches: View {
               HStack(spacing: 6) {
                 if r["recommended"]?.bool == true { Text(model.word("autoRecommended")).font(.footnote.weight(.semibold)).foregroundStyle(MemoryRow.green) }
                 Text(ServerLine.filled(r) ?? "").font(.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+                  .contrastProbe("auto line \(intent)")
               }
             }
           }
@@ -724,7 +761,7 @@ struct CirclePersonPage: View {
     // their policy, in the app's words
     MemoryHeading(model.word("policy"))
     let policy = circle.flatMap { model.ledger.policy($0) }
-    ContourIntro(text: PolicyText.intents(model, policy).joined(separator: "\n"))
+    ContourIntro(text: personLine(policy, circle))
     let widenings = model.ledger.widenings(id)
     if !widenings.isEmpty {
       MemoryRows(widenings.map { CirclesPlace.Line(id: $0.obj) }) { l in
@@ -833,6 +870,16 @@ struct CirclePersonPage: View {
       .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || !model.canApprove)
   }
 
+  /// What their circle gives them: nothing from any circle when it is marked Blocked (named), nothing of his data when
+  /// it shares nothing yet, else its intents.
+  private func personLine(_ p: CirclesLedger.Policy?, _ circle: String?) -> String {
+    guard let p else { return "" }
+    if p.blocked {
+      return ServerLine.filled(model.word("person.blocked"), ["circles": circle.flatMap { model.circleName($0) } ?? ""]) ?? model.word("circle.blocks.line")
+    }
+    return p.sharesNothing ? model.word("person.nothingOn") : PolicyText.shares(model, p, separator: "\n")
+  }
+
   private func widenLine(_ x: CirclesLedger.Widening, _ name: String) -> String {
     let w = model.local
     if let c = x.contour { return w("widen.contour", ["person": name, "contour": model.contourName(c)]) }
@@ -885,7 +932,7 @@ struct CirclePersonPage: View {
             }
             if wrong.contains(h) { Text(model.local("genesis.mismatch")).font(.callout).foregroundStyle(SecretsBadge.badText) }
           } else {
-            Button { Task { await model.sendNonce(asker: asker, credSHA256: h) } } label: { ContourButtonLabel(text: model.word("confirmDevice"), symbol: "number") }
+            Button { Task { await model.sendNonce(asker: asker, credSHA256: h) } } label: { ContourButtonLabel(text: model.word("sendNumber"), symbol: "number") }
               .buttonStyle(.bordered)
           }
         }

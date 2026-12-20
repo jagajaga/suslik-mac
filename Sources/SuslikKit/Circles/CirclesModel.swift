@@ -229,6 +229,9 @@ public final class CirclesModel {
   /// A contour's name as he signed it, or "Unverified".
   public func contourName(_ id: String) -> String { ledger.contourName(id) ?? local("card.unverified_name") }
   public func has(_ k: String) -> Bool { words[k] != nil }
+  /// The circles registry's word [k] (its circles, kinds and levels: "circle.blocked"), in desk-core's words' language:
+  /// from the vendored registry (Ticks), as every app has it.
+  public func registryWord(_ k: String) -> String { Ticks.registryWord(k, lang: words["lang"] ?? local.lang) ?? "" }
   public var needsServer: String { word("needsServer") }
   /// The locale a date inside desk-core's words is written in: the words' language (owner_lang), so "до {date}" reads
   /// "до 17 дек." for a Russian owner whatever the app's own language; the device's own locale when they agree.
@@ -1287,11 +1290,7 @@ public final class CirclesModel {
   }
 
   /// The precisions a widening may give each intent (frontdesk/render.py LADDER, less "none", which widens nothing).
-  nonisolated static let ladder: [String: [String]] = {
-    let days = ["free_busy_day", "free_busy_travel_day", "segments"]
-    return ["availability": days, "plans": days, "meeting_request": days, "whereabouts": ["country", "city"],
-            "recommendation": ["quotable"], "preference": ["quotable"], "status": ["quotable"]]
-  }()
+  nonisolated static let ladder: [String: [String]] = Ticks.ladder.mapValues { Array($0.dropFirst()) }
 
   static func widenLeaves(_ leaves: [Value]) -> [Value] { leaves.filter { $0["op"]?.string == "policy.widen" } }
 
