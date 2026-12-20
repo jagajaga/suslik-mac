@@ -257,7 +257,8 @@ import Testing
   @Test func theCacheKeepsNoSignIn() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("connect-cache-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
-    let cache = ConnectCache(server: "https://a.example", dir: dir)
+    var cache = ConnectCache(server: "https://a.example", dir: dir)
+    cache.persist = writeProtectedFixture
     cache.write(Self.data(Self.answer()))
     let kept = try #require(cache.read())
     #expect(!String(decoding: kept, as: UTF8.self).contains("auth.example.com/authorize"))

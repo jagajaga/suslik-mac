@@ -187,7 +187,8 @@ import Testing
   @Test func opensFromTheLastAnswerAndSaysWhenOffline() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("google-setup-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: url) }
-    let cache = GoogleSetupCache(url: url, key: "https://box.example.org")
+    var cache = GoogleSetupCache(url: url, key: "https://box.example.org")
+    cache.persist = writeProtectedFixture
     let (f, _, _, _) = await Self.flow(fresh: false, path: "personal", accounts: ["personal"], cache: cache)
     #expect(f.setup?.accounts.count == 1)
     let kept = try String(contentsOf: url, encoding: .utf8)
