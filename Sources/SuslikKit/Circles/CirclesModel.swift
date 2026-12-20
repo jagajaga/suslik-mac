@@ -187,13 +187,12 @@ public final class CirclesModel {
     "tripLeadDays": ["en": "Days before a trip shows", "ru": "За сколько дней видна поездка"],
     "whatTheyCanAsk": ["en": "What they can ask", "ru": "О чём можно спрашивать"],
     "whereFrom": ["en": "Where trips and quotes may come from", "ru": "Откуда могут быть поездки и цитаты"],
-    // The Questions tab (design 07, 07b), as Android has them (suslik-android#65 pending_words.json); auto.goes comes
-    // with suslik#270.
+    // The Questions tab (design 07, 07b), as Android has them (suslik-android#65 pending_words.json); auto.goes is
+    // desk-core's (suslik#270), its day ("tomorrow", "on {day}") the app's own until desk-core has them.
     "ago.now": ["en": "just now", "ru": "только что"],
     "ago.span": ["en": "{span} ago", "ru": "{span} назад"],
     "asks.intro": ["en": "Suslik wrote an answer to each question. Nothing goes out until you tap Send.",
                    "ru": "Суслик написал ответ на каждый вопрос. Ничего не уйдёт, пока вы не нажмёте «Отправить»."],
-    "auto.goes": ["en": "Goes automatically at {time} unless you answer first", "ru": "Уйдёт автоматически в {time}, если вы не ответите раньше"],
     "auto.goes.tomorrow": ["en": "Goes automatically tomorrow at {time} unless you answer first",
                            "ru": "Уйдёт автоматически завтра в {time}, если вы не ответите раньше"],
     "auto.goes.day": ["en": "Goes automatically on {day} at {time} unless you answer first",

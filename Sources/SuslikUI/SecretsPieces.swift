@@ -53,6 +53,14 @@ public struct SecretsBadge: View {
   /// look. The green itself read 2.25:1 on a light card (suslik-mac#115 review); this one reads about 6:1 there, the dark
   /// look's 5.6:1 as it was.
   public static let goodText = Color.tone(0x2A612B, dark: PlatformColor(MemoryRow.green))
+  /// Words in amber (a device not confirmed yet, an answer that waits, a question that changed): MemoryRow.amber, a
+  /// darker shade of it in the light look. The amber itself read under 2:1 on a light card; this one reads about 5.6:1
+  /// there, the dark look's 7.4:1 as it was.
+  public static let amberText = Color.tone(0x805010, dark: PlatformColor(MemoryRow.amber))
+  /// Words in purple (what was filled in from his past answers): MemoryRow.purple, darker in the light look (about
+  /// 5.7:1 on a light card, where the purple read 3.4:1) and lighter in the dark one (about 6:1 on a dark card, where
+  /// it read 3.9:1).
+  public static let purpleText = Color.tone(0x624B9D, dark: PlatformColor.rgb(0xAA96F0))
 
 
   private var symbol: String {

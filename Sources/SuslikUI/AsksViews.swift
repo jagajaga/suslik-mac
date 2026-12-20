@@ -258,7 +258,8 @@ struct DigestQuestionCard: View {
     GraphCard {
       VStack(alignment: .leading, spacing: 8) {
         Label { Text(question.text).fixedSize(horizontal: false, vertical: true).contrastProbe("digest question") } icon: {
-          Image(systemName: question.kind == "lapsed" ? "quote.bubble" : "calendar").foregroundStyle(MemoryRow.blue)
+          // the grey of the rows under it: the light blue read 2.7:1 on a light card, under 3:1 for a symbol
+          Image(systemName: question.kind == "lapsed" ? "quote.bubble" : "calendar").foregroundStyle(SecretsBadge.quietText)
         }
         if let d = question.detail, !d.isEmpty { ContourIntro(text: d) }
         // all of each entry, never cut: "Seen all" signs exactly these
@@ -297,7 +298,9 @@ struct FlowButtons: View {
     }
   }
   @ViewBuilder private var buttons: some View {
-    ForEach(items, id: \.0) { id, label in Button { tap(id) } label: { Text(label).fixedSize(horizontal: false, vertical: true) }.buttonStyle(.bordered) }
+    ForEach(items, id: \.0) { id, label in
+      Button { tap(id) } label: { Text(label).fixedSize(horizontal: false, vertical: true) }.buttonStyle(.bordered).layoutProbe("button \(id)")
+    }
   }
 }
 
@@ -375,7 +378,7 @@ struct AskCardView: View {
     VStack(alignment: .leading, spacing: 2) {
       AskCardHead(model: model, card: card, person: person, under: model.ago(card.receivedAt), probe: "ago")
       if card.verified && !card.deviceConfirmed {
-        Text(w("risk.unconfirmed_device")).font(.footnote.weight(.semibold)).foregroundStyle(MemoryRow.amber)
+        Text(w("risk.unconfirmed_device")).font(.footnote.weight(.semibold)).foregroundStyle(SecretsBadge.amberText)
       }
       if card.noAI { Text(w("card.no_ai", ["person": person])).font(.footnote.weight(.semibold)).foregroundStyle(SecretsBadge.quietText) }
     }
@@ -412,7 +415,7 @@ struct AskCardView: View {
     // about the template: never under what Suslik wrote, which says where it came from in its own label
     if let l = model.learnedLine(card) {
       Label { Text(l).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "wand.and.stars") }
-        .font(.callout).foregroundStyle(MemoryRow.purple)
+        .font(.callout).foregroundStyle(SecretsBadge.purpleText)
     }
     if let prev = card.previous, let q = prev["question"]?.string {
       VStack(alignment: .leading, spacing: 2) {
@@ -438,7 +441,7 @@ struct AskCardView: View {
       HStack(alignment: .firstTextBaseline) {
         if let line = AskCard.decidedLine(d, locale: model.wordsLocale) {
           Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: card.answerWaits ? "hourglass" : "paperplane") }
-            .font(.callout).foregroundStyle(card.answerWaits ? MemoryRow.amber : SecretsBadge.goodText)
+            .font(.callout).foregroundStyle(card.answerWaits ? SecretsBadge.amberText : SecretsBadge.goodText)
         }
         addToCalendar
       }
@@ -446,7 +449,7 @@ struct AskCardView: View {
       Label { Text(model.word("willSendOnline")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "icloud.slash") }
         .font(.callout).foregroundStyle(SecretsBadge.quietText)
     } else if card.state == "changed" || card.decided?["state"]?.string == "changed" {
-      Label { Text(model.word("askChanged")) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }.font(.callout).foregroundStyle(MemoryRow.amber)
+      Label { Text(model.word("askChanged")) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }.font(.callout).foregroundStyle(SecretsBadge.amberText)
     } else {
       let written = card.showsSuggestion || card.suggestion?.state == "drafting"
       if !(written && Self.writtenSaysNothing.contains(DigestGroups.group(card.readyCode))) {
@@ -461,7 +464,7 @@ struct AskCardView: View {
       }
       if let line = model.waitsLine(card) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "hourglass") }
-          .font(.callout).foregroundStyle(MemoryRow.amber)
+          .font(.callout).foregroundStyle(SecretsBadge.amberText)
       }
     }
   }
@@ -811,7 +814,7 @@ struct EditAnswerSheet: View {
   @ViewBuilder private var editor: some View {
     if let line = own.changedLine {
       Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }
-        .font(.callout).foregroundStyle(MemoryRow.amber).contrastProbe("own changed")
+        .font(.callout).foregroundStyle(SecretsBadge.amberText).contrastProbe("own changed")
     }
     // "Add a sentence": the drafted answer it goes under, for reference
     if own.sentence, let draft = own.card.body {
