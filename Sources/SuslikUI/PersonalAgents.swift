@@ -79,7 +79,7 @@ public struct AgentsEntry: View {
 
   private func load() async {
     do { agents = try await client.personalAgents(); error = nil }
-    catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    catch { if !Task.isCancelled { self.error = PlainReason.of(error) } }
   }
 }
 
@@ -130,7 +130,7 @@ private struct AgentPage: View {
           try await refresh()
           let cursor = (bundle?.runs ?? []).flatMap { $0.steps ?? [] }.compactMap { $0.id }.max() ?? 0
           try await client.watchAgent(id, after: cursor) { try await refresh() }
-        } catch { reconnecting = true; if bundle == nil { problem = error.localizedDescription } }
+        } catch { reconnecting = true; if bundle == nil { problem = PlainReason.of(error) } }
         try? await Task.sleep(for: .seconds(5))
       }
     }
@@ -138,6 +138,7 @@ private struct AgentPage: View {
       if let bundle, let item = bundle.items?.first(where: { $0.id == detail }) {
         NavigationStack {
           List {
+            MediaGallery(items: item.gallery(bundle.agent))
             fields(item, bundle.agent)
             ForEach(item.history.indices, id: \.self) { i in Text(item.history[i].text ?? "").font(.caption) }
             actions(item, bundle.agent)
@@ -213,7 +214,7 @@ private struct AgentPage: View {
             open(chat)
           }
         }
-      } catch { problem = error.localizedDescription }
+      } catch { problem = PlainReason.of(error) }
     }
   }
 
@@ -273,6 +274,7 @@ private struct AgentPage: View {
         if b.items?.isEmpty ?? true { Text("No results yet").foregroundStyle(.secondary) }
         ForEach(b.items ?? []) { item in
           VStack(alignment: .leading, spacing: 9) {
+            MediaGallery(items: item.gallery(b.agent))
             Button { detail = item.id } label: {
               AgentCard(agent: b.agent, item: item)
             }.buttonStyle(.plain)
@@ -285,7 +287,7 @@ private struct AgentPage: View {
 
   private func fields(_ item: AgentResults.Item, _ agent: PersonalAgent) -> some View {
     ForEach(agent.fields, id: \.key) { field in
-      if let value = item.fields[field.key] {
+      if let value = item.fields[field.key], value.images.isEmpty {
         LabeledContent(field.label) {
           if let link = value.link { Link(value.display, destination: link) }
           else { Text(value.display).textSelection(.enabled) }

@@ -53,12 +53,16 @@ public struct AgentResults: Decodable, Sendable {
   public struct Value: Decodable, Sendable {
     public let display: String
     public let link: URL?
-    private enum Keys: CodingKey { case value, amount, currency, unit, label, url, urls, lat, lon }
+    public let images: [CardMedia]
+    private enum Keys: CodingKey { case type, value, amount, currency, unit, label, url, urls, lat, lon }
     public init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: Keys.self)
       func string(_ k: Keys) -> String? { try? c.decode(String.self, forKey: k) }
       func number(_ k: Keys) -> Double? { try? c.decode(Double.self, forKey: k) }
-      let raw = string(.url) ?? (try? c.decode([String].self, forKey: .urls))?.first
+      images = string(.type) == "image"
+        ? ((try? c.decode([String].self, forKey: .urls)) ?? []).prefix(20).compactMap { CardMedia(image: $0) }
+        : []
+      let raw = string(.url)
       link = raw.flatMap(AgentResults.webLink)
       if let amount = number(.amount), let code = string(.currency) {
         display = amount.formatted(.currency(code: code))
@@ -83,6 +87,12 @@ public struct AgentResults: Decodable, Sendable {
     public let layout: String?
     public let unread: Bool?
     public let fields: [String: Value]
+    public let media: CardGallery?
+    public func gallery(_ agent: PersonalAgent) -> [CardMedia] {
+      var seen = Set<URL>()
+      let photos = agent.fields.flatMap { fields[$0.key]?.images ?? [] }
+      return Array(((media?.items ?? []) + photos).filter { seen.insert($0.url).inserted }.prefix(20))
+    }
     public let actions: [PersonalAgent.Action]
     public let points: [String: [Point]]?
     public let history: [Change]

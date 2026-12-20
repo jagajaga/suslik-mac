@@ -9,6 +9,7 @@ public struct WidgetInfo: Hashable, Sendable, Identifiable {
   /// Preferred inline height in points (the gateway clamps it to 120...1200); nil for the app's default.
   public var height: Int?
   public var sha256: String
+  public var media: CardGallery?
 
   public init(id: String, title: String, height: Int? = nil, sha256: String = "") {
     self.id = id; self.title = title; self.height = height; self.sha256 = sha256
@@ -20,6 +21,9 @@ public struct WidgetInfo: Hashable, Sendable, Identifiable {
     title = json["title"]?.string ?? "Widget"
     if case .number(let h)? = json["height"] { height = Int(h) } else { height = nil }
     sha256 = json["sha256"]?.string ?? ""
+    if let value = json["media"], let data = try? JSONEncoder().encode(value) {
+      media = try? JSONDecoder().decode(CardGallery.self, from: data)
+    }
   }
 
   public static let defaultHeight = 320

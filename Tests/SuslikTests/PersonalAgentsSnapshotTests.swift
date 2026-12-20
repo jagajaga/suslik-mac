@@ -17,6 +17,7 @@ import Testing
       for scheme in [ColorScheme.light, .dark] {
         let view = VStack(alignment: .leading, spacing: 12) {
           ForEach(bundle.items ?? []) { item in
+            MediaGallery(items: item.gallery(bundle.agent))
             AgentCard(agent: bundle.agent, item: item)
             AgentActionBar(agent: bundle.agent, item: item, show: {}, compare: {}, perform: { _ in })
             Divider()
