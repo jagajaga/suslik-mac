@@ -146,7 +146,9 @@ extension OfflineNetworkTests {
     NetStub.reset(.serve { _ in (200, body, ["ETag": #"W/"c""#, "Cache-Control": "private, no-cache", "Content-Type": "application/json"]) })
     let responses = Self.tempDir(), connect = Self.tempDir()
     let gw = NetStub.client(cache: ResponseCache(dir: responses))
-    let model = ConnectionsModel(backend: gw, fast: 60, slow: 60, cache: ConnectCache(server: "https://gw.example.test/app", dir: connect))
+    var cache = ConnectCache(server: "https://gw.example.test/app", dir: connect)
+    cache.persist = writeProtectedFixture
+    let model = ConnectionsModel(backend: gw, fast: 60, slow: 60, cache: cache)
     await model.load()
     #expect(model.list?["telegram"]?.login?.link != nil, "the live answer keeps its sign-in")
 
