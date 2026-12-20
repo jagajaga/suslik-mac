@@ -121,7 +121,7 @@ public enum DeviceKeys {
       let name = op == "approver.add" ? body["agree_sha256"]?.string : st.approvers[key]?.agreeSHA
       if let name, let pub = agree(name), DeviceKeys.sha(pub) == name {
         w.devices[key] = try wrap(forDevices, to: pub, purpose: "device")
-      } else if op == "approver.add" || cancel {
+      } else if op == "approver.add" {
         throw ProtoError("the device's key-agreement key is missing")
       } else {
         left.append(key)

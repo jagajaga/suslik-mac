@@ -54,6 +54,29 @@ private func source(_ path: String) throws -> String { try String(contentsOf: ro
     }
   }
 
+  /// A "Seen all" row is titled by its event, and a removed event (which has no title) by the word for an event, never by
+  /// the server's label; the label, the date and the time are under it for every kind.
+  @Test func aRemovedSeenRowIsNotTitledByItsLabel() async throws {
+    var kinds = Set<String>()
+    for c in try #require(Self.v["digest"]?["cases"]?.array) where c["ok"]?.bool == true {
+      guard case .question(let q) = try Self.open(c["question"]!, from: c["from"]!.string!), q.kind == "seen" else { continue }
+      for e in q.entries {
+        kinds.insert(e.kind)
+        let row = CirclesModel.seenRow(e, removed: "Event")
+        #expect(row.title == (e.kind == "removed" ? "Event" : e.title), "\(e)")
+        #expect(row.title != e.label && row.detail.hasPrefix("\(e.label) · ") && row.detail.contains(e.date), "\(e)")
+      }
+    }
+    #expect(kinds.contains("removed") && kinds.count >= 2, "the cases have a removed event and another kind")
+    let removed = DigestQuestion.Entry(id: "e1", kind: "removed", label: "Removed", date: "Sat 2 Jan", time: "10:00", title: nil)
+    #expect(CirclesModel.seenRow(removed, removed: "Event") == (title: "Event", detail: "Removed · Sat 2 Jan, 10:00"))
+    let en = await circlesModel(CirclesServer(lang: "en")), ru = await circlesModel(CirclesServer(lang: "ru"))
+    #expect(en.seenRow(removed).title == "Event" && ru.seenRow(removed).title == "Событие")
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let view = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    #expect(view.contains("let row = model.seenRow(e)") && !view.contains("e.title ?? e.label"), "the card draws seenRow's row")
+  }
+
   /// A calendar's question that is right in every way but one opens nothing: two buttons that sign each other's class
   /// ("Mine" signing "Not mine"), the third button about another calendar, a field nobody shows. The server's cases each
   /// break a second rule too, so these rules had nothing that held them.
@@ -587,7 +610,7 @@ final class DirectLog: Sendable {
     #expect(!c.canUndo)
     for state in ["sent", "undone", "changed", "refused"] { #expect(!AskCard.canUndo(["state": .text(state), "slot_at": .null, "line": "Sent"])) }
     let views = try source("Sources/SuslikUI/AsksViews.swift")
-    #expect(views.contains("AskCard.decidedLine(d") && views.contains("card.canUndo { Button"))
+    #expect(views.contains("AskCard.decidedLine(d") && views.contains("undo = model.canApprove && card.canUndo"))
   }
 
   // MARK: his own words

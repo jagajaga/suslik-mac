@@ -267,6 +267,7 @@ import Testing
     #expect(await m.send(no, of: c))
     let waits = try card(m, c.ask)
     #expect(m.decidedHere.contains(c.ask) && m.answered(waits))
+    #expect(m.notice?.offline == true, "the line that says it waits for the server is the one with the cloud")
     #expect(m.face(try card(m, c.ask)).text == no.text)
     let again = CirclesModel(backend: server, device: device, files: dir)
     #expect(again.decidedHere.contains(c.ask) && again.signedAnswers[c.ask]?.text == no.text)
@@ -283,6 +284,7 @@ import Testing
     m.device.demoPrompt = { @Sendable _ in throw ApproverDevice.Failure.cancelled }
     #expect(await m.send(no, of: c) == false)
     #expect(m.signedAnswers.isEmpty)
+    #expect(m.notice.map { !$0.bad && !$0.offline } == true, "a cancelled signature is no offline line")
     m.device.demoPrompt = { _ in }
     // taken as a write, the answer itself refused
     #expect(await m.send(no, of: c))
@@ -331,5 +333,17 @@ import Testing
     for line in view.split(separator: "\n") where line.contains("card.body") || line.contains("card.hasAllDrafts") {
       #expect(line.contains("if can, ") || line.contains(", can, ") || line.contains("drafted, ") || line.contains("!card.hasAnswer"), "\(line)")
     }
+  }
+
+  /// On an answered card: Undo while it can be taken back, as a button; no "Later", and no empty ⋯.
+  // feature: asks.undo
+  @Test func anAnsweredCardOffersUndoAndNothingElseOfAnOpenOne() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let views = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    let undo = try #require(views.range(of: "if undo {\n")), menu = try #require(views.range(of: "if !decided || lifts {\n"))
+    #expect(undo.upperBound < menu.lowerBound && views[undo.upperBound..<menu.lowerBound].contains("model.undo(card)"))
+    #expect(!views[menu.upperBound...].contains("model.undo(card)"))
+    #expect(views.contains("if !decided { Button(model.word(\"later\"))"))
+    #expect(views.contains("if !decided || undo || lifts {"))
   }
 }

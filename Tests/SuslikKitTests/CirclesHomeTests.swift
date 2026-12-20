@@ -12,6 +12,25 @@ import Testing
   private func sent(_ server: CirclesServer) throws -> [Envelope.Signed] { try server.bodies("api/v1/circles/changes").map { try Envelope.Signed(wire: $0) } }
   private func ops(_ s: Envelope.Signed) -> [String] { s.leaves.compactMap { $0.leaf["op"]?.string } }
 
+  /// His server was made anew and this device still holds an earlier set-up's pages: none of them is shown, nothing says
+  /// "Couldn't update", and the pages come once circles is set up.
+  @Test func anEarlierSetUpsPagesGoWithIt() async throws {
+    let server = CirclesServer(lang: "en"), m = await circlesModel(server)
+    await m.loadCircles(); await m.loadAskers(); await m.loadSettings(); await m.loadAsks()
+    let all = [m.asksFresh, m.circlesFresh, m.askersFresh, m.settingsFresh]
+    #expect(m.circlesAnswer != nil && m.asksAnswer != nil && !m.openCards.isEmpty && !m.notSetUp)
+    server.unset()
+    await m.loadState()
+    await m.loadCircles(); await m.loadAskers(); await m.loadSettings(); await m.loadAsks()
+    #expect(m.notSetUp && m.banner == "banner.no_genesis" && !m.word("enrol").isEmpty)
+    #expect(m.circlesAnswer == nil && m.asksAnswer == nil && m.askersAnswer == nil && m.settingsAnswer == nil && m.openCards.isEmpty)
+    #expect(Freshness.indicator(of: all) == nil && all.allSatisfy { $0.problem == nil }, "nothing failed")
+    server.unset(false)
+    await m.loadState()
+    await m.loadCircles(); await m.loadAsks()
+    #expect(!m.notSetUp && m.circlesAnswer != nil && !m.openCards.isEmpty)
+  }
+
   /// Neither is signed: both are asked for, and one save signs both, the name first, whose op the envelope has.
   @Test func bothGoInOneSave() async throws {
     let server = CirclesServer(lang: "en", needsSigned: false), m = await circlesModel(server), said = Said()
@@ -21,7 +40,7 @@ import Testing
     #expect(AnswerNeed.allCases.map(m.needLine) == ["Not set: no answer is drafted until you give one", "Not set: answers about your days wait until you choose it"])
     #expect(await m.setAnswerNeeds(name: " Alex ", zone: "Asia/Tbilisi"))
     let s = try #require(try sent(server).last), row = try #require(s.leaves.last?.leaf["body"]?["sha"]?.string)
-    #expect(ops(s) == ["owner.name", "home.set"] && s.env["op"]?.string == "owner.name" && said.all == ["Alex, Asia/Tbilisi"])
+    #expect(ops(s) == ["owner.name", "home.set"] && s.env["op"]?.string == "owner.name" && said.all == ["Alex, Tbilisi, Georgia"])
     let text = try #require(server.body("api/v1/circles/changes")?["content"]?[row]?["text"]?.string)
     #expect(try Value.parse(json: Data(text.utf8)) == ["tz": "Asia/Tbilisi", "days": .array(Array(repeating: .null, count: 7))], "the server's own parts of the day")
     #expect(m.answerNeeds.isEmpty && m.ledger.ownerName == "Alex" && m.ledger.ownerLang == "en" && m.ledger.home?.tz == "Asia/Tbilisi")
@@ -32,7 +51,7 @@ import Testing
     let server = CirclesServer(lang: "en", needsSigned: false), m = await circlesModel(server)
     #expect(await m.setAnswerNeeds(name: "Alex"))
     #expect(m.answerNeeds == [.zone])
-    #expect(await m.setAnswerNeeds(zone: "Europe/Lisbon"))
+    #expect(await m.setAnswerNeeds(zone: "Europe/Berlin"))
     let last = try #require(try sent(server).last)
     #expect(ops(last) == ["home.set"] && last.env["op"]?.string == "home.set" && m.answerNeeds.isEmpty)
   }
@@ -40,8 +59,8 @@ import Testing
   /// A new zone: the confirmation says the old and the new one, and the hours he signed stay.
   @Test func aNewZoneKeepsHisDays() async throws {
     let server = CirclesServer(lang: "en"), m = await circlesModel(server), said = Said()
-    #expect(m.answerNeeds.isEmpty && m.ledger.home?.tz == "Europe/Lisbon")
-    var home = CirclesHome(tz: "Europe/Lisbon")
+    #expect(m.answerNeeds.isEmpty && m.ledger.home?.tz == "Europe/Berlin")
+    var home = CirclesHome(tz: "Europe/Berlin")
     home.days[0] = [.init(7 * 60, 12 * 60), .init(12 * 60, 17 * 60), .init(17 * 60, 24 * 60)]
     let row = ContentRow(home.text)
     _ = await m.signed(op: "home.set", leaves: [m.leaf("changes", "home.set", "home", ["sha": .text(row.hash)])], path: "api/v1/circles/changes",
@@ -49,14 +68,32 @@ import Testing
     m.device.demoPrompt = { said.add($0) }
     #expect(await m.setAnswerNeeds(zone: "America/New_York"))
     home.tz = "America/New_York"
-    #expect(m.ledger.home == home && said.all == ["Europe/Lisbon → America/New York"])
+    #expect(m.ledger.home == home && said.all == ["Berlin, Germany → New York, United States"])
+  }
+
+  /// A zone is shown as its city and country in the words' language, from CLDR, never as its IANA name.
+  @Test func aZoneIsItsCityAndCountry() async throws {
+    let en = Locale(identifier: "en_GB"), ru = Locale(identifier: "ru")
+    #expect(ZonePlace.region(of: "Europe/Berlin") == "DE" && ZonePlace.region(of: "America/New_York") == "US" && ZonePlace.region(of: "UTC") == nil)
+    #expect(ZonePlace.name("Europe/Berlin", locale: en) == "Berlin, Germany" && ZonePlace.name("Asia/Tbilisi", locale: en) == "Tbilisi, Georgia")
+    #expect(ZonePlace.name("Europe/Berlin", locale: ru) == "Берлин, Германия" && ZonePlace.name("Asia/Tbilisi", locale: ru) == "Тбилиси, Грузия")
+    for z in CirclesHome.zones {
+      for l in [en, ru] {
+        let n = ZonePlace.name(z, locale: l)
+        #expect(!n.isEmpty && !n.contains("/") && !n.contains("_"), "\(z): \(n)")
+        if let r = ZonePlace.region(of: z), let country = l.localizedString(forRegionCode: r) { #expect(n.hasSuffix(country), "\(z): \(n)") }
+      }
+    }
+    let rus = await circlesModel(CirclesServer(lang: "ru")), ens = await circlesModel(CirclesServer(lang: "en"))
+    #expect(rus.zoneName("Europe/Berlin") == "Берлин, Германия" && ens.zoneName("Europe/Berlin") == "Berlin, Germany")
+    #expect(rus.zones(matching: "Берлин") == ["Europe/Berlin"] && ens.zones(matching: "Tbilisi, Georgia") == ["Asia/Tbilisi"])
   }
 
   /// Signed offline it waits, and neither is asked for meanwhile.
   @Test func signedOfflineNeitherIsAskedAgain() async throws {
     let server = CirclesServer(lang: "en", needsSigned: false), m = await circlesModel(server)
     server.down()
-    #expect(await m.setAnswerNeeds(name: "Alex", zone: "Europe/Lisbon"))
+    #expect(await m.setAnswerNeeds(name: "Alex", zone: "Europe/Berlin"))
     #expect(m.answerNeeds.isEmpty && m.waits(for: "owner.name") && m.waits(for: "home.set") && m.ledger.ownerName == nil)
     m.discard(try #require(m.queue.pending.first?.id))
     #expect(m.answerNeeds == [.name, .zone], "taken back, both are missing again")
@@ -69,18 +106,18 @@ import Testing
       #expect(!CirclesHome.isZone(z) && !CirclesHome(tz: z).valid, "\(z)")
       #expect(await m.setAnswerNeeds(zone: z) == false)
     }
-    for n in ["", "  ", "Al\u{202E}ex", "Al\nex"] { #expect(await m.setAnswerNeeds(name: n, zone: "Europe/Lisbon") == false, "\(n)") }
+    for n in ["", "  ", "Al\u{202E}ex", "Al\nex"] { #expect(await m.setAnswerNeeds(name: n, zone: "Europe/Berlin") == false, "\(n)") }
     #expect(server.writes.isEmpty)
-    #expect(CirclesHome.isZone("UTC") && CirclesHome.zones.contains("Europe/Lisbon") && CirclesHome.zones.allSatisfy(CirclesHome.isZone))
-    #expect(m.zones(matching: "new york") == ["America/New_York"] && m.zones(matching: "Europe/Lisbon") == ["Europe/Lisbon"])
+    #expect(CirclesHome.isZone("UTC") && CirclesHome.zones.contains("Europe/Berlin") && CirclesHome.zones.allSatisfy(CirclesHome.isZone))
+    #expect(m.zones(matching: "new york") == ["America/New_York"] && m.zones(matching: "Europe/Berlin") == ["Europe/Berlin"])
     #expect(m.zones(matching: "zzz").isEmpty && m.zones(matching: " ").isEmpty && m.zones(matching: "e").count == 6)
-    #expect(m.deviceZone == "Europe/Lisbon")
+    #expect(m.deviceZone == "Europe/Berlin")
   }
 
   /// A home.set this app could not show (a zone it does not know) is signed by nothing here.
   @Test func aHomeItCannotShowIsRefused() async throws {
     let m = await circlesModel(CirclesServer(lang: "en"))
-    for (text, word) in [(CirclesHome(tz: "Europe/Lisbon").text, nil), (#"{"tz":"EST","days":[]}"#, "grant.unshown"), ("x", "grant.unshown")] as [(String, String?)] {
+    for (text, word) in [(CirclesHome(tz: "Europe/Berlin").text, nil), (#"{"tz":"EST","days":[]}"#, "grant.unshown"), ("x", "grant.unshown")] as [(String, String?)] {
       let row = ContentRow(text), l = m.leaf("changes", "home.set", "home", ["sha": .text(row.hash)])
       #expect(m.unshown(l, beside: [l], content: .object([row.hash: row.row])) == word, "\(text)")
     }

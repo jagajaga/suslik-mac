@@ -573,6 +573,22 @@ extension CirclesModel {
     }
   }
 
+  /// The removal of [key] with the recovery code that this device may still stop, as the record that names it; nil: none.
+  public func stoppableRemoval(_ key: String) -> Int? {
+    guard canApprove, let st = ledger.state, let me = device.keyID else { return nil }
+    return Chains.cancellableRemoval(st, of: key, by: me, now: now())
+  }
+
+  /// Keeps a device someone with the recovery code is removing: it signs again, and gets the audit keys it missed.
+  public func keepApprover(_ key: String) async {
+    guard let seq = stoppableRemoval(key) else { return }
+    let body: Value = ["seq": .int(Int64(seq))]
+    await agreeKeys(for: "recovery.cancel", body: body)
+    await signedKeyChange("recovery.cancel", obj: "recovery", body: body, path: "api/v1/approvers/recovery/cancel", target: "recovery",
+                          reason: "\(word("keepDevice")): \(ledger.approverName(key) ?? local("card.unverified_name"))", seen: Set(approverKeys))
+    await loadSettings()
+  }
+
   /// Cancels a pending rotation he did not make (any hardware approver): with a new audit key, so that the code it took
   /// back opens nothing sealed afterwards.
   public func cancelRotation(seq: Int, seen: Set<String>? = nil) async {

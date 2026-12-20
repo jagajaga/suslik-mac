@@ -102,7 +102,7 @@ public struct CommentEditor: View {
     .frame(width: 440)
     #else
     .frame(maxHeight: .infinity, alignment: .top)
-    .presentationDetents([.medium, .large])
+    .halfSheet()
     #endif
     .onAppear { focused = true }
   }

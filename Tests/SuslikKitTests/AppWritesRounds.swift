@@ -242,7 +242,7 @@ extension AppWritesRecorder {
       try await checks(m, "T", "See you soon.", "Write a sentence to go under the draft")
       try await checks(m, "U", own[1], "Write an answer the check holds back", "held")
       // a change the server took: the app posts the newest heads to the asker page, and his own answer goes after them
-      await step("Change his home time zone, with answers waiting", "Settings > Circles > Home time zone", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(zone: "Europe/Lisbon") }
+      await step("Change his home time zone, with answers waiting", "Settings > Circles > Home time zone", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(zone: "Europe/Berlin") }
     case 19:
       try await sendsOwn(m, "S", own[0], "Send his own answer after the newest heads went to the asker page")
       try await sendsOwn(m, "T", "See you soon.", "Send the draft with a sentence under it", sentence: true)

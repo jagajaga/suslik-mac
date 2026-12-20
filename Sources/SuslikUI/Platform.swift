@@ -401,6 +401,17 @@ extension View {
     #endif
   }
 
+  /// The iPhone's half-height sheet, the only one there is (SheetGuardTests): half the screen, pulled up to all of it
+  /// unless it can't [grow], and drawn on the solid background a whole sheet has. The system's glass let the page
+  /// through: a blue button under it was a blue smear behind Cancel and the title.
+  @ViewBuilder public func halfSheet(whole: Bool = false, grows: Bool = true) -> some View {
+    #if os(iOS)
+    presentationDetents(whole ? [.large] : grows ? [.medium, .large] : [.medium]).presentationBackground(Color.textPage)
+    #else
+    self
+    #endif
+  }
+
   /// A server address field: the iPhone's URL keyboard, no capitals.
   @ViewBuilder func urlField() -> some View {
     #if os(iOS)
@@ -737,7 +748,7 @@ extension Color {
 private struct SheetHeight: ViewModifier {
   @State private var whole = false
   func body(content: Content) -> some View {
-    content.presentationDetents(whole ? [.large] : [.medium, .large]).onPreferenceChange(SheetNeeds.self) { if $0 > Self.half { whole = true } }
+    content.halfSheet(whole: whole).onPreferenceChange(SheetNeeds.self) { if $0 > Self.half { whole = true } }
   }
 
   /// What a half-height sheet shows on this phone: half its screen, less the gap the system leaves under it.

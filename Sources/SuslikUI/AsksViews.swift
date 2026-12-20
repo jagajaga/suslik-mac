@@ -23,11 +23,11 @@ public struct AsksPlace: View {
       #endif
       CirclesBanners(model: model)
       AnswerNeedRows(model: model) { sheet = .need($0) }
-      if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad)) }
+      if let n = model.notice { ContourNotice(notice: .init(text: n.text, bad: n.bad), icon: n.offline ? "icloud.slash" : "info.circle") }
       StoppedCard(model: model)
       NarrowRows(model: model)
       if model.asksAnswer == nil {
-        if model.asksFresh.problem != nil { LoadProblemView(freshness: model.asksFresh) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
+        if model.notSetUp { EmptyView() } else if model.asksFresh.problem != nil { LoadProblemView(freshness: model.asksFresh) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
       } else {
         DigestCard(model: model, sendReady: { sheet = .ready })
         if model.refusedQuestions > 0 {
@@ -253,11 +253,11 @@ struct DigestQuestionCard: View {
         if let d = question.detail, !d.isEmpty { ContourIntro(text: d) }
         // all of each entry, never cut: "Seen all" signs exactly these
         ForEach(question.entries) { e in
+          let row = model.seenRow(e)
           Label {
             VStack(alignment: .leading, spacing: 1) {
-              Text(e.title ?? e.label).foregroundStyle(.primary).contrastProbe("seen entry")
-              Text([e.title == nil ? nil : e.label, e.date, e.time].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(SecretsBadge.quietText)
+              Text(row.title).foregroundStyle(.primary).contrastProbe("seen entry")
+              Text(row.detail).font(.caption).foregroundStyle(SecretsBadge.quietText)
             }
             .fixedSize(horizontal: false, vertical: true)
           } icon: {
@@ -397,7 +397,7 @@ struct AskCardView: View {
       Text(model.word("answer.notHere").replacingOccurrences(of: "{device}", with: Platform.deviceKind)).font(.callout)
         .foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true).contrastProbe("answer not here")
     }
-    ForEach(face.leftOut, id: \.n) { p in PartLeftOut(model: model, part: p, person: person) }
+    PartsLeftOut(model: model, parts: face.leftOut, hold: card.readyCode == "hold", person: person)
     // an unconfirmed device is already said under their name
     ForEach(Array(face.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
       if let line = Self.riskLine(r, model: model, person: person) {
@@ -499,39 +499,47 @@ struct AskCardView: View {
     let drafted = can && card.draftMayGo
     // nothing can be sent while a stop holds: the buttons stay where they are, greyed (the card above says why)
     let stopped = model.stopped
+    let hold = model.canApprove && card.onHold, suspended = model.canSign("asker.suspend") && card.readyCode == "suspended", lifts = hold || suspended
+    let undo = model.canApprove && card.canUndo
     // the buttons wrap where they don't fit (a Russian row is wider than a small phone), never widening the card, and
-    // read in one order on every line: Send, Remember, Edit, Deny, then ⋯ (never ⋯ before a button that wrapped).
+    // read in one order on every line: Send, Remember, Edit, Deny, Undo, then ⋯ (never ⋯ before a button that wrapped).
     // Each fills its line's height, so the ⋯ menu's bezel is the buttons' to the pixel.
-    FlowRow {
-      if drafted, card.hasAllDrafts {
-        Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane").frame(maxHeight: .infinity) }
-          .buttonStyle(.borderedProminent).disabled(stopped).layoutProbe("\(card.ask) send")
-      }
-      if CirclesModel.offersRemember, drafted, card.hasAllDrafts, model.rememberLine(card) != nil {
-        Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark").frame(maxHeight: .infinity) }
-          .buttonStyle(.bordered).disabled(stopped).layoutProbe("\(card.ask) remember")
-      }
-      if can {
-        Button { open(.edit(card, sentence: false)) } label: { ContourButtonLabel(text: model.word("edit"), symbol: "square.and.pencil").frame(maxHeight: .infinity) }
-          .buttonStyle(.bordered).disabled(stopped).layoutProbe("\(card.ask) edit")
-      }
-      if !decided {
-        Button(role: .destructive) { confirmDeny = true } label: { ContourButtonLabel(text: model.word("deny"), symbol: "xmark").frame(maxHeight: .infinity) }
-          .buttonStyle(.bordered).layoutProbe("\(card.ask) deny")
-      }
-      MoreMenu(model.word("more"), fillsRow: true) {
-        if drafted, !stopped, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
-        if can, !stopped, let p = model.proposal(card, .partial) { Button(model.word("sendPartsICan")) { open(.proposal(card, p)) } }
-        if CirclesModel.offersRemember, drafted, !stopped, card.hasAllDrafts, model.rememberLine(card, once: true) != nil { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
-        if can, !stopped, let p = model.proposal(card, .refusal) { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
-        if model.canApprove, card.canUndo { Button(model.word("undo")) { Task { await model.undo(card) } } }
-        if model.canApprove, card.onHold {
-          Button(model.word("releaseHold")) { Task { await model.releaseHold(card) } }
+    if !decided || undo || lifts {
+      FlowRow {
+        if drafted, card.hasAllDrafts {
+          Button { Task { await model.send(card) } } label: { ContourButtonLabel(text: model.word("send"), symbol: "paperplane").frame(maxHeight: .infinity) }
+            .buttonStyle(.borderedProminent).disabled(stopped).layoutProbe("\(card.ask) send")
         }
-        if model.canSign("asker.suspend"), card.readyCode == "suspended" { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
-        Button(model.word("later")) {}
+        if CirclesModel.offersRemember, drafted, card.hasAllDrafts, model.rememberLine(card) != nil {
+          Button { Task { await model.send(card, remember: true) } } label: { ContourButtonLabel(text: model.word("remember"), symbol: "bookmark").frame(maxHeight: .infinity) }
+            .buttonStyle(.bordered).disabled(stopped).layoutProbe("\(card.ask) remember")
+        }
+        if can {
+          Button { open(.edit(card, sentence: false)) } label: { ContourButtonLabel(text: model.word("edit"), symbol: "square.and.pencil").frame(maxHeight: .infinity) }
+            .buttonStyle(.bordered).disabled(stopped).layoutProbe("\(card.ask) edit")
+        }
+        if !decided {
+          Button(role: .destructive) { confirmDeny = true } label: { ContourButtonLabel(text: model.word("deny"), symbol: "xmark").frame(maxHeight: .infinity) }
+            .buttonStyle(.bordered).layoutProbe("\(card.ask) deny")
+        }
+        // the one thing on an answered card that can't wait: a button, never in the menu
+        if undo {
+          Button { Task { await model.undo(card) } } label: { ContourButtonLabel(text: model.word("undo"), symbol: "arrow.uturn.backward").frame(maxHeight: .infinity) }
+            .buttonStyle(.bordered).layoutProbe("\(card.ask) undo")
+        }
+        if !decided || lifts {
+          MoreMenu(model.word("more"), fillsRow: true) {
+            if drafted, !stopped, card.body != nil { Button(model.word("addSentence")) { open(.edit(card, sentence: true)) } }
+            if can, !stopped, let p = model.proposal(card, .partial) { Button(model.word("sendPartsICan")) { open(.proposal(card, p)) } }
+            if CirclesModel.offersRemember, drafted, !stopped, card.hasAllDrafts, model.rememberLine(card, once: true) != nil { Button(model.word("sendAtPrecisionOnce")) { Task { await model.send(card, remember: true, once: true) } } }
+            if can, !stopped, let p = model.proposal(card, .refusal) { Button(model.word("politeNo")) { open(.proposal(card, p)) } }
+            if hold { Button(model.word("releaseHold")) { Task { await model.releaseHold(card) } } }
+            if suspended { Button(model.word("liftSuspension")) { Task { await model.liftSuspension(card) } } }
+            if !decided { Button(model.word("later")) {} }
+          }
+          .layoutProbe("\(card.ask) more")
+        }
       }
-      .layoutProbe("\(card.ask) more")
     }
   }
 }
@@ -564,11 +572,15 @@ struct AnswerText: View {
       Text(model.word("askerWillSee").replacingOccurrences(of: "{person}", with: person)).font(.caption.weight(.semibold))
         .foregroundStyle(SecretsBadge.quietText)
       Text(text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).contrastProbe(probe)
+        // the whole width the sheet gives: under a short line above it the answer wrapped a third short
+        .frame(maxWidth: .infinity, alignment: .leading)
       if let preview, preview != text {
         Text(model.word("label.inYourLanguage")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText).padding(.top, 4)
         Text(preview).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -588,9 +600,17 @@ struct ProposalSheet: View {
                  canAct: proposal.sound && model.canApprove && !sending, act: send, closeTitle: model.word("cancel"), close: close) {
       TheirWords(text: card.question, translations: card.translations, translationLabel: model.word("label.machineTranslation"))
       AnswerText(model: model, person: person, text: proposal.text, preview: proposal.preview, probe: "proposal body")
-      if !proposal.leftOut.isEmpty {
-        Text(model.word("leftOut")).font(.caption.weight(.semibold)).foregroundStyle(SecretsBadge.quietText)
-        ForEach(proposal.leftOut, id: \.n) { p in PartLeftOut(model: model, part: p, person: person) }
+      ForEach(Array(model.leftOutLines(proposal.leftOut).enumerated()), id: \.offset) { _, l in
+        Label {
+          VStack(alignment: .leading, spacing: 1) {
+            Text(l.title).foregroundStyle(.primary).contrastProbe("left out")
+            Text(l.detail).font(.caption).foregroundStyle(SecretsBadge.quietText)
+          }
+          .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+          Image(systemName: "pencil.line").foregroundStyle(SecretsBadge.quietText)
+        }
+        .font(.callout).accessibilityElement(children: .combine)
       }
       if !proposal.sound {
         Label { Text(w("card.failed")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "xmark.shield") }
@@ -611,17 +631,26 @@ struct ProposalSheet: View {
   }
 }
 
-/// A part of the question the answer leaves out, and why.
-struct PartLeftOut: View {
+/// The parts of the question the answer leaves out: a group per intent, and under it each part's asked days and why.
+struct PartsLeftOut: View {
   @Bindable var model: CirclesModel
-  let part: AskCard.Part
+  let parts: [AskCard.Part]
+  var hold = false
   let person: String
 
   var body: some View {
-    Label { Text("\(model.local.intent(part.intent)): \(model.local.reason(part.reason ?? "other", person: person))").fixedSize(horizontal: false, vertical: true) } icon: {
-      Image(systemName: "pencil.line")
+    ForEach(Array(model.leftOutGroups(parts, hold: hold, person: person).enumerated()), id: \.offset) { _, g in
+      Label {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(g.intent).fontWeight(.medium)
+          ForEach(Array(g.lines.enumerated()), id: \.offset) { _, line in Text(line).contrastProbe("left out line") }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+      } icon: {
+        Image(systemName: "pencil.line")
+      }
+      .font(.callout).foregroundStyle(SecretsBadge.quietText).accessibilityElement(children: .combine)
     }
-    .font(.callout).foregroundStyle(SecretsBadge.quietText)
   }
 }
 

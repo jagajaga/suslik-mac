@@ -58,6 +58,9 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
   func deskDown(_ on: Bool = true) { desk.withLock { $0 = on } }
   private let desk = Mutex(false)
   static let deskLine = "The front desk is not reachable"
+  /// A server made anew: no set-up yet, so every page of circles is refused (409 `no_genesis`).
+  func unset(_ on: Bool = true) { bare.withLock { $0 = on } }
+  private let bare = Mutex(false)
   /// The list of asks is made, and its answer takes long, until [on] is false.
   func holdList(_ on: Bool = true) { listHeld.withLock { $0 = on } }
   private let listHeld = Mutex(false)
@@ -80,6 +83,14 @@ final class CirclesServer: SectionsBackend, @unchecked Sendable {
       return (s.down, s.tamper)
     }
     if down { throw GatewayError(status: 0, message: "offline", urlCode: .notConnectedToInternet) }
+    if bare.withLock({ $0 }) {
+      guard path == "api/v1/circles/state" else {
+        throw GatewayError(status: 409, message: "circles is not set up", body: Value.object(["error": "circles is not set up", "code": "no_genesis"]).jsonData)
+      }
+      var v = try Value.parse(json: try await demo.sectionsData(method, path, query: query, body: body)).object ?? [:]
+      (v["genesis"], v["fingerprint"]) = ("none", .null)
+      return Value.object(v).jsonData
+    }
     if desk.withLock({ $0 }) {
       throw GatewayError(status: 503, message: Self.deskLine, body: Value.object(["error": .text(Self.deskLine), "code": "desk_down"]).jsonData)
     }
@@ -139,6 +150,44 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     let before = server.writes.count
     for c in held { await m.send(c) }
     #expect(server.writes.count == before, "nothing is signed without a draft")
+  }
+
+  /// Each part an answer leaves out names its asked days, in desk-core's date words: on the card under one group per
+  /// intent, "<days>: <why>"; on the Send sheet one line a part, "<days>: <intent>" over "Left out". Exactly the part's
+  /// range, never days worked out, and never a ranged line without its days.
+  @Test func aLeftOutLineNamesItsAskedDays() async throws {
+    let m = await circlesModel(CirclesServer(lang: "en")), ru = await circlesModel(CirclesServer(lang: "ru"))
+    func part(_ n: Int, _ from: String?, _ to: String?, _ reason: String, intent: String = "availability") -> AskCard.Part {
+      AskCard.Part(n: n, intent: intent, from: from, to: to, slotStart: nil, slotMinutes: nil, precision: "free_busy_day", draft: false, reason: reason)
+    }
+    let u = When.unbreakable
+    #expect(m.askedDays("2027-01-02", "2027-01-02") == u("Sat 2 Jan") && m.askedDays("2027-01-02", "2027-01-04") == "\(u("Sat 2 Jan"))–\(u("Mon 4 Jan"))")
+    #expect(ru.askedDays("2027-01-02", nil) == u("сб, 2 янв") && ru.askedDays("2027-01-03", "2027-01-04") == "\(u("вс, 3 янв")) – \(u("пн, 4 янв"))")
+    #expect(m.askedDays(nil, nil) == nil && m.askedDays("2027-02-30", nil) == nil && m.askedDays("2027-1-2x", nil) == nil)
+    let parts = [part(0, "2027-01-02", "2027-01-02", "night"), part(1, "2027-01-02", "2027-01-04", "two_days"),
+                 part(2, nil, nil, "other", intent: "recommendation"), part(3, "2027-01-09", "2027-01-09", "away"), part(4, "2027-01-10", "2027-01-10", "hold")]
+    let why = { (r: String) in m.local.reason(r, person: "Tomas") }, free = m.local.intent("availability"), tip = m.local.intent("recommendation")
+    let groups = m.leftOutGroups(parts, person: "Tomas")
+    #expect(groups.map(\.intent) == [free, tip], "one group per intent")
+    #expect(groups.first?.lines == ["\(u("Sat 2 Jan")): \(why("night"))", "\(u("Sat 2 Jan"))–\(u("Mon 4 Jan")): \(why("two_days"))",
+                                    "\(u("Sat 9 Jan")): \(why("away"))", "\(u("Sun 10 Jan")): \(why("hold"))"])
+    #expect(groups.last?.lines == [why("other")], "a part that asks no days says why alone")
+    #expect(m.leftOutGroups(parts, hold: true, person: "Tomas").first?.lines.count == 3, "a held card says its hold once, not on the part")
+    let lines = m.leftOutLines(parts)
+    #expect(lines.map(\.title) == ["\(u("Sat 2 Jan")): \(free)", "\(u("Sat 2 Jan"))–\(u("Mon 4 Jan")): \(free)", tip, "\(u("Sat 9 Jan")): \(free)", "\(u("Sun 10 Jan")): \(free)"])
+    #expect(lines.allSatisfy { $0.detail == "Left out" } && ru.leftOutLines([parts[0]]).first?.detail == "Не войдёт в ответ")
+    // every card's ranged parts, as the card and the sheet draw them, begin with their own days
+    for c in m.cards {
+      let card = m.leftOutGroups(c.parts, person: "Tomas").flatMap(\.lines), sheet = m.leftOutLines(c.parts).map(\.title)
+      for p in c.parts where p.from != nil {
+        let days = try #require(m.askedDays(p.from, p.to))
+        #expect(card.contains { $0.hasPrefix("\(days): ") } && sheet.contains { $0.hasPrefix("\(days): ") }, "\(c.ask) part \(p.n)")
+      }
+    }
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let view = try String(contentsOf: root.appendingPathComponent("Sources/SuslikUI/AsksViews.swift"), encoding: .utf8)
+    #expect(view.contains("PartsLeftOut(model: model, parts: face.leftOut, hold: card.readyCode == \"hold\"") && view.contains("model.leftOutLines(proposal.leftOut)"))
+    #expect(view.contains("model.leftOutGroups(parts, hold: hold, person: person)") && !view.contains("local.intent(part.intent)"), "both draw the model's lines")
   }
 
   /// The signed parse also says when the ask was made (`asked_at`); one signed before that does not. Both are read alike.
@@ -726,7 +775,7 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     for c in m.cards {
       let who = m.personName(c.person)
       shown += [m.readyLine(c), m.circleName(c.circle) ?? "", m.rememberLine(c) ?? "", c.learned?["line"]?.string ?? ""]
-      shown += c.parts.map { "\(m.local.intent($0.intent)): \(m.local.reason($0.reason ?? "other", person: who))" }
+      shown += m.leftOutGroups(c.parts, person: who).flatMap { [$0.intent] + $0.lines }
       shown += c.risks.compactMap { m.local.risk($0.code, ["person": who, "from": "", "to": ""], n: $0.dates.count) }
       if let p = c.preview, p != c.body { shown.append(p) }  // the owner's-language preview, when it is shown
     }

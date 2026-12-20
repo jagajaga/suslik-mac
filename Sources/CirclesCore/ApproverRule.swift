@@ -32,6 +32,15 @@ extension Chains {
 
   enum Pending: Equatable { case rotation, revocation }
 
+  /// The waiting removal of the device [target] that [key] may cancel at [now] (`recovery.cancel`): the seq that names it.
+  /// nil when none waits, or the rule would refuse this key.
+  public static func cancellableRemoval(_ st: State, of target: String, by key: String, now: Int64) -> Int? {
+    guard let r = st.revocations.first(where: { $0.target == target && !$0.cancelled }),
+      (try? approverRule(st, key: key, op: "recovery.cancel", body: ["seq": .int(Int64(r.seq))], ts: now)) != nil
+    else { return nil }
+    return r.seq
+  }
+
   /// What a change does: at once or after a wait, whether a device it adds is provisional, what it cancels.
   struct Outcome {
     var atOnce = true

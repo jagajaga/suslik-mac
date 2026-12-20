@@ -111,7 +111,7 @@ extension CirclesModel {
   public func needLine(_ n: AnswerNeed) -> String { n == .name ? word("displayName.unset") : word("homeTimeZone.unset") }
 
   /// This device's zone, to offer him; nil when it names no place. The demo's is always the same.
-  public var deviceZone: String? { [device.demo ? "Europe/Lisbon" : TimeZone.current.identifier].first(where: CirclesHome.isZone) }
+  public var deviceZone: String? { [device.demo ? "Europe/Berlin" : TimeZone.current.identifier].first(where: CirclesHome.isZone) }
 
   /// The zones that fit what he typed, by their own names and by what his language calls them; at most [limit].
   public func zones(matching text: String, limit: Int = 6) -> [String] {
@@ -120,17 +120,18 @@ extension CirclesModel {
     if let exact = CirclesHome.zones.first(where: { $0.caseInsensitiveCompare(q.replacingOccurrences(of: " ", with: "_")) == .orderedSame }) { return [exact] }
     let locale = wordsLocale
     return Array(CirclesHome.zones.lazy.filter { id in
-      Self.zoneName(id).localizedStandardContains(q) || TimeZone(identifier: id)?.localizedName(for: .generic, locale: locale)?.localizedStandardContains(q) == true
+      self.zoneName(id).localizedStandardContains(q) || id.replacingOccurrences(of: "_", with: " ").localizedStandardContains(q)
+        || TimeZone(identifier: id)?.localizedName(for: .generic, locale: locale)?.localizedStandardContains(q) == true
     }.prefix(limit))
   }
 
-  /// A zone as a person reads it: "Europe/Lisbon", "America/New York".
-  public nonisolated static func zoneName(_ id: String) -> String { id.replacingOccurrences(of: "_", with: " ") }
+  /// A zone as a person reads it, in the words' language, from CLDR: "Berlin, Germany", "Берлин, Германия".
+  public func zoneName(_ id: String) -> String { ZonePlace.name(id, locale: wordsLocale) }
 
-  /// What changes, for the sheet and the confirmation: "Europe/Lisbon → Asia/Tbilisi", or the zone alone.
+  /// What changes, for the sheet and the confirmation: "Berlin, Germany → Tbilisi, Georgia", or the zone alone.
   public func zoneChange(_ new: String) -> String {
-    guard let old = ledger.home?.tz, old != new else { return Self.zoneName(new) }
-    return "\(Self.zoneName(old)) → \(Self.zoneName(new))"
+    guard let old = ledger.home?.tz, old != new else { return zoneName(new) }
+    return "\(zoneName(old)) → \(zoneName(new))"
   }
 
   /// [text] as the name that would be signed; nil when it is blank or holds what a screen does not show.

@@ -447,3 +447,55 @@ public struct AskCard: Identifiable, Sendable {
     return [page, .object(sender)]
   }
 }
+
+extension CirclesModel {
+  /// The parts an answer leaves out, as the card lists them: one group per intent ("When I'm free"), in the parts' order,
+  /// a line per part, its asked days and why through desk-core's reason.onDays ("Sat 2 Jan: This is at night for you").
+  /// The days are exactly the part's asked range, never worked out; a part that asks no days says why alone. On a card
+  /// held as a whole ([hold]) its status line says the hold once, so a part held has no line of its own.
+  public func leftOutGroups(_ parts: [AskCard.Part], hold: Bool = false, person: String) -> [(intent: String, lines: [String])] {
+    var out: [(intent: String, lines: [String])] = []
+    for p in parts {
+      let head = local.intent(p.intent)
+      let i = out.firstIndex { $0.intent == head } ?? { out.append((head, [])); return out.count - 1 }()
+      if hold && p.reason == "hold" { continue }
+      out[i].lines.append(onDays(p, local.reason(p.reason ?? "other", person: person)))
+    }
+    return out
+  }
+
+  /// The Send sheet's lines for the parts its answer leaves out: one a part, titled by its asked days and its kind
+  /// ("Sat 2 Jan: When I'm free"; the kind alone for a part with no days), with desk-core's "Left out" under it.
+  public func leftOutLines(_ parts: [AskCard.Part]) -> [(title: String, detail: String)] {
+    parts.map { (onDays($0, local.intent($0.intent)), word("leftOut")) }
+  }
+
+  /// [text] about [p]'s asked days, in desk-core's words (reason.onDays): "Sat 2 Jan: This is at night for you"; [text]
+  /// alone when the part asks no days.
+  public func onDays(_ p: AskCard.Part, _ text: String) -> String {
+    guard let days = askedDays(p.from, p.to) else { return text }
+    return word("reason.onDays").replacingOccurrences(of: "{days}", with: days).replacingOccurrences(of: "{reason}", with: text)
+  }
+
+  /// A part's asked range (YYYY-MM-DD, both ends in) in desk-core's date words: "Sat 2 Jan", "Sat 2 Jan–Mon 4 Jan",
+  /// "сб, 2 янв"; each day one unit a line never breaks inside. nil when it names no day.
+  public func askedDays(_ from: String?, _ to: String?) -> String? {
+    guard let a = day(from) else { return nil }
+    guard let to, to != from, let b = day(to) else { return a }
+    return word("date.range").replacingOccurrences(of: "{from}", with: a).replacingOccurrences(of: "{to}", with: b)
+  }
+
+  /// One YYYY-MM-DD day in desk-core's words (date.weekday_day); nil for anything else.
+  func day(_ iso: String?) -> String? {
+    guard let p = iso?.split(separator: "-", omittingEmptySubsequences: false).map({ Int($0) }), p.count == 3,
+          let y = p[0], let m = p[1], let d = p[2] else { return nil }
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "UTC")!
+    guard let date = c.date(from: DateComponents(year: y, month: m, day: d)), c.component(.day, from: date) == d,
+          c.component(.month, from: date) == m else { return nil }
+    let iso = (c.component(.weekday, from: date) + 5) % 7 + 1   // Calendar's 1 = Sunday; desk-core's 1 = Monday
+    let w = word("date.weekday_day").replacingOccurrences(of: "{weekday}", with: word("date.weekday.\(iso)"))
+      .replacingOccurrences(of: "{day}", with: String(d)).replacingOccurrences(of: "{month}", with: word("date.month.\(m)"))
+    return When.unbreakable(w)
+  }
+}

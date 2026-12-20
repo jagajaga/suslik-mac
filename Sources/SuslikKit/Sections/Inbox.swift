@@ -41,6 +41,9 @@ public struct InboxItem: Hashable, Sendable, Identifiable {
   }
 
   public var high: Bool { priority == "high" }
+  /// Whether he can write back to the bot from it. Not on someone's question to him (kind `asks`): a text typed there
+  /// reads as the answer to the person who asked, and it would go to his own chat with the bot. Asks answers it.
+  public var takesReply: Bool { kind != "asks" }
 
   /// The row's picture, by kind (as on the phone).
   public var emoji: String {

@@ -38,6 +38,8 @@ import Testing
     Allowed(file: "Sources/SuslikKit/Sections/MeetingUpload.swift", patterns: ["ISO8601DateFormatter"], why: "a recording's time sent with its upload"),
     Allowed(file: "Sources/SuslikKit/TextComments.swift", patterns: ["DateFormatter", "dateFormat ="], why: "the prompt the bot reads, with its UTC offset"),
     Allowed(file: "Sources/SuslikKit/Live/LiveFollow.swift", patterns: ["ISO8601DateFormatter"], why: "parses a followed live session's start"),
+    // A zone's place, not a time: CLDR's exemplar city ("VVV") of a time zone, in the reader's language
+    Allowed(file: "Sources/SuslikKit/Circles/ZonePlace.swift", patterns: ["DateFormatter", "dateFormat ="], why: "a zone's city from CLDR (\"VVV\"), no date"),
     // Files
     Allowed(file: "Sources/SuslikKit/MeetingExport.swift", patterns: ["DateFormatter", "dateFormat ="], why: "export files (golden files shared with Android)"),
     Allowed(file: "Sources/Suslik/Paste.swift", patterns: ["DateFormatter", "dateFormat ="], why: "a pasted picture's file name stamp"),

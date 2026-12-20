@@ -397,7 +397,7 @@ enum AppWrites {
 
     // the two an answer can't be drafted without: his name and his home zone
     #expect(m.answerNeeds == [.name, .zone])
-    await step("His name on the answers and his home time zone", "Settings > Circles", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(name: "Alex E.", zone: "Europe/Lisbon") }
+    await step("His name on the answers and his home time zone", "Settings > Circles", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(name: "Alex E.", zone: "Europe/Berlin") }
     await step("Change his name on the answers", "Settings > Circles > Your name for askers", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(name: "Alex") }
     await step("Change his home time zone", "Settings > Circles > Home time zone", by: "setAnswerNeeds") { _ = await m.setAnswerNeeds(zone: "UTC") }
     #expect(m.answerNeeds.isEmpty)
@@ -739,6 +739,11 @@ enum AppWrites {
     await tap("setSetting", server2, m2) { await m2.setSetting("quiet", ["from": "22:00", "to": "08:00"]) }
     await tap("stopAll", server2, m2) { await m2.stopAll() }
     await tap("liftStops", server2, m2) { await m2.liftStops() }
+    // a device removed with the recovery code, kept by this one
+    let server3 = CirclesServer(lang: "en")
+    await server3.demo.show(.removal)
+    let m3 = await circlesModel(server3), phone = try AuditKeysTests.key(m3, "Alex's iPhone")
+    await tap("keepApprover", server3, m3) { await m3.keepApprover(phone) }
     return out
   }
 }

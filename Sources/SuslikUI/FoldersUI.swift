@@ -62,7 +62,7 @@ public struct FolderSheet: View {
           ToolbarItem(placement: .confirmationAction) { Button(isNew ? "Create" : "Save", action: save).disabled(trimmed.isEmpty) }
         }
     }
-    .presentationDetents([.medium, .large])
+    .halfSheet()
     .onAppear(perform: start)
     #else
     VStack(alignment: .leading, spacing: 16) {

@@ -14,8 +14,10 @@ public final class CirclesModel {
   public struct Notice: Equatable, Sendable {
     public var text: String
     public var bad: Bool
+    /// It says the server can't be reached now: shown with the cloud, which means nothing else.
+    public var offline = false
     public var id = UUID()
-    public init(text: String, bad: Bool) { self.text = text; self.bad = bad }
+    public init(text: String, bad: Bool, offline: Bool = false) { self.text = text; self.bad = bad; self.offline = offline }
   }
 
   @ObservationIgnored public let backend: SectionsBackend
@@ -122,11 +124,15 @@ public final class CirclesModel {
   /// word(_:) reads desk-core's own the moment an answer carries it. CirclesWordsGuardTests fails once the vendored
   /// core_words.json has one, so the placeholder is deleted then.
   nonisolated public static let pendingWords: [String: [String: String]] = [
+    "reason.onDays": ["en": "{days}: {reason}", "ru": "{days}: {reason}"],
+    "digest.removed_title": ["en": "Event", "ru": "Событие"],
     "answer.notHere": ["en": "Answered. The text isn't on this {device}.", "ru": "Ответ дан. Текста нет на этом {device}."],
     "days.checking": ["en": "The days in this answer are still being checked. You can send it once that's done.",
                        "ru": "Дни в этом ответе ещё проверяются. Отправить можно будет, когда проверка закончится."],
     "days.checkedAgain": ["en": "The days in this answer are being checked again. You can send it once that's done.",
                     "ru": "Дни в этом ответе проверяются ещё раз. Отправить можно будет, когда проверка закончится."],
+    "genesis.typeCode": ["en": "Type the code from your terminal", "ru": "Введите код из терминала"],
+    "device.typeCode": ["en": "Type the code from the other device", "ru": "Введите код с другого устройства"],
     "genesis.codeEnded": ["en": "The code on the server has run out. Start it there again, then scan or type the new one.",
                           "ru": "Код на сервере устарел. Запустите вход там заново, затем отсканируйте или введите новый код."],
     "genesis.sameRecovery": ["en": "The recovery code you wrote down stays the same.",
@@ -152,6 +158,7 @@ public final class CirclesModel {
                         "ru": "Причину нельзя прочитать на этом устройстве. Напишите иначе или ответьте с устройства, где её видно."],
     "device.came": ["en": "Added meanwhile: {device}. It will be able to read what comes next.",
                     "ru": "Добавлено за это время: {device}. Новое можно будет читать и там."],
+    "keepDevice": ["en": "Keep this device", "ru": "Оставить устройство"],
     "write.stuck": ["en": "Your server keeps failing on this change. The ones after it are waiting.",
                     "ru": "Сервер не может обработать это изменение. Следующие ждут."],
     "stop.on": ["en": "All answers are stopped", "ru": "Все ответы остановлены"],
@@ -351,6 +358,7 @@ public final class CirclesModel {
       available = true
       narrowings.learn(v["asker_host"]?.string)
       learn(v)
+      if notSetUp { forgetPlaces() }
       // the terminal confirmed this device's set-up while the app was closed
       if v["genesis"]?.string == "done", let fp = v["fingerprint"]?.string, let d = device.setUpDraft(now: now()), endSetUp(fp, d) {
         await loadLogs()
@@ -359,6 +367,17 @@ public final class CirclesModel {
     } catch let g as GatewayError where [403, 404, 501].contains(g.status) {
       available = false
     } catch {}
+  }
+
+  /// The server has no set-up: it refuses every circles page until there is one (409 `no_genesis`).
+  public var notSetUp: Bool { state.map { $0["genesis"]?.string != "done" } ?? false }
+
+  /// What this device kept of an earlier set-up is not this server's: without this the page showed its circles under
+  /// "Couldn't update", beside the button that sets circles up.
+  private func forgetPlaces() {
+    (asksAnswer, digest, circlesAnswer, askersAnswer, settingsAnswer, approversAnswer) = (nil, nil, nil, nil, nil, nil)
+    for f in [asksFresh, circlesFresh, askersFresh, settingsFresh] { f.reset() }
+    recheck()
   }
 
   /// The chains, from what this device holds on: replayed, checked against what it saw, kept.
@@ -396,6 +415,7 @@ public final class CirclesModel {
   }
 
   private func fetchAsks() async {
+    if notSetUp { return }
     var askedAt = ContinuousClock.now
     await asksFresh.load({ [weak self] in
       guard let self else { throw CancellationError() }
@@ -463,6 +483,7 @@ public final class CirclesModel {
   }
 
   private func fetchCircles() async {
+    if notSetUp { return }
     await circlesFresh.load(reads("api/v1/trust-circles")) {
       [weak self] v in
       self?.circlesAnswer = v
@@ -471,6 +492,7 @@ public final class CirclesModel {
   }
 
   public func loadAskers() async {
+    if notSetUp { return }
     await askersFresh.load(reads("api/v1/askers")) {
       [weak self] v in
       self?.askersAnswer = v
@@ -481,6 +503,7 @@ public final class CirclesModel {
   }
 
   public func loadSettings() async {
+    if notSetUp { return }
     await settingsFresh.load(reads("api/v1/circles-settings")) {
       [weak self] v in
       self?.settingsAnswer = v
@@ -706,7 +729,7 @@ public final class CirclesModel {
         if !queue.pending.contains(where: { $0.id == last }) { signers[last] = nil }
       }
       if queue.pending.contains(where: { $0.id == last }) {
-        notice = Notice(text: word("willSendOnline").isEmpty ? needsServer : word("willSendOnline"), bad: false)
+        notice = Notice(text: word("willSendOnline").isEmpty ? needsServer : word("willSendOnline"), bad: false, offline: true)
         return .queued
       }
       guard let done = lastDone.removeValue(forKey: last) else { return .refused }

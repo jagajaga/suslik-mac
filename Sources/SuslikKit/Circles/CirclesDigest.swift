@@ -184,6 +184,15 @@ extension CirclesModel {
     }
   }
 
+  /// A "Seen all" row as it is drawn: the event's title, or for a removed event (the day signer keeps no title) the word
+  /// for an event, never the server's label; under it the label, the date and the time.
+  public func seenRow(_ e: DigestQuestion.Entry) -> (title: String, detail: String) { Self.seenRow(e, removed: word("digest.removed_title")) }
+
+  nonisolated public static func seenRow(_ e: DigestQuestion.Entry, removed: String) -> (title: String, detail: String) {
+    let when = [e.date, e.time].filter { !$0.isEmpty }.joined(separator: ", ")
+    return (e.kind == "removed" ? removed : e.title ?? removed, [e.label, when].filter { !$0.isEmpty }.joined(separator: " · "))
+  }
+
   /// The digest question kinds the servers build (frontdesk/desk_digest.py: the day signer's calendar and seen, the
   /// export's lapsed). "trip" and "event" are in its KINDS, but nothing builds them yet.
   nonisolated public static let digestKinds: Set<String> = ["calendar", "seen", "lapsed"]

@@ -30,13 +30,13 @@ struct AnswerNeedFields: View {
           } else {
             ContourIntro(text: model.needLine(n))
           }
-          TextField(model.needTitle(n), text: $search, prompt: Text(verbatim: "Europe/Lisbon")).textFieldStyle(.roundedBorder).autocorrectionDisabled().labelsHidden()
+          TextField(model.needTitle(n), text: $search, prompt: Text(model.zoneName(model.deviceZone ?? "Europe/Berlin"))).textFieldStyle(.roundedBorder).autocorrectionDisabled().labelsHidden()
           #if os(iOS)
             .textInputAutocapitalization(.words)
           #endif
           FlowRow {
             ForEach(found, id: \.self) { z in
-              Button(CirclesModel.zoneName(z)) { (zone, search) = (z, "") }.buttonStyle(.bordered)
+              Button(model.zoneName(z)) { (zone, search) = (z, "") }.buttonStyle(.bordered)
             }
           }
         }
@@ -67,7 +67,7 @@ struct AnswerNeedSheet: View {
   @State private var problem: String?
 
   var body: some View {
-    SecretsSheet(title: needs.count == 1 ? model.needTitle(needs[0]) : model.word("title.state"), action: model.word("save"), canAct: canAct, act: act,
+    SecretsSheet(title: needs.count == 1 ? model.needTitle(needs[0]) : needs.map(model.needTitle).joined(separator: " · "), action: model.word("save"), canAct: canAct, act: act,
                  closeTitle: step ? model.word("later") : model.word("cancel"), close: close) {
       AnswerNeedFields(model: model, needs: needs, name: $name, zone: $zone)
       if let problem { Text(problem).foregroundStyle(SecretsBadge.badText).fixedSize(horizontal: false, vertical: true) }

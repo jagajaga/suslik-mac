@@ -118,7 +118,7 @@ extension View {
     self.sheet(item: sheet) { t in
       NamingProgressSheet(naming: naming, jobId: t.id, sheet: sheet, open: open)
         #if os(iOS)
-        .presentationDetents([.medium, .large])
+        .halfSheet()
         #endif
     }
   }
