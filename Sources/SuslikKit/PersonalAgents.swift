@@ -48,6 +48,7 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
   public let chatId: Int64?
   public var askChatID: Int64? { state == "draft" ? nil : chatId }
   public let nextRunAt, createdAt: Double?
+  public var canEditTask: Bool { state == "draft" || onIndex }
   public var onIndex: Bool { state == "running" || state == "paused" }
   public var frequency: String {
     let n = schedule.everyMinutes
@@ -208,6 +209,23 @@ extension GatewayClient {
     let path = try agentPath(id)
     let r = try command.map { try request(path + "/" + $0.rawValue, method: "POST", json: body) } ?? request(path, query: [URLQueryItem(name: "includeRevisions", value: "1")])
     return try decode(AgentResults.self, try await call(r))
+  }
+
+  public func editAgentTask(_ id: String, goal: String, expectedGoal: String) async throws -> AgentResults {
+    try await agentResults(id, command: .edit, body: ["goal": goal, "expectedGoal": expectedGoal])
+  }
+
+  public func deleteAgent(_ id: String) async throws {
+    struct Receipt: Decodable { let ok: Bool }
+    let post = try request(agentPath(id) + "/delete", method: "POST", json: ["confirm": true])
+    do {
+      guard try decode(Receipt.self, await call(post)).ok else {
+        throw GatewayError(status: 200, message: "The agent could not be deleted. Try again.")
+      }
+    } catch let error as GatewayError where error.status == 404 {
+      // Older gateways can lack the delete route. Only remove a missing agent.
+      guard let list = try? await personalAgents(), !list.contains(where: { $0.id == id }) else { throw error }
+    }
   }
 
   public func watchAgent(_ id: String, after cursor: Int, refresh: @Sendable () async throws -> Void) async throws {

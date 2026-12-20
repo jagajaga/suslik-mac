@@ -11,6 +11,7 @@ public struct AgentsEntry: View {
   @State private var agents: [PersonalAgent]?
   @State private var error: String?
   @State private var creating = false
+  @State private var listRevision = 0
   @State private var folder = Folder.agents
 
   private enum Folder: String, CaseIterable {
@@ -54,7 +55,10 @@ public struct AgentsEntry: View {
               }
               ForEach(visible) { agent in
                 NavigationLink {
-                  AgentPage(client: client, id: agent.id, earlier: false) { id in showing = false; open(id) }
+                  AgentPage(client: client, id: agent.id, earlier: false, deleted: {
+                    listRevision += 1
+                    self.agents?.removeAll { $0.id == agent.id }
+                  }) { id in showing = false; open(id) }
                 } label: { AgentIndexRow(agent: agent) }.buttonStyle(.plain)
               }
             } else { ProgressView() }
@@ -96,8 +100,13 @@ public struct AgentsEntry: View {
   }
 
   private func load() async {
-    do { agents = try await client.personalAgents(); error = nil }
-    catch { if !Task.isCancelled { self.error = PlainReason.of(error) } }
+    let revision = listRevision
+    do {
+      let loaded = try await client.personalAgents()
+      guard revision == listRevision else { return }
+      agents = loaded
+      error = nil
+    } catch { if !Task.isCancelled, revision == listRevision { self.error = PlainReason.of(error) } }
   }
 }
 
@@ -105,6 +114,8 @@ private struct AgentPage: View {
   let client: GatewayClient
   let id: String
   let earlier: Bool
+  let deleted: () -> Void
+  @Environment(\.dismiss) private var dismiss
   private var readOnly: Bool { earlier || bundle?.isEarlier == true }
   let open: (Int64) -> Void
   @State private var bundle: AgentResults?
@@ -113,8 +124,10 @@ private struct AgentPage: View {
   @State private var reconnecting = false
   @State private var busy = false
   @State private var comparing = false
-  @State private var editing = false
-  @State private var goal = ""
+  @State private var editing: PersonalAgent?
+  @State private var missing = false
+  @State private var confirmingDelete = false
+  @State private var deleting = false
   @State private var stopping = false
   @State private var detail: String?
   @State private var revision = 0
@@ -143,12 +156,13 @@ private struct AgentPage: View {
         #endif
       } else if let problem { Text(problem).padding() }
       else { ProgressView() }
+      if deleting { ProgressView("Deleting agent…") }
       if reconnecting { Text("Reconnecting…").foregroundStyle(.secondary) }
       if let problem, bundle != nil { Text(problem).foregroundStyle(.red).padding() }
     }
     .navigationTitle(bundle?.agent.title ?? "Agent")
     .navigationDestination(item: $selectedVersion) { key in
-      AgentPage(client: client, id: key, earlier: true, open: open)
+      AgentPage(client: client, id: key, earlier: true, deleted: {}, open: open)
     }
     .task {
       // Chat workers update independently of run events.
@@ -209,14 +223,61 @@ private struct AgentPage: View {
         #endif
       }
     }
-    .alert("Edit goal", isPresented: $editing) {
-      TextField("Goal", text: $goal)
+    .sheet(item: $editing, onDismiss: {
+      if missing { dismiss(); deleted() }
+    }) { agent in
+      AgentTaskEditor(title: agent.title, goal: agent.goal, reload: {
+        let latest = try await client.agentResults(id)
+        bundle = latest
+        return latest.agent.goal
+      }) { goal, expectedGoal in
+        guard !busy, !readOnly, bundle?.agent.canEditTask == true else {
+          throw GatewayError(status: 409, message: "This task is no longer editable.")
+        }
+        busy = true
+        revision += 1
+        defer { busy = false; revision += 1 }
+        do {
+          bundle = try await client.editAgentTask(id, goal: goal, expectedGoal: expectedGoal)
+          problem = nil
+          editing = nil
+        } catch let error as GatewayError where error.status == 404 {
+          guard let list = try? await client.personalAgents(), !list.contains(where: { $0.id == id }) else { throw error }
+          missing = true
+          throw GatewayError(status: 404, message: "This agent is gone. You can still copy your edits.")
+        }
+      }
+    }
+    .alert("Delete agent?", isPresented: $confirmingDelete) {
       Button("Cancel", role: .cancel) {}
-      Button("Save") { perform(.edit, ["goal": goal]) }
-        .disabled(goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || goal.count > 4000)
+      Button("Delete agent", role: .destructive) { deleteAgent() }
+    } message: {
+      if let agent = bundle?.agent {
+        Text("This stops future runs and deletes “\(agent.title)”, its results and earlier versions. The chat stays. You can’t undo this.")
+      }
     }
     .confirmationDialog("Stop this agent permanently?", isPresented: $stopping) {
       Button("Stop", role: .destructive) { perform(.stop) }
+    }
+  }
+
+  private func deleteAgent() {
+    guard !busy, !readOnly else { return }
+    busy = true
+    deleting = true
+    revision += 1
+    problem = nil
+    Task {
+      do {
+        try await client.deleteAgent(id)
+        dismiss()
+        deleted()
+      } catch {
+        problem = PlainReason.of(error)
+        deleting = false
+        busy = false
+        revision += 1
+      }
     }
   }
 
@@ -272,12 +333,17 @@ private struct AgentPage: View {
         case "paused": Button("Resume") { perform(.resume) }
         default: EmptyView()
         }
-        if ["draft", "paused"].contains(agent.state) {
-          Button("Edit") { goal = agent.goal; editing = true }
-        }
         if let chat = agent.askChatID { Button("Ask") { open(chat) } }
-        if ["paused", "running"].contains(agent.state) {
-          Button("Stop", role: .destructive) { stopping = true }
+        Menu {
+          if agent.canEditTask {
+            Button("Edit task", systemImage: "pencil") { editing = agent }
+          }
+          if agent.onIndex {
+            Button("Stop", systemImage: "stop.circle", role: .destructive) { stopping = true }
+          }
+          Button("Delete agent", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+        } label: {
+          Label("Agent options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
         }
       }.buttonStyle(.bordered).disabled(busy)
     }.padding(.horizontal)
@@ -289,7 +355,9 @@ private struct AgentPage: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 14) {
           if section == 2 {
-            AgentInfo(bundle: b, readOnly: readOnly) { selectedVersion = $0 }
+            AgentInfo(bundle: b, readOnly: readOnly, edit: { editing = b.agent },
+                      delete: { confirmingDelete = true }) { selectedVersion = $0 }
+              .disabled(busy)
           } else {
             if !readOnly, b.items?.contains(where: { $0.unread == true }) == true {
               Button("Mark all as read") { perform(.read) }.disabled(busy)

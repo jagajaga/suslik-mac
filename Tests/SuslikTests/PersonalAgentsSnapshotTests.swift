@@ -119,7 +119,7 @@ import Testing
         #expect(AgentGoal(text: long.agent.goal).needsDisclosure)
         #expect(!AgentGoal(text: "Watch for changes").needsDisclosure)
         try snapshot("info", width, scheme) {
-          AgentInfo(bundle: long, readOnly: false) { _ in }
+          AgentInfo(bundle: long, readOnly: false, edit: {}, delete: {}) { _ in }
         }
         let goal = AgentGoal(text: long.agent.goal).frame(width: CGFloat(width - 52))
         let goalImage = try #require(ImageRenderer(content: goal).cgImage)
@@ -150,5 +150,54 @@ import Testing
     #expect(pieces[0].contains("AgentActionBar(agent:"))
     #expect(!pieces[0].contains("Button(action.label"))
     #expect(!pieces[0].contains("Link(action.label"))
+  }
+}
+
+extension PersonalAgentsSnapshotTests {
+  @Test func concurrentEditsKeepTheDraftUntilTheOwnerChooses() {
+    var draft = AgentTaskDraft("Original task")
+    #expect(!draft.canSave)
+    draft.text = "  \n  "
+    #expect(!draft.canSave)
+    draft.text = String(repeating: "🌊", count: 4000)
+    #expect(draft.canSave)
+    draft.text += "!"
+    #expect(draft.tooLong)
+    #expect(!draft.canSave)
+    let edits = "First line\n\nSecond line"
+    draft.text = edits
+    draft.latest = "New task"
+    #expect(!draft.canSave)
+    #expect(draft.original == "Original task")
+    draft.reviewLatest(keepEdits: true)
+    #expect(draft.original == "New task")
+    #expect(draft.canSave && draft.goal == edits)
+    draft.latest = "Another change"
+    draft.reviewLatest(keepEdits: false)
+    #expect(!draft.canSave && draft.text == "Another change")
+  }
+
+  @Test func taskEditor() async throws {
+    let instructions = "Check once every morning.\n\n" + String(repeating: "Include a short summary and a link to the source.\n", count: 72)
+    for width in [460, 680] {
+      let editor = AgentTaskEditor(title: "Watch for updates", goal: instructions, reload: { "" }) { _, _ in }
+      let image = await Offscreen.draw(editor, size: NSSize(width: width, height: 480), look: width == 460 ? .aqua : .darkAqua)
+      let rep = try #require(image)
+      #expect(Offscreen.ink(rep, in: CGRect(x: 24, y: 120, width: 280, height: 220)) > 0.02)
+      if let folder = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"] {
+        try Offscreen.write(rep, "\(folder)/task-\(width).png")
+      }
+    }
+  }
+
+  @Test func onlyTheConfirmationDeletes() throws {
+    let path = Self.root.appendingPathComponent("Sources/SuslikUI/PersonalAgents.swift")
+    let source = try String(contentsOf: path, encoding: .utf8)
+    #expect(source.components(separatedBy: "client.deleteAgent(").count == 2)
+    #expect(source.components(separatedBy: "{ deleteAgent() }").count == 2)
+    let alert = try #require(source.components(separatedBy: #".alert("Delete agent?""#).dropFirst().first)
+    let actions = try #require(alert.components(separatedBy: "} message:").first)
+    #expect(actions.contains("role: .cancel"))
+    #expect(actions.contains("role: .destructive) { deleteAgent() }"))
   }
 }
