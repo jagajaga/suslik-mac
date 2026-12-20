@@ -387,6 +387,7 @@ public extension SecretChange {
 /// the server cannot be reached. It holds no secret (labels, addresses, Google's pages, the check's counts; never a
 /// typed client value, never a sign-in's consent page) and belongs to one server and account (`key`).
 public struct GoogleSetupCache: Sendable {
+  var persist: @Sendable (Data, URL, Data.WritingOptions) throws -> Void = { try $0.write(to: $1, options: $2) }
   public let url: URL?
   public let key: String
   public init(url: URL?, key: String) { self.url = url; self.key = key }
@@ -404,7 +405,7 @@ public struct GoogleSetupCache: Sendable {
     setup["login"] = nil
     guard let d = try? JSONSerialization.data(withJSONObject: ["key": key, "setup": setup]) else { return }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? d.write(to: url, options: [.atomic, .completeFileProtection])
+    try? persist(d, url, [.atomic, .completeFileProtection])
   }
 }
 

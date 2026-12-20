@@ -110,7 +110,8 @@ import Testing
   @Test func drawsAtOnceFromWhatIsKeptOrShipped() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("connect-cache-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
-    let cache = ConnectCache(server: "https://a.example", dir: dir)
+    var cache = ConnectCache(server: "https://a.example", dir: dir)
+    cache.persist = writeProtectedFixture
     let demo = DemoBackend(wordDelay: 0)
     let first = ConnectionsModel(backend: demo, fast: 60, slow: 60, cache: cache, bundled: true)
     #expect(first.source == .bundled && !first.known, "nothing kept: the shipped catalog, saying nothing of states")
