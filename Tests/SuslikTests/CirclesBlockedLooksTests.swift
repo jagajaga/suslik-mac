@@ -27,10 +27,15 @@ import Testing
     await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: blocked, members: nil)
     let empty = try #require(await m.createCircle(name: lang == "ru" ? "Книжный клуб" : "Book club", urgent: false, policy: .init(), members: []))
     #expect(m.ledger.policy("tc_WORKAAAA")?.blocked == true && m.ledger.policy(empty)?.sharesNothing == true)
+    // one an older build saved in the old form with nothing on: it blocks, and says why
+    try await Self.oldEmpty(m, "tc_CLOSEAAA")
+    #expect(m.ledger.policy("tc_CLOSEAAA").map { $0.blocked && $0.oldBlock } == true)
     let pages: [(String, CirclesRoute, want: Set<String>, not: Set<String>)] = [
       ("list", .home, [], []),
-      ("blocked", .circle("tc_WORKAAAA"), ["circle blocks"], ["circle blocked hint"]),
-      ("empty", .circle(empty), ["circle blocked hint"], ["circle blocks"]),
+      // "Tell me right away" does nothing on a Blocked circle: not there
+      ("blocked", .circle("tc_WORKAAAA"), ["circle blocks"], ["circle blocked hint", "circle urgent", "circle blocks old"]),
+      ("old", .circle("tc_CLOSEAAA"), ["circle blocks old"], ["circle blocks", "circle blocked hint", "circle urgent"]),
+      ("empty", .circle(empty), ["circle blocked hint", "circle urgent"], ["circle blocks", "circle blocks old"]),
       // someone in the Blocked circle: their page says they get nothing from any circle
       ("person", .person("pe_MARCOAAA"), [], []),
     ]
@@ -47,14 +52,108 @@ import Testing
         for w in not { #expect(probe.frames[w] == nil, "\(at): \(w) not drawn") }
         // no automatic-answer switches on a Blocked circle: it answers nothing by itself
         #expect(probe.frames.keys.contains { $0.hasPrefix("auto line") } == (name == "empty"), "\(at): \(probe.frames.keys.sorted())")
-        var low: [String] = []
-        for (what, f) in probe.visibleFrames where f.width > 2 && f.height > 2 {
-          let r = CGRect(x: f.minX * k, y: f.minY * k, width: f.width * k, height: f.height * k).integral
-          guard r.maxY <= CGFloat(rep.pixelsHigh), r.maxX <= CGFloat(rep.pixelsWide) else { continue }
-          if let ratio = TextContrast.ratio(picture, r), ratio < 4.5 { low.append(String(format: "%@ %.2f", what, ratio)) }
-        }
-        #expect(low.isEmpty, "\(at): below 4.5:1: \(low.sorted())")
+        Self.readable(probe, rep, picture, k, at)
       }
     }
+  }
+
+  /// What Save signs for a Blocked circle, as the form shows it before the confirmation, which says the same line:
+  /// Blocked ticked (the Blocked note, nothing of a block ending), Blocked unticked, and someone taken off a Blocked
+  /// circle (each: "No longer Blocked: … get what their circles share again", the confirmation's very words).
+  @Test(arguments: [("en", 391.0), ("ru", 391.0), ("en", 671.0), ("ru", 671.0)])
+  func whatSaveDoesToABlockReads(lang: String, width: Double) async throws {
+    let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
+    if let dir { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
+    let m = CirclesModel(backend: DemoBackend(wordDelay: 0, circlesLang: lang), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: lang))
+    await m.loadState()
+    await m.loadCircles()
+    await m.loadAskers()
+    await m.loadSettings()
+    let sharing = CircleDraft(model: m, id: "tc_WORKAAAA")
+    var on = sharing
+    on.policy.blocked = true
+    // automatic answers go with Blocked ticked, before it is saved
+    #expect(!CircleEditor.showsAuto(sharing, on) && CircleEditor.showsAuto(sharing, sharing))
+    #expect(m.blockLines(on.changes(m, id: "tc_WORKAAAA", was: sharing.policy)) == [m.word("circle.blocks.line")])
+    var sheets: [(String, CircleDraft, was: CircleDraft, line: String?)] = [("sheet-on", on, sharing, nil)]
+    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: on.policy.signed, members: nil)
+    let blocked = CircleDraft(model: m, id: "tc_WORKAAAA")
+    #expect(blocked.policy.blocked)
+    var off = blocked, out = blocked
+    off.policy.blocked = false
+    out.members.removeAll { $0 == "pe_MARCOAAA" }
+    let names = lang == "ru" ? "Marco Rossi, Sam Okafor снова получают то, чем делятся их круги" : "Marco Rossi, Sam Okafor get what their circles share again"
+    let one = lang == "ru" ? "Marco Rossi снова получает то, чем делятся их круги" : "Marco Rossi gets what their circles share again"
+    let title = lang == "ru" ? "Больше не блокирует" : "No longer Blocked"
+    sheets += [("sheet-off", off, blocked, "\(title): \(names)"), ("sheet-remove", out, blocked, "\(title): \(one)")]
+    for (name, d, was, line) in sheets {
+      #expect(m.unblockLine(d.changes(m, id: "tc_WORKAAAA", was: was.policy)) == line, "\(lang) \(name)")
+      for (look, shade) in MemorySourceLooksTests.looks {
+        let at = "\(lang) \(Int(width)) \(name) \(shade)"
+        let probe = ContrastProbe()
+        let page = VStack(alignment: .leading, spacing: ContoursPlace.spacing) {
+          CircleFields(model: m, draft: .constant(d), was: was.policy, id: "tc_WORKAAAA")
+        }.padding(24).environment(\.contrastProbe, probe)
+        let rep = try await AsksLooksTests.draw(page, width: width, look: look)
+        if let dir { try Offscreen.write(rep, "\(dir)/circles-blocked-\(lang)-\(Int(width))-\(name)-\(shade).png") }
+        let picture = try #require(rep.cgImage)
+        #expect((probe.frames["circle unblocked"] != nil) == (line != nil), "\(at): \(probe.frames.keys.sorted())")
+        #expect((probe.frames["circle blocks"] != nil) == d.policy.blocked && (probe.frames["circle urgent"] == nil) == d.policy.blocked, "\(at)")
+        #expect(probe.frames["policy refused"] == nil, "\(at)")
+        Self.readable(probe, rep, picture, CGFloat(rep.pixelsWide) / width, at)
+      }
+    }
+  }
+
+  /// A Save that would free someone he has no signed name for cannot be pressed, and the form says why (the gate would
+  /// refuse it: a block that ends grants to whom it frees); taking off only someone named can.
+  @Test func aSaveThatFreesSomeoneUnnamedCannotBePressed() async throws {
+    let m = CirclesModel(backend: DemoBackend(wordDelay: 0, circlesLang: "en"), device: ApproverDevice(service: "test", demo: true), local: LocalWords(lang: "en"))
+    await m.loadState()
+    await m.loadCircles()
+    await m.loadAskers()
+    var on = CircleDraft(model: m, id: "tc_WORKAAAA")
+    on.policy.blocked = true
+    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: on.policy.signed, members: nil)
+    try await Self.byHand(m, "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA", "pe_SAMOAAAA", "pe_GHOSTAAA"]],
+                          "api/v1/trust-circles/tc_WORKAAAA/members")
+    let blocked = CircleDraft(model: m, id: "tc_WORKAAAA")
+    #expect(blocked.policy.blocked && m.ledger.list("tc_WORKAAAA").contains("pe_GHOSTAAA"))
+    var off = blocked, marco = blocked
+    off.policy.blocked = false
+    marco.members.removeAll { $0 == "pe_MARCOAAA" }
+    #expect(!CircleEditor.savable(m, off, base: blocked, id: "tc_WORKAAAA"))
+    #expect(CircleEditor.savable(m, marco, base: blocked, id: "tc_WORKAAAA"))
+    let probe = ContrastProbe()
+    let page = VStack(alignment: .leading) { CircleFields(model: m, draft: .constant(off), was: blocked.policy, id: "tc_WORKAAAA") }
+      .padding(24).environment(\.contrastProbe, probe)
+    _ = try await AsksLooksTests.draw(page, width: 391, look: MemorySourceLooksTests.looks[0].0)
+    #expect(probe.frames["policy refused"] != nil, "\(probe.frames.keys.sorted())")
+  }
+
+  /// Every probed line reads at 4.5:1 or better.
+  static func readable(_ probe: ContrastProbe, _ rep: NSBitmapImageRep, _ picture: CGImage, _ k: CGFloat, _ at: String) {
+    var low: [String] = []
+    for (what, f) in probe.visibleFrames where f.width > 2 && f.height > 2 {
+      let r = CGRect(x: f.minX * k, y: f.minY * k, width: f.width * k, height: f.height * k).integral
+      guard r.maxY <= CGFloat(rep.pixelsHigh), r.maxX <= CGFloat(rep.pixelsWide) else { continue }
+      if let ratio = TextContrast.ratio(picture, r), ratio < 4.5 { low.append(String(format: "%@ %.2f", what, ratio)) }
+    }
+    #expect(low.isEmpty, "\(at): below 4.5:1: \(low.sorted())")
+  }
+
+  /// [circle]'s policy as an older build signed it: the old form, nothing on (this app's gate refuses it now).
+  static func oldEmpty(_ m: CirclesModel, _ circle: String) async throws {
+    try await byHand(m, "policy.set", "policy:\(circle)", ["circle": .text(circle), "contours": [], "intents": [:], "trip_lead_days": 3, "quotes_auto": false],
+                     "api/v1/trust-circles/\(circle)/policy")
+  }
+
+  /// One change signed as another device or an older build did, past this app's gate, and sent with PUT to [path].
+  static func byHand(_ m: CirclesModel, _ op: String, _ obj: String, _ body: Value, _ path: String) async throws {
+    let s = try m.device.signer(reason: "")
+    let env = Envelope.make(op: op, key: s.keyID, ctr: m.device.nextCounter(floor: m.counterFloor), heads: m.ledger.heads, ts: m.now())
+    let wire = try await Envelope.sign(env: env, leaves: [m.leaf("release", op, obj, body)], signer: s).wire
+    _ = try await m.backend.sectionsData("PUT", path, query: [], body: wire.jsonData)
+    await m.loadCircles()
   }
 }

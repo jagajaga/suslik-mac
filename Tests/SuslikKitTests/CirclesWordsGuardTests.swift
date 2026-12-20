@@ -25,7 +25,8 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
       out.append("\(k) is in the vendored words.json now: delete it from LocalWords.pending")
     }
     // a desk-core word the app holds a placeholder for until fd-core sends it (CirclesModel.pendingWords)
-    for k in pending.sorted() where !served.isEmpty && served.values.allSatisfy({ $0.contains(k) }) {
+    // (a counted word's form only some languages have, "<key>#few", once any language's words have it)
+    for k in pending.sorted() where !served.isEmpty && (served.values.allSatisfy { $0.contains(k) } || k.contains("#") && served.values.contains { $0.contains(k) }) {
       out.append("\(k) is in the vendored core_words.json now: delete its placeholder in CirclesModel.pendingWords")
     }
     if pack.isEmpty { out.append("the vendored words.json has no languages: is it still read?") }
@@ -52,7 +53,8 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     }
     for k in countedKeys.sorted() {
       for lang in served.keys.sorted() {
-        let lacking = Plural.forms(lang).filter { served[lang]?.contains("\(k)#\($0)") != true }
+        // each form from desk-core, or from a placeholder the app holds until it sends it (CirclesModel.pendingWords)
+        let lacking = Plural.forms(lang).filter { served[lang]?.contains("\(k)#\($0)") != true && !pending.contains("\(k)#\($0)") }
         if !lacking.isEmpty {
           out.append("\(k) is read with a count but desk-core does not send its \(lacking.map { "#" + $0 }.joined(separator: ", ")) (core_words.json, \(lang))")
         }
@@ -231,6 +233,15 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     let sent = ["en": Set(["title.x", "asker.new"]), "ru": Set(["title.x", "asker.new"])]
     #expect(Self.problems(pack: Self.pack, served: sent, localKeys: [], servedKeys: ["asker.new"], servedLangs: Self.langs, fallbacks: [],
                           pending: ["asker.new"]) == ["asker.new is in the vendored core_words.json now: delete its placeholder in CirclesModel.pendingWords"])
+    // a counted one: its forms held until desk-core sends them; each goes once any language's words have it
+    let forms: Set<String> = ["n.x#one", "n.x#other", "n.x#few", "n.x#many"]
+    #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: [], countedKeys: ["n.x"], servedLangs: Self.langs,
+                          fallbacks: [], pending: forms).isEmpty)
+    #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: [], servedKeys: [], countedKeys: ["n.x"], servedLangs: Self.langs,
+                          fallbacks: [], pending: ["n.x#one", "n.x#other"]) == ["n.x is read with a count but desk-core does not send its #few, #many (core_words.json, ru)"])
+    let few = ["en": Self.served["en"] ?? [], "ru": (Self.served["ru"] ?? []).union(["n.x#few"])]
+    #expect(Self.problems(pack: Self.pack, served: few, localKeys: [], servedKeys: [], countedKeys: ["n.x"], servedLangs: Self.langs,
+                          fallbacks: [], pending: forms) == ["n.x#few is in the vendored core_words.json now: delete its placeholder in CirclesModel.pendingWords"])
     // the same for an app-local word the pack does not have yet
     #expect(Self.problems(pack: Self.pack, served: Self.served, localKeys: ["a", "clock.x"], servedKeys: [], servedLangs: Self.langs, fallbacks: [],
                           localPending: ["clock.x"]).isEmpty)

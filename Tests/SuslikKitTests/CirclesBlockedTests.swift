@@ -100,6 +100,110 @@ import Testing
     #expect(m.ledger.policy("tc_WORKAAAA")?.blocked == true)
   }
 
+  /// Signs [leaves] as an older build or another device did, past this app's gate, and sends them to [path].
+  static func byHand(_ m: CirclesModel, _ server: CirclesServer, _ op: String, _ leaves: [Value], _ path: String) async throws {
+    let s = try m.device.signer(reason: "")
+    let env = Envelope.make(op: op, key: s.keyID, ctr: m.device.nextCounter(floor: m.counterFloor), heads: m.ledger.heads, ts: m.now())
+    _ = try await server.sectionsData("PUT", path, query: [], body: try await Envelope.sign(env: env, leaves: leaves, signer: s).wire.jsonData)
+    await m.loadCircles()
+  }
+
+  static let oldEmpty: Value = ["circle": "tc_WORKAAAA", "contours": [], "intents": [:], "trip_lead_days": 3, "quotes_auto": false]
+
+  /// The confirmation says what Save does to a block, and the form says the same before he saves: marking Blocked
+  /// ("Blocked: its people get nothing from any circle"), and unticking it, which frees everyone on it ("No longer
+  /// Blocked: Marco Rossi, Sam Okafor get what their circles share again"), never a bare "Save".
+  @Test func untickingBlockedSaysWhomItFrees() async throws {
+    let server = CirclesServer(lang: "en"), m = await circlesModel(server), said = Said()
+    m.device.demoPrompt = { said.add($0) }
+    await m.loadCircles()
+    var p = try #require(m.ledger.policy("tc_WORKAAAA"))
+    p.blocked = true
+    #expect(m.blockLines(m.saveLeaves("tc_WORKAAAA", policy: p.signed, members: nil)) == ["Blocked: its people get nothing from any circle"])
+    await Self.save(m, "tc_WORKAAAA", p)
+    #expect(said.all.last == "Blocked: its people get nothing from any circle" && m.notice?.bad != true, "\(said.all)")
+    var off = try #require(m.ledger.policy("tc_WORKAAAA"))
+    off.blocked = false
+    let freed = "No longer Blocked: Marco Rossi, Sam Okafor get what their circles share again"
+    #expect(m.unblockLine(m.saveLeaves("tc_WORKAAAA", policy: off.signed, members: nil)) == freed)
+    await Self.save(m, "tc_WORKAAAA", off)
+    #expect(said.all.last == freed && m.ledger.policy("tc_WORKAAAA")?.blocked == false, "\(said.all)")
+    // a Save that touches no block says only that
+    await m.saveCircle("tc_WORKAAAA", name: "Work things", urgent: nil, policy: nil, members: nil)
+    #expect(said.all.last == "Save", "\(said.all)")
+  }
+
+  /// An old-form circle that shares nothing blocks though nobody chose Blocked: it reads back so (`oldBlock`, for the
+  /// form's reason), and saving it with something ticked ends that block, said as unticking Blocked is.
+  @Test func anOldFormBlockSavedWithSomethingOnSaysWhomItFrees() async throws {
+    let server = CirclesServer(lang: "en"), m = await circlesModel(server), said = Said()
+    m.device.demoPrompt = { said.add($0) }
+    await m.loadCircles()
+    try await Self.byHand(m, server, "policy.set", [m.leaf("release", "policy.set", "policy:tc_WORKAAAA", Self.oldEmpty)], "api/v1/trust-circles/tc_WORKAAAA/policy")
+    var p = try #require(m.ledger.policy("tc_WORKAAAA"))
+    #expect(p.blocked && p.oldBlock)
+    p.blocked = false
+    p.intents = ["availability": "free_busy_day"]
+    await Self.save(m, "tc_WORKAAAA", p)
+    #expect(try Self.policyLeaf(server, "api/v1/trust-circles/tc_WORKAAAA")["op"] == "policy.set")
+    #expect(said.all.last == "No longer Blocked: Marco Rossi, Sam Okafor get what their circles share again", "\(said.all)")
+    // a Blocked circle saved with the marker is no old-form block
+    p.blocked = true
+    await Self.save(m, "tc_WORKAAAA", p)
+    #expect(m.ledger.policy("tc_WORKAAAA").map { $0.blocked && !$0.oldBlock } == true)
+  }
+
+  /// Taking someone off a Blocked circle ends their block, however it is done: off its list (the members Save), or into
+  /// another circle (which names the circle they leave first). A Blocked circle with nobody left says so when unmarked.
+  @Test func takingSomeoneOffABlockedCircleSaysTheirBlockEnds() async throws {
+    let server = CirclesServer(lang: "en"), m = await circlesModel(server), said = Said()
+    m.device.demoPrompt = { said.add($0) }
+    await m.loadCircles()
+    var p = try #require(m.ledger.policy("tc_WORKAAAA"))
+    p.blocked = true
+    await Self.save(m, "tc_WORKAAAA", p)
+    #expect(m.unblockLine(m.saveLeaves("tc_WORKAAAA", policy: nil, members: ["pe_SAMOAAAA"])) == "No longer Blocked: Marco Rossi gets what their circles share again")
+    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: nil, members: ["pe_SAMOAAAA"])
+    #expect(said.all.last == "No longer Blocked: Marco Rossi gets what their circles share again" && m.ledger.members("tc_WORKAAAA") == ["pe_SAMOAAAA"], "\(said.all)")
+    await m.move("pe_SAMOAAAA", to: "tc_CLOSEAAA")
+    #expect(said.all.last == "Sam Okafor leaves “Work”; No longer Blocked: Sam Okafor gets what their circles share again", "\(said.all)")
+    // nobody left on it: unmarking it frees no one, and says so
+    #expect(m.ledger.list("tc_WORKAAAA").isEmpty)
+    var off = try #require(m.ledger.policy("tc_WORKAAAA"))
+    off.blocked = false
+    await Self.save(m, "tc_WORKAAAA", off)
+    #expect(said.all.last == "No longer Blocked: Nobody is in it now", "\(said.all)")
+  }
+
+  /// A block that ends widens: it grants to everyone it frees, so each of them needs a name he signed, as the confirmation
+  /// names them. Someone on a Blocked circle without one stays blocked until he names them: neither unticking Blocked
+  /// nor taking them off is signed, and nothing is sent; taking off someone named is.
+  @Test func aBlockEndsOnlyForPeopleWithASignedName() async throws {
+    let server = CirclesServer(lang: "en"), m = await circlesModel(server)
+    await m.loadCircles()
+    var p = try #require(m.ledger.policy("tc_WORKAAAA"))
+    p.blocked = true
+    await Self.save(m, "tc_WORKAAAA", p)
+    // someone another device put on it, whom this one has no signed name for
+    let people: Value = ["pe_MARCOAAA", "pe_SAMOAAAA", "pe_GHOSTAAA"]
+    try await Self.byHand(m, server, "circle.members", [m.leaf("release", "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": people])],
+                          "api/v1/trust-circles/tc_WORKAAAA/members")
+    #expect(m.ledger.list("tc_WORKAAAA").contains("pe_GHOSTAAA") && m.ledger.personName("pe_GHOSTAAA") == nil)
+    let sent = server.writes.count
+    var off = try #require(m.ledger.policy("tc_WORKAAAA"))
+    off.blocked = false
+    #expect(m.unshownEnvelope(m.saveLeaves("tc_WORKAAAA", policy: off.signed, members: nil), content: nil) == "grant.unnamed")
+    m.dismissNotice()
+    await Self.save(m, "tc_WORKAAAA", off)
+    #expect(m.notice?.text == m.word("grant.unnamed") && server.writes.count == sent && m.ledger.policy("tc_WORKAAAA")?.blocked == true)
+    m.dismissNotice()
+    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: nil, members: ["pe_MARCOAAA", "pe_SAMOAAAA"])
+    #expect(m.notice?.text == m.word("grant.unnamed") && server.writes.count == sent)
+    m.dismissNotice()
+    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: nil, members: ["pe_SAMOAAAA", "pe_GHOSTAAA"])
+    #expect(m.notice?.bad != true && server.writes.count > sent && !m.ledger.list("tc_WORKAAAA").contains("pe_MARCOAAA"))
+  }
+
   /// A policy.set2 signed elsewhere (another device, the proposals) reads back as what it releases, and Blocked only
   /// from its marker.
   @Test func aSet2ReadsBackAsItReleases() throws {

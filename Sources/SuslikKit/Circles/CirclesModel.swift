@@ -214,6 +214,16 @@ public final class CirclesModel {
     "trip.notRight.sign": ["en": "Not right: no one is told about this trip", "ru": "Неверно: об этой поездке никому не сообщается"],
     "suggestion.used": ["en": "What it used", "ru": "На чём основан ответ"],
     "takeBack": ["en": "Take back", "ru": "Забрать ответ"],
+    // A block that ends, and a block nobody chose, as Android has them (suslik-android#78 pending_words.json): the
+    // confirmation says whom it frees (it widens), and the form why an old-form circle blocks.
+    "circle.unblocked": ["en": "No longer Blocked", "ru": "Больше не блокирует"],
+    "circle.unblocked.line#one": ["en": "{people} gets what their circles share again", "ru": "{people} снова получает то, чем делятся их круги"],
+    "circle.unblocked.line#few": ["ru": "{people} снова получают то, чем делятся их круги"],
+    "circle.unblocked.line#many": ["ru": "{people} снова получают то, чем делятся их круги"],
+    "circle.unblocked.line#other": ["en": "{people} get what their circles share again", "ru": "{people} снова получают то, чем делятся их круги"],
+    "circle.unblocked.nobody": ["en": "Nobody is in it now", "ru": "Сейчас в нём никого нет"],
+    "circle.blocks.old": ["en": "Saved in the old form with nothing shared, so it blocks: anyone in it gets nothing from any circle, even from their other circles. Keep Blocked on, or switch it off and it only shares nothing.",
+                          "ru": "Сохранён в старом виде, ничем не делясь, поэтому блокирует: его люди ничего не получают ни от одного круга, даже от других своих кругов. Оставьте «Заблокированные» включённым или выключите, и круг будет просто ничем не делиться."],
   ]
   /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
   /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
@@ -222,7 +232,11 @@ public final class CirclesModel {
       saidUnknownLanguage = true
       Self.log.error("circles words name no language this app knows (\(self.words["lang"] ?? "none", privacy: .public)): counted words read #other")
     }
-    return Plural.word(words, k, n: n)
+    // a counted word the app holds until desk-core sends it (pendingWords, "<key>#<form>") reads through the same reader
+    let lang = words["lang"] ?? "en"
+    var held = words
+    for (key, byLang) in Self.pendingWords where held[key] == nil && key.hasPrefix(k + "#") { held[key] = byLang[lang] }
+    return Plural.word(held, k, n: n)
   }
   @ObservationIgnored private(set) var saidUnknownLanguage = false
   private static let log = Logger(subsystem: "me.jagajaga.suslik.mac", category: "circles")
@@ -703,7 +717,9 @@ public final class CirclesModel {
     guard pinned else { throw ApproverDevice.Failure.notPinned }
     // every signature of this app passes here: nothing it cannot put into words, or that grants from an unnamed thing
     for l in leaves { if let why = unshown(l, beside: leaves, content: content) { throw ApproverDevice.Failure.unshown(why) } }
-    let s = try signer ?? device.signer(reason: reason)
+    if let why = unshownEnvelope(leaves, content: content) { throw ApproverDevice.Failure.unshown(why) }
+    // what it does to a block is said in the confirmation itself (a block that ends widens)
+    let s = try signer ?? device.signer(reason: self.reason(reason, leaves))
     let env = Envelope.make(op: op, key: s.keyID, ctr: device.nextCounter(floor: counterFloor), heads: ledger.heads, ts: now() + clockOffset)
     return (try await Envelope.sign(env: env, leaves: leaves, signer: s), s)
   }

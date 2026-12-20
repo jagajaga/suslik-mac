@@ -89,6 +89,21 @@ extension CirclesModel {
     await loadCircles()
   }
 
+  /// What a circle's Save would sign over its policy and the lists (the people it takes from other circles' lists too),
+  /// so the form says what it does to a block before he saves. Nothing is signed here. [id] nil: a circle being made.
+  public func saveLeaves(_ id: String?, policy: CirclesLedger.Policy?, members: [String]?) -> [Value] {
+    let c = id ?? "tc_NEW"
+    var leaves = policy.map { [policyLeaf(c, $0)] } ?? []
+    if let members {
+      let leaving = leaving(members, for: c)
+      var old: [String] = []
+      for l in leaving where !old.contains(l.circle) { old.append(l.circle) }
+      leaves += old.map { o in membersLeaf(o, ledger.members(o).filter { p in !leaving.contains { $0.person == p && $0.circle == o } }) }
+      leaves.append(membersLeaf(c, members))
+    }
+    return leaves
+  }
+
   public func deleteCircle(_ id: String) async {
     await signedWrite(op: "circle.delete", leaves: [leaf("release", "circle.delete", "circle:\(id)", ["circle": .text(id)])], method: "DELETE",
                       path: "api/v1/trust-circles/\(id)", target: id, reason: word("save"))

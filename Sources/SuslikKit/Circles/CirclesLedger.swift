@@ -123,6 +123,9 @@ public struct CirclesLedger: Sendable {
     /// back from that marker, and from an old-form policy.set that shares nothing, so a circle saved as it reads keeps
     /// its block and only unticking Blocked ends it.
     public var blocked = false
+    /// Blocked only because an older build signed it in the old form with nothing on (ticks.blocks): nobody chose
+    /// Blocked for it, so the form says why it blocks (circle.blocks.old).
+    public var oldBlock = false
     public init() {}
     /// The old form (policy.set) as signed; whether it blocks is the ledger's to say (CirclesLedger.policy).
     public init(_ body: Value) {
@@ -178,7 +181,14 @@ public struct CirclesLedger: Sendable {
     guard let r = records("release").last(where: { Self.policyOps.contains($0.op) && $0.body["circle"]?.string == circle }) else { return nil }
     var p = r.op == "policy.set2" ? Policy(set2: r.body, contours: signedContours) : Policy(r.body)
     p.blocked = Ticks.blocks(op: r.op, body: r.body)
+    p.oldBlock = p.blocked && r.op == "policy.set"
     return p
+  }
+
+  /// A circle's newest signed list as the servers read it, before one-circle-per-person (`members`): someone a newer
+  /// list of another circle also holds is still on it, and still blocked by it.
+  public func list(_ circle: String) -> [String] {
+    records("release", op: "circle.members").last { $0.body["circle"]?.string == circle }?.body["people"]?.array?.compactMap(\.string) ?? []
   }
 
   /// One circle per person: a person listed in a newer `circle.members` leaves every circle whose list is older.

@@ -355,7 +355,7 @@ struct CircleEditor: View {
           }
         }
         // a Blocked circle answers nothing by itself: it shares nothing, so desk-core refuses any switch on it
-        if base?.policy.blocked != true { AutoSwitches(model: model, id: id) }
+        if Self.showsAuto(base, draft) { AutoSwitches(model: model, id: id) }
       } else {
         ProgressView()
       }
@@ -367,9 +367,16 @@ struct CircleEditor: View {
     }
   }
 
+  /// Whether its automatic answers are shown: not on a circle that is Blocked, or is being made Blocked.
+  static func showsAuto(_ base: CircleDraft?, _ draft: CircleDraft?) -> Bool { base?.policy.blocked != true && draft?.policy.blocked != true }
+
   /// Nothing is saved that the form does not show a row for, or that grants from something unnamed.
-  private var savable: Bool {
+  private var savable: Bool { Self.savable(model, draft, base: base, id: id) }
+
+  @MainActor static func savable(_ model: CirclesModel, _ draft: CircleDraft?, base: CircleDraft?, id: String) -> Bool {
     guard let d = draft, !d.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+    // a block it ends grants to whoever it frees: each by a signed name
+    guard model.unshownEnvelope(d.changes(model, id: id, was: base?.policy), content: nil) == nil else { return false }
     return d.policy == base?.policy || model.maySave(d.policy, was: base?.policy)
   }
 
@@ -400,6 +407,12 @@ struct CircleDraft: Equatable {
   /// The same Save: the policy as it would be signed (marked Blocked, whatever else the form still holds is not).
   static func == (a: CircleDraft, b: CircleDraft) -> Bool {
     a.name == b.name && a.urgent == b.urgent && a.policy.signed == b.policy.signed && a.members == b.members
+  }
+
+  /// The policy and lists Save would sign for it (CirclesModel.saveLeaves), against the circle's signed [was].
+  @MainActor func changes(_ model: CirclesModel, id: String?, was: CirclesLedger.Policy?) -> [Value] {
+    model.saveLeaves(id, policy: policy.signed != was?.signed ? policy.signed : nil,
+                     members: members != (id.map { model.ledger.members($0) } ?? []) ? members : nil)
   }
 
   init() {}
@@ -472,20 +485,29 @@ struct CircleFields: View {
     }
     // "Urgent" is signed in one change with the circle's name, so a name this device can't show comes first
     let nameless = id.map { model.circleName($0) == nil } ?? false && draft.name.trimmingCharacters(in: .whitespaces).isEmpty
-    GraphCard {
-      VStack(alignment: .leading, spacing: 3) {
-        Toggle(model.word("urgent"), isOn: $draft.urgent).disabled(nameless)
-        if nameless {
-          Text(model.word("circle.nameFirst")).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-            .contrastProbe("circle name first")
+    // what Save does to a block: whom it frees (it widens), said where he did it
+    let unblock = model.unblockLine(draft.changes(model, id: id, was: was))
+    let unblocking = draft.policy.blocked != (was?.blocked ?? false)
+    // "Tell me right away" does nothing on a Blocked circle: desk-core never marks a blocked person's question urgent
+    if !draft.policy.blocked {
+      GraphCard {
+        VStack(alignment: .leading, spacing: 3) {
+          Toggle(model.word("urgent"), isOn: $draft.urgent).disabled(nameless)
+            .contrastProbe("circle urgent")
+          if nameless {
+            Text(model.word("circle.nameFirst")).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+              .contrastProbe("circle name first")
+          }
         }
       }
     }
     // marked Blocked: anyone on it gets nothing from any circle, their other circles too (ticks.blocks). Said plainly,
-    // first, and what it would share is not shown: none of it is signed
+    // first, and what it would share is not shown: none of it is signed. One an older build saved in the old form with
+    // nothing on blocks though nobody chose it: it says so
     if draft.policy.blocked {
-      Label { Text(model.word("circle.blocks")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "nosign") }
-        .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("circle blocks")
+      let old = draft.policy.oldBlock
+      Label { Text(model.word(old ? "circle.blocks.old" : "circle.blocks")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "nosign") }
+        .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe(old ? "circle blocks old" : "circle blocks")
     } else {
       MemoryHeading(model.word("whatTheyCanAsk"))
       // nothing ticked and no marker: it only shares nothing, and blocks no one
@@ -565,7 +587,9 @@ struct CircleFields: View {
         }
       }
     }
-    if draft.policy.signed != was?.signed, let why = model.policyRefusal(draft.policy, was: was) {
+    if unblocking, let unblock { UnblockNote(text: unblock) }
+    if let why = (draft.policy.signed != was?.signed ? model.policyRefusal(draft.policy, was: was) : nil)
+      ?? model.unshownEnvelope(draft.changes(model, id: id, was: was), content: nil) {
       Label { Text(model.word(why)).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle") }
         .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("policy refused")
     }
@@ -588,6 +612,18 @@ struct CircleFields: View {
         }
       }
     }
+    // someone taken off a Blocked circle (or out of one into this): their block ends, said under the list
+    if !unblocking, let unblock { UnblockNote(text: unblock) }
+  }
+}
+
+/// A block a Save ends, said before he saves as the confirmation says it: "No longer Blocked: Marco Rossi gets what
+/// their circles share again". It widens: what their circles share goes to them again.
+struct UnblockNote: View {
+  let text: String
+  var body: some View {
+    Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "lock.open") }
+      .font(.callout).foregroundStyle(.primary).contrastProbe("circle unblocked")
   }
 }
 
@@ -716,7 +752,8 @@ struct NewCircleSheet: View {
 
   var body: some View {
     SecretsSheet(title: model.word("newCircle"), width: 520, action: model.word("save"),
-                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && model.maySave(draft.policy, was: nil), act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
+                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && model.maySave(draft.policy, was: nil)
+                   && model.unshownEnvelope(draft.changes(model, id: nil, was: nil), content: nil) == nil, act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
       CircleFields(model: model, draft: $draft, was: nil, id: nil)
     }
     .sheetWidth(520)

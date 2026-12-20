@@ -57,6 +57,7 @@ extension CirclesModel {
   public func policyRefusal(_ p: CirclesLedger.Policy, was: CirclesLedger.Policy?) -> String? {
     // marked Blocked, it shares nothing at all
     if p.blocked { return nil }
+    // (a block that ends widens too: unshownEnvelope holds whom it frees to signed names, blockLines says who)
     if let was, Self.widensNothing(p, from: was) { return nil }
     guard policyLines(p) != nil else { return "grant.unshown" }
     return p.contours.contains { ledger.contourName($0) == nil } ? "grant.unnamed" : nil
@@ -83,6 +84,81 @@ extension CirclesModel {
     var p = CirclesLedger.Policy(v)
     p.contours.removeAll { ledger.contourName($0) == nil }
     return policyLines(p).map { (p, $0) }
+  }
+
+  // MARK: a block, begun or ended
+
+  /// Who is on a circle that blocks (ticks.blocks), from each circle's newest signed list as the servers read it, with
+  /// what an envelope signs put over the chains: [lists] (circle.members), [blocks] (a policy, as it blocks), [deleted].
+  func blockedPeople(lists: [String: [String]] = [:], blocks: [String: Bool] = [:], deleted: Set<String> = []) -> [String] {
+    var out: [String] = []
+    for c in ledger.circleIDs + blocks.keys.sorted() + lists.keys.sorted() where !deleted.contains(c) && (blocks[c] ?? (ledger.policy(c)?.blocked == true)) {
+      for p in lists[c] ?? ledger.list(c) where !out.contains(p) { out.append(p) }
+    }
+    return out
+  }
+
+  /// What [leaves] sign over the chains: each list, each policy as it blocks, each circle deleted.
+  static func over(_ leaves: [Value]) -> (lists: [String: [String]], blocks: [String: Bool], deleted: Set<String>) {
+    var lists: [String: [String]] = [:], blocks: [String: Bool] = [:], deleted = Set<String>()
+    for l in leaves where l["t"]?.string == "change" {
+      let b = l["body"] ?? .null, op = l["op"]?.string ?? ""
+      guard let c = b["circle"]?.string else { continue }
+      switch op {
+      case "circle.members": lists[c] = b["people"]?.array?.compactMap(\.string) ?? []
+      case "policy.set", "policy.set2": blocks[c] = Ticks.blocks(op: op, body: b)
+      case "circle.delete": deleted.insert(c)
+      default: break
+      }
+    }
+    return (lists, blocks, deleted)
+  }
+
+  /// Whom [leaves] free from a block: on a circle that blocks them now, and on none that does once they are signed
+  /// (taken off a Blocked circle's list, the marker switched off, an old-form block saved with something on, a Blocked
+  /// circle deleted). Each of them gets what their circles share again: it widens.
+  public func freed(_ leaves: [Value]) -> [String] {
+    let o = Self.over(leaves)
+    let after = Set(blockedPeople(lists: o.lists, blocks: o.blocks, deleted: o.deleted))
+    return blockedPeople().filter { !after.contains($0) }
+  }
+
+  /// What [leaves] do to a block, as the confirmation says it, one line each: who it frees ("No longer Blocked: Marco
+  /// Rossi gets what their circles share again"), a Blocked circle unmarked with nobody in it ("No longer Blocked:
+  /// Nobody is in it now"), a circle that blocks from now on ("Blocked: its people get nothing from any circle").
+  public func blockLines(_ leaves: [Value]) -> [String] {
+    let o = Self.over(leaves)
+    return [unblockLine(leaves), o.blocks.contains { c, blocks in blocks && ledger.policy(c)?.blocked != true } ? word("circle.blocks.line") : nil].compactMap { $0 }
+  }
+
+  /// The block [leaves] end, as the form and the confirmation say it; nil when they end none.
+  public func unblockLine(_ leaves: [Value]) -> String? {
+    let o = Self.over(leaves), freed = freed(leaves), title = word("circle.unblocked")
+    if !freed.isEmpty {
+      return ServerLine.filled(word("circle.unblocked.line", n: freed.count), ["people": freed.map(personName).joined(separator: ", ")]).map { "\(title): \($0)" }
+    }
+    let nobody = o.blocks.contains { c, blocks in !blocks && ledger.policy(c)?.blocked == true && (o.lists[c] ?? ledger.list(c)).isEmpty }
+    return nobody ? "\(title): \(word("circle.unblocked.nobody"))" : nil
+  }
+
+  /// [reason] with what the envelope does to a block: in place of a bare "Save", after anything more particular.
+  func reason(_ reason: String, _ leaves: [Value]) -> String {
+    let lines = blockLines(leaves)
+    guard !lines.isEmpty else { return reason }
+    return ((reason.isEmpty || reason == word("save") ? [] : [reason]) + lines).joined(separator: "; ")
+  }
+
+  /// Why [leaves] may not be signed as one envelope, as the word to show; nil when they may. A block that ends grants
+  /// to each person it frees, so each of them has a signed name, as the confirmation names them (or one this very
+  /// envelope signs).
+  public func unshownEnvelope(_ leaves: [Value], content: Value?) -> String? {
+    let named = freed(leaves).allSatisfy { p in
+      if let l = leaves.first(where: { $0["op"]?.string == "person.name" && $0["body"]?["person"]?.string == p }) {
+        return l["body"]?["name_sha"]?.string.flatMap { OneLine.clean(content?[$0]?["text"]?.string ?? ledger.content[$0]) } != nil
+      }
+      return ledger.personName(p) != nil
+    }
+    return named ? nil : "grant.unnamed"
   }
 
   // MARK: the gate
