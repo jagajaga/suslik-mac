@@ -56,8 +56,8 @@ public struct PersonalAgent: Decodable, Identifiable, Sendable {
     case 1440: return "Daily"
     case 10080: return "Weekly"
     default:
-      if n.isMultiple(of: 1440) { return "Every \(n / 1440) days" }
-      if n.isMultiple(of: 60) { return "Every \(n / 60) hours" }
+      if n.isMultiple(of: 1440) { return String(localized: "Every \(n / 1440) days") }
+      if n.isMultiple(of: 60) { return String(localized: "Every \(n / 60) hours") }
       return "Every \(n) min"
     }
   }

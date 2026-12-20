@@ -68,7 +68,7 @@ struct AgentInfo: View {
                   }
                 }
                 Spacer()
-                Text("\(version.counts?.items ?? 0) results").font(.caption).foregroundStyle(.secondary)
+                Text("\(version.counts?.items ?? 0) items").font(.caption).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").foregroundStyle(.secondary)
               }.contentShape(Rectangle())
             }.buttonStyle(.plain)
