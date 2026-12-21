@@ -79,20 +79,23 @@ import Testing
   // feature: asks.decide
   @Test func afterAPoliteNoOnlyTheNoIsShown() async throws {
     let m = await start()
-    for c in m.waitingCards {
+    // a card from a phone not confirmed has no polite no (ConfirmNumberTests): it waits for the confirm
+    let unconfirmed = m.waitingCards.filter(\.awaitsConfirm)
+    #expect(unconfirmed.count == 1 && unconfirmed.allSatisfy { m.proposal($0, .refusal) == nil })
+    for c in m.waitingCards where !c.awaitsConfirm {
       let no = try #require(m.proposal(c, .refusal))
       #expect(await m.send(no, of: c))
       let f = m.face(try card(m, c.ask))
       #expect(f.text == no.text && f.preview == no.preview && f.text != c.body && !f.elsewhere)
       nothingOfTheDraft(f, "\(c.ask)")
     }
-    #expect(m.waitingCards.isEmpty && m.cards.count == 6)
+    #expect(m.waitingCards.map(\.ask) == unconfirmed.map(\.ask) && m.cards.count == 6)
   }
 
   // feature: asks.decide
   @Test func afterHisOwnWordsOnlyTheyAreShown() async throws {
     let m = await start()
-    for c in m.waitingCards {
+    for c in m.waitingCards where !c.awaitsConfirm {
       try await own(m, c, "Not this week.")
       let f = m.face(try card(m, c.ask))
       #expect(f.text == "Not this week." && f.preview == "Not this week.")

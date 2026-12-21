@@ -632,18 +632,18 @@ enum AppWrites {
     m.invites[asker]?.fragment?.split(separator: "&").first { $0.hasPrefix("t=") }.map { String($0.dropFirst(2)) } ?? ""
   }
 
-  /// [key] registers on [asker]'s invite, the nonce goes out, the code he is read back is typed.
+  /// [key] registers on [asker]'s invite, a number goes out, and he taps the one he is read back among three.
   private func confirm(_ m: CirclesModel, _ asker: String, _ key: P256.Signing.PrivateKey, _ what: String, _ screen: String) async throws {
     server.opens(asker, token(m, asker), key)
     server.tick()
     await m.loadAskers()
     let pub = Keys.pub(key.publicKey), sha = try Asker.credentialHash(pub)
-    await step("Send the confirmation number to \(what)", screen, by: "sendNonce") { await m.sendNonce(asker: asker, credSHA256: sha) }
-    let code = try Asker.confirmationCode(credPub: pub, askerID: asker, nonce: try #require(m.ledger.nonce(asker, cred: sha)))
-    let writes = server.steps.count
-    #expect(await m.confirmDevice(asker: asker, credSHA256: sha, credPub: pub, typed: String(format: "%06d", (Int(code)! + 1) % 1_000_000)) == false)
-    #expect(server.steps.count == writes, "a wrong code signs nothing")
-    await step("Confirm \(what)", screen, by: "confirmDevice") { _ = await m.confirmDevice(asker: asker, credSHA256: sha, credPub: pub, typed: code) }
+    let p = try #require(m.confirmPhone(asker: asker, cred: sha, pub: pub))
+    await step("Send the confirmation number to \(what)", screen, by: "sendNonce") { await m.sendNumber(p) }
+    let nonce = try #require(m.ledger.nonce(asker, cred: sha))
+    let code = try Asker.confirmationCode(credPub: pub, askerID: asker, nonce: nonce)
+    #expect(m.confirmChoices(p).contains(code))
+    await step("Confirm \(what)", screen, by: "confirmDevice") { _ = await m.tapNumber(p, nonce: nonce, code) }
     keep[what] = .text(Bytes.hex(key.rawRepresentation))
   }
 

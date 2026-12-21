@@ -533,7 +533,7 @@ struct DemoCircles: Sendable {
         return c.setting("decided", d)
       }
       return out(page("asks", ["banner": .null, "cards": .array(open + declinedItems), "collapsed": [], "cursor": .null,
-                                    "updated": .int(Int64(day.timeIntervalSince1970))]))
+                                    "updated": .int(Int64(day.timeIntervalSince1970)), "to_confirm": .array(toConfirm)]))
     case ("GET", "api/v1/asks/digest"):
       // desk-core's digest (core_decide.digest): every count from the open cards, and its lines.<kind> for the non-zero ones
       let ms = Int64(day.timeIntervalSince1970)
@@ -784,7 +784,7 @@ struct DemoCircles: Sendable {
   static let unlabelled = "lake house"
 
   /// One of desk-core's words, or the one this app holds until it is vendored.
-  func soon(_ k: String) -> String { words[k]?.string ?? CirclesModel.pendingWords[k].flatMap { $0[lang] ?? $0["en"] } ?? "" }
+  func soon(_ k: String) -> String { words[k]?.string ?? (CirclesModel.pendingWords[k] ?? CirclesModel.pendingConfirmWords[k]).flatMap { $0[lang] ?? $0["en"] } ?? "" }
 
   /// The day signer's words for its questions, from its language pack (jagajaga/suslik frontdesk/lang/en.json and
   /// ru.json, "digest.*"): it writes them in the owner's language, inside the seal.
@@ -905,6 +905,35 @@ struct DemoCircles: Sendable {
     }
   }
 
+  /// Each person's phone as the askers chain folds it now (desk-core's state words): pending, nonce_sent, confirmed or
+  /// revoked, and registered for one the chain does not name.
+  func deviceState(_ p: Person) -> String {
+    var l = CirclesLedger()
+    l.state = try? chains()
+    guard let a = l.askerFold[p.asker] else { return "registered" }
+    switch a.revoked ? .revoked : a.creds[credHash(p)] {
+    case .pending: return "pending"
+    case .nonceSent: return "nonce_sent"
+    case .confirmed: return "confirmed"
+    case .revoked: return "revoked"
+    case nil: return "registered"
+    }
+  }
+
+  /// desk-core's to-do of phones to confirm (desk_todo.to_confirm, GET /v1/asks `to_confirm`): every phone that opened
+  /// an invite and that the askers chain has neither confirmed nor revoked. The demo serves Priya's one question as a
+  /// card all the same, the case of a card from a phone not confirmed (AskCard.awaitsConfirm), so nothing more waits
+  /// behind her phone: `held` is 0 and its line asks only for the confirm.
+  var toConfirm: [Value] {
+    people.compactMap { p -> Value? in
+      let state = deviceState(p)
+      guard !["confirmed", "revoked"].contains(state) else { return nil }
+      return ["asker": .text(p.asker), "person": .text(p.id), "circle": "tc_CLOSEAAA", "circles": ["tc_CLOSEAAA"], "cred_sha256": .text(credHash(p)),
+              "cred_pub": .text(Bytes.b64u(p.cred.publicKey.x963Representation)), "state": .text(state),
+              "opened_at": .int(Int64(day.timeIntervalSince1970 * 1000) - 86_400_000 * 3), "held": 0, "line": .text(soon("confirm.line.none"))]
+    }
+  }
+
   var askersAnswer: Value {
     page("askers", [
      "host": .text(Self.host), "can_invite": true, "invite_refused": .null,
@@ -913,10 +942,10 @@ struct DemoCircles: Sendable {
         "invites": [["asker": .text(p.asker), "state": "used", "expires_at": 0, "opened_at": .int(Int64(day.addingTimeInterval(-9 * 86400).timeIntervalSince1970 * 1000)),
                      "line": .text(say("line.invite.used"))]],
         "devices": [["asker": .text(p.asker), "cred_sha256": .text(credHash(p)), "cred_pub": .text(Bytes.b64u(p.cred.publicKey.x963Representation)),
-                     "state": .text(p.confirmed ? "confirmed" : "pending"), "registered_at": .int(Int64(day.timeIntervalSince1970 * 1000) - 86_400_000 * 3),
+                     "state": .text(deviceState(p)), "registered_at": .int(Int64(day.timeIntervalSince1970 * 1000) - 86_400_000 * 3),
                      // Dana's passkey was used to sign in somewhere else: desk-gate refused it (copied_at, line.device.copied)
                      "copied_at": p.id == "pe_DANAAAAA" ? .int(Int64(day.timeIntervalSince1970 * 1000) - 3_600_000) : .null,
-                     "line": .text(say(p.id == "pe_DANAAAAA" ? "line.device.copied" : p.confirmed ? "line.device.confirmed" : "line.device.pending"))]],
+                     "line": .text(say(p.id == "pe_DANAAAAA" ? "line.device.copied" : "line.device.\(deviceState(p))"))]],
         "budgets": .null, "held": false,
         "summary": ["released_days": .int(p.confirmed ? 12 : 0), "released_trips": 0,
                     "line": .text(say("line.summary", ["days": p.confirmed ? "12" : "0", "trips": "0"]))]]

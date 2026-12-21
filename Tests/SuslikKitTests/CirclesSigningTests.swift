@@ -346,7 +346,7 @@ final class DirectLog: Sendable {
     }
     await m.loadLogs()
     #expect(m.ledger.version("askers", asker) == n && m.ledger.devices(asker)[cred] == nil)
-    await m.sendNonce(asker: asker, credSHA256: cred)
+    #expect(await m.sendNonce(asker: asker, credSHA256: cred, reason: ""))
     let sent = try Envelope.Signed(wire: try #require(server.body(path))).leaves.map(\.leaf)
     #expect(sent.map { $0["op"]?.string } == ["asker.pending", "asker.nonce"] && sent.map { $0["base_version"]?.int } == [Int64(n), Int64(n) + 1])
     await m.loadLogs()

@@ -262,6 +262,8 @@ public struct CirclesLedger: Sendable {
     public var revoked = false
     public var suspended = false
     public var creds: [String: DeviceState] = [:]
+    /// Each device's number as the fold took it: the nonce of the newest `asker.nonce` that counted (ConfirmNumber).
+    public var nonces: [String: String] = [:]
     /// A peer asker (federation, `asker.peer`).
     public var peer = false
   }
@@ -296,7 +298,11 @@ public struct CirclesLedger: Sendable {
       }
       switch r.op {
       case "asker.pending": if let cred, a.creds[cred] != .revoked { a.creds[cred] = a.revoked ? .revoked : a.creds[cred] ?? .pending }
-      case "asker.nonce": if let cred, a.creds[cred] == .pending || a.creds[cred] == .nonceSent { a.creds[cred] = .nonceSent }
+      case "asker.nonce":
+        if let cred, a.creds[cred] == .pending || a.creds[cred] == .nonceSent {
+          a.creds[cred] = .nonceSent
+          a.nonces[cred] = r.body["nonce"]?.string
+        }
       case "asker.confirm": if let cred, a.creds[cred] == .nonceSent { a.creds[cred] = .confirmed }
       case "asker.revoke":
         // a peer has no devices of its own to revoke one by one: naming one revokes the whole peer
@@ -320,10 +326,8 @@ public struct CirclesLedger: Sendable {
   /// Answers to a suspended asker wait until the owner lifts it (`asker.suspend` on: false).
   public func askerSuspended(_ asker: String) -> Bool { askerFold[asker]?.suspended ?? false }
 
-  /// The nonce this device signed for a credential (to work the code out when the owner types it).
-  public func nonce(_ asker: String, cred: String) -> String? {
-    records("askers", op: "asker.nonce").last { $0.body["asker"]?.string == asker && $0.body["cred_sha256"]?.string == cred }?.body["nonce"]?.string
-  }
+  /// The number on a device now: the nonce of the newest `asker.nonce` the fold took for it (ConfirmNumber).
+  public func nonce(_ asker: String, cred: String) -> String? { askerFold[asker]?.nonces[cred] }
 
   // MARK: approvers
 
