@@ -12,7 +12,7 @@ let package = Package(
   ],
   dependencies: [
     // Updates (scripts/bundle.sh copies Sparkle.framework into the app; the feed is the gateway's /app/mac/appcast.xml).
-    .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+    .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
     // Telegram for macOS's UI kit: the chat's message list is its TableView (Vendor/TelegramUI/README.md).
     .package(path: "Vendor/TelegramUI/packages/TGUIKit"),
   ],
