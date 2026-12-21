@@ -143,12 +143,7 @@ public final class CirclesModel {
     // Words desk-core's experimental dropped with the new circles (policy.set2): these screens are the old ones until the
     // apps take the new form, so they keep the last words desk-core sent for them.
     "politeNo": ["en": "Send a polite no", "ru": "Вежливо отказать"],
-    "presets": ["en": "Presets", "ru": "Заготовки"],
-    "quotesAuto": ["en": "Answers with quotes count as ready", "ru": "Ответы с цитатами считаются готовыми"],
     "remember": ["en": "Remember", "ru": "Запомнить"],
-    "tripLeadDays": ["en": "Days before a trip shows", "ru": "За сколько дней видна поездка"],
-    "whatTheyCanAsk": ["en": "What they can ask", "ru": "О чём можно спрашивать"],
-    "whereFrom": ["en": "Where trips and quotes may come from", "ru": "Откуда могут быть поездки и цитаты"],
     // The Questions tab (design 07, 07b), as Android has them (suslik-android#65 pending_words.json); auto.goes is
     // desk-core's (suslik#270), its day ("tomorrow", "on {day}") the app's own until desk-core has them.
     "ago.span": ["en": "{span} ago", "ru": "{span} назад"],
@@ -162,6 +157,13 @@ public final class CirclesModel {
     "people.more#few": ["ru": "{people} и ещё {n}"],
     "people.more#many": ["ru": "{people} и ещё {n}"],
     "people.more#other": ["en": "{people} and {n} more", "ru": "{people} и ещё {n}"],
+    // The Mac's own until desk-core has one: whom a Save puts on a circle that blocks, by name (CIRCLES-RULES U3).
+    "circle.blocking#one": ["en": "Blocked: {n}\u{00A0}person will get nothing from any circle: {people}",
+                            "ru": "Блокирует: {n}\u{00A0}человек ничего не получит ни от одного круга: {people}"],
+    "circle.blocking#few": ["ru": "Блокирует: {n}\u{00A0}человека ничего не получат ни от одного круга: {people}"],
+    "circle.blocking#many": ["ru": "Блокирует: {n}\u{00A0}человек ничего не получат ни от одного круга: {people}"],
+    "circle.blocking#other": ["en": "Blocked: {n}\u{00A0}people will get nothing from any circle: {people}",
+                              "ru": "Блокирует: {n}\u{00A0}человека ничего не получат ни от одного круга: {people}"],
   ]
   /// The words the app holds though desk-core sends them: said when the server may be too old to have them.
   nonisolated public static let olderServerWords: Set<String> = ["genesis.updateServer", "genesis.updateApp"]
@@ -186,6 +188,11 @@ public final class CirclesModel {
   /// The circles registry's word [k] (its circles, kinds and levels: "circle.blocked"), in desk-core's words' language:
   /// from the vendored registry (Ticks), as every app has it.
   public func registryWord(_ k: String) -> String { Ticks.registryWord(k, lang: words["lang"] ?? local.lang) ?? "" }
+  /// A kind of data's name in the registry's words ("Availability").
+  public func kindWord(_ kind: String) -> String { Ticks.kindWord(kind, lang: words["lang"] ?? local.lang) ?? kind }
+  /// What a cell lets go, in the registry's words: a kind's level, a part's by its kind ([kind] nil: a part of no known
+  /// kind), or "Ask me" / "Off".
+  public func levelWord(kind: String?, _ v: Value) -> String { Ticks.levelWord(kind: kind, v, lang: words["lang"] ?? local.lang) ?? "" }
   public var needsServer: String { word("needsServer") }
   /// The locale a date inside desk-core's words is written in: the words' language (owner_lang), so "до {date}" reads
   /// "до 17 дек." for a Russian owner whatever the app's own language; the device's own locale when they agree.
@@ -659,7 +666,7 @@ public final class CirclesModel {
     for l in leaves { if let why = unshown(l, beside: leaves, content: content) { throw ApproverDevice.Failure.unshown(why) } }
     if let why = unshownEnvelope(leaves, content: content) { throw ApproverDevice.Failure.unshown(why) }
     // what it does to a block is said in the confirmation itself (a block that ends widens)
-    let s = try signer ?? device.signer(reason: self.reason(reason, leaves))
+    let s = try signer ?? device.signer(reason: self.reason(reason, leaves, content: content))
     let env = Envelope.make(op: op, key: s.keyID, ctr: device.nextCounter(floor: counterFloor), heads: ledger.heads, ts: now() + clockOffset)
     return (try await Envelope.sign(env: env, leaves: leaves, signer: s), s)
   }

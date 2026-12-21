@@ -33,12 +33,13 @@ extension CirclesModel {
 
   // MARK: trust circles (spec §6, Settings ▸ Circles)
 
-  /// A new circle: its name (changes), its policy (release) and its members, one Save, one confirmation.
+  /// A new circle: its name (changes), its policy (release) and its members, one Save, one confirmation. A Blocked one
+  /// is never urgent (desk-core marks no blocked person's question urgent).
   @discardableResult
   public func createCircle(name: String, urgent: Bool, policy: CirclesLedger.Policy, members: [String]) async -> String? {
     let id = CircleID.make("tc_")
     let row = ContentRow(name)
-    var leaves = [leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash), "urgent": .bool(urgent)]),
+    var leaves = [leaf("changes", "circle.name", "circle:\(id)", ["circle": .text(id), "name_sha": .text(row.hash), "urgent": .bool(urgent && !policy.blocked)]),
                   policyLeaf(id, policy)]
     // people of another circle come in a change of their own, once this circle is there
     let leaving = leaving(members, for: id)
@@ -49,25 +50,35 @@ extension CirclesModel {
     return done.kept ? id : nil
   }
 
-  /// A circle's policy as Save signs it. Marked Blocked: a policy.set2 with `blocked: true` and nothing ticked, the one
-  /// record that blocks (ticks.blocks). Sharing nothing, unmarked: a policy.set2 without the marker, which shares nothing
-  /// and blocks no one (a policy.set that shares nothing would block). Anything else: the old form, policy.set, which
-  /// never carries `blocked` (desk-core refuses it). The gate (`unshown`) holds all three.
+  /// A circle's policy as Save signs it: always a policy.set2 (ticks.set2_body of the choice as signed), the one form
+  /// every circle is saved in. Marked Blocked: `blocked: true` and nothing ticked, the one record that blocks
+  /// (ticks.blocks); sharing nothing, unmarked: no marker, so it blocks no one. A choice that makes no body (a part
+  /// gone or never shared) signs one no reader takes, which the gate (`unshown`) refuses: nothing is sent.
   func policyLeaf(_ id: String, _ p: CirclesLedger.Policy) -> Value {
-    p.signsSet2 ? leaf("release", "policy.set2", "policy:\(id)", Ticks.nothingBody(circle: id, blocked: p.blocked))
-      : leaf("release", "policy.set", "policy:\(id)", policyBody(id, p))
+    leaf("release", "policy.set2", "policy:\(id)", set2Body(id, p) ?? ["circle": .text(id)])
   }
 
-  func policyBody(_ id: String, _ p: CirclesLedger.Policy) -> Value {
-    var b = p.value.object ?? [:]
-    b["circle"] = .text(id)
-    b["intents"] = .object(p.intents.filter { $0.value != "none" }.mapValues { .text($0) })
-    return .object(b)
+  /// The automatic-answer switches a Save of [p] turns off in the same envelope: each one on that the circle will no
+  /// longer let go of, and every one on when it is marked Blocked or was (its switches were hidden while it blocked:
+  /// unblocking never turns automatic answers back on by itself). Each is an `auto_switch.set` with `on: false`.
+  func autoOffLeaves(_ id: String, _ p: CirclesLedger.Policy) -> [Value] {
+    let keep: Set<String> = p.blocked || ledger.policy(id)?.blocked == true ? []
+      : Set(Ticks.grants(p.ticks.signed, contours: ledger.signedContours).filter { $0.value != "none" }.keys).intersection(Ticks.automatic)
+    return ledger.autoOnIntents(id).filter { !keep.contains($0) }.map { i in
+      leaf("release", "auto_switch.set", "auto:\(id):\(i)", ["circle": .text(id), "intent": .text(i), "on": false])
+    }
   }
 
   /// A circle's Save: whichever of its name, policy and members changed, in one envelope; people who leave another circle
-  /// for this one in a second, which names both circles (the circle's own route takes no other circle's list).
+  /// for this one in a second, which names both circles (the circle's own route takes no other circle's list). A policy
+  /// signs with it every automatic-answer switch it ends (`autoOffLeaves`), and "Tell me right away" goes off with a
+  /// block, begun or ended: a Blocked circle's questions are never urgent, and unblocking never turns it back on.
   public func saveCircle(_ id: String, name: String?, urgent: Bool?, policy: CirclesLedger.Policy?, members: [String]?) async {
+    var urgent = urgent
+    if let policy, policy.blocked || ledger.policy(id)?.blocked == true {
+      if policy.blocked { urgent = urgent ?? ledger.circleUrgent(id) ? false : urgent }
+      else if urgent == nil, ledger.circleUrgent(id) { urgent = false }
+    }
     var leaves: [Value] = []
     var rows: [ContentRow] = []
     if name != nil || urgent != nil {
@@ -77,8 +88,9 @@ extension CirclesModel {
                                                                       "urgent": .bool(urgent ?? ledger.circleUrgent(id))]))
     }
     if let policy { leaves.append(policyLeaf(id, policy)) }
-    let leaving = leaving(members ?? [], for: id)
+    let leaving = joining(members ?? [], id)
     if let members, leaving.isEmpty { leaves.append(membersLeaf(id, members)) }
+    if let policy { leaves += autoOffLeaves(id, policy) }
     var go = true
     if !leaves.isEmpty {
       let alone = Self.op(leaves) == "circle.members"
@@ -95,17 +107,21 @@ extension CirclesModel {
     let c = id ?? "tc_NEW"
     var leaves = policy.map { [policyLeaf(c, $0)] } ?? []
     if let members {
-      let leaving = leaving(members, for: c)
+      let leaving = joining(members, id)
       var old: [String] = []
       for l in leaving where !old.contains(l.circle) { old.append(l.circle) }
-      leaves += old.map { o in membersLeaf(o, ledger.members(o).filter { p in !leaving.contains { $0.person == p && $0.circle == o } }) }
+      leaves += old.map { o in membersLeaf(o, ledger.list(o).filter { p in !leaving.contains { $0.person == p && $0.circle == o } }) }
       leaves.append(membersLeaf(c, members))
     }
+    if let id, let policy { leaves += autoOffLeaves(id, policy) }
     return leaves
   }
 
+  /// The leaves deleting [id] signs.
+  public func deleteLeaves(_ id: String) -> [Value] { [leaf("release", "circle.delete", "circle:\(id)", ["circle": .text(id)])] }
+
   public func deleteCircle(_ id: String) async {
-    await signedWrite(op: "circle.delete", leaves: [leaf("release", "circle.delete", "circle:\(id)", ["circle": .text(id)])], method: "DELETE",
+    await signedWrite(op: "circle.delete", leaves: deleteLeaves(id), method: "DELETE",
                       path: "api/v1/trust-circles/\(id)", target: id, reason: word("save"))
     await loadCircles()
   }
@@ -140,10 +156,19 @@ extension CirclesModel {
     public var circle: String
   }
 
-  /// The circles whose signed lists still hold one of [people], beside [circle] itself. The senders count a person in
-  /// two lists as in none, so each of them is signed without that person in the same envelope.
+  /// The circles whose signed lists still hold one of [people], beside [circle] itself. The servers read circles as
+  /// independent lists (someone on two gets what each shares, nothing if one blocks), but this app puts a person it
+  /// places in one circle: each list they leave is signed without them in the same Save, and said ("Dana leaves
+  /// “Work”"), never dropped unseen.
   public func leaving(_ people: [String], for circle: String?) -> [Leaving] {
     people.flatMap { p in ledger.lists(of: p).filter { $0 != circle }.map { Leaving(person: p, circle: $0) } }
+  }
+
+  /// Who of [members] the circle's Save takes out of other circles: only those it adds to [circle]'s list. Someone
+  /// already on it and on another list too stays on both, whatever else the Save changes.
+  public func joining(_ members: [String], _ circle: String?) -> [Leaving] {
+    let had = circle.map { ledger.list($0) } ?? []
+    return leaving(members.filter { !had.contains($0) }, for: circle)
   }
 
   /// "Dana leaves “Work”": under the tick that does it, and in the confirmation.
@@ -157,13 +182,14 @@ extension CirclesModel {
   private func signMove(_ people: [String], to circle: String?, leaving: [Leaving], target: String) async -> Written {
     var old: [String] = []
     for l in leaving where !old.contains(l.circle) { old.append(l.circle) }
-    var leaves = old.map { c in membersLeaf(c, ledger.members(c).filter { p in !leaving.contains { $0.person == p && $0.circle == c } }) }
+    var leaves = old.map { c in membersLeaf(c, ledger.list(c).filter { p in !leaving.contains { $0.person == p && $0.circle == c } }) }
     if let circle {
-      let had = ledger.members(circle)
+      let had = ledger.list(circle)
       leaves.append(membersLeaf(circle, people))
       leaves += people.filter { !had.contains($0) }.flatMap { ledger.widenings($0) }.map(voidLeaf)
     }
-    let said = leaving.map(leavingLine).filter { !$0.isEmpty }.joined(separator: "; ")
+    // the system's sheet takes a few lines whole: the screen that asked lists every one (moveLines)
+    let said = capped(leaving.map(leavingLine).filter { !$0.isEmpty }, most: 3, separator: "; ")
     return await signed(op: Self.op(leaves), leaves: leaves, path: "api/v1/circles/changes", target: target, reason: said.isEmpty ? word("save") : said)
   }
 
@@ -176,7 +202,8 @@ extension CirclesModel {
     let row = ContentRow(name)
     var leaves = [leaf("changes", "person.name", "person:\(id)", ["person": .text(id), "name_sha": .text(row.hash)])]
     if let circle {
-      let people = ledger.members(circle) + [id]
+      // the list as signed, whoever else it holds
+      let people = ledger.list(circle) + [id]
       leaves.append(leaf("release", "circle.members", "members:\(circle)", ["circle": .text(circle), "people": .array(people.map { .text($0) })]))
     }
     let v = await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/circles/people", extra: Self.content([row]), target: id, reason: word("save"))
@@ -184,12 +211,36 @@ extension CirclesModel {
     return v != nil || queue.isPending(id) ? id : nil
   }
 
-  /// A person moved to [circle] (nil: no circle), in one envelope with the circle they leave.
+  /// A person moved to [circle] (nil: no circle), in one envelope with the circles they leave.
   public func move(_ person: String, to circle: String?) async {
-    let leaving = leaving([person], for: circle), had = circle.map { ledger.members($0) } ?? []
+    let leaving = leaving([person], for: circle), had = circle.map { ledger.list($0) } ?? []
     guard !leaving.isEmpty || circle != nil && !had.contains(person) else { return }
     await signMove(had.contains(person) ? had : had + [person], to: circle, leaving: leaving, target: person)
     await loadAskers()
+  }
+
+  /// What moving [person] to [circle] signs (nothing is signed here): each list they leave, and the one they join.
+  public func moveLeaves(_ person: String, to circle: String?) -> [Value] {
+    let leaving = leaving([person], for: circle), had = circle.map { ledger.list($0) } ?? []
+    guard !leaving.isEmpty || circle != nil && !had.contains(person) else { return [] }
+    var leaves = Set(leaving.map(\.circle)).sorted().map { c in membersLeaf(c, ledger.list(c).filter { $0 != person }) }
+    if let circle { leaves.append(membersLeaf(circle, had.contains(person) ? had : had + [person])) }
+    return leaves
+  }
+
+  /// What the person page says before a move is signed, every line whole: what it does to a block (whom it frees, or
+  /// that they will get nothing from any circle), and each circle they leave. Empty when there is nothing to say.
+  public func moveLines(_ person: String, to circle: String?) -> [String] {
+    let leaves = moveLeaves(person, to: circle)
+    return [unblockLine(leaves), blockLine(leaves)].compactMap { $0 } + leaving([person], for: circle).map(leavingLine)
+  }
+
+  /// What "Invite someone new" says before it signs, when [circle] blocks: the person by the name he typed will get
+  /// nothing from any circle. nil otherwise.
+  public func newPersonLine(name: String, circle: String?) -> String? {
+    guard let circle, ledger.policy(circle)?.blocked == true else { return nil }
+    let shown = OneLine.clean(name) ?? ""
+    return ServerLine.filled(word("circle.blocking", n: 1), ["people": shown.isEmpty ? local("card.unverified_name") : shown])
   }
 
   /// The asker an invite for [person] names: the one they have, so a re-invite replaces its token (cutting the old

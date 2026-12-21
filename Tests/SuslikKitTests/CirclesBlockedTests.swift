@@ -53,12 +53,13 @@ import Testing
     let end = try #require(m.ledger.policy("tc_WORKAAAA"))
     #expect(!end.blocked && end.sharesNothing)
 
-    // and ticking something again is the old form, without the marker
+    // and ticking something again is a policy.set2 too (the one form), without the marker
     var some = end
-    some.intents = ["availability": "free_busy_day"]
+    some.ticks.levels["availability"] = 1
     await Self.save(m, "tc_WORKAAAA", some)
     leaf = try Self.policyLeaf(server, path)
-    #expect(leaf["op"] == "policy.set" && leaf["body"]?["blocked"] == nil && m.ledger.policy("tc_WORKAAAA")?.blocked == false)
+    #expect(leaf["op"] == "policy.set2" && leaf["body"]?["blocked"] == nil && m.ledger.policy("tc_WORKAAAA")?.blocked == false)
+    #expect(leaf["body"] == (try Ticks.set2Body(circle: "tc_WORKAAAA", choice: some.ticks.value, contours: m.ledger.signedContours)))
   }
 
   /// A new circle with nothing ticked shares nothing and blocks no one: a policy.set2 without the marker, never an
@@ -73,7 +74,7 @@ import Testing
     // one made Blocked from the start
     var b = CirclesLedger.Policy()
     b.blocked = true
-    b.intents = ["availability": "segments"]
+    b.ticks.levels["availability"] = 2
     let blocked = try #require(await m.createCircle(name: "Telemarketers", urgent: false, policy: b, members: []))
     #expect(try Self.policyLeaf(server, "api/v1/trust-circles")["body"] == Ticks.nothingBody(circle: blocked, blocked: true))
     #expect(m.ledger.policy(blocked)?.blocked == true)
@@ -119,9 +120,10 @@ import Testing
     await m.loadCircles()
     var p = try #require(m.ledger.policy("tc_WORKAAAA"))
     p.blocked = true
-    #expect(m.blockLines(m.saveLeaves("tc_WORKAAAA", policy: p.signed, members: nil)) == ["Blocked: its people get nothing from any circle"])
+    let blocks = "Blocked: 2\u{00A0}people will get nothing from any circle: Marco Rossi, Sam Okafor"
+    #expect(m.blockLines(m.saveLeaves("tc_WORKAAAA", policy: p.signed, members: nil)) == [blocks])
     await Self.save(m, "tc_WORKAAAA", p)
-    #expect(said.all.last == "Blocked: its people get nothing from any circle" && m.notice?.bad != true, "\(said.all)")
+    #expect(said.all.last == blocks && m.notice?.bad != true, "\(said.all)")
     var off = try #require(m.ledger.policy("tc_WORKAAAA"))
     off.blocked = false
     let freed = "No longer Blocked: 2\u{00A0}people get what their circles share again: Marco Rossi, Sam Okafor"
@@ -143,9 +145,9 @@ import Testing
     var p = try #require(m.ledger.policy("tc_WORKAAAA"))
     #expect(p.blocked && p.oldBlock)
     p.blocked = false
-    p.intents = ["availability": "free_busy_day"]
+    p.ticks.levels["availability"] = 1
     await Self.save(m, "tc_WORKAAAA", p)
-    #expect(try Self.policyLeaf(server, "api/v1/trust-circles/tc_WORKAAAA")["op"] == "policy.set")
+    #expect(try Self.policyLeaf(server, "api/v1/trust-circles/tc_WORKAAAA")["op"] == "policy.set2")
     #expect(said.all.last == "No longer Blocked: 2\u{00A0}people get what their circles share again: Marco Rossi, Sam Okafor", "\(said.all)")
     // a Blocked circle saved with the marker is no old-form block
     p.blocked = true
@@ -240,8 +242,8 @@ import Testing
     #expect(p.blocked && p.sharesNothing)
   }
 
-  /// The gate (`unshown`) holds it: no old-form record with `blocked` or with nothing on, and no policy.set2 but one
-  /// that shares nothing as every reader reads it (the marker beside a tick is none). Nothing refused is sent.
+  /// The gate (`unshown`) holds it: no old-form record at all (every circle is a policy.set2 now), and no policy.set2 but
+  /// one every reader reads as signed (the marker beside a tick, or not true, is none). Nothing refused is sent.
   @Test func theGateSignsNoOtherBlock() async throws {
     let server = CirclesServer(lang: "en"), m = await circlesModel(server)
     await m.loadCircles()
@@ -259,14 +261,16 @@ import Testing
     let marked = Ticks.nothingBody(circle: "tc_WORKAAAA", blocked: true)
     await refused("policy.set2", marked.setting("kinds", (marked["kinds"] ?? .null).setting("availability", 1)))
     await refused("policy.set2", marked.setting("blocked", false))
-    await refused("policy.set2", Ticks.nothingBody(circle: "tc_WORKAAAA", blocked: false).setting("kinds", ["availability": 1, "whereabouts": "ask", "contact": "ask"]))
     await refused("policy.set2", marked.removing("registry"))
     #expect(server.writes.isEmpty)
-    // the marker alone goes
-    m.dismissNotice()
-    await m.signedWrite(op: "policy.set2", leaves: [m.leaf("release", "policy.set2", "policy:tc_WORKAAAA", marked)], method: "PUT", path: "api/v1/trust-circles/tc_WORKAAAA/policy",
-                        target: "x", reason: "")
-    #expect(server.writes.count == 1 && m.notice?.bad != true)
+    // the marker alone goes, and so does a level without it
+    for body in [marked, Ticks.nothingBody(circle: "tc_WORKAAAA", blocked: false).setting("kinds", ["availability": 1, "whereabouts": "ask", "contact": "ask"])] {
+      m.dismissNotice()
+      await m.signedWrite(op: "policy.set2", leaves: [m.leaf("release", "policy.set2", "policy:tc_WORKAAAA", body)], method: "PUT", path: "api/v1/trust-circles/tc_WORKAAAA/policy",
+                          target: "x", reason: "")
+      #expect(m.notice?.bad != true, "\(body)")
+    }
+    #expect(server.writes.count == 2)
   }
 
   /// The demo refuses what desk-core refuses (422 bad_policy, nothing appended): the marker beside a tick, a marker that

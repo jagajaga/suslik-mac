@@ -162,15 +162,13 @@ final class RecordedServer: SectionsBackend, @unchecked Sendable {
   }
 
   /// The people, the circles and the settings: every intent and precision the server offers is one the app can say, in
-  /// its order, and every preset can be shown whole.
+  /// its order.
   @Test func theCirclesTheServerOffersCanBeSaid() async throws {
     let (m, _, r) = try await Self.model()
     await m.loadCircles()
     let intents = try #require(m.circlesAnswer?["intents"]?.array)
     #expect(intents.count == CirclesModel.intentOrder.count && intents.compactMap { $0["id"]?.string }.allSatisfy(CirclesModel.intentOrder.contains))
     for i in intents { #expect(i["precisions"]?.array?.compactMap(\.string) == CirclesModel.precisions(i["id"]!.string!), "\(i["id"]!)") }
-    let presets = try #require(m.circlesAnswer?["presets"]?.array)
-    #expect(!presets.isEmpty && presets.allSatisfy { p in m.preset(p["policy"]!).map { !$0.lines.isEmpty } == true })
     let circle = try #require(m.ledger.circleIDs.first)
     #expect(m.ledger.policy(circle)?.intents == ["availability": "segments", "whereabouts": "city"] && m.ledger.members(circle) == [r["person"]?.string])
     #expect(m.askerHost == "ask.example.test" && m.ledger.ownerName == "Alex")

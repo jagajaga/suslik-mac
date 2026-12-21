@@ -99,7 +99,7 @@ public enum Ticks {
     return (levels, out)
   }
 
-  static func rank(_ intent: String, _ precision: String) -> Int { ladder[intent]?.firstIndex(of: precision) ?? 0 }
+  public static func rank(_ intent: String, _ precision: String) -> Int { ladder[intent]?.firstIndex(of: precision) ?? 0 }
 
   /// intent -> the finest precision any enforced cell grants it (ticks._grants).
   static func grants(levels: [String: Value], parts: [String: Value]) -> [String: String] {
@@ -183,6 +183,102 @@ public enum Ticks {
     default:
       return false
     }
+  }
+
+  // MARK: the form: a circle's choice, read back and switched
+
+  /// A circle's choice as the form holds it (ticks.py's `choice`): a level, `ask` or `never` per kind; a level or `off`
+  /// per part (one of his contours); and the Blocked marker. What Save signs is `set2Body` of it.
+  public struct Choice: Equatable, Sendable {
+    public var levels: [String: Value]
+    public var parts: [String: Value]
+    public var blocked: Bool
+    public init(levels: [String: Value] = [:], parts: [String: Value] = [:], blocked: Bool = false) {
+      self.levels = levels; self.parts = parts; self.blocked = blocked
+    }
+    /// As set2Body takes it.
+    public var value: Value {
+      var o: [String: Value] = ["levels": .object(levels), "parts": .object(parts)]
+      if blocked { o["blocked"] = true }
+      return .object(o)
+    }
+    /// Whether anything is on: a kind at a level, or a part.
+    public var sharesAny: Bool { (Array(levels.values) + Array(parts.values)).contains { Ticks.isOn($0) } }
+    /// What Save signs: marked Blocked, nothing ticked, whatever the form still holds (his ticks come back if he unmarks
+    /// it before saving).
+    public var signed: Choice { blocked ? Choice(blocked: true) : self }
+  }
+
+  /// Whether a cell lets something go: a level, not `ask`, `off` or `never`.
+  public static func isOn(_ v: Value?) -> Bool { if case .int(let n)? = v { n >= 1 } else { false } }
+
+  /// One level a kind (or a part of [kind]) may be set to: its number, and whether the server keeps to it yet.
+  public static func choices(kind: String?) -> [(n: Int, enforced: Bool)] { (kind.map(levels) ?? partLevels()).map { ($0.n, $0.enforced) } }
+
+  /// A part's kind (work, interests, personal_life), from its contours.set entry; nil when it has none the registry knows.
+  public static func kind(ofPart id: String, contours: [String: Value]) -> String? { partKind(id, contours) }
+
+  /// The intents an automatic answer may go for (the registry's `automatic`), in its order.
+  public static var automatic: [String] { (table["automatic"]?.array ?? []).compactMap(\.string) }
+
+  /// intent -> precision [choice] lets go (ticks._grants of its effective cells); nothing for one that makes no body.
+  public static func grants(_ choice: Choice, contours: [String: Value]) -> [String: String] {
+    guard let eff = try? effective(levels: choice.levels, parts: choice.parts, contours: contours) else { return [:] }
+    return grants(levels: eff.levels, parts: eff.parts)
+  }
+
+  /// The level a part takes when he switches it on (the level the registry proposes for its kind, else the coarsest),
+  /// capped to what the server keeps to; `off` when it keeps to none.
+  public static func partOn(_ part: String, contours: [String: Value]) -> Value {
+    let own = partKind(part, contours).flatMap { table["proposals"]?[$0]?["own"]?.int } ?? 1
+    let c = (try? cap(levelsOf(part, contours), .int(own))) ?? "ask"
+    return c == "ask" ? "off" : c
+  }
+
+  /// The coarsest enforced level of [levels] that lets go at least what [intents] do (rounded up: a circle in the old
+  /// form never reads back as telling less than goes); `ask` when nothing of it goes (ticks._covering).
+  static func covering(_ levels: [Level], _ intents: [String: Value]) -> Value {
+    let on = levels.filter(\.enforced)
+    let mine = Set(on.flatMap { $0.grants.keys })
+    func rk(_ i: String) -> Int { intents[i]?.string.map { rank(i, $0) } ?? 0 }
+    guard !on.isEmpty, !mine.allSatisfy({ rk($0) == 0 }) else { return "ask" }
+    for lv in on where mine.allSatisfy({ rk($0) <= rank($0, lv.grants[$0] ?? "none") }) { return .int(Int64(lv.n)) }
+    return .int(Int64(on.last!.n))
+  }
+
+  /// A circle's newest policy record read back into the form (ticks.ticks_of): a policy.set2 as signed; a policy.set
+  /// each kind at the coarsest enforced level that covers what it lets go and each contour it names at the part level
+  /// that covers it; nothing signed yet, every kind at `ask`. One that blocks (`blocks`) reads back marked Blocked with
+  /// nothing ticked, whichever form, so a Save of what is read keeps the block.
+  public static func ticksOf(op: String?, body: Value?, contours: [String: Value]) -> Choice {
+    let blocked = op.map { blocks(op: $0, body: body ?? .null) } ?? false
+    let none = Choice(levels: Dictionary(uniqueKeysWithValues: kinds("kind").map { ($0, Value.text("ask")) }), blocked: blocked)
+    guard let op, let body, !blocked else { return none }
+    if op == "policy.set2" {
+      guard let r = read(body, contours) else { return none }
+      return Choice(levels: r.levels, parts: r.parts)
+    }
+    let intents = body["intents"]?.object ?? [:]
+    var lv: [String: Value] = [:]
+    for k in kinds("kind") { lv[k] = covering(levels(k), intents) }
+    var held = covering(partLevels(), intents)
+    if held == "ask", let w = intents["whereabouts"]?.string, rank("whereabouts", w) > 0, let first = partLevels().first(where: \.enforced) {
+      held = .int(Int64(first.n))  // its trips go: at least on
+    }
+    var parts: [String: Value] = [:]
+    for c in body["contours"]?.array?.compactMap(\.string) ?? [] { parts[c] = held == "ask" ? "off" : held }
+    return Choice(levels: lv, parts: parts)
+  }
+
+  /// A kind's name in the registry's words ("Availability").
+  public static func kindWord(_ kind: String, lang: String) -> String? { registryWord("type.\(kind)", lang: lang) }
+
+  /// What a cell lets go, in the registry's words: a kind's level, a part's level by its kind (one of no known kind:
+  /// only what he marked), or the cell ("Ask me", "Off").
+  public static func levelWord(kind: String?, _ v: Value, lang: String) -> String? {
+    if let s = v.string { return registryWord("cell.\(s)", lang: lang) }
+    guard let kind else { return registryWord("level.marked", lang: lang) }
+    return v.int.flatMap { registryWord("type.\(kind).\($0)", lang: lang) }
   }
 
   /// Whether a circle's newest policy record makes its list a block (ticks.blocks): anyone on it gets nothing from any

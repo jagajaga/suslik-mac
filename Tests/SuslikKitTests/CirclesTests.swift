@@ -907,14 +907,13 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
   @Test func theCirclesEditorSavesOneEnvelope() async throws {
     let server = CirclesServer()
     let m = await circlesModel(server)
-    var p = CirclesLedger.Policy()
-    p.intents = ["availability": "free_busy_day"]
+    let p = CirclesLedger.Policy(Ticks.Choice(levels: ["availability": 1]))
     let id = try #require(await m.createCircle(name: "Climbing club", urgent: false, policy: p, members: []))
     await m.saveCircle(id, name: "Climbing club", urgent: nil, policy: nil, members: ["pe_MARCOAAA"])
     let signed = try Envelope.Signed(wire: try #require(server.body("api/v1/trust-circles")))
-    #expect(Set(signed.leaves.compactMap { $0.leaf["op"]?.string }) == ["circle.name", "policy.set"])
+    #expect(Set(signed.leaves.compactMap { $0.leaf["op"]?.string }) == ["circle.name", "policy.set2"])
     #expect(m.circleName(id) == "Climbing club")
-    #expect(m.ledger.policy(id)?.intents == ["availability": "free_busy_day"])
+    #expect(m.ledger.policy(id)?.ticks.levels["availability"] == 1 && m.ledger.policy(id)?.intents["availability"] == "free_busy_day")
     // one circle per person: Marco left Work when he joined
     #expect(m.ledger.circle(of: "pe_MARCOAAA") == id)
     #expect(!m.ledger.members("tc_WORKAAAA").contains("pe_MARCOAAA"))

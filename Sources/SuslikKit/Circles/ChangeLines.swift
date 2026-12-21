@@ -7,7 +7,7 @@ import Foundation
 extension CirclesModel {
   /// One thing a policy says: a row of the circle's form, a line of a preset.
   public struct PolicyLine: Identifiable, Equatable, Sendable {
-    public enum Kind: Hashable, Sendable { case intent(String), contour(String), tripLead, quotes }
+    public enum Kind: Hashable, Sendable { case intent(String), contour(String) }
     public let kind: Kind
     public let title: String
     public let value: String
@@ -23,13 +23,6 @@ extension CirclesModel {
   /// The precisions of [intent], "Nothing" first; just that for one this app does not know.
   nonisolated public static func precisions(_ intent: String) -> [String] { ["none"] + (ladder[intent] ?? []) }
 
-  /// The precisions to choose from for [intent], with [signed], the one the circle has now, even if this app has no word
-  /// for it: it is shown by its id, and can stay or be taken back.
-  nonisolated public static func choices(_ intent: String, signed: String?) -> [String] {
-    let known = precisions(intent)
-    return known + [signed].compactMap { $0 }.filter { !known.contains($0) }
-  }
-
   /// The intents a policy's form has a row for: the ones this app has words for, then any other [signed] grants.
   nonisolated public static func intentRows(_ signed: CirclesLedger.Policy?) -> [String] {
     intentOrder + (signed?.intents ?? [:]).filter { $0.value != "none" && !intentOrder.contains($0.key) }.keys.sorted()
@@ -44,27 +37,38 @@ extension CirclesModel {
       + p.contours.map { c in
         PolicyLine(kind: .contour(c), title: ledger.contourName(c) ?? local("card.unverified_name"), value: "", named: ledger.contourName(c) != nil)
       }
-      + [PolicyLine(kind: .tripLead, title: word("tripLeadDays"), value: String(p.tripLeadDays))]
-      + (p.quotesAuto ? [PolicyLine(kind: .quotes, title: word("quotesAuto"), value: "")] : [])
   }
 
-  /// Whether [p] may be saved for a circle whose signed policy is [was] (nil: a new circle): every line can be said, and
-  /// it grants from nothing without a signed name. A circle that already has such a contour, or something this app has no
-  /// word for, takes only changes that widen nothing: he can always take back, one at a time.
+  /// Whether [p] may be saved for a circle whose signed policy is [was] (nil: a new circle): it makes a policy.set2 body
+  /// every reader reads as signed, and grants from nothing without a signed name. A circle that already has such a
+  /// contour takes only changes that widen nothing: he can always take back, one at a time.
   public func maySave(_ p: CirclesLedger.Policy, was: CirclesLedger.Policy?) -> Bool { policyRefusal(p, was: was) == nil }
+
+  /// The policy.set2 body Save signs for [p] in [circle] (ticks.set2_body of its choice as signed), nil for a choice
+  /// that makes none (a part that is gone or never shared, a level the registry has not).
+  public func set2Body(_ circle: String, _ p: CirclesLedger.Policy) -> Value? {
+    try? Ticks.set2Body(circle: circle, choice: p.ticks.signed.value, contours: ledger.signedContours)
+  }
+
+  /// What [p]'s choice lets go once signed, as every reader derives it from the body (its intents and contours); nil
+  /// when it makes no body.
+  public func releases(_ p: CirclesLedger.Policy) -> CirclesLedger.Policy? {
+    set2Body("tc_x", p).map { CirclesLedger.Policy(set2: $0, contours: ledger.signedContours) }
+  }
 
   /// Why not, as the word to show.
   public func policyRefusal(_ p: CirclesLedger.Policy, was: CirclesLedger.Policy?) -> String? {
     // marked Blocked, it shares nothing at all
     if p.blocked { return nil }
+    guard let now = releases(p), policyLines(now) != nil else { return "grant.unshown" }
     // (a block that ends widens too: unshownEnvelope holds whom it frees to signed names, blockLines says who)
-    if let was, Self.widensNothing(p, from: was) { return nil }
-    guard policyLines(p) != nil else { return "grant.unshown" }
-    return p.contours.contains { ledger.contourName($0) == nil } ? "grant.unnamed" : nil
+    if let was, Self.widensNothing(now, from: was) { return nil }
+    return now.contours.contains { ledger.contourName($0) == nil } ? "grant.unnamed" : nil
   }
 
-  /// Whether [p] lets out no more than [was] does: no new contour, no intent at more detail, quotes not turned on, and
-  /// no shorter wait before a trip is told (`trip_lead_days`: a trip starting within them reads as plain busy).
+  /// Whether [p] (what a choice lets go, `releases`) lets out no more than [was] does: no new contour, no part at a
+  /// finer level, no intent at more detail, quotes not turned on, and no shorter wait before a trip is told
+  /// (`trip_lead_days`: a trip starting within them reads as plain busy).
   nonisolated static func widensNothing(_ p: CirclesLedger.Policy, from was: CirclesLedger.Policy) -> Bool {
     // of two precisions, one of them unknown here, which lets out more can't be told: only the very same one may stay
     func noMore(_ intent: String, _ new: String, _ old: String) -> Bool {
@@ -73,17 +77,82 @@ extension CirclesModel {
       guard let n = known.firstIndex(of: new), let o = known.firstIndex(of: old) else { return false }
       return n <= o
     }
-    return Set(p.contours).isSubset(of: Set(was.contours)) && p.contours.count <= was.contours.count
+    // a part's level is how much of its facts the drafter reads: no finer than it was
+    let finer = p.ticks.parts.contains { part, v in
+      guard case .int(let n) = v else { return false }
+      guard case .int(let o)? = was.ticks.parts[part] else { return true }
+      return n > o
+    }
+    return !finer && Set(p.contours).isSubset(of: Set(was.contours)) && p.contours.count <= was.contours.count
       && p.intents.allSatisfy { noMore($0.key, $0.value, was.intents[$0.key] ?? "none") }
       && (was.quotesAuto || !p.quotesAuto) && p.tripLeadDays >= was.tripLeadDays
   }
 
-  /// The server's preset [v] as it would be signed: its contours without a signed name left out (they cannot be turned
-  /// on), and nil for one this app cannot say in full.
-  public func preset(_ v: Value) -> (policy: CirclesLedger.Policy, lines: [PolicyLine])? {
-    var p = CirclesLedger.Policy(v)
-    p.contours.removeAll { ledger.contourName($0) == nil }
-    return policyLines(p).map { (p, $0) }
+  // MARK: who gets what (the people list, a person's page, a circle's members)
+
+  /// What every circle of [person]'s lets go together, as the senders take the union (sender.policy_for): each intent at
+  /// the finest precision any of them has, every contour any of them has. A block is `ledger.blocking`'s to say first.
+  public func together(_ person: String) -> CirclesLedger.Policy? {
+    let ps = ledger.lists(of: person).compactMap { ledger.policy($0) }
+    guard var out = ps.first else { return nil }
+    for p in ps.dropFirst() {
+      for (i, v) in p.intents where out.intents[i].map({ Ticks.rank(i, v) > Ticks.rank(i, $0) }) ?? true { out.intents[i] = v }
+      for c in p.contours where !out.contours.contains(c) { out.contours.append(c) }
+      out.quotesAuto = out.quotesAuto || p.quotesAuto
+    }
+    return out
+  }
+
+  /// A circle's tags in the list: "Tell me right away" while it is on, never on a Blocked circle (desk-core marks no
+  /// blocked person's question urgent).
+  public func circleTags(_ id: String) -> [String] {
+    ledger.circleUrgent(id) && ledger.policy(id)?.blocked != true ? [word("urgent")] : []
+  }
+
+  /// A person's row in the people list: blocked, by the circle that blocks them ("Blocked by Close friends: gets
+  /// nothing"); else their circles; else "No circle".
+  public func personRowLine(_ person: String) -> String {
+    if let b = ledger.blocking(person).first {
+      return ServerLine.filled(word("circle.member.blocked"), ["circle": circleName(b) ?? ""]) ?? word("circle.blocks.line")
+    }
+    let cs = ledger.lists(of: person)
+    return cs.isEmpty ? word("noCircle") : cs.compactMap(circleName).joined(separator: ", ")
+  }
+
+  /// What a person's page says they get: nothing from any circle while one blocks them (named, and never what another
+  /// circle shares); nothing while they are on no circle (their questions wait); nothing of his data from circles that
+  /// share nothing; else what all their circles let go together, a line each.
+  public func personGetsLines(_ person: String) -> [String] {
+    if let b = ledger.blocking(person).first {
+      return [ServerLine.filled(word("person.blocked"), ["circles": circleName(b) ?? ""]) ?? word("circle.blocks.line")]
+    }
+    guard let p = together(person) else { return [word("person.noCircle")] }
+    if p.sharesNothing { return [word("person.nothingOn")] }
+    return (policyLines(p, signed: true) ?? []).filter { if case .intent = $0.kind { true } else { false } }.map(\.text)
+  }
+
+  /// A person on more than one list: that they get what each circle shares ("Also in Work: gets what each circle
+  /// shares"), or that one of them blocks, so they get nothing from any ("Also in Work, but Close friends blocks them,
+  /// …"). [shown]: the circle the line is under (the picker's). nil for someone on one list or none.
+  public func personAlsoLine(_ person: String, shown: String?) -> String? {
+    let cs = ledger.lists(of: person), others = cs.filter { $0 != shown }
+    guard cs.count > 1, !others.isEmpty else { return nil }
+    let names = others.compactMap(circleName).joined(separator: ", ")
+    if let b = ledger.blocking(person).first {
+      return ServerLine.filled(word("circle.several.blocked"), ["circles": names, "blocked": circleName(b) ?? ""])
+    }
+    return ServerLine.filled(word("circle.alsoIn"), ["circles": names])
+  }
+
+  /// Under a member of [circle] in its form, when another circle has them too: blocked there ("Blocked by Close
+  /// friends: gets nothing"), or also there ("Also in Work: gets what each circle shares"). nil otherwise.
+  public func memberLine(_ person: String, in circle: String?) -> String? {
+    if let b = ledger.blocking(person).first(where: { $0 != circle }) {
+      return ServerLine.filled(word("circle.member.blocked"), ["circle": circleName(b) ?? ""])
+    }
+    let others = ledger.lists(of: person).filter { $0 != circle }
+    guard circle.map({ ledger.list($0).contains(person) }) == true, !others.isEmpty else { return nil }
+    return ServerLine.filled(word("circle.alsoIn"), ["circles": others.compactMap(circleName).joined(separator: ", ")])
   }
 
   // MARK: a block, begun or ended
@@ -123,13 +192,30 @@ extension CirclesModel {
     return blockedPeople().filter { !after.contains($0) }
   }
 
+  /// Whom [leaves] block from now on: on no circle that blocks them now, and on one once they are signed (put on a
+  /// Blocked circle's list, a circle marked Blocked). Each of them gets nothing from any circle.
+  public func blocking(_ leaves: [Value]) -> [String] {
+    let o = Self.over(leaves), before = Set(blockedPeople())
+    return blockedPeople(lists: o.lists, blocks: o.blocks, deleted: o.deleted).filter { !before.contains($0) }
+  }
+
+  /// The block [leaves] begin, by name and counted first ("Blocked: 2 people will get nothing from any circle: Marco
+  /// Rossi, Sam Okafor"); a circle marked Blocked with nobody new on it says what it does ("Blocked: its people get
+  /// nothing from any circle"). nil when they begin none. [content]: the envelope's own rows (a new person's name).
+  public func blockLine(_ leaves: [Value], most: Int = .max, content: Value? = nil) -> String? {
+    let started = blocking(leaves)
+    if !started.isEmpty {
+      return ServerLine.filled(word("circle.blocking", n: started.count), ["people": names(started, most: most, leaves: leaves, content: content)])
+    }
+    return Self.over(leaves).blocks.contains { c, blocks in blocks && ledger.policy(c)?.blocked != true } ? word("circle.blocks.line") : nil
+  }
+
   /// What [leaves] do to a block, as the confirmation says it, one line each: who it frees ("No longer Blocked: 1 person
   /// gets what their circles share again: Marco Rossi"), a Blocked circle unmarked with nobody in it ("No longer
-  /// Blocked: Nobody is in it now"), a circle that blocks from now on ("Blocked: its people get nothing from any
-  /// circle"). Three names at most a line: the system's confirmation may cut a long one short.
-  public func blockLines(_ leaves: [Value]) -> [String] {
-    let o = Self.over(leaves)
-    return [unblockLine(leaves, most: 3), o.blocks.contains { c, blocks in blocks && ledger.policy(c)?.blocked != true } ? word("circle.blocks.line") : nil].compactMap { $0 }
+  /// Blocked: Nobody is in it now"), whom it blocks from now on ("Blocked: 1 person will get nothing from any circle:
+  /// Dana Whitfield"). Three names at most a line: the system's confirmation may cut a long one short.
+  public func blockLines(_ leaves: [Value], content: Value? = nil) -> [String] {
+    [unblockLine(leaves, most: 3), blockLine(leaves, most: 3, content: content)].compactMap { $0 }
   }
 
   /// The block [leaves] end, as the form and the confirmation say it, counted first ("No longer Blocked: 2 people get
@@ -151,17 +237,27 @@ extension CirclesModel {
   }
 
   /// [people]'s names, at most [most] of them: past that, the first ones and "and N more" ("Marco Rossi, Sam Okafor and
-  /// 2 more").
-  func names(_ people: [String], most: Int) -> String {
-    guard people.count > most, most > 1 else { return people.map(personName).joined(separator: ", ") }
-    let shown = people.prefix(most - 1).map(personName).joined(separator: ", ")
-    return ServerLine.filled(word("people.more", n: people.count - (most - 1)), ["people": shown]) ?? shown
+  /// 2 more"). A person [leaves] name for the first time goes by the name they sign ([content]: its row).
+  func names(_ people: [String], most: Int, leaves: [Value] = [], content: Value? = nil) -> String {
+    func name(_ p: String) -> String {
+      let sha = leaves.first { $0["op"]?.string == "person.name" && $0["body"]?["person"]?.string == p }?["body"]?["name_sha"]?.string
+      return sha.flatMap { OneLine.clean(content?[$0]?["text"]?.string) } ?? personName(p)
+    }
+    return capped(people.map(name), most: most)
+  }
+
+  /// [items] joined, at most [most] of them: past that, the first ones and "and N more" ("Marco Rossi, Sam Okafor and 2
+  /// more"), so a line is never cut off where nobody sees.
+  func capped(_ items: [String], most: Int, separator: String = ", ") -> String {
+    guard items.count > most, most > 1 else { return items.joined(separator: separator) }
+    let shown = items.prefix(most - 1).joined(separator: separator)
+    return ServerLine.filled(word("people.more", n: items.count - (most - 1)), ["people": shown]) ?? shown
   }
 
   /// [reason] with what the envelope does to a block: in place of a bare "Save", and first, before anything more
   /// particular, so a confirmation that cuts its line short still says it.
-  func reason(_ reason: String, _ leaves: [Value]) -> String {
-    let lines = blockLines(leaves)
+  func reason(_ reason: String, _ leaves: [Value], content: Value? = nil) -> String {
+    let lines = blockLines(leaves, content: content)
     guard !lines.isEmpty else { return reason }
     return (lines + (reason.isEmpty || reason == word("save") ? [] : [reason])).joined(separator: "; ")
   }
@@ -199,16 +295,16 @@ extension CirclesModel {
     case "person.name", "circle.name", "contour.name", "approver.name":
       return text(b["name_sha"]) == nil ? unnamed : nil
     case "policy.set":
-      guard circle(b["circle"]) else { return unnamed }
-      // the old form never carries `blocked` (desk-core refuses it, 422), and one that shares nothing would block
-      // whoever is on the circle: Blocked, and a circle that shares nothing, are policy.set2 (policyLeaf)
-      if b["blocked"] != nil || Ticks.sharesNothing(op: op, body: b) { return unshown }
-      return policyRefusal(CirclesLedger.Policy(b), was: b["circle"]?.string.flatMap { ledger.policy($0) })
+      // the old form is never signed: every circle this app saves is a policy.set2 (policyLeaf), and the old form can
+      // neither carry the Blocked marker (desk-core refuses it, 422) nor share nothing without blocking
+      return unshown
     case "policy.set2":
       guard circle(b["circle"]) else { return unnamed }
-      // this form signs a policy.set2 only for a circle that shares nothing, marked Blocked or not, and only one every
-      // reader reads as signed (the marker beside a tick is none)
-      return Ticks.readable(b, contours: ledger.signedContours) && Ticks.sharesNothing(op: op, body: b) ? nil : unshown
+      // only a body every reader reads as signed (the marker beside a tick is none)
+      guard Ticks.readable(b, contours: ledger.signedContours) else { return unshown }
+      // one that shares nothing, marked Blocked or not, grants nothing
+      if Ticks.sharesNothing(op: op, body: b) { return nil }
+      return policyRefusal(CirclesLedger.Policy(set2: b, contours: ledger.signedContours), was: b["circle"]?.string.flatMap { ledger.policy($0) })
     case "circle.members":
       let had = Set(b["circle"]?.string.map { ledger.members($0) } ?? [])
       let added = (b["people"]?.array ?? []).filter { !had.contains($0.string ?? "") }

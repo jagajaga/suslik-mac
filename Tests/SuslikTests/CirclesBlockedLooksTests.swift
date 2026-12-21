@@ -10,7 +10,10 @@ import Testing
 
 /// A circle marked Blocked and one that shares nothing yet, as drawn on Settings ▸ Circles (the list, and each circle's
 /// form), on the Mac's two detail widths, light and dark, in English and Russian: the Blocked note is there only on the
-/// Blocked circle, the calm "Shares nothing yet" only on the other, and every line of them reads at 4.5:1.
+/// Blocked circle, the calm "Shares nothing yet" only on the other, and every line of them reads at 4.5:1. A sharing
+/// circle saved in the old form shows the registry's levels and parts and says it was saved in the old form; someone on
+/// Blocked and on another list too shows as blocked on the list, on their page (their "Share more" held) and in the other
+/// circle's form.
 /// `SUSLIK_SNAPSHOTS=DIR swift test --filter CirclesBlockedLooksTests` writes the pictures.
 @MainActor @Suite(.serialized) struct CirclesBlockedLooksTests {
   @Test(arguments: [("en", 391.0), ("ru", 391.0), ("en", 671.0), ("ru", 671.0)])
@@ -24,20 +27,35 @@ import Testing
     await m.loadSettings()
     var blocked = try #require(m.ledger.policy("tc_WORKAAAA"))
     blocked.blocked = true
-    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: blocked, members: nil)
+    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: blocked.signed, members: nil)
     let empty = try #require(await m.createCircle(name: lang == "ru" ? "Книжный клуб" : "Book club", urgent: false, policy: .init(), members: []))
     #expect(m.ledger.policy("tc_WORKAAAA")?.blocked == true && m.ledger.policy(empty)?.sharesNothing == true)
     // one an older build saved in the old form with nothing on: it blocks, and says why
-    try await Self.oldEmpty(m, "tc_CLOSEAAA")
-    #expect(m.ledger.policy("tc_CLOSEAAA").map { $0.blocked && $0.oldBlock } == true)
+    let old = try #require(await m.createCircle(name: lang == "ru" ? "Соседи" : "Neighbours", urgent: false, policy: .init(), members: []))
+    try await Self.oldEmpty(m, old)
+    #expect(m.ledger.policy(old).map { $0.blocked && $0.oldBlock } == true)
+    // Dana: on Close friends and, signed by another app, on Blocked Work too; with a "Share more" of her own
+    try await Self.byHand(m, "circle.members", "members:tc_WORKAAAA", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA", "pe_SAMOAAAA", "pe_DANAAAAA"]],
+                          "api/v1/trust-circles/tc_WORKAAAA/members")
+    let widen: Value = ["person": "pe_DANAAAAA", "intent": "whereabouts", "contour": .null, "precision": "city", "from_ask": .null, "once": false, "void": false]
+    _ = await m.signed(op: "policy.widen", leaves: [m.leaf("release", "policy.widen", "widen:pe_DANAAAAA:whereabouts", widen)], path: "api/v1/circles/changes",
+                       target: "widen:pe_DANAAAAA:whereabouts", reason: "")
+    #expect(m.ledger.lists(of: "pe_DANAAAAA") == ["tc_CLOSEAAA", "tc_WORKAAAA"] && m.ledger.blocking("pe_DANAAAAA") == ["tc_WORKAAAA"])
+    #expect(m.ledger.widenings("pe_DANAAAAA").count == 1)
+    // her row in Close friends' form, and the form's list: she stays on Blocked's list, whoever else has her
+    #expect(CircleDraft(model: m, id: "tc_WORKAAAA").members == ["pe_MARCOAAA", "pe_SAMOAAAA", "pe_DANAAAAA"])
     let pages: [(String, CirclesRoute, want: Set<String>, not: Set<String>)] = [
-      ("list", .home, [], []),
+      ("list", .home, ["asker row blocked title", "asker row blocked detail"], []),
       // "Tell me right away" does nothing on a Blocked circle: not there
       ("blocked", .circle("tc_WORKAAAA"), ["circle blocks"], ["circle blocked hint", "circle urgent", "circle blocks old"]),
-      ("old", .circle("tc_CLOSEAAA"), ["circle blocks old"], ["circle blocks", "circle blocked hint", "circle urgent"]),
-      ("empty", .circle(empty), ["circle blocked hint", "circle urgent"], ["circle blocks", "circle blocks old"]),
+      ("old", .circle(old), ["circle blocks old"], ["circle blocks", "circle blocked hint", "circle urgent"]),
+      ("empty", .circle(empty), ["circle blocked hint", "circle urgent"], ["circle blocks", "circle blocks old", "part level"]),
+      // a sharing circle saved in the old form: its levels and parts as the registry's form reads them; Dana blocked by Work
+      ("sharing", .circle("tc_CLOSEAAA"), ["circle blocked hint", "part level", "member also"], ["circle blocks", "circle blocks old"]),
       // someone in the Blocked circle: their page says they get nothing from any circle
-      ("person", .person("pe_MARCOAAA"), [], []),
+      ("person", .person("pe_MARCOAAA"), ["person blocked"], ["person gets", "person also"]),
+      // on two lists, one Blocked: nothing from any circle, why, and her "Share more" held
+      ("two-lists", .person("pe_DANAAAAA"), ["person blocked", "person also", "widening row held tags"], ["person gets", "widening row title"]),
     ]
     for (name, route, want, not) in pages {
       for (look, shade) in MemorySourceLooksTests.looks {
@@ -51,7 +69,9 @@ import Testing
         for w in want { #expect(probe.frames[w] != nil, "\(at): \(w) drawn") }
         for w in not { #expect(probe.frames[w] == nil, "\(at): \(w) not drawn") }
         // no automatic-answer switches on a Blocked circle: it answers nothing by itself
-        #expect(probe.frames.keys.contains { $0.hasPrefix("auto line") } == (name == "empty"), "\(at): \(probe.frames.keys.sorted())")
+        if case .circle(let c) = route {
+          #expect(probe.frames.keys.contains { $0.hasPrefix("auto line") } == (m.ledger.policy(c)?.blocked != true), "\(at): \(probe.frames.keys.sorted())")
+        }
         Self.readable(probe, rep, picture, k, at)
       }
     }
@@ -74,8 +94,11 @@ import Testing
     on.policy.blocked = true
     // automatic answers go with Blocked ticked, before it is saved
     #expect(!CircleEditor.showsAuto(sharing, on) && CircleEditor.showsAuto(sharing, sharing))
-    #expect(m.blockLines(on.changes(m, id: "tc_WORKAAAA", was: sharing.policy)) == [m.word("circle.blocks.line")])
-    var sheets: [(String, CircleDraft, was: CircleDraft, line: String?)] = [("sheet-on", on, sharing, nil)]
+    let blocks = lang == "ru" ? "Блокирует: 2\u{00A0}человека ничего не получат ни от одного круга: Marco Rossi, Sam Okafor"
+      : "Blocked: 2\u{00A0}people will get nothing from any circle: Marco Rossi, Sam Okafor"
+    #expect(m.blockLines(on.changes(m, id: "tc_WORKAAAA", was: sharing.policy)) == [blocks])
+    // marking it, before Save: drawn while nobody on it is blocked yet
+    try await Self.sheets(m, [("sheet-on", on, sharing, nil)], lang: lang, width: width)
     await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: on.policy.signed, members: nil)
     let blocked = CircleDraft(model: m, id: "tc_WORKAAAA")
     #expect(blocked.policy.blocked)
@@ -88,7 +111,12 @@ import Testing
     let one = lang == "ru" ? "1\u{00A0}человек ни в одном круге — ничего не получает, а вопросы ждут, пока вы не выберете круг: Marco Rossi"
       : "1\u{00A0}person in no circle gets nothing, and their questions wait until you choose a circle: Marco Rossi"
     let title = lang == "ru" ? "Больше не блокирует" : "No longer Blocked"
-    sheets += [("sheet-off", off, blocked, "\(title): \(names)"), ("sheet-remove", out, blocked, "\(title): \(one)")]
+    try await Self.sheets(m, [("sheet-off", off, blocked, "\(title): \(names)"), ("sheet-remove", out, blocked, "\(title): \(one)")], lang: lang, width: width)
+  }
+
+  /// Each draft's form for Work as drawn, light and dark: what it says Save does to a block.
+  static func sheets(_ m: CirclesModel, _ sheets: [(String, CircleDraft, was: CircleDraft, line: String?)], lang: String, width: Double) async throws {
+    let dir = ProcessInfo.processInfo.environment["SUSLIK_SNAPSHOTS"]
     for (name, d, was, line) in sheets {
       #expect(m.unblockLine(d.changes(m, id: "tc_WORKAAAA", was: was.policy)) == line, "\(lang) \(name)")
       for (look, shade) in MemorySourceLooksTests.looks {
@@ -102,6 +130,8 @@ import Testing
         let picture = try #require(rep.cgImage)
         #expect((probe.frames["circle unblocked"] != nil) == (line != nil), "\(at): \(probe.frames.keys.sorted())")
         #expect((probe.frames["circle blocks"] != nil) == d.policy.blocked && (probe.frames["circle urgent"] == nil) == d.policy.blocked, "\(at)")
+        // marked Blocked: whom it blocks, by name, before Save
+        #expect((probe.frames["circle blocking"] != nil) == (name == "sheet-on"), "\(at): \(probe.frames.keys.sorted())")
         #expect(probe.frames["policy refused"] == nil, "\(at)")
         Self.readable(probe, rep, picture, CGFloat(rep.pixelsWide) / width, at)
       }
