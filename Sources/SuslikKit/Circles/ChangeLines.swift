@@ -203,9 +203,9 @@ extension CirclesModel {
   /// Rossi, Sam Okafor"); a circle marked Blocked with nobody new on it says what it does ("Blocked: its people get
   /// nothing from any circle"). nil when they begin none. [content]: the envelope's own rows (a new person's name).
   public func blockLine(_ leaves: [Value], most: Int = .max, content: Value? = nil) -> String? {
-    let started = blocking(leaves)
-    if !started.isEmpty {
-      return ServerLine.filled(word("circle.blocking", n: started.count), ["people": names(started, most: most, leaves: leaves, content: content)])
+    let begun = blocking(leaves)
+    if !begun.isEmpty {
+      return ServerLine.filled(word("circle.blocking", n: begun.count), ["people": names(begun, most: most, leaves: leaves, content: content)])
     }
     return Self.over(leaves).blocks.contains { c, blocks in blocks && ledger.policy(c)?.blocked != true } ? word("circle.blocks.line") : nil
   }
