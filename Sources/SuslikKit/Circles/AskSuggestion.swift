@@ -100,10 +100,13 @@ extension AskCard {
   /// this app's own, wider reckoning (only desk-core knows whether and when: `autoReleaseAt`), so a card that can not go
   /// is never said to be safe.
   public func mayGoAutomatically(_ ledger: CirclesLedger) -> Bool {
+    // a person a circle blocks gets nothing, automatically or not
     guard verified, state == "open", body != nil, !Self.heldWhole.contains(readyCode), readyCode != "hold", !parts.isEmpty,
-      let c = circle ?? ledger.circle(of: person)
+      ledger.blocking(person).isEmpty
     else { return false }
-    return parts.allSatisfy { Self.dayIntents.contains($0.intent) && ledger.autoOn(c, $0.intent) }
+    // the card's circle, else any of theirs whose switches cover every part (a switch is of one circle)
+    let circles = circle.map { [$0] } ?? ledger.lists(of: person)
+    return circles.contains { c in parts.allSatisfy { Self.dayIntents.contains($0.intent) && ledger.autoOn(c, $0.intent) } }
   }
 
   /// When what Suslik wrote goes by itself unless he answers first (ms), as desk-core says it (the item's `auto`:

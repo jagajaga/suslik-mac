@@ -472,8 +472,15 @@ final class DirectLog: Sendable {
     await refused("trip.share", [:], "grant.unshown")
     await refused("policy.set", policy(["astrology": "segments"]), "grant.unshown")
     await refused("policy.set", policy(["whereabouts": "street"]), "grant.unshown")
-    await refused("policy.set", policy([:]).setting("contours", ["ct_wk6t3jcz"]), "grant.unnamed")
-    await refused("policy.set", policy([:]).setting("circle", "tc_NOBODY00"), "grant.unnamed")
+    // the old form is never signed now, whatever it holds: every circle is saved as a policy.set2
+    await refused("policy.set", policy(["availability": "free_busy_day"]), "grant.unshown")
+    // a part without a signed name, a circle without one, a part never shared
+    func set2(_ parts: [String: Value], circle: String = "tc_WORKAAAA") throws -> Value {
+      try Ticks.set2Body(circle: circle, choice: ["levels": [:], "parts": .object(parts)], contours: ["ct_wk6t3jcz": [:], "ct_ts5v4nby": [:]])
+    }
+    await refused("policy.set2", try set2(["ct_wk6t3jcz": 1]), "grant.unnamed")
+    await refused("policy.set2", try set2(["ct_ts5v4nby": 1], circle: "tc_NOBODY00"), "grant.unnamed")
+    await refused("policy.set2", try set2(["ct_ts5v4nby": 1]).setting("parts", ["ct_hq4m7xke": 1]), "grant.unshown")
     await refused("circle.members", ["circle": "tc_WORKAAAA", "people": ["pe_MARCOAAA", "pe_SAMOAAAA", "pe_NOBODY00"]], "grant.unnamed")
     await refused("policy.widen", ["person": "pe_DANAAAAA", "contour": "ct_wk6t3jcz", "void": false], "grant.unnamed")
     await refused("policy.widen", ["person": "pe_DANAAAAA", "contour": "ct_ts5v4nby", "intent": "plans", "precision": "segments", "void": false], "grant.unshown")
@@ -485,53 +492,53 @@ final class DirectLog: Sendable {
     #expect(server.writes.map(\.path) == ["api/v1/trust-circles/tc_NOBODY00/auto"])
   }
 
-  /// Every line of a policy is said, quotes and an unnamed contour too; one the app cannot say in full is not drawn, and
-  /// a preset offers no contour without a signed name.
+  /// Every line of a policy is said, an unnamed contour too; one the app cannot say in full is not drawn, and a choice
+  /// with a part that is never shared makes no body, so it cannot be saved.
   @Test func aPolicyIsSaidWholeOrNotAtAll() async throws {
     let m = await circlesModel(CirclesServer(lang: "en"))
+    await m.loadCircles()
     var p = CirclesLedger.Policy()
     p.intents = ["availability": "segments", "whereabouts": "city", "plans": "none"]
     p.contours = ["ct_ts5v4nby", "ct_wk6t3jcz"]
-    p.quotesAuto = true
     let lines = try #require(m.policyLines(p))
-    #expect(lines.map(\.kind) == [.intent("availability"), .intent("whereabouts"), .contour("ct_ts5v4nby"), .contour("ct_wk6t3jcz"), .tripLead, .quotes])
+    #expect(lines.map(\.kind) == [.intent("availability"), .intent("whereabouts"), .contour("ct_ts5v4nby"), .contour("ct_wk6t3jcz")])
     #expect(lines.allSatisfy { !$0.title.isEmpty } && lines[3].title == m.local("card.unverified_name") && !lines[3].named && lines[2].named)
-    let preset = try #require(m.preset(p.value))
-    #expect(preset.policy.contours == ["ct_ts5v4nby"] && preset.lines.count == 5)
     p.intents["astrology"] = "segments"
-    #expect(m.policyLines(p) == nil && m.preset(p.value) == nil && m.policyRefusal(p, was: nil) == "grant.unshown")
+    #expect(m.policyLines(p) == nil)
+    // the form's choice: a part never shared ("never leaves") makes no body, so it is refused before Save
+    let never = CirclesLedger.Policy(Ticks.Choice(parts: ["ct_hq4m7xke": 1]))
+    #expect(m.set2Body("tc_WORKAAAA", never) == nil && m.policyRefusal(never, was: nil) == "grant.unshown")
   }
 
-  /// A circle whose signed policy holds an intent or a precision this app has no word for can still be narrowed: that part
-  /// has a row by its id, stays as it is or goes, and nothing else may widen beside it.
+  /// A circle whose signed policy holds an intent or a precision this app has no word for is drawn with it by its id, and
+  /// the form's choice can still take it back: what the registry's levels let go is all a Save signs.
   @Test func somethingUnknownStillLetsHimTakeBack() async throws {
     let m = await circlesModel(CirclesServer(lang: "en"))
+    await m.loadCircles()
     var was = CirclesLedger.Policy()
     was.intents = ["availability": "segments", "whereabouts": "street", "astrology": "signs"]
     was.contours = ["ct_ts5v4nby"]
-    func why(_ f: (inout CirclesLedger.Policy) -> Void) -> String? { var p = was; f(&p); return m.policyRefusal(p, was: was) }
-    #expect(why { $0.intents["availability"] = "free_busy_day" } == nil && why { $0.contours = [] } == nil)
-    #expect(why { $0.intents["astrology"] = "none" } == nil && why { $0.intents["whereabouts"] = "none" } == nil)
-    #expect(why { $0.intents["astrology"] = "houses" } == "grant.unshown" && why { $0.intents["plans"] = "free_busy_day" } == "grant.unshown")
-    #expect(why { $0.intents["whereabouts"] = "house" } == "grant.unshown" && why { $0.quotesAuto = true } == "grant.unshown")
-    #expect(CirclesModel.intentRows(was) == CirclesModel.intentOrder + ["astrology"] && CirclesModel.intentRows(nil) == CirclesModel.intentOrder)
-    #expect(CirclesModel.choices("whereabouts", signed: "street") == ["none", "country", "city", "street"] && CirclesModel.choices("astrology", signed: "signs") == ["none", "signs"])
     let lines = try #require(m.policyLines(was, signed: true)).map(\.text)
     #expect(lines.contains { $0.contains("street") } && lines.contains { $0.contains("signs") })
+    #expect(CirclesModel.intentRows(was) == CirclesModel.intentOrder + ["astrology"] && CirclesModel.intentRows(nil) == CirclesModel.intentOrder)
+    // nothing ticked: it lets nothing go, and may be saved
+    #expect(m.policyRefusal(CirclesLedger.Policy(Ticks.Choice()), was: was) == nil)
   }
 
-  /// A circle that already holds a contour without a signed name takes only changes that let out no more.
+  /// A circle that already holds a contour without a signed name takes only changes that let out no more: no kind at a
+  /// finer level, no new part, no part at a finer level.
   @Test func anUnnamedContourAllowsOnlyWhatWidensNothing() async throws {
     let m = await circlesModel()
-    var was = CirclesLedger.Policy()
-    was.intents = ["availability": "free_busy_day", "whereabouts": "city"]
-    was.contours = ["ct_wk6t3jcz", "ct_ts5v4nby"]
-    func may(_ f: (inout CirclesLedger.Policy) -> Void) -> Bool { var p = was; f(&p); return m.maySave(p, was: was) }
-    #expect(may { _ in } && may { $0.intents["whereabouts"] = "country" } && may { $0.intents["availability"] = nil } && may { $0.contours = ["ct_wk6t3jcz"] }
-            && may { $0.tripLeadDays = 7 } && may { $0.contours = ["ct_ts5v4nby"]; $0.intents["plans"] = "segments" })
-    #expect(!may { $0.intents["availability"] = "segments" } && !may { $0.intents["plans"] = "free_busy_day" } && !may { $0.contours.append("ct_hq4m7xke") }
-            && !may { $0.quotesAuto = true } && !may { $0.tripLeadDays = 1 })
-    #expect(!m.maySave(was, was: nil), "a new circle never starts with one")
+    await m.loadCircles()
+    let choice = Ticks.Choice(levels: ["availability": 1, "whereabouts": 1], parts: ["ct_wk6t3jcz": 1, "ct_ts5v4nby": 1])
+    var was = try #require(m.releases(CirclesLedger.Policy(choice)))
+    was.ticks = choice
+    #expect(was.contours == ["ct_ts5v4nby", "ct_wk6t3jcz"] && m.ledger.contourName("ct_wk6t3jcz") == nil)
+    func may(_ f: (inout Ticks.Choice) -> Void) -> Bool { var c = choice; f(&c); return m.maySave(CirclesLedger.Policy(c), was: was) }
+    #expect(may { _ in } && may { $0.levels["whereabouts"] = "ask" } && may { $0.levels["availability"] = "ask" } && may { $0.parts["ct_ts5v4nby"] = "off" }
+            && may { $0.parts["ct_wk6t3jcz"] = "off" })
+    #expect(!may { $0.levels["availability"] = 2 } && !may { $0.parts["ct_hm7f2qla"] = 1 } && !may { $0.parts["ct_ts5v4nby"] = 2 })
+    #expect(!m.maySave(CirclesLedger.Policy(choice), was: nil), "a new circle never starts with one")
     // the form asks the same question before its Save can be tapped
     let views = try source("Sources/SuslikUI/CirclesViews.swift")
     #expect(views.contains("model.maySave(d.policy, was: base?.policy)") && views.contains("model.maySave(draft.policy, was: nil), act: save"))

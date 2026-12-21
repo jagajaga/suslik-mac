@@ -372,11 +372,9 @@ enum AppWrites {
     (server.last?.body["leaves"]?.array ?? []).compactMap { $0["leaf"] }.first { $0["op"]?.string == leaf }?["body"]?[key]?.string ?? ""
   }
 
-  static func policy(_ intents: [String: String], lead: Int = 3) -> CirclesLedger.Policy {
-    var p = CirclesLedger.Policy()
-    p.intents = intents
-    p.tripLeadDays = lead
-    return p
+  /// A circle's choice as the form makes it: each kind at its level (a policy.set2, the one form the app signs).
+  static func policy(_ levels: [String: Int]) -> CirclesLedger.Policy {
+    CirclesLedger.Policy(Ticks.Choice(levels: levels.mapValues { .int(Int64($0)) }))
   }
 
   // MARK: round 1: from his first set-up to his calendar (AppWritesRounds.swift goes on from there)
@@ -430,11 +428,11 @@ enum AppWrites {
     let anna = text("person.name", "person")
     await step("Make a circle with a person in it", "Settings > Circles > New circle", by: "createCircle",
                after: { b in ["members": [Self.id(b, "circle"): [.text(anna)]]] }) {
-      _ = await m.createCircle(name: "Friends", urgent: false, policy: Self.policy(["availability": "free_busy_day", "whereabouts": "country"]), members: [anna])
+      _ = await m.createCircle(name: "Friends", urgent: false, policy: Self.policy(["availability": 1, "whereabouts": 1]), members: [anna])
     }
     let friends = text("circle.name", "circle")
     await step("Make an empty circle", "Settings > Circles > New circle", by: "createCircle") {
-      _ = await m.createCircle(name: "Work", urgent: true, policy: Self.policy(["availability": "free_busy_day"]), members: [])
+      _ = await m.createCircle(name: "Work", urgent: true, policy: Self.policy(["availability": 1]), members: [])
     }
     let office = text("circle.name", "circle")
     await step("Add a person to a circle", "Settings > Circles > New person", by: "newPerson",
@@ -447,14 +445,14 @@ enum AppWrites {
       await m.saveCircle(friends, name: nil, urgent: true, policy: nil, members: nil)
     }
     await step("Change what a circle may know", "Settings > Circles > Close friends", by: "saveCircle") {
-      await m.saveCircle(friends, name: nil, urgent: nil, policy: Self.policy(["availability": "segments", "whereabouts": "city"], lead: 0), members: nil)
+      await m.saveCircle(friends, name: nil, urgent: nil, policy: Self.policy(["availability": 2, "whereabouts": 1]), members: nil)
     }
     await step("Take a person out of a circle's list", "Settings > Circles > Close friends", by: "saveCircle", after: { _ in ["members": [friends: [.text(anna)]]] }) {
       await m.saveCircle(friends, name: nil, urgent: nil, policy: nil, members: [anna])
     }
     await step("Change a circle's name, rules and people in one Save", "Settings > Circles > Close friends", by: "saveCircle",
                after: { _ in ["members": [friends: [.text(anna), .text(boris)]]] }) {
-      await m.saveCircle(friends, name: "Friends", urgent: false, policy: Self.policy(["availability": "segments"]), members: [anna, boris])
+      await m.saveCircle(friends, name: "Friends", urgent: false, policy: Self.policy(["availability": 2]), members: [anna, boris])
     }
     await step("Move a person to another circle", people, by: "signMove",
                after: { _ in ["members": [friends: [.text(boris)], office: [.text(anna)]], "person_circle": [anna: .text(office)]] }) { await m.move(anna, to: office) }
@@ -472,12 +470,21 @@ enum AppWrites {
     await step("Make a circle and tick a person of another circle for it", "Settings > Circles > New circle", by: "createCircle",
                then: [("The person ticked for the new circle leaves the other one", "taken")],
                after: { _ in ["members": [office: [.text(boris)], third: [.text(anna)]], "person_circle": [anna: .text(third)]] }) {
-      third = await m.createCircle(name: "Chess club", urgent: false, policy: Self.policy(["availability": "free_busy_day"]), members: [anna]) ?? ""
+      third = await m.createCircle(name: "Chess club", urgent: false, policy: Self.policy(["availability": 1]), members: [anna]) ?? ""
     }
     await step("Tick people of two other circles and rename the circle in one Save", "Settings > Circles > Friends", by: "saveCircle",
                then: [("The people ticked leave the two circles they were in", "taken")],
                after: { _ in ["members": [friends: .array(both), office: [], third: []], "person_circle": [anna: .text(friends), boris: .text(friends)]] }) {
       await m.saveCircle(friends, name: "Friends and family", urgent: nil, policy: nil, members: [anna, boris])
+    }
+    // Blocked (a policy.set2 with the marker and nothing ticked), then unticked: a circle that shares nothing, unmarked
+    var blocked = Self.policy(["availability": 1])
+    blocked.blocked = true
+    await step("Mark a circle Blocked", "Settings > Circles > Chess club", by: "saveCircle") {
+      await m.saveCircle(third, name: nil, urgent: nil, policy: blocked, members: nil)
+    }
+    await step("Untick Blocked: the circle shares nothing", "Settings > Circles > Chess club", by: "saveCircle") {
+      await m.saveCircle(third, name: nil, urgent: nil, policy: CirclesLedger.Policy(), members: nil)
     }
     await step("Delete a circle", "Settings > Circles > Chess club", by: "deleteCircle") { await m.deleteCircle(third) }
     if auto {
@@ -708,7 +715,7 @@ enum AppWrites {
   /// The signing machinery itself (it signs what it is given), and Remember's widening, which no button offers yet.
   static let passesOn: Set<String> = ["signedWrite:", "signed:", "signedAgain:", "madeAgain:", "signedKeyChange:", "widenLeaf:policy.widen"]
   /// They make a leaf for others, which sign it: any one of those in the list will do.
-  static let leafMakers = ["contoursLeaf:", "membersLeaf:", "voidLeaf:"]
+  static let leafMakers = ["contoursLeaf:", "membersLeaf:", "voidLeaf:", "policyLeaf:", "autoOffLeaves:"]
 
   /// The writes that answer a question, over the demo's cards: "<function>:<op>" for each, taken by the demo.
   private func withCards() async throws -> Set<String> {

@@ -304,7 +304,7 @@ import Testing
     await m.loadSettings()
     let t = try #require(m.foundTrips.first)
     #expect(m.foundTrips.count == 1 && t.place == "Varmond" && t.country == "PT" && t.source == "calendar")
-    #expect(m.foundLine(t) == "You’re in Varmond, \(t.days) (from your calendar).")
+    #expect(m.foundLine(t) == "You're in Varmond, \(t.days) (from your calendar).")
     #expect(m.foundTold(t).hasPrefix("Circles that can learn your whereabouts are told “in Varmond”."))
     #expect(await m.notRight(t))
     let leaf = try #require(server.bodies("api/v1/circles/changes").last?["leaves"]?.array?.first?["leaf"])

@@ -131,90 +131,42 @@ public final class CirclesModel {
   nonisolated public static let pendingWords: [String: [String: String]] = [
     "reason.onDays": ["en": "{days}: {reason}", "ru": "{days}: {reason}"],
     "digest.removed_title": ["en": "Event", "ru": "Событие"],
-    "answer.notHere": ["en": "Answered. The text isn't on this {device}.", "ru": "Ответ дан. Текста нет на этом {device}."],
-    "days.checking": ["en": "The days in this answer are still being checked. You can send it once that's done.",
-                       "ru": "Дни в этом ответе ещё проверяются. Отправить можно будет, когда проверка закончится."],
-    "days.checkedAgain": ["en": "The days in this answer are being checked again. You can send it once that's done.",
-                    "ru": "Дни в этом ответе проверяются ещё раз. Отправить можно будет, когда проверка закончится."],
-    "genesis.typeCode": ["en": "Type the code from your terminal", "ru": "Введите код из терминала"],
-    "device.typeCode": ["en": "Type the code from the other device", "ru": "Введите код с другого устройства"],
-    "genesis.codeEnded": ["en": "The code on the server has run out. Start it there again, then scan or type the new one.",
-                          "ru": "Код на сервере устарел. Запустите вход там заново, затем отсканируйте или введите новый код."],
-    "genesis.sameRecovery": ["en": "The recovery code you wrote down stays the same.",
-                             "ru": "Записанный вами код восстановления остаётся прежним."],
-    "genesis.typeWritten": ["en": "Type the recovery code you wrote down.", "ru": "Введите код восстановления, который вы записали."],
-    "genesis.wrongCode": ["en": "This isn't the code you were shown. Check it and type it again.",
-                          "ru": "Это не тот код, который вам показали. Проверьте и введите ещё раз."],
-    "genesis.makeNew": ["en": "Make a new one", "ru": "Создать новый"],
-    "genesis.oldVoid": ["en": "With a new code, the one you wrote down is void.", "ru": "С новым кодом записанный раньше перестанет действовать."],
-    "genesis.updateServer": ["en": "Update your Suslik server first, then set up circles.", "ru": "Сначала обновите сервер Suslik, потом настройте круги."],
-    "genesis.updateApp": ["en": "Update this app first, then set up circles.", "ru": "Сначала обновите приложение, потом настройте круги."],
-    "ready.none": ["en": "No answers can go together right now. Each draft says why: look at them one at a time.",
-                   "ru": "Сейчас отправить ответы вместе нельзя. На каждом черновике написано почему: просмотрите их по одному."],
-    "own.changed": ["en": "This question changed. Your text is still here: read the new draft, then check your text again.",
-                    "ru": "Вопрос изменился. Ваш текст на месте: прочитайте новый черновик и проверьте текст ещё раз."],
-    "own.noDraft": ["en": "This question changed and has no draft any more. Your text is still here, now as your whole answer.",
-                    "ru": "Вопрос изменился, черновика больше нет. Ваш текст на месте, теперь это весь ответ."],
-    "own.notSent": ["en": "Your answer wasn't sent. Your text is still here: choose Edit to send it.",
-                    "ru": "Ваш ответ не отправлен. Текст на месте: нажмите «Изменить», чтобы отправить."],
-    "held.unlabelled": ["en": "It touches something in your memory that isn't cleared to leave, or has no label yet",
-                        "ru": "Затрагивает что-то из вашей памяти, что не разрешено отправлять или ещё не помечено"],
-    "held.unreadable": ["en": "The reason can't be read on this device. Write it differently, or answer on a device that can read it.",
-                        "ru": "Причину нельзя прочитать на этом устройстве. Напишите иначе или ответьте с устройства, где её видно."],
     "device.came": ["en": "Added meanwhile: {device}. It will be able to read what comes next.",
                     "ru": "Добавлено за это время: {device}. Новое можно будет читать и там."],
-    "keepDevice": ["en": "Keep this device", "ru": "Оставить устройство"],
-    "write.stuck": ["en": "Your server keeps failing on this change. The ones after it are waiting.",
-                    "ru": "Сервер не может обработать это изменение. Следующие ждут."],
-    "stop.on": ["en": "All answers are paused", "ru": "Все ответы приостановлены"],
-    "stop.detail": ["en": "No answer goes out until you choose “Resume answers”.", "ru": "Ни один ответ не уйдёт, пока вы не нажмёте «Возобновить ответы»."],
+    // What set-up says when the server takes another form of it (CirclesGenesis.fits): a server older than this app's
+    // form may send neither word, so the app holds them, worded as desk-core's (CirclesWordsGuardTests keeps them so).
+    "genesis.updateServer": ["en": "Update your Suslik server first, then set up circles.", "ru": "Сначала обновите сервер Суслика, потом настройте круги."],
+    "genesis.updateApp": ["en": "Update this app first, then set up circles.", "ru": "Сначала обновите приложение, потом настройте круги."],
     "reader.waits.since": ["en": "Waiting since {at}.", "ru": "Ждёт с {at}."],
     "reader.waits": ["en": "Answers that need it stay here until it goes on. Nothing is lost.",
                      "ru": "Ответы, которым она нужна, остаются здесь, пока она не продолжит. Ничего не пропадёт."],
-    "contour.name.text": ["en": "These names come from Memory. Confirm each one, so that nobody can change a name under a permission you give.",
-                          "ru": "Эти названия взяты из Памяти. Подтвердите каждое, чтобы никто не мог подменить название, под которым вы даёте доступ."],
-    "contour.name.unsigned": ["en": "Not confirmed yet", "ru": "Ещё не подтверждено"],
-    "contour.name.confirm": ["en": "Confirm name", "ru": "Подтвердить название"],
-    "contour.name.confirmAll": ["en": "Confirm all names", "ru": "Подтвердить все названия"],
-    "contour.name.renamed": ["en": "Renamed to “{name}” in Memory. Until you confirm it, circles keeps “{old}”.",
-                             "ru": "В Памяти теперь «{name}». Пока вы не подтвердите, в кругах остаётся «{old}»."],
     // Words desk-core's experimental dropped with the new circles (policy.set2): these screens are the old ones until the
     // apps take the new form, so they keep the last words desk-core sent for them.
     "politeNo": ["en": "Send a polite no", "ru": "Вежливо отказать"],
-    "presets": ["en": "Presets", "ru": "Заготовки"],
-    "quotesAuto": ["en": "Answers with quotes count as ready", "ru": "Ответы с цитатами считаются готовыми"],
     "remember": ["en": "Remember", "ru": "Запомнить"],
-    "tripLeadDays": ["en": "Days before a trip shows", "ru": "За сколько дней видна поездка"],
-    "whatTheyCanAsk": ["en": "What they can ask", "ru": "О чём можно спрашивать"],
-    "whereFrom": ["en": "Where trips and quotes may come from", "ru": "Откуда могут быть поездки и цитаты"],
     // The Questions tab (design 07, 07b), as Android has them (suslik-android#65 pending_words.json); auto.goes is
     // desk-core's (suslik#270), its day ("tomorrow", "on {day}") the app's own until desk-core has them.
-    "ago.now": ["en": "just now", "ru": "только что"],
     "ago.span": ["en": "{span} ago", "ru": "{span} назад"],
-    "asks.intro": ["en": "Suslik wrote an answer to each question. Nothing goes out until you tap Send.",
-                   "ru": "Суслик написал ответ на каждый вопрос. Ничего не уйдёт, пока вы не нажмёте «Отправить»."],
     "auto.goes.tomorrow": ["en": "Goes automatically tomorrow at {time} unless you answer first",
                            "ru": "Уйдёт автоматически завтра в {time}, если вы не ответите раньше"],
     "auto.goes.day": ["en": "Goes automatically on {day} at {time} unless you answer first",
                       "ru": "Уйдёт автоматически {day} в {time}, если вы не ответите раньше"],
-    "card.asks": ["en": "{person} asks", "ru": "{person} спрашивает"],
-    "card.asked": ["en": "{person} asked", "ru": "{person} спрашивает"],
-    "card.declined": ["en": "You declined", "ru": "Вы отклонили вопрос"],
-    "card.declined.note": ["en": "Declined quietly. {person} gets no reply; their page shows “No answer” when the question expires.",
-                           "ru": "Отклонено тихо. {person} не получит ответа; когда вопрос истечёт, на странице будет «Нет ответа»."],
-    "found.title": ["en": "Suslik worked out", "ru": "Суслик выяснил"],
-    "found.trip": ["en": "You’re in {place}, {dates}.", "ru": "Поездка: {place}, {dates}."],
-    "found.trip.from": ["en": "You’re in {place}, {dates} ({from}).", "ru": "Поездка: {place}, {dates} ({from})."],
-    "found.from.calendar": ["en": "from your calendar", "ru": "по вашему календарю"],
-    "found.from.notes": ["en": "from your notes", "ru": "по вашим заметкам"],
-    "found.from.calendar_notes": ["en": "from your calendar and notes", "ru": "по вашему календарю и заметкам"],
-    "found.told": ["en": "Circles that can learn your whereabouts are told “in {place}”. The others aren’t told where you are.",
-                   "ru": "Круги, которым можно знать, где вы, узнают: {place}. Остальным не говорят, где вы."],
-    "found.notRight": ["en": "Not right?", "ru": "Неверно?"],
-    "trip.notRight.sign": ["en": "Not right: no one is told about this trip", "ru": "Неверно: об этой поездке никому не сообщается"],
-    "suggestion.used": ["en": "What it used", "ru": "На чём основан ответ"],
-    "takeBack": ["en": "Take back", "ru": "Забрать ответ"],
+    // The Mac's own until desk-core has one: past three names, a confirmation's line names the first ones and counts
+    // the rest (the system's confirmation may cut a long line short).
+    "people.more#one": ["en": "{people} and {n} more", "ru": "{people} и ещё {n}"],
+    "people.more#few": ["ru": "{people} и ещё {n}"],
+    "people.more#many": ["ru": "{people} и ещё {n}"],
+    "people.more#other": ["en": "{people} and {n} more", "ru": "{people} и ещё {n}"],
+    // The Mac's own until desk-core has one: whom a Save puts on a circle that blocks, by name (CIRCLES-RULES U3).
+    "circle.blocking#one": ["en": "Blocked: {n}\u{00A0}person will get nothing from any circle: {people}",
+                            "ru": "Блокирует: {n}\u{00A0}человек ничего не получит ни от одного круга: {people}"],
+    "circle.blocking#few": ["ru": "Блокирует: {n}\u{00A0}человека ничего не получат ни от одного круга: {people}"],
+    "circle.blocking#many": ["ru": "Блокирует: {n}\u{00A0}человек ничего не получат ни от одного круга: {people}"],
+    "circle.blocking#other": ["en": "Blocked: {n}\u{00A0}people will get nothing from any circle: {people}",
+                              "ru": "Блокирует: {n}\u{00A0}человека ничего не получат ни от одного круга: {people}"],
   ]
+  /// The words the app holds though desk-core sends them: said when the server may be too old to have them.
+  nonisolated public static let olderServerWords: Set<String> = ["genesis.updateServer", "genesis.updateApp"]
   /// A word with a count ({n}): its plural form for [n] in the words' own language, through the one reader
   /// (Plural.word). Words naming no language this app knows read their #other form, said once in the log.
   public func word(_ k: String, n: Int) -> String {
@@ -222,13 +174,25 @@ public final class CirclesModel {
       saidUnknownLanguage = true
       Self.log.error("circles words name no language this app knows (\(self.words["lang"] ?? "none", privacy: .public)): counted words read #other")
     }
-    return Plural.word(words, k, n: n)
+    // a counted word the app holds until desk-core sends it (pendingWords, "<key>#<form>") reads through the same reader
+    let lang = words["lang"] ?? "en"
+    var held = words
+    for (key, byLang) in Self.pendingWords where held[key] == nil && key.hasPrefix(k + "#") { held[key] = byLang[lang] }
+    return Plural.word(held, k, n: n)
   }
   @ObservationIgnored private(set) var saidUnknownLanguage = false
   private static let log = Logger(subsystem: "me.jagajaga.suslik.mac", category: "circles")
   /// A contour's name as he signed it, or "Unverified".
   public func contourName(_ id: String) -> String { ledger.contourName(id) ?? local("card.unverified_name") }
   public func has(_ k: String) -> Bool { words[k] != nil }
+  /// The circles registry's word [k] (its circles, kinds and levels: "circle.blocked"), in desk-core's words' language:
+  /// from the vendored registry (Ticks), as every app has it.
+  public func registryWord(_ k: String) -> String { Ticks.registryWord(k, lang: words["lang"] ?? local.lang) ?? "" }
+  /// A kind of data's name in the registry's words ("Availability").
+  public func kindWord(_ kind: String) -> String { Ticks.kindWord(kind, lang: words["lang"] ?? local.lang) ?? kind }
+  /// What a cell lets go, in the registry's words: a kind's level, a part's by its kind ([kind] nil: a part of no known
+  /// kind), or "Ask me" / "Off".
+  public func levelWord(kind: String?, _ v: Value) -> String { Ticks.levelWord(kind: kind, v, lang: words["lang"] ?? local.lang) ?? "" }
   public var needsServer: String { word("needsServer") }
   /// The locale a date inside desk-core's words is written in: the words' language (owner_lang), so "до {date}" reads
   /// "до 17 дек." for a Russian owner whatever the app's own language; the device's own locale when they agree.
@@ -700,7 +664,9 @@ public final class CirclesModel {
     guard pinned else { throw ApproverDevice.Failure.notPinned }
     // every signature of this app passes here: nothing it cannot put into words, or that grants from an unnamed thing
     for l in leaves { if let why = unshown(l, beside: leaves, content: content) { throw ApproverDevice.Failure.unshown(why) } }
-    let s = try signer ?? device.signer(reason: reason)
+    if let why = unshownEnvelope(leaves, content: content) { throw ApproverDevice.Failure.unshown(why) }
+    // what it does to a block is said in the confirmation itself (a block that ends widens)
+    let s = try signer ?? device.signer(reason: self.reason(reason, leaves, content: content))
     let env = Envelope.make(op: op, key: s.keyID, ctr: device.nextCounter(floor: counterFloor), heads: ledger.heads, ts: now() + clockOffset)
     return (try await Envelope.sign(env: env, leaves: leaves, signer: s), s)
   }
@@ -1287,11 +1253,7 @@ public final class CirclesModel {
   }
 
   /// The precisions a widening may give each intent (frontdesk/render.py LADDER, less "none", which widens nothing).
-  nonisolated static let ladder: [String: [String]] = {
-    let days = ["free_busy_day", "free_busy_travel_day", "segments"]
-    return ["availability": days, "plans": days, "meeting_request": days, "whereabouts": ["country", "city"],
-            "recommendation": ["quotable"], "preference": ["quotable"], "status": ["quotable"]]
-  }()
+  nonisolated static let ladder: [String: [String]] = Ticks.ladder.mapValues { Array($0.dropFirst()) }
 
   static func widenLeaves(_ leaves: [Value]) -> [Value] { leaves.filter { $0["op"]?.string == "policy.widen" } }
 

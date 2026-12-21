@@ -174,10 +174,9 @@ import Testing
   /// A new circle made with someone of another one: the circle first, then the move.
   @Test func aNewCircleTakesAPersonFromAnother() async throws {
     let server = CirclesServer(lang: "en"), m = await circlesModel(server)
-    var p = CirclesLedger.Policy()
-    p.intents = ["availability": "free_busy_day"]
+    let p = CirclesLedger.Policy(Ticks.Choice(levels: ["availability": 1]))
     let id = try #require(await m.createCircle(name: "Climbing club", urgent: false, policy: p, members: ["pe_MARCOAAA"]))
-    #expect(ops(try Envelope.Signed(wire: try #require(server.body("api/v1/trust-circles")))) == ["circle.name", "policy.set"])
+    #expect(ops(try Envelope.Signed(wire: try #require(server.body("api/v1/trust-circles")))) == ["circle.name", "policy.set2"])
     #expect(lists(try #require(try sent(server).last)) == ["tc_WORKAAAA": ["pe_SAMOAAAA"], id: ["pe_MARCOAAA"]])
     #expect(m.ledger.lists(of: "pe_MARCOAAA") == [id])
   }

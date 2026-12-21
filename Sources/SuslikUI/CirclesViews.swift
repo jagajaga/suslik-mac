@@ -117,8 +117,11 @@ public struct CirclesPlace: View {
     let circles = model.ledger.circleIDs
     if circles.isEmpty { ContourIntro(text: model.circlesAnswer?["empty"]?.string ?? "") } else {
       MemoryRows(circles.map(Line.init), tap: { open(.circle($0.id)) }) { c in
-        MemoryRow(symbol: "circle.circle", tint: MemoryRow.blue, title: model.circleName(c.id) ?? "", detail: policyLine(c.id), opens: true,
-                  tags: model.ledger.circleUrgent(c.id) ? [model.word("urgent")] : [], pending: model.queue.isPending(c.id), probe: "circle row")
+        // marked Blocked (or an old-form one that shares nothing): its people get nothing from any circle, in red
+        MemoryRow(symbol: "circle.circle", tint: model.ledger.policy(c.id)?.blocked == true ? MemoryRow.red : MemoryRow.blue, title: model.circleName(c.id) ?? "",
+                  detail: policyLine(c.id), opens: true,
+                  tags: model.circleTags(c.id),
+                  pending: model.queue.isPending(c.id), probe: "circle row")
       }
     }
     if model.canApprove {
@@ -129,8 +132,10 @@ public struct CirclesPlace: View {
     missing(model.askersFresh, model.askersAnswer)
     if people.isEmpty { ContourIntro(text: model.askersAnswer?["empty"]?.string ?? "") } else {
       MemoryRows(people.map(Line.init), tap: { open(.person($0.id)) }) { p in
-        MemoryRow(symbol: "person.crop.circle", tint: MemoryRow.purple, title: model.personName(p.id),
-                  detail: model.circleName(model.ledger.circle(of: p.id)) ?? model.word("noCircle"), opens: true, probe: "asker row")
+        // blocked: by which circle, in red (they get nothing from any); else every circle of theirs
+        let blocked = !model.ledger.blocking(p.id).isEmpty
+        MemoryRow(symbol: blocked ? "nosign" : "person.crop.circle", tint: blocked ? MemoryRow.red : MemoryRow.purple, title: model.personName(p.id),
+                  detail: model.personRowLine(p.id), opens: true, probe: blocked ? "asker row blocked" : "asker row")
       }
     }
     if model.canApprove, model.askersAnswer?["can_invite"]?.bool != false {
@@ -155,8 +160,8 @@ public struct CirclesPlace: View {
     settings
   }
 
-  /// The circle's policy in the app's own words for its ids.
-  private func policyLine(_ id: String) -> String { PolicyText.intents(model, model.ledger.policy(id)).joined(separator: "; ") }
+  /// The circle's policy in the app's own words for its ids: Blocked, nothing yet, or what it shares.
+  private func policyLine(_ id: String) -> String { PolicyText.shares(model, model.ledger.policy(id) ?? .init(), separator: "; ") }
 
   @ViewBuilder private var approvers: some View {
     let st = model.ledger.state, seen = Set(model.approverKeys)
@@ -326,9 +331,9 @@ struct ContourNamesCard: View {
   }
 }
 
-/// A circle's editor: its name and whether its asks are urgent, what its people can ask (each intent's precision in the
-/// app's own words), which contours trips and quotes may come from, its members, and phase 3's switch per intent with
-/// its recommendation line. One Save is one envelope; each switch is its own.
+/// A circle's editor (the registry's form, as on Android): its name and whether its asks are urgent, each kind of data
+/// at its level, each of his parts on or off, the Blocked marker, its members, and phase 3's switch per intent with its
+/// recommendation line. One Save is one envelope (a policy.set2, the switches it ends, the list); each switch is its own.
 struct CircleEditor: View {
   @Bindable var model: CirclesModel
   let id: String
@@ -349,25 +354,39 @@ struct CircleEditor: View {
               .buttonStyle(.bordered)
             Spacer(minLength: 0)
             Button { save() } label: { ContourButtonLabel(text: model.word("save"), symbol: "checkmark") }
-              .buttonStyle(.borderedProminent).disabled(draft == base || !savable)
+              .buttonStyle(.borderedProminent).disabled(!Self.changed(draft, base) || !savable)
           }
         }
-        AutoSwitches(model: model, id: id)
+        // a Blocked circle answers nothing by itself: its people get nothing (its Save turns every switch off)
+        if Self.showsAuto(base, draft) { AutoSwitches(model: model, id: id) }
       } else {
         ProgressView()
       }
     }
     .onAppear { refresh() }
     .onChange(of: model.ledger.heads) { _, _ in refresh() }
-    .confirmationDialog(model.word("delete"), isPresented: $confirmDelete) {
+    // what deleting it does to a block, whole, before he confirms (the system's sheet may cut it short)
+    .confirmationDialog(model.word("delete"), isPresented: $confirmDelete, titleVisibility: .visible) {
       Button(model.word("delete"), role: .destructive) { Task { await model.deleteCircle(id); back() } }
+    } message: {
+      if let line = model.unblockLine(model.deleteLeaves(id)) { Text(line) }
     }
   }
 
+  /// Whether its automatic answers are shown: not on a circle that is Blocked, or is being made Blocked.
+  static func showsAuto(_ base: CircleDraft?, _ draft: CircleDraft?) -> Bool { base?.policy.blocked != true && draft?.policy.blocked != true }
+
+  /// Whether Save has something to sign: a change, or a circle saved in the old form (a Save signs it in the registry's).
+  static func changed(_ draft: CircleDraft?, _ base: CircleDraft?) -> Bool { draft != base || base?.policy.oldForm == true }
+
   /// Nothing is saved that the form does not show a row for, or that grants from something unnamed.
-  private var savable: Bool {
+  private var savable: Bool { Self.savable(model, draft, base: base, id: id) }
+
+  @MainActor static func savable(_ model: CirclesModel, _ draft: CircleDraft?, base: CircleDraft?, id: String) -> Bool {
     guard let d = draft, !d.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-    return d.policy == base?.policy || model.maySave(d.policy, was: base?.policy)
+    // a block it ends grants to whoever it frees: each by a signed name
+    guard model.unshownEnvelope(d.changes(model, id: id, was: base?.policy), content: nil) == nil else { return false }
+    return base.map { d.policy.sameSave($0.policy) && !$0.policy.oldForm } == true || model.maySave(d.policy, was: base?.policy)
   }
 
   private func refresh() {
@@ -380,8 +399,8 @@ struct CircleEditor: View {
     guard let d = draft else { return }
     let was = CircleDraft(model: model, id: id)
     Task {
-      await model.saveCircle(id, name: d.name != was.name ? d.name : nil, urgent: d.urgent != was.urgent ? d.urgent : nil,
-                             policy: d.policy != was.policy ? d.policy : nil, members: d.members != was.members ? d.members : nil)
+      await model.saveCircle(id, name: d.name != was.name ? d.name : nil, urgent: d.urgent != model.ledger.circleUrgent(id) ? d.urgent : nil,
+                             policy: d.policySave(was: was.policy), members: d.members != was.members ? d.members : nil)
       draft = CircleDraft(model: model, id: id)
       base = draft
     }
@@ -394,17 +413,41 @@ struct CircleDraft: Equatable {
   var policy = CirclesLedger.Policy()
   var members: [String] = []
 
+  /// The same Save: the policy as it would be signed (marked Blocked, whatever else the form still holds is not).
+  static func == (a: CircleDraft, b: CircleDraft) -> Bool {
+    a.name == b.name && a.urgent == b.urgent && a.policy.sameSave(b.policy) && a.members == b.members
+  }
+
+  /// The policy Save signs against the circle's signed [was]: when the choice changed, or [was] is in the old form.
+  func policySave(was: CirclesLedger.Policy?) -> CirclesLedger.Policy? {
+    was.map { policy.sameSave($0) && !$0.oldForm } == true ? nil : policy.signed
+  }
+
+  /// The policy and lists Save would sign for it (CirclesModel.saveLeaves), against the circle's signed [was].
+  @MainActor func changes(_ model: CirclesModel, id: String?, was: CirclesLedger.Policy?) -> [Value] {
+    model.saveLeaves(id, policy: policySave(was: was), members: members != (id.map { model.ledger.list($0) } ?? []) ? members : nil)
+  }
+
   init() {}
+  /// The circle as signed: its list whole (whoever else has them too), and "Tell me right away" off on a Blocked one.
   @MainActor init(model: CirclesModel, id: String) {
     name = model.ledger.circleName(id) ?? ""
-    urgent = model.ledger.circleUrgent(id)
     policy = model.ledger.policy(id) ?? CirclesLedger.Policy()
-    members = model.ledger.members(id)
+    urgent = model.ledger.circleUrgent(id) && !policy.blocked
+    members = model.ledger.list(id)
   }
 }
 
 /// A policy's lines as text, from the one place that makes them (CirclesModel.policyLines).
 enum PolicyText {
+  /// What a circle's policy shares, as the circles list says it: marked Blocked (its people get nothing from any
+  /// circle), nothing yet (no block: it only shares nothing), else its intents.
+  @MainActor static func shares(_ m: CirclesModel, _ p: CirclesLedger.Policy?, separator: String) -> String {
+    guard let p else { return "" }
+    if p.blocked { return m.word("circle.blocks.line") }
+    if p.sharesNothing { return m.word("circle.empty.line") }
+    return intents(m, p).joined(separator: separator)
+  }
   @MainActor static func intents(_ m: CirclesModel, _ p: CirclesLedger.Policy?) -> [String] {
     guard let p else { return [] }
     return (m.policyLines(p, signed: true) ?? []).filter { if case .intent = $0.kind { true } else { false } }.map { whole($0.text) }
@@ -416,8 +459,8 @@ enum PolicyText {
   }
 }
 
-/// The fields of a circle: its name, urgent, intents and precision, contours, members. Every thing the policy says has a
-/// row here, whether or not the server lists it, so what Save signs is what is on screen.
+/// The fields of a circle, the registry's form: its name, urgent, each kind of data at its level, each of his parts on or
+/// off, the Blocked marker, its members. Everything Save signs has a row here, so what is signed is what is on screen.
 struct CircleFields: View {
   @Bindable var model: CirclesModel
   @Binding var draft: CircleDraft
@@ -426,29 +469,43 @@ struct CircleFields: View {
   /// The circle; nil while it is being made.
   let id: String?
 
-  /// How much of an intent the circle may learn, as a menu of its precisions (its title is the caller's).
-  private func intentChoice(_ intent: String) -> some View {
-    let w = model.local
-    let value = draft.policy.intents[intent] ?? "none"
-    return Picker(w.intent(intent), selection: Binding(get: { value }, set: { draft.policy.intents[intent] = $0 == "none" ? nil : $0 })) {
-      ForEach(CirclesModel.choices(intent, signed: was?.intents[intent]), id: \.self) { Text(w.precision($0)).tag($0) }
+  /// A kind's level, as a menu: "Ask me", then each level in the registry's words; one the server does not keep to yet
+  /// is listed as such, and cannot be picked (its title is the caller's).
+  private func levelChoice(_ kind: String) -> some View {
+    let now = draft.policy.ticks.levels[kind] ?? "ask"
+    let notYet = model.registryWord("level.notYet")
+    return Picker(model.kindWord(kind), selection: Binding(get: { now }, set: { draft.policy.ticks.levels[kind] = $0 })) {
+      Text(model.levelWord(kind: kind, "ask")).fixedSize(horizontal: false, vertical: true).tag(Value.text("ask"))
+      ForEach(Ticks.choices(kind: kind), id: \.n) { l in
+        let said = model.levelWord(kind: kind, .int(Int64(l.n)))
+        Text(l.enforced || notYet.isEmpty ? said : "\(said) · \(notYet)").fixedSize(horizontal: false, vertical: true)
+          .tag(Value.int(Int64(l.n))).selectionDisabled(!l.enforced).disabled(!l.enforced)
+      }
     }
-    .choiceMenu(w.precision(value))
+    .labelsHidden()
+    #if os(macOS)
+    .pickerStyle(.radioGroup)
+    #else
+    .pickerStyle(.inline)
+    #endif
   }
 
-  /// The contours to switch: the server's list, and any the policy holds beside it.
-  private var contours: [String] {
+  /// His parts to switch: the ones he signed (contours.set), in the server's order, then any the circle holds beside
+  /// them; never a deleted one, unless the circle still has it on (so it can be switched off).
+  private var parts: [String] {
+    let signed = model.ledger.signedContours
     let listed = (model.circlesAnswer?["contours"]?.array ?? []).compactMap { $0["id"]?.string }
-    return listed + draft.policy.contours.filter { !listed.contains($0) }
+    var out: [String] = []
+    for c in listed + signed.keys.sorted() + draft.policy.ticks.parts.keys.sorted() where !out.contains(c) {
+      let on = Ticks.isOn(draft.policy.ticks.parts[c])
+      if signed[c] == nil || signed[c]?["deleted"]?.bool == true { if on { out.append(c) } } else { out.append(c) }
+    }
+    return out
   }
 
-  private func neverOut(_ c: String) -> Bool {
-    model.ledger.signedContours[c]?["never_out"]?.bool == true
-      || (model.circlesAnswer?["contours"]?.array ?? []).first { $0["id"]?.string == c }?["never_out"]?.bool == true
-  }
+  private func neverOut(_ c: String) -> Bool { model.ledger.signedContours[c]?["never_out"]?.bool == true }
 
   var body: some View {
-    let w = model.local
     // its name, labelled: the page's title says the same until he changes it
     HStack(alignment: .firstTextBaseline, spacing: 10) {
       Text(model.word("name"))
@@ -456,87 +513,84 @@ struct CircleFields: View {
     }
     // "Urgent" is signed in one change with the circle's name, so a name this device can't show comes first
     let nameless = id.map { model.circleName($0) == nil } ?? false && draft.name.trimmingCharacters(in: .whitespaces).isEmpty
+    // what Save does to a block: whom it frees (it widens), whom it blocks, said where he did it
+    let changes = draft.changes(model, id: id, was: was)
+    let unblock = model.unblockLine(changes)
+    let start = model.blocking(changes).isEmpty ? nil : model.blockLine(changes)
+    let marking = draft.policy.blocked != (was?.blocked ?? false)
+    // "Tell me right away" does nothing on a Blocked circle: desk-core never marks a blocked person's question urgent
+    if !draft.policy.blocked {
+      GraphCard {
+        VStack(alignment: .leading, spacing: 3) {
+          Toggle(model.word("urgent"), isOn: $draft.urgent).disabled(nameless)
+            .contrastProbe("circle urgent")
+          if nameless {
+            Text(model.word("circle.nameFirst")).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+              .contrastProbe("circle name first")
+          }
+        }
+      }
+    }
+    // marked Blocked: anyone on it gets nothing from any circle, their other circles too (ticks.blocks). Said plainly,
+    // first, and what it would share is not shown: none of it is signed. One an older build saved in the old form with
+    // nothing on blocks though nobody chose it: it says so
+    if draft.policy.blocked {
+      let old = draft.policy.oldBlock
+      Label { Text(model.word(old ? "circle.blocks.old" : "circle.blocks")).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "nosign") }
+        .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe(old ? "circle blocks old" : "circle blocks")
+    } else {
+      // saved before the registry: the levels below are its read-back, which Save signs in the registry's form
+      if was?.oldForm == true { ContourIntro(text: model.word("circle.oldForm")) }
+      MemoryHeading(model.word("yourData"))
+      // nothing ticked and no marker: it only shares nothing, and blocks no one
+      if !draft.policy.ticks.sharesAny { ContourIntro(text: model.word("circle.empty")) }
+      // each kind's title over its levels, every level whole as a choice of its own (a long one wraps, at any width),
+      // the ones no server keeps yet shown but not to be chosen
+      GraphCard {
+        VStack(alignment: .leading, spacing: 14) {
+          ForEach(Ticks.kinds("kind"), id: \.self) { k in
+            VStack(alignment: .leading, spacing: 6) {
+              Text(model.kindWord(k)).fontWeight(.semibold).contrastProbe("kind \(k)")
+              levelChoice(k)
+            }
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      let parts = parts
+      if !parts.isEmpty {
+        MemoryHeading(model.registryWord("parts.title"))
+        GraphCard {
+          VStack(alignment: .leading, spacing: 8) {
+            ForEach(parts, id: \.self) { c in partRow(c) }
+          }
+        }
+        ContourIntro(text: model.registryWord("part.new"))
+      }
+      ContourNamesCard(model: model)
+    }
+    // the Blocked marker (the registry's Blocked circle): on, it shares nothing and blocks everyone on it; off again
+    // before Save, what the form held comes back
     GraphCard {
       VStack(alignment: .leading, spacing: 3) {
-        Toggle(model.word("urgent"), isOn: $draft.urgent).disabled(nameless)
-        if nameless {
-          Text(model.word("circle.nameFirst")).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
-            .contrastProbe("circle name first")
+        Toggle(model.registryWord("circle.blocked"), isOn: $draft.policy.blocked)
+        if !draft.policy.blocked {
+          Text(model.word("circle.blocked.hint")).font(.callout).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+            .contrastProbe("circle blocked hint")
         }
       }
     }
-    MemoryHeading(model.word("whatTheyCanAsk"))
-    // "Start from": a preset fills what they can ask and where from; he changes it from there. Each is named by every
-    // line of the policy it puts in the form, never by the server's own sentence for it
-    let presets = (model.circlesAnswer?["presets"]?.array ?? []).compactMap { $0["policy"].flatMap(model.preset) }
-    if !presets.isEmpty {
-      Menu {
-        ForEach(Array(presets.enumerated()), id: \.offset) { _, p in
-          Button(p.lines.map(\.text).joined(separator: "\n")) { draft.policy = p.policy }
-        }
-      } label: {
-        Label(model.word("presets"), systemImage: "wand.and.stars")
-      }
-      .fixedSize()
-    }
-    // each intent's title beside its choice, in one column, where every choice fits whole; each title above its choice
-    // where one would not (a narrow window, a phone)
-    GraphCard {
-      ViewThatFits(in: .horizontal) {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
-          ForEach(CirclesModel.intentRows(was), id: \.self) { intent in
-            GridRow {
-              Text(w.intent(intent))
-              // one width for every choice: the widest one's
-              intentChoice(intent).frame(maxWidth: .infinity, alignment: .leading)
-            }
-          }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        VStack(alignment: .leading, spacing: 12) {
-          ForEach(CirclesModel.intentRows(was), id: \.self) { intent in
-            VStack(alignment: .leading, spacing: 4) {
-              Text(w.intent(intent))
-              intentChoice(intent)
-            }
-          }
-        }
-      }
-    }
-    GraphCard { Toggle(model.word("quotesAuto"), isOn: $draft.policy.quotesAuto) }
-    MemoryHeading(model.word("whereFrom"))
-    GraphCard {
-      VStack(alignment: .leading, spacing: 8) {
-        ForEach(contours, id: \.self) { c in
-          let on = draft.policy.contours.contains(c)
-          // one without a signed name can only be switched off
-          Toggle(model.contourName(c), isOn: Binding(
-            get: { draft.policy.contours.contains(c) },
-            set: { on in if on { draft.policy.contours.append(c) } else { draft.policy.contours.removeAll { $0 == c } } }))
-            .disabled(!on && (neverOut(c) || model.ledger.contourName(c) == nil))
-          if on, model.ledger.contourName(c) == nil { ContourIntro(text: model.word("name.unsigned")) }
-        }
-      }
-    }
-    ContourNamesCard(model: model)
-    // feature: circles.trips
-    GraphCard {
-      Stepper(value: $draft.policy.tripLeadDays, in: 0...30) {
-        HStack {
-          Text(model.word("tripLeadDays"))
-          Spacer(minLength: 8)
-          Text(draft.policy.tripLeadDays, format: .number).monospacedDigit().foregroundStyle(SecretsBadge.quietText)
-        }
-      }
-    }
-    if draft.policy != was, let why = model.policyRefusal(draft.policy, was: was) {
+    if marking, let unblock { UnblockNote(text: unblock) }
+    if marking, let start { BlockNote(text: start) }
+    if let why = (draft.policySave(was: was) != nil ? model.policyRefusal(draft.policy, was: was) : nil)
+      ?? model.unshownEnvelope(changes, content: nil) {
       Label { Text(model.word(why)).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle") }
         .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("policy refused")
     }
     MemoryHeading(model.word("members"))
     let people = (model.askersAnswer?["people"]?.array ?? []).compactMap { $0["id"]?.string }
     let shown = people + draft.members.filter { !people.contains($0) }
-    let leaving = model.leaving(draft.members, for: id)
+    let leaving = model.joining(draft.members, id)
     GraphCard {
       VStack(alignment: .leading, spacing: 8) {
         ForEach(shown, id: \.self) { p in
@@ -544,14 +598,74 @@ struct CircleFields: View {
           Toggle(model.personName(p), isOn: Binding(get: { draft.members.contains(p) },
                                                    set: { on in if on { draft.members.append(p) } else { draft.members.removeAll { $0 == p } } }))
             .disabled(!on && model.ledger.personName(p) == nil)
-          // one circle per person: which one this tick takes them out of
-          ForEach(leaving.filter { $0.person == p }, id: \.self) { l in
+          // one circle per person when he adds them: which one this tick takes them out of
+          let leaves = leaving.filter { $0.person == p }
+          ForEach(leaves, id: \.self) { l in
             Text(model.leavingLine(l)).font(.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
               .contrastProbe("member leaves")
+          }
+          // on another circle too: blocked there (they get nothing from this one either), or also there
+          if on, leaves.isEmpty, !draft.policy.blocked, let also = model.memberLine(p, in: id) {
+            let blocked = model.ledger.blocking(p).contains { $0 != id }
+            Text(also).font(.footnote).foregroundStyle(blocked ? SecretsBadge.badText : SecretsBadge.quietText)
+              .fixedSize(horizontal: false, vertical: true).contrastProbe("member also")
           }
         }
       }
     }
+    // someone taken off a Blocked circle (or out of one into this), or put on one: said under the list
+    if !marking, let unblock { UnblockNote(text: unblock) }
+    if !marking, let start { BlockNote(text: start) }
+  }
+
+  /// One of his parts: on or off (one without a signed name can only be switched off; one never shared without asking
+  /// has no switch), and what an on part lets go, in the registry's words.
+  @ViewBuilder private func partRow(_ c: String) -> some View {
+    let v = draft.policy.ticks.parts[c]
+    let on = Ticks.isOn(v)
+    if neverOut(c), !on {
+      VStack(alignment: .leading, spacing: 2) {
+        Label(model.contourName(c), systemImage: "lock")
+        Text(model.registryWord("never.title")).font(.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+          .contrastProbe("part never")
+      }
+    } else {
+      VStack(alignment: .leading, spacing: 2) {
+        Toggle(model.contourName(c), isOn: Binding(
+          get: { Ticks.isOn(draft.policy.ticks.parts[c]) },
+          set: { on in
+            // back at the level it was signed at, else the level the registry proposes for its kind
+            let signed = was?.ticks.parts[c].flatMap { Ticks.isOn($0) ? $0 : nil }
+            draft.policy.ticks.parts[c] = on ? signed ?? Ticks.partOn(c, contours: model.ledger.signedContours) : "off"
+          }))
+          .disabled(!on && model.ledger.contourName(c) == nil)
+        if on, let v {
+          Text(model.levelWord(kind: Ticks.kind(ofPart: c, contours: model.ledger.signedContours), v)).font(.footnote).foregroundStyle(SecretsBadge.quietText)
+            .fixedSize(horizontal: false, vertical: true).contrastProbe("part level")
+        }
+        if on, model.ledger.contourName(c) == nil { ContourIntro(text: model.word("name.unsigned")) }
+      }
+    }
+  }
+}
+
+/// A block a Save ends, said before he saves as the confirmation says it: "No longer Blocked: Marco Rossi gets what
+/// their circles share again". It widens: what their circles share goes to them again.
+struct UnblockNote: View {
+  let text: String
+  var body: some View {
+    Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "lock.open") }
+      .font(.callout).foregroundStyle(.primary).contrastProbe("circle unblocked")
+  }
+}
+
+/// A block a Save begins, by name, said before he saves as the confirmation says it: "Blocked: 1 person will get nothing
+/// from any circle: Dana Whitfield".
+struct BlockNote: View {
+  let text: String
+  var body: some View {
+    Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "nosign") }
+      .font(.callout).foregroundStyle(SecretsBadge.badText).contrastProbe("circle blocking")
   }
 }
 
@@ -658,6 +772,7 @@ struct AutoSwitches: View {
               HStack(spacing: 6) {
                 if r["recommended"]?.bool == true { Text(model.word("autoRecommended")).font(.footnote.weight(.semibold)).foregroundStyle(MemoryRow.green) }
                 Text(ServerLine.filled(r) ?? "").font(.footnote).foregroundStyle(SecretsBadge.quietText).fixedSize(horizontal: false, vertical: true)
+                  .contrastProbe("auto line \(intent)")
               }
             }
           }
@@ -679,7 +794,8 @@ struct NewCircleSheet: View {
 
   var body: some View {
     SecretsSheet(title: model.word("newCircle"), width: 520, action: model.word("save"),
-                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && model.maySave(draft.policy, was: nil), act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
+                 canAct: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
+                   && model.unshownEnvelope(draft.changes(model, id: nil, was: nil), content: nil) == nil && model.maySave(draft.policy, was: nil), act: save, closeTitle: model.word("cancel"), close: { close(nil) }) {
       CircleFields(model: model, draft: $draft, was: nil, id: nil)
     }
     .sheetWidth(520)
@@ -706,31 +822,56 @@ struct CirclePersonPage: View {
   @State private var code: [String: String] = [:]
   @State private var wrong: Set<String> = []
   @State private var history: [CirclesModel.HistoryLine] = []
+  /// A move the picker asked for that changes a block or takes them out of a circle: said whole here before it is signed.
+  @State private var moving: Move?
+
+  struct Move: Identifiable {
+    let to: String?
+    let lines: [String]
+    var id: String { to ?? "" }
+  }
 
   private var person: Value? { (model.askersAnswer?["people"]?.array ?? []).first { $0["id"]?.string == id } }
 
   var body: some View {
     let w = model.local
     let name = model.personName(id)
-    let circle = model.ledger.circle(of: id)
-    // their circle
-    Picker(model.word("circle"), selection: Binding(get: { circle ?? "" }, set: { c in Task { await model.move(id, to: c.isEmpty ? nil : c) } })) {
+    // the circle the picker shows: the one that blocks them first, else their first (a person may be on several lists)
+    let circle = model.ledger.blocking(id).first ?? model.ledger.circle(of: id)
+    // their circle: picking one moves them there alone, said in full first when it ends or begins a block or takes them
+    // out of another circle (the system's sheet may cut a long line short)
+    Picker(model.word("circle"), selection: Binding(get: { circle ?? "" }, set: { c in pick(c.isEmpty ? nil : c) })) {
       Text(model.word("noCircle")).tag("")
       ForEach(model.ledger.circleIDs, id: \.self) { Text(model.circleName($0) ?? "").tag($0) }
     }
     .titledOnPhone(model.word("circle"), choice: circle.flatMap { model.circleName($0) } ?? model.word("noCircle"))
     .disabled(!model.canApprove)
     .task(id: id) { history = await model.history(id) }
-    // their policy, in the app's words
+    .confirmationDialog(model.word("circle"), isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), titleVisibility: .visible,
+                        presenting: moving) { m in
+      Button(model.word("save")) { Task { await model.move(id, to: m.to) } }
+      Button(model.word("cancel"), role: .cancel) {}
+    } message: { m in
+      Text(m.lines.joined(separator: "\n"))
+    }
+    // on several lists: what that means for them (each circle's share, or nothing while one blocks)
+    if let also = model.personAlsoLine(id, shown: circle) {
+      Text(also).font(.callout).foregroundStyle(model.ledger.blocking(id).isEmpty ? SecretsBadge.quietText : SecretsBadge.badText)
+        .fixedSize(horizontal: false, vertical: true).contrastProbe("person also")
+    }
+    // what they get, in the app's words: from every circle of theirs together, or nothing while one blocks them
     MemoryHeading(model.word("policy"))
-    let policy = circle.flatMap { model.ledger.policy($0) }
-    ContourIntro(text: PolicyText.intents(model, policy).joined(separator: "\n"))
+    let blocked = !model.ledger.blocking(id).isEmpty
+    ContourIntro(text: model.personGetsLines(id).map(PolicyText.whole).joined(separator: "\n"))
+      .contrastProbe(blocked ? "person blocked" : "person gets")
     let widenings = model.ledger.widenings(id)
     if !widenings.isEmpty {
       MemoryRows(widenings.map { CirclesPlace.Line(id: $0.obj) }) { l in
         let x = widenings.first { $0.obj == l.id }!
         HStack {
-          MemoryRow(symbol: "bookmark", tint: MemoryRow.purple, title: widenLine(x, name), probe: "widening row")
+          // while a circle blocks them, a "Share more" they had gives nothing: held, until the block ends
+          MemoryRow(symbol: "bookmark", tint: blocked ? MemoryRow.amber : MemoryRow.purple, title: widenLine(x, name),
+                    tags: blocked ? [model.word("held")] : [], probe: blocked ? "widening row held" : "widening row")
           if model.canApprove {
             Button(role: .destructive) { Task { await model.removeWidening(x) } } label: { ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle") }
               .buttonStyle(.borderless).padding(.trailing, 14)
@@ -833,6 +974,13 @@ struct CirclePersonPage: View {
       .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || !model.canApprove)
   }
 
+  /// The picker's choice: a move that changes a block or takes them out of a circle asks first, with every line whole;
+  /// any other is signed at once.
+  private func pick(_ to: String?) {
+    let lines = model.moveLines(id, to: to)
+    if lines.isEmpty { Task { await model.move(id, to: to) } } else { moving = Move(to: to, lines: lines) }
+  }
+
   private func widenLine(_ x: CirclesLedger.Widening, _ name: String) -> String {
     let w = model.local
     if let c = x.contour { return w("widen.contour", ["person": name, "contour": model.contourName(c)]) }
@@ -885,7 +1033,7 @@ struct CirclePersonPage: View {
             }
             if wrong.contains(h) { Text(model.local("genesis.mismatch")).font(.callout).foregroundStyle(SecretsBadge.badText) }
           } else {
-            Button { Task { await model.sendNonce(asker: asker, credSHA256: h) } } label: { ContourButtonLabel(text: model.word("confirmDevice"), symbol: "number") }
+            Button { Task { await model.sendNonce(asker: asker, credSHA256: h) } } label: { ContourButtonLabel(text: model.word("sendNumber"), symbol: "number") }
               .buttonStyle(.bordered)
           }
         }
@@ -916,6 +1064,8 @@ struct InviteNewSheet: View {
         ForEach(model.ledger.circleIDs, id: \.self) { Text(model.circleName($0) ?? "").tag($0) }
       }
       .titledOnPhone(model.word("circle"), choice: circle.isEmpty ? model.word("noCircle") : model.circleName(circle) ?? "")
+      // into a circle that blocks: they will get nothing from any circle, said before Invite
+      if let line = model.newPersonLine(name: name, circle: circle.isEmpty ? nil : circle) { BlockNote(text: line) }
     }
     .sheetWidth(460)
   }

@@ -16,7 +16,10 @@ enum DemoRoutes {
 
   /// [ops]: the changes it takes. [text]: the op of a signed text (an own answer to check, a preview), no change at all.
   /// [subject]: the field each leaf must name the path's id in. [once]: the changes it takes exactly one of. [extra]: what rides beside the envelope.
-  struct Route { var ops: Set<String> = []; var text: String? = nil; var decision = false; var subject: (key: String, id: String)? = nil; var once: Set<String> = []; var extra: Set<String> = [] }
+  /// [set2Readable]: a policy.set2 every reader does not read as signed is refused (`set2_readable`: ticks.readable), and
+  /// so is a policy.set carrying `blocked` (core_routes._apply_with_auto), 422 bad_policy.
+  struct Route { var ops: Set<String> = []; var text: String? = nil; var decision = false; var subject: (key: String, id: String)? = nil; var once: Set<String> = []; var extra: Set<String> = []
+                 var set2Readable = false }
 
   /// [path] without its query; nil: no route that takes a signature.
   static func route(_ method: String, _ path: String) -> Route? {
@@ -27,13 +30,17 @@ enum DemoRoutes {
     case ("DELETE", "approvers", 4): return Route(ops: ["approver.revoke"], subject: ("key", p[3]), once: ["approver.revoke"], extra: ["wraps"])
     case ("POST", "approvers", 5) where p[4] == "rotate": return Route(ops: ["recovery.rotate"], once: ["recovery.rotate"], extra: ["blob", "wraps"])
     case ("POST", "approvers", 5) where p[4] == "cancel": return Route(ops: ["recovery.cancel"], once: ["recovery.cancel"], extra: ["wraps"])
-    case ("POST", "trust-circles", 3): return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "circle.members"], once: ["circle.name"])
+    case ("POST", "trust-circles", 3):
+      return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "circle.members"], once: ["circle.name"], set2Readable: true)
     case ("PATCH", "trust-circles", 4):
-      return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "budgets.set", "circle.members"], subject: ("circle", p[3]))
+      return Route(ops: ["circle.name", "policy.set", "policy.set2", "auto_switch.set", "budgets.set", "circle.members"], subject: ("circle", p[3]), set2Readable: true)
+    // a proposed circle accepted (suslik#273): desk-core's table (it takes exactly the body the proposal's ticks sign);
+    // the apps here have no screen for proposals yet
+    case ("POST", "trust-circles", 6) where p[3] == "proposals" && p[5] == "accept": return Route(ops: ["circle.name", "policy.set2", "circle.members"])
     case ("DELETE", "trust-circles", 4): return Route(ops: ["circle.delete"], subject: ("circle", p[3]))
     case ("PUT", "trust-circles", 5):
       let ops: [String: Set<String>] = ["members": ["circle.members"], "policy": ["policy.set", "policy.set2"], "auto": ["auto_switch.set"]]
-      return ops[p[4]].map { Route(ops: $0, subject: ("circle", p[3])) }
+      return ops[p[4]].map { Route(ops: $0, subject: ("circle", p[3]), set2Readable: p[4] == "policy") }
     case ("POST", "circles", 4) where p[3] == "people": return Route(ops: ["person.name", "circle.members", "person.registry"])
     case ("POST", "circles", 4) where p[3] == "changes": return Route(ops: changes)
     case ("POST", "askers", 4): return ["invites", "reinvite-all"].contains(p[3]) ? Route(ops: ["asker.invite"]) : nil
@@ -106,8 +113,9 @@ enum DemoRoutes {
 
   /// desk-core's refusal of [body] on this route, nil when it takes it (or it is not signed at all). [version]: how many records an object has.
   /// [known]: the text rows the server already holds. [heads]: the chains' newest records, which a removal has to name.
+  /// [contours]: the newest contours.set's, by id (a part's kind sets its levels).
   static func refusal(_ method: String, _ path: String, _ body: Value, version: (_ chain: String, _ obj: String) -> Int, known: (String) -> Bool,
-                      heads: (now: [String: String], seqs: [String: Int])? = nil) -> GatewayError? {
+                      heads: (now: [String: String], seqs: [String: Int])? = nil, contours: [String: Value] = [:]) -> GatewayError? {
     guard let o = body.object, o["env"] != nil else { return nil }
     guard let r = route(method, String(path.prefix { $0 != "?" })) else { return refuse(404, "not_found", "no route \(method) \(path) takes a signature") }
     guard let s = try? Envelope.Signed(wire: body), Set(o.keys).subtracting(r.extra).isSubset(of: ["env", "leaves", "sig", "content"]) else {
@@ -144,6 +152,17 @@ enum DemoRoutes {
       first = first ?? op
     }
     if r.once.contains(where: { op in s.leaves.count(where: { $0.leaf["op"]?.string == op }) != 1 }) { return refuse(400, "bad_leaf", "one change") }
+    if r.set2Readable {
+      let changes = s.leaves.map(\.leaf)
+      // a policy.set2 every reader reads as signed, or none: one it cannot read would release nothing (the Blocked marker
+      // beside a tick, or a marker that is not true, is none); the old form has no marker at all
+      if changes.contains(where: { $0["op"]?.string == "policy.set2" && !Ticks.readable($0["body"] ?? .null, contours: contours) }) {
+        return refuse(422, "bad_policy", "a policy.set2 body is {circle, kinds, parts, registry} of levels, with `blocked: true` only when every kind is ask, off or never and no part is on")
+      }
+      if changes.contains(where: { $0["op"]?.string == "policy.set" && $0["body"]?["blocked"] != nil }) {
+        return refuse(422, "bad_policy", "a policy.set never carries `blocked`: Blocked is a policy.set2")
+      }
+    }
     if r.decision { return nil }
     if let text = r.text { return envOp == text ? nil : refuse(400, "op_not_here", "the envelope's op") }
     guard r.ops.contains(envOp) else { return refuse(400, "op_not_here", "the envelope's op") }

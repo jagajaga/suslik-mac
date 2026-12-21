@@ -113,44 +113,95 @@ public struct CirclesLedger: Sendable {
 
   // MARK: circles and policies (the release chain)
 
+  /// A circle's policy, two ways. What it lets go as signed (`intents`, `contours`, `quotesAuto`: what the list and a
+  /// person's page say, from the record itself), and the choice the form edits and Save signs (`ticks`: a policy.set2,
+  /// the one form this app signs, ticks.set2_body). A record of the old form reads back into the registry's levels
+  /// (ticks.ticks_of), and its form says so (`oldForm`) until he saves it again.
   public struct Policy: Equatable, Sendable {
     public var contours: [String] = []
     public var intents: [String: String] = [:]
-    public var tripLeadDays: Int = 3
+    public var tripLeadDays: Int = Ticks.tripLeadDays
     public var quotesAuto = false
+    /// The choice: each kind's level, each part's, and the Blocked marker.
+    public var ticks = Ticks.Choice()
+    /// Blocked only because an older build signed it in the old form with nothing on (ticks.blocks): nobody chose
+    /// Blocked for it, so the form says why it blocks (circle.blocks.old).
+    public var oldBlock = false
+    /// Its newest record is the old form (policy.set): a Save signs it as the form reads it, in the registry's form.
+    public var oldForm = false
     public init() {}
+    public init(_ ticks: Ticks.Choice) { self.ticks = ticks }
+    /// The old form (policy.set) as signed; whether it blocks is the ledger's to say (CirclesLedger.policy).
     public init(_ body: Value) {
       contours = body["contours"]?.array?.compactMap(\.string) ?? []
       intents = body["intents"]?.object?.compactMapValues(\.string) ?? [:]
       tripLeadDays = Int(body["trip_lead_days"]?.int ?? 3)
       quotesAuto = body["quotes_auto"]?.bool ?? false
     }
-    public var value: Value {
-      .object(["contours": .array(contours.map { .text($0) }), "intents": .object(intents.mapValues { .text($0) }),
-               "trip_lead_days": .int(Int64(tripLeadDays)), "quotes_auto": .bool(quotesAuto)])
+    /// A policy.set2 record as every reader reads it: what it releases (ticks.derive), its levels, and its marker.
+    public init(set2 body: Value, contours signed: [String: Value]) {
+      let d = Ticks.derive(body, contours: signed)
+      contours = d.contours
+      intents = d.intents.filter { $0.value != "none" }
+      ticks = Ticks.ticksOf(op: "policy.set2", body: body, contours: signed)
     }
+    /// Marked Blocked: anyone on the circle's list gets nothing from any circle, even from their other circles
+    /// (ticks.blocks). Signed only as a policy.set2 carrying `blocked: true` with nothing ticked; read back from that
+    /// marker, and from an old-form policy.set that shares nothing, so a circle saved as it reads keeps its block and
+    /// only unticking Blocked ends it.
+    public var blocked: Bool {
+      get { ticks.blocked }
+      set { ticks.blocked = newValue }
+    }
+    /// Whether it lets nothing go as signed: no intent above `none`, no contour.
+    public var sharesNothing: Bool { intents.values.allSatisfy { $0 == "none" } && contours.isEmpty }
+    /// What Save signs: marked Blocked, nothing else, whatever the form still holds (his ticks come back if he unmarks
+    /// it before saving).
+    public var signed: Policy {
+      guard blocked else { return self }
+      var p = Policy()
+      p.ticks = ticks.signed
+      return p
+    }
+    /// The same choice for Save: the same ticks as signed (what it lets go follows from them).
+    public func sameSave(_ o: Policy) -> Bool { ticks.signed == o.ticks.signed }
   }
 
   /// Every circle the chains know and have not deleted, in the order they were named.
   public var circleIDs: [String] {
     var out: [String] = []
     for r in records("changes", op: "circle.name") { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
-    for r in records("release", op: "policy.set") { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
+    for r in records("release") where Self.policyOps.contains(r.op) { if let c = r.body["circle"]?.string, !out.contains(c) { out.append(c) } }
     let deleted = Set(records("release", op: "circle.delete").compactMap { $0.body["circle"]?.string })
     return out.filter { !deleted.contains($0) }
   }
 
+  /// A circle's policy is its newest record of either form: policy.set (the old form) or policy.set2.
+  static let policyOps: Set<String> = ["policy.set", "policy.set2"]
+
+  /// A circle's newest policy record, read back as every reader reads it: a policy.set2 as what it releases with its
+  /// marker, a policy.set as signed; either blocked when it blocks (ticks.blocks: the marker, or an old form that
+  /// shares nothing).
   public func policy(_ circle: String) -> Policy? {
-    newest("release", "policy.set", where: { $0.body["circle"]?.string == circle }).map { Policy($0.body) }
+    guard let r = records("release").last(where: { Self.policyOps.contains($0.op) && $0.body["circle"]?.string == circle }) else { return nil }
+    let signed = signedContours
+    var p = r.op == "policy.set2" ? Policy(set2: r.body, contours: signed) : Policy(r.body)
+    p.ticks = Ticks.ticksOf(op: r.op, body: r.body, contours: signed)
+    p.oldBlock = p.blocked && r.op == "policy.set"
+    p.oldForm = r.op == "policy.set"
+    return p
   }
 
-  /// One circle per person: a person listed in a newer `circle.members` leaves every circle whose list is older.
-  public func members(_ circle: String) -> [String] {
-    let lists = records("release", op: "circle.members")
-    guard let mine = lists.last(where: { $0.body["circle"]?.string == circle }) else { return [] }
-    let people = mine.body["people"]?.array?.compactMap(\.string) ?? []
-    return people.filter { p in !lists.contains { $0.seq > mine.seq && $0.body["circle"]?.string != circle && ($0.body["people"]?.array?.contains(.text(p)) ?? false) } }
+  /// A circle's newest signed list as the servers read it, before one-circle-per-person (`members`): someone a newer
+  /// list of another circle also holds is still on it, and still blocked by it.
+  public func list(_ circle: String) -> [String] {
+    records("release", op: "circle.members").last { $0.body["circle"]?.string == circle }?.body["people"]?.array?.compactMap(\.string) ?? []
   }
+
+  /// A circle's people: its newest signed list, as every reader folds it. Circles are independent sets: someone a newer
+  /// list of another circle also holds is on both, gets what each allows, and nothing at all if one of them blocks. A
+  /// list is never read through another circle's, so nothing re-signed from it drops anyone (`list` is the same).
+  public func members(_ circle: String) -> [String] { list(circle) }
 
   /// Every circle whose newest signed list holds [person]. More than one when a list was signed without taking them off
   /// the one before: the servers then release nothing to them (PROTOCOL.md "How readers fold the release chain").
@@ -159,7 +210,11 @@ public struct CirclesLedger: Sendable {
     return circleIDs.filter { c in lists.last { $0.body["circle"]?.string == c }?.body["people"]?.array?.contains(.text(person)) == true }
   }
 
-  public func circle(of person: String) -> String? { circleIDs.first { members($0).contains(person) } }
+  /// The first of [person]'s circles (`lists(of:)` has them all).
+  public func circle(of person: String) -> String? { lists(of: person).first }
+
+  /// The circles of [person]'s that block (ticks.blocks): with any, they get nothing from any circle.
+  public func blocking(_ person: String) -> [String] { lists(of: person).filter { policy($0)?.blocked == true } }
 
   public struct Widening: Equatable, Sendable {
     public var person: String
@@ -185,6 +240,14 @@ public struct CirclesLedger: Sendable {
   /// Phase 3: the owner's switch per circle × intent, off unless a newest record says on.
   public func autoOn(_ circle: String, _ intent: String) -> Bool {
     newest("release", "auto_switch.set", where: { $0.obj == "auto:\(circle):\(intent)" })?.body["on"]?.bool ?? false
+  }
+
+  /// The intents whose switch is on in [circle], by their newest records.
+  public func autoOnIntents(_ circle: String) -> [String] {
+    var on: [String: Bool] = [:]
+    let prefix = "auto:\(circle):"
+    for r in records("release", op: "auto_switch.set") where r.obj.hasPrefix(prefix) { on[String(r.obj.dropFirst(prefix.count))] = r.body["on"]?.bool ?? false }
+    return on.filter { $0.value && !$0.key.isEmpty }.keys.sorted()
   }
 
   /// Whether any circle answers any intent by itself: the newest switch of some circle and intent is on.
