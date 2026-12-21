@@ -123,29 +123,47 @@ extension CirclesModel {
     return blockedPeople().filter { !after.contains($0) }
   }
 
-  /// What [leaves] do to a block, as the confirmation says it, one line each: who it frees ("No longer Blocked: Marco
-  /// Rossi gets what their circles share again"), a Blocked circle unmarked with nobody in it ("No longer Blocked:
-  /// Nobody is in it now"), a circle that blocks from now on ("Blocked: its people get nothing from any circle").
+  /// What [leaves] do to a block, as the confirmation says it, one line each: who it frees ("No longer Blocked: 1 person
+  /// gets what their circles share again: Marco Rossi"), a Blocked circle unmarked with nobody in it ("No longer
+  /// Blocked: Nobody is in it now"), a circle that blocks from now on ("Blocked: its people get nothing from any
+  /// circle"). Three names at most a line: the system's confirmation may cut a long one short.
   public func blockLines(_ leaves: [Value]) -> [String] {
     let o = Self.over(leaves)
-    return [unblockLine(leaves), o.blocks.contains { c, blocks in blocks && ledger.policy(c)?.blocked != true } ? word("circle.blocks.line") : nil].compactMap { $0 }
+    return [unblockLine(leaves, most: 3), o.blocks.contains { c, blocks in blocks && ledger.policy(c)?.blocked != true } ? word("circle.blocks.line") : nil].compactMap { $0 }
   }
 
-  /// The block [leaves] end, as the form and the confirmation say it; nil when they end none.
-  public func unblockLine(_ leaves: [Value]) -> String? {
+  /// The block [leaves] end, as the form and the confirmation say it, counted first ("No longer Blocked: 2 people get
+  /// what their circles share again: Marco Rossi, Sam Okafor"); whoever is on no circle once they are signed is said
+  /// apart (they get nothing, and their questions wait). [most]: how many names a line gives before "and N more" (the
+  /// confirmation's line is short). nil when they end none.
+  public func unblockLine(_ leaves: [Value], most: Int = .max) -> String? {
     let o = Self.over(leaves), freed = freed(leaves), title = word("circle.unblocked")
     if !freed.isEmpty {
-      return ServerLine.filled(word("circle.unblocked.line", n: freed.count), ["people": freed.map(personName).joined(separator: ", ")]).map { "\(title): \($0)" }
+      var onACircle = Set<String>()
+      for c in ledger.circleIDs + o.lists.keys.sorted() where !o.deleted.contains(c) { onACircle.formUnion(o.lists[c] ?? ledger.list(c)) }
+      let lines = [("circle.unblocked.line", freed.filter { onACircle.contains($0) }), ("circle.unblocked.waits", freed.filter { !onACircle.contains($0) })]
+        .filter { !$0.1.isEmpty }
+        .compactMap { k, people in ServerLine.filled(word(k, n: people.count), ["people": names(people, most: most)]) }
+      return lines.isEmpty ? nil : "\(title): " + lines.joined(separator: "; ")
     }
     let nobody = o.blocks.contains { c, blocks in !blocks && ledger.policy(c)?.blocked == true && (o.lists[c] ?? ledger.list(c)).isEmpty }
     return nobody ? "\(title): \(word("circle.unblocked.nobody"))" : nil
   }
 
-  /// [reason] with what the envelope does to a block: in place of a bare "Save", after anything more particular.
+  /// [people]'s names, at most [most] of them: past that, the first ones and "and N more" ("Marco Rossi, Sam Okafor and
+  /// 2 more").
+  func names(_ people: [String], most: Int) -> String {
+    guard people.count > most, most > 1 else { return people.map(personName).joined(separator: ", ") }
+    let shown = people.prefix(most - 1).map(personName).joined(separator: ", ")
+    return ServerLine.filled(word("people.more", n: people.count - (most - 1)), ["people": shown]) ?? shown
+  }
+
+  /// [reason] with what the envelope does to a block: in place of a bare "Save", and first, before anything more
+  /// particular, so a confirmation that cuts its line short still says it.
   func reason(_ reason: String, _ leaves: [Value]) -> String {
     let lines = blockLines(leaves)
     guard !lines.isEmpty else { return reason }
-    return ((reason.isEmpty || reason == word("save") ? [] : [reason]) + lines).joined(separator: "; ")
+    return (lines + (reason.isEmpty || reason == word("save") ? [] : [reason])).joined(separator: "; ")
   }
 
   /// Why [leaves] may not be signed as one envelope, as the word to show; nil when they may. A block that ends grants

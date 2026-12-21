@@ -114,8 +114,21 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     let found = Self.problems(pack: try Self.keysByLanguage("words.json", under: "langs"), served: try Self.keysByLanguage("core_words.json"),
                               localKeys: keys.local, servedKeys: keys.served, countedKeys: keys.counted,
                               servedLangs: served.compactMapValues { $0["lang"]?.string }, fallbacks: Set(LocalWords.fallbacks.keys),
-                              pending: Set(CirclesModel.pendingWords.keys), localPending: Set(LocalWords.pending.keys))
+                              pending: Set(CirclesModel.pendingWords.keys).subtracting(CirclesModel.olderServerWords),
+                              localPending: Set(LocalWords.pending.keys))
     Self.check(found)
+  }
+
+  /// The words the app holds for a server too old to send them (CirclesModel.olderServerWords) are desk-core's own,
+  /// word for word, in every language: the app says what a newer server would.
+  @Test func theWordsHeldForAnOlderServerAreDeskCores() throws {
+    let served = try Self.languages("core_words.json")
+    #expect(!CirclesModel.olderServerWords.isEmpty)
+    for k in CirclesModel.olderServerWords.sorted() {
+      for lang in served.keys.sorted() {
+        #expect(CirclesModel.pendingWords[k]?[lang] == served[lang]?[k]?.string, "\(k) (\(lang)): \(CirclesModel.pendingWords[k]?[lang] ?? "none")")
+      }
+    }
   }
 
   /// A count goes into a word only through the plural reader (`word(_:n:)`): a screen that fills {n} itself would

@@ -82,8 +82,11 @@ import Testing
     var off = blocked, out = blocked
     off.policy.blocked = false
     out.members.removeAll { $0 == "pe_MARCOAAA" }
-    let names = lang == "ru" ? "Marco Rossi, Sam Okafor снова получают то, чем делятся их круги" : "Marco Rossi, Sam Okafor get what their circles share again"
-    let one = lang == "ru" ? "Marco Rossi снова получает то, чем делятся их круги" : "Marco Rossi gets what their circles share again"
+    let names = lang == "ru" ? "2\u{00A0}человека снова получают от своих кругов то, чем они делятся: Marco Rossi, Sam Okafor"
+      : "2\u{00A0}people get what their circles share again: Marco Rossi, Sam Okafor"
+    // off a Blocked circle and on no other: they get nothing, and their questions wait
+    let one = lang == "ru" ? "1\u{00A0}человек ни в одном круге — ничего не получает, а вопросы ждут, пока вы не выберете круг: Marco Rossi"
+      : "1\u{00A0}person in no circle gets nothing, and their questions wait until you choose a circle: Marco Rossi"
     let title = lang == "ru" ? "Больше не блокирует" : "No longer Blocked"
     sheets += [("sheet-off", off, blocked, "\(title): \(names)"), ("sheet-remove", out, blocked, "\(title): \(one)")]
     for (name, d, was, line) in sheets {

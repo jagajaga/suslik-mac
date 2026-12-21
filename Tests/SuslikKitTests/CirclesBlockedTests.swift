@@ -124,7 +124,7 @@ import Testing
     #expect(said.all.last == "Blocked: its people get nothing from any circle" && m.notice?.bad != true, "\(said.all)")
     var off = try #require(m.ledger.policy("tc_WORKAAAA"))
     off.blocked = false
-    let freed = "No longer Blocked: Marco Rossi, Sam Okafor get what their circles share again"
+    let freed = "No longer Blocked: 2\u{00A0}people get what their circles share again: Marco Rossi, Sam Okafor"
     #expect(m.unblockLine(m.saveLeaves("tc_WORKAAAA", policy: off.signed, members: nil)) == freed)
     await Self.save(m, "tc_WORKAAAA", off)
     #expect(said.all.last == freed && m.ledger.policy("tc_WORKAAAA")?.blocked == false, "\(said.all)")
@@ -146,7 +146,7 @@ import Testing
     p.intents = ["availability": "free_busy_day"]
     await Self.save(m, "tc_WORKAAAA", p)
     #expect(try Self.policyLeaf(server, "api/v1/trust-circles/tc_WORKAAAA")["op"] == "policy.set")
-    #expect(said.all.last == "No longer Blocked: Marco Rossi, Sam Okafor get what their circles share again", "\(said.all)")
+    #expect(said.all.last == "No longer Blocked: 2\u{00A0}people get what their circles share again: Marco Rossi, Sam Okafor", "\(said.all)")
     // a Blocked circle saved with the marker is no old-form block
     p.blocked = true
     await Self.save(m, "tc_WORKAAAA", p)
@@ -162,17 +162,39 @@ import Testing
     var p = try #require(m.ledger.policy("tc_WORKAAAA"))
     p.blocked = true
     await Self.save(m, "tc_WORKAAAA", p)
-    #expect(m.unblockLine(m.saveLeaves("tc_WORKAAAA", policy: nil, members: ["pe_SAMOAAAA"])) == "No longer Blocked: Marco Rossi gets what their circles share again")
+    // off its list and on no other: no circle shares anything with them, and their questions wait
+    let waits = "No longer Blocked: 1\u{00A0}person in no circle gets nothing, and their questions wait until you choose a circle: Marco Rossi"
+    #expect(m.unblockLine(m.saveLeaves("tc_WORKAAAA", policy: nil, members: ["pe_SAMOAAAA"])) == waits)
     await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: nil, members: ["pe_SAMOAAAA"])
-    #expect(said.all.last == "No longer Blocked: Marco Rossi gets what their circles share again" && m.ledger.members("tc_WORKAAAA") == ["pe_SAMOAAAA"], "\(said.all)")
+    #expect(said.all.last == waits && m.ledger.members("tc_WORKAAAA") == ["pe_SAMOAAAA"], "\(said.all)")
+    // into another circle: that circle's share is theirs again; what the block does is said first
     await m.move("pe_SAMOAAAA", to: "tc_CLOSEAAA")
-    #expect(said.all.last == "Sam Okafor leaves “Work”; No longer Blocked: Sam Okafor gets what their circles share again", "\(said.all)")
+    #expect(said.all.last == "No longer Blocked: 1\u{00A0}person gets what their circles share again: Sam Okafor; Sam Okafor leaves “Work”", "\(said.all)")
     // nobody left on it: unmarking it frees no one, and says so
     #expect(m.ledger.list("tc_WORKAAAA").isEmpty)
     var off = try #require(m.ledger.policy("tc_WORKAAAA"))
     off.blocked = false
     await Self.save(m, "tc_WORKAAAA", off)
     #expect(said.all.last == "No longer Blocked: Nobody is in it now", "\(said.all)")
+  }
+
+  /// The system's confirmation may cut a long line short: past three names it names two and counts the rest, the count
+  /// first ("4 people … : Marco Rossi, Sam Okafor and 2 more"); the form, which has the room, names them all.
+  @Test func aLongListKeepsItsCount() async throws {
+    let server = CirclesServer(lang: "en"), m = await circlesModel(server), said = Said()
+    m.device.demoPrompt = { said.add($0) }
+    await m.loadCircles()
+    await m.saveCircle("tc_WORKAAAA", name: nil, urgent: nil, policy: nil, members: ["pe_MARCOAAA", "pe_SAMOAAAA", "pe_DANAAAAA", "pe_PRIYAAAA"])
+    var p = try #require(m.ledger.policy("tc_WORKAAAA"))
+    p.blocked = true
+    await Self.save(m, "tc_WORKAAAA", p)
+    #expect(m.ledger.list("tc_WORKAAAA").count == 4 && m.ledger.policy("tc_WORKAAAA")?.blocked == true)
+    var off = try #require(m.ledger.policy("tc_WORKAAAA"))
+    off.blocked = false
+    #expect(m.unblockLine(m.saveLeaves("tc_WORKAAAA", policy: off.signed, members: nil))
+            == "No longer Blocked: 4\u{00A0}people get what their circles share again: Marco Rossi, Sam Okafor, Dana Whitfield, Priya Nair")
+    await Self.save(m, "tc_WORKAAAA", off)
+    #expect(said.all.last == "No longer Blocked: 4\u{00A0}people get what their circles share again: Marco Rossi, Sam Okafor and 2 more", "\(said.all)")
   }
 
   /// A block that ends widens: it grants to everyone it frees, so each of them needs a name he signed, as the confirmation
