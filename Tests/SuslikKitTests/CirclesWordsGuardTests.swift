@@ -112,7 +112,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
     let found = Self.problems(pack: try Self.keysByLanguage("words.json", under: "langs"), served: try Self.keysByLanguage("core_words.json"),
                               localKeys: keys.local, servedKeys: keys.served, countedKeys: keys.counted,
                               servedLangs: served.compactMapValues { $0["lang"]?.string }, fallbacks: Set(LocalWords.fallbacks.keys),
-                              pending: Set(CirclesModel.pendingWords.keys), localPending: Set(LocalWords.pending.keys))
+                              pending: Set(CirclesModel.pendingWords.keys).union(CirclesModel.pendingConfirmWords.keys), localPending: Set(LocalWords.pending.keys))
     Self.check(found)
   }
 
@@ -137,6 +137,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
   @Test func everyPlaceholderIsFilledWhereItsWordIsRead() throws {
     var found: [String] = [], filled = 0
     let served = try #require(try Self.languages("core_words.json")["en"]?.object).merging(CirclesModel.pendingWords.mapValues { .text($0["en"] ?? "") }) { a, _ in a }
+      .merging(CirclesModel.pendingConfirmWords.mapValues { .text($0["en"] ?? "") }) { a, _ in a }
     let pack = try #require(try Self.languages("words.json", under: "langs")["en"]?.object)
     func holes(_ t: String?) -> [String] { (t ?? "").matches(of: /\{([a-z][a-z0-9_]*)\}/).map { String($0.output.1) } }
     let call = try Regex(#"(\blocal|\bw|\bword)\("([A-Za-z_.]+)"(, n:)?"#).wordBoundaryKind(.simple)

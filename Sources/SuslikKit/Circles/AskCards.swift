@@ -75,6 +75,9 @@ public struct AskCard: Identifiable, Sendable {
   /// Whether the drafted answer tells any days at all: one that tells none needs no statement.
   public let tellsDays: Bool
   public let deviceConfirmed: Bool
+  /// The key hash of the phone whose passkey signed this question (the askers chain's device it verified under); nil
+  /// when none did. "Confirm it's {person}" on the card is about this phone.
+  public let askedWith: String?
   public let answeredBefore: Bool
   public let widen: Value?
   /// Worked out here (§8.4); `readyWhyNot` is the ready code of the first rule that failed.
@@ -156,6 +159,8 @@ public struct AskCard: Identifiable, Sendable {
   /// The server's [kind] proposal on this card; nil when it sent none, or one whose parts are not exactly the card's own
   /// drafted ones (`partial.parts`, each `{n}` alone).
   public func proposal(_ kind: Proposal.Kind) -> Proposal? {
+    // neither the parts nor the polite no goes to a phone the log has not confirmed (awaitsConfirm)
+    if awaitsConfirm { return nil }
     switch kind {
     case .partial:
       let drafted = parts.filter(\.draft)
@@ -233,6 +238,7 @@ public struct AskCard: Identifiable, Sendable {
     var flagSpan: [String] = []
     var answered = false
     var confirmed = false
+    var with: String?
     func fail(_ s: String) { if failure == nil { failure = s } }
 
     if o["v"]?.int != 1 || o["k"]?.string != "card" {
@@ -252,16 +258,14 @@ public struct AskCard: Identifiable, Sendable {
       if channel == "link" {
         let devices = ctx.ledger.devices(asker).filter { $0.value != .revoked }
         let assertion = q["assertion"] ?? .null
-        let ok = devices.keys.contains { h in
+        with = devices.keys.sorted().first { h in
           guard let pub = ctx.credPubs[h], (try? Asker.credentialHash(pub)) == h else { return false }
           return Asker.verifyAssertion(assertion, ask: qa, credPub: pub, host: ctx.host, now: ctx.now, ttlMs: ctx.ttlMs) == nil
         }
+        let ok = with != nil
         if !ok { fail("asker assertion") }
-        confirmed = ok && devices.contains { h, s in
-          s == .confirmed && ctx.credPubs[h].flatMap { pub in
-            Asker.verifyAssertion(assertion, ask: qa, credPub: pub, host: ctx.host, now: ctx.now, ttlMs: ctx.ttlMs) == nil ? pub : nil
-          } != nil
-        }
+        // confirmed is the state of the very phone that signed it: its key hashes to the one the log names
+        confirmed = with.map { devices[$0] == .confirmed } ?? false
       } else {
         fail("channel")  // peers (phase 4) are not built yet
       }
@@ -306,6 +310,7 @@ public struct AskCard: Identifiable, Sendable {
     flag = flagOver ? nil : said
     flagDays = flagOver ? [] : flagSpan
     deviceConfirmed = confirmed
+    askedWith = with
     answeredBefore = answered
 
     // ready (§8.4), from the signed inputs only
@@ -404,6 +409,9 @@ public struct AskCard: Identifiable, Sendable {
   /// confirmation of a held one. [widen]: the hash of a `policy.widen` change leaf in the same envelope (Remember).
   public func decisionLeaves(_ d: Decision = .drafted, check: String? = nil, second: Bool = false, widen widenHash: String? = nil,
                              headsApprovers: String) throws -> [Value] {
+    // nothing goes to a phone the verified log has not confirmed, by any path (awaitsConfirm), whatever the ready code;
+    // a card that does not verify has no Send of any kind before it gets here
+    guard !awaitsConfirm else { throw ProtoError("unconfirmed: the phone that asked is not confirmed") }
     let t = try texts(d)
     let telling = switch d {
     case .drafted, .sentence: tellsDays

@@ -54,6 +54,10 @@ public final class CirclesModel {
   public internal(set) var declinedHere: [String: AskCard] = [:]
   /// Asks whose Send is with draft-check now (what Suslik wrote, checked before it is signed): their buttons wait.
   public internal(set) var sendingHere: Set<String> = []
+  /// The numbers he tapped a wrong one for on this device (ConfirmNumber.Missed): never offered again.
+  public internal(set) var confirmMissed = ConfirmNumber.Missed()
+  /// The numbers whose tap is on its way: a second tap on the same three does nothing.
+  @ObservationIgnored var confirmTapping: Set<String> = []
   /// The readers that aren't where they should be, for the banners (CirclesReaders), and when to look again.
   public internal(set) var lateReaders: [LateReader] = []
   public internal(set) var readersDue: Int64?
@@ -113,6 +117,7 @@ public final class CirclesModel {
     }
     if let files { agreePubs = Self.loadAgree(from: files.appendingPathComponent(Self.agreeFile)) }
     if let files { digestMemory = DigestMemory.load(from: files.appendingPathComponent("circles-digest.json")) }
+    if let f = confirmMissedFile { confirmMissed = Self.loadConfirmMissed(f) }
     if let f = signedAnswersFile { signedAnswers = Self.loadSigned(f) }
     decidedHere = Set(queue.pending.filter { $0.kind == .decide }.flatMap { Self.asks(of: $0.target) })
     if !queue.droppedApprover.isEmpty {
@@ -124,7 +129,7 @@ public final class CirclesModel {
     tellExpired = !queue.expiredAtLoad.isEmpty
   }
 
-  public func word(_ k: String) -> String { words[k] ?? Self.pendingWords[k].flatMap { $0[words["lang"] ?? "en"] ?? $0["en"] } ?? "" }
+  public func word(_ k: String) -> String { words[k] ?? (Self.pendingWords[k] ?? Self.pendingConfirmWords[k]).flatMap { $0[words["lang"] ?? "en"] ?? $0["en"] } ?? "" }
   /// desk-core words a screen is built against before fd-core sends them, each with a placeholder by language:
   /// word(_:) reads desk-core's own the moment an answer carries it. CirclesWordsGuardTests fails once the vendored
   /// core_words.json has one, so the placeholder is deleted then.
@@ -574,7 +579,9 @@ public final class CirclesModel {
   public func personName(_ id: String) -> String { ledger.personName(id) ?? local("card.unverified_name") }
   /// The line under a waiting card: why it is ready or not, in the app-local words for its ready code (§15.2).
   public func readyLine(_ c: AskCard) -> String {
-    switch c.readyCode {
+    // a phone not confirmed holds the card first, whatever its ready code (a first ask stops before the device)
+    if c.awaitsConfirm { return local.ready("unconfirmed", person: personName(c.person)) }
+    return switch c.readyCode {
     case "checking": word("days.checking")
     case "stale": word("days.checkedAgain")   // the check ran out; the next is on its way
     default: local.ready(c.readyCode, person: personName(c.person))
@@ -645,9 +652,7 @@ public final class CirclesModel {
   }
 
   public static func deviceLine(_ d: Value, credSHA256: String) -> String {
-    let h = credSHA256.prefix(8).uppercased()
-    let print = h.count == 8 ? "\(h.prefix(4)) \(h.suffix(4))" : String(h)
-    return [ServerLine.filled(d) ?? "", print].filter { !$0.isEmpty }.joined(separator: " · ")
+    [ServerLine.filled(d) ?? "", credPrint(credSHA256)].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
   static func asksLine(_ t: AsksTally, word: (String) -> String, count: (String, Int) -> String) -> String {
@@ -1381,7 +1386,8 @@ public final class CirclesModel {
   /// An owner-written body (Edit, "Add a sentence"): signs a text leaf over [text], which must be what the editor shows
   /// (`ownerForm`, or the form the server proposed), for draft-check.
   public func checkOwnerBody(_ c: AskCard, text: String, lang: String) async -> OwnerCheck {
-    guard canApprove else { return .failed }
+    // nothing he writes goes to a phone the log has not confirmed (AskCard.awaitsConfirm): not even checked for it
+    guard canApprove, !c.awaitsConfirm else { return .failed }
     if let r = BodyCheck.refusal(text) { return .refused(refusalLine(r.code, char: r.char)) }
     guard let sha = try? AskCard.textSHA(text) else { return .failed }
     let leaf: Value = ["t": "text", "salt": .text(Bytes.salt()), "sha256": .text(sha)]

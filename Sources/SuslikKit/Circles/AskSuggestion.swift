@@ -77,7 +77,8 @@ extension AskCard {
   /// card showing what Suslik wrote sends exactly its text (nothing while its person is on hold, its asker suspended, or
   /// its days not checked); any other sends the template it shows, when it answers every part.
   public var cardSend: CardSend? {
-    guard verified, state == "open", draftMayGo, !["suspended", "hold"].contains(readyCode) else { return nil }
+    // a phone the log has not confirmed gets nothing (awaitsConfirm): its card has "Confirm it's {person}" instead
+    guard verified, state == "open", draftMayGo, !["suspended", "hold"].contains(readyCode), !awaitsConfirm else { return nil }
     if showsSuggestion, let t = suggestion?.text { return .suggestion(t) }
     return hasAllDrafts ? .drafted : nil
   }
@@ -109,7 +110,8 @@ extension AskCard {
   /// When what Suslik wrote goes by itself unless he answers first (ms), as desk-core says it (the item's `auto`:
   /// `goes` true with its `release_at`); nil when nothing goes without him, or desk-core does not say.
   public var autoReleaseAt: Int64? {
-    guard verified, state == "open", let a = item["auto"], a["goes"]?.bool == true, let at = a["release_at"]?.int, at > 0 else { return nil }
+    // nothing goes by itself to a phone the log has not confirmed (desk-sender's rule too): never said it would
+    guard verified, state == "open", !awaitsConfirm, let a = item["auto"], a["goes"]?.bool == true, let at = a["release_at"]?.int, at > 0 else { return nil }
     return at
   }
 
@@ -225,8 +227,9 @@ extension CirclesModel {
   /// (today's automatic answers are on this page, under it).
   public var showsIntro: Bool {
     let open = openCards
+    // "an answer to each question" is not true while a phone to confirm holds a question back (as Android has it)
     return !open.isEmpty && open.allSatisfy { $0.showsSuggestion && $0.autoReleaseAt == nil }
-      && !ledger.autoOnAnywhere && (autoSummary?.sentCount ?? 0) == 0
+      && !ledger.autoOnAnywhere && (autoSummary?.sentCount ?? 0) == 0 && !phonesToConfirm.contains { $0.held > 0 }
   }
 
   /// The "Filled in from your 3 most recent answers" line: about the template, so only under the template. A card that

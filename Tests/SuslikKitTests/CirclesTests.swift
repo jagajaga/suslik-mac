@@ -920,20 +920,20 @@ func circlesModel(_ server: CirclesServer = CirclesServer()) async -> CirclesMod
     #expect(!m.ledger.members("tc_WORKAAAA").contains("pe_MARCOAAA"))
   }
 
-  /// Commit before reveal: the credential hash is signed before the nonce, and only the right code confirms.
-  @Test func confirmingADeviceNeedsTheRightCode() async throws {
+  /// Commit before reveal: the credential hash is signed before the nonce, and only the right number confirms
+  /// (ConfirmNumberTests has the steps and a wrong tap).
+  @Test func confirmingADeviceNeedsTheRightNumber() async throws {
     let server = CirclesServer()
     let m = await circlesModel(server)
     let dev = try #require(m.askersAnswer?["people"]?.array?.first { $0["id"]?.string == "pe_PRIYAAAA" }?["devices"]?.array?.first)
-    let h = try #require(dev["cred_sha256"]?.string), pub = try #require(dev["cred_pub"]?.string)
-    await m.sendNonce(asker: "as_PRIYAAAA", credSHA256: h)
-    let nonce = try #require(m.ledger.nonce("as_PRIYAAAA", cred: h))
-    let code = try Asker.confirmationCode(credPub: pub, askerID: "as_PRIYAAAA", nonce: nonce)
-    let wrong = String(format: "%06d", (Int(code)! + 1) % 1_000_000)
-    #expect(await m.confirmDevice(asker: "as_PRIYAAAA", credSHA256: h, credPub: pub, typed: wrong) == false)
-    #expect(m.ledger.devices("as_PRIYAAAA")[h] == .nonceSent)
-    #expect(await m.confirmDevice(asker: "as_PRIYAAAA", credSHA256: h, credPub: pub, typed: code))
-    #expect(m.ledger.devices("as_PRIYAAAA")[h] == .confirmed)
+    let h = try #require(dev["cred_sha256"]?.string)
+    let p = try #require(m.confirmPhone(asker: "as_PRIYAAAA", cred: h, pub: dev["cred_pub"]?.string))
+    #expect(await m.sendNumber(p))
+    let nonce = try #require(m.ledger.nonce("as_PRIYAAAA", cred: p.credSHA256))
+    let code = try Asker.confirmationCode(credPub: p.credPub, askerID: "as_PRIYAAAA", nonce: nonce)
+    #expect(m.ledger.devices("as_PRIYAAAA")[p.credSHA256] == .nonceSent && m.confirmChoices(p).contains(code))
+    #expect(await m.tapNumber(p, nonce: nonce, code) == .confirmed)
+    #expect(m.ledger.devices("as_PRIYAAAA")[p.credSHA256] == .confirmed)
   }
 
   @Test func revokingAnAskerIsSignedAndRecorded() async throws {

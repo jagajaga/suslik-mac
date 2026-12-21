@@ -220,37 +220,6 @@ extension CirclesModel {
   /// settings' owner_name).
   public var inviteName: String { ledger.ownerName ?? settingsAnswer?["owner_name"]?["value"]?.string ?? "" }
 
-  /// Commit before reveal (spec §9.1 point 5): the credential hash is signed first (`asker.pending`), and only then a
-  /// fresh 64-bit nonce (`asker.nonce`), both in one envelope, so nothing can be tuned to match the code.
-  public func sendNonce(asker: String, credSHA256: String) async {
-    let obj = asker
-    let base = ledger.version("askers", obj)
-    let nonce = Bytes.b64u(Bytes.random(8))
-    var leaves: [Value] = []
-    if ledger.devices(asker)[credSHA256] == nil {
-      leaves.append(Envelope.changeLeaf(chain: "askers", op: "asker.pending", obj: obj, baseVersion: base,
-                                        body: ["asker": .text(asker), "cred_sha256": .text(credSHA256)]))
-    }
-    leaves.append(Envelope.changeLeaf(chain: "askers", op: "asker.nonce", obj: obj, baseVersion: base + leaves.count,
-                                      body: ["asker": .text(asker), "cred_sha256": .text(credSHA256), "nonce": .text(nonce), "ts": .int(now())]))
-    await signedWrite(op: Self.op(leaves), leaves: leaves, path: "api/v1/askers/\(asker)/nonce", target: asker, reason: word("confirmDevice"))
-    await loadAskers()
-  }
-
-  /// The code the asker reads out, checked here against the credential and the nonce this device signed; only a match
-  /// signs `asker.confirm`. → false when it does not match (nothing is signed).
-  public func confirmDevice(asker: String, credSHA256: String, credPub: String, typed: String) async -> Bool {
-    guard (try? Asker.credentialHash(credPub)) == credSHA256, let nonce = ledger.nonce(asker, cred: credSHA256),
-      let code = try? Asker.confirmationCode(credPub: credPub, askerID: asker, nonce: nonce),
-      code == typed.filter(\.isNumber)
-    else { return false }
-    let obj = asker
-    await signedWrite(op: "asker.confirm", leaves: [leaf("askers", "asker.confirm", obj, ["asker": .text(asker), "cred_sha256": .text(credSHA256)])],
-                      path: "api/v1/askers/\(asker)/confirm", target: asker, reason: word("confirmDevice"))
-    await loadAskers()
-    return true
-  }
-
   /// Revoke an asker, or one of its devices: a narrowing, posted on the direct path too, queued offline.
   public func revoke(asker: String, credSHA256: String? = nil) async {
     let obj = asker

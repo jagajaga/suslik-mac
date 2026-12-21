@@ -703,8 +703,8 @@ struct CirclePersonPage: View {
   @State private var link: URL?
   /// The name the link carries, once he edits it (his display name until then).
   @State private var inviteName: String?
-  @State private var code: [String: String] = [:]
-  @State private var wrong: Set<String> = []
+  /// "Confirm it's {person}" opened from one of their devices.
+  @State private var confirming: ConfirmRequest?
   @State private var history: [CirclesModel.HistoryLine] = []
 
   private var person: Value? { (model.askersAnswer?["people"]?.array ?? []).first { $0["id"]?.string == id } }
@@ -809,6 +809,7 @@ struct CirclePersonPage: View {
       MemoryRows(devices.compactMap { $0["cred_sha256"]?.string }.map(CirclesPlace.Line.init)) { l in
         device(devices.first { $0["cred_sha256"]?.string == l.id }!, hash: l.id)
       }
+      .sheet(item: $confirming) { r in ConfirmPhoneSheet(model: model, request: r) { confirming = nil } }
     }
     // feature: people.asks_history
     if !history.isEmpty {
@@ -840,19 +841,21 @@ struct CirclePersonPage: View {
     return w("widen.confirm", ["person": name, "intent": w.intent(x.intent ?? "other"), "precision": w.precision(x.precision ?? "none")])
   }
 
-  /// One of their devices: its state and when it registered, Revoke beside it, and below it the confirmation (send
-  /// the code, then type the one they read out). One whose passkey may have been copied says so, in red, its Re-invite
+  /// One of their devices: its state and when it registered (the verified log's, never the server's unsigned one),
+  /// Revoke beside it, and under one the log has not confirmed "Confirm it's {person}" (ConfirmPhoneSheet: the number
+  /// on its screen tapped here, nothing typed). One whose passkey may have been copied says so, in red, its Re-invite
   /// (their asker's token replaced) and Revoke in the action menu.
   @ViewBuilder private func device(_ d: Value, hash h: String) -> some View {
     let asker = d["asker"]?.string ?? ""
     let state = model.ledger.devices(asker)[h]
-    let copied = CirclesModel.deviceCopied(d) && state != .revoked
+    let logState = ConfirmNumber.logState(model.ledger, asker: asker, cred: h)
+    let copied = CirclesModel.deviceCopied(d) && logState != "revoked"
     VStack(alignment: .leading, spacing: 6) {
       HStack {
         // "Passkey · added 11 Dec", then its state and its key's fingerprint
-        MemoryRow(symbol: copied ? "exclamationmark.triangle" : state == .confirmed ? "checkmark.seal" : "questionmark.circle",
-                  tint: copied ? MemoryRow.red : state == .confirmed ? MemoryRow.green : MemoryRow.amber,
-                  title: CirclesModel.deviceTitle(d, word: model.word, locale: model.wordsLocale), detail: CirclesModel.deviceLine(d, credSHA256: h), probe: "device row")
+        MemoryRow(symbol: copied ? "exclamationmark.triangle" : logState == "confirmed" ? "checkmark.seal" : "questionmark.circle",
+                  tint: copied ? MemoryRow.red : logState == "confirmed" ? MemoryRow.green : logState == "revoked" ? MemoryRow.grey : MemoryRow.amber,
+                  title: CirclesModel.deviceTitle(d, word: model.word, locale: model.wordsLocale), detail: model.deviceLogLine(d, credSHA256: h), probe: "device row")
         if copied, model.canApprove || model.canSign("asker.revoke") {
           // its actions in the one action menu, opening with which passkey and why
           MoreMenu(model.word("more"), header: CirclesModel.copiedHeader(d, word: model.word, locale: model.wordsLocale)) {
@@ -860,35 +863,19 @@ struct CirclePersonPage: View {
             if model.canSign("asker.revoke") { Button(model.word("revoke"), role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } }
           }
           .padding(.trailing, 14)
-        } else if model.canSign("asker.revoke"), state != .revoked {
+        } else if model.canSign("asker.revoke"), state != .revoked, logState != "revoked" {
           Button(role: .destructive) { Task { await model.revoke(asker: asker, credSHA256: h) } } label: {
             ContourButtonLabel(text: model.word("revoke"), symbol: "minus.circle")
           }
           .buttonStyle(.borderless).padding(.trailing, 14)
         }
       }
-      if model.canApprove, state != .confirmed, state != .revoked, let pub = d["cred_pub"]?.string {
-        Group {
-          if state == .nonceSent {
-            // the phone has no room for both in a row: the prompt was cut
-            #if os(iOS)
-            let row = AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            #else
-            let row = AnyLayout(HStackLayout())
-            #endif
-            row {
-              CodeField(label: model.word("typeCode"), text: Binding(get: { code[h] ?? "" }, set: { code[h] = $0; wrong.remove(h) }))
-                .frame(maxWidth: 320)
-              Button {
-                Task { if await !model.confirmDevice(asker: asker, credSHA256: h, credPub: pub, typed: code[h] ?? "") { wrong.insert(h) } }
-              } label: { ContourButtonLabel(text: model.word("confirm"), symbol: "checkmark") }.buttonStyle(.borderedProminent)
-            }
-            if wrong.contains(h) { Text(model.local("genesis.mismatch")).font(.callout).foregroundStyle(SecretsBadge.badText) }
-          } else {
-            Button { Task { await model.sendNonce(asker: asker, credSHA256: h) } } label: { ContourButtonLabel(text: model.word("confirmDevice"), symbol: "number") }
-              .buttonStyle(.bordered)
-          }
+      if model.canApprove, !copied, ["registered", "pending", "nonce_sent"].contains(logState) {
+        Button { confirming = ConfirmRequest(asker: asker, cred: h, pub: d["cred_pub"]?.string) } label: {
+          ContourButtonLabel(text: model.word("confirm.button").replacingOccurrences(of: "{person}", with: CirclesModel.firstName(model.personName(id))),
+                             symbol: "checkmark")
         }
+        .buttonStyle(.bordered).layoutProbe("device confirm")
         .padding(.leading, 52).padding(.bottom, 10)
       }
     }

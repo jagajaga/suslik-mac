@@ -34,6 +34,8 @@ public struct AsksPlace: View {
       } else {
         // design 07: one line on what this tab is, only while it is true of every card on it
         if model.showsIntro { ContourIntro(text: model.word("asks.intro")).contrastProbe("asks intro") }
+        // the phones to confirm, on top: what they asked waits for the confirm (suslik#259)
+        ForEach(model.phonesToConfirm) { t in PhoneToConfirmCard(model: model, todo: t) { sheet = .confirm($0) } }
         ForEach(model.foundTrips) { t in FoundTripCard(model: model, trip: t) }
         if model.openCards.isEmpty, model.declinedCards.isEmpty {
           ContourIntro(text: model.asksAnswer?["empty"]?.string ?? "")
@@ -82,6 +84,7 @@ public struct AsksPlace: View {
       case .held(let c, let text, let v): EditAnswerSheet(model: model, card: c, sentence: false, held: (text, v)) { sheet = nil }
       case .proposal(let c, let p): ProposalSheet(model: model, card: c, proposal: p) { sheet = nil }
       case .need(let n): AnswerNeedSheet(model: model, needs: [n]) { sheet = nil }
+      case .confirm(let r): ConfirmPhoneSheet(model: model, request: r) { sheet = nil }
       }
     }
   }
@@ -140,12 +143,15 @@ enum AskSheet: Identifiable {
   case held(AskCard, String, CirclesModel.Verdict)
   case proposal(AskCard, AskCard.Proposal)
   case need(AnswerNeed)
+  /// "Confirm it's {person}": from a card whose phone is not confirmed, or the to-do on top.
+  case confirm(ConfirmRequest)
   var id: String {
     switch self {
     case .edit(let c, let s): "edit:\(c.ask):\(s)"
     case .held(let c, _, _): "held:\(c.ask)"
     case .proposal(let c, let p): "\(p.kind.rawValue):\(c.ask)"
     case .need(let n): "need:\(n.rawValue)"
+    case .confirm(let r): "confirm:\(r.id)"
     }
   }
 }
@@ -405,8 +411,9 @@ struct AskCardView: View {
       // what Suslik wrote is the answer: the parts the template leaves out are said only under the template's text
       PartsLeftOut(model: model, parts: face.leftOut, hold: card.readyCode == "hold", person: person)
     }
-    // an unconfirmed device is already said under their name
-    ForEach(Array(face.risks.filter { !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
+    // an unconfirmed device is already said under their name; on a card that waits for its phone nothing can be sent,
+    // so no line speaks of the answer's risks ("first answered question" read as if it had been answered)
+    ForEach(Array(face.risks.filter { !card.awaitsConfirm && !(card.verified && !card.deviceConfirmed && $0.code == "unconfirmed_device") }.enumerated()), id: \.offset) { _, r in
       if let line = Self.riskLine(r, model: model, person: person) {
         Label { Text(line).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: r.blocking ? "exclamationmark.octagon" : "info.circle") }
           .font(.callout).foregroundStyle(r.blocking ? SecretsBadge.badText : SecretsBadge.quietText)
@@ -513,6 +520,28 @@ struct AskCardView: View {
   }
 
   @ViewBuilder private var actions: some View {
+    if card.awaitsConfirm, !model.answered(card) { confirmActions } else { answerActions }
+  }
+
+  /// A card from a phone the verified log has not confirmed (AskCard.awaitsConfirm, whatever its ready code: a first
+  /// ask is one): "Confirm it's {person}" for the phone that asked it, and Decline. Nothing else, so nothing can go to
+  /// that phone: no Send, no Edit, no parts, no polite no.
+  @ViewBuilder private var confirmActions: some View {
+    FlowRow {
+      if model.canApprove, let cred = card.askedWith {
+        Button { open(.confirm(ConfirmRequest(asker: card.asker, cred: cred, sendFirst: true))) } label: {
+          ContourButtonLabel(text: model.word("confirm.button").replacingOccurrences(of: "{person}", with: CirclesModel.firstName(person)), symbol: "checkmark")
+            .frame(maxHeight: .infinity)
+        }
+        .buttonStyle(.borderedProminent).layoutProbe("\(card.ask) confirm")
+      }
+      // feature: asks.dismiss
+      Button { Task { await model.deny([card.ask]) } } label: { ContourButtonLabel(text: model.word("suggestion.decline"), symbol: "xmark").frame(maxHeight: .infinity) }
+        .buttonStyle(.bordered).disabled(!model.canApprove || model.sendingHere.contains(card.ask)).layoutProbe("\(card.ask) deny")
+    }
+  }
+
+  @ViewBuilder private var answerActions: some View {
     let decided = model.answered(card)
     let can = model.canApprove && card.verified && !decided
     // nothing can be sent while a stop holds: the buttons stay where they are, greyed (the card above says why); while
