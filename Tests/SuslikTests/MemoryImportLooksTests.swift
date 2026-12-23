@@ -46,7 +46,7 @@ import Testing
     #expect(sub.cap == "Cap: 20% of your weekly limit · 1% used this week")
     #expect(sub.percent == "<1%")
 
-    #expect(Self.plain(try Self.text(.pausedSubscription).headline) == "Paused: the import used its 20% of this week until Sun 7:00 PM")
+    #expect(Self.plain(try Self.text(.pausedSubscription).headline) == "Paused until Sun 7:00 PM · Memory imports reached their weekly limit")
     let month = try Self.text(.pausedMonthlyLimit)
     #expect(month.headline == "Paused: your monthly AI limit is reached until Dec 1")
     // Paused: nothing moves, so no time left.
@@ -63,7 +63,7 @@ import Testing
   }
 
   /// The import as it goes: what is sent now, when the last went in, the rate, the next run; a time left only while it
-  /// moves; stalled in plain words with no time left; the subscription's whole week used up said as that.
+  /// moves; stalled in plain words with no time left; a weekly pause without guessing the provider.
   @Test func saysTheLiveImport() throws {
     let live = try Self.text(.importingLive)
     let pass = 41 + (1_795_620_000 / 17) % 30
@@ -100,9 +100,15 @@ import Testing
                              bundle: try PluralGuardTests.lproj("en")).stalledWhy == "Nothing has gone into memory since then; Suslik tries again at its next run.")
 
     let week = try Self.text(.pausedSubscriptionWeek)
-    #expect(Self.plain(week.headline) == "Paused until Sun 7:00 PM: your Claude subscription's weekly limit is used up")
-    #expect(Self.plain(week.pauseReason) == "Your Claude subscription's weekly limit is used up until Sun 7:00 PM")
+    #expect(Self.plain(week.headline) == "Paused until Sun 7:00 PM · Memory imports reached their weekly limit")
+    #expect(Self.plain(week.pauseReason) == "Memory imports reached their weekly limit · resumes Sun 7:00 PM")
     #expect(!week.liveShown)
+    var noReset = week.status
+    noReset.pausedUntil = nil
+    let undated = MemoryImportText(status: noReset, now: Self.now, locale: week.locale,
+                                   calendar: Self.calendar, bundle: week.bundle)
+    #expect(undated.headline == "Paused · Memory imports reached their weekly limit")
+    #expect(undated.pauseReason == "Memory imports reached their weekly limit")
 
     // An older server (no live view, no last episode): no live rows, the time left as before.
     let old = try Self.text(.importingAPIKey)

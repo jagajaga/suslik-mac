@@ -31,7 +31,7 @@ import Testing
   @Test func pausedForTheWeekSaysUntilWhenWhyAndWhatWaits() throws {
     let s = Self.status(try Self.pausedForTheWeek())
     #expect(s.title == "Paused until Wed 9 Dec, 19:00")
-    #expect(s.detail == "Your AI plan's weekly limit is used up. 184 more to read in; nothing is lost.")
+    #expect(s.detail == "Memory imports reached their weekly limit. 184 more to read in; nothing is lost.")
     #expect(s.tone == .paused && s.opens == .details)
   }
 

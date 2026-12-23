@@ -186,7 +186,7 @@ extension MemoryImport {
     case importingLive = "importing-live"
     /// Importing, but nothing is going in now (the last episode three hours ago): no time left is said.
     case importingIdle = "importing-idle"
-    /// Paused: the Claude subscription's weekly limit is used up (before the import's own share of it).
+    /// Paused: the subscription has reached its weekly stop (before the import's own share of it).
     case pausedSubscriptionWeek = "paused-subscription-week"
     /// Stalled: nothing went in for six days, with work left and nothing pausing it.
     case stalled

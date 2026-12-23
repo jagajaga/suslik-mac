@@ -50,7 +50,7 @@ public enum MemoryHome {
       let why: String? = switch m.pausedReason {
       case .cap: String(localized: "The AI limit you set is reached.")
       case .monthlyLimit: String(localized: "Your monthly AI limit is reached.")
-      case .subscription: String(localized: "Your AI plan's weekly limit is used up.")
+      case .subscription: String(localized: "Memory imports reached their weekly limit.")
       case nil: nil
       }
       return Status(tone: .paused, title: until, detail: join(why, waiting), opens: m.pausedReason == .cap ? .cap : .details)
