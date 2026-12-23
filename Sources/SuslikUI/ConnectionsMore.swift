@@ -65,7 +65,8 @@ struct MoreSheetContent: View {
     // feature: connect.extensions
     // A catalogue extension the server lists is drawn by its kinds; an older server's connector (and his own) by its form.
     case .connector(let id):
-      if model.catalogExtension(id) != nil { ExtensionSheet(id: id, model: model, leave: leave, close: close) } else { MoreConnectorSheet(id: id, model: model, close: close) }
+      if id == AIAccount.controlID { AIAccountSettings(backend: model.backend, close: close) }
+      else if model.catalogExtension(id) != nil { ExtensionSheet(id: id, model: model, leave: leave, close: close) } else { MoreConnectorSheet(id: id, model: model, close: close) }
     case .custom: CustomServerSheet(model: model, close: close)
     case .connection(let s): ConnectSheetContent(kind: s, model: model, close: close)
     case .google(let start): GoogleSetupSheet(connections: model, start: start) { _ in close(); Task { await model.load() } }

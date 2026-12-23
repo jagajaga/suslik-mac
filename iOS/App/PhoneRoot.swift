@@ -49,6 +49,7 @@ struct PhoneRoot: View {
     if screen == "connections-module-care" { ConnectionFocus.shared.id = "example" }
     // A service's sheet (feature: connect.extensions): Slack signed in with a way to add another account, and a row the
     // server shows before it moves (read-only: its state's word and the server's whole text).
+    if screen.hasPrefix("connections-ext-ai") { ConnectionFocus.shared.id = AIAccount.controlID }
     if screen == "connections-ext" { ConnectionFocus.shared.id = "slack" }
     if screen == "connections-ext-shown" { ConnectionFocus.shared.id = "demo-calendar-copy" }
     // WhatsApp's phones (feature: connect.whatsapp): the page scrolled to them.

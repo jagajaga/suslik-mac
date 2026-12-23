@@ -309,6 +309,20 @@ public struct Connections: Hashable, Sendable {
         return e
       }
     }
+    // A one-time owner ticket can be present in both representations of the account control.
+    func stripTicket(_ list: [Any]) -> [Any] {
+      list.map { item -> Any in
+        guard var entry = item as? [String: Any], entry["id"] as? String == AIAccount.controlID, entry["link"] != nil else { return item }
+        entry["link"] = nil
+        changed = true
+        return entry
+      }
+    }
+    if let list = o["extensions"] as? [Any] { o["extensions"] = stripTicket(list) }
+    if var more = o["more"] as? [String: Any], let list = more["connectors"] as? [Any] {
+      more["connectors"] = stripTicket(list)
+      o["more"] = more
+    }
     // His own MCP servers: the host only. The server shows a short path as it is, and a short segment could be a key.
     if var more = o["more"] as? [String: Any], let list = more["custom"] as? [Any] {
       more["custom"] = list.map { item -> Any in
