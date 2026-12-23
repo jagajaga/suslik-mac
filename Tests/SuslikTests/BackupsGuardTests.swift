@@ -5,9 +5,8 @@ import Testing
 @testable import SuslikUI
 @testable import SuslikKit
 
-/// Settings ▸ Backups' key sheet keeps the key to the screen in front of the owner: its window is left out of screen
-/// capture and sharing, its text cannot be selected, a copy stays on this device and is cleared, and on the iPhone it is
-/// blanked while captured and hidden after a screenshot. Then the page and the sheet drawn against the demo server
+/// Settings ▸ Backups allows screenshots. The key stays out of the app switcher and its copy expires on this device.
+/// The page and the sheet are drawn against the demo server.
 /// (`SUSLIK_SNAPSHOTS=DIR swift test --filter BackupsGuardTests` writes the pictures). feature: settings.backups
 @MainActor @Suite struct BackupsGuardTests {
   static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -22,31 +21,21 @@ import Testing
     return f
   }
 
-  /// The window that shows the key sheet is left out of screenshots, recordings and sharing; a window without it is not.
-  @Test func theKeySheetsWindowIsLeftOutOfCapture() async throws {
+  @Test func theKeySheetAllowsScreenshots() async throws {
     _ = NSApplication.shared
     let f = await Self.shownFlow(DemoBackend(wordDelay: 0))
-    #expect(f.step == .showing)
-    func window(_ v: some View) async -> NSWindow {
-      let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
-      w.contentView = NSHostingView(rootView: v)
-      w.contentView?.layoutSubtreeIfNeeded()
-      try? await Task.sleep(nanoseconds: 300_000_000)
-      return w
-    }
-    let sheet = await window(KeyPanel(flow: f))
-    #expect(sheet.sharingType == .none)
-    let page = await window(Text("Backups"))
-    #expect(page.sharingType != .none, "only the key's window is left out")
+    let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
+    sheet.contentView = NSHostingView(rootView: KeyPanel(flow: f))
+    sheet.contentView?.layoutSubtreeIfNeeded()
+    #expect(sheet.sharingType != .none)
+    #expect(f.step == .showing && f.key != nil)
   }
 
   @Test func theKeySheetIsGuardedInItsSource() throws {
     let s = try Self.source(Self.page)
     #expect(!s.contains("textSelection(.enabled)"), "the key is never selectable")
-    #expect(s.contains(".background(NoCaptureWindow())"), "the Mac sheet's window is left out of capture")
-    #expect(s.contains("@Environment(\\.isSceneCaptured)") && s.contains("captured || phase != .active"), "blank while captured, and in the app switcher")
-    #expect(s.contains("ScreenshotNotice.name") && s.contains("flow.screenshotTaken()"), "hidden after a screenshot")
-    #expect(s.contains("Hidden because a screenshot was taken"))
+    #expect(s.contains("phase != .active"), "blank in the app switcher")
+    #expect(!s.contains("isSceneCaptured") && !s.contains("ScreenshotNotice"))
     for kept in ["@SceneStorage", "@AppStorage", "UserDefaults", "print(", "NSLog(", "Log."] {
       #expect(!s.contains(kept), "the key is never kept or logged: \(kept)")
     }

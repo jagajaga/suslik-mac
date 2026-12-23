@@ -1274,7 +1274,6 @@ enum Screenshots {
         for card in [LivePanelView.minWidth, LivePanelView.width] {
           let width = FloatingCard.window(CGSize(width: card, height: 0)).width
           let panel = LivePanelWindow.make(size: CGSize(width: width, height: size.height))
-          panel.sharingType = .readOnly   // the app's panel is left out of every picture; this one is for the record
           let tiles = TileFrames()
           let hooks = QuickActionsHooks(probe: { a, p in if case .frame(let r) = p { tiles.frames[a] = r } })
           let host = NSHostingView(rootView: LivePanelView(live: live, close: {}).environment(\.liveQuickHooks, hooks)
@@ -1378,7 +1377,6 @@ enum Screenshots {
         back.isOpaque = true
         back.orderFrontRegardless()
         let panel = RecorderBannerWindow.make(size: size)
-        panel.sharingType = .readOnly   // the app's banner is left out of every picture; this one is for the record
         host.sizingOptions = []
         panel.contentView = host
         panel.setFrame(NSRect(origin: origin, size: size), display: true)

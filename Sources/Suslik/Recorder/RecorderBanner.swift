@@ -4,9 +4,7 @@ import SuslikKit
 import SuslikUI
 
 // feature: meetings.call_record
-/// The call recorder's banner window: floats over every app and Space like the live panel, left out of screen sharing
-/// (the people on the call never see it), never takes the focus from the call app. Its own window: the live panel's
-/// Esc clears a finished call, which the banner has nothing to do with.
+/// The recorder banner floats on all Spaces without taking focus from the call app.
 final class RecorderBannerWindow: NSPanel {
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
@@ -17,7 +15,6 @@ final class RecorderBannerWindow: NSPanel {
     p.isFloatingPanel = true
     p.level = .floating
     p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    p.sharingType = .none
     p.isOpaque = false
     p.backgroundColor = .clear
     p.hasShadow = false  // the glass card draws its own

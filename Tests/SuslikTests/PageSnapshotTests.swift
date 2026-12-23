@@ -43,7 +43,6 @@ import Testing
     back.isOpaque = true
     back.orderFrontRegardless()
     let panel = LivePanelWindow.make(size: size)
-    panel.sharingType = .readOnly   // the app's panel is left out of every picture; this one is for the record
     panel.appearance = NSAppearance(named: look)
     let host = NSHostingView(rootView: view.preferredColorScheme(look == .darkAqua ? .dark : .light))
     host.sizingOptions = []

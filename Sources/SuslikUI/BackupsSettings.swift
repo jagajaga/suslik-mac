@@ -300,19 +300,14 @@ public struct BackupsSettings: View {
 /// The one key sheet (a key shown once, then confirmed): its title, its two signed changes and its words come from a
 /// KeySheetSpec, so the backup key's and, later, the vault key's are the same sheet.
 ///
-/// The key is drawn in a monospaced grid of numbered groups of 8, never selectable, and protected from capture: on the
-/// Mac the sheet's own window is left out of screenshots, recordings and screen sharing (NoCaptureWindow); on the
-/// iPhone it is blanked while the screen is captured, hidden after a screenshot, and blurred in the app switcher. It
-/// lives in the flow only while shown: never in saved or restored state, never logged.
+/// The key is visible while the sheet is active. Only the iPhone app switcher masks it.
+/// The flow drops it on close and when the owner moves on to confirmation.
 public struct KeyPanel: View {
   @State private var flow: KeySheetFlow
   let close: () -> Void
   @State private var typed: [Int: String] = [:]
   @State private var code = ""
   @Environment(\.scenePhase) private var phase
-  #if os(iOS)
-  @Environment(\.isSceneCaptured) private var captured
-  #endif
 
   public init(spec: KeySheetSpec, backend: SectionsBackend, demo: Bool, close: @escaping () -> Void) {
     let secrets = SecretsModel(backend: backend, signer: demo ? DemoSigner.shared : MacKeySigner())
@@ -328,11 +323,6 @@ public struct KeyPanel: View {
 
   public var body: some View {
     sheet
-      #if os(macOS)
-      .background(NoCaptureWindow())
-      #else
-      .onReceive(NotificationCenter.default.publisher(for: ScreenshotNotice.name)) { _ in flow.screenshotTaken() }
-      #endif
       .task { if flow.step == .asking && flow.key == nil && !flow.working && flow.problem == nil { await flow.start() } }
       // Closing drops the key and what was typed.
       .onDisappear { flow.close(); typed = [:]; code = "" }
@@ -359,10 +349,7 @@ public struct KeyPanel: View {
       SecretsSheet(title: flow.spec.title, width: 520, action: String(localized: "I've saved it"), canAct: true, act: saved,
                    close: finish, back: copyButton) {
         Text(flow.spec.intro).fixedSize(horizontal: false, vertical: true).contrastProbe("key intro")
-        if flow.hiddenAfterScreenshot {
-          Label("Hidden because a screenshot was taken", systemImage: "eye.slash").foregroundStyle(SecretsBadge.warnText)
-            .fixedSize(horizontal: false, vertical: true)
-        } else if let k = flow.key {
+        if let k = flow.key {
           KeyGrid(groups: k.groups, hidden: hidden)
         }
         if flow.copied {
@@ -395,11 +382,9 @@ public struct KeyPanel: View {
     }
   }
 
-  /// The key is not drawn: the screen is being captured (iPhone), or the app is not in front (its app-switcher
-  /// picture).
   private var hidden: Bool {
     #if os(iOS)
-    captured || phase != .active
+    phase != .active
     #else
     false
     #endif
@@ -458,7 +443,7 @@ public struct KeyPanel: View {
 /// which keeps it off other devices and clears it.
 struct KeyGrid: View {
   let groups: [String]
-  /// Blanked (screen captured, app switcher): the groups' places stay, their characters are not drawn.
+  /// Blanked in the app switcher: the groups' places stay, their characters are not drawn.
   let hidden: Bool
 
   var body: some View {
@@ -476,6 +461,5 @@ struct KeyGrid: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.5)))
     .blur(radius: hidden ? 8 : 0)
-    .privacySensitive()
   }
 }

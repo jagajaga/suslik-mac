@@ -58,12 +58,14 @@ public enum AIAccount: String, Codable, CaseIterable, Sendable {
   public private(set) var error: String?
   public private(set) var working = false
   public private(set) var connecting = false
+  public private(set) var switchingTo: AIAccount?
   @ObservationIgnored private let backend: SectionsBackend
   @ObservationIgnored private var ticket: String?
   public init(backend: SectionsBackend) { self.backend = backend }
 
   private struct Reply: Decodable {
     let error, ticket, busy, code: String?
+    let target: AIAccount?
   }
 
   enum Action: String, Encodable { case open, status, use, connect, circle }
@@ -99,8 +101,9 @@ public enum AIAccount: String, Codable, CaseIterable, Sendable {
     guard !working else { return }
     working = true
     connecting = action == .connect
+    switchingTo = mode
     error = nil
-    defer { working = false; code = nil; connecting = false }
+    defer { working = false; code = nil; connecting = false; switchingTo = nil }
     do {
       let decoder = JSONDecoder()
       if action == .open {
@@ -130,6 +133,11 @@ public enum AIAccount: String, Codable, CaseIterable, Sendable {
         let reply = try decoder.decode(Reply.self, from: data)
         guard reply.error == nil else { throw URLError(.badServerResponse) }
         if let busy = reply.busy {
+          if busy == "use" {
+            // Older servers only return busy. Keep the last confirmed list and our request until verified.
+            switchingTo = reply.target ?? switchingTo
+            if let snapshot = try? decoder.decode(AIAccount.Status.self, from: data) { status = snapshot }
+          }
           connecting = busy == "connect"
           code = reply.code
           request = Request(action: .status, ticket: ticket)

@@ -84,15 +84,6 @@ import Testing
     #expect(f.key == nil)
   }
 
-  @Test func aScreenshotHidesTheKey() async throws {
-    let (f, _) = await Self.flow()
-    await f.start()
-    f.screenshotTaken()
-    #expect(f.key == nil && f.hiddenAfterScreenshot && f.step == .showing)
-    f.saved()
-    #expect(f.step == .confirming && f.asked == [2, 5, 8])
-  }
-
   @Test func refusalsUseFixedSentences() async throws {
     let (f, _) = await Self.flow(.keyUnreadable)
     await f.start()

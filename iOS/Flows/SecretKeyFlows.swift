@@ -20,6 +20,19 @@ final class SecretKeyFlows: XCTestCase {
     XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 20), "Connections opens")
   }
 
+  @MainActor func testCopyCodexCode() {
+    continueAfterFailure = false
+    app = XCUIApplication(bundleIdentifier: "me.jagajaga.suslik.ios")
+    app.launchArguments = ["-demo", "-screen", "connections-ext-ai-code", "-appearance", env["FLOWS_LOOK"] ?? "light"]
+    app.launch()
+    let copy = app.buttons["Copy code"]
+    XCTAssertTrue(copy.waitForExistence(timeout: 40))
+    shot("codex", "1-code")
+    XCTAssertTrue(copy.isHittable)
+    copy.tap()
+    XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
+  }
+
   /// A picture of the screen as it is now.
   @MainActor private func shot(_ flow: String, _ step: String) {
     let png = XCUIScreen.main.screenshot().pngRepresentation

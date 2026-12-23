@@ -28,10 +28,10 @@ struct AIAccountSettings: View {
             Button("Refresh") { perform { await model.open() } }
           }
         }
-        if model.working || (model.status == nil && model.error == nil) {
-          progress
-        } else if let status = model.status {
+        if let status = model.status, !model.working || model.switchingTo != nil {
           accounts(status)
+        } else if model.working || model.error == nil {
+          progress
         }
       }
       .formStyle(.grouped)
@@ -83,7 +83,7 @@ struct AIAccountSettings: View {
     if let code = model.code {
       Section("Connect Codex") {
         Text("Enter this code on the OpenAI sign-in page.")
-        Text(code).font(.title.monospaced()).textSelection(.enabled).privacySensitive()
+        CodexCode(code: code).id(code)
         Link("Open OpenAI", destination: URL(string: "https://auth.openai.com/codex/device")!)
         ProgressView("Waiting for approval…")
       }
@@ -95,13 +95,16 @@ struct AIAccountSettings: View {
   }
 
   @ViewBuilder private func accounts(_ status: AIAccount.Status) -> some View {
-    if status.result == "connected" && status.selected != .codex {
+    if model.switchingTo != nil {
+      Text("You can close this page. Suslik will finish switching in the background.")
+    } else if status.result == "connected" && status.selected != .codex {
       Text("Codex connected. Choose it below to switch.")
     }
     Section {
       ForEach(AIAccount.allCases, id: \.self) { mode in
         let available = status.ready.contains(mode)
         let active = status.selected == mode
+        let chatOnly = status.selected == nil && status.chat == mode
         let row = HStack {
           VStack(alignment: .leading, spacing: 4) {
             Text(mode.title).foregroundStyle(.primary)
@@ -115,10 +118,18 @@ struct AIAccountSettings: View {
             }
           }
           Spacer()
-          if active { Image(systemName: "checkmark").foregroundStyle(Color.accentColor).accessibilityLabel("Active") }
+          if model.switchingTo == mode {
+            ProgressView().controlSize(.small)
+            Text("Switching…").font(.subheadline)
+          } else if active || chatOnly {
+            HStack(spacing: 4) {
+              Image(systemName: "checkmark").accessibilityHidden(true)
+              if active { Text("In use") } else { Text("Used for chats") }
+            }.font(.subheadline).foregroundStyle(Color.accentColor)
+          }
         }
         .frame(minHeight: 44).contentShape(Rectangle())
-        if active || (!available && mode != .codex) {
+        if model.working || active || (!available && mode != .codex) {
           row
         } else {
           Button {
@@ -150,10 +161,31 @@ struct AIAccountSettings: View {
             else { Text("Paused").foregroundStyle(.secondary) }
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
           }.frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).disabled(model.working)
       } footer: {
         Text("Set the account order and when to switch automatically.")
       }
+    }
+  }
+}
+
+private struct CodexCode: View {
+  let code: String
+  @State private var copied = false
+
+  var body: some View {
+    Text(verbatim: code).font(.title.monospaced()).textSelection(.enabled)
+    Button {
+      KeyGuard.copy(code)
+      copied = true
+    } label: {
+      if copied { Label("Copied", systemImage: "checkmark") }
+      else { Label("Copy code", systemImage: "doc.on.doc") }
+    }
+    .task(id: copied) {
+      guard copied else { return }
+      try? await Task.sleep(for: .seconds(4))
+      copied = false
     }
   }
 }
