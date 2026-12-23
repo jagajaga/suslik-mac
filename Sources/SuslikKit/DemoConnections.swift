@@ -64,6 +64,15 @@ public struct DemoConnections: Sendable {
   var more = DemoMore()
   /// The one extension standard's `extensions[]` and `/ext/:id` routes (DemoExtensions).
   var ext = DemoExtensions()
+  // The simulator and tests use the same detail, ticket exchange and status requests as a paired device.
+  var demoAI = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("connections-ext-ai") }
+  var aiSelected = "claude"
+  var aiCircle = AIAccount.Circle()
+  private var aiRow: [String: Any] {
+    ["id": AIAccount.controlID, "title": "AI account", "state": "connected", "on": true, "source": "builtin",
+     "blurb": "Choose Codex or Claude for chats, agents and memory.",
+     "link": ["title": "Choose AI account", "url": "https://example.test/api/v1/connect/ai#" + String(repeating: "a", count: 43)]]
+  }
   /// The guided Google setup's own state (DemoGoogleSetup).
   var google = DemoGoogleSetup()
   /// Settings ▸ Backups (DemoBackups.swift): the summary and Back up now.
@@ -144,6 +153,18 @@ public struct DemoConnections: Sendable {
     more.sync(copies)
     let rest = Array(path.split(separator: "/").map(String.init).dropFirst(3))   // api v1 connect …
     let b = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    if demoAI, rest == ["ext", AIAccount.controlID] { return json(aiRow) }
+    if demoAI, rest == ["ai"], method == "POST" {
+      let token = String(repeating: "b", count: 43)
+      if b["action"] as? String == "open", b["ticket"] as? String == String(repeating: "a", count: 43) {
+        return json(["ticket": token])
+      }
+      guard b["ticket"] as? String == token else { return json(["error": "expired"]) }
+      if let mode = b["mode"] as? String { aiSelected = mode }
+      if let rule = b["circle"] as? [String: Any] { aiCircle = try JSONDecoder().decode(AIAccount.Circle.self, from: json(rule)) }
+      return json(["selected": aiSelected, "chat": aiSelected, "ready": AIAccount.allCases.map(\.rawValue),
+                   "circle": try JSONSerialization.jsonObject(with: JSONEncoder().encode(aiCircle))])
+    }
     if let d = try googleDriveRoute(method, rest, query: query) { return json(d) }
     // An extension of the standard answers under …/ext/<id>; a connector's server switches (Gmail and Calendar for the
     // assistant) keep their PUT …/ext/<id> in `more`.
@@ -311,6 +332,7 @@ public struct DemoConnections: Sendable {
     if more.on { out["more"] = more.list(missing) }
     if ext.on {
       out.merge(ext.overview(missing)) { _, b in b }
+      if demoAI { out["extensions"] = [aiRow] + (out["extensions"] as? [[String: Any]] ?? []) }
       var b = backups.summary(t)
       // The copies' section: a server with the page's fields only (an older one sends none).
       if backups.state != .oldServer { b.merge(copies.summary(t)) { _, c in c } }
@@ -538,6 +560,8 @@ extension DemoBackend {
     let keys = account.secrets.keys
     return try account.connect.handle(method, path, query: query, body: body, missing: { k in !(keys.first { $0.key == k }?.set ?? false) }, now: Date())
   }
+
+  public func demoAIAccount() { account.connect.demoAI = true }
 
   /// For the captures and tests: the demo server as one older than More connectors (no `more`), or back.
   public func demoMoreConnectors(_ on: Bool) { account.connect.more.on = on }
