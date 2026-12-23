@@ -314,38 +314,17 @@ public struct MemoryImportText {
     case (.monthlyLimit, nil):
       return (String(localized: "Paused: your monthly AI limit is reached", bundle: b, locale: l),
               String(localized: "Your monthly AI limit is reached", bundle: b, locale: l))
-    // The subscription's whole week used up (its limit, before the import's share of it): said as that, not as the
-    // import's share.
-    case (.subscription, let u?) where weekUsedUp:
-      return (String(localized: "Paused until \(u): your Claude subscription's weekly limit is used up", bundle: b, locale: l),
-              String(localized: "Your Claude subscription's weekly limit is used up until \(u)", bundle: b, locale: l))
-    case (.subscription, nil) where weekUsedUp:
-      return (String(localized: "Paused: your Claude subscription's weekly limit is used up", bundle: b, locale: l),
-              String(localized: "Your Claude subscription's weekly limit is used up", bundle: b, locale: l))
+    // A subscription pause can be the import allowance or an account-wide limit.
+    // The status does not identify a provider or tell us how much the account has left.
     case (.subscription, let u?):
-      if case .share(let s)? = status.cap {
-        return (String(localized: "Paused: the import used its \(percent(s)) of this week until \(u)", bundle: b, locale: l),
-                String(localized: "The import used its \(percent(s)) of this week until \(u)", bundle: b, locale: l))
-      }
-      return (String(localized: "Paused: the import used its share of this week until \(u)", bundle: b, locale: l),
-              String(localized: "The import used its share of this week until \(u)", bundle: b, locale: l))
+      return (String(localized: "Paused until \(u) · Memory imports reached their weekly limit", bundle: b, locale: l),
+              String(localized: "Memory imports reached their weekly limit · resumes \(u)", bundle: b, locale: l))
     case (.subscription, nil):
-      if case .share(let s)? = status.cap {
-        return (String(localized: "Paused: the import used its \(percent(s)) of this week", bundle: b, locale: l),
-                String(localized: "The import used its \(percent(s)) of this week", bundle: b, locale: l))
-      }
-      return (String(localized: "Paused: the import used its share of this week", bundle: b, locale: l),
-              String(localized: "The import used its share of this week", bundle: b, locale: l))
+      return (String(localized: "Paused · Memory imports reached their weekly limit", bundle: b, locale: l),
+              String(localized: "Memory imports reached their weekly limit", bundle: b, locale: l))
     case (nil, let u?): return (String(localized: "Paused until \(u)", bundle: b, locale: l), String(localized: "Until \(u)", bundle: b, locale: l))
     case (nil, nil): return (String(localized: "Paused", bundle: b, locale: l), "")
     }
-  }
-
-  /// A subscription's pause with the import's share not used up: the week's limit itself is (or the subscription
-  /// refused); with its share used up (or nothing said of it), the import's own share.
-  private var weekUsedUp: Bool {
-    guard case .share(let cap)? = status.cap, case .share(let used)? = status.spent else { return false }
-    return used < cap - 0.005
   }
 
   /// "19:00" today, "Mon 19:00" within the week, "1 Dec" for a day's start or further off (in his locale and zone).
