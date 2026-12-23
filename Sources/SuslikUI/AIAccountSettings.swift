@@ -11,10 +11,12 @@ struct AIAccountSettings: View {
   @State private var circle = AIAccount.Circle()
   @State private var action: Task<Void, Never>?
   let close: () -> Void
+  private let isDemo: Bool
 
   init(backend: SectionsBackend, close: @escaping () -> Void) {
     _model = State(initialValue: AIAccountModel(backend: backend))
     self.close = close
+    self.isDemo = backend is DemoBackend
   }
 
   var body: some View {
@@ -34,6 +36,9 @@ struct AIAccountSettings: View {
       }
       .formStyle(.grouped)
       .navigationTitle("AI account")
+      #if os(iOS)
+      .navigationBarTitleDisplayMode(.inline)
+      #endif
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
       .navigationDestination(isPresented: $editing) {
         if let status = model.status {
@@ -60,7 +65,7 @@ struct AIAccountSettings: View {
     .task {
       guard model.status == nil else { return }
       await model.open()
-      if ProcessInfo.processInfo.arguments.contains("connections-ext-ai-circle"), let rule = model.status?.circle {
+      if isDemo, ProcessInfo.processInfo.arguments.contains("connections-ext-ai-circle"), let rule = model.status?.circle {
         circle = rule
         circle.order = [.claude, .codex]
         editing = true
@@ -97,29 +102,31 @@ struct AIAccountSettings: View {
       ForEach(AIAccount.allCases, id: \.self) { mode in
         let available = status.ready.contains(mode)
         let active = status.selected == mode
-        Button {
-          if available { confirm = mode }
-          else { perform { await model.connect() } }
-        } label: {
-          HStack {
-            VStack(alignment: .leading, spacing: 4) {
-              Text(mode.title).foregroundStyle(.primary)
-              if !available {
-                if mode == .codex { Text("Connect ChatGPT subscription").font(.subheadline) }
-                else if mode.billed { Text("Add a key in Secrets").font(.subheadline).foregroundStyle(.secondary) }
-                else { Text("Connect on your server").font(.subheadline).foregroundStyle(.secondary) }
-              } else if !mode.billed {
-                Text(mode == .claude ? "Claude subscription" : "ChatGPT subscription")
-                  .font(.subheadline).foregroundStyle(.secondary)
-              }
+        let row = HStack {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(mode.title).foregroundStyle(.primary)
+            if !available {
+              if mode == .codex { Text("Connect ChatGPT subscription").font(.subheadline).foregroundStyle(Color.accentColor) }
+              else if mode.billed { Text("Add a key in Secrets").font(.subheadline).foregroundStyle(.secondary) }
+              else { Text("Connect on your server").font(.subheadline).foregroundStyle(.secondary) }
+            } else if !mode.billed {
+              Text(mode == .claude ? "Claude subscription" : "ChatGPT subscription")
+                .font(.subheadline).foregroundStyle(.secondary)
             }
-            Spacer()
-            if active { Image(systemName: "checkmark").foregroundStyle(Color.accentColor).accessibilityLabel("Active") }
           }
-          .frame(minHeight: 44).contentShape(Rectangle())
+          Spacer()
+          if active { Image(systemName: "checkmark").foregroundStyle(Color.accentColor).accessibilityLabel("Active") }
         }
-        .buttonStyle(.borderless)
-        .disabled(active || (!available && mode != .codex))
+        .frame(minHeight: 44).contentShape(Rectangle())
+        if active || (!available && mode != .codex) {
+          row
+        } else {
+          Button {
+            if available { confirm = mode }
+            else { perform { await model.connect() } }
+          } label: { row }
+          .buttonStyle(.plain)
+        }
       }
     } header: {
       Text("Choose one account for all tasks")
@@ -136,14 +143,14 @@ struct AIAccountSettings: View {
           editing = true
         } label: {
           HStack {
-            Label("Switch circle", systemImage: "arrow.triangle.2.circlepath")
+            Label("Switch circle", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(Color.accentColor)
             Spacer()
             if !rule.enabled { Text("Off").foregroundStyle(.secondary) }
             else if let active = status.selected, rule.order.contains(active) { Text("On").foregroundStyle(.secondary) }
             else { Text("Paused").foregroundStyle(.secondary) }
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
           }.frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.borderless)
+        }.buttonStyle(.plain)
       } footer: {
         Text("Set the account order and when to switch automatically.")
       }
@@ -217,5 +224,8 @@ private struct AIAccountRules: View {
       }
     }
     .formStyle(.grouped).disabled(saving).navigationTitle("Switch circle")
+    #if os(iOS)
+    .navigationBarTitleDisplayMode(.inline)
+    #endif
   }
 }
